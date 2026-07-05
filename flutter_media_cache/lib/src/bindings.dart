@@ -495,8 +495,33 @@ typedef McGetBufferedRangesDart = int Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Int64> outRanges, int maxRanges);
 
 // ── Events ───────────────────────────────────────────────────────────────
-typedef McEventCallbackNative = Void Function(Int32 eventType,
-    Pointer<Utf8> key, Int64 sizeBytes, Double percent, Pointer<Void> userData);
+// Full event payload — mirrors the C `mc_event_t` struct (mediacache.h). One
+// lossless path shared by every binding. For CacheProgress (eventType 17):
+// bytesReceived = cachedBytes, totalBytes = totalSize, percent = 0..100, and
+// [rangeStart, rangeStart+rangeLength) is the range that just changed.
+final class McEvent extends Struct {
+  @Int32()
+  external int eventType;
+  external Pointer<Utf8> key;
+  @Int64()
+  external int sizeBytes;
+  @Double()
+  external double percent;
+  external Pointer<Utf8> reason;
+  @Int64()
+  external int freedBytes;
+  @Int64()
+  external int bytesReceived;
+  @Int64()
+  external int totalBytes;
+  @Int64()
+  external int rangeStart;
+  @Int64()
+  external int rangeLength;
+}
+
+typedef McEventCallbackNative = Void Function(
+    Pointer<McEvent> ev, Pointer<Void> userData);
 
 typedef McOnEventNative = Int32 Function(
     Pointer<Void> cache,

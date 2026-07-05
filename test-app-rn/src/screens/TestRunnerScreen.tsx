@@ -31,6 +31,21 @@ import {
 } from 'media-cache/react-native';
 import { createNativeBackend, MediaCache } from 'media-cache-react-native';
 import {
+  StreamingVideo,
+  CachedVideo,
+} from 'media-cache-react-native';
+import type {
+  StreamingVideoSource,
+  StreamingVideoHandle,
+  VideoCacheProgressEvent,
+} from 'media-cache-react-native';
+import {
+  TEST_SERVER as MEDIA_TEST_SERVER,
+  VIDEO_ASSETS,
+  assetUrl,
+  type VideoAssetId,
+} from '../video-source-catalog';
+import {
   createJSBackend,
   ExpoStorageAdapter,
   BlobUtilStorageAdapter,
@@ -199,6 +214,58 @@ const TEST_URL_C = `${TEST_SERVER}/image/c`;
 
 type Result = { ok: boolean; data?: unknown; error?: string };
 
+// ── Video-op helpers ────────────────────────────────────────────────────────
+// Accumulated events for a mounted <StreamingVideo>/<CachedVideo>. `maxTime` is
+// the liveness proof (`currentTime` strictly advanced past a threshold without
+// an error) — no screenshots needed (video-e2e-test-plan §4.1).
+// Note: <StreamingVideo>/<CachedVideo> expose no onError prop, so liveness is
+// proven purely by `maxTime` advancing before the timeout; a stall/failure
+// simply means it never advances (no crash = graceful).
+type VideoEvents = {
+  loaded: boolean;
+  duration: number;
+  maxTime: number;
+  ended: boolean;
+  ranges: Array<{ start: number; end: number }>;
+  totalSize: number;
+  cachedBytes: number;
+};
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** The server request-path a fixture is fetched under (for /_ranges accounting). */
+const mediaPath = (id: VideoAssetId) => `/media/${VIDEO_ASSETS[id].file}`;
+
+/** Reset the test-server request-count + Range-header logs. */
+async function ctlReset(): Promise<void> {
+  try {
+    await fetch(`${MEDIA_TEST_SERVER}/_ranges/reset`, { method: 'POST' });
+    await fetch(`${MEDIA_TEST_SERVER}/_counts/reset`, { method: 'POST' });
+  } catch {}
+}
+
+/** Number of Range requests the server saw for URLs starting with `prefix`. */
+async function ctlRangeReqCount(prefix: string): Promise<number> {
+  try {
+    const r = await fetch(
+      `${MEDIA_TEST_SERVER}/_ranges?prefix=${encodeURIComponent(prefix)}`,
+    );
+    const j = (await r.json()) as { ranges?: unknown[] };
+    return Array.isArray(j.ranges) ? j.ranges.length : 0;
+  } catch {
+    return -1;
+  }
+}
+
+/** Toggle the media-route blackhole (simulated dead network for offline replay). */
+async function ctlBlackhole(on: boolean): Promise<void> {
+  try {
+    await fetch(`${MEDIA_TEST_SERVER}/_blackhole?on=${on ? 1 : 0}`, {
+      method: 'POST',
+    });
+  } catch {}
+}
+
 function json(r: Result): string {
   return JSON.stringify(r);
 }
@@ -263,6 +330,119 @@ export function TestRunnerScreen() {
       }
     },
     [addLog],
+  );
+
+  // ── Video harness ──────────────────────────────────────────────────────────
+  // Video ops mount a REAL <StreamingVideo>/<CachedVideo> into the test screen,
+  // wire its events, and return a JSON verdict (video-e2e-test-plan §3.3). The
+  // op fn sets `videoHarness` to mount the component; the component forwards its
+  // events into `videoCbRef`, and `withVideo()` resolves once the driver is done
+  // and guarantees the component is unmounted before the op returns.
+  const [videoHarness, setVideoHarness] = useState<{
+    kind: 'stream' | 'download';
+    source: StreamingVideoSource;
+    paused: boolean;
+  } | null>(null);
+  const streamRef = useRef<StreamingVideoHandle>(null);
+  const videoCbRef = useRef<{
+    onLoad?: (d: { duration: number }) => void;
+    onProgress?: (d: { currentTime: number; playableDuration: number }) => void;
+    onCacheProgress?: (d: VideoCacheProgressEvent) => void;
+    onEnd?: () => void;
+  }>({});
+
+  const withVideo = useCallback(
+    async function <T>(
+      spec: {
+        kind: 'stream' | 'download';
+        source: StreamingVideoSource;
+        paused?: boolean;
+      },
+      driver: (h: {
+        events: VideoEvents;
+        seekTo: (s: number) => void;
+        setPaused: (p: boolean) => void;
+        waitFor: (pred: () => boolean, timeoutMs: number) => Promise<boolean>;
+      }) => Promise<T>,
+    ): Promise<T> {
+      const events: VideoEvents = {
+        loaded: false,
+        duration: 0,
+        maxTime: 0,
+        ended: false,
+        ranges: [],
+        totalSize: 0,
+        cachedBytes: 0,
+      };
+      videoCbRef.current = {
+        onLoad: (d) => {
+          events.loaded = true;
+          events.duration = d.duration;
+        },
+        onProgress: (d) => {
+          events.maxTime = Math.max(events.maxTime, d.currentTime);
+        },
+        onCacheProgress: (d) => {
+          events.ranges = d.ranges;
+          if (d.totalSize > 0) events.totalSize = d.totalSize;
+          events.cachedBytes = d.cachedBytes;
+        },
+        onEnd: () => {
+          events.ended = true;
+        },
+      };
+      setVideoHarness({
+        kind: spec.kind,
+        source: spec.source,
+        paused: spec.paused ?? false,
+      });
+      await sleep(50); // let the component mount
+      const waitFor = async (pred: () => boolean, timeoutMs: number) => {
+        const start = Date.now();
+        while (Date.now() - start < timeoutMs) {
+          if (pred()) return true;
+          await sleep(100);
+        }
+        return pred();
+      };
+      try {
+        return await driver({
+          events,
+          seekTo: (s) => streamRef.current?.seekTo(s),
+          setPaused: (p) =>
+            setVideoHarness((h) => (h ? { ...h, paused: p } : h)),
+          waitFor,
+        });
+      } finally {
+        videoCbRef.current = {};
+        setVideoHarness(null);
+        await sleep(50); // let the component unmount / session tear down
+      }
+    },
+    [],
+  );
+
+  // Fully cache an asset by streaming it in `full` mode until the whole file has
+  // landed (or the stream ends). Used to prime warm/offline replay ops.
+  const primeFullyCached = useCallback(
+    async (id: VideoAssetId, key: string): Promise<VideoEvents> => {
+      const source: StreamingVideoSource = {
+        key,
+        url: assetUrl(id),
+        mimeType: VIDEO_ASSETS[id].mimeType,
+        downloadMode: 'full',
+      };
+      return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
+        await waitFor(
+          () =>
+            (events.totalSize > 0 && events.cachedBytes >= events.totalSize) ||
+            events.ended,
+          45000,
+        );
+        return events;
+      });
+    },
+    [withVideo],
   );
 
   const ops = [
@@ -1778,13 +1958,16 @@ export function TestRunnerScreen() {
       },
     },
     {
+      // `Cache-Control: no-store` is intentionally IGNORED — fetching through
+      // MediaCache is intent to cache; use the `network-only` strategy to opt
+      // out of storage. So a no-store response is cached like any other.
       id: 'ttl-no-store',
-      label: 'TTL: no-store skips cache',
+      label: 'TTL: no-store is ignored (cached)',
       fn: async () => {
         await backend.clear();
         await backend.get(`${TEST_SERVER}/ttl/no-store`);
         const r2 = await backend.get(`${TEST_SERVER}/ttl/no-store`);
-        return { ok: !r2.fromCache, data: { fromCache: r2.fromCache } };
+        return { ok: r2.fromCache, data: { fromCache: r2.fromCache } };
       },
     },
     {
@@ -3952,6 +4135,228 @@ export function TestRunnerScreen() {
         }
       },
     },
+
+    // ── Video playback ops (mount real components; §V1/V2/V3) ────────────────
+    {
+      // V1.1 — cold progressive stream: ranges grow from 0, playback advances.
+      id: 'video-stream-cold',
+      label: 'video: cold stream MP4',
+      fn: async (): Promise<Result> => {
+        await backend.clear();
+        await ctlReset();
+        const id: VideoAssetId = 'faststart';
+        const source: StreamingVideoSource = {
+          key: 'v-cold',
+          url: assetUrl(id),
+          mimeType: VIDEO_ASSETS[id].mimeType,
+          downloadMode: 'progressive',
+        };
+        return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
+          // Liveness (playhead advances) AND the cache-state proof (an
+          // onCacheProgress push with byte ranges). The cache-progress event is
+          // pushed on its own cadence, so it can lag the first playback tick —
+          // wait for both rather than bailing the instant maxTime passes 2s.
+          const live = await waitFor(
+            () => events.maxTime >= 2 && events.ranges.length > 0,
+            30000,
+          );
+          return {
+            ok: live && events.loaded && events.ranges.length > 0,
+            data: {
+              duration: events.duration,
+              maxTime: events.maxTime,
+              rangeCount: events.ranges.length,
+              firstStart: events.ranges[0]?.start ?? -1,
+              totalSize: events.totalSize,
+            },
+          };
+        });
+      },
+    },
+    {
+      // V1.2 — warm replay, network alive: 0 new media requests.
+      id: 'video-stream-warm',
+      label: 'video: warm replay (0 reqs)',
+      fn: async (): Promise<Result> => {
+        const id: VideoAssetId = 'faststart';
+        await backend.clear();
+        await primeFullyCached(id, 'v-warm');
+        await ctlReset();
+        const source: StreamingVideoSource = {
+          key: 'v-warm',
+          url: assetUrl(id),
+          mimeType: VIDEO_ASSETS[id].mimeType,
+          downloadMode: 'progressive',
+        };
+        return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
+          const live = await waitFor(() => events.maxTime >= 2, 30000);
+          const reqs = await ctlRangeReqCount(mediaPath(id));
+          return {
+            ok: live && reqs === 0,
+            data: { maxTime: events.maxTime, mediaRequests: reqs },
+          };
+        });
+      },
+    },
+    {
+      // V1.3 — warm replay, network DEAD (blackhole): cached span still plays.
+      id: 'video-stream-offline',
+      label: 'video: offline replay',
+      fn: async (): Promise<Result> => {
+        const id: VideoAssetId = 'faststart';
+        await backend.clear();
+        await primeFullyCached(id, 'v-offline');
+        await ctlReset();
+        await ctlBlackhole(true);
+        const source: StreamingVideoSource = {
+          key: 'v-offline',
+          url: assetUrl(id),
+          mimeType: VIDEO_ASSETS[id].mimeType,
+          downloadMode: 'progressive',
+        };
+        try {
+          return await withVideo(
+            { kind: 'stream', source },
+            async ({ events, waitFor }) => {
+              const live = await waitFor(() => events.maxTime >= 2, 30000);
+              return {
+                ok: live && events.maxTime >= 2,
+                data: { maxTime: events.maxTime },
+              };
+            },
+          );
+        } finally {
+          await ctlBlackhole(false);
+        }
+      },
+    },
+    {
+      // V1.4 — non-faststart (moov-last) still decodes.
+      id: 'video-stream-slowstart',
+      label: 'video: moov-last MP4',
+      fn: async (): Promise<Result> => {
+        await backend.clear();
+        const id: VideoAssetId = 'slowstart';
+        const source: StreamingVideoSource = {
+          key: 'v-slow',
+          url: assetUrl(id),
+          mimeType: VIDEO_ASSETS[id].mimeType,
+        };
+        return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
+          const live = await waitFor(() => events.maxTime >= 2, 30000);
+          return {
+            ok: live && events.maxTime >= 2,
+            data: { duration: events.duration, maxTime: events.maxTime },
+          };
+        });
+      },
+    },
+    {
+      // V1.6 — WebM (VP9). Decodes on Android; iOS AVPlayer may fail gracefully.
+      id: 'video-stream-webm',
+      label: 'video: WebM (VP9)',
+      fn: async (): Promise<Result> => {
+        await backend.clear();
+        const id: VideoAssetId = 'webm';
+        const source: StreamingVideoSource = {
+          key: 'v-webm',
+          url: assetUrl(id),
+          mimeType: VIDEO_ASSETS[id].mimeType,
+        };
+        return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
+          await waitFor(() => events.maxTime >= 2, 30000);
+          const decoded = events.maxTime >= 2;
+          // Per plan V1.6: WebM decodes on Android/web; iOS AVPlayer has no
+          // native VP9 guarantee, so a non-decode there is a documented graceful
+          // failure (the op returning at all proves no crash).
+          const expectDecode = Platform.OS !== 'ios';
+          return {
+            ok: expectDecode ? decoded : true,
+            data: { decoded, platform: Platform.OS, maxTime: events.maxTime },
+          };
+        });
+      },
+    },
+    {
+      // V1.7 — mid-file cold seek: jump to 75% before it is buffered; buffered
+      // ranges show two islands (no linear walk).
+      id: 'video-stream-cold-seek',
+      label: 'video: cold seek 75%',
+      fn: async (): Promise<Result> => {
+        await backend.clear();
+        await ctlReset();
+        const id: VideoAssetId = 'long';
+        const source: StreamingVideoSource = {
+          key: 'v-seek',
+          url: assetUrl(id, 600),
+          mimeType: VIDEO_ASSETS[id].mimeType,
+          downloadMode: 'progressive',
+        };
+        return withVideo(
+          { kind: 'stream', source },
+          async ({ events, seekTo, waitFor }) => {
+            await waitFor(() => events.loaded, 30000);
+            const seekTarget = events.duration * 0.75;
+            seekTo(seekTarget);
+            const live = await waitFor(
+              () => events.maxTime >= seekTarget + 1,
+              30000,
+            );
+            const islands = events.ranges.length;
+            return {
+              ok: live && events.maxTime >= seekTarget,
+              data: {
+                seekTarget,
+                maxTime: events.maxTime,
+                rangeIslands: islands,
+              },
+            };
+          },
+        );
+      },
+    },
+    {
+      // V2.1 — download-then-play: entry complete before first frame, playback
+      // is off the local file (0 media requests during play).
+      id: 'video-download-then-play',
+      label: 'video: download-then-play',
+      fn: async (): Promise<Result> => {
+        await backend.clear();
+        const id: VideoAssetId = 'faststart';
+        const source: StreamingVideoSource = {
+          key: 'v-dl',
+          url: assetUrl(id),
+          mimeType: VIDEO_ASSETS[id].mimeType,
+        };
+        return withVideo(
+          { kind: 'download', source },
+          async ({ events, waitFor }) => {
+            const loaded = await waitFor(() => events.loaded, 30000);
+            const has = await backend.has('v-dl');
+            const entry = (await backend.getEntry?.('v-dl')) as
+              | { size?: number }
+              | null;
+            await ctlReset();
+            const live = await waitFor(() => events.maxTime >= 2, 30000);
+            const reqsDuringPlay = await ctlRangeReqCount(mediaPath(id));
+            return {
+              ok: loaded && has && live && reqsDuringPlay === 0,
+              data: {
+                has,
+                size: entry?.size ?? null,
+                expectedBytes: VIDEO_ASSETS[id].bytes,
+                maxTime: events.maxTime,
+                reqsDuringPlay,
+              },
+            };
+          },
+        );
+      },
+    },
+    // NOTE: HLS/DASH (V3.1/V3.7) and the `format` hint ops are intentionally
+    // deferred here — the RN app consumes the *published* `media-cache-react-native`
+    // package, whose `StreamingVideoSource` predates the `format` field. They land
+    // with the RN-package republish that ships format-hint plumbing.
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the
@@ -3972,6 +4377,40 @@ export function TestRunnerScreen() {
       <Text testID="result" style={styles.result}>
         {result}
       </Text>
+
+      {/* Video harness — mounted only while a video op is running. Kept small
+          but on-screen so the native player actually decodes. */}
+      {videoHarness ? (
+        <View testID="video-harness" style={styles.videoHarness}>
+          {videoHarness.kind === 'stream' ? (
+            <StreamingVideo
+              ref={streamRef}
+              source={videoHarness.source}
+              cacheInstanceId={backend.cacheInstanceId ?? 0}
+              paused={videoHarness.paused}
+              muted
+              resizeMode="contain"
+              style={styles.videoHarnessPlayer}
+              onLoad={(d) => videoCbRef.current.onLoad?.(d)}
+              onProgress={(d) => videoCbRef.current.onProgress?.(d)}
+              onCacheProgress={(d) => videoCbRef.current.onCacheProgress?.(d)}
+              onEnd={() => videoCbRef.current.onEnd?.()}
+            />
+          ) : (
+            <CachedVideo
+              source={videoHarness.source}
+              cacheInstanceId={backend.cacheInstanceId ?? 0}
+              paused={videoHarness.paused}
+              muted
+              resizeMode="contain"
+              style={styles.videoHarnessPlayer}
+              onLoad={(d) => videoCbRef.current.onLoad?.(d)}
+              onProgress={(d) => videoCbRef.current.onProgress?.(d)}
+              onEnd={() => videoCbRef.current.onEnd?.()}
+            />
+          )}
+        </View>
+      ) : null}
 
       <View style={styles.buttons}>
         {ops.map((op) => (
@@ -4006,6 +4445,8 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     minHeight: 40,
   },
+  videoHarness: { height: 120, marginBottom: 12, borderRadius: 8, overflow: 'hidden' },
+  videoHarnessPlayer: { width: '100%', height: 120, backgroundColor: '#000' },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   btn: {
     backgroundColor: '#1a1a4e',

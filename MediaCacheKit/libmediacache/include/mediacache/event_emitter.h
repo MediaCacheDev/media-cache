@@ -26,7 +26,8 @@ enum class EventType {
     CacheSyncOrphaned,  // 13
     CacheSyncCompleted, // 14
     Error,              // 15
-    EntryRevalidated    // 16
+    EntryRevalidated,   // 16
+    CacheProgress       // 17 — streamed bytes/ranges grew for a key (gated + coalesced)
 };
 
 struct CacheEvent {
@@ -39,6 +40,12 @@ struct CacheEvent {
     int64_t freedBytes = 0;
     int64_t bytesReceived = 0;
     int64_t totalBytes = 0;  // 0 = unknown (server omitted Content-Length)
+    // CacheProgress payload: cachedBytes lands in `bytesReceived`, totalSize in
+    // `totalBytes`, percent in `percent`; the range that just changed is
+    // `[rangeStart, rangeStart+rangeLength)` so subscribers can update
+    // incrementally without re-reading the whole range map.
+    int64_t rangeStart = 0;
+    int64_t rangeLength = 0;
 };
 
 using EventListener = std::function<void(const CacheEvent&)>;

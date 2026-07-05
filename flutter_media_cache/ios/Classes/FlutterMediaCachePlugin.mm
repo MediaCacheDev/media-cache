@@ -1423,9 +1423,10 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
                 @"sizeBytes":     @(event.sizeBytes),
                 @"percent":       @(event.percent),
                 // `bytesReceived` / `totalBytes` are populated for
-                // `downloadProgress`; zero on every other event type.
-                // Carried so Dart `DownloadHandle.on(...)` can do
-                // byte-delta gating without a second round-trip.
+                // `downloadProgress` and `cacheProgress` (cachedBytes /
+                // totalSize); zero on other event types. Carried so Dart
+                // `DownloadHandle.on(...)` / `cacheProgressStream` can do
+                // byte-level updates without a second round-trip.
                 @"bytesReceived": @(event.bytesReceived),
                 @"totalBytes":    @(event.totalBytes),
             };

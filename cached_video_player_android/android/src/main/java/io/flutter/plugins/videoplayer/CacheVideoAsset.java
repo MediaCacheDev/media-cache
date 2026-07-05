@@ -35,6 +35,10 @@ final class CacheVideoAsset extends VideoAsset {
     // Explicit adaptive format ("hls" | "dash" | null) — wins over URL extension
     // sniffing (signed manifest URLs frequently have no file extension).
     @Nullable private final String formatOverride;
+    // Resolved cache key: an explicit `cacheKey` (else the normalised URL). Threaded
+    // into the streaming write/read path so a user-supplied key is honored for video
+    // identically to get()/put(). null falls back to the URL (URL-keyed default).
+    @Nullable private final String cacheKey;
     @Nullable private CacheDataSourceFactory dsFactory;
     // For HLS/DASH: the per-video member-store factory backing ExoPlayer. Owns a
     // VideoMemberStore (one cache entry per video) closed in destroyBackgroundSession().
@@ -42,7 +46,7 @@ final class CacheVideoAsset extends VideoAsset {
 
     CacheVideoAsset(@NonNull String uri, long cachePtr, int downloadMode, int cacheStrategy,
                     @Nullable GetOptions streamOptions, @Nullable String evictionGranularity,
-                    @Nullable String formatOverride) {
+                    @Nullable String formatOverride, @Nullable String cacheKey) {
         super(uri);
         this.cachePtr = cachePtr;
         this.downloadMode = downloadMode;
@@ -50,6 +54,7 @@ final class CacheVideoAsset extends VideoAsset {
         this.streamOptions = streamOptions;
         this.evictionGranularity = evictionGranularity;
         this.formatOverride = formatOverride;
+        this.cacheKey = cacheKey;
     }
 
     @NonNull
@@ -100,7 +105,7 @@ final class CacheVideoAsset extends VideoAsset {
             : new StreamingSessionOptions(
                 streamOptions, strategy, 0L, 0L, 0L, null, evictionGranularity);
         dsFactory = new CacheDataSourceFactory(
-            cachePtr, strategy, cs, sessionOptions, evictionGranularity);
+            cachePtr, strategy, cs, sessionOptions, evictionGranularity, cacheKey);
         return new ProgressiveMediaSource.Factory(dsFactory);
     }
 

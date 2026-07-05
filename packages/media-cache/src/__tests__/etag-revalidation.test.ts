@@ -274,6 +274,21 @@ describe("ETag Revalidation — 304 Handling", () => {
     cache.destroy();
   });
 
+  it("304 emits entryRevalidated on the bus (C++-core parity)", async () => {
+    const fetcher = conditionalFetcher('"v1"');
+    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
+
+    const revalidated: string[] = [];
+    cache.on("entryRevalidated", (e) => revalidated.push(e.key));
+
+    await cache.get(URL_A, { strategy: "cache-first" });
+    await new Promise((r) => setTimeout(r, 15));
+    await cache.get(URL_A, { strategy: "cache-first" });
+
+    expect(revalidated).toContain(URL_A);
+    cache.destroy();
+  });
+
   it("304 refreshes TTL when defaultTTL is set", async () => {
     const fetcher = conditionalFetcher('"v1"');
     const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0.01 });

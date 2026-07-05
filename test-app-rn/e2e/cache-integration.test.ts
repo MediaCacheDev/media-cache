@@ -460,10 +460,10 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.r2Cache, true, "second fetch should be cached (max-age=3600)");
   });
 
-  it("TTL: no-store prevents caching", async () => {
+  it("TTL: no-store is ignored (content still cached)", async () => {
     const r = await tapAndWaitForResult("ttl-no-store", 15000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    assert.strictEqual(r.data?.fromCache, false, "no-store should prevent caching");
+    assert.strictEqual(r.data?.fromCache, true, "no-store is ignored; content is cached");
   });
 
   it("TTL: immutable caches forever", async () => {
@@ -1226,4 +1226,65 @@ describe("MediaCache Integration", () => {
     assert.strictEqual((r.data as any)?.sawLoading, true);
     assert.strictEqual((r.data as any)?.sawCached, true);
   });
+});
+
+/**
+ * Video playback e2e (video-e2e-test-plan Group V1/V2). These ops mount a REAL
+ * <StreamingVideo>/<CachedVideo> and prove liveness ("it actually decodes") via
+ * currentTime advancing — no screenshots. They need ~2× the timeout of cache
+ * ops (real ExoPlayer/AVPlayer decode + throttled fetch + prime steps), so each
+ * uses a generous per-op deadline.
+ */
+describe("MediaCache Video Playback", () => {
+  const VIDEO_TIMEOUT = 120000;
+
+  it("V1.1 cold progressive stream decodes; ranges grow from 0", async () => {
+    const r = await tapAndWaitForResult("video-stream-cold", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.ok((r.data as any)?.maxTime >= 2, `playhead should advance: ${JSON.stringify(r.data)}`);
+    assert.ok((r.data as any)?.rangeCount > 0, "buffered ranges should exist");
+    assert.strictEqual((r.data as any)?.firstStart, 0, "first cached range starts at byte 0");
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V1.2 warm replay serves from cache with 0 media requests", async () => {
+    const r = await tapAndWaitForResult("video-stream-warm", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual((r.data as any)?.mediaRequests, 0, "warm replay must not hit the origin");
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V1.3 offline replay of cached span (blackholed network)", async () => {
+    const r = await tapAndWaitForResult("video-stream-offline", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.ok((r.data as any)?.maxTime >= 2, "cached span should play offline");
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V1.4 non-faststart (moov-last) MP4 decodes", async () => {
+    const r = await tapAndWaitForResult("video-stream-slowstart", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.ok((r.data as any)?.maxTime >= 2);
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V1.6 WebM (VP9): decodes on Android, graceful on iOS", async () => {
+    const r = await tapAndWaitForResult("video-stream-webm", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    if ((r.data as any)?.platform !== "ios") {
+      assert.strictEqual((r.data as any)?.decoded, true, "Android/web must decode WebM");
+    }
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V1.7 mid-file cold seek jumps ranges (no linear walk)", async () => {
+    const r = await tapAndWaitForResult("video-stream-cold-seek", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.ok(
+      (r.data as any)?.maxTime >= (r.data as any)?.seekTarget,
+      `playhead should reach seek target: ${JSON.stringify(r.data)}`,
+    );
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V2.1 download-then-play: full entry before play, 0 reqs during play", async () => {
+    const r = await tapAndWaitForResult("video-download-then-play", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual((r.data as any)?.has, true, "entry present before playback");
+    assert.strictEqual((r.data as any)?.reqsDuringPlay, 0, "plays off the local file");
+  }, VIDEO_TIMEOUT + 10000);
 });

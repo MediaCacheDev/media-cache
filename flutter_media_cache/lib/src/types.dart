@@ -239,7 +239,12 @@ enum EventType {
   cacheSyncOrphaned(13),
   cacheSyncCompleted(14),
   error(15),
-  entryRevalidated(16);
+  entryRevalidated(16),
+
+  /// 17 — streamed bytes/ranges grew for a key. Emitted by the core, gated on a
+  /// listener and coalesced per key by `progressIntervalMs`/`progressMinBytes`
+  /// (no polling). Payload: `bytesReceived` = cachedBytes, `totalBytes` = totalSize.
+  cacheProgress(17);
 
   final int value;
   const EventType(this.value);

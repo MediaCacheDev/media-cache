@@ -282,6 +282,8 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         ecfg.idleCacheDecay = config.idleCacheDecay;
         ecfg.videoChunking = config.videoChunking;
         eviction_ = std::make_unique<EvictionManager>(*index_, *store_, ecfg);
+        // Emit reason-tagged CacheEvicted (ttl/size) as entries are reaped.
+        eviction_->setEventEmitter(events_.get());
     }
 
     // Startup catch-up: run sweeps before markActive() resets the idle budget
@@ -361,6 +363,11 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
             streamBytesSinceEnforce_.store(0);
             eviction_->enforceSizeLimit();
         }
+
+        // First-class push for progressive streams: the write callback fires per
+        // HTTP chunk; maybeEmitCacheProgress gates on a live listener and
+        // coalesces, so this is a cheap no-op when nobody is watching.
+        maybeEmitCacheProgress(key, offset, static_cast<int64_t>(length));
 
         if (!config_.videoChunking.enabled) return;
         auto entry = index_->get(key);
@@ -1101,7 +1108,60 @@ void MediaCache::onCompositeCoverageChanged(const std::string& parentKey,
     // clean shutdown stays durable via MediaCache::~MediaCache → index_->persist()
     // and the CacheIndex destructor's final flush.
     index_->schedulePersist();
+
+    // Composite coverage grew → surface it as CacheProgress for the parent.
+    if (!change.evicted) {
+        maybeEmitCacheProgress(parentKey, change.offset, change.len);
+    }
 }
+
+void MediaCache::maybeEmitCacheProgress(const std::string& key,
+                                        int64_t rangeStart, int64_t rangeLength) {
+    if (!events_) return;
+    // Opt-in gate: no CacheProgress listener → do zero work (no index read, no
+    // range-map walk, no coalescer bookkeeping).
+    if (!events_->hasListenersFor(EventType::CacheProgress, key)) return;
+
+    int64_t cachedBytes = store_->getCachedBytes(key);
+    int64_t totalBytes = 0;
+    if (auto entry = index_->get(key); entry.has_value()) {
+        totalBytes = entry->totalSize;
+    }
+    bool terminal = (totalBytes > 0 && cachedBytes >= totalBytes);
+
+    // Emit-side coalescing: rate-limit by interval + byte-delta, per key. The
+    // terminal state always flushes so the final 100% is never dropped.
+    {
+        int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch())
+                            .count();
+        std::lock_guard<std::mutex> lk(progressMutex_);
+        auto& st = progressCoalescers_[key];
+        if (!terminal) {
+            bool intervalOk = (config_.progressIntervalMs <= 0) ||
+                              (nowMs - st.lastEmitMs >= config_.progressIntervalMs);
+            bool bytesOk = (config_.progressMinBytes <= 0) ||
+                           (cachedBytes - st.lastEmitBytes >= config_.progressMinBytes);
+            if (!(intervalOk && bytesOk)) return;
+        }
+        st.lastEmitMs = nowMs;
+        st.lastEmitBytes = cachedBytes;
+        if (terminal) progressCoalescers_.erase(key);
+    }
+
+    CacheEvent ev{};
+    ev.type = EventType::CacheProgress;
+    ev.key = key;
+    ev.bytesReceived = cachedBytes;
+    ev.totalBytes = totalBytes;
+    ev.percent = (totalBytes > 0)
+        ? static_cast<double>(cachedBytes) / static_cast<double>(totalBytes) * 100.0
+        : 0.0;
+    ev.rangeStart = rangeStart;
+    ev.rangeLength = rangeLength;
+    events_->emit(ev);
+}
+
 namespace {
 enum class WarmKind { Hls, Dash, Unknown };
 

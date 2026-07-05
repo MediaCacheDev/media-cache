@@ -127,6 +127,20 @@ void DownloadManager::emitRetryEvent(const RetryEvent& ev) {
 
 void DownloadManager::executeDownload(QueueEntry entry) {
     auto fireCancelled = [&]() {
+        // Surface the cancellation as a first-class event (parity across cores):
+        // gated on a live listener, snapshot the emitter under the lock.
+        EventEmitter* emitter;
+        {
+            std::lock_guard<std::mutex> lk(mutex_);
+            emitter = eventEmitter_;
+        }
+        if (emitter && emitter->hasListenersFor(EventType::DownloadCancelled,
+                                                entry.request.key)) {
+            CacheEvent ev{};
+            ev.type = EventType::DownloadCancelled;
+            ev.key = entry.request.key;
+            emitter->emit(ev);
+        }
         if (entry.onComplete) {
             DownloadResult result;
             result.key = entry.request.key;
@@ -678,7 +692,19 @@ void DownloadManager::cancelAll() {
         http_->cancel(url);
     }
 
+    EventEmitter* emitter;
+    {
+        std::lock_guard<std::mutex> lk(mutex_);
+        emitter = eventEmitter_;
+    }
     for (auto& entry : drained) {
+        if (emitter && emitter->hasListenersFor(EventType::DownloadCancelled,
+                                                entry.request.key)) {
+            CacheEvent ev{};
+            ev.type = EventType::DownloadCancelled;
+            ev.key = entry.request.key;
+            emitter->emit(ev);
+        }
         if (entry.onComplete) {
             DownloadResult result;
             result.key = entry.request.key;

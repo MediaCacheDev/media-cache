@@ -53,6 +53,20 @@ int EvictionManager::enforceSizeLimit() {
     return evictByPolicy(config_.maxCacheSize);
 }
 
+void EvictionManager::emitEvicted(const std::string& key,
+                                  const std::string& reason,
+                                  int64_t freedBytes) {
+    if (!events_) return;
+    if (!events_->hasListenersFor(EventType::CacheEvicted, key)) return;
+    CacheEvent ev{};
+    ev.type = EventType::CacheEvicted;
+    ev.key = key;
+    ev.reason = reason;
+    ev.freedBytes = freedBytes;
+    ev.sizeBytes = freedBytes;
+    events_->emit(ev);
+}
+
 int EvictionManager::evictExpired() {
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
@@ -67,8 +81,12 @@ int EvictionManager::evictExpired() {
             // toward the size budget, so evictByPolicy can reclaim them.
             continue;
         }
+        int64_t freed = entry.has_value() ? entry->cachedBytes : 0;
         store_.deleteAll(key);
         index_.remove(key);
+        // Expiry folds into CacheEvicted with reason "ttl" (parity with the JS
+        // core, which never emits a distinct CacheExpired event).
+        emitEvicted(key, "ttl", freed);
         count++;
     }
     return count;
@@ -174,8 +192,10 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
 
                 if (parent->chunks.empty()) {
                     // Last chunk gone — reclaim the parent entirely.
+                    int64_t freed = parent->cachedBytes;
                     store_.deleteAll(sc.parentKey);
                     index_.remove(sc.parentKey);
+                    emitEvicted(sc.parentKey, "size", freed);
                     count++;
                 } else {
                     index_.put(*parent);
@@ -221,13 +241,18 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
                 // If no chunks remain, remove parent too
                 auto remainingChunks = index_.getChunks(entry->parentKey);
                 if (remainingChunks.empty()) {
+                    int64_t freed = 0;
+                    if (auto p = index_.get(entry->parentKey); p.has_value())
+                        freed = p->cachedBytes;
                     store_.deleteAll(entry->parentKey);
                     index_.remove(entry->parentKey);
+                    emitEvicted(entry->parentKey, "size", freed);
                     count++;
                 }
             } else {
                 // Evicting a whole video or non-video entry
                 // Also remove all its chunks
+                int64_t freed = entry->cachedBytes;
                 auto chunks = index_.getChunks(key);
                 for (const auto& chunk : chunks) {
                     if (!chunk.parentKey.empty()) {
@@ -237,6 +262,7 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
                 index_.removeChunks(key);
                 store_.deleteAll(key);
                 index_.remove(key);
+                emitEvicted(key, "size", freed);
                 count++;
                 evictedAny = true;
             }

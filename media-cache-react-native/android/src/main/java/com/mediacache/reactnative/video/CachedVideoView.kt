@@ -50,10 +50,12 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     // ExoPlayer. Owns a VideoMemberStore (one cache entry per video) that MUST be
     // closed on teardown before the owning cache.
     private var videoMemberDsFactory: VideoMemberDataSourceFactory? = null
-    // Only poll/emit cache progress when JS has an onCacheProgress listener
-    // (mirrors the web cacheProgress subscriber-gating). Avoids per-tick JNI.
+    // Only subscribe/emit cache progress when JS has an onCacheProgress listener
+    // (mirrors the web cacheProgress subscriber-gating). Avoids idle native work.
     private var reportCacheProgress = false
-    private var lastCachedBytes = -1L
+    // Unsubscribe handle for the push-based core CACHE_PROGRESS subscription
+    // (no polling — the core pushes coalesced progress as bytes land).
+    private var cacheProgressUnsub: (() -> Unit)? = null
     private var isPaused = false
     private var showControls = true
     private var isMuted = false
@@ -219,7 +221,11 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     }
 
     fun setReportCacheProgress(report: Boolean) {
+        if (reportCacheProgress == report) return
         reportCacheProgress = report
+        // Toggle the live subscription so a listener attached/detached after the
+        // player was built takes effect immediately.
+        updateCacheProgressSubscription()
     }
 
     fun setResizeMode(mode: String) {
@@ -254,10 +260,9 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                 mc = MediaCache(CacheConfig(basePath = cacheDir))
                 ownedCache = mc
             }
-            // Retained so the progress loop can poll buffered byte ranges for the
-            // cache-progress push event.
+            // Retained so we can subscribe to the core CACHE_PROGRESS push event
+            // for this key (and unsubscribe on teardown).
             streamCache = mc
-            lastCachedBytes = -1L
 
             val adaptiveFormat = explicitFormat ?: detectAdaptiveFormat(url)
             exo = if (adaptiveFormat != null) {
@@ -279,8 +284,13 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                     .setMediaSourceFactory(DefaultMediaSourceFactory(dsf))
                     .build()
             } else {
+                // Pass the resolved cache key so the streaming write/read path
+                // uses it verbatim (not the URL) — honoring a user-supplied
+                // `cacheKey` end-to-end, so writes land under the same key the
+                // CACHE_PROGRESS subscription (and JS) read from.
                 val dsFactory = CacheDataSourceFactory(
-                    mc.getNativePtr(), downloadMode, cacheStrategy, streamOptions, evictionGranularity)
+                    mc.getNativePtr(), downloadMode, cacheStrategy, streamOptions,
+                    evictionGranularity, currentKey)
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
                     .build()
@@ -318,6 +328,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         player = exo
 
         startProgressReporting()
+        updateCacheProgressSubscription()
     }
 
     private var progressRunnable: Runnable? = null
@@ -333,7 +344,6 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                         })
                     }
                 }
-                maybeEmitCacheProgress()
                 postDelayed(this, 250)
             }
         }
@@ -341,36 +351,42 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     }
 
     /**
-     * Poll the cache for buffered byte ranges + total size and push an
-     * `onCacheProgress` event (the native parallel to the web `cacheProgress`).
-     * Gated on `reportCacheProgress` so it only runs when JS is listening, and
-     * skipped when the cached-byte count hasn't advanced since the last tick.
+     * (Re)wire the push-based cache-progress subscription. Subscribes to the
+     * first-class core `CACHE_PROGRESS` event for the resolved key — no polling:
+     * the core pushes coalesced progress (cachedBytes / totalSize / ranges) as
+     * streamed bytes land. Gated on `reportCacheProgress` so nothing runs unless
+     * JS attached an `onCacheProgress` listener. Idempotent: any prior
+     * subscription is torn down first.
      */
-    private fun maybeEmitCacheProgress() {
+    private fun updateCacheProgressSubscription() {
+        cacheProgressUnsub?.invoke()
+        cacheProgressUnsub = null
         if (!reportCacheProgress) return
         val mc = streamCache ?: return
         val key = currentKey ?: return
-        try {
-            val cached = mc.cachedBytes(key)
-            if (cached == lastCachedBytes) return
-            lastCachedBytes = cached
-            val total = com.mediacache.NativeBridge.getTotalSize(mc.getNativePtr(), key)
-            val ranges = mc.bufferedRanges(key)
-            val rangesArray = Arguments.createArray()
-            for (r in ranges) {
-                rangesArray.pushMap(Arguments.createMap().apply {
-                    putDouble("start", r.start.toDouble())
-                    putDouble("end", r.end.toDouble())
-                })
+        cacheProgressUnsub = try {
+            mc.onCacheProgress(key) { p ->
+                // The core callback may fire off the UI thread; hop back before
+                // emitting to JS.
+                post {
+                    val rangesArray = Arguments.createArray()
+                    for (r in p.ranges) {
+                        rangesArray.pushMap(Arguments.createMap().apply {
+                            putDouble("start", r.start.toDouble())
+                            putDouble("end", r.end.toDouble())
+                        })
+                    }
+                    emitEvent("onCacheProgress", Arguments.createMap().apply {
+                        putDouble("cachedBytes", p.cachedBytes.toDouble())
+                        putDouble("totalSize", p.totalSize.toDouble())
+                        putDouble("percent", p.percent)
+                        putArray("ranges", rangesArray)
+                    })
+                }
             }
-            emitEvent("onCacheProgress", Arguments.createMap().apply {
-                putDouble("cachedBytes", cached.toDouble())
-                putDouble("totalSize", total.toDouble())
-                putDouble("percent", if (total > 0) (cached.toDouble() / total.toDouble()) * 100.0 else 0.0)
-                putArray("ranges", rangesArray)
-            })
         } catch (_: Throwable) {
-            // best-effort: a missing entry / destroyed cache just skips this tick
+            // best-effort: a destroyed cache / missing entry just skips wiring
+            null
         }
     }
 
@@ -384,6 +400,9 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         pendingSetup = null
         progressRunnable?.let { removeCallbacks(it) }
         progressRunnable = null
+        // Drop the push subscription before releasing the cache it targets.
+        cacheProgressUnsub?.invoke()
+        cacheProgressUnsub = null
         playerView.player = null
         player?.release()
         player = null
@@ -391,7 +410,6 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         videoMemberDsFactory?.close()
         videoMemberDsFactory = null
         streamCache = null
-        lastCachedBytes = -1L
         ownedCache?.destroy()
         ownedCache = null
         activeUrl = null

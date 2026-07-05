@@ -103,6 +103,17 @@ struct MediaCacheConfig {
     VideoChunkingConfig videoChunking;
     VideoPrefetchDefaults videoPrefetch;
     /**
+     * Emit-side coalescing for the `CacheProgress` event on streamed writes.
+     * The core rate-limits `CacheProgress` per key so bindings crossing the
+     * JNI/FFI boundary don't pay one crossing per HTTP chunk. Mirrors the JS
+     * MSE `cacheInterval` (shared **100 ms** default). `progressMinBytes`
+     * (0 = off) additionally requires a minimum byte advance between emits.
+     * The terminal state (complete / 100%) is always flushed regardless.
+     * Only relevant while at least one `CacheProgress` listener is attached.
+     */
+    int progressIntervalMs = 100;
+    int64_t progressMinBytes = 0;
+    /**
      * Index↔data reconciliation. Mirrors the web `sync` config. `onStartup`
      * runs one reconcile after construction; `periodic` runs every `intervalMs`.
      * Both were previously dead (the engine existed but nothing drove it).
@@ -441,6 +452,15 @@ private:
     void onCompositeCoverageChanged(const std::string& parentKey,
                                     const CoverageChange& change);
 
+    // Emit the first-class CacheProgress event for `key` after a streamed write
+    // grew coverage by `[rangeStart, rangeStart+rangeLength)`. Gated on a live
+    // `CacheProgress` listener and coalesced per key by `progressIntervalMs` /
+    // `progressMinBytes` (config), so it stays cheap under high chunk rates. The
+    // terminal state (cachedBytes >= totalSize) always flushes. Cheap no-op when
+    // nobody is subscribed.
+    void maybeEmitCacheProgress(const std::string& key,
+                                int64_t rangeStart, int64_t rangeLength);
+
     // Shared put helpers (used by both `put()` and `putFromPath()`).
     std::string resolvePutKey(const std::string& urlOrEmpty,
                               const GetOptions& opts);
@@ -457,6 +477,19 @@ private:
     // data (see setDataWrittenCallback) instead of scanning the index on every
     // write. Loss-tolerant: a missed reset just enforces a little early/late.
     std::atomic<int64_t> streamBytesSinceEnforce_{0};
+
+    // Per-key emit-side coalescer state for the CacheProgress event. Tracks the
+    // last emit time + last emitted cachedBytes so we can throttle by
+    // `progressIntervalMs` and `progressMinBytes`. Entries are lightweight and
+    // cleared lazily when a key completes; a streaming app touches only its
+    // in-flight keys. Guarded by its own mutex (progress fires on worker
+    // threads, off the main API lock).
+    struct ProgressCoalescer {
+        int64_t lastEmitMs = 0;
+        int64_t lastEmitBytes = 0;
+    };
+    std::mutex progressMutex_;
+    std::unordered_map<std::string, ProgressCoalescer> progressCoalescers_;
 
     // Detached `prefetchStream` sessions, kept alive only until their head-warm
     // chain finishes enqueuing (the session's `startPrefetch` onComplete erases

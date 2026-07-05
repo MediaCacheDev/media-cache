@@ -299,12 +299,28 @@ void mc_unpin(mc_cache_t cache, const char* key);
 void mc_set_video_eviction_granularity(mc_cache_t cache, const char* key, const char* granularity);
 int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries);
 
-/* Events */
-typedef void (*mc_event_callback_t)(int event_type, const char* key,
-                                     int64_t size_bytes, double percent,
-                                     void* _Nullable user_data);
+/* Events — full struct payload (mirrors mc_event_t in mediacache.h). For
+   CacheProgress (event_type 17): bytes_received = cachedBytes,
+   total_bytes = totalSize, percent = 0..100, and
+   [range_start, range_start+range_length) is the range that just changed. */
+typedef struct {
+    int event_type;
+    const char* key;
+    int64_t size_bytes;
+    double percent;
+    const char* _Nullable reason;
+    int64_t freed_bytes;
+    int64_t bytes_received;
+    int64_t total_bytes;
+    int64_t range_start;
+    int64_t range_length;
+} mc_event_t;
+
+typedef void (*mc_event_callback_t)(const mc_event_t* ev, void* _Nullable user_data);
 int mc_on_event(mc_cache_t cache, int event_type,
                 mc_event_callback_t callback, void* _Nullable user_data);
+int mc_on_event_for_key(mc_cache_t cache, int event_type, const char* key,
+                        mc_event_callback_t callback, void* _Nullable user_data);
 void mc_remove_event(mc_cache_t cache, int listener_id);
 
 /* Custom eviction policy — wrap an app-provided IEvictionPolicy* into an opaque handle.

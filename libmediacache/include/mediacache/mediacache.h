@@ -706,9 +706,39 @@ int mc_warm_video_section(mc_cache_t cache, mc_video_member_t vms,
                           int* out_members_failed);
 
 // Events
-typedef void (*mc_event_callback_t)(int event_type, const char* key,
-                                     int64_t size_bytes, double percent, void* user_data);
-int mc_on_event(mc_cache_t cache, int event_type, mc_event_callback_t callback, void* user_data);
+//
+// The complete `CacheEvent` surfaced across the C ABI so every binding shares
+// one lossless path. `reason` is NULL when empty. For `CacheProgress`
+// (event_type 17): `bytes_received` = cachedBytes, `total_bytes` = totalSize,
+// `percent` = 0..100, and `[range_start, range_start+range_length)` is the
+// range that just changed. `key` is valid only for the callback's duration.
+typedef struct {
+    int event_type;
+    const char* key;
+    int64_t size_bytes;
+    double percent;
+    const char* reason;      // NULL when empty
+    int64_t freed_bytes;
+    int64_t bytes_received;
+    int64_t total_bytes;     // 0 = unknown
+    int64_t range_start;
+    int64_t range_length;
+} mc_event_t;
+
+typedef void (*mc_event_callback_t)(const mc_event_t* ev, void* user_data);
+
+// Subscribe to all events of `event_type`. Returns a listener id (>0) for
+// `mc_remove_event`, or -1 on error. Listeners are scoped to `cache` and are
+// automatically dropped on `mc_destroy` (no dangling callbacks / UAF).
+int mc_on_event(mc_cache_t cache, int event_type,
+                mc_event_callback_t callback, void* user_data);
+
+// As above, but scoped to a single cache `key` (native per-key fan-out; no
+// client-side filtering needed). Used by video views subscribing to
+// `CacheProgress` for the resource they render.
+int mc_on_event_for_key(mc_cache_t cache, int event_type, const char* key,
+                        mc_event_callback_t callback, void* user_data);
+
 void mc_remove_event(mc_cache_t cache, int listener_id);
 
 // ───────────────────────── Cache Plugins ─────────────────────────────

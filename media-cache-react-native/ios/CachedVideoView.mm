@@ -31,11 +31,10 @@
 // is supplied). Owns its native cache; released on teardown.
 @property (nonatomic, strong) MCKitCache *ownedKit;
 // Cache backing the active stream session (null in "file" mode) + its key,
-// used to poll buffered byte ranges for the cache-progress push event.
+// used to subscribe to the core CacheProgress push event for buffered ranges.
 @property (nonatomic, assign) mediacache::MediaCache* streamCache;
 @property (nonatomic, copy) NSString *streamKey;
 @property (nonatomic, assign) BOOL reportCacheProgress;
-@property (nonatomic, assign) long long lastCachedBytes;
 // SDK facade that produced the active player item + whether it's HLS, so
 // teardown can balance the refcounted HLS proxy acquire.
 @property (nonatomic, strong) MCKitCache *streamKit;
@@ -58,7 +57,12 @@
 - (void)setPlaybackRate:(float)rate;
 @end
 
-@implementation CachedVideoView
+@implementation CachedVideoView {
+    // Unsubscribe handle for the push-based core CacheProgress subscription
+    // (no polling — the core pushes coalesced progress as bytes land). Invoked
+    // before the backing cache is released.
+    std::function<void()> _cacheProgressUnsub;
+}
 
 - (instancetype)init {
     self = [super init];
@@ -81,7 +85,6 @@
         _streamCache = nullptr;
         _streamKey = nil;
         _reportCacheProgress = NO;
-        _lastCachedBytes = -1;
     }
     return self;
 }
@@ -208,12 +211,12 @@
                      evictionGranularity:evictionGranularity
                              optionsJSON:streamOptionsJson];
 
-        // Retain for teardown (proxy refcount balance) + cache-progress polling.
+        // Retain for teardown (proxy refcount balance) + cache-progress
+        // subscription (keyed by the resolved `key`, matching the write path).
         _streamKit = kit;
         _streamIsHLS = isHLS;
         _streamCache = (mediacache::MediaCache*)[kit cppHandle];
         _streamKey = key;
-        _lastCachedBytes = -1;
     }
 
     _player = [AVPlayer playerWithPlayerItem:item];
@@ -251,7 +254,6 @@
                 @"playableDuration": @(buffered),
             });
         }
-        [strongSelf maybeEmitCacheProgress];
     }];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -260,6 +262,10 @@
                                                object:item];
 
     [item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionNew context:nil];
+    // Play/pause push event (Android parity): AVPlayer.timeControlStatus flips to
+    // Playing once playback actually starts and to Paused/WaitingToPlay when it
+    // stalls or is paused — a real KVO signal, no polling.
+    [_player addObserver:self forKeyPath:@"timeControlStatus" options:NSKeyValueObservingOptionNew context:nil];
 
     _player.muted = _isMuted;
     _player.volume = _videoVolume;
@@ -271,39 +277,69 @@
             [_player play];
         }
     }
+
+    [self updateCacheProgressSubscription];
+}
+
+- (void)setReportCacheProgress:(BOOL)report {
+    if (_reportCacheProgress == report) return;
+    _reportCacheProgress = report;
+    // Toggle the live subscription so a listener attached/detached after the
+    // player was built takes effect immediately.
+    [self updateCacheProgressSubscription];
 }
 
 /**
- * Poll the cache for buffered byte ranges + total size and push an
- * `onCacheProgress` event (the native parallel to the web `cacheProgress`).
- * Gated on `reportCacheProgress` so it only runs when JS is listening, and
- * skipped when the cached-byte count hasn't advanced since the last tick.
+ * (Re)wire the push-based cache-progress subscription. Subscribes to the
+ * first-class core `CacheProgress` event for the resolved key — no polling: the
+ * core pushes coalesced progress (cachedBytes / totalSize) as streamed bytes
+ * land, and we pull the current `ranges` per push for the buffer bar. Gated on
+ * `reportCacheProgress` so nothing runs unless JS attached an `onCacheProgress`
+ * listener. Idempotent: any prior subscription is torn down first.
  */
-- (void)maybeEmitCacheProgress {
-    if (!_reportCacheProgress || !_onCacheProgress) return;
+- (void)updateCacheProgressSubscription {
+    if (_cacheProgressUnsub) { _cacheProgressUnsub(); _cacheProgressUnsub = nullptr; }
+    if (!_reportCacheProgress) return;
     mediacache::MediaCache *cache = _streamCache;
     NSString *key = _streamKey;
     if (cache == nullptr || key == nil) return;
+    std::string k = key.UTF8String;
+    __weak CachedVideoView *weakSelf = self;
     try {
-        std::string k = key.UTF8String;
-        auto meta = cache->getMetadata(k);
-        int64_t total = meta ? meta->totalSize : 0;
-        int64_t cached = meta ? meta->cachedBytes : 0;
-        if (cached == _lastCachedBytes) return;
-        _lastCachedBytes = cached;
-        std::vector<mediacache::ByteRange> ranges = cache->getBufferedRanges(k);
-        NSMutableArray *rangesArray = [NSMutableArray arrayWithCapacity:ranges.size()];
-        for (const auto &r : ranges) {
-            [rangesArray addObject:@{ @"start": @(r.start), @"end": @(r.end) }];
-        }
-        _onCacheProgress(@{
-            @"cachedBytes": @(cached),
-            @"totalSize": @(total),
-            @"percent": @(total > 0 ? ((double)cached / (double)total) * 100.0 : 0.0),
-            @"ranges": rangesArray,
-        });
+        _cacheProgressUnsub = cache->eventEmitter().onForKey(
+            mediacache::EventType::CacheProgress, k,
+            [weakSelf, cache, k](const mediacache::CacheEvent &ev) {
+                // The core callback may fire off the main thread. Pull ranges +
+                // totals here, then hop to main to emit to JS.
+                int64_t cached = ev.bytesReceived;
+                int64_t total = ev.totalBytes;
+                if (total <= 0) {
+                    try {
+                        auto meta = cache->getMetadata(k);
+                        if (meta) total = meta->totalSize;
+                    } catch (...) {}
+                }
+                NSMutableArray *rangesArray = [NSMutableArray array];
+                try {
+                    std::vector<mediacache::ByteRange> ranges = cache->getBufferedRanges(k);
+                    for (const auto &r : ranges) {
+                        [rangesArray addObject:@{ @"start": @(r.start), @"end": @(r.end) }];
+                    }
+                } catch (...) {}
+                double percent = total > 0 ? ((double)cached / (double)total) * 100.0 : 0.0;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    CachedVideoView *strongSelf = weakSelf;
+                    if (!strongSelf || !strongSelf.onCacheProgress) return;
+                    strongSelf.onCacheProgress(@{
+                        @"cachedBytes": @(cached),
+                        @"totalSize": @(total),
+                        @"percent": @(percent),
+                        @"ranges": rangesArray,
+                    });
+                });
+            });
     } catch (...) {
-        // best-effort: a missing entry / destroyed cache just skips this tick
+        // best-effort: a destroyed cache / missing entry just skips wiring
     }
 }
 
@@ -314,6 +350,11 @@
         if (item.status == AVPlayerItemStatusReadyToPlay && self.onLoad) {
             double dur = CMTimeGetSeconds(item.duration);
             self.onLoad(@{@"duration": @(dur)});
+        }
+    } else if ([keyPath isEqualToString:@"timeControlStatus"]) {
+        if (self.onPlaybackStateChanged) {
+            BOOL isPlaying = _player.timeControlStatus == AVPlayerTimeControlStatusPlaying;
+            self.onPlaybackStateChanged(@{@"isPlaying": @(isPlaying)});
         }
     }
 }
@@ -383,6 +424,8 @@
 }
 
 - (void)tearDown {
+    // Drop the push subscription before releasing the cache it targets.
+    if (_cacheProgressUnsub) { _cacheProgressUnsub(); _cacheProgressUnsub = nullptr; }
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if (_player && _timeObserver) {
         [_player removeTimeObserver:_timeObserver];
@@ -390,6 +433,10 @@
     }
     if (_player.currentItem) {
         @try { [_player.currentItem removeObserver:self forKeyPath:@"status"]; }
+        @catch (NSException *e) {}
+    }
+    if (_player) {
+        @try { [_player removeObserver:self forKeyPath:@"timeControlStatus"]; }
         @catch (NSException *e) {}
     }
     if (_playerVC) {
@@ -408,7 +455,6 @@
     _streamIsHLS = NO;
     _streamCache = nullptr;
     _streamKey = nil;
-    _lastCachedBytes = -1;
     // Dropping the facade frees the view-owned fallback cache (SDK-owns).
     _ownedKit = nil;
 }

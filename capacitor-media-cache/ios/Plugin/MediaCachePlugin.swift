@@ -116,6 +116,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let isHLS: Bool
         var timeObserverToken: Any?
         var statusObservation: NSKeyValueObservation?
+        // Cancels the push-based core CacheProgress subscription (streaming tier).
+        // Invoked on teardown before the backing cache is released.
+        var cacheProgressCancel: (() -> Void)?
         var isFullscreen = false
         var savedFrame: CGRect = .zero
         // Desired playback speed, applied on play() (AVPlayer.play() forces 1.0).
@@ -1092,7 +1095,19 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
 
-            let cacheKey = url.absoluteString
+            // Resolve the cache key exactly as get()/put() do: an explicit
+            // options.cacheKey wins, else the URL is normalised honoring
+            // includeQueryString. Keys the streaming write/read path and the
+            // CacheProgress subscription identically to the rest of the API, so a
+            // user-supplied cacheKey is honored for video too.
+            let keyOpts = call.getObject("options") ?? [:]
+            let ckRaw = keyOpts["cacheKey"] as? String
+            let explicitKey: String? = (ckRaw?.isEmpty == false) ? ckRaw : nil
+            let cacheKey = isDownload
+                ? url.absoluteString
+                : cache.cacheKey(forUrl: urlString, options: GetOptions(
+                    cacheKey: explicitKey,
+                    includeQueryString: keyOpts["includeQueryString"] as? Bool))
             let isHLS: Bool
             if let fmt = formatOverride, !fmt.isEmpty {
                 isHLS = fmt == "hls"
@@ -1113,6 +1128,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             } else {
                 playerItem = cache.playerItem(
                     for: url,
+                    key: cacheKey,
                     isHLS: isHLS,
                     options: streamOptions ?? StreamingSessionOptions()
                 )
@@ -1147,13 +1163,13 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             let playerId = self.genId("player")
             self.playerTouchEnabled[playerId] = true
 
-            // Track cached bytes across ticks so cache-progress is only emitted
-            // when it actually advances (mirrors the web subscriber-gating).
-            var lastCachedBytes: Int64 = -1
+            // Playhead loop: AVPlayer position isn't event-driven, so the playback
+            // tick (currentTime/duration/isPlaying) stays a light poll. Cache
+            // progress is NOT polled here — it rides the push subscription below.
             let timeToken = player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
                 queue: .main
-            ) { [weak self, weak player, weak cache] time in
+            ) { [weak self, weak player] time in
                 guard let self = self, let player = player else { return }
                 let ct = time.seconds.isNaN ? 0 : time.seconds
                 let dur = player.currentItem?.duration.seconds ?? 0
@@ -1165,27 +1181,25 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     "isPlaying": player.rate > 0,
                     "cacheKey": cacheKey,
                 ])
+            }
 
-                // Cache progress (byte ranges) — streaming tier only; the
-                // download tier plays a finished local file with no live cache.
-                if !isDownload, let cache = cache,
-                   let entry = cache.getEntry(for: cacheKey) {
-                    let cached = entry.cachedBytes
-                    if cached != lastCachedBytes {
-                        lastCachedBytes = cached
-                        let total = entry.totalSize
-                        let ranges = cache.bufferedRanges(for: cacheKey).map {
-                            ["start": $0.start, "end": $0.end]
-                        }
-                        self.notifyListeners("videoCacheProgress", data: [
-                            "playerId": playerId,
-                            "cachedBytes": cached,
-                            "totalSize": total,
-                            "percent": total > 0 ? (Double(cached) / Double(total)) * 100.0 : 0.0,
-                            "ranges": ranges,
-                            "cacheKey": cacheKey,
-                        ])
-                    }
+            // Cache progress (byte ranges) — streaming tier only; the download
+            // tier plays a finished local file with no live cache. Push-based:
+            // the core emits coalesced .cacheProgress as bytes land, keyed by the
+            // resolved cacheKey (no polling).
+            var cacheProgressCancel: (() -> Void)?
+            if !isDownload {
+                cacheProgressCancel = cache.onCacheProgress(for: cacheKey) { [weak self] progress in
+                    guard let self = self else { return }
+                    let ranges = progress.ranges.map { ["start": $0.start, "end": $0.end] }
+                    self.notifyListeners("videoCacheProgress", data: [
+                        "playerId": playerId,
+                        "cachedBytes": progress.cachedBytes,
+                        "totalSize": progress.totalSize,
+                        "percent": progress.percent,
+                        "ranges": ranges,
+                        "cacheKey": cacheKey,
+                    ])
                 }
             }
 
@@ -1218,6 +1232,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 isHLS: isHLS,
                 timeObserverToken: timeToken,
                 statusObservation: statusObs,
+                cacheProgressCancel: cacheProgressCancel,
                 playbackRate: rate
             )
             if loop { self.setPlayerLoop(playerId: playerId, enabled: true) }
@@ -1450,6 +1465,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         holder.statusObservation?.invalidate()
         holder.statusObservation = nil
+        // Drop the push subscription before the cache it targets is torn down.
+        holder.cacheProgressCancel?()
+        holder.cacheProgressCancel = nil
         if let obs = holder.loopObserver {
             NotificationCenter.default.removeObserver(obs)
             holder.loopObserver = nil

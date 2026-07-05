@@ -174,6 +174,53 @@ test.describe('RN Web — GetOptions', () => {
   });
 });
 
+test.describe('RN Web — video playback', () => {
+  // Real MSE decode of the web `<StreamingVideo>`/`<CachedVideo>` build against
+  // the :4567 media fixtures. Same op-ids Detox drives on native. Decode +
+  // priming needs a bigger budget than the byte-level ops above.
+  test.beforeEach(async ({ page }) => {
+    test.slow();
+    await gotoApp(page);
+  });
+
+  test('V1.1 cold progressive stream decodes; ranges grow from 0', async ({
+    page,
+  }) => {
+    const r = await run(page, 'video-stream-cold');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as { maxTime: number; rangeCount: number };
+    expect(d.maxTime).toBeGreaterThanOrEqual(2);
+    expect(d.rangeCount).toBeGreaterThan(0);
+  });
+
+  test('V1.2 warm replay serves from cache with 0 media requests', async ({
+    page,
+  }) => {
+    const r = await run(page, 'video-stream-warm');
+    expect(r.ok, r.error).toBe(true);
+    expect((r.data as { mediaRequests: number }).mediaRequests).toBe(0);
+  });
+
+  test('V1.4 non-faststart (moov-last) MP4 decodes', async ({ page }) => {
+    const r = await run(page, 'video-stream-slowstart');
+    expect(r.ok, r.error).toBe(true);
+  });
+
+  test('V1.6 WebM (VP9) decodes on Chromium', async ({ page }) => {
+    const r = await run(page, 'video-stream-webm');
+    expect(r.ok, r.error).toBe(true);
+    expect((r.data as { decoded: boolean }).decoded).toBe(true);
+  });
+
+  test('V2.1 download-then-play: full entry, 0 reqs during play', async ({
+    page,
+  }) => {
+    const r = await run(page, 'video-download-then-play');
+    expect(r.ok, r.error).toBe(true);
+    expect((r.data as { has: boolean }).has).toBe(true);
+  });
+});
+
 test.describe('RN Web — registry sanity', () => {
   test('exposes a non-empty op list', async ({ page }) => {
     await gotoApp(page);

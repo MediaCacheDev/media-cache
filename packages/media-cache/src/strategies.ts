@@ -741,6 +741,11 @@ async function doFetchAndStoreLeader(
     ctx.metadata.set(key, existingEntry);
     await ctx.metadata.persist();
 
+    // Parity with the C++ core: surface a successful conditional revalidation
+    // (304) as a first-class bus event, not just handle state, so SWR is
+    // observable identically across cores.
+    ctx.emitter.emit({ type: "entryRevalidated", timestamp: Date.now(), key, url });
+
     return buildResult(key, existingEntry, "revalidated", true, ctx.storage);
   }
 

@@ -61,7 +61,14 @@ class CacheDataSourceFactory @JvmOverloads constructor(
     /** Optional per-session streaming option bundle applied to the streamed entry. */
     private val streamOptions: StreamingSessionOptions? = null,
     /** Optional per-call eviction granularity ("chunk" | "video"). */
-    private val evictionGranularity: String? = null
+    private val evictionGranularity: String? = null,
+    /**
+     * Resolved cache key for the streamed entry. When set, it is used as the
+     * native cache key (writes/reads/events) instead of the request URL — so a
+     * user-supplied `cacheKey` is honored end-to-end, identically to `get()` and
+     * to iOS. `null` falls back to the URL (URL-keyed default).
+     */
+    private val cacheKey: String? = null
 ) : DataSource.Factory {
     @Volatile var activeDataSource: CacheDataSource? = null
         private set
@@ -76,7 +83,7 @@ class CacheDataSourceFactory @JvmOverloads constructor(
 
     override fun createDataSource(): DataSource {
         val ds = CacheDataSource(nativeCachePtr, downloadMode, cacheStrategy, this,
-                                 streamOptions, evictionGranularity)
+                                 streamOptions, evictionGranularity, cacheKey)
         activeDataSource = ds
         return ds
     }
@@ -114,7 +121,9 @@ class CacheDataSource(
     /** Optional per-session streaming option bundle applied to the streamed entry. */
     private val streamOptions: StreamingSessionOptions? = null,
     /** Optional per-call eviction granularity ("chunk" | "video"). */
-    private val evictionGranularity: String? = null
+    private val evictionGranularity: String? = null,
+    /** Resolved cache key; when set, overrides the URL as the native cache key. */
+    private val explicitKey: String? = null
 ) : BaseDataSource(/* isNetwork= */ true) {
 
     private var currentKey = ""
@@ -164,8 +173,14 @@ class CacheDataSource(
     }
 
     override fun open(dataSpec: DataSpec): Long {
-        currentKey = dataSpec.uri.toString()
+        // Honor a user-supplied cacheKey end-to-end: the native cache key is the
+        // resolved key (writes/reads/CacheProgress all agree), while the URL is
+        // used only for fetching. Falls back to the URL when no key is set
+        // (URL-keyed default). This is the key-alignment fix behind the V1.1
+        // cache-progress bug — writes previously landed under the URL while JS
+        // read under the resolved key.
         currentUrl = dataSpec.uri.toString()
+        currentKey = explicitKey?.takeIf { it.isNotEmpty() } ?: currentUrl
         currentOffset = dataSpec.position
         readCount = 0
 

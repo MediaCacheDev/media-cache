@@ -23,15 +23,67 @@ struct SessionWrapper {
     std::shared_ptr<StreamingSession> session;
 };
 
-struct EventListenerState {
+// Per-cache listener bucket. Each cache owns its own unsubscribe table so
+// `mc_destroy` can drop every listener for that cache — eliminating the global
+// shared registry's use-after-free window (callbacks firing / ids resolving
+// against a freed emitter).
+struct CacheListeners {
     std::mutex mutex;
-    int nextId = 1;
     std::unordered_map<int, std::function<void()>> unsubscribers;
 };
 
-EventListenerState& getEventState() {
-    static EventListenerState state;
-    return state;
+struct EventRegistry {
+    std::mutex mutex;
+    int nextId = 1;  // global id space so mc_remove_event(cache,id) stays simple
+    std::unordered_map<MediaCache*, std::shared_ptr<CacheListeners>> byCache;
+};
+
+EventRegistry& getEventRegistry() {
+    static EventRegistry reg;
+    return reg;
+}
+
+std::shared_ptr<CacheListeners> listenersFor(MediaCache* mc, bool create) {
+    auto& reg = getEventRegistry();
+    std::lock_guard<std::mutex> lk(reg.mutex);
+    auto it = reg.byCache.find(mc);
+    if (it != reg.byCache.end()) return it->second;
+    if (!create) return nullptr;
+    auto bucket = std::make_shared<CacheListeners>();
+    reg.byCache[mc] = bucket;
+    return bucket;
+}
+
+int nextListenerId() {
+    auto& reg = getEventRegistry();
+    std::lock_guard<std::mutex> lk(reg.mutex);
+    return reg.nextId++;
+}
+
+// Store an unsubscribe under a fresh id in the cache's bucket; returns the id.
+int storeUnsub(MediaCache* mc, std::function<void()> unsub) {
+    auto bucket = listenersFor(mc, /*create=*/true);
+    int id = nextListenerId();
+    std::lock_guard<std::mutex> lk(bucket->mutex);
+    bucket->unsubscribers[id] = std::move(unsub);
+    return id;
+}
+
+// Marshal a C++ CacheEvent into the flat C struct for the callback.
+void invokeCallback(mc_event_callback_t callback, void* user_data,
+                    const CacheEvent& ev) {
+    mc_event_t out{};
+    out.event_type = static_cast<int>(ev.type);
+    out.key = ev.key.c_str();
+    out.size_bytes = ev.sizeBytes;
+    out.percent = ev.percent;
+    out.reason = ev.reason.empty() ? nullptr : ev.reason.c_str();
+    out.freed_bytes = ev.freedBytes;
+    out.bytes_received = ev.bytesReceived;
+    out.total_bytes = ev.totalBytes;
+    out.range_start = ev.rangeStart;
+    out.range_length = ev.rangeLength;
+    callback(&out, user_data);
 }
 
 MediaCache* cast(mc_cache_t c) {
@@ -322,7 +374,18 @@ mc_cache_t mc_create(const mc_config_t* config) {
 }
 
 void mc_destroy(mc_cache_t cache) {
-    delete cast(cache);
+    auto* mc = cast(cache);
+    // Drop this cache's C-ABI listeners first. Erasing the bucket destroys the
+    // stored unsubscribe closures WITHOUT invoking them — the emitter they
+    // reference is about to be destroyed with the MediaCache, so there is
+    // nothing (and no reason) to detach. This closes the use-after-free window
+    // where a late mc_remove_event(cache, id) would resolve against freed state.
+    {
+        auto& reg = getEventRegistry();
+        std::lock_guard<std::mutex> lk(reg.mutex);
+        reg.byCache.erase(mc);
+    }
+    delete mc;
 }
 
 // --- Get / Has ---
@@ -1235,34 +1298,39 @@ int mc_warm_video_section(mc_cache_t cache, mc_video_member_t vms,
 
 int mc_on_event(mc_cache_t cache, int event_type, mc_event_callback_t callback,
                 void* user_data) {
-    auto& state = getEventState();
-    std::lock_guard<std::mutex> lock(state.mutex);
-
+    auto* mc = cast(cache);
+    if (!mc || !callback) return -1;
     EventType et = static_cast<EventType>(event_type);
-    auto unsub = cast(cache)->on(et, [callback, user_data](const CacheEvent& ev) {
-        callback(
-            static_cast<int>(ev.type),
-            ev.key.c_str(),
-            ev.sizeBytes,
-            ev.percent,
-            user_data
-        );
+    auto unsub = mc->on(et, [callback, user_data](const CacheEvent& ev) {
+        invokeCallback(callback, user_data, ev);
     });
-
-    int id = state.nextId++;
-    state.unsubscribers[id] = std::move(unsub);
-    return id;
+    return storeUnsub(mc, std::move(unsub));
 }
 
-void mc_remove_event(mc_cache_t /*cache*/, int listener_id) {
-    auto& state = getEventState();
-    std::lock_guard<std::mutex> lock(state.mutex);
+int mc_on_event_for_key(mc_cache_t cache, int event_type, const char* key,
+                        mc_event_callback_t callback, void* user_data) {
+    auto* mc = cast(cache);
+    if (!mc || !callback || !key) return -1;
+    EventType et = static_cast<EventType>(event_type);
+    auto unsub = mc->eventEmitter().onForKey(et, key,
+        [callback, user_data](const CacheEvent& ev) {
+            invokeCallback(callback, user_data, ev);
+        });
+    return storeUnsub(mc, std::move(unsub));
+}
 
-    auto it = state.unsubscribers.find(listener_id);
-    if (it != state.unsubscribers.end()) {
-        it->second();
-        state.unsubscribers.erase(it);
+void mc_remove_event(mc_cache_t cache, int listener_id) {
+    auto bucket = listenersFor(cast(cache), /*create=*/false);
+    if (!bucket) return;
+    std::function<void()> unsub;
+    {
+        std::lock_guard<std::mutex> lk(bucket->mutex);
+        auto it = bucket->unsubscribers.find(listener_id);
+        if (it == bucket->unsubscribers.end()) return;
+        unsub = std::move(it->second);
+        bucket->unsubscribers.erase(it);
     }
+    if (unsub) unsub();  // detaches from the (still-alive) emitter
 }
 
 // --- Connectivity ---

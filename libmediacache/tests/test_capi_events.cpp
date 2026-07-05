@@ -1,0 +1,146 @@
+// Phase 2 (event-emission plan §4): the widened, struct-based C ABI event
+// surface — `mc_on_event` / `mc_on_event_for_key` deliver the full `mc_event_t`
+// payload, `mc_remove_event` detaches, and per-cache listeners are dropped on
+// `mc_destroy` (no use-after-free).
+
+#include <gtest/gtest.h>
+#include <mediacache/mediacache.h>
+#include <atomic>
+#include <cstring>
+#include <filesystem>
+#include <numeric>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// EventType numeric taxonomy (mirrors mediacache/event_emitter.h).
+constexpr int kCacheStored = 8;
+constexpr int kCacheProgress = 17;
+
+struct Capture {
+    std::atomic<int> count{0};
+    int lastType = -1;
+    std::string lastKey;
+    int64_t lastSize = 0;
+    int64_t lastBytesReceived = 0;
+    int64_t lastTotalBytes = 0;
+    std::string lastReason;
+};
+
+void onEvent(const mc_event_t* ev, void* user) {
+    auto* c = static_cast<Capture*>(user);
+    c->count++;
+    c->lastType = ev->event_type;
+    c->lastKey = ev->key ? ev->key : "";
+    c->lastSize = ev->size_bytes;
+    c->lastBytesReceived = ev->bytes_received;
+    c->lastTotalBytes = ev->total_bytes;
+    c->lastReason = ev->reason ? ev->reason : "";
+}
+
+class CapiEventsTest : public ::testing::Test {
+protected:
+    fs::path testDir_;
+    mc_cache_t cache_ = nullptr;
+
+    void SetUp() override {
+        testDir_ = fs::temp_directory_path() / "mediacache_test_capi_events";
+        fs::remove_all(testDir_);
+        fs::create_directories(testDir_);
+        mc_config_t cfg;
+        std::memset(&cfg, 0, sizeof(cfg));
+        std::string base = testDir_.string();
+        cfg.base_path = base.c_str();
+        cfg.default_ttl = MC_TTL_UNSET;
+        cache_ = mc_create(&cfg);
+        ASSERT_NE(cache_, nullptr);
+    }
+    void TearDown() override {
+        if (cache_) mc_destroy(cache_);
+        fs::remove_all(testDir_);
+    }
+
+    static std::vector<uint8_t> makeData(size_t n, uint8_t start = 0) {
+        std::vector<uint8_t> v(n);
+        std::iota(v.begin(), v.end(), start);
+        return v;
+    }
+};
+
+// mc_put emits CacheStored with the full struct payload.
+TEST_F(CapiEventsTest, OnEventDeliversFullStructOnPut) {
+    Capture cap;
+    int id = mc_on_event(cache_, kCacheStored, onEvent, &cap);
+    ASSERT_GT(id, 0);
+
+    auto data = makeData(256, 3);
+    char keyOut[256];
+    ASSERT_EQ(mc_put(cache_, "https://ex.com/a.bin", data.data(),
+                     static_cast<int64_t>(data.size()), nullptr, keyOut, sizeof(keyOut)),
+              0);
+
+    EXPECT_GE(cap.count.load(), 1);
+    EXPECT_EQ(cap.lastType, kCacheStored);
+    EXPECT_EQ(cap.lastKey, "https://ex.com/a.bin");
+    EXPECT_EQ(cap.lastSize, 256);
+
+    mc_remove_event(cache_, id);
+}
+
+// mc_remove_event detaches — no further deliveries.
+TEST_F(CapiEventsTest, RemoveEventStopsDelivery) {
+    Capture cap;
+    int id = mc_on_event(cache_, kCacheStored, onEvent, &cap);
+    ASSERT_GT(id, 0);
+    mc_remove_event(cache_, id);
+
+    auto data = makeData(64, 1);
+    char keyOut[256];
+    mc_put(cache_, "https://ex.com/b.bin", data.data(), data.size(), nullptr,
+           keyOut, sizeof(keyOut));
+
+    EXPECT_EQ(cap.count.load(), 0);
+}
+
+// Per-key subscription only fires for the matching key, and CacheProgress
+// carries cachedBytes/totalBytes as composite coverage grows.
+TEST_F(CapiEventsTest, OnEventForKeyScopesToKeyAndCarriesProgress) {
+    Capture cap;
+    int id = mc_on_event_for_key(cache_, kCacheProgress, "vid", onEvent, &cap);
+    ASSERT_GT(id, 0);
+
+    // Writing composite members grows parent coverage → CacheProgress("vid").
+    auto a = makeData(1000, 1);
+    auto b = makeData(1000, 2);
+    mc_composite_write_member(cache_, "vid", "s0", a.data(), a.size(), MC_TTL_UNSET);
+    mc_composite_write_member(cache_, "vid", "s1", b.data(), b.size(), MC_TTL_UNSET);
+    // A different parent must not reach the "vid" per-key listener.
+    mc_composite_write_member(cache_, "other", "s0", a.data(), a.size(), MC_TTL_UNSET);
+
+    EXPECT_GE(cap.count.load(), 1);
+    EXPECT_EQ(cap.lastType, kCacheProgress);
+    EXPECT_EQ(cap.lastKey, "vid");
+    EXPECT_GT(cap.lastBytesReceived, 0);
+
+    mc_remove_event(cache_, id);
+}
+
+// A late mc_remove_event after mc_destroy must not crash (per-cache registry
+// erased on destroy — the id no longer resolves against freed state).
+TEST_F(CapiEventsTest, RemoveAfterDestroyIsSafe) {
+    Capture cap;
+    int id = mc_on_event(cache_, kCacheStored, onEvent, &cap);
+    ASSERT_GT(id, 0);
+
+    mc_destroy(cache_);
+    cache_ = nullptr;
+
+    // No-op, must not touch freed emitter state.
+    mc_remove_event(reinterpret_cast<mc_cache_t>(0x1), id);
+    SUCCEED();
+}
+
+}  // namespace

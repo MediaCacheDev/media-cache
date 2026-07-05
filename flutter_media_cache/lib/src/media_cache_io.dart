@@ -1945,28 +1945,28 @@ class MediaCache {
   }
 
   /// Push subscription for **cache** progress on a streamed/cached [key],
-  /// enriched with the cached byte [ranges]. Turns the pull
-  /// `bufferedRanges`/`getEntry` API into a stream so a "bring-your-own player"
-  /// app can drive a buffer bar without polling. Built on [eventStream] filtered
-  /// to per-key download progress; each event pulls the current ranges + total
-  /// size and is de-duped on cached bytes. Mirrors the web `cacheProgress`
-  /// event shape.
+  /// enriched with the cached byte [ranges]. Built on the first-class,
+  /// emit-side-coalesced core [EventType.cacheProgress] event (no client
+  /// polling): the core pushes cachedBytes (`bytesReceived`) + totalSize
+  /// (`totalBytes`) as streamed bytes land, coalesced per key by
+  /// `progressIntervalMs`. Each event pulls the current [ranges] (bounded by the
+  /// coalescer) so a "bring-your-own player" app can drive a buffer bar. Mirrors
+  /// the web `cacheProgress` event shape.
+  ///
+  /// Note: on desktop FFI the core event bridge is required; the legacy
+  /// metric-delta poll cannot reconstruct [EventType.cacheProgress].
   Stream<CacheProgress> cacheProgressStream(
     String key, {
     Duration interval = const Duration(milliseconds: 250),
   }) {
     _checkDisposed();
-    int lastCached = -1;
     return eventStream(interval: interval)
-        .where((e) => e.type == EventType.downloadProgress && e.key == key)
-        .asyncMap<CacheProgress?>((e) async {
-          final entry = await getEntry(key);
-          final cached = entry?.cachedBytes ?? e.bytesReceived;
-          if (cached == lastCached) return null;
-          lastCached = cached;
-          final total = (entry != null && entry.totalSize > 0)
-              ? entry.totalSize
-              : await getTotalSize(key);
+        .where((e) => e.type == EventType.cacheProgress && e.key == key)
+        .asyncMap<CacheProgress>((e) async {
+          // CacheProgress payload: bytesReceived = cachedBytes,
+          // totalBytes = totalSize (0 = unknown → fall back to the entry).
+          final cached = e.bytesReceived;
+          final total = e.totalBytes > 0 ? e.totalBytes : await getTotalSize(key);
           return CacheProgress(
             key: key,
             cachedBytes: cached,
@@ -1974,9 +1974,7 @@ class MediaCache {
             percent: total > 0 ? (cached / total) * 100.0 : 0.0,
             ranges: await bufferedRanges(key),
           );
-        })
-        .where((p) => p != null)
-        .cast<CacheProgress>();
+        });
   }
 
   /// Watch a URL as a reactive [Stream] of [CachedMediaState].

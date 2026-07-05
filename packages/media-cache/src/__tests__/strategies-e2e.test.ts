@@ -744,4 +744,28 @@ describe("Strategy E2E — cancellation", () => {
 
     await expect(handle).rejects.toThrow();
   });
+
+  it("cancelling a download emits downloadCancelled on the bus (C++-core parity)", async () => {
+    const slowFetcher = vi.fn((_url: string, init?: RequestInit) => {
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => resolve(new Response("ok")), 10000);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(new DOMException("The operation was aborted.", "AbortError"));
+        });
+      });
+    });
+
+    cache = createMediaCache({ storage, request: slowFetcher });
+
+    const cancelled: string[] = [];
+    cache.on("downloadCancelled", (e) => cancelled.push(e.key));
+
+    const handle = cache.get(URL_A);
+    await new Promise((r) => setTimeout(r, 10));
+    handle.cancel();
+    await expect(handle).rejects.toThrow();
+
+    expect(cancelled).toContain(URL_A);
+  });
 });

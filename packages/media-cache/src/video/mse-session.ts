@@ -36,6 +36,11 @@ export interface VideoSessionConfig {
   cacheKey?: string;
   chunkSize?: number;
   feedInterval?: number;
+  /**
+   * Emit-side coalescing cadence (ms) for `cacheProgress` on the stream handle.
+   * Default **100 ms** — the shared cross-core progress cadence (matches the
+   * native C++ core's `progressIntervalMs`).
+   */
   cacheInterval?: number;
   /** Bytes to prefetch before playback starts (fast-start). Falls back to cache.videoPrefetch.prefetchBytes. */
   prefetchBytes?: number;
@@ -272,7 +277,7 @@ export function createVideoSession(
     cacheKey = url,
     chunkSize = 128 * 1024,
     feedInterval = 80,
-    cacheInterval = 120,
+    cacheInterval = 100,
     pauseOnPause = false,
     teeCapacity,
     teeSeconds,

@@ -442,13 +442,15 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
+      // `Cache-Control: no-store` is intentionally IGNORED — fetching through
+      // MediaCache is intent to cache; use `network-only` to opt out of storage.
       id: 'ttl-no-store',
-      label: 'TTL: no-store skips cache',
+      label: 'TTL: no-store is ignored (cached)',
       fn: async (): Promise<Result> => {
         await MediaCache.clear({ cacheId });
         await MediaCache.get({ cacheId, url: `${TEST_SERVER}/ttl/no-store` });
         const r2 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/ttl/no-store` });
-        return { ok: r2 !== null && !r2.fromCache, data: { fromCache: r2?.fromCache } };
+        return { ok: r2 !== null && r2.fromCache, data: { fromCache: r2?.fromCache } };
       },
     },
     {

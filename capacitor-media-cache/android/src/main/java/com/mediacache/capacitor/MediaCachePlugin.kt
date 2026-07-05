@@ -104,6 +104,9 @@ class MediaCachePlugin : Plugin() {
         // player. Owns a VideoMemberStore (one cache entry per video) that MUST be
         // closed on teardown before the owning cache.
         val videoMemberDsFactory: VideoMemberDataSourceFactory? = null,
+        // Unsubscribe handle for the push-based core CACHE_PROGRESS subscription
+        // (streaming tier). Must be invoked before the owning cache is destroyed.
+        val cacheProgressUnsub: (() -> Unit)? = null,
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -1421,7 +1424,6 @@ class MediaCachePlugin : Plugin() {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val url = call.getString("url") ?: return call.reject("url required")
-        val cacheKey = url
         val isBehind = call.getString("playerPosition") == "behind"
         // Download-then-play (simple tier): caller already ran get(); `localSrc`
         // is the finished local file. Play it with a plain ExoPlayer (default
@@ -1450,6 +1452,19 @@ class MediaCachePlugin : Plugin() {
         }
         val evictionGranularity = opts?.optString("evictionGranularity", "")?.ifEmpty { null }
         val cacheStrategy = mapStrategy(opts?.optString("strategy", "cache-first") ?: "cache-first")
+        // Resolve the cache key exactly as get()/put() do: an explicit
+        // `options.cacheKey` wins, otherwise the URL is the key (with the
+        // `includeQueryString` cache-default applied). This keys the streaming
+        // write/read path and the CACHE_PROGRESS subscription identically to the
+        // rest of the API, so a user-supplied cacheKey is honored for video too.
+        val cacheKey = if (isDownload) url else cache.cacheKey(
+            url,
+            com.mediacache.GetOptions(
+                cacheKey = opts?.optString("cacheKey", "")?.ifEmpty { null },
+                includeQueryString = if (opts?.has("includeQueryString") == true)
+                    opts.optBoolean("includeQueryString") else null,
+            )
+        )
         // Adaptive-streaming format: explicit `options.format` ("hls" | "dash")
         // wins over URL-extension sniffing (signed manifest URLs often have no
         // .m3u8/.mpd extension). null → progressive (CacheDataSource).
@@ -1498,7 +1513,8 @@ class MediaCachePlugin : Plugin() {
                     }
             } else {
                 val factory = CacheDataSourceFactory(
-                    cache.getNativePtr(), strategy, cacheStrategy, streamOptions, evictionGranularity)
+                    cache.getNativePtr(), strategy, cacheStrategy, streamOptions,
+                    evictionGranularity, cacheKey)
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
                     .build()
@@ -1544,9 +1560,10 @@ class MediaCachePlugin : Plugin() {
             val playerId = genId("player")
             playerTouchEnabled[playerId] = true
 
-            // Track cached bytes across ticks so cache-progress is only emitted
-            // when it actually advances (mirrors the web subscriber-gating).
-            var lastCachedBytes = -1L
+            // Playhead loop: ExoPlayer position isn't event-driven, so the
+            // playback tick (currentTime/duration/isPlaying) stays a light poll.
+            // Cache progress is NOT polled here — it rides the push subscription
+            // below.
             val pollRunnable = object : Runnable {
                 override fun run() {
                     if (!players.containsKey(playerId)) return
@@ -1559,44 +1576,38 @@ class MediaCachePlugin : Plugin() {
                     data.put("isPlaying", exoPlayer.isPlaying)
                     data.put("cacheKey", cacheKey)
                     notifyListeners("videoPlaybackEvent", data)
-
-                    // Cache progress (byte ranges) — streaming tier only; the
-                    // download tier plays a finished local file with no live cache.
-                    if (!isDownload) {
-                        try {
-                            val cached = cache.cachedBytes(cacheKey)
-                            if (cached != lastCachedBytes) {
-                                lastCachedBytes = cached
-                                val total = com.mediacache.NativeBridge.getTotalSize(
-                                    cache.getNativePtr(), cacheKey)
-                                val rangesArr = com.getcapacitor.JSArray()
-                                for (r in cache.bufferedRanges(cacheKey)) {
-                                    rangesArr.put(JSObject().apply {
-                                        put("start", r.start)
-                                        put("end", r.end)
-                                    })
-                                }
-                                val cp = JSObject()
-                                cp.put("playerId", playerId)
-                                cp.put("cachedBytes", cached)
-                                cp.put("totalSize", total)
-                                cp.put("percent", if (total > 0) (cached.toDouble() / total) * 100.0 else 0.0)
-                                cp.put("ranges", rangesArr)
-                                cp.put("cacheKey", cacheKey)
-                                notifyListeners("videoCacheProgress", cp)
-                            }
-                        } catch (_: Throwable) {
-                            // best-effort: skip this tick on any cache lookup error
-                        }
-                    }
                     mainHandler.postDelayed(this, 250)
                 }
             }
             mainHandler.postDelayed(pollRunnable, 250)
 
+            // Cache progress (byte ranges) — streaming tier only; the download
+            // tier plays a finished local file with no live cache. Push-based:
+            // the core emits coalesced CACHE_PROGRESS as bytes land, keyed by the
+            // resolved cacheKey (no polling).
+            val cacheProgressUnsub: (() -> Unit)? = if (isDownload) null else
+                cache.onCacheProgress(cacheKey) { p ->
+                    val rangesArr = com.getcapacitor.JSArray()
+                    for (r in p.ranges) {
+                        rangesArr.put(JSObject().apply {
+                            put("start", r.start)
+                            put("end", r.end)
+                        })
+                    }
+                    val cp = JSObject()
+                    cp.put("playerId", playerId)
+                    cp.put("cachedBytes", p.cachedBytes)
+                    cp.put("totalSize", p.totalSize)
+                    cp.put("percent", p.percent)
+                    cp.put("ranges", rangesArr)
+                    cp.put("cacheKey", cacheKey)
+                    notifyListeners("videoCacheProgress", cp)
+                }
+
             players[playerId] = PlayerHolder(
                 exoPlayer, playerView, container, cacheKey, isBehind, pollRunnable,
-                volume = volume, muted = muted, videoMemberDsFactory = videoMemberDsFactory)
+                volume = volume, muted = muted, videoMemberDsFactory = videoMemberDsFactory,
+                cacheProgressUnsub = cacheProgressUnsub)
             val ret = JSObject()
             ret.put("playerId", playerId)
             ret.put("cacheKey", cacheKey)
@@ -1785,6 +1796,8 @@ class MediaCachePlugin : Plugin() {
         val holder = players.remove(playerId) ?: return call.reject("Player not found")
         playerTouchEnabled.remove(playerId)
         holder.pollRunnable?.let { mainHandler.removeCallbacks(it) }
+        // Drop the push subscription before the cache it targets is torn down.
+        holder.cacheProgressUnsub?.invoke()
         activity.runOnUiThread {
             holder.exoPlayer.stop()
             holder.exoPlayer.release()
@@ -1808,6 +1821,7 @@ class MediaCachePlugin : Plugin() {
         scope.cancel()
         for ((playerId, holder) in players) {
             holder.pollRunnable?.let { mainHandler.removeCallbacks(it) }
+            holder.cacheProgressUnsub?.invoke()
             holder.exoPlayer.release()
             holder.videoMemberDsFactory?.close()
             (holder.container.parent as? ViewGroup)?.removeView(holder.container)

@@ -140,9 +140,18 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
         if (cacheFormatHint == PlatformVideoFormat.HLS) formatOverride = "hls";
         else if (cacheFormatHint == PlatformVideoFormat.DASH) formatOverride = "dash";
       }
+      // Resolve the cache key exactly as get()/put() do: an explicit
+      // options.cacheKey wins, else the URL is normalised honoring
+      // includeQueryString. Threaded into the streaming write/read path so a
+      // user-supplied key is honored for video too. (-1 = inherit cache default.)
+      String explicitCacheKey = streamOptions != null ? streamOptions.getCacheKey() : null;
+      Boolean iqs = streamOptions != null ? streamOptions.getIncludeQueryString() : null;
+      int iqsInt = iqs == null ? -1 : (iqs ? 1 : 0);
+      String resolvedCacheKey = com.mediacache.NativeBridge.INSTANCE.resolveCacheKey(
+          cachePtr, uri, explicitCacheKey, iqsInt);
       return new CacheVideoAsset(
           uri, cachePtr, downloadMode, cacheStrategy,
-          streamOptions, options.getEvictionGranularity(), formatOverride);
+          streamOptions, options.getEvictionGranularity(), formatOverride, resolvedCacheKey);
     }
 
     if (uri.startsWith("asset:")) {

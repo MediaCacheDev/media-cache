@@ -1015,12 +1015,19 @@ class MediaCache private constructor(nativePtr: Long) {
     fun dataSourceFactory(
         downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
         strategy: CacheStrategy = defaultStrategy,
-        options: StreamingSessionOptions? = null
+        options: StreamingSessionOptions? = null,
+        /**
+         * Resolved cache key for the streamed entry. When set, the streaming
+         * write/read path uses it verbatim as the native key (instead of the
+         * request URL) — honoring a user-supplied `cacheKey` identically to
+         * `get()`. `null` keeps the URL-keyed default.
+         */
+        cacheKey: String? = null
     ): DataSource.Factory {
         checkNotDestroyed()
         return CacheDataSourceFactory(
             nativePtr, downloadMode, strategy,
-            options, options?.evictionGranularity
+            options, options?.evictionGranularity, cacheKey
         )
     }
 
@@ -1131,23 +1138,24 @@ class MediaCache private constructor(nativePtr: Long) {
 
     /**
      * Push subscription for **cache** progress on a streamed/cached `key`,
-     * enriched with the cached byte `ranges`. Turns the pull
-     * `bufferedRanges`/`cachedBytes` API into an event so a "bring-your-own
-     * player" app can drive a buffer bar without polling. Built on the per-key
-     * `DOWNLOAD_PROGRESS` event; each tick pulls the current ranges + total
-     * size and is de-duped on `cachedBytes`. Returns an unsubscribe lambda.
+     * enriched with the cached byte `ranges`. Built on the first-class,
+     * emit-side-coalesced core `CACHE_PROGRESS` event (no client polling): the
+     * core pushes cachedBytes (`bytesReceived`) + totalSize (`totalBytes`) as
+     * streamed bytes land, coalesced to `progressIntervalMs` (default 100 ms).
+     * Each push pulls the current range list (bounded by the coalescer) so the
+     * subscriber gets the full `ranges` for a buffer bar. Returns an
+     * unsubscribe lambda.
      */
     fun onCacheProgress(key: String, listener: (CacheProgress) -> Unit): () -> Unit {
         checkNotDestroyed()
-        var lastCached = -1L
-        val id = onForKey(key, EventType.DOWNLOAD_PROGRESS, object : KeyedEventCallback {
+        val id = onForKey(key, EventType.CACHE_PROGRESS, object : KeyedEventCallback {
             override fun onEvent(
                 type: Int, eventKey: String, sizeBytes: Long, percent: Double,
                 bytesReceived: Long, totalBytes: Long
             ) {
-                val cached = cachedBytes(eventKey)
-                if (cached == lastCached) return
-                lastCached = cached
+                // CacheProgress payload: bytesReceived = cachedBytes,
+                // totalBytes = totalSize (0 = unknown).
+                val cached = bytesReceived
                 val total = if (totalBytes > 0) totalBytes
                     else NativeBridge.getTotalSize(nativePtr, eventKey)
                 listener(
@@ -1316,6 +1324,7 @@ class MediaCache private constructor(nativePtr: Long) {
         const val CACHE_SYNC_COMPLETED = 14
         const val ERROR = 15
         const val ENTRY_REVALIDATED = 16
+        const val CACHE_PROGRESS = 17
     }
 
     fun on(eventType: Int, callback: EventCallback): Int {

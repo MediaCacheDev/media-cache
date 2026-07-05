@@ -208,7 +208,11 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   const emitter = new CacheEventEmitter();
   const metadata = new MetadataStore(config.storage, namespacedIndexStorage, config.indexPersistence);
   const plugins = new PluginRunner(config.plugins ?? []);
-  const queue = new DownloadQueue(config.maxConcurrentDownloads);
+  const queue = new DownloadQueue(config.maxConcurrentDownloads, (key) => {
+    // Parity with the C++ core: a real abort surfaces as a bus event so
+    // subscribers observe cancellation identically across cores.
+    emitter.emit({ type: "downloadCancelled", timestamp: Date.now(), key });
+  });
 
   // Per-key signed-URL resolvers registered by `cache.stream({ resolveSignedUrl })`
   // (item scope). Used by the SW→page client round-trip bridge to refresh an

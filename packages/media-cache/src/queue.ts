@@ -40,12 +40,17 @@ export class DownloadQueue {
   private active = 0;
   private maxConcurrent: number;
   private inFlight = new Map<string, InFlightEntry>();
+  /** Invoked once per key when a download is actually aborted (last subscriber
+   *  cancelled). Lets the cache surface a `downloadCancelled` bus event, at
+   *  parity with the C++ core's `DownloadCancelled` emit. */
+  private onCancelled?: (key: string) => void;
 
-  constructor(maxConcurrent?: number | null) {
+  constructor(maxConcurrent?: number | null, onCancelled?: (key: string) => void) {
     this.maxConcurrent =
       maxConcurrent != null && maxConcurrent > 0
         ? maxConcurrent
         : DownloadQueue.UNLIMITED_CONCURRENCY_CAP;
+    this.onCancelled = onCancelled;
   }
 
   /**
@@ -68,6 +73,7 @@ export class DownloadQueue {
           if (existing.subscribers <= 0) {
             existing.controller.abort();
             this.inFlight.delete(key);
+            this.onCancelled?.(key);
           }
         },
         setPriority: () => {
@@ -109,6 +115,7 @@ export class DownloadQueue {
     return {
       promise,
       cancel: () => {
+        const wasAborted = item.aborted;
         item.aborted = true;
         const entry = this.inFlight.get(key);
         if (entry) {
@@ -116,7 +123,11 @@ export class DownloadQueue {
           if (entry.subscribers <= 0) {
             entry.controller.abort();
             this.inFlight.delete(key);
+            this.onCancelled?.(key);
           }
+        } else if (!wasAborted) {
+          // Still queued (never started) — a cancel is still a cancellation.
+          this.onCancelled?.(key);
         }
       },
       setPriority: (newPriority: Priority) => {

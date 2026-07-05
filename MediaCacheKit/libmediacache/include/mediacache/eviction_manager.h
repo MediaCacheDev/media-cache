@@ -1,6 +1,7 @@
 #pragma once
 #include "cache_index.h"
 #include "eviction_policy.h"
+#include "event_emitter.h"
 #include <cstdint>
 #include <cmath>
 #include <thread>
@@ -99,6 +100,12 @@ public:
         veto individual eviction candidates via `cacheWillEvict`. */
     void setPluginRegistry(CachePluginRegistry* plugins) { plugins_ = plugins; }
 
+    /** Non-owning pointer; the MediaCache owns the emitter. When set, the
+        manager emits a reason-tagged `CacheEvicted` (`ttl` for expiry reap,
+        `size` for size-budget reclaim) for each entry-level key removed, so
+        eviction is observable identically to the JS core. */
+    void setEventEmitter(EventEmitter* events) { events_ = events; }
+
     /** Predicate identifying keys that must never be evicted right now
         (e.g. a resource with an in-flight download — deleting its bytes
         mid-write would corrupt the stream). Consulted by evictByPolicy for
@@ -112,6 +119,12 @@ private:
     RangeStore& store_;
     EvictionConfig config_;
     CachePluginRegistry* plugins_ = nullptr;
+    EventEmitter* events_ = nullptr;
+
+    // Emit a reason-tagged CacheEvicted for an entry-level key removal (no-op
+    // when no emitter is wired or nobody is listening for the type).
+    void emitEvicted(const std::string& key, const std::string& reason,
+                     int64_t freedBytes);
     std::function<bool(const std::string&)> keyProtected_;
     std::thread cleanupThread_;
     std::atomic<bool> running_{false};
