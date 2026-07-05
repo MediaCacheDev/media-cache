@@ -41,6 +41,21 @@ void onEvent(const mc_event_t* ev, void* user) {
     c->lastReason = ev->reason ? ev->reason : "";
 }
 
+// Owned-delivery callback: mirrors the async consumer contract — copy out the
+// fields, then release the heap-owned event via mc_event_free. `mc_on_event`'s
+// borrowed struct must NOT be freed; only the owned variant's may (and must).
+void onEventOwned(const mc_event_t* ev, void* user) {
+    auto* c = static_cast<Capture*>(user);
+    c->count++;
+    c->lastType = ev->event_type;
+    c->lastKey = ev->key ? ev->key : "";
+    c->lastSize = ev->size_bytes;
+    c->lastBytesReceived = ev->bytes_received;
+    c->lastTotalBytes = ev->total_bytes;
+    c->lastReason = ev->reason ? ev->reason : "";
+    mc_event_free(const_cast<mc_event_t*>(ev));
+}
+
 class CapiEventsTest : public ::testing::Test {
 protected:
     fs::path testDir_;
@@ -126,6 +141,34 @@ TEST_F(CapiEventsTest, OnEventForKeyScopesToKeyAndCarriesProgress) {
     EXPECT_GT(cap.lastBytesReceived, 0);
 
     mc_remove_event(cache_, id);
+}
+
+// mc_on_event_owned hands the callback a heap-owned, deep-copied event (struct
+// + strings) that outlives the emit; the callback frees it with mc_event_free.
+// Run under ASAN this asserts there's no leak and no use-after-free.
+TEST_F(CapiEventsTest, OnEventOwnedDeliversHeapCopyForAsyncConsumers) {
+    Capture cap;
+    int id = mc_on_event_owned(cache_, kCacheStored, onEventOwned, &cap);
+    ASSERT_GT(id, 0);
+
+    auto data = makeData(128, 7);
+    char keyOut[256];
+    ASSERT_EQ(mc_put(cache_, "https://ex.com/owned.bin", data.data(),
+                     static_cast<int64_t>(data.size()), nullptr, keyOut, sizeof(keyOut)),
+              0);
+
+    EXPECT_GE(cap.count.load(), 1);
+    EXPECT_EQ(cap.lastType, kCacheStored);
+    EXPECT_EQ(cap.lastKey, "https://ex.com/owned.bin");
+    EXPECT_EQ(cap.lastSize, 128);
+
+    mc_remove_event(cache_, id);
+}
+
+// mc_event_free is NULL-safe.
+TEST_F(CapiEventsTest, EventFreeNullIsSafe) {
+    mc_event_free(nullptr);
+    SUCCEED();
 }
 
 // A late mc_remove_event after mc_destroy must not crash (per-cache registry

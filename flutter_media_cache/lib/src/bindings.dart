@@ -538,6 +538,25 @@ typedef McRemoveEventNative = Void Function(
     Pointer<Void> cache, Int32 listenerId);
 typedef McRemoveEventDart = void Function(Pointer<Void> cache, int listenerId);
 
+// Owned-delivery registration: same signature as `mc_on_event`, but the core
+// hands the callback a heap-allocated, deep-copied `mc_event_t` that the
+// callback must release with `mc_event_free`. Required for the async
+// `NativeCallable.listener` bridge — a borrowed struct would dangle by the time
+// the listener runs on the isolate event loop.
+typedef McOnEventOwnedNative = Int32 Function(
+    Pointer<Void> cache,
+    Int32 eventType,
+    Pointer<NativeFunction<McEventCallbackNative>> callback,
+    Pointer<Void> userData);
+typedef McOnEventOwnedDart = int Function(
+    Pointer<Void> cache,
+    int eventType,
+    Pointer<NativeFunction<McEventCallbackNative>> callback,
+    Pointer<Void> userData);
+
+typedef McEventFreeNative = Void Function(Pointer<McEvent> ev);
+typedef McEventFreeDart = void Function(Pointer<McEvent> ev);
+
 // ── Sweeps / Activity / Cancellation ─────────────────────────────────────
 typedef McMarkActiveNative = Void Function(Pointer<Void> cache);
 typedef McMarkActiveDart = void Function(Pointer<Void> cache);
@@ -784,6 +803,10 @@ class MediaCacheBindings {
   late final McGetTotalSizeDart getTotalSize;
   late final McGetBufferedRangesDart getBufferedRanges;
   late final McOnEventDart onEvent;
+  // Owned-delivery event bridge (desktop FFI push). Nullable: an older embedded
+  // libmediacache without these symbols falls back to the metrics-delta poll.
+  late final McOnEventOwnedDart? onEventOwned;
+  late final McEventFreeDart? eventFree;
   late final McRemoveEventDart removeEvent;
   late final McCreateConnectivityObserverDart createConnectivityObserver;
   late final McDestroyConnectivityObserverDart destroyConnectivityObserver;
@@ -912,6 +935,18 @@ class MediaCacheBindings {
     removeEvent = _lib
         .lookupFunction<McRemoveEventNative, McRemoveEventDart>(
             'mc_remove_event');
+    // Owned-delivery variants (async NativeCallable bridge). Added together, so
+    // a single try/catch: an older binary missing them leaves both null and the
+    // desktop event path falls back to the metrics poll.
+    try {
+      onEventOwned = _lib.lookupFunction<McOnEventOwnedNative,
+          McOnEventOwnedDart>('mc_on_event_owned');
+      eventFree = _lib
+          .lookupFunction<McEventFreeNative, McEventFreeDart>('mc_event_free');
+    } catch (_) {
+      onEventOwned = null;
+      eventFree = null;
+    }
     createConnectivityObserver = _lib.lookupFunction<
         McCreateConnectivityObserverNative,
         McCreateConnectivityObserverDart>('mc_create_connectivity_observer');

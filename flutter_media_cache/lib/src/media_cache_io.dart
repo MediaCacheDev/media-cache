@@ -19,6 +19,11 @@ class MediaCache {
   Pointer<Void> _connectivityObserver = Pointer.fromAddress(0);
   final List<int> _listenerIds = [];
 
+  // Open desktop FFI event bridges (one NativeCallable per active eventStream).
+  // Tracked so dispose() closes them — an un-closed NativeCallable.listener
+  // keeps the isolate alive indefinitely.
+  final Set<NativeCallable<McEventCallbackNative>> _eventCallbacks = {};
+
   // MethodChannel state (Android/iOS)
   MediaCacheChannel? _channel;
 
@@ -153,6 +158,12 @@ class MediaCache {
         b.removeEvent(_native, id);
       }
       _listenerIds.clear();
+      // Close any still-open event bridges so their NativeCallables stop
+      // keeping the isolate alive. mc_destroy also drops the native listeners.
+      for (final cb in _eventCallbacks) {
+        cb.close();
+      }
+      _eventCallbacks.clear();
       b.destroy(_native);
       if (_connectivityObserver != nullptr) {
         b.destroyConnectivityObserver(_connectivityObserver);
@@ -1921,23 +1932,88 @@ class MediaCache {
     _checkDisposed();
 
     // On Android/iOS we have a real native EventChannel that surfaces every
-    // EventType the C++ core emits (17 types, not just the 3 the metrics poll
-    // can reconstruct). Desktop FFI has no EventChannel equivalent yet, so it
-    // keeps the existing metric-delta polling fallback.
+    // EventType the C++ core emits.
     if (_useChannel) {
       return _channel!.events();
     }
 
+    // Desktop FFI: real push for every EventType via the owned-delivery C ABI
+    // bridge (`mc_on_event_owned` + `NativeCallable.listener`). This replaces
+    // the old metrics-delta poll, which could only reconstruct hit/miss/error
+    // (empty keys) and never `cacheProgress`/`entryRevalidated`. We only keep
+    // the poll as a fallback for an embedded libmediacache that predates the
+    // owned-event symbols.
+    final b = _bindings!;
+    final onOwned = b.onEventOwned;
+    final free = b.eventFree;
+
+    if (onOwned == null || free == null) {
+      late StreamController<CacheEvent> pollController;
+      pollController = StreamController<CacheEvent>.broadcast(
+        onListen: () => _startEventPolling(interval, pollController),
+      );
+      return pollController.stream;
+    }
+
+    final ids = <int>[];
+    NativeCallable<McEventCallbackNative>? callback;
     late StreamController<CacheEvent> controller;
-    Timer? timer;
-    CacheMetrics? prev;
+
+    // Invoked on the isolate event loop for every core event. `ev` is a
+    // heap-owned, deep-copied `mc_event_t` (see mc_on_event_owned) — copy the
+    // fields out, then hand it back with `mc_event_free`. Freeing in the
+    // callback (not before) is the required NativeCallable.listener contract.
+    void onNative(Pointer<McEvent> ev, Pointer<Void> _) {
+      try {
+        if (ev == nullptr) return;
+        final e = ev.ref;
+        final typeIdx = e.eventType;
+        if (!controller.isClosed &&
+            typeIdx >= 0 &&
+            typeIdx < EventType.values.length) {
+          controller.add(CacheEvent(
+            type: EventType.values[typeIdx],
+            key: e.key == nullptr ? '' : e.key.toDartString(),
+            sizeBytes: e.sizeBytes,
+            percent: e.percent,
+            bytesReceived: e.bytesReceived,
+            totalBytes: e.totalBytes,
+          ));
+        }
+      } finally {
+        if (ev != nullptr) free(ev);
+      }
+    }
 
     controller = StreamController<CacheEvent>.broadcast(
       onListen: () {
-        _startEventPolling(interval, controller);
+        if (_disposed) return;
+        final cb = NativeCallable<McEventCallbackNative>.listener(onNative);
+        callback = cb;
+        _eventCallbacks.add(cb);
+        // Register one owned subscription per EventType so desktop receives the
+        // full taxonomy (mirrors the mobile channel's per-type registration).
+        for (final t in EventType.values) {
+          if (_disposed) break;
+          final id = onOwned(_native, t.value, cb.nativeFunction, nullptr);
+          if (id > 0) ids.add(id);
+        }
       },
       onCancel: () {
-        timer?.cancel();
+        // Detach native listeners BEFORE closing the callback: after close(),
+        // any native invocation of nativeFunction is undefined behavior.
+        if (!_disposed) {
+          for (final id in ids) {
+            b.removeEvent(_native, id);
+          }
+        }
+        ids.clear();
+        final cb = callback;
+        if (cb != null) {
+          _eventCallbacks.remove(cb);
+          cb.close();
+          callback = null;
+        }
       },
     );
 
@@ -1953,8 +2029,9 @@ class MediaCache {
   /// coalescer) so a "bring-your-own player" app can drive a buffer bar. Mirrors
   /// the web `cacheProgress` event shape.
   ///
-  /// Note: on desktop FFI the core event bridge is required; the legacy
-  /// metric-delta poll cannot reconstruct [EventType.cacheProgress].
+  /// Works on every platform: mobile via the EventChannel, desktop via the
+  /// `mc_on_event_owned` FFI push bridge (both deliver [EventType.cacheProgress]
+  /// as a real, coalesced core event — no polling).
   Stream<CacheProgress> cacheProgressStream(
     String key, {
     Duration interval = const Duration(milliseconds: 250),
@@ -1988,11 +2065,9 @@ class MediaCache {
   /// Cancel by cancelling the [StreamSubscription]; the underlying
   /// `entryRevalidated` listener is detached automatically.
   ///
-  /// On desktop FFI builds the platform-side `eventStream()` only synthesises
-  /// hit/miss/stored deltas from the metrics poll — `entryRevalidated` is
-  /// only delivered on Android / iOS today. Initial resolution still works
-  /// everywhere; reactive re-emission only fires on the channel-backed
-  /// platforms.
+  /// Reactive re-emission works on every platform: `entryRevalidated` (and all
+  /// other events) arrive via the EventChannel on mobile and via the
+  /// `mc_on_event_owned` FFI push bridge on desktop.
   Stream<CachedMediaState> watch(String url, {GetOptions? options}) {
     _checkDisposed();
     return buildWatchStream(

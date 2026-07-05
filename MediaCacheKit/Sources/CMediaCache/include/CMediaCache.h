@@ -321,6 +321,12 @@ int mc_on_event(mc_cache_t cache, int event_type,
                 mc_event_callback_t callback, void* _Nullable user_data);
 int mc_on_event_for_key(mc_cache_t cache, int event_type, const char* key,
                         mc_event_callback_t callback, void* _Nullable user_data);
+/* Owned-delivery variant for async consumers (e.g. Dart FFI
+   NativeCallable.listener): the callback receives a heap-allocated, deep-copied
+   mc_event_t it MUST release with mc_event_free. See mediacache.h for details. */
+int mc_on_event_owned(mc_cache_t cache, int event_type,
+                      mc_event_callback_t callback, void* _Nullable user_data);
+void mc_event_free(mc_event_t* _Nullable ev);
 void mc_remove_event(mc_cache_t cache, int listener_id);
 
 /* Custom eviction policy — wrap an app-provided IEvictionPolicy* into an opaque handle.

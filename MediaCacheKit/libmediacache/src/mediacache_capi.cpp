@@ -14,6 +14,7 @@
 #include <chrono>
 #include <algorithm>
 #include <cstring>
+#include <cstdlib>
 
 using namespace mediacache;
 
@@ -84,6 +85,37 @@ void invokeCallback(mc_event_callback_t callback, void* user_data,
     out.range_start = ev.rangeStart;
     out.range_length = ev.rangeLength;
     callback(&out, user_data);
+}
+
+// strdup that tolerates empty → NULL (matches the borrowed marshaller, which
+// leaves `reason` NULL when empty). Uses malloc so `mc_event_free`'s free()
+// pairs correctly.
+static char* dupOrNull(const std::string& s, bool nullWhenEmpty) {
+    if (nullWhenEmpty && s.empty()) return nullptr;
+    char* p = static_cast<char*>(std::malloc(s.size() + 1));
+    if (p) std::memcpy(p, s.c_str(), s.size() + 1);
+    return p;
+}
+
+// Owned marshal: heap-allocate a deep copy (struct + key/reason) and hand it to
+// an async callback that will release it via `mc_event_free`. Needed because a
+// `NativeCallable.listener` reads the pointee *after* this emit has returned, so
+// the borrowed `mc_event_t` in `invokeCallback` would dangle by then.
+void invokeCallbackOwned(mc_event_callback_t callback, void* user_data,
+                         const CacheEvent& ev) {
+    auto* out = static_cast<mc_event_t*>(std::calloc(1, sizeof(mc_event_t)));
+    if (!out) return;  // OOM: drop the event rather than crash the emitter.
+    out->event_type = static_cast<int>(ev.type);
+    out->key = dupOrNull(ev.key, /*nullWhenEmpty=*/false);
+    out->size_bytes = ev.sizeBytes;
+    out->percent = ev.percent;
+    out->reason = dupOrNull(ev.reason, /*nullWhenEmpty=*/true);
+    out->freed_bytes = ev.freedBytes;
+    out->bytes_received = ev.bytesReceived;
+    out->total_bytes = ev.totalBytes;
+    out->range_start = ev.rangeStart;
+    out->range_length = ev.rangeLength;
+    callback(out, user_data);
 }
 
 MediaCache* cast(mc_cache_t c) {
@@ -1317,6 +1349,25 @@ int mc_on_event_for_key(mc_cache_t cache, int event_type, const char* key,
             invokeCallback(callback, user_data, ev);
         });
     return storeUnsub(mc, std::move(unsub));
+}
+
+int mc_on_event_owned(mc_cache_t cache, int event_type,
+                      mc_event_callback_t callback, void* user_data) {
+    auto* mc = cast(cache);
+    if (!mc || !callback) return -1;
+    EventType et = static_cast<EventType>(event_type);
+    auto unsub = mc->on(et, [callback, user_data](const CacheEvent& ev) {
+        invokeCallbackOwned(callback, user_data, ev);
+    });
+    return storeUnsub(mc, std::move(unsub));
+}
+
+void mc_event_free(mc_event_t* ev) {
+    if (!ev) return;
+    // key/reason were malloc'd by invokeCallbackOwned; cast away const to free.
+    std::free(const_cast<char*>(ev->key));
+    std::free(const_cast<char*>(ev->reason));
+    std::free(ev);
 }
 
 void mc_remove_event(mc_cache_t cache, int listener_id) {

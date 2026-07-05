@@ -739,6 +739,22 @@ int mc_on_event(mc_cache_t cache, int event_type,
 int mc_on_event_for_key(mc_cache_t cache, int event_type, const char* key,
                         mc_event_callback_t callback, void* user_data);
 
+// Owned-delivery variant for *asynchronous* consumers where the callback runs
+// later, on a different thread than the emit (e.g. a Dart FFI
+// `NativeCallable.listener`, which marshals the call onto the isolate event
+// loop). With `mc_on_event`, `ev` (and its `key`/`reason` strings) is valid
+// only for the callback's synchronous duration — an async consumer would read
+// freed memory. Here the core instead hands the callback a **heap-allocated,
+// deep-copied** `mc_event_t` (strings owned too) that the callback MUST release
+// with `mc_event_free` once it has consumed it. Same return value, cache
+// scoping and `mc_destroy`/`mc_remove_event` lifetime as `mc_on_event`.
+int mc_on_event_owned(mc_cache_t cache, int event_type,
+                      mc_event_callback_t callback, void* user_data);
+
+// Frees an owned `mc_event_t` delivered to an `mc_on_event_owned` callback
+// (releases the deep-copied `key`/`reason` strings and the struct). NULL-safe.
+void mc_event_free(mc_event_t* ev);
+
 void mc_remove_event(mc_cache_t cache, int listener_id);
 
 // ───────────────────────── Cache Plugins ─────────────────────────────
