@@ -201,6 +201,25 @@ test.describe('RN Web — video playback', () => {
     expect((r.data as { mediaRequests: number }).mediaRequests).toBe(0);
   });
 
+  // V7.7 — dual-core parity: the JS core (this web run) must satisfy the exact
+  // same cacheProgress push invariants the native C++ run asserts in
+  // test-app-rn/e2e/cache-integration.test.ts. Same op id, identical verdict
+  // shape → one push contract across both cores.
+  test('V7.7 cacheProgress push parity (web JS core)', async ({ page }) => {
+    const r = await run(page, 'video-cache-progress-parity');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as {
+      pushCount: number;
+      monotonic: boolean;
+      percentInRange: boolean;
+      firstStart: number;
+    };
+    expect(d.pushCount).toBeGreaterThan(0);
+    expect(d.monotonic).toBe(true);
+    expect(d.percentInRange).toBe(true);
+    expect(d.firstStart).toBe(0);
+  });
+
   test('V1.4 non-faststart (moov-last) MP4 decodes', async ({ page }) => {
     const r = await run(page, 'video-stream-slowstart');
     expect(r.ok, r.error).toBe(true);

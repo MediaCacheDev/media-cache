@@ -1252,6 +1252,20 @@ describe("MediaCache Video Playback", () => {
     assert.strictEqual((r.data as any)?.mediaRequests, 0, "warm replay must not hit the origin");
   }, VIDEO_TIMEOUT + 10000);
 
+  // V7.7 — dual-core parity: the C++ core (this native run) must satisfy the
+  // exact same cacheProgress push invariants that the RN-web run asserts against
+  // the JS core (see test-app-rn/e2e/web-runtime.spec.ts). Guards the original
+  // RN-Android regression (key mismatch → onCacheProgress never fired).
+  it("V7.7 cacheProgress push parity (native C++ core)", async () => {
+    const r = await tapAndWaitForResult("video-cache-progress-parity", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.ok(d?.pushCount > 0, `expected pushed cacheProgress events, got: ${JSON.stringify(d)}`);
+    assert.strictEqual(d?.monotonic, true, "cachedBytes must be monotonic across pushes");
+    assert.strictEqual(d?.percentInRange, true, "percent must stay within [0,100]");
+    assert.strictEqual(d?.firstStart, 0, "first cached range starts at byte 0");
+  }, VIDEO_TIMEOUT + 10000);
+
   it("V1.3 offline replay of cached span (blackholed network)", async () => {
     const r = await tapAndWaitForResult("video-stream-offline", VIDEO_TIMEOUT);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);

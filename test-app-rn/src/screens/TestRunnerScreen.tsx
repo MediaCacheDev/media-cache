@@ -229,6 +229,12 @@ type VideoEvents = {
   ranges: Array<{ start: number; end: number }>;
   totalSize: number;
   cachedBytes: number;
+  // Cache-progress push invariants (V7.7 dual-core parity). These summarise the
+  // observed `onCacheProgress` *sequence* — the verdict must read identical on
+  // the native C++ core (Detox) and the web JS core (Playwright).
+  progressCount: number; // number of onCacheProgress pushes received
+  progressMonotonic: boolean; // cachedBytes never decreased across pushes
+  percentInRange: boolean; // every push's percent stayed within [0, 100]
 };
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -373,6 +379,9 @@ export function TestRunnerScreen() {
         ranges: [],
         totalSize: 0,
         cachedBytes: 0,
+        progressCount: 0,
+        progressMonotonic: true,
+        percentInRange: true,
       };
       videoCbRef.current = {
         onLoad: (d) => {
@@ -383,6 +392,10 @@ export function TestRunnerScreen() {
           events.maxTime = Math.max(events.maxTime, d.currentTime);
         },
         onCacheProgress: (d) => {
+          events.progressCount += 1;
+          // Compare against the previously stored value *before* overwriting.
+          if (d.cachedBytes < events.cachedBytes) events.progressMonotonic = false;
+          if (d.percent < 0 || d.percent > 100) events.percentInRange = false;
           events.ranges = d.ranges;
           if (d.totalSize > 0) events.totalSize = d.totalSize;
           events.cachedBytes = d.cachedBytes;
@@ -4174,6 +4187,66 @@ export function TestRunnerScreen() {
       },
     },
     {
+      // V7.7 — cacheProgress event parity. Subscribes to onCacheProgress while a
+      // cold progressive stream plays and returns the observed push *sequence*
+      // invariants as the verdict. The SAME op id runs on the native C++ core
+      // (Detox) and the web JS core (RN-web Playwright); both must return an
+      // identical verdict — proving the two cores present one push contract
+      // (gated push, monotonic cachedBytes, ranges from byte 0, percent 0..100).
+      // This is the automated dual-core parity check for §6.4 / audit exit
+      // criteria, and the regression guard for the original RN-Android bug
+      // (poll under URL key vs subscribe under cacheKey → silent progress).
+      id: 'video-cache-progress-parity',
+      label: 'video: cacheProgress parity (V7.7)',
+      fn: async (): Promise<Result> => {
+        await backend.clear();
+        await ctlReset();
+        const id: VideoAssetId = 'faststart';
+        const source: StreamingVideoSource = {
+          key: 'v-progress-parity',
+          url: assetUrl(id),
+          mimeType: VIDEO_ASSETS[id].mimeType,
+          downloadMode: 'progressive',
+        };
+        return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
+          // Require real playback AND at least one pushed cache-progress event
+          // carrying byte ranges — no polling anywhere in this path.
+          const live = await waitFor(
+            () =>
+              events.maxTime >= 2 &&
+              events.progressCount > 0 &&
+              events.ranges.length > 0,
+            30000,
+          );
+          const firstStart = events.ranges[0]?.start ?? -1;
+          // Normalised, core-agnostic verdict. `ok` gates only on invariants
+          // that MUST hold identically on both cores; raw counts/sizes are in
+          // `data` for diffing but not asserted for equality (coalescing cadence
+          // legitimately differs between the C++ and JS coalescers).
+          const ok =
+            live &&
+            events.loaded &&
+            events.progressCount > 0 &&
+            events.progressMonotonic &&
+            events.percentInRange &&
+            firstStart === 0;
+          return {
+            ok,
+            data: {
+              pushCount: events.progressCount,
+              monotonic: events.progressMonotonic,
+              percentInRange: events.percentInRange,
+              firstStart,
+              rangeCount: events.ranges.length,
+              sawTotalSize: events.totalSize > 0,
+              cachedBytes: events.cachedBytes,
+              maxTime: events.maxTime,
+            },
+          };
+        });
+      },
+    },
+    {
       // V1.2 — warm replay, network alive: 0 new media requests.
       id: 'video-stream-warm',
       label: 'video: warm replay (0 reqs)',
@@ -4389,6 +4462,13 @@ export function TestRunnerScreen() {
               cacheInstanceId={backend.cacheInstanceId ?? 0}
               paused={videoHarness.paused}
               muted
+              // No native transport controls in the harness. These ops assert
+              // cache/playback *events* + ranges, not UI chrome — and on iOS the
+              // AVPlayerViewController controls' slider-tint animation trips a
+              // DetoxSync bug (`-[NSNull __detox_sync_untrackAnimation]`) that
+              // crashes the app. controls={false} routes iOS to a plain
+              // AVPlayerLayer (no controls VC, no animation); harmless on Android.
+              controls={false}
               resizeMode="contain"
               style={styles.videoHarnessPlayer}
               onLoad={(d) => videoCbRef.current.onLoad?.(d)}
@@ -4402,6 +4482,9 @@ export function TestRunnerScreen() {
               cacheInstanceId={backend.cacheInstanceId ?? 0}
               paused={videoHarness.paused}
               muted
+              // See the StreamingVideo note above — avoid the AVKit controls VC
+              // that crashes DetoxSync on iOS.
+              controls={false}
               resizeMode="contain"
               style={styles.videoHarnessPlayer}
               onLoad={(d) => videoCbRef.current.onLoad?.(d)}
