@@ -701,13 +701,20 @@ void main() {
       expect(r2!.fromCache, isTrue, reason: 'Second fetch should be cached (max-age=3600)');
     });
 
-    testWidgets('no-store prevents caching', (tester) async {
+    testWidgets('no-store is ignored (content still cached)', (tester) async {
       await cache.clear();
-      await cache.get('$_testServerBase/ttl/no-store');
+      final r1 = await cache.get('$_testServerBase/ttl/no-store');
+      expect(r1, isNotNull);
+      expect(r1!.fromCache, isFalse, reason: 'First fetch should be from network');
 
+      // `no-store` is intentionally ignored by the strategy engine: fetching
+      // through MediaCache signals intent to cache. Opt out with the
+      // `network-only` strategy, not with a server header. (Matches the C++
+      // core contract + the RN/Capacitor no-store tests.)
       final r2 = await cache.get('$_testServerBase/ttl/no-store');
       expect(r2, isNotNull);
-      expect(r2!.fromCache, isFalse, reason: 'no-store should prevent caching');
+      expect(r2!.fromCache, isTrue,
+          reason: 'no-store is ignored — content is still cached');
     });
 
     testWidgets('immutable caches forever', (tester) async {
