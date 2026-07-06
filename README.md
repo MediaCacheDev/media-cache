@@ -21,6 +21,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Quick Start — React Native](#quick-start--react-native)
   - [Full configuration surface (React Native)](#full-configuration-surface-react-native)
   - [Per-request options (React Native)](#per-request-options-react-native)
+  - [Prefetch / fetch-ahead support by platform](#prefetch--fetch-ahead-support-by-platform)
 - [Quick Start — Flutter](#quick-start--flutter)
   - [Full configuration surface (Flutter)](#full-configuration-surface-flutter)
   - [Per-request options (Flutter)](#per-request-options-flutter)
@@ -881,6 +882,46 @@ platform player*, so it works a little differently:
   pulls, and the player signals `playerIdle()` to cancel downloads once its
   buffer is full — but strict deferral would need player-buffer config / lazy
   `prepare()`, which isn't exposed today.
+
+#### Prefetch / fetch-ahead support by platform
+
+The **one-shot head warm** (`prefetchBytes` / `prefetchSeconds`) is an *exact*
+operation everywhere — the core simply fetches `[0 … N]` up front, so it behaves
+identically across every runtime. The **sliding fetch-ahead window**
+(`fetchAheadSeconds`) is different: whether we can hold an *exact* window depends
+on who owns the byte path on that platform. The table below is the honest
+account of what each platform can do and why.
+
+Legend: **✅ exact** = enforced byte/seconds window we control · **🟡 hint** =
+forwarded to the platform player, which decides the real buffering · **⚠️ n/a** =
+architecturally not applicable on that path (use the alternative noted).
+
+| Platform / runtime | `prefetchBytes` | `prefetchSeconds` | `fetchAheadSeconds` | Fetch-ahead mechanism |
+|---|:--:|:--:|:--:|---|
+| **Web — MSE** (`cache.stream()` + `attach`) | ✅ | ✅ | ✅ | Page-side cache loop bounds fetches to `currentTime + window`. |
+| **Web — Service Worker** (serve-and-fill) | ✅ | ✅ | ⚠️ n/a | The *browser* issues the media element's `Range:` requests; the SW only serves-from-cache + fills misses. There is no page loop to bound a window. Use the MSE path for an exact window. |
+| **Android — ExoPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | ✅ | `CacheDataSource` sits in the byte path, so we compute an exact byte window (`bitrate × seconds`, clamped) and request precisely that far ahead. Cache-level default is honored when no per-session value is set. |
+| **iOS — AVPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | 🟡 hint | AVPlayer owns buffering; the only knob it exposes is `AVPlayerItem.preferredForwardBufferDuration`, a *hint*. There is no API for an exact byte/seconds window, so `fetchAheadSeconds` is passed as that hint (cache-level default honored when no per-session value is set). |
+| **Flutter desktop** (FFI, no bundled player) | ✅ | ✅ | ✅¹ | No built-in player, but the C++ session honors `fetchAheadSeconds` (`bufferAheadMs`) on `requestForTime`, so a caller-driven session gets an exact window. |
+| **Node** (`createStreamingSession`) | ✅ | ✅ | ✅¹ | Same session-level window as desktop; you drive `requestRange` / `requestForTime` yourself. |
+
+¹ Applies to the streaming **session** (`requestForTime`), since there is no
+platform player attached.
+
+**Why iOS is a hint and Android is exact — it's not an omission.** On Android
+our `CacheDataSource` is the thing that actually issues the network reads, so we
+can (and do) enforce an exact `bitrate × fetchAheadSeconds` byte window. On iOS,
+`AVPlayer` reads through an `AVAssetResourceLoaderDelegate` but keeps ownership
+of *how far ahead* it buffers; the platform's only public control is
+`preferredForwardBufferDuration`, which is explicitly a hint. We map
+`fetchAheadSeconds` onto it and let AVPlayer honor it as best it can — that is
+the most the platform allows. Likewise, on the Service Worker path the browser
+drives the requests, so a page-controlled window doesn't exist there; the MSE
+path (which we also ship) gives you the exact window when you need it.
+
+> Precedence on every platform: a per-session `StreamingSessionOptions` value
+> wins over the cache-level `videoPrefetch` default, and `prefetchBytes` wins
+> over `prefetchSeconds`.
 
 ### Streaming session API
 
