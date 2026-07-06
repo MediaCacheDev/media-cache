@@ -196,10 +196,15 @@ class CachedVideoPlayerController extends ChangeNotifier {
           'includeQueryString': opts.includeQueryString,
         if (opts.retry != null)
           'retryConfigJson': jsonEncode(opts.retry!.toJson()),
-        if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
-        if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
-        if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
-          'videoStorageMode': opts.videoStorageMode,
+        // Streaming-only knobs live on the StreamingSessionOptions subclass
+        // (GetOptions was split so get()/put() don't carry stream fields).
+        // Only emit them when the caller actually passed a streaming bundle.
+        if (opts is StreamingSessionOptions) ...{
+          if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
+          if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
+          if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
+            'videoStorageMode': opts.videoStorageMode,
+        },
       },
     };
     return jsonEncode(map);
