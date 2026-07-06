@@ -1301,4 +1301,29 @@ describe("MediaCache Video Playback", () => {
     assert.strictEqual((r.data as any)?.has, true, "entry present before playback");
     assert.strictEqual((r.data as any)?.reqsDuringPlay, 0, "plays off the local file");
   }, VIDEO_TIMEOUT + 10000);
+
+  it("V1.10 two concurrent videos play with no cross-talk in ranges", async () => {
+    const r = await tapAndWaitForResult("video-multi-concurrent", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.ok(d?.maxTimeA >= 2 && d?.maxTimeB >= 2, `both must play: ${JSON.stringify(d)}`);
+    // Distinct fixtures → distinct totalSize per key; a crossed subscription
+    // would report the wrong size on a key.
+    assert.strictEqual(d?.totalSizeA, d?.fileBytesA, "key A sees its own file size");
+    assert.strictEqual(d?.totalSizeB, d?.fileBytesB, "key B sees its own file size");
+    assert.strictEqual(d?.firstStartA, 0, "key A cached range starts at byte 0");
+    assert.strictEqual(d?.firstStartB, 0, "key B cached range starts at byte 0");
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V1.11 teardown mid-download: no crash, partial persists, re-runs clean", async () => {
+    const r = await tapAndWaitForResult("video-teardown-mid-download", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.ok(d?.partialAtTeardown > 0, "a partial span buffered before teardown");
+    assert.ok(
+      d?.persistedBytes > 0 && d?.persistedBytes < d?.totalBytes,
+      `partial ranges must persist (strictly partial): ${JSON.stringify(d)}`,
+    );
+    assert.strictEqual(d?.reran, true, "op re-runs cleanly after teardown");
+  }, VIDEO_TIMEOUT + 10000);
 });

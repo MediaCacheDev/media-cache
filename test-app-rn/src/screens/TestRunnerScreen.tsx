@@ -237,6 +237,49 @@ type VideoEvents = {
   percentInRange: boolean; // every push's percent stayed within [0, 100]
 };
 
+/** A fresh, zeroed VideoEvents accumulator for one mounted player. */
+function freshVideoEvents(): VideoEvents {
+  return {
+    loaded: false,
+    duration: 0,
+    maxTime: 0,
+    ended: false,
+    ranges: [],
+    totalSize: 0,
+    cachedBytes: 0,
+    progressCount: 0,
+    progressMonotonic: true,
+    percentInRange: true,
+  };
+}
+
+/** The `<StreamingVideo>`/`<CachedVideo>` callback sink that folds player +
+ * cache-progress events into a VideoEvents accumulator. Shared by the single
+ * (`withVideo`) and dual (`withDualVideo`, V1.10) harnesses. */
+function makeVideoSink(events: VideoEvents) {
+  return {
+    onLoad: (d: { duration: number }) => {
+      events.loaded = true;
+      events.duration = d.duration;
+    },
+    onProgress: (d: { currentTime: number }) => {
+      events.maxTime = Math.max(events.maxTime, d.currentTime);
+    },
+    onCacheProgress: (d: VideoCacheProgressEvent) => {
+      events.progressCount += 1;
+      // Compare against the previously stored value *before* overwriting.
+      if (d.cachedBytes < events.cachedBytes) events.progressMonotonic = false;
+      if (d.percent < 0 || d.percent > 100) events.percentInRange = false;
+      events.ranges = d.ranges;
+      if (d.totalSize > 0) events.totalSize = d.totalSize;
+      events.cachedBytes = d.cachedBytes;
+    },
+    onEnd: () => {
+      events.ended = true;
+    },
+  };
+}
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** The server request-path a fixture is fetched under (for /_ranges accounting). */
@@ -357,6 +400,18 @@ export function TestRunnerScreen() {
     onEnd?: () => void;
   }>({});
 
+  // V1.10 multi-video (list/feed) harness: a second, fully independent slot so
+  // two <StreamingVideo>s can be mounted at once under distinct keys, each with
+  // its own event sink — this is how we prove there is no cross-talk in ranges.
+  const [dualHarness, setDualHarness] = useState<{
+    a: StreamingVideoSource;
+    b: StreamingVideoSource;
+  } | null>(null);
+  const dualCbRef = useRef<{
+    a: Partial<ReturnType<typeof makeVideoSink>>;
+    b: Partial<ReturnType<typeof makeVideoSink>>;
+  }>({ a: {}, b: {} });
+
   const withVideo = useCallback(
     async function <T>(
       spec: {
@@ -371,39 +426,8 @@ export function TestRunnerScreen() {
         waitFor: (pred: () => boolean, timeoutMs: number) => Promise<boolean>;
       }) => Promise<T>,
     ): Promise<T> {
-      const events: VideoEvents = {
-        loaded: false,
-        duration: 0,
-        maxTime: 0,
-        ended: false,
-        ranges: [],
-        totalSize: 0,
-        cachedBytes: 0,
-        progressCount: 0,
-        progressMonotonic: true,
-        percentInRange: true,
-      };
-      videoCbRef.current = {
-        onLoad: (d) => {
-          events.loaded = true;
-          events.duration = d.duration;
-        },
-        onProgress: (d) => {
-          events.maxTime = Math.max(events.maxTime, d.currentTime);
-        },
-        onCacheProgress: (d) => {
-          events.progressCount += 1;
-          // Compare against the previously stored value *before* overwriting.
-          if (d.cachedBytes < events.cachedBytes) events.progressMonotonic = false;
-          if (d.percent < 0 || d.percent > 100) events.percentInRange = false;
-          events.ranges = d.ranges;
-          if (d.totalSize > 0) events.totalSize = d.totalSize;
-          events.cachedBytes = d.cachedBytes;
-        },
-        onEnd: () => {
-          events.ended = true;
-        },
-      };
+      const events = freshVideoEvents();
+      videoCbRef.current = makeVideoSink(events);
       setVideoHarness({
         kind: spec.kind,
         source: spec.source,
@@ -430,6 +454,43 @@ export function TestRunnerScreen() {
         videoCbRef.current = {};
         setVideoHarness(null);
         await sleep(50); // let the component unmount / session tear down
+      }
+    },
+    [],
+  );
+
+  // V1.10 — mount two <StreamingVideo>s concurrently under distinct keys and
+  // drive them together. Each gets an independent VideoEvents accumulator so the
+  // driver can assert both play AND that their cached ranges don't cross-talk.
+  const withDualVideo = useCallback(
+    async function <T>(
+      a: StreamingVideoSource,
+      b: StreamingVideoSource,
+      driver: (h: {
+        eventsA: VideoEvents;
+        eventsB: VideoEvents;
+        waitFor: (pred: () => boolean, timeoutMs: number) => Promise<boolean>;
+      }) => Promise<T>,
+    ): Promise<T> {
+      const eventsA = freshVideoEvents();
+      const eventsB = freshVideoEvents();
+      dualCbRef.current = { a: makeVideoSink(eventsA), b: makeVideoSink(eventsB) };
+      setDualHarness({ a, b });
+      await sleep(50); // let both components mount
+      const waitFor = async (pred: () => boolean, timeoutMs: number) => {
+        const start = Date.now();
+        while (Date.now() - start < timeoutMs) {
+          if (pred()) return true;
+          await sleep(100);
+        }
+        return pred();
+      };
+      try {
+        return await driver({ eventsA, eventsB, waitFor });
+      } finally {
+        dualCbRef.current = { a: {}, b: {} };
+        setDualHarness(null);
+        await sleep(50); // let both components unmount / sessions tear down
       }
     },
     [],
@@ -4426,6 +4487,152 @@ export function TestRunnerScreen() {
         );
       },
     },
+    {
+      // V1.10 — two videos, two keys, concurrently (list/feed scenario). Both
+      // must play, and there must be NO cross-talk in cached ranges: each
+      // player's onCacheProgress reports only its OWN asset (distinct totalSize
+      // per key, cachedBytes bounded by that asset, ranges from byte 0). Uses two
+      // different MP4 fixtures whose byte sizes differ, so a crossed subscription
+      // would surface as the wrong totalSize on a key.
+      id: 'video-multi-concurrent',
+      label: 'video: two concurrent',
+      fn: async (): Promise<Result> => {
+        await backend.clear();
+        await ctlReset();
+        const idA: VideoAssetId = 'faststart';
+        const idB: VideoAssetId = 'frag';
+        const bytesA = VIDEO_ASSETS[idA].bytes ?? 0;
+        const bytesB = VIDEO_ASSETS[idB].bytes ?? 0;
+        const a: StreamingVideoSource = {
+          key: 'v-multi-a',
+          url: assetUrl(idA),
+          mimeType: VIDEO_ASSETS[idA].mimeType,
+          downloadMode: 'progressive',
+        };
+        const b: StreamingVideoSource = {
+          key: 'v-multi-b',
+          url: assetUrl(idB),
+          mimeType: VIDEO_ASSETS[idB].mimeType,
+          downloadMode: 'progressive',
+        };
+        return withDualVideo(a, b, async ({ eventsA, eventsB, waitFor }) => {
+          const bothLive = await waitFor(
+            () =>
+              eventsA.maxTime >= 2 &&
+              eventsB.maxTime >= 2 &&
+              eventsA.ranges.length > 0 &&
+              eventsB.ranges.length > 0,
+            45000,
+          );
+          const firstStartA = eventsA.ranges[0]?.start ?? -1;
+          const firstStartB = eventsB.ranges[0]?.start ?? -1;
+          // Cross-talk guards: each key sees only its own asset's size + bytes.
+          // (bytesA !== bytesB, so a crossed subscription fails the totalSize check.)
+          const noCrossTalk =
+            eventsA.totalSize === bytesA &&
+            eventsB.totalSize === bytesB &&
+            eventsA.cachedBytes > 0 &&
+            eventsA.cachedBytes <= bytesA &&
+            eventsB.cachedBytes > 0 &&
+            eventsB.cachedBytes <= bytesB &&
+            firstStartA === 0 &&
+            firstStartB === 0;
+          // Diagnostics from the persisted index (not gated — bridge shape varies).
+          const entryA = (await backend.getEntry('v-multi-a')) as
+            | { cachedBytes?: number }
+            | null;
+          const entryB = (await backend.getEntry('v-multi-b')) as
+            | { cachedBytes?: number }
+            | null;
+          return {
+            ok: bothLive && noCrossTalk,
+            data: {
+              maxTimeA: eventsA.maxTime,
+              maxTimeB: eventsB.maxTime,
+              totalSizeA: eventsA.totalSize,
+              totalSizeB: eventsB.totalSize,
+              fileBytesA: bytesA,
+              fileBytesB: bytesB,
+              cachedBytesA: eventsA.cachedBytes,
+              cachedBytesB: eventsB.cachedBytes,
+              firstStartA,
+              firstStartB,
+              indexBytesA: entryA?.cachedBytes ?? null,
+              indexBytesB: entryB?.cachedBytes ?? null,
+            },
+          };
+        });
+      },
+    },
+    {
+      // V1.11 — teardown mid-download. Mount a throttled progressive stream, let
+      // it buffer a PARTIAL span, then unmount while the download is still in
+      // flight (withVideo's finally tears the component/session down). Must not
+      // crash; the partial ranges must persist in the cache index; and the op
+      // must re-run cleanly (a fresh mount on the same key plays again → the
+      // prior session was destroyed and nothing is wedged).
+      id: 'video-teardown-mid-download',
+      label: 'video: teardown mid-DL',
+      fn: async (): Promise<Result> => {
+        await backend.clear();
+        await ctlReset();
+        const id: VideoAssetId = 'long';
+        const totalBytes = VIDEO_ASSETS[id].bytes ?? 0;
+        // Throttle at ~2500 kbps — above the fixture's ~1.29 Mbps content rate so
+        // pass-2 playback reaches 2 s in a few seconds (keeping the DetoxSync
+        // idle-wait short), yet the fetch-ahead window is still filling at the
+        // ~1 s unmount, so the teardown is genuinely mid-download.
+        const source: StreamingVideoSource = {
+          key: 'v-teardown',
+          url: assetUrl(id, 2500),
+          mimeType: VIDEO_ASSETS[id].mimeType,
+          downloadMode: 'progressive',
+        };
+        // Pass 1: buffer a partial span, then let withVideo unmount mid-download.
+        let partialAtTeardown = 0;
+        await withVideo(
+          { kind: 'stream', source },
+          async ({ events, waitFor }) => {
+            await waitFor(
+              () =>
+                events.loaded &&
+                events.cachedBytes > 0 &&
+                events.progressCount > 0,
+              30000,
+            );
+            partialAtTeardown = events.cachedBytes;
+            return null;
+          },
+        );
+        // After unmount: the partial ranges must have persisted to the index,
+        // and must be strictly partial (throttle guarantees the file didn't
+        // fully land in the ~pass-1 window).
+        await sleep(200); // let the teardown flush settle
+        const persisted = (await backend.getEntry('v-teardown')) as
+          | { cachedBytes?: number; complete?: boolean }
+          | null;
+        const persistedBytes = persisted?.cachedBytes ?? 0;
+        const partialPersisted =
+          persistedBytes > 0 && persistedBytes < totalBytes;
+        // Pass 2: re-run cleanly — a fresh mount on the same key plays again.
+        const reran = await withVideo(
+          { kind: 'stream', source },
+          async ({ events, waitFor }) => {
+            return waitFor(() => events.maxTime >= 2, 30000);
+          },
+        );
+        return {
+          ok: partialAtTeardown > 0 && partialPersisted && reran,
+          data: {
+            partialAtTeardown,
+            persistedBytes,
+            totalBytes,
+            complete: persisted?.complete ?? null,
+            reran,
+          },
+        };
+      },
+    },
     // NOTE: HLS/DASH (V3.1/V3.7) and the `format` hint ops are intentionally
     // deferred here — the RN app consumes the *published* `media-cache-react-native`
     // package, whose `StreamingVideoSource` predates the `format` field. They land
@@ -4495,6 +4702,38 @@ export function TestRunnerScreen() {
         </View>
       ) : null}
 
+      {/* V1.10 dual-video harness — two independent <StreamingVideo>s mounted at
+          once, each wired to its own event sink (dualCbRef.a / .b). Only mounted
+          while the multi-video op runs. */}
+      {dualHarness ? (
+        <View testID="video-harness-dual" style={styles.videoHarnessRow}>
+          <StreamingVideo
+            source={dualHarness.a}
+            cacheInstanceId={backend.cacheInstanceId ?? 0}
+            muted
+            controls={false}
+            resizeMode="contain"
+            style={styles.videoHarnessHalf}
+            onLoad={(d) => dualCbRef.current.a.onLoad?.(d)}
+            onProgress={(d) => dualCbRef.current.a.onProgress?.(d)}
+            onCacheProgress={(d) => dualCbRef.current.a.onCacheProgress?.(d)}
+            onEnd={() => dualCbRef.current.a.onEnd?.()}
+          />
+          <StreamingVideo
+            source={dualHarness.b}
+            cacheInstanceId={backend.cacheInstanceId ?? 0}
+            muted
+            controls={false}
+            resizeMode="contain"
+            style={styles.videoHarnessHalf}
+            onLoad={(d) => dualCbRef.current.b.onLoad?.(d)}
+            onProgress={(d) => dualCbRef.current.b.onProgress?.(d)}
+            onCacheProgress={(d) => dualCbRef.current.b.onCacheProgress?.(d)}
+            onEnd={() => dualCbRef.current.b.onEnd?.()}
+          />
+        </View>
+      ) : null}
+
       <View style={styles.buttons}>
         {ops.map((op) => (
           <TouchableOpacity
@@ -4530,6 +4769,19 @@ const styles = StyleSheet.create({
   },
   videoHarness: { height: 120, marginBottom: 12, borderRadius: 8, overflow: 'hidden' },
   videoHarnessPlayer: { width: '100%', height: 120, backgroundColor: '#000' },
+  videoHarnessRow: {
+    flexDirection: 'row',
+    gap: 8,
+    height: 120,
+    marginBottom: 12,
+  },
+  videoHarnessHalf: {
+    flex: 1,
+    height: 120,
+    backgroundColor: '#000',
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   btn: {
     backgroundColor: '#1a1a4e',
