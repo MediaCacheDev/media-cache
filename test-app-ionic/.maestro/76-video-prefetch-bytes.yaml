@@ -1,0 +1,14 @@
+# V5.1 — prefetchBytes (detached): warm the head [0, ~256 KB] with no player,
+# bounded (no runaway), ranges from byte 0.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-prefetch-bytes"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 90000
+- assertVisible: "RESULT OK"

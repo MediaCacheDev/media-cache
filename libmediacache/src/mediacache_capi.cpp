@@ -756,6 +756,10 @@ mc_stats_t mc_get_stats(mc_cache_t cache) {
     return out;
 }
 
+int64_t mc_get_fetch_ahead_ms(mc_cache_t cache) {
+    return cast(cache)->videoPrefetchDefaults().bufferAheadMs;
+}
+
 // --- Metrics ---
 
 mc_metrics_t mc_get_metrics(mc_cache_t cache) {

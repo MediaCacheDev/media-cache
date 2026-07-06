@@ -573,6 +573,16 @@ Java_com_mediacache_NativeBridge_getStatsJSON(JNIEnv* env, jobject, jlong ptr) {
     return env->NewStringUTF(str.c_str());
 }
 
+// Cache-level fetch-ahead default (VideoPrefetchDefaults.bufferAheadMs, ms).
+// Lets CacheDataSource honor a cache-configured fetchAheadSeconds when a
+// per-session override isn't supplied (mirrors the C++ session's own
+// inheritance in makeStreamingSession). `0`/unset → caller falls back to 10s.
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_getVideoBufferAheadMs(JNIEnv*, jobject, jlong ptr) {
+    auto* cache = toCache(ptr);
+    return static_cast<jlong>(cache->videoPrefetchDefaults().bufferAheadMs);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_mediacache_NativeBridge_getMetricsJSON(JNIEnv* env, jobject, jlong ptr) {
     auto* cache = toCache(ptr);

@@ -36,7 +36,13 @@ final _testServerBase =
 const _faststart = 'testvideo-faststart.mp4';
 const _slowstart = 'testvideo-slowstart.mp4';
 const _webm = 'testvideo.webm';
+const _long = 'testvideo-long.mp4';
 const _faststartBytes = 1172481;
+// Ground truth for the ~30s asset (used by the V5 prefetch/fetch-ahead ops so a
+// 5s / 256 KB warm stays a small fraction of the file — impossible on the 8s
+// fixtures where 5s ≈ the whole clip).
+const _longBytes = 4847630;
+const _longDurationSec = 30;
 
 String _mediaUrl(String file, [int? throttleKbps]) =>
     '$_testServerBase/media/$file${throttleKbps != null ? '?__throttle_kbps=$throttleKbps' : ''}';
@@ -92,6 +98,60 @@ Future<void> _ctlBlackhole(bool on) async {
   } catch (_) {}
 }
 
+// ── V5 prefetch / fetch-ahead helpers (mirror RN TestRunnerScreen V5 helpers) ──
+/// Chunk granularity used for prefetch head/window tolerances (matches core).
+const int _v5Chunk = 128 * 1024;
+
+/// The byte-range START offsets the server logged for URLs under `prefix`.
+/// Each `/_ranges` entry is a `Range:` header string like `bytes=0-131071`.
+Future<List<int>> _ctlRangeStarts(String prefix) async {
+  try {
+    final body =
+        await _httpGet('/_ranges?prefix=${Uri.encodeQueryComponent(prefix)}');
+    final j = jsonDecode(body) as Map<String, dynamic>;
+    final ranges = j['ranges'];
+    if (ranges is! List) return const [];
+    final starts = <int>[];
+    for (final r in ranges) {
+      if (r is String) {
+        final m = RegExp(r'bytes=(\d+)-').firstMatch(r);
+        if (m != null) starts.add(int.parse(m.group(1)!));
+      }
+    }
+    return starts;
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// Poll `getEntry(key).cachedBytes` until it reaches `min` (or times out).
+Future<int> _waitCachedBytes(
+  MediaCache cache,
+  String key,
+  int min, {
+  Duration timeout = const Duration(seconds: 30),
+}) async {
+  final sw = Stopwatch()..start();
+  var last = 0;
+  while (sw.elapsed < timeout) {
+    final entry = await cache.getEntry(key);
+    last = entry?.cachedBytes ?? 0;
+    if (last >= min) return last;
+    await Future.delayed(const Duration(milliseconds: 150));
+  }
+  return last;
+}
+
+/// True when the server's Range-request count for `prefix` stops growing over
+/// `settleMs` — i.e. the detached warm bounded itself (no runaway download).
+Future<bool> _assertRequestsSettled(String prefix,
+    {int settleMs = 1500}) async {
+  final before = await _ctlRangeReqCount(prefix);
+  await Future.delayed(Duration(milliseconds: settleMs));
+  final after = await _ctlRangeReqCount(prefix);
+  return before >= 0 && after == before;
+}
+
 /// Accumulated video observations (mirrors RN/Capacitor `VideoEvents`).
 class _VidEvents {
   bool loaded = false;
@@ -124,6 +184,7 @@ Future<T> _withVideo<T>(
   required String url,
   bool download = false,
   VideoDownloadMode downloadMode = VideoDownloadMode.progressive,
+  GetOptions? getOptions,
   required Future<T> Function(_VidEvents events, CachedVideoPlayerController c)
       driver,
 }) async {
@@ -138,9 +199,13 @@ Future<T> _withVideo<T>(
     events.cachedBytes = p.cachedBytes;
   });
   final controller = download
-      ? CachedVideoPlayerController.download(cache: cache, url: url)
+      ? CachedVideoPlayerController.download(
+          cache: cache, url: url, getOptions: getOptions)
       : CachedVideoPlayerController(
-          cache: cache, url: url, downloadMode: downloadMode);
+          cache: cache,
+          url: url,
+          downloadMode: downloadMode,
+          getOptions: getOptions);
   controller.addListener(() {
     final v = controller.value;
     if (v.duration > Duration.zero) {
@@ -351,6 +416,123 @@ void main() {
           expect(live, isTrue);
           final reqs = await _ctlRangeReqCount(_mediaPath(_faststart));
           expect(reqs, 0, reason: 'play off local file issued $reqs requests');
+        },
+      );
+    });
+
+    // ── V5 prefetch / fetch-ahead (mirror RN Detox V5.1/V5.2/V5.3/V5.6) ──────
+
+    // V5.1 — prefetchBytes (detached warm, no play). `prefetchStream` warms the
+    // head [0, ~256 KB] then STOPS (no fetch-ahead without a player). Head
+    // warmed + bounded (no runaway) + ranges from byte 0. Exercises
+    // StreamingSessionOptions.prefetchBytes on the Flutter stack.
+    testWidgets('V5.1 prefetch bytes (detached)', (tester) async {
+      await cache.clear();
+      await _ctlReset();
+      final url = _mediaUrl(_long);
+      const target = 256 * 1024;
+      await cache.prefetchStream(url, url,
+          options: const StreamingSessionOptions(prefetchBytes: target));
+      final cached = await _waitCachedBytes(cache, url, target);
+      final ranges = await cache.bufferedRanges(url);
+      final settled = await _assertRequestsSettled(_mediaPath(_long));
+      expect(cached, greaterThanOrEqualTo(target),
+          reason: 'head not warmed to target ($cached < $target)');
+      expect(cached, lessThan(target + 2 * 1024 * 1024),
+          reason: 'warm overshot the head (native slack)');
+      expect(cached, lessThan(_longBytes),
+          reason: 'warm ran away to the whole file');
+      expect(ranges, isNotEmpty);
+      expect(ranges.first.start, 0, reason: 'ranges did not start at byte 0');
+      expect(settled, isTrue, reason: 'range requests kept growing (no bound)');
+    });
+
+    // V5.2 — prefetchSeconds → duration-proportional head. `prefetchSeconds: 5`
+    // warms ≈ bytes(5 s) of the head (proportional band + chunk slack; the
+    // binding exposes no moov time→byte oracle). Bounded well under the file.
+    testWidgets('V5.2 prefetch seconds (detached)', (tester) async {
+      await cache.clear();
+      await _ctlReset();
+      final url = _mediaUrl(_long);
+      const seconds = 5;
+      // Lower bound: a quarter of the naive proportional estimate (native formula).
+      final minExpected = (_longBytes * seconds) ~/ _longDurationSec ~/ 4;
+      await cache.prefetchStream(url, url,
+          options: const StreamingSessionOptions(prefetchSeconds: seconds));
+      final cached = await _waitCachedBytes(cache, url, minExpected);
+      final ranges = await cache.bufferedRanges(url);
+      final settled = await _assertRequestsSettled(_mediaPath(_long));
+      expect(cached, greaterThanOrEqualTo(minExpected),
+          reason: 'seconds warm too small ($cached < $minExpected)');
+      expect(cached, lessThan((_longBytes * 0.75).floor()),
+          reason: 'seconds warm ran away');
+      expect(ranges, isNotEmpty);
+      expect(ranges.first.start, 0, reason: 'ranges did not start at byte 0');
+      expect(settled, isTrue, reason: 'range requests kept growing (no bound)');
+    });
+
+    // V5.3 — cache-level videoPrefetch default applies when the session omits
+    // per-call prefetch opts. A cache configured with
+    // videoPrefetch.prefetchBytes = 256 KB, then prefetchStream WITHOUT opts,
+    // must warm the same bounded head as V5.1 (core falls back to the
+    // cache-level default). Proves the desktop-FFI `_initNative` video-config
+    // plumbing + the C++ default fallback.
+    testWidgets('V5.3 cache-level prefetch default', (tester) async {
+      await _ctlReset();
+      const target = 256 * 1024;
+      final cfgCache = await MediaCache.create(
+        config: CacheConfig(
+          basePath: '$basePath/v5_3',
+          maxSizeBytes: 100 * 1024 * 1024,
+          videoPrefetch: const VideoPrefetchConfig(prefetchBytes: target),
+        ),
+      );
+      try {
+        await cfgCache.clear();
+        final url = _mediaUrl(_long);
+        // No per-call opts → inherit the cache-level default.
+        await cfgCache.prefetchStream(url, url);
+        final cached = await _waitCachedBytes(cfgCache, url, target);
+        final ranges = await cfgCache.bufferedRanges(url);
+        final settled = await _assertRequestsSettled(_mediaPath(_long));
+        expect(cached, greaterThanOrEqualTo(target),
+            reason: 'cache-level default did not warm the head');
+        expect(cached, lessThan(_longBytes),
+            reason: 'cache-level default ran away to the whole file');
+        expect(ranges, isNotEmpty);
+        expect(ranges.first.start, 0);
+        expect(settled, isTrue);
+      } finally {
+        await cfgCache.dispose();
+      }
+    });
+
+    // V5.6 — prefetch-then-play: warm a bounded head, then play, and assert no
+    // request during playback re-fetches the already-warmed head (every new
+    // Range starts at/after head − one chunk of alignment slack).
+    testWidgets('V5.6 prefetch-then-play (no head refetch)', (tester) async {
+      await cache.clear();
+      await _ctlReset();
+      final url = _mediaUrl(_long);
+      const head = 512 * 1024;
+      await cache.prefetchStream(url, url,
+          options: const StreamingSessionOptions(prefetchBytes: head));
+      final warmed = await _waitCachedBytes(cache, url, head);
+      expect(warmed, greaterThanOrEqualTo(head), reason: 'head not warmed');
+      await Future.delayed(const Duration(milliseconds: 500));
+      await _ctlReset(); // count only requests issued DURING play
+
+      await _withVideo(
+        cache,
+        url: url,
+        driver: (events, c) async {
+          final live = await _waitFor(
+              () => events.maxTimeSec >= 2, const Duration(seconds: 30));
+          expect(live, isTrue, reason: 'playback did not advance');
+          final starts = await _ctlRangeStarts(_mediaPath(_long));
+          final noHeadRefetch = starts.every((s) => s >= head - _v5Chunk);
+          expect(noHeadRefetch, isTrue,
+              reason: 'a request during play re-fetched the warmed head: $starts');
         },
       );
     });

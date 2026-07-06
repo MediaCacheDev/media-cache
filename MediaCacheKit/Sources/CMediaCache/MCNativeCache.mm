@@ -760,6 +760,10 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     return [[MCCacheMetrics alloc] initWith:_cache->getMetrics()];
 }
 
+- (int64_t)fetchAheadMs {
+    return _cache->videoPrefetchDefaults().bufferAheadMs;
+}
+
 - (void)resetMetrics {
     _cache->resetMetrics();
 }

@@ -152,6 +152,8 @@ object NativeBridge {
 
     // Stats / Metrics
     external fun getStatsJSON(ptr: Long): String
+    /** Cache-level fetch-ahead default (`VideoPrefetchDefaults.bufferAheadMs`, ms). 0/unset → use 10s. */
+    external fun getVideoBufferAheadMs(ptr: Long): Long
     external fun getMetricsJSON(ptr: Long): String
     external fun resetMetrics(ptr: Long)
 

@@ -1,0 +1,14 @@
+# V5.2 — prefetchSeconds (detached): warm a duration-proportional head
+# (≈ bytes(5s)), bounded well under the file, ranges from byte 0.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-prefetch-seconds"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 90000
+- assertVisible: "RESULT OK"

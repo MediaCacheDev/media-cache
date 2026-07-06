@@ -1,0 +1,14 @@
+# V5.6 — prefetch-then-play: warm the head [0, 512 KB] detached, then play the
+# same key and assert no request during playback re-fetches the warmed head.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-prefetch-then-play"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 90000
+- assertVisible: "RESULT OK"

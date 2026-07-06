@@ -1018,6 +1018,14 @@ public final class MediaCache: @unchecked Sendable {
         native.has(key)
     }
 
+    /// Cache-level fetch-ahead default (`VideoPrefetchDefaults.bufferAheadMs`,
+    /// ms). Exposed so the AVPlayer extension (different file, can't see the
+    /// `private` native handle) can honor a cache-configured `fetchAheadSeconds`
+    /// when a per-session override isn't supplied. `10000` = built-in default.
+    internal var videoFetchAheadMsDefault: Int64 {
+        native.fetchAheadMs()
+    }
+
     // MARK: Internal — blocking native fetch
 
     /// Run the blocking `MCNativeCache.get(...)` and convert the result

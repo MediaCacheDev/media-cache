@@ -202,6 +202,8 @@ class CachedVideoPlayerController extends ChangeNotifier {
         if (opts is StreamingSessionOptions) ...{
           if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
           if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
+          if (opts.fetchAheadSeconds != 0)
+            'fetchAheadSeconds': opts.fetchAheadSeconds,
           if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
             'videoStorageMode': opts.videoStorageMode,
         },

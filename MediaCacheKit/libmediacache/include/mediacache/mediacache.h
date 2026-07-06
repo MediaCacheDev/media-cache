@@ -369,6 +369,11 @@ typedef struct {
 
 mc_stats_t mc_get_stats(mc_cache_t cache);
 
+/* Cache-level fetch-ahead default (VideoPrefetchDefaults.bufferAheadMs, ms).
+   Lets a platform player honor a cache-configured fetchAheadSeconds when a
+   per-session override isn't supplied. Built-in default is 10000 (10s). */
+int64_t mc_get_fetch_ahead_ms(mc_cache_t cache);
+
 // Metrics
 typedef struct {
     int64_t total_requests;

@@ -1326,4 +1326,46 @@ describe("MediaCache Video Playback", () => {
     );
     assert.strictEqual(d?.reran, true, "op re-runs cleanly after teardown");
   }, VIDEO_TIMEOUT + 10000);
+
+  it("V5.1 prefetchBytes warms a bounded head with no play, requests settle", async () => {
+    const r = await tapAndWaitForResult("video-prefetch-bytes", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.strictEqual(d?.firstStart, 0, "warmed head starts at byte 0");
+    assert.ok(d?.cached >= d?.target, `head warmed to >= target: ${JSON.stringify(d)}`);
+    assert.ok(d?.cached < d?.fileBytes, "did not warm the whole file");
+    assert.strictEqual(d?.settled, true, "prefetch download settled (no runaway)");
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V5.2 prefetchSeconds warms a duration-proportional head", async () => {
+    const r = await tapAndWaitForResult("video-prefetch-seconds", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.strictEqual(d?.firstStart, 0, "warmed head starts at byte 0");
+    assert.ok(d?.cached >= d?.minExpected, `>= proportional min: ${JSON.stringify(d)}`);
+    assert.ok(d?.cached < d?.fileBytes * 0.75, "bounded well under the full file");
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V5.3 cache-level videoPrefetch defaults warm the head when opts omitted", async () => {
+    const r = await tapAndWaitForResult("video-prefetch-config-default", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.strictEqual(d?.firstStart, 0, "warmed head starts at byte 0");
+    assert.ok(d?.cached >= d?.target, `head warmed to cache default: ${JSON.stringify(d)}`);
+    assert.ok(d?.cached < d?.fileBytes, "did not warm the whole file");
+    assert.strictEqual(d?.settled, true, "prefetch download settled");
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V5.6 prefetch-then-play consumes the warmed head with 0 re-fetch", async () => {
+    const r = await tapAndWaitForResult("video-prefetch-then-play", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.ok(d?.maxTime >= 2, `playhead advanced: ${JSON.stringify(d)}`);
+    // Every request issued during play begins at/after the warmed head (minus a
+    // chunk of alignment slack) → the warmed [0, head] was not re-fetched.
+    assert.ok(
+      d?.minStart === -1 || d?.minStart >= d?.head - 128 * 1024,
+      `no head re-fetch during play: ${JSON.stringify(d)}`,
+    );
+  }, VIDEO_TIMEOUT + 10000);
 });

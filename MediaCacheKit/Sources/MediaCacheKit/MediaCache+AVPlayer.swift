@@ -95,8 +95,19 @@ extension MediaCache {
                                    isHLS: isHLS,
                                    options: options)
         let item = AVPlayerItem(asset: asset)
+        // Map the sliding fetch-ahead window to AVPlayer's forward-buffer hint.
+        // Per-session `fetchAheadSeconds` wins; otherwise inherit a NON-default
+        // cache-level `fetchAheadSeconds` (bufferAheadMs). We skip the built-in
+        // 10s default so AVPlayer keeps its automatic behaviour unless the app
+        // deliberately configured a different window (mirrors Android, where the
+        // cache-level default now drives CacheDataSource's byte window too).
         if let fetchAheadSeconds = options?.fetchAheadSeconds, fetchAheadSeconds > 0 {
             item.preferredForwardBufferDuration = TimeInterval(fetchAheadSeconds)
+        } else {
+            let cacheDefaultMs = videoFetchAheadMsDefault
+            if cacheDefaultMs > 0, cacheDefaultMs != 10000 {
+                item.preferredForwardBufferDuration = TimeInterval(cacheDefaultMs) / 1000.0
+            }
         }
         return item
     }

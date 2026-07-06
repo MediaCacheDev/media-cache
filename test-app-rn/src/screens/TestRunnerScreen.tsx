@@ -315,6 +315,73 @@ async function ctlBlackhole(on: boolean): Promise<void> {
   } catch {}
 }
 
+// ── V5 prefetch/fetch-ahead helpers ─────────────────────────────────────────
+/** Chunk granularity used for prefetch head/window tolerances (matches core). */
+const V5_CHUNK = 128 * 1024;
+
+/** The byte-range START offsets the server logged for URLs under `prefix`
+ * (mirrors the native `rangeStarts` helper — used for window-bound proofs). */
+async function ctlRangeStarts(prefix: string): Promise<number[]> {
+  try {
+    const r = await fetch(
+      `${MEDIA_TEST_SERVER}/_ranges?prefix=${encodeURIComponent(prefix)}`,
+    );
+    const j = (await r.json()) as { ranges?: Array<string | null> };
+    if (!Array.isArray(j.ranges)) return [];
+    return j.ranges.map((h) => {
+      const m = /bytes=(\d+)-/.exec(h ?? '');
+      return m ? parseInt(m[1], 10) : 0;
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** True if no NEW range request hit `prefix` over `ms` — i.e. the (detached)
+ * prefetch download has settled and isn't running away past its window. */
+async function assertRequestsSettled(prefix: string, ms = 1500): Promise<boolean> {
+  const before = await ctlRangeReqCount(prefix);
+  if (before < 0) return false;
+  await sleep(ms);
+  return (await ctlRangeReqCount(prefix)) === before;
+}
+
+/** The imperative slice of `MediaCache` the V5 ops drive (present on native via
+ * `backend.inner`; absent on the web JS backend, where V5 is covered directly by
+ * `packages/media-cache/e2e/video-prefetch.spec.ts`). */
+type PrefetchCache = {
+  prefetchStream?: (
+    key: string,
+    url: string,
+    opts?: Record<string, unknown>,
+  ) => Promise<void>;
+  getBufferedRanges?: (
+    key: string,
+  ) => Promise<Array<{ start: number; end: number }>>;
+  getEntry?: (
+    key: string,
+  ) => Promise<{ cachedBytes?: number; complete?: boolean } | null>;
+  has?: (key: string) => Promise<boolean>;
+};
+
+/** Poll `getEntry(key).cachedBytes` until it reaches `min` (or times out). */
+async function waitCachedBytes(
+  mc: PrefetchCache,
+  key: string,
+  min: number,
+  timeoutMs = 30000,
+): Promise<number> {
+  const start = Date.now();
+  let cached = 0;
+  while (Date.now() - start < timeoutMs) {
+    const e = await mc.getEntry?.(key);
+    cached = e?.cachedBytes ?? 0;
+    if (cached >= min) return cached;
+    await sleep(100);
+  }
+  return cached;
+}
+
 function json(r: Result): string {
   return JSON.stringify(r);
 }
@@ -4633,6 +4700,210 @@ export function TestRunnerScreen() {
         };
       },
     },
+    {
+      // V5.1 — prefetchBytes, no play. A detached `prefetchStream` warms the
+      // head [0, ~256 KB] and then STOPS (no fetch-ahead without a player).
+      // Mirrors native VideoPlaybackE2ETest.v5_1: head warmed, bounded, no
+      // runaway download, ranges start at byte 0.
+      id: 'video-prefetch-bytes',
+      label: 'video: prefetch bytes (V5.1)',
+      fn: async (): Promise<Result> => {
+        const mc = ((backend as unknown as { inner?: PrefetchCache }).inner ??
+          (backend as unknown as PrefetchCache)) as PrefetchCache;
+        if (typeof mc.prefetchStream !== 'function') {
+          return { ok: true, data: { skipped: 'prefetchStream unavailable (web)' } };
+        }
+        await backend.clear();
+        await ctlReset();
+        const id: VideoAssetId = 'long';
+        const key = 'v5-1';
+        const url = assetUrl(id);
+        const fileBytes = VIDEO_ASSETS[id].bytes ?? 0;
+        const TARGET = 256 * 1024;
+        await mc.prefetchStream(key, url, { prefetchBytes: TARGET });
+        const cached = await waitCachedBytes(mc, key, TARGET);
+        const ranges = (await mc.getBufferedRanges?.(key)) ?? [];
+        const settled = await assertRequestsSettled(mediaPath(id));
+        const ok =
+          ranges[0]?.start === 0 &&
+          cached >= TARGET &&
+          cached < TARGET + 2 * 1024 * 1024 && // bounded (native slack)
+          cached < fileBytes &&
+          settled;
+        return {
+          ok,
+          data: {
+            cached,
+            target: TARGET,
+            firstStart: ranges[0]?.start ?? -1,
+            rangeCount: ranges.length,
+            fileBytes,
+            settled,
+          },
+        };
+      },
+    },
+    {
+      // V5.2 — prefetchSeconds → duration-proportional head. `prefetchSeconds: 5`
+      // warms ≈ bytes(5s) of the head (proportional band + chunk slack, since the
+      // RN package doesn't expose the moov time→byte oracle). Mirrors native
+      // VideoPlaybackE2ETest.v5_2.
+      id: 'video-prefetch-seconds',
+      label: 'video: prefetch seconds (V5.2)',
+      fn: async (): Promise<Result> => {
+        const mc = ((backend as unknown as { inner?: PrefetchCache }).inner ??
+          (backend as unknown as PrefetchCache)) as PrefetchCache;
+        if (typeof mc.prefetchStream !== 'function') {
+          return { ok: true, data: { skipped: 'prefetchStream unavailable (web)' } };
+        }
+        await backend.clear();
+        await ctlReset();
+        const id: VideoAssetId = 'long';
+        const key = 'v5-2';
+        const url = assetUrl(id);
+        const fileBytes = VIDEO_ASSETS[id].bytes ?? 0;
+        const durationSec = VIDEO_ASSETS[id].approxDurationSec;
+        const SECONDS = 5;
+        // Lower bound: a quarter of the naive proportional estimate (native formula).
+        const minExpected = Math.floor((fileBytes * SECONDS) / durationSec / 4);
+        await mc.prefetchStream(key, url, { prefetchSeconds: SECONDS });
+        const cached = await waitCachedBytes(mc, key, minExpected);
+        const ranges = (await mc.getBufferedRanges?.(key)) ?? [];
+        const settled = await assertRequestsSettled(mediaPath(id));
+        const ok =
+          ranges[0]?.start === 0 &&
+          cached >= minExpected &&
+          cached < fileBytes * 0.75 &&
+          settled;
+        return {
+          ok,
+          data: {
+            cached,
+            minExpected,
+            firstStart: ranges[0]?.start ?? -1,
+            fileBytes,
+            settled,
+          },
+        };
+      },
+    },
+    {
+      // V5.3 — cache-level videoPrefetch defaults apply when the session omits
+      // per-call prefetch opts. A cache created with videoPrefetch.prefetchBytes
+      // = 256 KB, then prefetchStream WITHOUT opts, must warm the same bounded
+      // head as V5.1 — the core falls back to the cache-level default
+      // (media_cache.cpp: prefetchBytes>0 ? … : config_.videoPrefetch.prefetchBytes).
+      id: 'video-prefetch-config-default',
+      label: 'video: prefetch cfg default (V5.3)',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') {
+          return {
+            ok: true,
+            data: { skipped: 'native-only (web V5.3 in video-prefetch.spec.ts)' },
+          };
+        }
+        const TARGET = 256 * 1024;
+        const cache = (await MediaCache.create({
+          name: `v5-3-${Date.now()}`,
+          videoPrefetch: { prefetchBytes: TARGET },
+        })) as unknown as PrefetchCache & { destroy?: () => Promise<void> };
+        try {
+          await ctlReset();
+          const id: VideoAssetId = 'long';
+          const key = 'v5-3';
+          const url = assetUrl(id);
+          const fileBytes = VIDEO_ASSETS[id].bytes ?? 0;
+          // No per-call opts → the session inherits the cache-level default.
+          await cache.prefetchStream?.(key, url);
+          const cached = await waitCachedBytes(cache, key, TARGET);
+          const ranges = (await cache.getBufferedRanges?.(key)) ?? [];
+          const settled = await assertRequestsSettled(mediaPath(id));
+          const ok =
+            ranges[0]?.start === 0 &&
+            cached >= TARGET &&
+            cached < TARGET + 2 * 1024 * 1024 &&
+            cached < fileBytes &&
+            settled;
+          return {
+            ok,
+            data: {
+              cached,
+              target: TARGET,
+              firstStart: ranges[0]?.start ?? -1,
+              fileBytes,
+              settled,
+            },
+          };
+        } finally {
+          await cache.destroy?.();
+        }
+      },
+    },
+    {
+      // V5.6 — prefetch-then-play interop: a detached head warm of [0, 512 KB],
+      // then playback on the SAME key consumes the warmed head with ZERO
+      // re-fetch of [0, 512 KB]. Reset the range log AFTER the warm and BEFORE
+      // play (native pattern), then assert every new request starts at/after the
+      // warmed head. Mirrors native VideoPlaybackE2ETest.v5_6.
+      id: 'video-prefetch-then-play',
+      label: 'video: prefetch-then-play (V5.6)',
+      fn: async (): Promise<Result> => {
+        const mc = ((backend as unknown as { inner?: PrefetchCache }).inner ??
+          (backend as unknown as PrefetchCache)) as PrefetchCache;
+        if (typeof mc.prefetchStream !== 'function') {
+          return { ok: true, data: { skipped: 'prefetchStream unavailable (web)' } };
+        }
+        await backend.clear();
+        await ctlReset();
+        const id: VideoAssetId = 'long';
+        const key = 'v5-6';
+        const url = assetUrl(id);
+        const HEAD = 512 * 1024;
+        await mc.prefetchStream(key, url, { prefetchBytes: HEAD });
+        const warmed = await waitCachedBytes(mc, key, HEAD);
+        await sleep(500);
+        await ctlReset(); // count only requests issued DURING play
+        const source: StreamingVideoSource = {
+          key,
+          url,
+          mimeType: VIDEO_ASSETS[id].mimeType,
+          downloadMode: 'progressive',
+        };
+        return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
+          const live = await waitFor(() => events.maxTime >= 2, 30000);
+          const starts = await ctlRangeStarts(mediaPath(id));
+          // No re-fetch of the warmed head: every request during play begins
+          // at/after (head - one chunk of alignment slack).
+          const noHeadRefetch = starts.every((s) => s >= HEAD - V5_CHUNK);
+          return {
+            ok: live && noHeadRefetch,
+            data: {
+              warmed,
+              head: HEAD,
+              maxTime: events.maxTime,
+              startsDuringPlay: starts,
+              minStart: starts.length ? Math.min(...starts) : -1,
+            },
+          };
+        });
+      },
+    },
+    // V5 coverage note (RN app): V5.1/V5.2/V5.3/V5.6 are covered above. The rest
+    // are omitted for concrete reasons, not convenience:
+    //   • V5.4 (detached warm releases the session — "count back to 0"): the RN
+    //     package exposes no JS API to query the active streaming-session count,
+    //     so the headline assertion isn't observable here. Its testable-on-RN
+    //     properties are already covered — prefetchStream settling/no-runaway by
+    //     V5.1's assertRequestsSettled, and cross-restart persistence by the
+    //     native V8.12 restart-replay suite.
+    //   • V5.5 / V5.8 (fetch-ahead WINDOW bound during playback): on iOS the
+    //     AVPlayer buffer high-water mark exceeds the 4.8 MB `long` fixture, so a
+    //     "no request beyond playhead+window" bound is not observable at fixture
+    //     scale (same limitation documented for V1.8 on AVFoundation). The web
+    //     core proves the window bound directly in video-prefetch.spec.ts (V5.5/
+    //     V5.8) where playback is MSE-driven and observable.
+    //   • V5.7 (HLS prefetchSeconds): HLS is deferred here — the app consumes the
+    //     published package whose StreamingVideoSource predates the `format` hint.
     // NOTE: HLS/DASH (V3.1/V3.7) and the `format` hint ops are intentionally
     // deferred here — the RN app consumes the *published* `media-cache-react-native`
     // package, whose `StreamingVideoSource` predates the `format` field. They land

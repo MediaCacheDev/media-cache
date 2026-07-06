@@ -127,11 +127,17 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
           ? options.getDownloadMode().intValue() : 0;
       int cacheStrategy = options.getCacheStrategy() != null
           ? options.getCacheStrategy().intValue() : 0;
-      // Full per-request option bundle (ttl/tags/headers/priority/retry/…)
-      // makes the streamed video a first-class cache entry; parsed from the
-      // JSON the Dart controller serialized in setCacheConfig.
-      com.mediacache.GetOptions streamOptions =
-          com.mediacache.GetOptions.fromJsonString(options.getStreamOptionsJson());
+      // Full per-session option bundle (ttl/tags/headers/priority/retry/… PLUS
+      // the streaming knobs prefetchBytes/prefetchSeconds/fetchAheadSeconds/
+      // videoStorageMode) makes the streamed video a first-class cache entry;
+      // parsed from the JSON the Dart controller serialized in setCacheConfig.
+      // Parse as StreamingSessionOptions so the prefetch/fetch-ahead knobs are
+      // captured (parsing as bare GetOptions silently dropped them).
+      com.mediacache.StreamingSessionOptions streamOptions =
+          com.mediacache.StreamingSessionOptions.fromJsonString(
+              options.getStreamOptionsJson());
+      com.mediacache.GetOptions requestOptions =
+          streamOptions != null ? streamOptions.getRequest() : null;
       // Explicit adaptive-format override (signed HLS/DASH URLs often lack a
       // .m3u8/.mpd extension, so extension sniffing alone is insufficient).
       String formatOverride = null;
@@ -144,8 +150,8 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
       // options.cacheKey wins, else the URL is normalised honoring
       // includeQueryString. Threaded into the streaming write/read path so a
       // user-supplied key is honored for video too. (-1 = inherit cache default.)
-      String explicitCacheKey = streamOptions != null ? streamOptions.getCacheKey() : null;
-      Boolean iqs = streamOptions != null ? streamOptions.getIncludeQueryString() : null;
+      String explicitCacheKey = requestOptions != null ? requestOptions.getCacheKey() : null;
+      Boolean iqs = requestOptions != null ? requestOptions.getIncludeQueryString() : null;
       int iqsInt = iqs == null ? -1 : (iqs ? 1 : 0);
       String resolvedCacheKey = com.mediacache.NativeBridge.INSTANCE.resolveCacheKey(
           cachePtr, uri, explicitCacheKey, iqsInt);

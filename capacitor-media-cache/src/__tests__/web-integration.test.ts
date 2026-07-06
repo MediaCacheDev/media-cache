@@ -496,5 +496,35 @@ describe("MediaCacheWeb — real integration", () => {
       expect(sessionId).toBeTruthy();
       await plugin.destroyStreamingSession({ cacheId, sessionId });
     });
+
+    // Gap #5: createStreamingSession used to call a non-existent
+    // `cache.createStreamingSession`, leaving the session `undefined` (every
+    // session op a silent no-op, nothing ever fetched) and forwarding only
+    // `downloadMode`. It now routes through `cache.stream()` with the FULL option
+    // bundle, so the session is real and drives fetching.
+    it("forwards the option bundle and drives a real session", async () => {
+      const before = globalFetchSpy.mock.calls.length;
+      const { sessionId } = await plugin.createStreamingSession({
+        cacheId,
+        key: URL_B,
+        url: URL_B,
+        options: { downloadMode: "progressive", prefetchBytes: 4 },
+      });
+      expect(sessionId).toBeTruthy();
+
+      // A real session warms the head → the URL is actually fetched (the old
+      // undefined session never touched the network).
+      await vi.waitFor(
+        () => {
+          expect(globalFetchSpy.mock.calls.length).toBeGreaterThan(before);
+        },
+        { timeout: 2000 },
+      );
+
+      // Session ops are wired through to the underlying StreamingSession.
+      await plugin.requestRange({ cacheId, sessionId, start: 0, end: 8 });
+      await plugin.sessionPlayerIdle({ cacheId, sessionId });
+      await plugin.destroyStreamingSession({ cacheId, sessionId });
+    });
   });
 });

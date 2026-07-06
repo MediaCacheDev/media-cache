@@ -103,6 +103,37 @@ class MediaCache {
     final defaultNamingPtr = config.defaultNaming.toNativeUtf8();
     configPtr.ref.defaultNaming = defaultNamingPtr;
 
+    // Cache-level video defaults — mirror the MethodChannel (mobile) path so the
+    // desktop FFI path also honors videoChunking / videoPrefetch. Previously
+    // these McConfig fields were left zero-initialised, so a cache-level
+    // prefetchBytes/prefetchSeconds/fetchAheadSeconds/downloadMode/chunking
+    // default was silently ignored on desktop.
+    final chunking = config.videoChunking;
+    final prefetch = config.videoPrefetch;
+    configPtr.ref.videoChunkingEnabled = (chunking?.enabled ?? false) ? 1 : 0;
+    configPtr.ref.videoChunkSizeBytes =
+        chunking?.chunkSizeBytes ?? 2 * 1024 * 1024;
+    configPtr.ref.videoSegmentSizeBytes = chunking?.segmentSizeBytes ?? 0;
+    configPtr.ref.prefetchBytes = prefetch?.prefetchBytes ?? 0;
+    configPtr.ref.prefetchSeconds = prefetch?.prefetchSeconds ?? 0;
+    configPtr.ref.fetchAheadSeconds = prefetch?.fetchAheadSeconds ?? 0;
+    configPtr.ref.defaultDownloadMode =
+        (prefetch?.downloadMode ?? VideoDownloadMode.progressive) ==
+                VideoDownloadMode.full
+            ? 1
+            : 0;
+    final videoStorageModePtr =
+        (chunking?.defaultStorageMode.isNotEmpty ?? false)
+            ? chunking!.defaultStorageMode.toNativeUtf8()
+            : nullptr;
+    final videoEvictionGranularityPtr =
+        (chunking?.defaultEvictionGranularity.isNotEmpty ?? false)
+            ? chunking!.defaultEvictionGranularity.toNativeUtf8()
+            : nullptr;
+    configPtr.ref.videoDefaultStorageMode = videoStorageModePtr;
+    configPtr.ref.videoChunkDefaultEvictionGranularity =
+        videoEvictionGranularityPtr;
+
     // Pluggable storage/index backends (design §11). Only a type name + a
     // scalar JSON object string cross the FFI boundary; the core injects
     // base_path and builds the adapter ("sqlite" or an app-registered factory).
@@ -136,6 +167,10 @@ class MediaCache {
     calloc.free(pathPtr);
     if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
     calloc.free(defaultNamingPtr);
+    if (videoStorageModePtr != nullptr) calloc.free(videoStorageModePtr);
+    if (videoEvictionGranularityPtr != nullptr) {
+      calloc.free(videoEvictionGranularityPtr);
+    }
     if (storageAdapterTypePtr != nullptr) calloc.free(storageAdapterTypePtr);
     if (storageAdapterConfigPtr != nullptr) calloc.free(storageAdapterConfigPtr);
     if (indexAdapterTypePtr != nullptr) calloc.free(indexAdapterTypePtr);

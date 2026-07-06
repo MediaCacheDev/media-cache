@@ -386,6 +386,10 @@ NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 
 - (MCCacheStats *)stats;
 - (MCCacheMetrics *)metrics;
+/// Cache-level fetch-ahead default (`VideoPrefetchDefaults.bufferAheadMs`, ms).
+/// Used to honor a cache-configured `fetchAheadSeconds` when a per-session
+/// override isn't supplied (iOS maps it to `preferredForwardBufferDuration`).
+- (int64_t)fetchAheadMs;
 - (void)resetMetrics;
 
 - (NSArray<MCCacheEntryObj *> *)listAll;

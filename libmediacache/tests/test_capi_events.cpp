@@ -186,4 +186,41 @@ TEST_F(CapiEventsTest, RemoveAfterDestroyIsSafe) {
     SUCCEED();
 }
 
+// mc_get_fetch_ahead_ms exposes the cache-level fetch-ahead default so platform
+// players (iOS preferredForwardBufferDuration, Android CacheDataSource window)
+// can inherit it when a per-session override isn't supplied. Built-in = 10s.
+TEST(CapiFetchAheadTest, DefaultIsTenSeconds) {
+    fs::path dir = fs::temp_directory_path() / "mc_capi_fetch_ahead_default";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    mc_config_t cfg;
+    std::memset(&cfg, 0, sizeof(cfg));
+    std::string base = dir.string();
+    cfg.base_path = base.c_str();
+    cfg.default_ttl = MC_TTL_UNSET;
+    mc_cache_t cache = mc_create(&cfg);
+    ASSERT_NE(cache, nullptr);
+    EXPECT_EQ(mc_get_fetch_ahead_ms(cache), 10000);
+    mc_destroy(cache);
+    fs::remove_all(dir);
+}
+
+// A configured cache-level fetch_ahead_seconds is surfaced (seconds → ms).
+TEST(CapiFetchAheadTest, ReflectsConfiguredValue) {
+    fs::path dir = fs::temp_directory_path() / "mc_capi_fetch_ahead_configured";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    mc_config_t cfg;
+    std::memset(&cfg, 0, sizeof(cfg));
+    std::string base = dir.string();
+    cfg.base_path = base.c_str();
+    cfg.default_ttl = MC_TTL_UNSET;
+    cfg.fetch_ahead_seconds = 25;
+    mc_cache_t cache = mc_create(&cfg);
+    ASSERT_NE(cache, nullptr);
+    EXPECT_EQ(mc_get_fetch_ahead_ms(cache), 25000);
+    mc_destroy(cache);
+    fs::remove_all(dir);
+}
+
 }  // namespace

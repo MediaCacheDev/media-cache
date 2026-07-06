@@ -138,10 +138,20 @@ class CacheDataSource(
     private var requestedUpTo = 0L
     private var effectiveWindowBytes = DEFAULT_WINDOW_BYTES
 
-    // Sliding fetch-ahead window in ms. Per-session `fetchAheadSeconds` overrides
-    // the unified 10s default. Drives `effectiveWindowBytes` (× bitrate/bytesPerMs).
-    private val windowDurationMs: Long =
-        (streamOptions?.fetchAheadSeconds ?: 0L).let { if (it > 0L) it * 1000L else WINDOW_DURATION_MS }
+    // Sliding fetch-ahead window in ms. Resolution mirrors the C++ session:
+    // per-session `fetchAheadSeconds` wins; else the cache-level default
+    // (`VideoPrefetchDefaults.bufferAheadMs`, set via config `fetchAheadSeconds`);
+    // else the unified 10s fallback. Drives `effectiveWindowBytes`.
+    private val windowDurationMs: Long = run {
+        val perSessionMs = (streamOptions?.fetchAheadSeconds ?: 0L) * 1000L
+        if (perSessionMs > 0L) return@run perSessionMs
+        val cacheDefaultMs = try {
+            NativeBridge.getVideoBufferAheadMs(nativeCachePtr)
+        } catch (_: Throwable) {
+            0L
+        }
+        if (cacheDefaultMs > 0L) cacheDefaultMs else WINDOW_DURATION_MS
+    }
 
     // Seek session for FULL mode: downloads from seek position when ahead of background progress
     private var seekSessionPtr = 0L

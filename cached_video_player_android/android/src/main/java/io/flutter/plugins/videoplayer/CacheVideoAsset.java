@@ -28,8 +28,12 @@ final class CacheVideoAsset extends VideoAsset {
     private final long cachePtr;
     private final int downloadMode;
     private final int cacheStrategy;
-    // Full per-request option bundle for the streamed entry (null = narrow path).
-    @Nullable private final GetOptions streamOptions;
+    // Full per-session option bundle for the streamed entry (null = narrow path).
+    // Carries the per-request subset (ttl/tags/headers/…) via getRequest() PLUS
+    // the streaming knobs prefetchBytes/prefetchSeconds/fetchAheadSeconds/
+    // videoStorageMode so a per-video prefetch/fetch-ahead override reaches the
+    // native session (previously these were hardcoded to 0 here).
+    @Nullable private final StreamingSessionOptions streamOptions;
     // Per-call eviction granularity ("chunk" | "video"); null inherits default.
     @Nullable private final String evictionGranularity;
     // Explicit adaptive format ("hls" | "dash" | null) — wins over URL extension
@@ -45,7 +49,7 @@ final class CacheVideoAsset extends VideoAsset {
     @Nullable private VideoMemberDataSourceFactory videoMemberDsFactory;
 
     CacheVideoAsset(@NonNull String uri, long cachePtr, int downloadMode, int cacheStrategy,
-                    @Nullable GetOptions streamOptions, @Nullable String evictionGranularity,
+                    @Nullable StreamingSessionOptions streamOptions, @Nullable String evictionGranularity,
                     @Nullable String formatOverride, @Nullable String cacheKey) {
         super(uri);
         this.cachePtr = cachePtr;
@@ -80,9 +84,10 @@ final class CacheVideoAsset extends VideoAsset {
             // VideoMemberStore (one cache entry per video). DefaultMediaSourceFactory
             // auto-detects HLS vs DASH from the MediaItem URI. Signed-URL resolution
             // runs in Dart (resolved url passed as `uri`), so no resolver is wired.
+            GetOptions req = streamOptions != null ? streamOptions.getRequest() : null;
             Map<String, String> headers =
-                streamOptions != null ? streamOptions.getHeaders() : Collections.emptyMap();
-            Boolean iqs = streamOptions != null ? streamOptions.getIncludeQueryString() : null;
+                req != null ? req.getHeaders() : Collections.emptyMap();
+            Boolean iqs = req != null ? req.getIncludeQueryString() : null;
             boolean includeQuery = iqs == null ? true : iqs;
             // Trailing args mirror the Kotlin data class's parent-entry request
             // defaults (ttl/tags/pinned/priority/credentials/version/
@@ -96,14 +101,20 @@ final class CacheVideoAsset extends VideoAsset {
             return new DefaultMediaSourceFactory(videoMemberDsFactory);
         }
 
-        // The factory now takes a StreamingSessionOptions (per-session bundle),
-        // not a bare GetOptions. Wrap the per-request options; the streaming-only
-        // knobs (prefetch/fetchAhead/videoStorageMode) stay unset = cache default,
-        // matching the pre-refactor behaviour on the Flutter path.
+        // Rebuild the per-session bundle with the resolved download `strategy`
+        // (parsed via a separate field), preserving the streaming knobs the Dart
+        // controller serialized: prefetchBytes / prefetchSeconds / fetchAhead /
+        // videoStorageMode. Passing 0/null here (the old behaviour) silently
+        // dropped any per-video prefetch/fetch-ahead override.
         StreamingSessionOptions sessionOptions = streamOptions == null
             ? null
             : new StreamingSessionOptions(
-                streamOptions, strategy, 0L, 0L, 0L, null, evictionGranularity);
+                streamOptions.getRequest(), strategy,
+                streamOptions.getPrefetchBytes(),
+                streamOptions.getPrefetchSeconds(),
+                streamOptions.getFetchAheadSeconds(),
+                streamOptions.getVideoStorageMode(),
+                evictionGranularity);
         dsFactory = new CacheDataSourceFactory(
             cachePtr, strategy, cs, sessionOptions, evictionGranularity, cacheKey);
         return new ProgressiveMediaSource.Factory(dsFactory);

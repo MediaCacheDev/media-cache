@@ -778,11 +778,33 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }): Promise<StreamingSessionResult> {
     const cache = this.getCache(options.cacheId);
     const opts = options.options ?? {};
-    const session = cache.createStreamingSession?.(
-      options.key,
-      options.url,
-      opts.downloadMode ?? 'progressive',
-    );
+    // The web core has no `cache.createStreamingSession` — the session-oriented
+    // API is `cache.stream()`, whose handle exposes the underlying
+    // `StreamingSession` (`.session`) plus teardown (`.cancel`). Route through it
+    // and forward the FULL option bundle (ttl/tags/headers/priority/retry/pinned/
+    // strategy PLUS downloadMode/prefetchBytes/prefetchSeconds/fetchAheadSeconds/
+    // videoStorageMode/evictionGranularity), sharing the web `StreamOptions`
+    // field names/units — previously only `downloadMode` was forwarded (and to a
+    // method that didn't exist, so the session was a no-op undefined).
+    const handle = cache.stream?.(options.url, {
+      ...opts,
+      cacheKey: options.key,
+    });
+    // Adapt the handle to the session-op contract the plugin drives
+    // (requestRange / requestForTime / playerIdle / destroy). Web is warm-only,
+    // so `playerIdle` is a no-op and `destroy` maps to full handle teardown.
+    const session = handle
+      ? {
+          requestRange: (start: number, end: number) =>
+            handle.session?.requestRange(start, end),
+          requestForTime: (timeMs: number, prefetchMs?: number) =>
+            handle.session?.requestForTime(timeMs, prefetchMs),
+          playerIdle: () => {
+            /* no player-idle concept on the web warm path */
+          },
+          destroy: () => handle.cancel(),
+        }
+      : undefined;
     const sessionId = this.genId('session');
     this.sessions.set(sessionId, session);
     return { sessionId };

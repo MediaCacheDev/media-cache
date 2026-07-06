@@ -53,6 +53,8 @@ const MEDIA = {
   long: {
     file: 'testvideo-long.mp4',
     mimeType: 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"',
+    bytes: 4847630,
+    approxDurationSec: 30,
   },
 } as const;
 
@@ -88,6 +90,77 @@ async function ctlRangeReqCount(prefix: string): Promise<number> {
     return -1;
   }
 }
+// ── V5 prefetch / fetch-ahead helpers (mirror RN TestRunnerScreen) ──────────
+/** Chunk granularity used for prefetch head/window tolerances (matches core). */
+const V5_CHUNK = 128 * 1024;
+
+/** The byte-range START offsets the server logged for URLs under `prefix`
+ * (the /_ranges list holds raw Range headers; parse `bytes=START-`). */
+async function ctlRangeStarts(prefix: string): Promise<number[]> {
+  try {
+    const resp = await CapacitorHttp.request({
+      url: `${TEST_SERVER}/_ranges?prefix=${encodeURIComponent(prefix)}`,
+      method: 'GET',
+    });
+    const j = resp.data as { ranges?: Array<string | null> };
+    if (!Array.isArray(j?.ranges)) return [];
+    return j.ranges.map((h) => {
+      const m = /bytes=(\d+)-/.exec(h ?? '');
+      return m ? parseInt(m[1], 10) : 0;
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** True if no NEW range request hit `prefix` over `ms` — i.e. the (detached)
+ * prefetch download has settled and isn't running away past its window. */
+async function assertRequestsSettled(prefix: string, ms = 1500): Promise<boolean> {
+  const before = await ctlRangeReqCount(prefix);
+  if (before < 0) return false;
+  await sleep(ms);
+  return (await ctlRangeReqCount(prefix)) === before;
+}
+
+/** The imperative streaming slice of the plugin the V5 ops drive. The published
+ * `.d.ts` may lag the canonical definitions (Verdaccio), so it's cast loosely —
+ * same rationale as [callGetLive]/[callCreatePlayer]. */
+type CapPrefetch = {
+  prefetchStream(o: {
+    cacheId: string;
+    key: string;
+    url: string;
+    options?: Record<string, unknown>;
+  }): Promise<void>;
+  getBufferedRanges(o: {
+    cacheId: string;
+    key: string;
+  }): Promise<{ ranges: IonByteRange[] }>;
+  getEntry(o: {
+    cacheId: string;
+    key: string;
+  }): Promise<{ cachedBytes?: number } | null>;
+};
+const capMc = (): CapPrefetch => MediaCache as unknown as CapPrefetch;
+
+/** Poll `getEntry(key).cachedBytes` until it reaches `min` (or times out). */
+async function waitCachedBytes(
+  cacheId: string,
+  key: string,
+  min: number,
+  timeoutMs = 30000,
+): Promise<number> {
+  const start = Date.now();
+  let cached = 0;
+  while (Date.now() - start < timeoutMs) {
+    const e = await capMc().getEntry({ cacheId, key });
+    cached = e?.cachedBytes ?? 0;
+    if (cached >= min) return cached;
+    await sleep(100);
+  }
+  return cached;
+}
+
 /** Toggle the media-route blackhole (simulated dead network for offline replay). */
 async function ctlBlackhole(on: boolean): Promise<void> {
   try {
@@ -2762,10 +2835,154 @@ const TestRunnerPage: React.FC = () => {
         );
       },
     },
+    {
+      // V5.1 — prefetchBytes (detached warm, no player). `prefetchStream` warms
+      // the head [0, ~256 KB] then STOPS (no fetch-ahead without a player). Head
+      // warmed + bounded (no runaway) + ranges from byte 0. Mirrors RN V5.1 and
+      // native VideoPlaybackE2ETest.v5_1; drives the Capacitor native bridge.
+      id: 'video-prefetch-bytes',
+      label: 'video: prefetch bytes (V5.1)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await ctlReset();
+        const url = mediaUrl(MEDIA.long.file);
+        // Key by URL: createPlayer keys by URL, so a shared head requires it.
+        const key = url;
+        const fileBytes = MEDIA.long.bytes;
+        const TARGET = 256 * 1024;
+        await capMc().prefetchStream({ cacheId, key, url, options: { prefetchBytes: TARGET } });
+        const cached = await waitCachedBytes(cacheId, key, TARGET);
+        const { ranges } = await capMc().getBufferedRanges({ cacheId, key });
+        const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
+        const firstStart = ranges[0]?.start ?? -1;
+        const ok =
+          firstStart === 0 &&
+          cached >= TARGET &&
+          cached < TARGET + 2 * 1024 * 1024 && // bounded (native slack)
+          cached < fileBytes && // did not run away to the whole file
+          settled;
+        return {
+          ok,
+          data: { cached, target: TARGET, firstStart, rangeCount: ranges.length, fileBytes, settled },
+        };
+      },
+    },
+    {
+      // V5.2 — prefetchSeconds → duration-proportional head. `prefetchSeconds: 5`
+      // warms ≈ bytes(5s) of the head (proportional band + chunk slack; the
+      // binding exposes no moov time→byte oracle). Mirrors RN/native V5.2.
+      id: 'video-prefetch-seconds',
+      label: 'video: prefetch seconds (V5.2)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await ctlReset();
+        const url = mediaUrl(MEDIA.long.file);
+        const key = url;
+        const fileBytes = MEDIA.long.bytes;
+        const durationSec = MEDIA.long.approxDurationSec;
+        const SECONDS = 5;
+        // Lower bound: a quarter of the naive proportional estimate (native formula).
+        const minExpected = Math.floor((fileBytes * SECONDS) / durationSec / 4);
+        await capMc().prefetchStream({ cacheId, key, url, options: { prefetchSeconds: SECONDS } });
+        const cached = await waitCachedBytes(cacheId, key, minExpected);
+        const { ranges } = await capMc().getBufferedRanges({ cacheId, key });
+        const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
+        const firstStart = ranges[0]?.start ?? -1;
+        const ok =
+          firstStart === 0 &&
+          cached >= minExpected &&
+          cached < fileBytes * 0.75 &&
+          settled;
+        return { ok, data: { cached, minExpected, firstStart, fileBytes, settled } };
+      },
+    },
+    {
+      // V5.3 — cache-level videoPrefetch defaults apply when the session omits
+      // per-call prefetch opts. A cache created with videoPrefetch.prefetchBytes
+      // = 256 KB, then prefetchStream WITHOUT opts, must warm the same bounded
+      // head as V5.1 (core falls back to the cache-level default). Proves the
+      // Capacitor create()→native CacheConfig.videoPrefetch plumbing.
+      id: 'video-prefetch-config-default',
+      label: 'video: prefetch cfg default (V5.3)',
+      fn: async (): Promise<Result> => {
+        const TARGET = 256 * 1024;
+        const { cacheId: cfgId } = await MediaCache.create({
+          config: {
+            name: `v5_3_${Date.now()}`,
+            maxSizeBytes: 100 * 1024 * 1024,
+            videoPrefetch: { prefetchBytes: TARGET },
+          },
+        });
+        try {
+          await ctlReset();
+          const url = mediaUrl(MEDIA.long.file);
+          const key = url;
+          const fileBytes = MEDIA.long.bytes;
+          // No per-call opts → inherit the cache-level default.
+          await capMc().prefetchStream({ cacheId: cfgId, key, url });
+          const cached = await waitCachedBytes(cfgId, key, TARGET);
+          const { ranges } = await capMc().getBufferedRanges({ cacheId: cfgId, key });
+          const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
+          const firstStart = ranges[0]?.start ?? -1;
+          const ok =
+            firstStart === 0 &&
+            cached >= TARGET &&
+            cached < TARGET + 2 * 1024 * 1024 &&
+            cached < fileBytes &&
+            settled;
+          return { ok, data: { cached, target: TARGET, firstStart, fileBytes, settled } };
+        } finally {
+          await MediaCache.destroy({ cacheId: cfgId });
+        }
+      },
+    },
+    {
+      // V5.6 — prefetch-then-play interop: a detached head warm of [0, 512 KB],
+      // then playback on the SAME key consumes the warmed head with ZERO refetch
+      // of [0, 512 KB]. Reset the range log AFTER the warm and BEFORE play, then
+      // assert every request during play starts at/after (head − one chunk of
+      // alignment slack). Mirrors RN/native V5.6.
+      id: 'video-prefetch-then-play',
+      label: 'video: prefetch-then-play (V5.6)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await ctlReset();
+        const url = mediaUrl(MEDIA.long.file);
+        const key = url;
+        const HEAD = 512 * 1024;
+        await capMc().prefetchStream({ cacheId, key, url, options: { prefetchBytes: HEAD } });
+        const warmed = await waitCachedBytes(cacheId, key, HEAD);
+        await sleep(500);
+        await ctlReset(); // count only requests issued DURING play
+        return withVideoPlayer(
+          { url, mimeType: MEDIA.long.mimeType, downloadMode: 'progressive' },
+          async ({ events, waitFor }) => {
+            const live = await waitFor(() => events.maxTime >= 2, 30000);
+            const starts = await ctlRangeStarts(mediaPath(MEDIA.long.file));
+            // No re-fetch of the warmed head: every request during play begins
+            // at/after (head − one chunk of alignment slack).
+            const noHeadRefetch = starts.every((s) => s >= HEAD - V5_CHUNK);
+            return {
+              ok: live && noHeadRefetch,
+              data: {
+                warmed,
+                head: HEAD,
+                maxTime: events.maxTime,
+                startsDuringPlay: starts,
+                minStart: starts.length ? Math.min(...starts) : -1,
+              },
+            };
+          },
+        );
+      },
+    },
     // NOTE: HLS/DASH (V3/V4) + the `format` hint ops are intentionally deferred
     // here — same reason as RN: the app consumes the *published*
     // capacitor-media-cache whose streaming options predate the `format` field.
     // They land with the package republish that ships format-hint plumbing.
+    // V5.4/V5.5/V5.7/V5.8 are omitted for the same reasons as RN (no JS
+    // session-count API; fetch-ahead window bound is an iOS hint / covered by
+    // native Android ops).
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the
