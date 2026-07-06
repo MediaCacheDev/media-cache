@@ -2711,14 +2711,21 @@ const TestRunnerPage: React.FC = () => {
         );
       },
     },
-    // NOTE: V1.7 (mid-file cold seek) is deferred for Capacitor. In the headless
-    // createPlayer harness a seek to an *uncached* offset during a cold stream
-    // does not propagate to the streaming session — the observed verdict was
-    // {seekTarget:22.5, maxTime:13.436, rangeIslands:1}: playback stayed linear
-    // and the cache never fetched at the 75% offset. Whether that's a 0×0
-    // headless-surface artifact or a real seek-refetch gap needs a real-surface
-    // repro (the VideoPage seek path), tracked as a follow-up. It is not an
-    // event-push case, so it does not gate the V7.7 parity validation above.
+    // NOTE: V1.7 (mid-file cold seek) is deferred for Capacitor — confirmed a
+    // headless-surface artifact, NOT a library bug. In the createPlayer harness
+    // a seek to an *uncached* offset during a cold stream did not refetch
+    // (verdict {seekTarget:22.5, maxTime:13.436, rangeIslands:1}: playback
+    // stayed linear). Root cause: createPlayer builds a 0×0 PlayerView; on a
+    // zero-size surface the decoder stalls, so after seekTo ExoPlayer never
+    // re-buffers at the new position and never reopens the CacheDataSource at the
+    // seek offset — which is what calls StreamingSession.requestRange (the
+    // refetch trigger; there is no explicit onSeek API by design). The
+    // seek→refetch path IS correct on a real surface: proven by the native
+    // Android E2E VideoPlaybackE2ETest.v1_7_midFileColdSeekJumpsRanges, which
+    // drives the identical CacheDataSource/requestRange path with a real
+    // SurfaceTexture-backed Surface and asserts the ranged jump + sparse islands.
+    // Capacitor V1.7 coverage would need the harness to attach a non-zero
+    // surface (test-infra), not a fix. Not an event-push case → never gated V7.7.
     {
       // V2.1 — download-then-play: get() fully downloads, then playback runs off
       // the local file (0 media requests during play).

@@ -6347,7 +6347,7 @@ Reach-through integrations (all symlinked, never copied):
 | [`test-app-flutter`](test-app-flutter/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCountersPlugin.kt` + `DemoPluginCountersChannel.mm` MethodChannel | `integration_test/plugins_test.dart` (4 cases) |
 | [`test-app-ionic`](test-app-ionic/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` (registers a Capacitor plugin) | `android/app/src/main/cpp/` + CMake (registers a Capacitor plugin) | `DemoPluginCounters` Capacitor plugin | 4 Maestro flows (`.maestro/45-48-plugins-*.yaml`) driving `TestRunnerPage` ops via deep-link |
 
-Run `make verify-tester-plugins` from the repo root to confirm all 16 tester-plugin symlinks are intact (it's a prereq of every `e2e-*` target, so any drift fails fast).
+Run `make verify-tester-plugins` from the repo root to confirm all tester-plugin symlinks are intact (it's a prereq of every `e2e-*` target, so any drift fails fast).
 
 ---
 
@@ -6852,7 +6852,7 @@ cache.clear()
 
 Every cache operation fires a typed event. Subscribe with `on(type, callback)` on any platform — the event types and numeric IDs are consistent across JS, C++, and all native SDKs.
 
-### All 16 Event Types
+### All 18 Event Types
 
 | # | Event | Fired When | Extra Payload |
 |---|-------|-----------|---------------|
@@ -6872,6 +6872,8 @@ Every cache operation fires a typed event. Subscribe with `on(type, callback)` o
 | 13 | `cacheSyncOrphaned` | A sync operation found an orphaned entry or file. | `key` (orphan key or path) |
 | 14 | `cacheSyncCompleted` | A sync operation completed. | `sizeBytes` (orphan count), `freedBytes` (removed count) |
 | 15 | `error` | A generic error occurred. | — |
+| 16 | `entryRevalidated` | An SWR background revalidation completed — fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `key`, `url` |
+| 17 | `cacheProgress` | Streamed bytes/ranges grew for a key (video streaming). Gated on a live listener and coalesced per key, so it stays cheap under high chunk rates. | `bytesReceived` (cachedBytes), `totalBytes` (totalSize), `percent`, `ranges` |
 
 ### Subscribing
 
