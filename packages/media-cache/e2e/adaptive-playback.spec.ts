@@ -57,10 +57,10 @@ async function setupPage(page: Page) {
 async function playAdaptive(
   page: Page,
   manifestPath: string,
-  opts: { dir: string; format?: "hls" | "dash" },
+  opts: { dir: string; format?: "hls" | "dash"; bitrate?: string },
 ): Promise<void> {
   await page.evaluate(
-    async ({ manifestPath, dir, format }) => {
+    async ({ manifestPath, dir, format, bitrate }) => {
       const w = window as any;
       const url = `${location.origin}${manifestPath}`;
       const cache = w.createMediaCache({
@@ -71,6 +71,7 @@ async function playAdaptive(
         cache,
         url,
         format,
+        bitrate,
         hlsLib: w.HlsLib,
         dashLib: w.dashjsLib,
       });
@@ -83,7 +84,70 @@ async function playAdaptive(
       await handle.attach(video);
       await handle.play();
     },
-    { manifestPath, dir: opts.dir, format: opts.format ?? null },
+    {
+      manifestPath,
+      dir: opts.dir,
+      format: opts.format ?? null,
+      bitrate: opts.bitrate ?? null,
+    },
+  );
+}
+
+/**
+ * Drive playback through the **unified `cache.stream()` façade** (not the
+ * `createAdaptiveStream` wrapper): an `.m3u8`/`.mpd` URL (or explicit `format`)
+ * must route to the adaptive player wrapped as a `StreamHandle`. Stashes the
+ * same `window.__ad` shape (`handle` is a StreamHandle here). When
+ * `prefetchSeconds` is set the head is warmed BEFORE attach (the façade returns
+ * a `prefetched` promise); attach/play only run when `attach` is true.
+ */
+async function streamViaFacade(
+  page: Page,
+  manifestPath: string,
+  opts: {
+    dir: string;
+    format?: "hls" | "dash";
+    bitrate?: string;
+    prefetchSeconds?: number;
+    attach?: boolean;
+  },
+): Promise<void> {
+  await page.evaluate(
+    async ({ manifestPath, dir, format, bitrate, prefetchSeconds, attach }) => {
+      const w = window as any;
+      const url = `${location.origin}${manifestPath}`;
+      const cache = w.createMediaCache({
+        name: `${dir}-cache`,
+        storage: new w.OPFSStorageAdapter({ directoryName: dir }),
+      });
+      const handle = cache.stream(url, {
+        format,
+        bitrate,
+        prefetchSeconds,
+        hlsLib: w.HlsLib,
+        dashLib: w.dashjsLib,
+      });
+      const video = document.createElement("video");
+      video.muted = true;
+      (video as any).playsInline = true;
+      video.style.width = "320px";
+      document.body.appendChild(video);
+      w.__ad = { cache, handle, video, url };
+      // Head warm (adaptive prefetch) completes before playback if requested.
+      await handle.prefetched;
+      if (attach) {
+        await handle.attach(video);
+        await handle.play();
+      }
+    },
+    {
+      manifestPath,
+      dir: opts.dir,
+      format: opts.format ?? null,
+      bitrate: opts.bitrate ?? null,
+      prefetchSeconds: opts.prefetchSeconds ?? null,
+      attach: opts.attach ?? true,
+    },
   );
 }
 
@@ -414,6 +478,129 @@ test.describe("V3 HLS adaptive — variants, live, signed, invalidate", () => {
 });
 
 // ===========================================================================
+// V3.12–V3.15 — bitrate cap (NEW) + unified cache.stream() façade (NEW)
+// ===========================================================================
+// These exercise capabilities that did not exist before the `bitrate` knob and
+// the format-aware `cache.stream()` façade landed. Fixture variants:
+//   v480 → BANDWIDTH=900000 (segments v480_NNN.ts)
+//   v240 → BANDWIDTH=380000 (segments v240_NNN.ts)
+// so a cap strictly between them (e.g. "500k") must pin the LOW rendition, and
+// the segment-name split gives an unambiguous which-rendition-played assertion.
+test.describe("V3 HLS adaptive — bitrate cap + unified stream() façade", () => {
+  test('V3.12 bitrate:"lowest" pins the low rendition: only v240 segments, zero v480', async ({ page }) => {
+    test.setTimeout(45_000);
+    await setupPage(page);
+    await resetLog(page);
+    await playAdaptive(page, "/cdn/media/hls/master.m3u8", {
+      dir: `ad-cap-low-${Date.now()}`,
+      bitrate: "lowest",
+    });
+    await assertLiveness(page);
+    await waitForPlayback(page, 4, 30_000);
+
+    // Members: low-rendition segments present, high-rendition segments absent.
+    const members = await memberUrls(page);
+    expect(members.filter((u) => /v240_\d+\.ts/.test(u)).length).toBeGreaterThan(0);
+    expect(members.some((u) => /v480_\d+\.ts/.test(u))).toBe(false);
+
+    // Origin: the player never even requested a high-rendition segment.
+    const v480Hits = (await originHits(page, "/cdn/media/hls/")).filter((u) =>
+      /v480_\d+\.ts/.test(u),
+    );
+    expect(v480Hits, `expected no v480 segment fetches; got: ${v480Hits.join(", ")}`).toEqual([]);
+  });
+
+  test('V3.12b numeric bitrate cap ("500k") selects the highest rendition ≤ cap (v240)', async ({ page }) => {
+    test.setTimeout(45_000);
+    await setupPage(page);
+    await resetLog(page);
+    // 380k (v240) < 500k < 900k (v480) → the cap admits only v240.
+    await playAdaptive(page, "/cdn/media/hls/master.m3u8", {
+      dir: `ad-cap-num-${Date.now()}`,
+      bitrate: "500k",
+    });
+    await assertLiveness(page);
+    await waitForPlayback(page, 4, 30_000);
+
+    const v480Hits = (await originHits(page, "/cdn/media/hls/")).filter((u) =>
+      /v480_\d+\.ts/.test(u),
+    );
+    expect(v480Hits, `numeric cap must exclude v480; got: ${v480Hits.join(", ")}`).toEqual([]);
+    const v240Hits = (await originHits(page, "/cdn/media/hls/")).filter((u) =>
+      /v240_\d+\.ts/.test(u),
+    );
+    expect(v240Hits.length).toBeGreaterThan(0);
+  });
+
+  test("V3.13 cache.stream() façade routes an .m3u8 to the adaptive player and decodes", async ({ page }) => {
+    test.setTimeout(45_000);
+    await setupPage(page);
+    await streamViaFacade(page, "/cdn/media/hls/master.m3u8", {
+      dir: `ad-facade-hls-${Date.now()}`,
+    });
+    await assertLiveness(page);
+
+    // Adaptive handles expose the composite parent + report serviceWorker=false,
+    // and `session` is deliberately unavailable (hls.js owns the MSE buffer).
+    const members = await memberUrls(page);
+    expect(members).toContain("manifest");
+    expect(members.filter((u) => u.endsWith(".ts")).length).toBeGreaterThan(0);
+
+    const shape = await page.evaluate(() => {
+      const w = window as any;
+      let sessionThrew = false;
+      try {
+        void w.__ad.handle.session;
+      } catch {
+        sessionThrew = true;
+      }
+      return { serviceWorker: w.__ad.handle.serviceWorker, sessionThrew };
+    });
+    expect(shape.serviceWorker).toBe(false);
+    expect(shape.sessionThrew).toBe(true);
+  });
+
+  test("V3.14 façade adaptive prefetchSeconds warms the selected rendition head; play refetches 0 of it", async ({ page }) => {
+    test.setTimeout(60_000);
+    await setupPage(page);
+    await resetLog(page);
+    // Warm the first ~6 s (3× 2 s segments) of the LOW rendition, no attach yet.
+    await streamViaFacade(page, "/cdn/media/hls/master.m3u8", {
+      dir: `ad-facade-pf-${Date.now()}`,
+      bitrate: "lowest",
+      prefetchSeconds: 6,
+      attach: false,
+    });
+
+    // Head warmed = low-rendition segments only, before any playback.
+    const warmed = await memberUrls(page);
+    expect(warmed.filter((u) => /v240_\d+\.ts/.test(u)).length).toBeGreaterThan(0);
+    expect(warmed.some((u) => /v480_\d+\.ts/.test(u))).toBe(false);
+    const warmV240Hits = (await originHits(page, "/cdn/media/hls/")).filter((u) =>
+      /v240_\d+\.ts/.test(u),
+    );
+    expect(warmV240Hits.length).toBeGreaterThan(0);
+
+    // Now attach + play; the warmed head must replay from cache (0 re-fetch).
+    await resetLog(page);
+    await page.evaluate(async () => {
+      const w = window as any;
+      await w.__ad.handle.attach(w.__ad.video);
+      await w.__ad.handle.play();
+    });
+    await waitForPlayback(page, 4, 30_000);
+
+    const refetchHead = (await originHits(page, "/cdn/media/hls/")).filter(
+      (u) => /v240_000\.ts/.test(u) || /v240_001\.ts/.test(u),
+    );
+    expect(
+      refetchHead,
+      `warmed head segments must not re-fetch; got: ${refetchHead.join(", ")}`,
+    ).toEqual([]);
+  });
+});
+
+// ===========================================================================
 // V4 — DASH via dash.js + cache interceptor
 // ===========================================================================
 test.describe("V4 DASH adaptive playback", () => {
@@ -445,5 +632,25 @@ test.describe("V4 DASH adaptive playback", () => {
       (u) => u.includes("seg_") || u.includes("init_"),
     );
     expect(segmentHits).toEqual([]);
+  });
+
+  test("V4.3 cache.stream() façade routes an .mpd to dash.js and decodes", async ({ page }) => {
+    test.setTimeout(45_000);
+    await setupPage(page);
+    await streamViaFacade(page, "/cdn/media/dash/manifest.mpd", {
+      dir: `ad-facade-dash-${Date.now()}`,
+    });
+    await assertLiveness(page);
+
+    const members = await memberUrls(page);
+    expect(members).toContain("manifest");
+    expect(members.some((u) => /init_\d+\.m4s/.test(u))).toBe(true);
+    expect(members.some((u) => /seg_\d+_\d+\.m4s/.test(u))).toBe(true);
+
+    const shape = await page.evaluate(() => {
+      const w = window as any;
+      return { serviceWorker: w.__ad.handle.serviceWorker };
+    });
+    expect(shape.serviceWorker).toBe(false);
   });
 });
