@@ -724,6 +724,13 @@ class StreamingSessionOptions extends GetOptions {
   /// `StreamOptions.evictionGranularity`.
   final String? evictionGranularity;
 
+  /// Rendition / bitrate selection for adaptive (HLS/DASH) sources — caps player
+  /// ABR (ExoPlayer `setMaxVideoBitrate` / AVPlayer `preferredPeakBitRate`).
+  /// `null`/`'highest'`/`'auto'` = uncapped; `'lowest'`; or a bits/sec cap
+  /// (`'2500000'`/`'2500k'`/`'2.5M'`). No-op for a progressive source. Mirrors
+  /// the web `StreamOptions.bitrate`.
+  final String? bitrate;
+
   const StreamingSessionOptions({
     super.strategy = CacheStrategy.cacheFirst,
     super.ttl,
@@ -742,6 +749,7 @@ class StreamingSessionOptions extends GetOptions {
     this.fetchAheadSeconds = 0,
     this.videoStorageMode,
     this.evictionGranularity,
+    this.bitrate,
   });
 }
 
@@ -1142,29 +1150,47 @@ class WarmSectionResult {
   const WarmSectionResult(this.membersWarmed, this.membersFailed);
 }
 
-/// Which rendition [VideoMemberStore.warmSection] materialises — the
-/// boundary-safe subset of the web `VariantSelector` (the predicate form stays
-/// web-only). Construct with [VariantSelector.highest] (default),
-/// [VariantSelector.lowest], or [VariantSelector.maxBitrate].
-class VariantSelector {
+/// Internal: the native wire pair a public `bitrate` string resolves to, for
+/// [VideoMemberStore.warmSection]. Mirrors the web `parseBitrate` and the native
+/// `BitrateOption.parse`: `preference` (0 highest / 1 lowest / 2 bitrate-cap) +
+/// `maxBitrate` (bits/sec, `-1` when N/A).
+class BitrateWire {
   /// 0 = highest, 1 = lowest, 2 = bitrate cap (the C-API wire value).
   final int preference;
 
-  /// bits/sec ceiling; honoured only when [preference] is 2.
+  /// Bits/sec ceiling; `-1` unless [preference] is `2`.
   final int maxBitrate;
 
-  const VariantSelector._(this.preference, this.maxBitrate);
+  const BitrateWire(this.preference, this.maxBitrate);
 
-  /// Highest bitrate (default; the web "auto").
-  static const VariantSelector highest = VariantSelector._(0, -1);
-
-  /// Lowest bitrate (smallest offline footprint).
-  static const VariantSelector lowest = VariantSelector._(1, -1);
-
-  /// Highest variant at or below [bitsPerSecond]; falls back to the lowest when
-  /// nothing is under the cap (mirrors the web semantics).
-  factory VariantSelector.maxBitrate(int bitsPerSecond) =>
-      VariantSelector._(2, bitsPerSecond);
+  /// Parse a public `bitrate` string. Accepts unset / `''` / `'highest'` /
+  /// `'auto'` (→ highest), `'lowest'`, plain bits/sec digits, or a numeric string
+  /// with a `k`/`M`/`G` suffix. Lenient — unparseable input resolves to highest.
+  factory BitrateWire.parse(String? bitrate) {
+    if (bitrate == null) return const BitrateWire(0, -1);
+    final s = bitrate.trim().toLowerCase();
+    if (s.isEmpty || s == 'highest' || s == 'auto') {
+      return const BitrateWire(0, -1);
+    }
+    if (s == 'lowest') return const BitrateWire(1, -1);
+    final m = RegExp(r'^(\d+(?:\.\d+)?)\s*([kmg])?$').firstMatch(s);
+    if (m != null) {
+      var n = double.parse(m.group(1)!);
+      switch (m.group(2)) {
+        case 'k':
+          n *= 1000;
+          break;
+        case 'm':
+          n *= 1000000;
+          break;
+        case 'g':
+          n *= 1000000000;
+          break;
+      }
+      if (n.isFinite && n > 0) return BitrateWire(2, n.floor());
+    }
+    return const BitrateWire(0, -1);
+  }
 }
 
 /// Cache-progress snapshot delivered by [MediaCache.cacheProgressStream] — the

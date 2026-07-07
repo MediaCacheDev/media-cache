@@ -533,7 +533,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
 
         let store = cache.createVideoMemberStore(VideoMemberStoreConfig(format: "hls"))
         let result = cache.warmVideoSection(store, url: master, fromSec: 0, toSec: 4,
-                                            variant: .lowest)
+                                            bitrate: "lowest")
         XCTAssertGreaterThan(result.membersWarmed, 0,
                              "warmVideoSection should warm members")
 

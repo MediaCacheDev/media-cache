@@ -159,7 +159,7 @@ class VideoMemberStore {
   Future<WarmSectionResult> warmSection(String manifestUrl,
           {double? fromSec,
           double? toSec,
-          VariantSelector variant = VariantSelector.highest}) async =>
+          String bitrate = 'highest'}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> close() async => throw UnsupportedError(_kUnsupported);
 }

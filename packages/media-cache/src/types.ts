@@ -720,8 +720,8 @@ export interface TimeRange {
 export type RangeRequest = ByteRangeRequest | TimeRange;
 
 /**
- * Minimal variant descriptor passed to a {@link VariantSelector} predicate —
- * unifies an HLS variant and a DASH representation.
+ * Minimal variant descriptor for an adaptive (HLS/DASH) rendition — unifies an
+ * HLS variant and a DASH representation.
  */
 export interface VariantInfo {
   /** Declared bitrate in bits/sec (HLS `BANDWIDTH` / DASH `@bandwidth`). */
@@ -734,31 +734,17 @@ export interface VariantInfo {
 }
 
 /**
- * Which rendition of an adaptive (HLS/DASH) manifest to materialise when
- * `variant`/`range` triggers segment fetching.
- *
- * - `"highest"` — highest-bitrate variant. **The default** when `range` is given
- *   without `variant` (quality-first, bounded to one variant — never "all").
- * - `"lowest"` — lowest-bitrate variant (smallest offline footprint).
- * - `"auto"` — let the engine choose (currently highest).
- * - `number` — target bitrate (bits/sec); the nearest variant at or below it.
- * - predicate — choose by inspecting each {@link VariantInfo}.
- */
-export type VariantSelector =
-  | "highest"
-  | "lowest"
-  | "auto"
-  | number
-  | ((variant: VariantInfo, all: VariantInfo[]) => boolean);
-
-/**
  * Opt-in HLS/DASH / composite-specific knobs, nested under
  * {@link CacheRequestOptions.composite} so they never pollute the top-level
  * autocomplete of a normal image/json/file `get`. Absent for non-adaptive gets.
  */
 export interface CompositeRequestOptions {
-  /** Which rendition to materialise. Default highest-bitrate when `range` given. */
-  variant?: VariantSelector;
+  /**
+   * Which rendition to materialise, as a {@link StreamOptions.bitrate} string —
+   * `"highest"` (default) / `"lowest"` / `"auto"`, or a bits/sec cap like
+   * `"2500000"` / `"2500k"` / `"2.5M"` (highest rendition at or below the cap).
+   */
+  bitrate?: string;
   /** TTL (s) for the manifest/playlist member — short for live, long/omit for VOD. */
   manifestTtl?: number;
   /** TTL (s) for media-segment members — usually long. */
@@ -936,6 +922,42 @@ export interface StreamOptions extends CacheRequestOptions {
    * native binding (`StreamingSessionOptions.fetchAheadSeconds`).
    */
   fetchAheadSeconds?: number;
+  /**
+   * Rendition / bitrate selection for **adaptive** (HLS/DASH) sources. One knob
+   * that both caps player ABR and picks which rendition the prefetch warms, so
+   * warmed bytes == played bytes.
+   *
+   * - unset / `"highest"` / `"auto"` — best rendition (default, uncapped).
+   * - `"lowest"` — smallest rendition.
+   * - `"2500000"` / `"2500k"` / `"2.5M"` — cap at N bits/sec (highest at-or-below).
+   *
+   * No-op for a progressive (single-rendition) source.
+   */
+  bitrate?: string;
+
+  // ── Adaptive (HLS/DASH) — cache.stream() façade routes these to the
+  //    adaptive player (hls.js / dash.js). Ignored for a progressive source. ──
+  /**
+   * Force the adaptive container. Omit to sniff from the URL extension
+   * (`.m3u8` → HLS, `.mpd` → DASH); required for signed / extensionless
+   * manifest URLs. When set (or sniffed), `cache.stream()` drives the
+   * cached adaptive player instead of the progressive MSE/SW path.
+   */
+  format?: "hls" | "dash";
+  /**
+   * Inject the `hls.js` constructor to skip the dynamic import (app already
+   * bundles it / wants a specific build). Adaptive HLS only.
+   */
+  hlsLib?: unknown;
+  /** Inject the `dashjs` module to skip the dynamic import. Adaptive DASH only. */
+  dashLib?: unknown;
+  /**
+   * Escape hatch: called with the constructed adaptive library instance
+   * (hls.js `Hls` / dash.js `MediaPlayer`) so advanced per-player config stays
+   * reachable through the façade. Adaptive only.
+   */
+  onReady?: (player: unknown) => void;
+
   /** Sequential head-first (`"progressive"`) vs whole-file (`"full"`). */
   downloadMode?: "progressive" | "full";
   /** Stop fetching while the player is paused (MSE feed). */

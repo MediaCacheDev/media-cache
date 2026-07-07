@@ -109,6 +109,12 @@ extension MediaCache {
                 item.preferredForwardBufferDuration = TimeInterval(cacheDefaultMs) / 1000.0
             }
         }
+
+        // `bitrate` caps ABR. AVPlayer only exposes a *hint* — the peak bit rate
+        // it prefers not to exceed — so this is best-effort, not an exact cap.
+        if let peak = BitrateOption.preferredPeakBitRate(options?.bitrate) {
+            item.preferredPeakBitRate = peak
+        }
         return item
     }
 

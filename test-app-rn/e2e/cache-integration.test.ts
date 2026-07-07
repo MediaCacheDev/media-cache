@@ -1368,4 +1368,37 @@ describe("MediaCache Video Playback", () => {
       `no head re-fetch during play: ${JSON.stringify(d)}`,
     );
   }, VIDEO_TIMEOUT + 10000);
+
+  it("V3.1 cold HLS play caches playlist + TS segments as composite members", async () => {
+    const r = await tapAndWaitForResult("video-hls-cold-members", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.strictEqual(d?.hasPlaylist, true, `playlist member present: ${JSON.stringify(d)}`);
+    assert.strictEqual(d?.hasSegment, true, `TS segment members present: ${JSON.stringify(d)}`);
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V3.2 warm HLS replay re-fetches zero TS segments", async () => {
+    const r = await tapAndWaitForResult("video-hls-warm-replay", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.ok(d?.cachedSegs >= 5, `whole variant cached cold: ${JSON.stringify(d)}`);
+    assert.strictEqual(
+      d?.tsFetchesDuringWarm,
+      0,
+      `warm replay must not re-fetch a TS segment: ${JSON.stringify(d)}`,
+    );
+  }, VIDEO_TIMEOUT * 2 + 10000);
+
+  it("V4.1/4.2 cold DASH play caches .m4s members, warm replay re-fetches zero", async () => {
+    const r = await tapAndWaitForResult("video-dash-cold-warm", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.strictEqual(d?.coldHasM4s, true, `.m4s members present cold: ${JSON.stringify(d)}`);
+    assert.ok(d?.coldSegs >= 5, `enough media segments cached cold: ${JSON.stringify(d)}`);
+    assert.strictEqual(
+      d?.m4sFetchesDuringWarm,
+      0,
+      `warm replay must not re-fetch an .m4s segment: ${JSON.stringify(d)}`,
+    );
+  }, VIDEO_TIMEOUT * 2 + 10000);
 });

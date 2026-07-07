@@ -58,6 +58,8 @@ public class PlatformViewVideoPlayer extends VideoPlayer {
         () -> {
           androidx.media3.exoplayer.trackselection.DefaultTrackSelector trackSelector =
               new androidx.media3.exoplayer.trackselection.DefaultTrackSelector(context);
+          // Cap ABR to the requested `bitrate` (HLS/DASH); no-op when unset.
+          com.mediacache.BitrateKt.applyBitrate(trackSelector, asset.getBitrate());
           ExoPlayer.Builder builder =
               new ExoPlayer.Builder(context)
                   .setTrackSelector(trackSelector)

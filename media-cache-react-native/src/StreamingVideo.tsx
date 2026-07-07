@@ -248,6 +248,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
               cacheKey: sourceRef.current.key,
               format: adaptiveFormat,
               strategy: sourceRef.current.cacheStrategy,
+              bitrate: sourceRef.current.options?.bitrate,
               // Playback is driven by the shared post-attach `play()` below.
               autoplay: false,
               cacheOptions: opts as Record<string, unknown>,

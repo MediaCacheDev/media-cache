@@ -33,7 +33,6 @@ import type {
   MemberKind,
   VideoMemberStore,
   VideoMemberStoreConfig,
-  NativeVariantSelector,
   StreamHandle,
   StreamingSessionInfo,
   StreamingSessionOptions,
@@ -43,20 +42,33 @@ import { isPutFilePath } from './types';
 import { Handle, createHandle } from './Handle';
 
 /**
- * Map the boundary-safe {@link NativeVariantSelector} to the wire pair the
- * native `warmVideoSection` expects: `variantPreference` (0 highest / 1 lowest /
+ * Parse the public `bitrate` string into the wire pair the native
+ * `warmVideoSection` expects: `variantPreference` (0 highest / 1 lowest /
  * 2 bitrate-cap) + `maxBitrate` (bits/sec ceiling, ignored unless preference 2).
- * Mirrors the JS-core `selectVariantIndex` declarative cases.
+ * Mirrors the JS-core `parseBitrate` and the native `BitrateOption.parse`:
+ * unset / `''` / `'highest'` / `'auto'` → highest; `'lowest'`; plain digits or a
+ * `k`/`M`/`G` suffix → cap; unparseable → highest.
  */
-function mapVariantSelector(variant: NativeVariantSelector): {
+function mapBitrate(bitrate: string | undefined): {
   variantPreference: number;
   maxBitrate: number;
 } {
-  if (typeof variant === 'number') {
-    return { variantPreference: 2, maxBitrate: variant };
+  if (bitrate == null) return { variantPreference: 0, maxBitrate: -1 };
+  const s = bitrate.trim().toLowerCase();
+  if (s === '' || s === 'highest' || s === 'auto') {
+    return { variantPreference: 0, maxBitrate: -1 };
   }
-  if (variant === 'lowest') {
-    return { variantPreference: 1, maxBitrate: -1 };
+  if (s === 'lowest') return { variantPreference: 1, maxBitrate: -1 };
+  const m = /^(\d+(?:\.\d+)?)\s*([kmg])?$/.exec(s);
+  if (m) {
+    let n = parseFloat(m[1]);
+    const suffix = m[2];
+    if (suffix === 'k') n *= 1_000;
+    else if (suffix === 'm') n *= 1_000_000;
+    else if (suffix === 'g') n *= 1_000_000_000;
+    if (Number.isFinite(n) && n > 0) {
+      return { variantPreference: 2, maxBitrate: Math.floor(n) };
+    }
   }
   return { variantPreference: 0, maxBitrate: -1 };
 }
@@ -269,6 +281,7 @@ export function serializeStreamOptions(
   if (getOpts.prefetchSeconds) bundle.prefetchSeconds = getOpts.prefetchSeconds;
   if (getOpts.fetchAheadSeconds) bundle.fetchAheadSeconds = getOpts.fetchAheadSeconds;
   if (getOpts.videoStorageMode) bundle.videoStorageMode = getOpts.videoStorageMode;
+  if (getOpts.bitrate) bundle.bitrate = getOpts.bitrate;
   return { streamOptionsJson: JSON.stringify(bundle), evictionGranularity };
 }
 
@@ -1485,7 +1498,7 @@ class VideoMemberStoreImpl implements VideoMemberStore {
     manifestUrl: string,
     fromSec = -1,
     toSec = -1,
-    variant: NativeVariantSelector = 'highest',
+    bitrate = 'highest',
   ): Promise<{ membersWarmed: number; membersFailed: number }> {
     this.ensureAlive();
     if (!this._nm.warmVideoSection) {
@@ -1493,7 +1506,7 @@ class VideoMemberStoreImpl implements VideoMemberStore {
         'VideoMemberStore.warmSection: native module is too old (missing warmVideoSection support)',
       );
     }
-    const { variantPreference, maxBitrate } = mapVariantSelector(variant);
+    const { variantPreference, maxBitrate } = mapBitrate(bitrate);
     const r = await this._nm.warmVideoSection(
       this._instanceId,
       this._storeId,

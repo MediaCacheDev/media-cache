@@ -1,0 +1,14 @@
+# V4.1 + V4.2 — cold DASH play caches init + media (.m4s) segments as members of
+# one parent entry, then a warm replay re-fetches ZERO .m4s (two play phases).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-dash-cold-warm"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 180000
+- assertVisible: "RESULT OK"

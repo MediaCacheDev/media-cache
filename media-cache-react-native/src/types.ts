@@ -483,15 +483,6 @@ export interface VideoMemberStoreConfig {
  * borrows the cache's storage + HTTP client and unregisters the
  * resolver listener.
  */
-/**
- * Which rendition {@link VideoMemberStore.warmSection} materialises — the
- * boundary-safe subset of the JS-core `VariantSelector` (the predicate form
- * stays web-only). Mirrors the JS-core shape: `'highest'`/`'auto'` = highest
- * bitrate, `'lowest'` = lowest, a `number` = a bits/sec ceiling (highest variant
- * at or below it, else the lowest).
- */
-export type NativeVariantSelector = 'highest' | 'lowest' | 'auto' | number;
-
 export interface VideoMemberStore {
   /**
    * Note a request so the parent key / master manifest can be established.
@@ -521,19 +512,23 @@ export interface VideoMemberStore {
   /**
    * Warm a time SECTION of an HLS/DASH video into this store's single composite
    * entry — the native control-plane. Bytes NEVER cross the bridge: native
-   * parses the manifest, picks a variant per `variant` (default `'highest'`),
+   * parses the manifest, picks a rendition per `bitrate` (default `'highest'`),
    * windows its segments to `[fromSec, toSec)` (omit both, or pass
    * `toSec <= fromSec`, to warm the whole video) and fetch-throughs the init/map
    * + distinct keys + windowed segments as members. A later native player /
    * `get({ range })` on the same video reuses them. Returns the per-class member
    * tallies. Best-effort: a single failed segment is counted in `membersFailed`,
    * not fatal.
+   *
+   * `bitrate` is the same string form as {@link StreamingSessionOptions.bitrate}:
+   * `'highest'` (default) / `'lowest'` / `'auto'`, or a bits/sec cap
+   * (`'2500000'`/`'2500k'`/`'2.5M'`).
    */
   warmSection(
     manifestUrl: string,
     fromSec?: number,
     toSec?: number,
-    variant?: NativeVariantSelector,
+    bitrate?: string,
   ): Promise<{ membersWarmed: number; membersFailed: number }>;
   /**
    * Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
@@ -860,6 +855,14 @@ export interface StreamingSessionOptions extends GetOptions {
    * `StreamOptions.videoStorageMode`.
    */
   videoStorageMode?: 'sparse' | 'segmented';
+  /**
+   * Rendition / bitrate selection for adaptive (HLS/DASH) sources — caps player
+   * ABR (ExoPlayer `setMaxVideoBitrate` / AVPlayer `preferredPeakBitRate`).
+   * `'highest'`/`'auto'` (default) = uncapped; `'lowest'`; or a bits/sec cap
+   * (`'2500000'`/`'2500k'`/`'2.5M'`). No-op for a progressive source. Mirrors web
+   * `StreamOptions.bitrate`.
+   */
+  bitrate?: string;
 }
 
 /** Serialized config passed to the native create() call. */

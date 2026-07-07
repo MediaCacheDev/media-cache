@@ -206,6 +206,8 @@ class CachedVideoPlayerController extends ChangeNotifier {
             'fetchAheadSeconds': opts.fetchAheadSeconds,
           if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
             'videoStorageMode': opts.videoStorageMode,
+          if (opts.bitrate != null && opts.bitrate!.isNotEmpty)
+            'bitrate': opts.bitrate,
         },
       },
     };

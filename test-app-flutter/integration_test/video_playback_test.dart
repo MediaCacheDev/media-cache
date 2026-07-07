@@ -37,6 +37,8 @@ const _faststart = 'testvideo-faststart.mp4';
 const _slowstart = 'testvideo-slowstart.mp4';
 const _webm = 'testvideo.webm';
 const _long = 'testvideo-long.mp4';
+const _hls = 'hls/master.m3u8';
+const _dash = 'dash/manifest.mpd';
 const _faststartBytes = 1172481;
 // Ground truth for the ~30s asset (used by the V5 prefetch/fetch-ahead ops so a
 // 5s / 256 KB warm stays a small fraction of the file — impossible on the 8s
@@ -96,6 +98,37 @@ Future<void> _ctlBlackhole(bool on) async {
   try {
     await _httpPost('/_blackhole?on=${on ? 1 : 0}');
   } catch (_) {}
+}
+
+/// Total request count across every logged URL whose path *contains* `needle`
+/// (mirrors the native `requestCount(substring)` used by the HLS/DASH V3/V4
+/// warm-replay assertions — e.g. `v480_000.ts` / `seg_0_001.m4s`).
+Future<int> _ctlCountContains(String needle) async {
+  try {
+    final body = await _httpGet('/_counts');
+    final j = jsonDecode(body) as Map<String, dynamic>;
+    final byUrl = j['byUrl'];
+    if (byUrl is! Map) return 0;
+    var n = 0;
+    byUrl.forEach((k, v) {
+      if (k is String && k.contains(needle) && v is num) n += v.toInt();
+    });
+    return n;
+  } catch (_) {
+    return -1;
+  }
+}
+
+/// The composite (per-video) member ids cached under `parentKey` — the Dart
+/// equivalent of the native `cache.composite(parentKey).list()`. Proves HLS/DASH
+/// segments land as members of ONE entry.
+Future<List<String>> _compositeMemberIds(MediaCache cache, String parentKey) async {
+  try {
+    final members = await cache.compositeListMembers(parentKey);
+    return members.where((m) => m.present).map((m) => m.id).toList();
+  } catch (_) {
+    return const [];
+  }
 }
 
 // ── V5 prefetch / fetch-ahead helpers (mirror RN TestRunnerScreen V5 helpers) ──
@@ -185,6 +218,7 @@ Future<T> _withVideo<T>(
   bool download = false,
   VideoDownloadMode downloadMode = VideoDownloadMode.progressive,
   GetOptions? getOptions,
+  String? format,
   required Future<T> Function(_VidEvents events, CachedVideoPlayerController c)
       driver,
 }) async {
@@ -205,7 +239,8 @@ Future<T> _withVideo<T>(
           cache: cache,
           url: url,
           downloadMode: downloadMode,
-          getOptions: getOptions);
+          getOptions: getOptions,
+          format: format);
   controller.addListener(() {
     final v = controller.value;
     if (v.duration > Duration.zero) {
@@ -537,10 +572,140 @@ void main() {
       );
     });
 
+    // ── V3/V4 HLS/DASH (mirror RN Detox V3.1/V3.2 + V4.1/V4.2 and native) ───
+
+    // V3.1 — cold HLS VOD play via the `format: 'hls'` hint routes through the
+    // per-video store: after playback the parent entry holds a media-playlist
+    // member AND TS segment members (one cache entry per video). Mirrors native
+    // VideoPlaybackE2ETest.v3_1.
+    testWidgets('V3.1 HLS cold composite members', (tester) async {
+      await cache.clear();
+      await _ctlReset();
+      final url = _mediaUrl(_hls);
+      await _withVideo(
+        cache,
+        url: url,
+        format: 'hls',
+        driver: (events, c) async {
+          final live = await _waitFor(
+              () => events.loaded && events.maxTimeSec >= 1,
+              const Duration(seconds: 45));
+          final ids = await _compositeMemberIds(cache, url);
+          final hasPlaylist =
+              ids.any((i) => i.contains('.m3u8') || i == 'manifest');
+          final hasSegment = ids.any((i) => i.contains('.ts'));
+          expect(live, isTrue, reason: 'HLS playback did not advance');
+          expect(hasPlaylist, isTrue,
+              reason: 'no media-playlist member, got $ids');
+          expect(hasSegment, isTrue, reason: 'no TS segment members, got $ids');
+        },
+      );
+    });
+
+    // V3.2 — warm HLS replay re-fetches ZERO TS segments. Both plays pin the SAME
+    // rendition via the `bitrate` option (`'highest'`) — ExoPlayer's
+    // `setMaxVideoBitrate` — so the warm replay is deterministic regardless of the
+    // runtime bandwidth estimate. Cold phase gates on ">=5 .ts members present".
+    testWidgets('V3.2 HLS warm replay zero segment fetch', (tester) async {
+      await cache.clear();
+      await _ctlReset();
+      final url = _mediaUrl(_hls);
+      // Cold: play until the chosen variant's segments are all cached.
+      var cachedSegs = 0;
+      await _withVideo(
+        cache,
+        url: url,
+        format: 'hls',
+        getOptions: const StreamingSessionOptions(bitrate: 'highest'),
+        driver: (events, c) async {
+          final sw = Stopwatch()..start();
+          while (sw.elapsed < const Duration(seconds: 45)) {
+            final ids = await _compositeMemberIds(cache, url);
+            cachedSegs = ids.where((i) => i.contains('.ts')).length;
+            if (cachedSegs >= 5) break;
+            await Future.delayed(const Duration(milliseconds: 500));
+          }
+        },
+      );
+      await Future.delayed(const Duration(milliseconds: 300));
+      await _ctlReset(); // count only warm-phase requests
+      // Warm: replay; the cached variant must serve every TS segment.
+      await _withVideo(
+        cache,
+        url: url,
+        format: 'hls',
+        getOptions: const StreamingSessionOptions(bitrate: 'highest'),
+        driver: (events, c) async {
+          final live = await _waitFor(
+              () => events.loaded && events.maxTimeSec >= 1,
+              const Duration(seconds: 45));
+          await Future.delayed(const Duration(milliseconds: 1500));
+          final tsFetches = await _ctlCountContains('.ts');
+          expect(cachedSegs, greaterThanOrEqualTo(5),
+              reason: 'whole variant not cached cold ($cachedSegs)');
+          expect(live, isTrue, reason: 'warm HLS playback did not advance');
+          expect(tsFetches, 0,
+              reason: 'warm replay re-fetched TS segments ($tsFetches)');
+        },
+      );
+    });
+
+    // V4.1 + V4.2 — cold DASH VOD play caches init + media (.m4s) segments as
+    // members of one parent entry, then a warm replay re-fetches ZERO .m4s. Both
+    // plays pin the SAME representation via the `bitrate` option (`'highest'`) so
+    // the warm replay is deterministic. Mirrors native v4_1.
+    testWidgets('V4.1/4.2 DASH cold members + warm zero fetch', (tester) async {
+      await cache.clear();
+      await _ctlReset();
+      final url = _mediaUrl(_dash);
+      var cachedSegs = 0;
+      var hasM4s = false;
+      await _withVideo(
+        cache,
+        url: url,
+        format: 'dash',
+        getOptions: const StreamingSessionOptions(bitrate: 'highest'),
+        driver: (events, c) async {
+          await _waitFor(() => events.loaded && events.maxTimeSec >= 1,
+              const Duration(seconds: 45));
+          final sw = Stopwatch()..start();
+          while (sw.elapsed < const Duration(seconds: 45)) {
+            final ids = await _compositeMemberIds(cache, url);
+            hasM4s = ids.any((i) => i.contains('.m4s'));
+            cachedSegs = ids.where((i) => i.contains('.m4s')).length;
+            if (cachedSegs >= 5) break;
+            await Future.delayed(const Duration(milliseconds: 500));
+          }
+        },
+      );
+      await Future.delayed(const Duration(milliseconds: 300));
+      await _ctlReset();
+      await _withVideo(
+        cache,
+        url: url,
+        format: 'dash',
+        getOptions: const StreamingSessionOptions(bitrate: 'highest'),
+        driver: (events, c) async {
+          final live = await _waitFor(
+              () => events.loaded && events.maxTimeSec >= 1,
+              const Duration(seconds: 45));
+          await Future.delayed(const Duration(milliseconds: 1500));
+          final m4sFetches = await _ctlCountContains('.m4s');
+          expect(hasM4s, isTrue, reason: 'no .m4s members cached cold');
+          expect(cachedSegs, greaterThanOrEqualTo(5),
+              reason: 'not enough .m4s cached cold ($cachedSegs)');
+          expect(live, isTrue, reason: 'warm DASH playback did not advance');
+          expect(m4sFetches, 0,
+              reason: 'warm replay re-fetched .m4s segments ($m4sFetches)');
+        },
+      );
+    });
+
     // NOTE: V1.7 (cold seek) is intentionally omitted here — the same
     // seek-to-uncached-offset-during-stream behaviour flagged for Capacitor
     // needs a dedicated repro before it becomes a cross-binding assertion.
-    // HLS/DASH (V3/V4) + `format` hint ops are deferred to the package
-    // republish that ships format-hint plumbing (same as RN/Capacitor).
+    // V5.7 (HLS prefetchSeconds → segment-window warm) needs the manifest-aware
+    // warmVideoSection verb not surfaced on the Flutter facade; covered by the
+    // web core's video-prefetch.spec.ts.
   });
 }

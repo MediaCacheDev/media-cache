@@ -50,6 +50,14 @@ export type {
   AdapterErrorEvent,
 } from "./adapter-events.js";
 
+export {
+  parseBitrate,
+  selectVariantIndex,
+  hlsVariantInfos,
+  dashVariantInfo,
+} from "./manifest-plan.js";
+export type { BitratePreference } from "./manifest-plan.js";
+
 export { createAdaptiveStream, detectAdaptiveFormat } from "./adaptive-player.js";
 export type {
   AdaptiveFormat,

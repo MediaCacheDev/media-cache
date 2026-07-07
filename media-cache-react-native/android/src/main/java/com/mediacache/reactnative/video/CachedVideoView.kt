@@ -10,6 +10,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.mediacache.applyBitrate
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactContext
 import com.facebook.react.uimanager.events.RCTEventEmitter
@@ -282,6 +283,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                 videoMemberDsFactory = dsf
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(dsf))
+                    .applyBitrate(context, streamOptions?.bitrate)
                     .build()
             } else {
                 // Pass the resolved cache key so the streaming write/read path
@@ -293,6 +295,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                     evictionGranularity, currentKey)
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
+                    .applyBitrate(context, streamOptions?.bitrate)
                     .build()
             }
         }

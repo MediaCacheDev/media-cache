@@ -31,6 +31,8 @@ import { buildStreamSrc } from "../stream-tags.js";
 import { createStreamingSession } from "./streaming-cache.js";
 import type { VideoSession } from "./mse-session.js";
 import type { PlaybackController } from "./playback-controller.js";
+import { detectAdaptiveFormat } from "./adaptive-player.js";
+import { createAdaptiveStreamHandle } from "./adaptive-stream-handle.js";
 import { createNamespacedLogger } from "../log.js";
 
 const log = createNamespacedLogger("stream");
@@ -48,6 +50,15 @@ export function createStream(
   url: string | null,
   options: StreamOptions = {},
 ): StreamHandle {
+  // Format-aware façade: adaptive (HLS/DASH) sources route to the cached
+  // adaptive player (hls.js / dash.js) wrapped as a StreamHandle. Progressive
+  // MP4/WebM keep the RangeStore + MSE/SW path below. Signed (URL-less) streams
+  // stay progressive — the adaptive player needs a manifest URL.
+  const adaptiveFormat = options.format ?? (url ? detectAdaptiveFormat(url) : null);
+  if (adaptiveFormat && url) {
+    return createAdaptiveStreamHandle(cache, url, adaptiveFormat, options);
+  }
+
   const key = resolveCacheKey(url ?? "", options, cache._config);
 
   // Signed-URL resolver: per-call (`item` scope) wins over the cache-level

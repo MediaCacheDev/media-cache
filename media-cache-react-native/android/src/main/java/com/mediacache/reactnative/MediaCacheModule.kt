@@ -999,12 +999,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     ?: return@execute promise.reject("VMS_ERROR", "Invalid instance")
                 val store = videoStores[storeId.toInt()]
                     ?: return@execute promise.reject("VMS_ERROR", "Invalid store")
-                val variant = when (variantPreference.toInt()) {
-                    1 -> com.mediacache.VariantSelector.Lowest
-                    2 -> com.mediacache.VariantSelector.MaxBitrate(maxBitrate.toLong())
-                    else -> com.mediacache.VariantSelector.Highest
+                // The JS bridge sends the parsed wire pair; rebuild the `bitrate`
+                // string the public warmVideoSection now takes.
+                val bitrate = when (variantPreference.toInt()) {
+                    1 -> "lowest"
+                    2 -> maxBitrate.toLong().toString()
+                    else -> "highest"
                 }
-                val r = cache.warmVideoSection(store, manifestUrl, fromSec, toSec, variant)
+                val r = cache.warmVideoSection(store, manifestUrl, fromSec, toSec, bitrate)
                 val map = com.facebook.react.bridge.Arguments.createMap()
                 map.putInt("membersWarmed", r.membersWarmed)
                 map.putInt("membersFailed", r.membersFailed)

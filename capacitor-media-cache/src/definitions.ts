@@ -517,14 +517,6 @@ export interface GetOptions {
 }
 
 /**
- * Which rendition [MediaCachePlugin.warmVideoSection] materialises — the
- * boundary-safe subset of the JS-core `VariantSelector` (the predicate form
- * stays web-only). `'highest'`/`'auto'` = highest bitrate, `'lowest'` = lowest,
- * a `number` = a bits/sec ceiling (highest variant at or below it, else lowest).
- */
-export type WarmVariantSelector = 'highest' | 'lowest' | 'auto' | number;
-
-/**
  * Options for the streaming verbs ([MediaCachePlugin.createStreamingSession],
  * [MediaCachePlugin.prefetchStream], and [MediaCachePlugin.createPlayer]'s
  * streaming tier). A strict superset of [GetOptions] — the streamed video is a
@@ -578,6 +570,15 @@ export interface StreamingSessionOptions extends GetOptions {
    * On native, HLS/DASH is detected from the URL/streamOptions as before.
    */
   format?: 'hls' | 'dash';
+  /**
+   * Rendition / bitrate selection for adaptive (HLS/DASH) sources. Caps player
+   * ABR — hls.js `autoLevelCapping` / dash.js `maxBitrate` on web, ExoPlayer
+   * `setMaxVideoBitrate` on Android, and AVPlayer `preferredPeakBitRate` (a
+   * **hint**, not an exact cap) on iOS. `'highest'`/`'auto'` (default) =
+   * uncapped; `'lowest'`; or a bits/sec cap (`'2500000'`/`'2500k'`/`'2.5M'`).
+   * No-op for a progressive source. Mirrors web `StreamOptions.bitrate`.
+   */
+  bitrate?: string;
 }
 
 /**
@@ -1144,12 +1145,12 @@ export interface MediaCachePlugin {
     fromSec?: number;
     toSec?: number;
     /**
-     * Which rendition to materialise (default `'highest'`). Mirrors the
-     * JS-core selector: `'highest'`/`'auto'` = highest bitrate, `'lowest'` =
-     * lowest, a `number` = a bits/sec ceiling (highest variant at or below it,
-     * else the lowest). The JS predicate form stays web-only.
+     * Which rendition to materialise, as a `bitrate` string (default
+     * `'highest'`): `'highest'`/`'auto'` = highest bitrate, `'lowest'` = lowest,
+     * or a bits/sec cap (`'2500000'`/`'2500k'`/`'2.5M'`) = highest rendition at
+     * or below the cap. Same form as {@link StreamingSessionOptions.bitrate}.
      */
-    variant?: WarmVariantSelector;
+    bitrate?: string;
   }): Promise<{ membersWarmed: number; membersFailed: number }>;
 
   // Streaming

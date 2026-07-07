@@ -139,12 +139,14 @@ public final class MCKitCache: NSObject {
         let prefetchSeconds = (obj["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0
         let fetchAhead = (obj["fetchAheadSeconds"] as? NSNumber)?.int64Value ?? 0
         let storageMode = (obj["videoStorageMode"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let bitrate = (obj["bitrate"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         return StreamingSessionOptions(request: req,
                                        downloadMode: full ? .full : .progressive,
                                        prefetchBytes: prefetchBytes,
                                        prefetchSeconds: prefetchSeconds,
                                        fetchAheadSeconds: fetchAhead,
                                        videoStorageMode: storageMode,
-                                       evictionGranularity: granularity)
+                                       evictionGranularity: granularity,
+                                       bitrate: bitrate)
     }
 }

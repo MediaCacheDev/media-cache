@@ -1900,9 +1900,9 @@ class MediaCache {
   }
 
   Future<WarmSectionResult> vmsWarmSection(int handle, String url,
-      double fromSec, double toSec, VariantSelector variant) async {
+      double fromSec, double toSec, BitrateWire wire) async {
     if (_useChannel) {
-      return _channel!.warmVideoSection(handle, url, fromSec, toSec, variant);
+      return _channel!.warmVideoSection(handle, url, fromSec, toSec, wire);
     }
     final fn = _b.warmVideoSection ?? (throw _needsNewerLib());
     final up = url.toNativeUtf8();
@@ -1910,7 +1910,7 @@ class MediaCache {
     final outF = calloc<Int32>();
     try {
       final rc = fn(_native, Pointer.fromAddress(handle), up, fromSec, toSec,
-          variant.preference, variant.maxBitrate, outW, outF);
+          wire.preference, wire.maxBitrate, outW, outF);
       if (rc != 0) return const WarmSectionResult(0, 0);
       return WarmSectionResult(outW.value, outF.value);
     } finally {
@@ -2734,19 +2734,21 @@ class VideoMemberStore {
 
   /// Warm a time SECTION of an HLS/DASH video into this store's single composite
   /// entry — the native control-plane. The manifest is parsed natively, the
-  /// highest-bitrate variant is chosen and its segments windowed to
+  /// rendition selected per [bitrate] and its segments windowed to
   /// `[fromSec, toSec)` (omit both, or pass `toSec <= fromSec`, to warm the
   /// whole video); the init/map + distinct keys + windowed segments are fetched
   /// as members. Bytes NEVER cross the FFI/channel boundary — a later player or
   /// byte-range read on the same video reuses them. Best-effort: a single failed
   /// segment is counted in [WarmSectionResult.membersFailed], not fatal.
+  ///
+  /// [bitrate] is the same string form as [StreamingSessionOptions.bitrate]:
+  /// `'highest'` (default) / `'lowest'` / `'auto'`, or a bits/sec cap
+  /// (`'2500000'`/`'2500k'`/`'2.5M'`).
   Future<WarmSectionResult> warmSection(String manifestUrl,
-      {double? fromSec,
-      double? toSec,
-      VariantSelector variant = VariantSelector.highest}) {
+      {double? fromSec, double? toSec, String bitrate = 'highest'}) {
     _check();
-    return _cache.vmsWarmSection(
-        _handle, manifestUrl, fromSec ?? -1.0, toSec ?? -1.0, variant);
+    return _cache.vmsWarmSection(_handle, manifestUrl, fromSec ?? -1.0,
+        toSec ?? -1.0, BitrateWire.parse(bitrate));
   }
 
   /// Release the native store. MUST be called before disposing the cache.

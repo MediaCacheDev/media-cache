@@ -637,6 +637,12 @@ public struct StreamingSessionOptions: Sendable {
     /// Per-call eviction granularity override (`"chunk"` | `"video"`). `nil` =
     /// inherit the cache-level video-chunking default.
     public var evictionGranularity: String?
+    /// Rendition / bitrate selection for adaptive (HLS/DASH) sources. On iOS this
+    /// maps to `AVPlayerItem.preferredPeakBitRate` (a **hint**, not an exact cap).
+    /// `nil`/`"highest"`/`"auto"` = uncapped; `"lowest"`; or a bits/sec cap
+    /// (`"2500000"`/`"2500k"`/`"2.5M"`). No-op for a progressive source. Mirrors
+    /// web `StreamOptions.bitrate`.
+    public var bitrate: String?
 
     public init(
         request: GetOptions = .init(),
@@ -645,7 +651,8 @@ public struct StreamingSessionOptions: Sendable {
         prefetchSeconds: Int64 = 0,
         fetchAheadSeconds: Int64 = 0,
         videoStorageMode: String? = nil,
-        evictionGranularity: String? = nil
+        evictionGranularity: String? = nil,
+        bitrate: String? = nil
     ) {
         self.request = request
         self.downloadMode = downloadMode
@@ -654,6 +661,7 @@ public struct StreamingSessionOptions: Sendable {
         self.fetchAheadSeconds = fetchAheadSeconds
         self.videoStorageMode = videoStorageMode
         self.evictionGranularity = evictionGranularity
+        self.bitrate = bitrate
     }
 }
 
@@ -2209,7 +2217,7 @@ extension MediaCache {
     /// Warm a time SECTION of an HLS/DASH video into the single composite entry
     /// that `store` owns — the control-plane mirror of the web get()/prefetch()
     /// composite warm path. Parses the manifest natively, picks a
-    /// variant/representation per `variant` (default ``VariantSelector/highest``),
+    /// variant/representation per `bitrate` (default highest),
     /// windows its segments to `[fromSec, toSec)` (snap outward to whole segments;
     /// `fromSec < 0` OR `toSec <= fromSec` warms the whole video) and
     /// fetch-throughs the init/map, each distinct key, and the windowed segments
@@ -2219,46 +2227,66 @@ extension MediaCache {
     @discardableResult
     public func warmVideoSection(_ store: VideoMemberStore, url: String,
                                  fromSec: Double = -1, toSec: Double = -1,
-                                 variant: VariantSelector = .highest)
+                                 bitrate: String = "highest")
         -> WarmSectionResult {
+        let (preference, maxBitrate) = BitrateOption.parse(bitrate)
         let r = native.warmVideoSection(store.nativeStore, url: url,
                                         fromSec: fromSec, toSec: toSec,
-                                        variantPreference: variant.preference,
-                                        maxBitrate: variant.maxBitrate)
+                                        variantPreference: preference,
+                                        maxBitrate: maxBitrate)
         return WarmSectionResult(
             membersWarmed: r.count > 0 ? r[0].intValue : 0,
             membersFailed: r.count > 1 ? r[1].intValue : 0)
     }
 }
 
-/// Which rendition ``MediaCache/warmVideoSection(_:url:fromSec:toSec:variant:)``
-/// materialises — the boundary-safe subset of the web `VariantSelector` (the JS
-/// predicate form stays web-only).
-public enum VariantSelector: Sendable {
-    /// Highest bitrate (default; the web "auto").
-    case highest
-    /// Lowest bitrate (smallest offline footprint).
-    case lowest
-    /// Highest variant at or below `bitsPerSecond`; falls back to the lowest
-    /// when nothing is under the cap (mirrors the web semantics).
-    case maxBitrate(_ bitsPerSecond: Int64)
-
-    fileprivate var preference: Int32 {
-        switch self {
-        case .highest: return 0
-        case .lowest: return 1
-        case .maxBitrate: return 2
-        }
+/// Parser for the public `bitrate` option — the single knob that drives both
+/// warm/prefetch rendition selection and player ABR capping. Mirrors the web
+/// `parseBitrate` / C++ core semantics, turning a `bitrate` string into the
+/// native wire pair `(preference, maxBitrate)` the C-ABI expects (`0` = highest,
+/// `1` = lowest, `2` = bits/sec cap).
+enum BitrateOption {
+    /// Native wire pair: `preference` (0/1/2) + `maxBitrate` bits/sec (`-1` when N/A).
+    static func parse(_ bitrate: String?) -> (preference: Int32, maxBitrate: Int64) {
+        guard let bitrate else { return (0, -1) }
+        let s = bitrate.trimmingCharacters(in: .whitespaces).lowercased()
+        if s.isEmpty || s == "highest" || s == "auto" { return (0, -1) }
+        if s == "lowest" { return (1, -1) }
+        if let bps = parseBps(s) { return (2, bps) }
+        return (0, -1)
     }
-    fileprivate var maxBitrate: Int64 {
-        switch self {
-        case .maxBitrate(let bps): return bps
-        default: return -1
+
+    /// Bits/sec for a numeric string with optional `k`/`M`/`G` suffix, else `nil`.
+    static func parseBps(_ s: String) -> Int64? {
+        var str = s.trimmingCharacters(in: .whitespaces).lowercased()
+        var mult = 1.0
+        if let last = str.last {
+            switch last {
+            case "k": mult = 1_000; str.removeLast()
+            case "m": mult = 1_000_000; str.removeLast()
+            case "g": mult = 1_000_000_000; str.removeLast()
+            default: break
+            }
+        }
+        guard let n = Double(str.trimmingCharacters(in: .whitespaces)),
+              n.isFinite, n > 0 else { return nil }
+        return Int64(n * mult)
+    }
+
+    /// The `AVPlayerItem.preferredPeakBitRate` (bits/sec) for a `bitrate` string,
+    /// or `nil` for `highest`/unset (leave AVPlayer's default). `lowest` clamps to
+    /// a tiny value so AVPlayer prefers the smallest rendition.
+    static func preferredPeakBitRate(_ bitrate: String?) -> Double? {
+        let (preference, bps) = parse(bitrate)
+        switch preference {
+        case 1: return 1
+        case 2: return Double(bps)
+        default: return nil
         }
     }
 }
 
-/// Outcome of ``MediaCache/warmVideoSection(_:url:fromSec:toSec:variant:)``.
+/// Outcome of ``MediaCache/warmVideoSection(_:url:fromSec:toSec:bitrate:)``.
 public struct WarmSectionResult: Sendable {
     public let membersWarmed: Int
     public let membersFailed: Int

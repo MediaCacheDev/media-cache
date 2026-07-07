@@ -57,6 +57,7 @@ import { parseDashMpd } from "./dash/mpd-parser.js";
 import {
   detectManifestKind,
   hlsVariantInfos,
+  parseBitrate,
   selectVariantIndex,
   planHlsMediaMembers,
   collectDashVideoReps,
@@ -960,7 +961,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     const strategy: CacheStrategy =
       options.strategy ?? (config.defaultStrategy as CacheStrategy) ?? "cache-first";
     const co = options.composite;
-    const wantsSegments = options.range !== undefined || co?.variant !== undefined;
+    const wantsSegments = options.range !== undefined || co?.bitrate !== undefined;
     const manifestTtl = co?.manifestTtl;
     const segmentTtl = co?.segmentTtl;
     const keyTtl = co?.keyTtl;
@@ -1093,7 +1094,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       signal: AbortSignal;
     },
   ): Promise<MemberPlan[]> {
-    const variant = options.composite?.variant;
+    const bitratePref = parseBitrate(options.composite?.bitrate);
     const range =
       options.range && "fromSec" in options.range ? options.range : undefined;
 
@@ -1104,7 +1105,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       }
       // Master: pick a variant, fetch + cache its media playlist, then window it.
       const infos = hlsVariantInfos(playlist);
-      const idx = selectVariantIndex(infos, variant);
+      const idx = selectVariantIndex(infos, bitratePref);
       if (idx < 0) return [];
       const variantUrl = playlist.variants[idx].uri;
       const playlist2 = await warmMember(
@@ -1121,7 +1122,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     const mpd = parseDashMpd(manifestText, manifestUrl);
     const reps = collectDashVideoReps(mpd);
     if (reps.length === 0) return [];
-    const idx = selectVariantIndex(reps.map(dashVariantInfo), variant);
+    const idx = selectVariantIndex(reps.map(dashVariantInfo), bitratePref);
     const rep = reps[idx < 0 ? 0 : idx];
     return planDashMembers(rep, range);
   }

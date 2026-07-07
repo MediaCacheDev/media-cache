@@ -1,0 +1,14 @@
+# V3.1 — cold HLS VOD play via the `format:'hls'` hint caches a media-playlist
+# member plus TS segment members under ONE parent entry (per-video store).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-hls-cold-members"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 90000
+- assertVisible: "RESULT OK"

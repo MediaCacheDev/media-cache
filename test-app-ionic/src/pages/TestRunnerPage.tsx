@@ -56,6 +56,8 @@ const MEDIA = {
     bytes: 4847630,
     approxDurationSec: 30,
   },
+  hls: { file: 'hls/master.m3u8', approxDurationSec: 8 },
+  dash: { file: 'dash/manifest.mpd', approxDurationSec: 8 },
 } as const;
 
 const mediaUrl = (file: string, throttleKbps?: number): string =>
@@ -120,6 +122,40 @@ async function assertRequestsSettled(prefix: string, ms = 1500): Promise<boolean
   if (before < 0) return false;
   await sleep(ms);
   return (await ctlRangeReqCount(prefix)) === before;
+}
+
+/** Total request count across every logged URL whose path *contains* `needle`
+ * (mirrors the native `requestCount(substring)` for HLS/DASH warm-replay —
+ * segment URLs like `v480_000.ts` / `seg_0_001.m4s`). Via CapacitorHttp. */
+async function ctlCountContains(needle: string): Promise<number> {
+  try {
+    const resp = await CapacitorHttp.request({ url: `${TEST_SERVER}/_counts`, method: 'GET' });
+    const j = resp.data as { byUrl?: Record<string, number> };
+    let n = 0;
+    for (const [u, c] of Object.entries(j?.byUrl ?? {})) {
+      if (u.includes(needle)) n += c;
+    }
+    return n;
+  } catch {
+    return -1;
+  }
+}
+
+/** The composite (per-video) member ids cached under `parentKey` — the JS
+ * equivalent of the native `cache.composite(parentKey).list()`. Proves HLS/DASH
+ * segments land as members of ONE entry. The `.d.ts` may lag, so cast loosely. */
+async function compositeMemberIds(cacheId: string, parentKey: string): Promise<string[]> {
+  try {
+    const mc = MediaCache as unknown as {
+      compositeListMembers(o: { cacheId: string; parentKey: string }): Promise<{
+        members: Array<{ id: string; present: boolean }>;
+      }>;
+    };
+    const { members } = await mc.compositeListMembers({ cacheId, parentKey });
+    return (members ?? []).filter((m) => m.present).map((m) => m.id);
+  } catch {
+    return [];
+  }
 }
 
 /** The imperative streaming slice of the plugin the V5 ops drive. The published
@@ -217,7 +253,7 @@ function callCreatePlayer(args: {
   playerPosition?: 'overlay' | 'behind';
   localSrc?: string;
   muted?: boolean;
-  options?: { downloadMode?: 'progressive' | 'full' };
+  options?: { downloadMode?: 'progressive' | 'full'; format?: 'hls' | 'dash'; bitrate?: string };
 }): Promise<{ playerId: string; cacheKey: string }> {
   return (MediaCache as unknown as {
     createPlayer: (a: typeof args) => Promise<{ playerId: string; cacheKey: string }>;
@@ -313,6 +349,8 @@ const TestRunnerPage: React.FC = () => {
         mimeType?: string;
         playbackMode?: 'stream' | 'download';
         downloadMode?: 'progressive' | 'full';
+        format?: 'hls' | 'dash';
+        bitrate?: string;
         localSrc?: string;
       },
       driver: (h: {
@@ -381,7 +419,14 @@ const TestRunnerPage: React.FC = () => {
           playerPosition: 'overlay',
           localSrc: spec.localSrc,
           muted: true,
-          options: spec.downloadMode ? { downloadMode: spec.downloadMode } : undefined,
+          options:
+            spec.downloadMode || spec.format || spec.bitrate
+              ? {
+                  ...(spec.downloadMode ? { downloadMode: spec.downloadMode } : {}),
+                  ...(spec.format ? { format: spec.format } : {}),
+                  ...(spec.bitrate ? { bitrate: spec.bitrate } : {}),
+                }
+              : undefined,
         });
         playerId = created.playerId;
         await MediaCache.playerPlay({ playerId });
@@ -2976,13 +3021,133 @@ const TestRunnerPage: React.FC = () => {
         );
       },
     },
-    // NOTE: HLS/DASH (V3/V4) + the `format` hint ops are intentionally deferred
-    // here — same reason as RN: the app consumes the *published*
-    // capacitor-media-cache whose streaming options predate the `format` field.
-    // They land with the package republish that ships format-hint plumbing.
-    // V5.4/V5.5/V5.7/V5.8 are omitted for the same reasons as RN (no JS
+    {
+      // V3.1 — cold HLS VOD play via the `format:'hls'` hint routes through the
+      // per-video store: after playback the parent entry holds a media-playlist
+      // member AND TS segment members (one cache entry per video). Mirrors RN
+      // Detox V3.1 and native VideoPlaybackE2ETest.v3_1.
+      id: 'video-hls-cold-members',
+      label: 'video: HLS cold members (V3.1)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await ctlReset();
+        const url = mediaUrl(MEDIA.hls.file);
+        return withVideoPlayer(
+          { url, format: 'hls', downloadMode: 'progressive' },
+          async ({ events, waitFor }) => {
+            const live = await waitFor(() => events.maxTime >= 1, 45000);
+            const ids = await compositeMemberIds(cacheId, url);
+            const hasPlaylist = ids.some((i) => i.includes('.m3u8') || i === 'manifest');
+            const hasSegment = ids.some((i) => i.includes('.ts'));
+            return {
+              ok: live && hasPlaylist && hasSegment,
+              data: {
+                maxTime: events.maxTime,
+                memberCount: ids.length,
+                hasPlaylist,
+                hasSegment,
+                members: ids.slice(0, 12),
+              },
+            };
+          },
+        );
+      },
+    },
+    {
+      // V3.2 — warm HLS replay re-fetches ZERO TS segments. Both plays pin the
+      // SAME rendition via the `bitrate` option (`'highest'`) — ExoPlayer's
+      // `setMaxVideoBitrate` — so the warm replay is deterministic regardless of
+      // the runtime bandwidth estimate. Cold gates on ">=5 .ts members present".
+      id: 'video-hls-warm-replay',
+      label: 'video: HLS warm replay 0 seg (V3.2)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await ctlReset();
+        const url = mediaUrl(MEDIA.hls.file);
+        let cachedSegs = 0;
+        // Cold: play until the pinned variant's segments are all cached.
+        await withVideoPlayer(
+          { url, format: 'hls', downloadMode: 'progressive', bitrate: 'highest' },
+          async () => {
+            const start = Date.now();
+            while (Date.now() - start < 45000) {
+              const ids = await compositeMemberIds(cacheId, url);
+              cachedSegs = ids.filter((i) => i.includes('.ts')).length;
+              if (cachedSegs >= 5) break;
+              await sleep(500);
+            }
+          },
+        );
+        await sleep(300);
+        await ctlReset(); // count only warm-phase requests
+        // Warm: replay; the cached variant must serve every TS segment.
+        return withVideoPlayer(
+          { url, format: 'hls', downloadMode: 'progressive', bitrate: 'highest' },
+          async ({ events, waitFor }) => {
+            const live = await waitFor(() => events.maxTime >= 1, 45000);
+            await sleep(1500);
+            const tsFetches = await ctlCountContains('.ts');
+            return {
+              ok: live && cachedSegs >= 5 && tsFetches === 0,
+              data: { cachedSegs, tsFetchesDuringWarm: tsFetches, maxTime: events.maxTime },
+            };
+          },
+        );
+      },
+    },
+    {
+      // V4.1 + V4.2 — cold DASH VOD play caches init + media (.m4s) segments as
+      // members of one parent entry, then a warm replay re-fetches ZERO .m4s.
+      // Both plays pin the SAME representation via the `bitrate` option
+      // (`'highest'`) so the warm replay is deterministic. Mirrors RN + native.
+      id: 'video-dash-cold-warm',
+      label: 'video: DASH cold members + warm 0 (V4.1/4.2)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await ctlReset();
+        const url = mediaUrl(MEDIA.dash.file);
+        let cachedSegs = 0;
+        let hasM4s = false;
+        let coldMembers: string[] = [];
+        await withVideoPlayer(
+          { url, format: 'dash', downloadMode: 'progressive', bitrate: 'highest' },
+          async ({ events, waitFor }) => {
+            await waitFor(() => events.maxTime >= 1, 45000);
+            const start = Date.now();
+            while (Date.now() - start < 45000) {
+              coldMembers = await compositeMemberIds(cacheId, url);
+              hasM4s = coldMembers.some((i) => i.includes('.m4s'));
+              cachedSegs = coldMembers.filter((i) => i.includes('.m4s')).length;
+              if (cachedSegs >= 5) break;
+              await sleep(500);
+            }
+          },
+        );
+        await sleep(300);
+        await ctlReset();
+        return withVideoPlayer(
+          { url, format: 'dash', downloadMode: 'progressive', bitrate: 'highest' },
+          async ({ events, waitFor }) => {
+            const live = await waitFor(() => events.maxTime >= 1, 45000);
+            await sleep(1500);
+            const m4sFetches = await ctlCountContains('.m4s');
+            return {
+              ok: hasM4s && cachedSegs >= 5 && live && m4sFetches === 0,
+              data: {
+                coldSegs: cachedSegs,
+                coldHasM4s: hasM4s,
+                coldMembers: coldMembers.slice(0, 12),
+                m4sFetchesDuringWarm: m4sFetches,
+                warmMaxTime: events.maxTime,
+              },
+            };
+          },
+        );
+      },
+    },
+    // NOTE: V5.4/V5.5/V5.7/V5.8 are omitted for the same reasons as RN (no JS
     // session-count API; fetch-ahead window bound is an iOS hint / covered by
-    // native Android ops).
+    // native Android ops; V5.7 needs the manifest-aware warmVideoSection verb).
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the

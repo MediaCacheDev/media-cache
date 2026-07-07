@@ -24,6 +24,7 @@ import com.mediacache.CacheConfig
 import com.mediacache.CacheDataSourceFactory
 import com.mediacache.CacheStrategy
 import com.mediacache.CachedMedia
+import com.mediacache.applyBitrate
 import com.mediacache.DecayEvictionConfig
 import com.mediacache.DecayEvictionPolicy
 import com.mediacache.DownloadPriority
@@ -623,10 +624,10 @@ class MediaCachePlugin : Plugin() {
         val url = call.getString("manifestUrl") ?: return call.reject("manifestUrl required")
         val fromSec = call.getDouble("fromSec") ?: -1.0
         val toSec = call.getDouble("toSec") ?: -1.0
-        val variant = parseVariantSelector(call)
+        val bitrate = parseBitrate(call)
         scope.launch(Dispatchers.IO) {
             try {
-                val r = cache.warmVideoSection(store, url, fromSec, toSec, variant)
+                val r = cache.warmVideoSection(store, url, fromSec, toSec, bitrate)
                 call.resolve(
                     JSObject()
                         .put("membersWarmed", r.membersWarmed)
@@ -639,18 +640,14 @@ class MediaCachePlugin : Plugin() {
     }
 
     /**
-     * Map the JS `variant` option (`'highest'`/`'lowest'`/`'auto'`/number cap)
-     * to the Kotlin SDK [com.mediacache.VariantSelector]. A numeric value is a
-     * bits/sec cap.
+     * Read the JS `bitrate` option into the string form
+     * [com.mediacache.MediaCache.warmVideoSection] takes
+     * (`'highest'`/`'lowest'`/`'auto'` or a bits/sec cap). A numeric `bitrate`
+     * (older callers) is coerced to its string form.
      */
-    private fun parseVariantSelector(call: PluginCall): com.mediacache.VariantSelector {
-        call.getDouble("variant")?.let {
-            return com.mediacache.VariantSelector.MaxBitrate(it.toLong())
-        }
-        return when (call.getString("variant")) {
-            "lowest" -> com.mediacache.VariantSelector.Lowest
-            else -> com.mediacache.VariantSelector.Highest
-        }
+    private fun parseBitrate(call: PluginCall): String {
+        call.getDouble("bitrate")?.let { return it.toLong().toString() }
+        return call.getString("bitrate") ?: "highest"
     }
 
     @PluginMethod
@@ -1447,7 +1444,8 @@ class MediaCachePlugin : Plugin() {
                 prefetchSeconds = it.optLong("prefetchSeconds", 0L),
                 fetchAheadSeconds = it.optLong("fetchAheadSeconds", 0L),
                 videoStorageMode = if (it.has("videoStorageMode")) it.optString("videoStorageMode", "").ifEmpty { null } else null,
-                evictionGranularity = it.optString("evictionGranularity", "").ifEmpty { null }
+                evictionGranularity = it.optString("evictionGranularity", "").ifEmpty { null },
+                bitrate = if (it.has("bitrate")) it.optString("bitrate", "").ifEmpty { null } else null
             )
         }
         val evictionGranularity = opts?.optString("evictionGranularity", "")?.ifEmpty { null }
@@ -1506,6 +1504,7 @@ class MediaCachePlugin : Plugin() {
                 videoMemberDsFactory = vmFactory
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(vmFactory))
+                    .applyBitrate(context, streamOptions?.bitrate)
                     .build()
                     .apply {
                         setMediaItem(MediaItem.fromUri(url))
@@ -1517,6 +1516,7 @@ class MediaCachePlugin : Plugin() {
                     evictionGranularity, cacheKey)
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
+                    .applyBitrate(context, streamOptions?.bitrate)
                     .build()
                     .apply {
                         setMediaItem(MediaItem.fromUri(url))

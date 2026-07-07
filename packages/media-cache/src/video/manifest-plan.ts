@@ -9,7 +9,7 @@
  * window its segments by a time range, and always include the init/map.
  */
 
-import type { TimeRange, VariantInfo, VariantSelector } from "../types.js";
+import type { TimeRange, VariantInfo } from "../types.js";
 import type {
   HlsMasterPlaylist,
   HlsMediaPlaylist,
@@ -73,14 +73,60 @@ export function dashVariantInfo(rep: DashRepresentation): VariantInfo {
 }
 
 /**
- * Index of the variant a {@link VariantSelector} picks. Default (`undefined`),
- * `"highest"`, and `"auto"` all pick the highest bitrate (quality-first, the
- * documented default when `range` is given without `variant`). `-1` for an
- * empty list.
+ * Parsed form of the public `bitrate` string. The single knob that drives both
+ * warm/prefetch rendition selection and player ABR capping.
+ *
+ * - `highest` — best rendition (the default; unset ≡ `"highest"` ≡ `"auto"`).
+ * - `lowest` — smallest rendition.
+ * - `cap` — highest rendition at or below `bps` bits/sec (else the lowest).
+ */
+export type BitratePreference =
+  | { kind: "highest" }
+  | { kind: "lowest" }
+  | { kind: "cap"; bps: number };
+
+const BITRATE_RE = /^(\d+(?:\.\d+)?)\s*([kmg])?$/;
+
+/**
+ * Parse the public `bitrate` option into a {@link BitratePreference}.
+ *
+ * Accepts: unset / `""` / `"highest"` / `"auto"` (→ highest), `"lowest"`, plain
+ * digits (bits/sec), or a numeric string with a `k`/`M`/`G` suffix (×1e3 / ×1e6 /
+ * ×1e9). Unparseable input is lenient — it resolves to `highest` and warns in
+ * dev — so it never throws in a playback path.
+ */
+export function parseBitrate(bitrate?: string | null): BitratePreference {
+  if (bitrate == null) return { kind: "highest" };
+  const s = bitrate.trim().toLowerCase();
+  if (s === "" || s === "highest" || s === "auto") return { kind: "highest" };
+  if (s === "lowest") return { kind: "lowest" };
+  const m = BITRATE_RE.exec(s);
+  if (m) {
+    let n = parseFloat(m[1]);
+    const suffix = m[2];
+    if (suffix === "k") n *= 1_000;
+    else if (suffix === "m") n *= 1_000_000;
+    else if (suffix === "g") n *= 1_000_000_000;
+    if (Number.isFinite(n) && n > 0) return { kind: "cap", bps: Math.floor(n) };
+  }
+  if (typeof console !== "undefined") {
+    console.warn(
+      `[media-cache] Unparseable bitrate "${bitrate}" — treating as "highest".`,
+    );
+  }
+  return { kind: "highest" };
+}
+
+/**
+ * Index of the variant a {@link BitratePreference} picks. Default
+ * (`{ kind: "highest" }`) picks the highest bitrate (quality-first, the
+ * documented default when `range` is given without `bitrate`). A `cap` picks the
+ * highest rendition at or below the cap, else the lowest (never stalls). `-1` for
+ * an empty list.
  */
 export function selectVariantIndex(
   variants: VariantInfo[],
-  selector?: VariantSelector,
+  pref: BitratePreference = { kind: "highest" },
 ): number {
   if (variants.length === 0) return -1;
   const indexed = variants.map((v, i) => ({ v, i }));
@@ -89,18 +135,11 @@ export function selectVariantIndex(
   const lowest = () =>
     indexed.reduce((a, b) => (b.v.bandwidth < a.v.bandwidth ? b : a)).i;
 
-  if (selector === undefined || selector === "highest" || selector === "auto") {
-    return highest();
-  }
-  if (selector === "lowest") return lowest();
-  if (typeof selector === "number") {
-    const atOrBelow = indexed.filter((x) => x.v.bandwidth <= selector);
+  if (pref.kind === "lowest") return lowest();
+  if (pref.kind === "cap") {
+    const atOrBelow = indexed.filter((x) => x.v.bandwidth <= pref.bps);
     if (atOrBelow.length === 0) return lowest();
     return atOrBelow.reduce((a, b) => (b.v.bandwidth > a.v.bandwidth ? b : a)).i;
-  }
-  if (typeof selector === "function") {
-    const match = indexed.find((x) => selector(x.v, variants));
-    return match ? match.i : highest();
   }
   return highest();
 }

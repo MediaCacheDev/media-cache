@@ -20,6 +20,7 @@
 import type { ByteRange, CacheStrategy, MediaCache } from "../types.js";
 import { createHlsCacheLoader } from "../hls/hls-cache-loader.js";
 import { attachDashCacheInterceptor } from "../dash/dash-cache-interceptor.js";
+import { parseBitrate, type BitratePreference } from "./manifest-plan.js";
 import { createNamespacedLogger } from "../log.js";
 
 const log = createNamespacedLogger("adaptive-player");
@@ -45,12 +46,27 @@ export interface AdaptiveStreamConfig {
   /** Extra options forwarded to every cache request (headers, tags, ttl, …). */
   cacheOptions?: Record<string, unknown>;
   /**
+   * Rendition / bitrate cap. Same string forms as {@link StreamOptions.bitrate}:
+   * `"highest"` (default) / `"lowest"` / `"auto"`, or a bits/sec cap such as
+   * `"2500000"` / `"2500k"` / `"2.5M"`. Applied to hls.js `autoLevelCapping` /
+   * dash.js `maxBitrate`.
+   */
+  bitrate?: string;
+  /**
    * Inject the `hls.js` constructor directly to skip the dynamic import (useful
    * when the app already bundles it or wants a specific build).
    */
   hlsLib?: unknown;
   /** Inject the `dashjs` module directly to skip the dynamic import. */
   dashLib?: unknown;
+  /**
+   * Escape hatch: called with the constructed library instance (hls.js `Hls` or
+   * dash.js `MediaPlayer`) once it exists, so advanced per-player configuration
+   * (DRM/EME, subtitle tracks, custom ABR, low-latency) stays reachable without
+   * leaving the wrapper. Also available afterwards via {@link
+   * AdaptiveStreamHandle.player}.
+   */
+  onReady?: (player: unknown) => void;
 }
 
 export interface AdaptiveEventMap {
@@ -76,6 +92,12 @@ export interface AdaptiveStreamHandle {
   readonly playing: boolean;
   readonly currentTime: number;
   readonly duration: number;
+  /**
+   * The constructed library instance (hls.js `Hls` or dash.js `MediaPlayer`),
+   * or `null` before {@link attach} (or on the native-HLS Safari fallback).
+   * Escape hatch for advanced per-player configuration.
+   */
+  readonly player: unknown;
   on<K extends keyof AdaptiveEventMap>(
     type: K,
     listener: (event: AdaptiveEventMap[K]) => void,
@@ -99,6 +121,54 @@ export function detectAdaptiveFormat(url: string): AdaptiveFormat | null {
   if (HLS_RE.test(url)) return "hls";
   if (DASH_RE.test(url)) return "dash";
   return null;
+}
+
+/** Index of the lowest-bitrate level (fallback so playback never stalls). */
+function lowestLevelIndex(levels: Array<{ bitrate?: number }>): number {
+  let lo = 0;
+  for (let i = 1; i < levels.length; i++) {
+    if ((levels[i]?.bitrate ?? Infinity) < (levels[lo]?.bitrate ?? Infinity)) lo = i;
+  }
+  return lo;
+}
+
+/**
+ * Apply a {@link BitratePreference} to an hls.js instance via `autoLevelCapping`
+ * (an index into `instance.levels`). No-op for `highest`. Requires levels to be
+ * known (call on `MANIFEST_PARSED`).
+ */
+function applyHlsCap(instance: any, pref: BitratePreference): void {
+  if (pref.kind === "highest") return;
+  const levels: Array<{ bitrate?: number }> = instance.levels ?? [];
+  if (levels.length === 0) return;
+  if (pref.kind === "lowest") {
+    instance.autoLevelCapping = lowestLevelIndex(levels);
+    return;
+  }
+  // cap: highest level at or below the cap, else the lowest (never stall).
+  let pick = -1;
+  let best = -1;
+  for (let i = 0; i < levels.length; i++) {
+    const b = levels[i]?.bitrate ?? 0;
+    if (b <= pref.bps && b > best) {
+      best = b;
+      pick = i;
+    }
+  }
+  instance.autoLevelCapping = pick === -1 ? lowestLevelIndex(levels) : pick;
+}
+
+/**
+ * Apply a {@link BitratePreference} to a dash.js MediaPlayer via
+ * `settings.streaming.abr.maxBitrate.video` (in **kbps**). `lowest` clamps to the
+ * minimum; `highest` is a no-op.
+ */
+function applyDashCap(player: any, pref: BitratePreference): void {
+  if (pref.kind === "highest") return;
+  const kbps = pref.kind === "cap" ? Math.max(1, Math.floor(pref.bps / 1000)) : 1;
+  player.updateSettings({
+    streaming: { abr: { maxBitrate: { video: kbps } } },
+  });
 }
 
 /**
@@ -134,6 +204,7 @@ export function createAdaptiveStream(
     );
   }
   const key = config.cacheKey ?? config.url;
+  const pref = parseBitrate(config.bitrate);
 
   const listeners = new Map<keyof AdaptiveEventMap, Set<Listener>>();
   function emit<K extends keyof AdaptiveEventMap>(
@@ -214,6 +285,17 @@ export function createAdaptiveStream(
           }
         });
       }
+      // Apply the bitrate cap once levels are known (bitrate is per-level).
+      if (pref.kind !== "highest" && Hls.Events?.MANIFEST_PARSED) {
+        instance.on(Hls.Events.MANIFEST_PARSED, () => {
+          try {
+            applyHlsCap(instance, pref);
+          } catch (err) {
+            log.warn("failed to apply hls.js bitrate cap", err);
+          }
+        });
+      }
+      config.onReady?.(instance);
       instance.loadSource(config.url);
       instance.attachMedia(el);
       return;
@@ -253,12 +335,23 @@ export function createAdaptiveStream(
       strategy: config.strategy,
       cacheOptions: config.cacheOptions,
     });
+    if (pref.kind !== "highest") {
+      try {
+        applyDashCap(player, pref);
+      } catch (err) {
+        log.warn("failed to apply dash.js bitrate cap", err);
+      }
+    }
+    config.onReady?.(player);
     player.initialize(el, config.url, config.autoplay ?? false);
   }
 
   return {
     key,
     format,
+    get player() {
+      return hls ?? dashPlayer;
+    },
     get totalSize() {
       return 0;
     },

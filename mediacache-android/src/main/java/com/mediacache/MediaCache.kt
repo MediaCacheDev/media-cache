@@ -561,6 +561,14 @@ data class StreamingSessionOptions(
     val videoStorageMode: String? = null,
     /** Per-call eviction granularity ("chunk" | "video"). `null` = inherit. */
     val evictionGranularity: String? = null,
+    /**
+     * Rendition / bitrate selection for adaptive (HLS/DASH) sources — caps
+     * player ABR (`DefaultTrackSelector.setMaxVideoBitrate`). `null`/`"highest"`/
+     * `"auto"` = uncapped; `"lowest"`; or a bits/sec cap (`"2500000"`/`"2500k"`/
+     * `"2.5M"`). No-op for a progressive source. Mirrors web `StreamOptions.bitrate`.
+     * Declared last so existing positional constructor callers stay source-compatible.
+     */
+    val bitrate: String? = null,
 ) {
     companion object {
         /**
@@ -581,6 +589,7 @@ data class StreamingSessionOptions(
                     prefetchBytes = o.optLong("prefetchBytes", 0L),
                     prefetchSeconds = o.optLong("prefetchSeconds", 0L),
                     fetchAheadSeconds = o.optLong("fetchAheadSeconds", 0L),
+                    bitrate = if (o.has("bitrate")) o.optString("bitrate", "").ifEmpty { null } else null,
                     videoStorageMode = if (o.has("videoStorageMode")) o.optString("videoStorageMode", "").ifEmpty { null } else null,
                     evictionGranularity = if (o.has("evictionGranularity")) o.optString("evictionGranularity", "").ifEmpty { null } else null,
                 )
@@ -1734,12 +1743,16 @@ class MediaCache private constructor(nativePtr: Long) {
      * Warm a time SECTION of an HLS/DASH video into the single composite entry
      * that [store] owns — the control-plane mirror of the web get()/prefetch()
      * composite warm path. Parses the manifest natively (HlsManager/DashManager),
-     * picks a variant/representation per [variant] (default [VariantSelector.Highest]),
-     * windows its segments to `[fromSec, toSec)` (snap outward to whole segments;
+     * picks a variant/representation per [bitrate] (default highest), windows its
+     * segments to `[fromSec, toSec)` (snap outward to whole segments;
      * `fromSec < 0` OR `toSec <= fromSec` warms the whole video) and fetch-throughs
      * the init/map, each distinct key, and the windowed segments as members. Bytes
      * never cross the bridge — a later player / get(range) on the same video reuses
      * them.
+     *
+     * [bitrate] is the same string form as [StreamingSessionOptions.bitrate]:
+     * `"highest"` (default) / `"lowest"` / `"auto"`, or a bits/sec cap
+     * (`"2500000"`/`"2500k"`/`"2.5M"`).
      *
      * Best-effort: a single failed segment is counted in [WarmSectionResult.membersFailed],
      * not fatal. A soft miss (unreachable / non-manifest URL) returns zero members.
@@ -1749,12 +1762,13 @@ class MediaCache private constructor(nativePtr: Long) {
         manifestUrl: String,
         fromSec: Double = -1.0,
         toSec: Double = -1.0,
-        variant: VariantSelector = VariantSelector.Highest,
+        bitrate: String = "highest",
     ): WarmSectionResult {
         checkNotDestroyed()
+        val parsed = BitrateOption.parse(bitrate)
         val r = NativeBridge.warmVideoSection(
             nativePtr, store.nativeStorePtr, manifestUrl, fromSec, toSec,
-            variant.preference, variant.maxBitrate
+            parsed.preference, parsed.maxBitrate
         )
         return WarmSectionResult(
             membersWarmed = r.getOrElse(0) { 0 },
@@ -2114,36 +2128,6 @@ data class VideoMemberStoreConfig(
 
 /** Outcome of [MediaCache.warmVideoSection]: per-class member tallies. */
 data class WarmSectionResult(val membersWarmed: Int, val membersFailed: Int)
-
-/**
- * Which rendition [MediaCache.warmVideoSection] materialises — the boundary-safe
- * subset of the web `VariantSelector` (the JS predicate form stays web-only).
- */
-sealed class VariantSelector {
-    /** Highest bitrate (default; the web "auto"). */
-    object Highest : VariantSelector()
-
-    /** Lowest bitrate (smallest offline footprint). */
-    object Lowest : VariantSelector()
-
-    /**
-     * Highest variant at or below [bitsPerSecond]; falls back to the lowest when
-     * nothing is under the cap (mirrors the web semantics).
-     */
-    data class MaxBitrate(val bitsPerSecond: Long) : VariantSelector()
-
-    internal val preference: Int
-        get() = when (this) {
-            is Highest -> 0
-            is Lowest -> 1
-            is MaxBitrate -> 2
-        }
-    internal val maxBitrate: Long
-        get() = when (this) {
-            is MaxBitrate -> bitsPerSecond
-            else -> -1L
-        }
-}
 
 /** Thrown by [VideoMemberStore.fetchThrough] on a cache-only miss / network error. */
 class VideoMemberException(message: String) : RuntimeException(message)

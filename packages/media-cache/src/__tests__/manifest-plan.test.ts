@@ -3,6 +3,7 @@ import {
   detectManifestKind,
   hlsVariantInfos,
   dashVariantInfo,
+  parseBitrate,
   selectVariantIndex,
   selectSegmentWindow,
   planHlsMediaMembers,
@@ -33,6 +34,40 @@ describe("detectManifestKind", () => {
   });
 });
 
+describe("parseBitrate", () => {
+  it("treats unset/empty/highest/auto as highest", () => {
+    expect(parseBitrate(undefined)).toEqual({ kind: "highest" });
+    expect(parseBitrate(null)).toEqual({ kind: "highest" });
+    expect(parseBitrate("")).toEqual({ kind: "highest" });
+    expect(parseBitrate("highest")).toEqual({ kind: "highest" });
+    expect(parseBitrate("auto")).toEqual({ kind: "highest" });
+    expect(parseBitrate("  HIGHEST ")).toEqual({ kind: "highest" });
+  });
+
+  it("parses lowest", () => {
+    expect(parseBitrate("lowest")).toEqual({ kind: "lowest" });
+    expect(parseBitrate("LOWEST")).toEqual({ kind: "lowest" });
+  });
+
+  it("parses plain bits/sec digits", () => {
+    expect(parseBitrate("2500000")).toEqual({ kind: "cap", bps: 2_500_000 });
+  });
+
+  it("parses k / M / G suffix sugar (case-insensitive)", () => {
+    expect(parseBitrate("2500k")).toEqual({ kind: "cap", bps: 2_500_000 });
+    expect(parseBitrate("2.5M")).toEqual({ kind: "cap", bps: 2_500_000 });
+    expect(parseBitrate("2.5m")).toEqual({ kind: "cap", bps: 2_500_000 });
+    expect(parseBitrate("1G")).toEqual({ kind: "cap", bps: 1_000_000_000 });
+    expect(parseBitrate(" 800 k ")).toEqual({ kind: "cap", bps: 800_000 });
+  });
+
+  it("is lenient — unparseable resolves to highest", () => {
+    expect(parseBitrate("fast")).toEqual({ kind: "highest" });
+    expect(parseBitrate("-500")).toEqual({ kind: "highest" });
+    expect(parseBitrate("0")).toEqual({ kind: "highest" });
+  });
+});
+
 describe("selectVariantIndex", () => {
   const variants: VariantInfo[] = [
     { bandwidth: 500_000, width: 640, height: 360, codecs: null },
@@ -42,22 +77,22 @@ describe("selectVariantIndex", () => {
 
   it("defaults to highest bitrate", () => {
     expect(selectVariantIndex(variants)).toBe(1);
-    expect(selectVariantIndex(variants, "highest")).toBe(1);
-    expect(selectVariantIndex(variants, "auto")).toBe(1);
+    expect(selectVariantIndex(variants, { kind: "highest" })).toBe(1);
+    expect(selectVariantIndex(variants, parseBitrate("auto"))).toBe(1);
   });
 
   it("selects lowest", () => {
-    expect(selectVariantIndex(variants, "lowest")).toBe(0);
+    expect(selectVariantIndex(variants, { kind: "lowest" })).toBe(0);
   });
 
   it("selects nearest at-or-below a target bitrate", () => {
-    expect(selectVariantIndex(variants, 1_200_000)).toBe(2); // 1.0 Mbps
-    expect(selectVariantIndex(variants, 400_000)).toBe(0); // below all → lowest
+    expect(selectVariantIndex(variants, { kind: "cap", bps: 1_200_000 })).toBe(2); // 1.0 Mbps
+    expect(selectVariantIndex(variants, { kind: "cap", bps: 400_000 })).toBe(0); // below all → lowest
   });
 
-  it("selects via predicate, falling back to highest", () => {
-    expect(selectVariantIndex(variants, (v) => v.height === 480)).toBe(2);
-    expect(selectVariantIndex(variants, () => false)).toBe(1); // none → highest
+  it("resolves via a parsed bitrate string end-to-end", () => {
+    expect(selectVariantIndex(variants, parseBitrate("lowest"))).toBe(0);
+    expect(selectVariantIndex(variants, parseBitrate("1200k"))).toBe(2);
   });
 
   it("returns -1 for an empty list", () => {

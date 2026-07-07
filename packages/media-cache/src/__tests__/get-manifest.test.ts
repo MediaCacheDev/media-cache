@@ -97,7 +97,7 @@ describe("get() — HLS/DASH manifest path", () => {
   });
 
   it("variant warm fetches the chosen media playlist, init, and all segments", async () => {
-    await cache.get(MASTER, { composite: { variant: "highest" } });
+    await cache.get(MASTER, { composite: { bitrate: "highest" } });
 
     // master + high media playlist + init + 3 segments
     expect(fetcher.seen).toContain(`${HLS_BASE}high.m3u8`);
@@ -125,10 +125,10 @@ describe("get() — HLS/DASH manifest path", () => {
   });
 
   it("second warm is served from cache without new network", async () => {
-    await cache.get(MASTER, { composite: { variant: "highest" } });
+    await cache.get(MASTER, { composite: { bitrate: "highest" } });
     const count = fetcher.seen.length;
 
-    const result = await cache.get(MASTER, { composite: { variant: "highest" } });
+    const result = await cache.get(MASTER, { composite: { bitrate: "highest" } });
     expect(result!.fromCache).toBe(true);
     expect(result!.status).toBe("cached");
     expect(fetcher.seen.length).toBe(count); // no additional fetches
@@ -137,7 +137,7 @@ describe("get() — HLS/DASH manifest path", () => {
   it("DASH variant warm picks the lowest representation's init + segments", async () => {
     // Range-bounded: a duration-based SegmentTemplate isn't capped by
     // mediaPresentationDuration (parser limitation), so window it explicitly.
-    await cache.get(MPD, { composite: { variant: "lowest" }, range: { fromSec: 0, toSec: 4 } });
+    await cache.get(MPD, { composite: { bitrate: "lowest" }, range: { fromSec: 0, toSec: 4 } });
 
     expect(fetcher.seen).toContain(`${DASH_BASE}v0-init.m4s`);
     expect(fetcher.seen).toContain(`${DASH_BASE}v0-1.m4s`);

@@ -82,6 +82,17 @@ public abstract class VideoAsset {
   @NonNull
   public abstract MediaSource.Factory getMediaSourceFactory(@NonNull Context context);
 
+  /**
+   * The `bitrate` ABR-cap selection string ("highest"/"lowest"/"auto"/numeric)
+   * for adaptive (HLS/DASH) assets, or {@code null} when unset / not applicable.
+   * Applied by the player to its {@code DefaultTrackSelector}. Only
+   * {@link CacheVideoAsset} threads a real value; other asset types return null.
+   */
+  @Nullable
+  public String getBitrate() {
+    return null;
+  }
+
   /** Streaming formats that can be provided to the video player as a hint. */
   enum StreamingFormat {
     /** Default, if the format is either not known or not another valid format. */

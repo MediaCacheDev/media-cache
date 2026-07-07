@@ -67,6 +67,17 @@ final class CacheVideoAsset extends VideoAsset {
         return new MediaItem.Builder().setUri(assetUrl).build();
     }
 
+    /**
+     * The `bitrate` selection string ("highest"/"lowest"/"auto"/numeric) for
+     * adaptive (HLS/DASH) ABR capping, or {@code null} when unset. Applied by the
+     * player to its {@link androidx.media3.exoplayer.trackselection.DefaultTrackSelector}.
+     */
+    @Nullable
+    @Override
+    public String getBitrate() {
+        return streamOptions != null ? streamOptions.getBitrate() : null;
+    }
+
     @NonNull
     @Override
     public MediaSource.Factory getMediaSourceFactory(@NonNull Context context) {

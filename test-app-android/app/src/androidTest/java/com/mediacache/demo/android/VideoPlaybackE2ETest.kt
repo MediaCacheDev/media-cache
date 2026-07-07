@@ -18,7 +18,6 @@ import com.mediacache.CacheDataSourceFactory
 import com.mediacache.MediaCache
 import com.mediacache.ProgressiveBufferController
 import com.mediacache.StreamingSessionOptions
-import com.mediacache.VariantSelector
 import com.mediacache.VideoDownloadMode
 import com.mediacache.VideoMemberStoreConfig
 import org.json.JSONObject
@@ -612,7 +611,7 @@ class VideoPlaybackE2ETest {
 
         val store = cache.createVideoMemberStore(VideoMemberStoreConfig(format = "hls"))
         val result = cache.warmVideoSection(
-            store, master, fromSec = 0.0, toSec = 4.0, variant = VariantSelector.Lowest
+            store, master, fromSec = 0.0, toSec = 4.0, bitrate = "lowest"
         )
         store.close()
         assertTrue("warmVideoSection should warm members, got $result", result.membersWarmed > 0)

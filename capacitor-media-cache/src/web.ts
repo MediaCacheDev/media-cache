@@ -24,7 +24,6 @@ import type {
   EvictionPolicyType,
   WebStorageAdapter,
   WebEvictionPolicy,
-  WarmVariantSelector,
 } from './definitions';
 
 /** Resolved web config — shared fields + web-only pluggables. */
@@ -989,6 +988,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
         cacheKey,
         format: adaptiveFormat,
         strategy: mapStrategy(options.options?.strategy),
+        bitrate: options.options?.bitrate,
         cacheOptions: options.options ?? {},
       });
       adaptiveHandle.on('timeupdate', emitPlayback);
@@ -1451,18 +1451,18 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     manifestUrl: string;
     fromSec?: number;
     toSec?: number;
-    variant?: WarmVariantSelector;
+    bitrate?: string;
   }): Promise<{ membersWarmed: number; membersFailed: number }> {
     const cache = this.getCache(options.cacheId);
     const hasWindow =
       typeof options.fromSec === 'number' &&
       typeof options.toSec === 'number' &&
       options.toSec > options.fromSec;
-    // The JS-core composite get parses the manifest, picks the variant, windows
-    // the segments and warms each member into one composite entry — the exact
-    // path the native warmVideoSection mirrors. `variant` (or a range) is what
-    // flips on segment warming.
-    const getOpts: any = { composite: { variant: options.variant ?? 'highest' } };
+    // The JS-core composite get parses the manifest, picks the rendition per
+    // `bitrate`, windows the segments and warms each member into one composite
+    // entry — the exact path the native warmVideoSection mirrors. `bitrate` (or a
+    // range) is what flips on segment warming.
+    const getOpts: any = { composite: { bitrate: options.bitrate ?? 'highest' } };
     if (hasWindow) getOpts.range = { fromSec: options.fromSec, toSec: options.toSec };
     let membersWarmed = 0;
     try {

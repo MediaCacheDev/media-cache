@@ -1754,11 +1754,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let fromSec = call.getDouble("fromSec") ?? -1
         let toSec = call.getDouble("toSec") ?? -1
-        let variant = Self.parseVariantSelector(call.getString("variant"),
-                                                cap: call.getDouble("variant"))
+        let bitrate = Self.parseBitrate(call.getString("bitrate"),
+                                        cap: call.getDouble("bitrate"))
         DispatchQueue.global(qos: .userInitiated).async {
             let r = cache.warmVideoSection(store, url: url, fromSec: fromSec,
-                                           toSec: toSec, variant: variant)
+                                           toSec: toSec, bitrate: bitrate)
             call.resolve([
                 "membersWarmed": r.membersWarmed,
                 "membersFailed": r.membersFailed,
@@ -1766,15 +1766,12 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Map the JS `variant` option (`'highest'`/`'lowest'`/`'auto'`/number cap)
-    /// to the Swift SDK ``VariantSelector``. A numeric value is a bits/sec cap.
-    private static func parseVariantSelector(_ name: String?,
-                                             cap: Double?) -> MediaCacheKit.VariantSelector {
-        if let cap = cap { return .maxBitrate(Int64(cap)) }
-        switch name {
-        case "lowest": return .lowest
-        default: return .highest
-        }
+    /// Read the JS `bitrate` option into the string form
+    /// `MediaCache.warmVideoSection` takes (`'highest'`/`'lowest'`/`'auto'` or a
+    /// bits/sec cap). A numeric `bitrate` (older callers) is coerced to its string.
+    private static func parseBitrate(_ name: String?, cap: Double?) -> String {
+        if let cap = cap { return String(Int64(cap)) }
+        return name ?? "highest"
     }
 
     // (rangeStart < 0 or rangeEnd <= rangeStart) → no range; otherwise a closed
@@ -1907,7 +1904,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0,
             fetchAheadSeconds: (opts["fetchAheadSeconds"] as? NSNumber)?.int64Value ?? 0,
             videoStorageMode: opts["videoStorageMode"] as? String,
-            evictionGranularity: opts["evictionGranularity"] as? String
+            evictionGranularity: opts["evictionGranularity"] as? String,
+            bitrate: opts["bitrate"] as? String
         )
     }
 

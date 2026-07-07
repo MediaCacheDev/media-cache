@@ -1,0 +1,14 @@
+# V3.2 — warm HLS replay: after fully caching the chosen variant, a second play
+# re-fetches ZERO TS segments (two play phases, so a longer timeout).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-hls-warm-replay"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 180000
+- assertVisible: "RESULT OK"

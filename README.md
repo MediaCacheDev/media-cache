@@ -61,6 +61,8 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
   - [Component vs hook — do I need both?](#component-vs-hook--do-i-need-both)
   - [TeeBuffer — Zero-Copy Streaming](#teebuffer--zero-copy-streaming)
 - [HLS & DASH Streaming](#hls--dash-streaming)
+  - [Three tiers: pick your level of control](#three-tiers-pick-your-level-of-control)
+  - [`bitrate` — one knob for warm + playback](#bitrate--one-knob-for-warm--playback)
 - [Video Prefetch Strategies](#video-prefetch-strategies)
 - [Inserting Entries Manually — `put()`](#inserting-entries-manually--put)
   - [Wire format on React Native — JSI fast path + bridge fallback](#wire-format-on-react-native--jsi-fast-path--bridge-fallback)
@@ -4536,7 +4538,7 @@ await m.list();                               // { id, size, present }[]
 request options (`strategy`, `tags`, `pinned`, `version`, `headers`,
 `credentials`, `retry`, `resolveSignedUrl`, …) **plus** composite knobs
 (`manifestTtl`/`segmentTtl`/`keyTtl`, `storageMode`, `evictionGranularity`,
-`segmentSize`, `format`, `variant`). Options follow the same **3-tier
+`segmentSize`, `format`, `bitrate`). Options follow the same **3-tier
 inheritance** as `get()`/`stream()`: per-call value → cache-level config default
 → built-in default.
 
@@ -4627,27 +4629,31 @@ and the native engine (C++, behind the iOS/Android SDKs and every framework's
 and convert the window to bytes proportionally to track duration before running
 the byte path. A non-MP4 / non-time-addressable asset with no reachable `moov`
 is a **soft miss** (warn + `null` result, no network). HLS/DASH seconds are not a
-single byte range — pass `composite`/`variant` so the **manifest-aware warm**
+single byte range — pass `composite`/`bitrate` so the **manifest-aware warm**
 (below) windows the covering segments instead; native code can also call
-`warmVideoSection(store, url, fromSec, toSec, variant)` directly.
+`warmVideoSection(store, url, fromSec, toSec, bitrate)` directly.
 
-**Variant selection is symmetric across web and native.** The web `composite`
-path and the native `warmVideoSection` both pick which rendition to materialise
-via a selector: `"highest"` (default / `"auto"`), `"lowest"`, or a **bitrate
-cap** (the highest variant at or below a bits/sec ceiling, falling back to the
-lowest if nothing fits). The JS-core also accepts a `(variant) => boolean`
-**predicate** — that form stays web-only (a closure can't cross the C / FFI /
-bridge boundary); the declarative subset is exposed everywhere:
+**One `bitrate` knob, symmetric across web and native.** Both the web `composite`
+warm path and the native `warmVideoSection` pick which rendition to materialise
+from a single `bitrate` **string** — the same value that caps player ABR during
+playback (see [`bitrate` — one knob for warm + playback](#bitrate--one-knob-for-warm--playback)).
+Accepted forms: `"highest"` (default / `"auto"`), `"lowest"`, or a **bits/sec
+cap** — plain digits or a `k`/`M`/`G` suffix (`"2500000"` / `"2500k"` / `"2.5M"`)
+= the highest rendition at or below the cap, falling back to the lowest if nothing
+fits. Parsing is lenient (unparseable → highest). The JS core additionally accepts
+a `(variant) => boolean` **predicate** when you call `selectVariantIndex` directly
+— that closure form stays web-only (it can't cross the C / FFI / bridge boundary);
+the `bitrate` string is exposed everywhere:
 
-| Binding | Selector form |
+| Binding | `bitrate` form |
 | --- | --- |
-| JS core / web (RN, Ionic web) | `composite: { variant: "highest" \| "lowest" \| "auto" \| number \| (v)=>boolean }` |
-| C-API | `mc_warm_video_section(..., variant_preference, max_bitrate, ...)` |
-| Swift SDK | `warmVideoSection(store, url:…, variant: .highest \| .lowest \| .maxBitrate(bps))` |
-| Kotlin SDK | `warmVideoSection(store, url, …, variant = VariantSelector.Highest \| .Lowest \| .MaxBitrate(bps))` |
-| React Native | `store.warmSection(url, fromSec, toSec, variant)` where `variant: "highest" \| "lowest" \| "auto" \| number` |
-| Flutter | `store.warmSection(url, variant: VariantSelector.highest \| .lowest \| .maxBitrate(bps))` |
-| Ionic/Capacitor | `warmVideoSection({ …, variant: "highest" \| "lowest" \| "auto" \| number })` |
+| JS core / web (RN, Ionic web) | `composite: { bitrate: "highest" \| "lowest" \| "auto" \| "2500k" }` |
+| C-API | `mc_warm_video_section(..., variant_preference, max_bitrate, ...)` (each binding parses `bitrate` into this wire pair) |
+| Swift SDK | `warmVideoSection(store, url:…, bitrate: "highest" \| "lowest" \| "2500k")` |
+| Kotlin SDK | `warmVideoSection(store, url, …, bitrate = "highest" \| "lowest" \| "2500k")` |
+| React Native | `store.warmSection(url, fromSec, toSec, bitrate)` where `bitrate: "highest" \| "lowest" \| "auto" \| "2500k"` |
+| Flutter | `store.warmSection(url, bitrate: "highest" \| "lowest" \| "2500k")` |
+| Ionic/Capacitor | `warmVideoSection({ …, bitrate: "highest" \| "lowest" \| "auto" \| "2500k" })` |
 
 ### Manifest-aware warm (no new verb)
 
@@ -4657,13 +4663,13 @@ entry — storage warm-ahead, **not** a playback engine (the player still plays)
 
 ```typescript
 await cache.get(masterUrl);                                  // manifest TEXT only — never the video
-await cache.get(masterUrl, { composite: { variant: "highest" } });  // full variant
-await cache.prefetch(masterUrl, { composite: { variant: "lowest" }, range: { fromSec: 0, toSec: 30 } });
+await cache.get(masterUrl, { composite: { bitrate: "highest" } });  // full rendition
+await cache.prefetch(masterUrl, { composite: { bitrate: "lowest" }, range: { fromSec: 0, toSec: 30 } });
 ```
 
 A bare `get(manifestUrl)` caches only the manifest text — segments are fetched
-**only** when `variant` and/or `range` is given (no surprise multi-GB pulls).
-`range` without `variant` defaults to the **highest-bitrate** variant.
+**only** when `bitrate` and/or `range` is given (no surprise multi-GB pulls).
+`range` without `bitrate` defaults to the **highest-bitrate** rendition.
 
 ---
 
@@ -4720,12 +4726,48 @@ const detach = attachShakaCacheFilter(player, cache);
 await player.load(manifestUrl);
 ```
 
-**Higher-level helper.** `media-cache/video` also exports
+### Three tiers: pick your level of control
+
+Adaptive playback is layered so you can trade convenience for control. All three
+tiers cache into the **same** composite entry and honour the same `bitrate`
+knob — they differ only in who constructs the player:
+
+| Tier | API | You bring | Best for |
+| --- | --- | --- | --- |
+| **1 — Convenience façade** | `cache.stream(url, opts)`, `<StreamingVideo>`, `useCachedMedia` | nothing | "Just play this, warm N seconds, cap the bitrate" |
+| **2 — Wrapper** | `createAdaptiveStream(config)` (`media-cache/video`) | a `<video>` element | auto-format-detection + a unified handle, still no library wiring |
+| **3 — Adapters** | `createHlsCacheLoader` / `attachDashCacheInterceptor` / `attachShakaCacheFilter` | your own hls.js / dash.js / Shaka instance | full per-player configuration, Shaka, custom ABR |
+
+**Tier 1 — the unified `stream()` verb.** `cache.stream(url, opts)` is
+**format-aware**: a `.m3u8` / `.mpd` URL (or an explicit `format: "hls" | "dash"`)
+routes to the adaptive player wrapped as the same `StreamHandle` a progressive
+MP4 returns, so warm + play share one call. `prefetchSeconds` warms a segment
+window of the **selected** rendition (warmed bytes == played bytes), and
+`bitrate` both caps playback ABR and picks the warmed rendition:
+
+```typescript
+import { createMediaCache } from "media-cache";
+import Hls from "hls.js";
+
+const cache = createMediaCache({ storage: /* … */ });
+const video = document.querySelector("video")!;
+
+const handle = cache.stream("https://cdn.example.com/movie/master.m3u8", {
+  format: "hls",          // optional — sniffed from .m3u8/.mpd otherwise
+  prefetchSeconds: 10,    // warm the first 10s of the chosen rendition
+  bitrate: "2500k",       // cap ABR + warm the ≤2.5 Mbps rendition
+  hlsLib: Hls,            // pass the peer lib (or dashLib for DASH)
+});
+await handle.attach(video);
+await handle.play();
+handle.cancel();
+```
+
+**Tier 2 — `createAdaptiveStream`.** `media-cache/video` exports
 `createAdaptiveStream(config)` and `detectAdaptiveFormat(url)` — a thin wrapper
 that picks hls.js or dash.js for you, attaches it to a `<video>` element, and
-routes through the cache. This is exactly what the React-Native-web
-`<StreamingVideo>` and the Capacitor web player use internally; reach for it when
-you want auto-format-detection without hand-wiring a specific player library.
+routes through the cache. This is what `cache.stream()`, the React-Native-web
+`<StreamingVideo>`, and the Capacitor web player use internally.
 
 ```typescript
 import { createAdaptiveStream } from "media-cache/video";
@@ -4734,11 +4776,47 @@ const handle = createAdaptiveStream({
   cache,
   url: manifestUrl,
   // format: "hls" | "dash",   // optional override for extensionless / signed URLs
+  bitrate: "lowest",           // caps hls.js autoLevelCapping / dash.js maxBitrate
+  onReady: (player) => { /* raw hls.js / dash.js instance — advanced config */ },
 });
 await handle.attach(videoElement);
 await handle.play();
 // handle.seek(ms) · handle.getBufferedRanges() · handle.cancel()
+// handle.player  → the raw hls.js / dash.js instance (escape hatch)
 ```
+
+**Escape hatch.** Tiers 1–2 never trap you: the adaptive handle exposes the raw
+library instance via `handle.player` (and the `onReady(instance)` callback), so
+any hls.js / dash.js capability the wrapper doesn't surface stays one property
+away. Need Shaka, or ABR logic the wrapper doesn't model? Drop to **Tier 3** and
+bring your own player — the adapters below give the cache-interception layer with
+zero opinions about the player.
+
+### `bitrate` — one knob for warm + playback
+
+`bitrate` is a single **string** that controls both which rendition the cache
+warms/prefetches **and** how high the player is allowed to climb during ABR — so
+warmed bytes match played bytes. It's accepted on `cache.stream()` /
+`<StreamingVideo>` / `createPlayer` / `createAdaptiveStream` options, on the
+`composite` warm path, and on `warmSection` / `warmVideoSection`. Forms:
+`"highest"` (default / `"auto"`), `"lowest"`, or a bits/sec cap — plain digits or
+a `k`/`M`/`G` suffix (`"2500000"` / `"2500k"` / `"2.5M"`).
+
+How the **playback cap** maps per platform — the honest picture (this is a
+"we did everything the platform allows", not an omission):
+
+| Platform / player | Mechanism | Exact cap? |
+| --- | --- | --- |
+| Web — hls.js | `autoLevelCapping` (highest level ≤ cap, else lowest) | **Exact** (level-indexed) |
+| Web — dash.js | `updateSettings({ streaming: { abr: { maxBitrate: { video } } } })` (kbps) | **Exact** |
+| Web — Shaka (Tier 3) | your own `player.configure({ abr: { restrictions: { maxBandwidth } } })` | **Exact** (you own it) |
+| Android — ExoPlayer | `DefaultTrackSelector.setMaxVideoBitrate(cap)` (`"lowest"` → `1`) | **Exact** |
+| iOS — AVPlayer | `AVPlayerItem.preferredPeakBitRate` (bits/sec) | **Hint only** — AVPlayer treats it as a preferred ceiling, not a hard cap |
+
+The **warm/prefetch** side is exact everywhere (the manifest is parsed and the
+matching rendition's segments are the ones fetched). Only iOS *playback* is a
+hint, because AVPlayer exposes no hard per-title ABR cap — `preferredPeakBitRate`
+is the strongest lever it offers.
 
 **Adapter options.** All three accept per-class TTLs (`manifestTtl`,
 `segmentTtl`, `keyTtl`), a per-video `strategy`, and a `cacheOptions` bag that is
@@ -8493,7 +8571,8 @@ The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end a
 | Video byte-range `get({ range })` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Progressive-MP4 seconds `get({ range: { fromSec, toSec } })` | Yes (moov-resolved) | Yes (`range_from_sec`/`to_sec`) | Yes (`GetOptions.rangeSeconds`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSec, toSec }`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSec, toSec }`) |
 | Manifest seconds warm (`warmVideoSection`) | Yes (`get({ range, composite })`) | Yes (`mc_warm_video_section`) | Yes (`warmVideoSection`) | Yes (`warmVideoSection`) | Yes (`store.warmSection`) | Yes (`store.warmSection`) | Yes (`warmVideoSection`) |
-| HLS/DASH variant selection (highest / lowest / bitrate-cap) | Yes (+ predicate, web-only) | Yes (`variant_preference` + `max_bitrate`) | Yes (`.highest`/`.lowest`/`.maxBitrate`) | Yes (`VariantSelector.*`) | Yes (`"highest"`/`"lowest"`/number) | Yes (`VariantSelector.*`) | Yes (`"highest"`/`"lowest"`/number) |
+| HLS/DASH warm `bitrate` selection (highest / lowest / bits-sec cap) | Yes (`bitrate` string; `selectVariantIndex` predicate web-only) | Yes (`variant_preference` + `max_bitrate` wire) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) | Yes (`bitrate = "highest"/"lowest"/"2500k"`) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) |
+| Playback ABR cap (`bitrate`) | Yes (hls.js `autoLevelCapping` / dash.js `maxBitrate`) | n/a (control-plane) | Hint (`preferredPeakBitRate`) | Exact (`setMaxVideoBitrate`) | Android exact / iOS hint / web exact | Android exact / iOS hint | Android exact / iOS hint / web exact |
 | Composite Layer-1 chunks (`writeChunk`/`readChunk`/`ranges`/`evictChunk`) | Yes | Yes (`mc_composite_*_chunk`) | Yes (`CompositeEntry`) | Yes (`CompositeEntry`) | Yes (base64 bridge) | Yes (FFI) | Yes (base64 bridge) |
 | Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (NM) | Via native SDKs | Via SDK |
 | **`get()` Options** | | | | | | | |
