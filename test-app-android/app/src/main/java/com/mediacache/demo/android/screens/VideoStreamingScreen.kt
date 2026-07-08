@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -38,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,56 +62,84 @@ import androidx.media3.ui.PlayerView
 import com.mediacache.ByteRange
 import com.mediacache.CacheDataSourceFactory
 import com.mediacache.CacheStats
+import com.mediacache.GetOptions
 import com.mediacache.MediaCache
 import com.mediacache.ProgressiveBufferController
+import com.mediacache.StreamingSessionOptions
 import com.mediacache.VideoDownloadMode
-import com.mediacache.demo.android.DemoConfig
+import com.mediacache.VideoMemberDataSourceFactory
+import com.mediacache.VideoMemberStoreConfig
+import com.mediacache.applyBitrate
+import com.mediacache.demo.android.VideoSourceCatalog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Stream-while-cache vs download-then-play. */
+private enum class Tier { STREAM, DOWNLOAD }
+
+/** Adaptive (HLS) ABR cap selection. */
+private enum class Bitrate { AUTO, LOWEST, K500 }
+
+/** One-shot head-warm preset (progressive stream only). */
+private enum class Prefetch { NONE, BYTES, SECONDS }
+
+private const val PREFETCH_BYTES = 262_144L
+private const val PREFETCH_SECONDS = 3L
+
+private fun Bitrate.toOption(): String = when (this) {
+    Bitrate.AUTO -> "auto"
+    Bitrate.LOWEST -> "lowest"
+    Bitrate.K500 -> "500k"
+}
+
+/**
+ * Video-tab showcase — drives the whole native video surface from the shared
+ * [VideoSourceCatalog]: tier (stream-while-cache vs download-then-play),
+ * progressive MP4 formats + adaptive HLS, `bitrate` ABR cap, downloadMode
+ * (progressive window vs full file), and one-shot prefetch — with a live cache
+ * buffer bar, byte-range list, and push-driven `onCacheProgress` stats. WebM/DASH
+ * are excluded from the catalog subset so the demo is uniform on every platform.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @UnstableApi
 @Composable
 fun VideoStreamingScreen(cache: MediaCache) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // ── Source picker state ──
+    var assetId by remember { mutableStateOf(VideoSourceCatalog.SHOWCASE_ASSET_IDS.first()) }
+    var tier by remember { mutableStateOf(Tier.STREAM) }
     var downloadMode by remember { mutableStateOf(VideoDownloadMode.PROGRESSIVE) }
+    var bitrate by remember { mutableStateOf(Bitrate.AUTO) }
+    var prefetch by remember { mutableStateOf(Prefetch.NONE) }
+
+    // ── Player + engines ──
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var bufferController by remember { mutableStateOf<ProgressiveBufferController?>(null) }
-    val context = LocalContext.current
+    var streamFactory by remember { mutableStateOf<CacheDataSourceFactory?>(null) }
+    var hlsFactory by remember { mutableStateOf<VideoMemberDataSourceFactory?>(null) }
 
+    // ── Playback + stats state ──
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
-    var bufferedPercent by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(false) }
     var playerState by remember { mutableStateOf("Idle") }
     var cacheStats by remember { mutableStateOf<CacheStats?>(null) }
     var cachedRanges by remember { mutableStateOf(emptyList<ByteRange>()) }
     var cachedBytes by remember { mutableLongStateOf(0L) }
     var resolvedTotalSize by remember { mutableLongStateOf(-1L) }
-    var downloadsPaused by remember { mutableStateOf(false) }
 
-    fun createPlayer(): ExoPlayer {
-        val factory = CacheDataSourceFactory(cache.getNativePtr(), downloadMode)
-        val exo = ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
-            .build()
-            .apply {
-                setMediaItem(MediaItem.fromUri(DemoConfig.VIDEO_URL))
-                playWhenReady = true
-                prepare()
-            }
-
-        if (downloadMode == VideoDownloadMode.PROGRESSIVE) {
-            val ctrl = ProgressiveBufferController(
-                player = exo,
-                factory = factory,
-                cache = cache,
-                key = DemoConfig.VIDEO_URL,
-            )
-            ctrl.start()
-            bufferController = ctrl
-        }
-
-        return exo
-    }
+    val asset = VideoSourceCatalog.ASSETS.getValue(assetId)
+    val hls = VideoSourceCatalog.isAdaptive(assetId)
+    // HLS is adaptive — download-then-play of a manifest is meaningless, so
+    // adaptive sources are always the streaming tier.
+    val effectiveTier = if (hls) Tier.STREAM else tier
+    val url = VideoSourceCatalog.assetUrl(assetId)
+    // Stable per-selection key so cold→warm replay is observable in the stats.
+    val cacheKey = "showcase-$assetId-${if (effectiveTier == Tier.DOWNLOAD) "download" else "stream"}"
 
     fun tearDown() {
         bufferController?.stop()
@@ -116,12 +147,16 @@ fun VideoStreamingScreen(cache: MediaCache) {
         player?.stop()
         player?.release()
         player = null
+        // FULL mode keeps a persistent background session on the factory.
+        streamFactory?.destroyBackgroundSession()
+        streamFactory = null
+        hlsFactory?.close()
+        hlsFactory = null
     }
 
     fun resetUIState() {
         position = 0L
         duration = 0L
-        bufferedPercent = 0
         isPlaying = false
         playerState = "Idle"
         cachedRanges = emptyList()
@@ -130,29 +165,100 @@ fun VideoStreamingScreen(cache: MediaCache) {
         try { cacheStats = cache.stats() } catch (_: Exception) {}
     }
 
+    fun startPlayer() {
+        when {
+            // ── Download-then-play: resolve the whole entry, then play from disk. ──
+            effectiveTier == Tier.DOWNLOAD -> {
+                scope.launch {
+                    val entry = withContext(Dispatchers.IO) {
+                        try { cache.getBlocking(url, GetOptions(cacheKey = cacheKey)) } catch (_: Exception) { null }
+                    } ?: return@launch
+                    player = ExoPlayer.Builder(context).build().apply {
+                        setMediaItem(MediaItem.fromUri(entry.src))
+                        playWhenReady = true
+                        prepare()
+                    }
+                }
+            }
+            // ── Adaptive HLS: route every manifest/segment/key through one member store. ──
+            hls -> {
+                val dsf = cache.videoMemberDataSourceFactory(VideoMemberStoreConfig(format = "hls"))
+                hlsFactory = dsf
+                player = ExoPlayer.Builder(context)
+                    .setMediaSourceFactory(DefaultMediaSourceFactory(dsf))
+                    .applyBitrate(context, bitrate.toOption())
+                    .build()
+                    .apply {
+                        setMediaItem(MediaItem.fromUri(url))
+                        playWhenReady = true
+                        prepare()
+                    }
+            }
+            // ── Progressive / full stream-while-cache. ──
+            else -> {
+                val options = StreamingSessionOptions(
+                    request = GetOptions(cacheKey = cacheKey),
+                    downloadMode = downloadMode,
+                    prefetchBytes = if (prefetch == Prefetch.BYTES) PREFETCH_BYTES else 0L,
+                    prefetchSeconds = if (prefetch == Prefetch.SECONDS) PREFETCH_SECONDS else 0L,
+                )
+                val factory = cache.dataSourceFactory(
+                    downloadMode = downloadMode,
+                    options = options,
+                    cacheKey = cacheKey,
+                ) as CacheDataSourceFactory
+                streamFactory = factory
+                val exo = ExoPlayer.Builder(context)
+                    .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
+                    .applyBitrate(context, bitrate.toOption())
+                    .build()
+                    .apply {
+                        setMediaItem(MediaItem.fromUri(url))
+                        playWhenReady = true
+                        prepare()
+                    }
+                if (downloadMode == VideoDownloadMode.PROGRESSIVE) {
+                    val ctrl = ProgressiveBufferController(exo, factory, cache, cacheKey)
+                    ctrl.start()
+                    bufferController = ctrl
+                }
+                player = exo
+            }
+        }
+    }
+
+    // Reset the player (but NOT the cache) whenever the selection changes, so
+    // warm-replay is demonstrable: pick → play → stop → play again = cache hit.
+    LaunchedEffect(assetId, tier, downloadMode, bitrate, prefetch) {
+        tearDown()
+        resetUIState()
+    }
+
     // Push-driven cache progress (cached bytes / percent / byte ranges) for the
-    // buffer bar — replaces the old per-tick polling. The key is constant for
-    // this screen, so we subscribe once for its whole lifetime.
-    DisposableEffect(Unit) {
-        val unsubscribe = cache.onCacheProgress(DemoConfig.VIDEO_URL) { progress ->
+    // buffer bar. Re-subscribes when the entry key changes with the selection.
+    DisposableEffect(cacheKey) {
+        val unsubscribe = cache.onCacheProgress(cacheKey) { progress ->
             cachedRanges = progress.ranges
             cachedBytes = progress.cachedBytes
             if (progress.totalSize > 0) resolvedTotalSize = progress.totalSize
         }
-        onDispose {
-            unsubscribe()
-            bufferController?.stop()
-            player?.release()
-        }
+        onDispose { unsubscribe() }
     }
 
+    // Final teardown when the screen leaves the composition: stop the buffer
+    // controller, close the HLS factory, and release the player.
+    DisposableEffect(Unit) {
+        onDispose { tearDown() }
+    }
+
+    // Poll cache-wide stats + player transport on a 250ms tick. Per-entry cache
+    // progress arrives via onCacheProgress (push) above — no per-tick polling.
     LaunchedEffect(player) {
         while (true) {
             val p = player
             if (p != null) {
                 position = p.currentPosition
                 duration = p.duration.coerceAtLeast(0)
-                bufferedPercent = p.bufferedPercentage
                 isPlaying = p.isPlaying
                 playerState = when (p.playbackState) {
                     Player.STATE_IDLE -> "Idle"
@@ -163,15 +269,14 @@ fun VideoStreamingScreen(cache: MediaCache) {
                 }
             }
             try { cacheStats = cache.stats() } catch (_: Exception) {}
-            // Cached ranges / bytes / total size now arrive via cache.onCacheProgress
-            // (push) below — no per-tick bufferedRanges()/getTotalSize() polling.
-            downloadsPaused = bufferController?.isPaused ?: false
             delay(250)
         }
     }
 
     val totalFileSize = if (resolvedTotalSize > 0) resolvedTotalSize else 0L
     val displayTotalSize = cachedRanges.maxOfOrNull { it.end } ?: 0L
+    val cachedPercent = if (totalFileSize > 0) cachedBytes.toDouble() / totalFileSize * 100 else 0.0
+    val isActive = player != null
 
     Column(
         Modifier
@@ -181,51 +286,85 @@ fun VideoStreamingScreen(cache: MediaCache) {
     ) {
         Text("Video Streaming", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Play-while-cache · ExoPlayer + libmediacache",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(Modifier.height(8.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = downloadMode == VideoDownloadMode.PROGRESSIVE,
-                onClick = {
-                    if (downloadMode != VideoDownloadMode.PROGRESSIVE) {
-                        tearDown()
-                        cache.clear()
-                        resetUIState()
-                        downloadMode = VideoDownloadMode.PROGRESSIVE
-                    }
-                },
-                label = { Text("Progressive") }
-            )
-            FilterChip(
-                selected = downloadMode == VideoDownloadMode.FULL,
-                onClick = {
-                    if (downloadMode != VideoDownloadMode.FULL) {
-                        tearDown()
-                        cache.clear()
-                        resetUIState()
-                        downloadMode = VideoDownloadMode.FULL
-                    }
-                },
-                label = { Text("Full") }
-            )
-        }
-        Text(
-            if (downloadMode == VideoDownloadMode.FULL)
-                "Downloads the entire file from byte 0 — caches for offline."
-            else
-                "Downloads ~30 s ahead of playback. Pauses downloads when player pauses.",
+            "Manual showcase — cache-backed streaming, adaptive HLS, bitrate, prefetch, and live cache introspection.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Spacer(Modifier.height(12.dp))
 
-        if (player != null) {
+        // ── Source picker ──
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            )
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Text("Source", style = MaterialTheme.typography.titleSmall)
+                ChipRow(
+                    options = VideoSourceCatalog.SHOWCASE_ASSET_IDS.map { it to VideoSourceCatalog.ASSETS.getValue(it).label },
+                    selected = assetId,
+                    onSelect = { assetId = it },
+                )
+
+                PickerLabel("Tier")
+                ChipRow(
+                    options = listOf(
+                        Tier.STREAM to "Stream while caching",
+                        Tier.DOWNLOAD to "Download then play",
+                    ),
+                    selected = effectiveTier,
+                    enabled = !hls,
+                    onSelect = { tier = it },
+                )
+                if (hls) {
+                    Hint("HLS is adaptive — always stream-while-cache (segments cached as composite members).")
+                }
+
+                if (effectiveTier == Tier.STREAM && !hls) {
+                    PickerLabel("Download mode")
+                    ChipRow(
+                        options = listOf(
+                            VideoDownloadMode.PROGRESSIVE to "Progressive (~window)",
+                            VideoDownloadMode.FULL to "Full (entire file)",
+                        ),
+                        selected = downloadMode,
+                        onSelect = { downloadMode = it },
+                    )
+
+                    PickerLabel("Prefetch head")
+                    ChipRow(
+                        options = listOf(
+                            Prefetch.NONE to "None",
+                            Prefetch.BYTES to "${PREFETCH_BYTES / 1024}KB",
+                            Prefetch.SECONDS to "${PREFETCH_SECONDS}s",
+                        ),
+                        selected = prefetch,
+                        onSelect = { prefetch = it },
+                    )
+                }
+
+                if (hls) {
+                    PickerLabel("Bitrate")
+                    ChipRow(
+                        options = listOf(
+                            Bitrate.AUTO to "Auto (highest)",
+                            Bitrate.LOWEST to "Lowest",
+                            Bitrate.K500 to "500k cap",
+                        ),
+                        selected = bitrate,
+                        onSelect = { bitrate = it },
+                    )
+                    Hint("Exact cap on ExoPlayer (DefaultTrackSelector.setMaxVideoBitrate).")
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // ── Player ──
+        if (isActive) {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
@@ -257,7 +396,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Select strategy, then tap Play",
+                        "Tap Play to ${if (effectiveTier == Tier.DOWNLOAD) "download & play" else "stream"} ${asset.label}",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.5f)
                     )
@@ -276,44 +415,59 @@ fun VideoStreamingScreen(cache: MediaCache) {
             playbackDuration = duration,
             modifier = Modifier.fillMaxWidth().height(24.dp)
         )
-        if (cachedBytes > 0) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Text(
-                if (totalFileSize > 0)
-                    "${formatBytes(cachedBytes)} / ${formatBytes(totalFileSize)} cached"
-                else
-                    "${formatBytes(cachedBytes)} / ? cached",
-                style = MaterialTheme.typography.bodySmall,
+                "${formatBytes(cachedBytes)} cached",
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                String.format("%.1f%%", cachedPercent),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                if (totalFileSize > 0) formatBytes(totalFileSize) else "?",
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
         Spacer(Modifier.height(12.dp))
 
+        // ── Playback card ──
         Card(
             Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            )
         ) {
             Column(Modifier.padding(12.dp)) {
                 Text("Playback", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(4.dp))
                 InfoRow("Position", "${formatTime(position)} / ${formatTime(duration)}")
-                val buffPct = if (totalFileSize > 0)
-                    String.format("%.1f%%", cachedBytes.toDouble() / totalFileSize * 100)
-                else "—"
-                InfoRow("Buffered", buffPct)
+                InfoRow("Buffered", if (totalFileSize > 0) String.format("%.1f%%", cachedPercent) else "—")
                 InfoRow("State", playerState)
-                if (downloadMode == VideoDownloadMode.PROGRESSIVE) {
-                    InfoRow("Downloads", if (downloadsPaused) "⏸ Paused" else "▶ Active")
-                }
+                InfoRow(
+                    "Tier",
+                    if (effectiveTier == Tier.DOWNLOAD) "Download then play" else "Stream while caching"
+                )
+                InfoRow("Entry key", cacheKey)
             }
         }
 
         Spacer(Modifier.height(8.dp))
 
+        // ── Cache stats card ──
         cacheStats?.let { s ->
             Card(
                 Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                )
             ) {
                 Column(Modifier.padding(12.dp)) {
                     Text("Cache Stats", style = MaterialTheme.typography.titleSmall)
@@ -326,8 +480,10 @@ fun VideoStreamingScreen(cache: MediaCache) {
                     if (cachedBytes > 0 || totalFileSize > 0) {
                         Spacer(Modifier.height(4.dp))
                         InfoRow("Video Cached", formatBytes(cachedBytes))
-                        InfoRow("Video Total",
-                            if (totalFileSize > 0) formatBytes(totalFileSize) else "Unknown")
+                        InfoRow(
+                            "Video Total",
+                            if (totalFileSize > 0) formatBytes(totalFileSize) else "Unknown"
+                        )
                     }
                 }
             }
@@ -335,10 +491,13 @@ fun VideoStreamingScreen(cache: MediaCache) {
 
         Spacer(Modifier.height(8.dp))
 
+        // ── Cached ranges ──
         if (cachedRanges.isNotEmpty()) {
             Card(
                 Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f))
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
+                )
             ) {
                 Column(Modifier.padding(12.dp)) {
                     Text("Cached Ranges (${cachedRanges.size})", style = MaterialTheme.typography.titleSmall)
@@ -362,6 +521,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
 
         Spacer(Modifier.height(12.dp))
 
+        // ── Transport ──
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
@@ -369,13 +529,8 @@ fun VideoStreamingScreen(cache: MediaCache) {
             Button(
                 onClick = {
                     val p = player
-                    if (p == null) {
-                        player = createPlayer()
-                    } else if (p.isPlaying) {
-                        p.pause()
-                    } else {
-                        p.play()
-                    }
+                    if (p == null) startPlayer()
+                    else if (p.isPlaying) p.pause() else p.play()
                 },
                 modifier = Modifier.weight(1f)
             ) {
@@ -388,7 +543,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
             }
             Button(
                 onClick = { player?.seekTo(0) },
-                enabled = player != null,
+                enabled = isActive,
                 modifier = Modifier.weight(1f)
             ) {
                 Text("Restart")
@@ -401,14 +556,14 @@ fun VideoStreamingScreen(cache: MediaCache) {
         ) {
             Button(
                 onClick = { if (duration > 0) player?.seekTo(duration / 2) },
-                enabled = player != null,
+                enabled = isActive && duration > 0,
                 modifier = Modifier.weight(1f)
             ) {
                 Text("Seek 50%")
             }
             Button(
                 onClick = { if (duration > 0) player?.seekTo(duration * 3 / 4) },
-                enabled = player != null,
+                enabled = isActive && duration > 0,
                 modifier = Modifier.weight(1f)
             ) {
                 Text("Seek 75%")
@@ -431,6 +586,49 @@ fun VideoStreamingScreen(cache: MediaCache) {
 
         Spacer(Modifier.height(80.dp))
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun <T> ChipRow(
+    options: List<Pair<T, String>>,
+    selected: T,
+    enabled: Boolean = true,
+    onSelect: (T) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEach { (value, label) ->
+            FilterChip(
+                selected = value == selected,
+                enabled = enabled,
+                onClick = { if (value != selected) onSelect(value) },
+                label = { Text(label) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PickerLabel(text: String) {
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp)
+    )
 }
 
 @Composable

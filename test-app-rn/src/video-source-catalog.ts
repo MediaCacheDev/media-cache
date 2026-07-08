@@ -113,3 +113,24 @@ export const VIDEO_ASSETS: Record<VideoAssetId, VideoAsset> = {
 export function assetUrl(id: VideoAssetId, throttleKbps?: number): string {
   return mediaUrl(VIDEO_ASSETS[id].file, throttleKbps);
 }
+
+/**
+ * Assets offered in the **manual** video-tab showcase, in display order.
+ *
+ * WebM and DASH are intentionally excluded: WebM/VP9 has no iOS decoder and
+ * AVPlayer has no DASH demuxer, so including them would force per-platform gaps.
+ * Dropping them keeps the showcase uniform everywhere (progressive MP4 + HLS).
+ * The automated E2E suite still exercises WebM/DASH via {@link VIDEO_ASSETS}.
+ */
+export const SHOWCASE_ASSET_IDS: VideoAssetId[] = [
+  'faststart',
+  'slowstart',
+  'frag',
+  'long',
+  'hls',
+];
+
+/** Whether a catalog asset is an adaptive (HLS/DASH) manifest. */
+export function isAdaptive(id: VideoAssetId): boolean {
+  return VIDEO_ASSETS[id].format != null;
+}

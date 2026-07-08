@@ -1,9 +1,21 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter_media_cache/flutter_media_cache.dart' hide VideoDownloadMode;
 import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
-import '../demo_config.dart';
+import '../video_source_catalog.dart';
 
+/// One-shot head-warm sizes, mirroring the RN showcase.
+const int _kPrefetchBytes = 262144; // 256 KB
+const int _kPrefetchSeconds = 3;
+
+enum _Prefetch { none, bytes, seconds }
+
+/// Video-tab showcase — drives the whole video surface from the shared catalog:
+/// tier (stream-while-cache vs download-then-play), progressive MP4 formats +
+/// HLS, `bitrate` cap, downloadMode, and one-shot prefetch — with a live cache
+/// buffer bar, byte-range list, and push-driven cacheProgress stats. WebM/DASH
+/// are excluded from the catalog subset so the demo is uniform on every platform.
 class VideoStreamingScreen extends StatefulWidget {
   final MediaCache cache;
   const VideoStreamingScreen({super.key, required this.cache});
@@ -12,6 +24,14 @@ class VideoStreamingScreen extends StatefulWidget {
 }
 
 class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
+  // ── Source picker state ──
+  String _assetId = 'faststart';
+  bool _download = false; // false = stream-while-cache, true = download-then-play
+  VideoDownloadMode _downloadMode = VideoDownloadMode.progressive;
+  String _bitrate = 'auto'; // 'auto' | 'lowest' | '500k'
+  _Prefetch _prefetch = _Prefetch.none;
+
+  // ── Playback + stats state ──
   CachedVideoPlayerController? _controller;
   Timer? _pollTimer;
   StreamSubscription<CacheProgress>? _progressSub;
@@ -21,32 +41,34 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
   int _totalFileSize = 0;
   bool _initialized = false;
   bool _loading = false;
-  bool _simpleTier = false;
-  VideoDownloadMode _downloadMode = VideoDownloadMode.progressive;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   String _playerState = 'Idle';
 
+  VideoAsset get _asset => videoAssets[_assetId]!;
+  bool get _hls => isAdaptive(_assetId);
+  // HLS/DASH are adaptive — download-then-play of a manifest is meaningless, so
+  // adaptive sources are always the streaming tier.
+  bool get _effectiveDownload => _hls ? false : _download;
+
+  String get _url => assetUrl(_assetId);
+
+  // Stable per-selection key so cold→warm replay is observable in the stats.
+  String get _cacheKey =>
+      'showcase-$_assetId-${_effectiveDownload ? 'download' : 'stream'}';
+
+  bool get _iosBitrateHint => Platform.isIOS && _bitrate != 'auto';
+
   @override
   void initState() {
     super.initState();
-    // Cache-wide stats + player position still come from a light timer; the
-    // per-video cached ranges/bytes/total now arrive via the push stream below.
+    // Cache-wide stats + player position come from a light timer; per-video
+    // cached ranges/bytes/total arrive via the push stream (re)subscribed below.
     _pollTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (!mounted) return;
       _refreshCacheState();
     });
-    // Push-driven cache progress (cached bytes / percent / byte ranges) for the
-    // buffer bar — replaces the old bufferedRanges()/getTotalSize() polling.
-    _progressSub =
-        widget.cache.cacheProgressStream(DemoConfig.videoUrl).listen((p) {
-      if (!mounted) return;
-      setState(() {
-        _cachedRanges = p.ranges;
-        _cachedBytes = p.cachedBytes;
-        if (p.totalSize > 0) _totalFileSize = p.totalSize;
-      });
-    });
+    _resubscribeProgress();
   }
 
   @override
@@ -57,13 +79,25 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     super.dispose();
   }
 
+  // Push-driven cache progress (cached bytes / percent / byte ranges) for the
+  // buffer bar, keyed on the current selection's entry key.
+  void _resubscribeProgress() {
+    _progressSub?.cancel();
+    _progressSub = widget.cache.cacheProgressStream(_cacheKey).listen((p) {
+      if (!mounted) return;
+      setState(() {
+        _cachedRanges = p.ranges;
+        _cachedBytes = p.cachedBytes;
+        if (p.totalSize > 0) _totalFileSize = p.totalSize;
+      });
+    });
+  }
+
   Future<void> _refreshCacheState() async {
     try {
       final stats = await widget.cache.stats();
       if (!mounted) return;
-      setState(() {
-        _stats = stats;
-      });
+      setState(() => _stats = stats);
     } catch (_) {}
 
     if (_controller != null) {
@@ -74,23 +108,81 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     }
   }
 
+  /// Reset the player (but NOT the cache) whenever the selection changes, so
+  /// warm-replay is demonstrable: pick → play → stop → play again = cache hit.
+  void _resetForSelection() {
+    _tearDown();
+    setState(() {
+      _cachedRanges = [];
+      _cachedBytes = 0;
+      _totalFileSize = 0;
+    });
+    _resubscribeProgress();
+  }
+
+  void _selectAsset(String id) {
+    if (id == _assetId) return;
+    setState(() => _assetId = id);
+    _resetForSelection();
+  }
+
+  void _selectTier(bool download) {
+    if (download == _download) return;
+    setState(() => _download = download);
+    _resetForSelection();
+  }
+
+  void _selectDownloadMode(VideoDownloadMode mode) {
+    if (mode == _downloadMode) return;
+    setState(() => _downloadMode = mode);
+    _resetForSelection();
+  }
+
+  void _selectBitrate(String bitrate) {
+    if (bitrate == _bitrate) return;
+    setState(() => _bitrate = bitrate);
+    _resetForSelection();
+  }
+
+  void _selectPrefetch(_Prefetch prefetch) {
+    if (prefetch == _prefetch) return;
+    setState(() => _prefetch = prefetch);
+    _resetForSelection();
+  }
+
   Future<void> _startPlayback() async {
     if (_loading) return;
     setState(() => _loading = true);
 
+    // Reset the player but preserve the cache so warm replay is observable.
     _tearDown();
-    await widget.cache.clear();
 
-    final controller = _simpleTier
-        ? CachedVideoPlayerController.download(
-            cache: widget.cache,
-            url: DemoConfig.videoUrl,
-          )
-        : CachedVideoPlayerController(
-            cache: widget.cache,
-            url: DemoConfig.videoUrl,
-            downloadMode: _downloadMode,
-          );
+    final url = _url;
+    final key = _cacheKey;
+
+    final CachedVideoPlayerController controller;
+    if (_effectiveDownload) {
+      controller = CachedVideoPlayerController.download(
+        cache: widget.cache,
+        url: url,
+        getOptions: GetOptions(cacheKey: key),
+      );
+    } else {
+      controller = CachedVideoPlayerController(
+        cache: widget.cache,
+        url: url,
+        downloadMode: _hls ? VideoDownloadMode.progressive : _downloadMode,
+        format: _asset.format,
+        getOptions: StreamingSessionOptions(
+          cacheKey: key,
+          bitrate: _hls && _bitrate != 'auto' ? _bitrate : null,
+          prefetchBytes:
+              !_hls && _prefetch == _Prefetch.bytes ? _kPrefetchBytes : 0,
+          prefetchSeconds:
+              !_hls && _prefetch == _Prefetch.seconds ? _kPrefetchSeconds : 0,
+        ),
+      );
+    }
 
     controller.addListener(() {
       if (!mounted) return;
@@ -122,39 +214,30 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     if (value.state == CachedVideoPlayerState.ended) return 'Ended';
     if (value.state == CachedVideoPlayerState.ready ||
         value.state == CachedVideoPlayerState.paused) return 'Paused';
-    if (value.state == CachedVideoPlayerState.error) return 'Error: ${value.errorMessage}';
+    if (value.state == CachedVideoPlayerState.error) {
+      return 'Error: ${value.errorMessage}';
+    }
     return 'Idle';
   }
 
   void _tearDown() {
+    // dispose() returns void — do NOT await it.
     _controller?.dispose();
     _controller = null;
     setState(() {
       _initialized = false;
+      _loading = false;
       _playerState = 'Idle';
       _position = Duration.zero;
       _duration = Duration.zero;
     });
   }
 
-  Future<void> _changeStrategy(VideoDownloadMode strategy) async {
-    if (strategy == _downloadMode) return;
+  Future<void> _clearCache() async {
     _tearDown();
     await widget.cache.clear();
+    if (!mounted) return;
     setState(() {
-      _downloadMode = strategy;
-      _cachedRanges = [];
-      _cachedBytes = 0;
-      _totalFileSize = 0;
-    });
-  }
-
-  Future<void> _changeTier(bool simple) async {
-    if (simple == _simpleTier) return;
-    _tearDown();
-    await widget.cache.clear();
-    setState(() {
-      _simpleTier = simple;
       _cachedRanges = [];
       _cachedBytes = 0;
       _totalFileSize = 0;
@@ -171,23 +254,17 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
         : (_cachedRanges.isNotEmpty
             ? _cachedRanges.map((r) => r.end).reduce((a, b) => a > b ? a : b)
             : 0);
+    final cachedPercent =
+        displayTotal > 0 ? _cachedBytes / displayTotal * 100 : 0.0;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Video Streaming'),
+        title: const Text('Video Showcase'),
         actions: [
           IconButton(
             icon: const Icon(Icons.delete_outline),
             tooltip: 'Clear Cache',
-            onPressed: () async {
-              _tearDown();
-              await widget.cache.clear();
-              setState(() {
-                _cachedRanges = [];
-                _cachedBytes = 0;
-                _totalFileSize = 0;
-              });
-            },
+            onPressed: _clearCache,
           ),
         ],
       ),
@@ -197,64 +274,98 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Cache-backed video · single HTTP stream',
+              'Manual showcase of the video surface — cache-backed streaming, '
+              'adaptive HLS, bitrate, prefetch, and live cache introspection.',
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
 
-            Row(
-              children: [
-                ChoiceChip(
-                  selected: !_simpleTier,
-                  onSelected: (_) => _changeTier(false),
-                  label: const Text('Stream while caching'),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  selected: _simpleTier,
-                  onSelected: (_) => _changeTier(true),
-                  label: const Text('Download then play'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
+            // ── Source picker ──
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Source', style: tt.titleSmall),
+                    const SizedBox(height: 8),
+                    _chipRow<String>(
+                      value: _assetId,
+                      options: [
+                        for (final id in showcaseAssetIds)
+                          (id, videoAssets[id]!.label),
+                      ],
+                      onChanged: _selectAsset,
+                    ),
 
-            if (!_simpleTier) ...[
-              Row(
-                children: [
-                  FilterChip(
-                    selected:
-                        _downloadMode == VideoDownloadMode.progressive,
-                    onSelected: (_) =>
-                        _changeStrategy(VideoDownloadMode.progressive),
-                    label: const Text('Progressive'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilterChip(
-                    selected: _downloadMode == VideoDownloadMode.full,
-                    onSelected: (_) =>
-                        _changeStrategy(VideoDownloadMode.full),
-                    label: const Text('Full'),
-                  ),
-                ],
+                    _sectionLabel(tt, 'Tier'),
+                    _chipRow<bool>(
+                      value: _effectiveDownload,
+                      disabled: _hls,
+                      options: const [
+                        (false, 'Stream while caching'),
+                        (true, 'Download then play'),
+                      ],
+                      onChanged: _selectTier,
+                    ),
+                    if (_hls)
+                      _hint(
+                        tt,
+                        cs,
+                        'HLS is adaptive — always stream-while-cache (segments '
+                        'cached as composite members).',
+                      ),
+
+                    if (!_effectiveDownload && !_hls) ...[
+                      _sectionLabel(tt, 'Download mode'),
+                      _chipRow<VideoDownloadMode>(
+                        value: _downloadMode,
+                        options: const [
+                          (VideoDownloadMode.progressive,
+                              'Progressive (~30s window)'),
+                          (VideoDownloadMode.full, 'Full (entire file)'),
+                        ],
+                        onChanged: _selectDownloadMode,
+                      ),
+                      _sectionLabel(tt, 'Prefetch head'),
+                      _chipRow<_Prefetch>(
+                        value: _prefetch,
+                        options: const [
+                          (_Prefetch.none, 'None'),
+                          (_Prefetch.bytes, '256KB'),
+                          (_Prefetch.seconds, '3s'),
+                        ],
+                        onChanged: _selectPrefetch,
+                      ),
+                    ],
+
+                    if (_hls) ...[
+                      _sectionLabel(tt, 'Bitrate'),
+                      _chipRow<String>(
+                        value: _bitrate,
+                        options: const [
+                          ('auto', 'Auto (highest)'),
+                          ('lowest', 'Lowest'),
+                          ('500k', '500k cap'),
+                        ],
+                        onChanged: _selectBitrate,
+                      ),
+                      _hint(
+                        tt,
+                        cs,
+                        _iosBitrateHint
+                            ? 'iOS: bitrate is a hint (AVPlayer preferredPeakBitRate), not an exact cap.'
+                            : 'Exact cap on ExoPlayer; a hint on iOS AVPlayer.',
+                      ),
+                    ],
+                  ],
+                ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                _downloadMode == VideoDownloadMode.full
-                    ? 'Downloads entire file from byte 0 — caches for offline.'
-                    : 'Downloads ~30s ahead of playback. Pauses when player pauses.',
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-            ] else
-              Text(
-                'Downloads the whole file via cache.get(), then plays the '
-                'finished local file with the stock player — no cache data '
-                'source in the playback path.',
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
+            ),
 
             const SizedBox(height: 12),
 
+            // ── Player ──
             if (_initialized && _controller != null)
               GestureDetector(
                 onTap: () {
@@ -277,7 +388,8 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                         onSeek: (fraction) {
                           if (_duration > Duration.zero) {
                             _controller!.seekTo(Duration(
-                              milliseconds: (fraction * _duration.inMilliseconds).toInt(),
+                              milliseconds:
+                                  (fraction * _duration.inMilliseconds).toInt(),
                             ));
                           }
                         },
@@ -287,39 +399,44 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                 ),
               )
             else
-              AspectRatio(
-                aspectRatio: 16 / 9,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade900,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Center(
-                    child: _loading
-                        ? const CircularProgressIndicator()
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.play_arrow,
-                                size: 48,
-                                color: Colors.white.withValues(alpha: 0.5),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Tap Play to start streaming',
-                                style: tt.bodySmall?.copyWith(
+              GestureDetector(
+                onTap: _loading ? null : _startPlayback,
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade900,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Center(
+                      child: _loading
+                          ? const CircularProgressIndicator()
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.play_arrow,
+                                  size: 48,
                                   color: Colors.white.withValues(alpha: 0.5),
                                 ),
-                              ),
-                            ],
-                          ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Tap to ${_effectiveDownload ? 'download & play' : 'stream'} ${_asset.label}',
+                                  textAlign: TextAlign.center,
+                                  style: tt.bodySmall?.copyWith(
+                                    color: Colors.white.withValues(alpha: 0.5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
                   ),
                 ),
               ),
 
             const SizedBox(height: 12),
 
+            // ── Cache buffer bar ──
             Text('Cache Buffer', style: tt.labelMedium),
             const SizedBox(height: 4),
             _SparseBufferBar(
@@ -334,21 +451,19 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      '${_formatBytes(_cachedBytes)} cached',
-                      style: tt.bodySmall,
-                    ),
-                    if (displayTotal > 0)
-                      Text(
-                        '/ ${_formatBytes(displayTotal)}',
-                        style: tt.bodySmall,
-                      ),
+                    Text('${_formatBytes(_cachedBytes)} cached',
+                        style: tt.bodySmall),
+                    Text('${cachedPercent.toStringAsFixed(1)}%',
+                        style: tt.bodySmall),
+                    Text(displayTotal > 0 ? _formatBytes(displayTotal) : '?',
+                        style: tt.bodySmall),
                   ],
                 ),
               ),
 
             const SizedBox(height: 12),
 
+            // ── Playback card ──
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -365,10 +480,17 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                     _InfoRow(
                       label: 'Buffered',
                       value: displayTotal > 0
-                          ? '${(_cachedBytes / displayTotal * 100).toStringAsFixed(1)}%'
-                          : '-',
+                          ? '${cachedPercent.toStringAsFixed(1)}%'
+                          : '—',
                     ),
                     _InfoRow(label: 'State', value: _playerState),
+                    _InfoRow(
+                      label: 'Tier',
+                      value: _effectiveDownload
+                          ? 'Download then play'
+                          : 'Stream while caching',
+                    ),
+                    _InfoRow(label: 'Entry key', value: _cacheKey),
                   ],
                 ),
               ),
@@ -376,6 +498,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
 
             const SizedBox(height: 8),
 
+            // ── Cache stats card ──
             if (_stats != null)
               Card(
                 child: Padding(
@@ -389,20 +512,15 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                         label: 'Total Cached',
                         value: _formatBytes(_stats!.totalSize),
                       ),
+                      _InfoRow(label: 'Entries', value: '${_stats!.entryCount}'),
                       _InfoRow(
-                        label: 'Entries',
-                        value: '${_stats!.entryCount}',
-                      ),
+                          label: 'Active DL',
+                          value: '${_stats!.activeDownloads}'),
                       _InfoRow(
-                        label: 'Active DL',
-                        value: '${_stats!.activeDownloads}',
-                      ),
-                      _InfoRow(
-                        label: 'Queued DL',
-                        value: '${_stats!.queuedDownloads}',
-                      ),
+                          label: 'Queued DL',
+                          value: '${_stats!.queuedDownloads}'),
                       if (_cachedBytes > 0 || _totalFileSize > 0) ...[
-                        const SizedBox(height: 4),
+                        const Divider(height: 12),
                         _InfoRow(
                           label: 'Video Cached',
                           value: _formatBytes(_cachedBytes),
@@ -421,6 +539,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
 
             const SizedBox(height: 8),
 
+            // ── Cached ranges ──
             if (_cachedRanges.isNotEmpty)
               Card(
                 child: Padding(
@@ -443,17 +562,15 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                         final r = e.value;
                         return Text(
                           '#${i + 1}: ${_formatBytes(r.start)} -> ${_formatBytes(r.end)} (${_formatBytes(r.length)})',
-                          style: tt.bodySmall?.copyWith(
-                            fontFamily: 'monospace',
-                          ),
+                          style:
+                              tt.bodySmall?.copyWith(fontFamily: 'monospace'),
                         );
                       }),
                       if (_cachedRanges.length > 10)
                         Text(
                           '... and ${_cachedRanges.length - 10} more',
-                          style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
+                          style: tt.bodySmall
+                              ?.copyWith(color: cs.onSurfaceVariant),
                         ),
                     ],
                   ),
@@ -462,6 +579,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
 
             const SizedBox(height: 12),
 
+            // ── Transport ──
             Row(
               children: [
                 Expanded(
@@ -480,9 +598,8 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                     icon: Icon(_controller?.value.isPlaying == true
                         ? Icons.pause
                         : Icons.play_arrow),
-                    label: Text(_controller?.value.isPlaying == true
-                        ? 'Pause'
-                        : 'Play'),
+                    label: Text(
+                        _controller?.value.isPlaying == true ? 'Pause' : 'Play'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -524,18 +641,8 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
             ),
             const SizedBox(height: 8),
             OutlinedButton(
-              onPressed: () async {
-                _tearDown();
-                await widget.cache.clear();
-                setState(() {
-                  _cachedRanges = [];
-                  _cachedBytes = 0;
-                  _totalFileSize = 0;
-                });
-              },
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
-              ),
+              onPressed: _clearCache,
+              style: OutlinedButton.styleFrom(foregroundColor: cs.error),
               child: const SizedBox(
                 width: double.infinity,
                 child: Center(child: Text('Clear Cache')),
@@ -546,6 +653,44 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _sectionLabel(TextTheme tt, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 4),
+      child: Text(text, style: tt.labelMedium),
+    );
+  }
+
+  Widget _hint(TextTheme tt, ColorScheme cs, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        text,
+        style: tt.bodySmall
+            ?.copyWith(color: cs.onSurfaceVariant, fontStyle: FontStyle.italic),
+      ),
+    );
+  }
+
+  Widget _chipRow<T>({
+    required T value,
+    required List<(T, String)> options,
+    required ValueChanged<T> onChanged,
+    bool disabled = false,
+  }) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final option in options)
+          ChoiceChip(
+            selected: option.$1 == value,
+            onSelected: disabled ? null : (_) => onChanged(option.$1),
+            label: Text(option.$2),
+          ),
+      ],
     );
   }
 
@@ -588,8 +733,7 @@ class _SparseBufferBar extends StatelessWidget {
               Container(color: const Color(0xFF333333)),
               if (totalSize > 0)
                 ...cachedRanges.map((range) {
-                  final startFrac =
-                      (range.start / totalSize).clamp(0.0, 1.0);
+                  final startFrac = (range.start / totalSize).clamp(0.0, 1.0);
                   final endFrac = (range.end / totalSize).clamp(0.0, 1.0);
                   final widthFrac = (endFrac - startFrac).clamp(0.002, 1.0);
                   return Positioned(
@@ -721,12 +865,16 @@ class _InfoRow extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: Theme.of(context).textTheme.bodySmall),
-          Text(
-            value,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  fontFamily: 'monospace',
-                ),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    fontFamily: 'monospace',
+                  ),
+            ),
           ),
         ],
       ),
