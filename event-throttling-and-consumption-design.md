@@ -866,8 +866,9 @@ registration, so it is the natural aggregator. Native just stores a
   `setProgressCadence(kind,…)` on sub/unsub with correct min), and an e2e that a
   50 ms subscriber observes ~50 ms while the cache default is 1 s.
 - **Fast-follow:** Swift + Kotlin native facades landed (Phase 2, §10.10);
-  Capacitor + Flutter facades and the web `cacheProgress` producer landed
-  (Phase 3, §10.10). Only adaptive-player `everyMs` passthrough remains.
+  Capacitor + Flutter facades, the web `cacheProgress` producer, and the
+  adaptive `everyMs` passthrough all landed (Phase 3, §10.10). Only
+  `README`/`TEST_MATRIX` copy remains.
 
 ### 10.8 Open sub-questions
 
@@ -994,7 +995,9 @@ The two remaining bridge SDKs now self-wire cadence exactly like RN, and the web
 |---|---|---|
 | **Capacitor** | `src/progress-cadence.ts`, `src/index.ts` (per-`cacheId` aggregator + `destroy` cleanup + `getLive` wiring), `src/Handle.ts` (`registerCadence`), `src/definitions.ts`, `ios/Plugin/MediaCachePlugin.swift`, `android/.../MediaCachePlugin.kt`; plus public `MediaCacheKit.MediaCache.setProgressCadence/clear`. `downloadProgress` only. Tests: `src/__tests__/progress-cadence.test.ts` (10). |
 | **Flutter** | `lib/src/progress_cadence.dart`, `lib/src/media_cache_io.dart` (`registerProgressCadence` + `DownloadHandle.on`), `lib/src/bindings.dart` (FFI), `lib/src/media_cache_channel.dart`, `android/.../FlutterMediaCachePlugin.kt`, `ios/Classes/FlutterMediaCachePlugin.mm`. Both kinds. Tests: `test/progress_cadence_test.dart` (11). |
-| **Web (`media-cache`)** | `types.ts` (`StreamSubscribeOptions.everyMs`), `video/stream.ts` (stream-scoped cadence + `makeCacheProgressThrottle` + warm gate + provider), `video/mse-session.ts` (`getCacheProgressGateMs` + `emitCacheProgress` gate). Tests: `video/__tests__/stream.test.ts`, `video/__tests__/mse-session.test.ts`. |
+| **Web (`media-cache`) — progressive/MSE** | `types.ts` (`StreamSubscribeOptions.everyMs`), `video/cache-progress-cadence.ts` (shared `makeCacheProgressThrottle`), `video/stream.ts` (stream-scoped cadence + warm gate + provider), `video/mse-session.ts` (`getCacheProgressGateMs` + `emitCacheProgress` gate). Tests: `video/__tests__/stream.test.ts`, `video/__tests__/mse-session.test.ts`, `video/__tests__/cache-progress-cadence.test.ts`. |
+| **Web (`media-cache`) — adaptive (HLS/DASH)** | `video/adaptive-stream-handle.ts` (`on` accepts `StreamSubscribeOptions`; `everyMs` consumer throttle + `includeRanges` on `cacheProgress`). **Consumer-side only** — hls.js / dash.js own their MSE buffers, so there is no byte-level `cacheProgress` producer to retune (the adaptive player emits it only opportunistically); the throttle is forward-compatible with a future loader-level producer. Tests: `video/__tests__/cache-progress-cadence.test.ts`. |
 
-**Deferred (not yet done):** adaptive (HLS/DASH) `StreamHandle.on` `everyMs`
-passthrough (progressive/MSE path done); `README`/`TEST_MATRIX` copy.
+**Deferred (not yet done):** `README`/`TEST_MATRIX` copy. (Adaptive byte-level
+`cacheProgress` production — a loader/interceptor byte tally — is a separate
+feature, not a cadence gap.)

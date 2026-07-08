@@ -29,6 +29,7 @@ import { TeeBuffer } from "../tee-buffer.js";
 import { resolveCacheKey } from "../cache-key.js";
 import { buildStreamSrc } from "../stream-tags.js";
 import { createStreamingSession } from "./streaming-cache.js";
+import { makeCacheProgressThrottle } from "./cache-progress-cadence.js";
 import type { VideoSession } from "./mse-session.js";
 import type { PlaybackController } from "./playback-controller.js";
 import { detectAdaptiveFormat } from "./adaptive-player.js";
@@ -36,28 +37,6 @@ import { createAdaptiveStreamHandle } from "./adaptive-stream-handle.js";
 import { createNamespacedLogger } from "../log.js";
 
 const log = createNamespacedLogger("stream");
-
-/**
- * Per-subscription consumer throttle for `cacheProgress` (design §10). Delivers
- * the leading frame for free, then at most one frame per `everyMs`; the terminal
- * 100% frame always passes so a coarse subscriber still lands the final buffer
- * state. Mirrors the `everyMs` gate of `makeThrottled` on `DownloadHandle.on`.
- */
-function makeCacheProgressThrottle(
-  listener: (event: StreamEventMap["cacheProgress"]) => void,
-  everyMs: number,
-): (event: StreamEventMap["cacheProgress"]) => void {
-  let last = 0;
-  let seen = false;
-  return (event) => {
-    const now = Date.now();
-    if (!seen || event.percent >= 100 || now - last >= everyMs) {
-      seen = true;
-      last = now;
-      listener(event);
-    }
-  };
-}
 
 /**
  * Build a {@link StreamHandle} for a video.

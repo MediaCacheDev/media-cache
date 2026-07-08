@@ -7070,10 +7070,22 @@ discrete events are never silently dropped:
   **`everyMs: 0` (unthrottled) for every event type** and can be applied to
   *any* event. Gates are OR-combined; terminal events
   (`downloadCompleted` / `downloadFailed` / `downloadCancelled`) always bypass.
+- **Subscription-driven producer cadence — automatic, no config.** For the two
+  hot events, a subscription's **`everyMs`** doesn't just filter your callback —
+  it also *retunes the source*. The producer emits at the **finest `everyMs`
+  across all live observers** of that key (floored by the config default above),
+  and **relaxes back** as the fast observers unsubscribe. So a progress bar that
+  only needs ~2 fps (`{ everyMs: 500 }`) actually stops the core walking buffered
+  ranges / crossing the bridge 10× a second — not just a client-side drop. This
+  works from a plain `handle.on(...)` on every SDK (JS, React Native, Swift,
+  Kotlin, Capacitor, Flutter, and the web `StreamHandle` for `cacheProgress`) —
+  no C-ABI or native calls in your app code. Only `everyMs` feeds the producer;
+  `deltaPercent` / `deltaBytes` stay pure consumer-side filters.
 
 ```typescript
 // Throttle THIS subscription's downloadProgress deliveries to ~10 fps,
 // or whenever the percentage jumps 5 points, whichever comes first.
+// `everyMs: 100` also retunes the producer down to ~10 fps for this key.
 const unsub = cache.on(
   "downloadProgress",
   (e) => setPercent(e.percent),

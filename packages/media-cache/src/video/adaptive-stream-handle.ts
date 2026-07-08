@@ -21,10 +21,12 @@ import type {
   StreamEventMap,
   StreamHandle,
   StreamOptions,
+  StreamSubscribeOptions,
   VideoStorageMode,
 } from "../types.js";
 import { resolveCacheKey } from "../cache-key.js";
 import { createNamespacedLogger } from "../log.js";
+import { makeCacheProgressThrottle } from "./cache-progress-cadence.js";
 import {
   createAdaptiveStream,
   type AdaptiveFormat,
@@ -82,13 +84,34 @@ export function createAdaptiveStreamHandle(
   function on<K extends keyof StreamEventMap>(
     type: K,
     listener: (event: StreamEventMap[K]) => void,
+    opts?: StreamSubscribeOptions,
   ): () => void {
     const emit = listener as (event: unknown) => void;
     switch (type) {
-      case "cacheProgress":
+      case "cacheProgress": {
+        // Consumer-side parity with the progressive handle: honour `everyMs`
+        // (per-subscription throttle) and `includeRanges` (drop the range array
+        // when a stats-only consumer opts out). There is no byte-level producer
+        // to retune here — hls.js / dash.js own their MSE buffers, so the
+        // adaptive player emits `cacheProgress` only opportunistically; this
+        // stays forward-compatible with a future loader-level producer.
+        const wantsRanges = opts?.includeRanges !== false;
+        const everyMs = opts?.everyMs ?? 0;
+        const deliver = listener as unknown as (
+          e: StreamEventMap["cacheProgress"],
+        ) => void;
+        const gated =
+          everyMs > 0 ? makeCacheProgressThrottle(deliver, everyMs) : deliver;
         return adaptive.on("cacheProgress", (e) =>
-          emit({ type: "cacheProgress", ...e }),
+          gated({
+            type: "cacheProgress",
+            cachedBytes: e.cachedBytes,
+            totalSize: e.totalSize,
+            percent: e.percent,
+            ranges: wantsRanges ? e.ranges : [],
+          }),
         );
+      }
       case "complete":
         return adaptive.on("complete", () =>
           emit({ type: "complete", totalSize: adaptive.totalSize }),
