@@ -476,8 +476,19 @@ export function createBackendCacheStore(
     // Incremental entry updates based on event type
     switch (backendEvent.type) {
       case "downloadCompleted":
-        // Fetch fresh metadata for the completed entry
-        refreshEntry(backendEvent.key);
+      case "cacheStored":
+        // Fetch fresh metadata for the newly-finalized entry.
+        //
+        // `cacheStored` is the canonical "entry is now finalized in the
+        // index" signal — the C++ core emits it immediately after
+        // `index.put()` with the final byte count. `downloadCompleted`
+        // is *not* guaranteed to land after that put: on iOS it can
+        // arrive first, so a refresh keyed only off `downloadCompleted`
+        // reads a partial entry (`cachedBytes: 0`, `complete: false`)
+        // and never corrects it, since `cacheStored` was previously
+        // ignored here. Refreshing on both events makes the store robust
+        // to native event ordering; the extra wake is idempotent.
+        if (backendEvent.key) refreshEntry(backendEvent.key);
         break;
 
       case "entryRevalidated":
@@ -488,6 +499,18 @@ export function createBackendCacheStore(
         if (backendEvent.key) {
           refreshEntry(backendEvent.key);
         }
+        break;
+
+      case "cacheInvalidated":
+      case "cacheExpired":
+        // Parity with the web `state-store` (state-store.ts:402-411): an
+        // invalidated entry is gone from the index (refreshEntry → getEntry
+        // returns null → the row is dropped from the snapshot), while an
+        // expired entry's metadata (stale flag / expiresAt) has changed
+        // under us — either way re-read so consumers stop rendering a stale
+        // row. Keyless bulk invalidations surface separately as
+        // `cacheCleared`, so a missing key here is a safe no-op.
+        if (backendEvent.key) refreshEntry(backendEvent.key);
         break;
 
       case "cacheEvicted":

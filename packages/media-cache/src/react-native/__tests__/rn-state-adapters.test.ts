@@ -397,3 +397,133 @@ describe("RN state-adapters — Redux/Zustand/MobX with createBackendCacheStore"
     });
   });
 });
+
+// ─── JSI fast path (new architecture) ─────────────────────
+//
+// On the new RN architecture the native module installs
+// `globalThis.__mc_index` — a synchronous, zero-bridge projection of the
+// canonical C++ index (`media-cache-react-native/cpp/JSIIndexInstaller.cpp`).
+// `createBackendCacheStore` reads entry metadata straight from it, so the
+// Redux / MobX adapters receive native-sourced snapshots WITHOUT any
+// `list()` / `getEntry()` bridge round-trip. On the old paper arch (no JSI)
+// the same adapters transparently fall back to the bridge mirror. These
+// tests lock in both halves of that contract from the state-manager POV.
+
+/** Mock `globalThis.__mc_index` mirroring the C++ host-object surface. */
+function installMockIndex(
+  byInstance: Map<number, BackendCacheEntry[]>,
+): () => void {
+  const prev = (globalThis as { __mc_index?: unknown }).__mc_index;
+  (globalThis as { __mc_index?: unknown }).__mc_index = {
+    size: (id: number) => (byInstance.get(id) ?? []).length,
+    keys: (id: number) => (byInstance.get(id) ?? []).map((e) => e.key),
+    get: (id: number, key: string) =>
+      (byInstance.get(id) ?? []).find((e) => e.key === key) ?? null,
+    entries: (id: number) =>
+      (byInstance.get(id) ?? []).map(
+        (e) => [e.key, e] as [string, BackendCacheEntry],
+      ),
+  };
+  return () => {
+    if (prev === undefined) {
+      delete (globalThis as { __mc_index?: unknown }).__mc_index;
+    } else {
+      (globalThis as { __mc_index?: unknown }).__mc_index = prev;
+    }
+  };
+}
+
+describe("RN state-adapters over the JSI fast path (new arch)", () => {
+  let restore: (() => void) | null = null;
+
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+
+  function backendWithInstance(id: number) {
+    const b = createMockBackend();
+    (b as { cacheInstanceId?: number }).cacheInstanceId = id;
+    return b;
+  }
+
+  it("Redux: hydrates + refreshes entries from the shared native index, no bridge copies", async () => {
+    const id = 21;
+    const byInstance = new Map<number, BackendCacheEntry[]>([
+      [id, [makeEntry("hero.jpg", 4096)]],
+    ]);
+    restore = installMockIndex(byInstance);
+
+    const backend = backendWithInstance(id);
+    const store = createBackendCacheStore(backend);
+    await flush();
+
+    const dispatch = vi.fn();
+    createReduxBinding(store).syncToRedux(dispatch);
+
+    // Native stores a second entry: it lands in the index and a cacheStored
+    // event fires. No bridge list()/getEntry() should be involved.
+    byInstance.set(id, [makeEntry("hero.jpg", 4096), makeEntry("banner.jpg", 8192)]);
+    backend._emit({ type: "cacheStored", key: "banner.jpg", sizeBytes: 8192 });
+    await flush();
+
+    const action = dispatch.mock.calls.at(-1)![0] as ReduxAction;
+    expect(action.payload.entries["hero.jpg"]?.size).toBe(4096);
+    expect(action.payload.entries["banner.jpg"]?.size).toBe(8192);
+    // The whole point of the fast path: entries are sourced from the shared
+    // native index, never mirrored over the bridge.
+    expect(backend.list).not.toHaveBeenCalled();
+    expect(backend.getEntry).not.toHaveBeenCalled();
+
+    store.destroy();
+  });
+
+  it("MobX: target.cacheEntries reflects the native index without getEntry()", async () => {
+    const id = 22;
+    const byInstance = new Map<number, BackendCacheEntry[]>([[id, []]]);
+    restore = installMockIndex(byInstance);
+
+    const backend = backendWithInstance(id);
+    const store = createBackendCacheStore(backend);
+    await flush();
+
+    const target: Parameters<
+      ReturnType<typeof createMobxBinding>["syncToObservable"]
+    >[0] = {
+      cacheState: store.getSnapshot(),
+      cacheEntries: store.getSnapshot().entries,
+    };
+    const runInAction = vi.fn((fn: () => void) => fn());
+    createMobxBinding(store).syncToObservable(target, runInAction);
+
+    byInstance.set(id, [makeEntry("clip.mp4", 2048)]);
+    backend._emit({ type: "downloadCompleted", key: "clip.mp4", sizeBytes: 2048 });
+    await flush();
+
+    const entries = target.cacheEntries as CacheSnapshot["entries"];
+    expect(entries["clip.mp4"]?.size).toBe(2048);
+    expect(backend.getEntry).not.toHaveBeenCalled();
+
+    store.destroy();
+  });
+
+  it("old arch (no __mc_index): adapters fall back to bridge copies", async () => {
+    // No installMockIndex() → simulates the old paper arch without JSI.
+    const backend = backendWithInstance(23);
+    backend._setEntry(makeEntry("legacy.jpg", 512));
+    const store = createBackendCacheStore(backend);
+    await flush();
+
+    const dispatch = vi.fn();
+    createReduxBinding(store).syncToRedux(dispatch);
+    backend._emit({ type: "cacheHit", key: "legacy.jpg" });
+    await flush();
+
+    // Old arch: the store MUST use the bridge to source entries.
+    expect(backend.list).toHaveBeenCalled();
+    const action = dispatch.mock.calls.at(-1)![0] as ReduxAction;
+    expect(action.payload.entries["legacy.jpg"]?.size).toBe(512);
+
+    store.destroy();
+  });
+});

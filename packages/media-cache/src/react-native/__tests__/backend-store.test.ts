@@ -393,6 +393,31 @@ describe("createBackendCacheStore", () => {
     expect(backend.getEntry).toHaveBeenCalledWith("vid.mp4");
   });
 
+  it("refreshes the entry on cacheStored (robust to downloadCompleted arriving before the index is finalized)", async () => {
+    // Reproduces the iOS ordering where downloadCompleted lands before the
+    // C++ index is finalized: the refresh keyed off downloadCompleted sees
+    // a partial entry (0 bytes, incomplete), and only cacheStored — emitted
+    // right after index.put — carries the final state. The store must
+    // refresh on cacheStored too, or the entry stays stuck at 0/incomplete.
+    backend._setEntries([
+      { ...makeEntry("late.mp4", 4096), cachedBytes: 0, complete: false },
+    ]);
+
+    backend._emit({ type: "downloadCompleted", key: "late.mp4" });
+    await flush();
+    // Partial view captured from the early downloadCompleted refresh.
+    expect(store.getSnapshot().entries["late.mp4"]?.complete).toBe(false);
+
+    // Index is now finalized; cacheStored fires.
+    backend._setEntries([makeEntry("late.mp4", 4096)]);
+    backend._emit({ type: "cacheStored", key: "late.mp4", sizeBytes: 4096 });
+    await flush();
+
+    const entry = store.getSnapshot().entries["late.mp4"];
+    expect(entry?.size).toBe(4096);
+    expect(entry?.complete).toBe(true);
+  });
+
   it("removes entry locally on cacheEvicted", async () => {
     backend._setEntries([makeEntry("a"), makeEntry("b")]);
     store = createBackendCacheStore(backend);
@@ -403,6 +428,39 @@ describe("createBackendCacheStore", () => {
     await flush();
     expect(store.getSnapshot().entries["a"]).toBeUndefined();
     expect(store.getSnapshot().entries["b"]).toBeDefined();
+  });
+
+  it("drops an entry on cacheInvalidated (refresh sees it gone from the index)", async () => {
+    backend._setEntries([makeEntry("inv.jpg")]);
+    store = createBackendCacheStore(backend);
+    await flush();
+    expect(store.getSnapshot().entries["inv.jpg"]).toBeDefined();
+
+    // Native invalidation: the entry is gone from the index and the event
+    // fires. Parity with state-store — the store must re-read and drop it.
+    backend._setEntries([]);
+    backend._emit({ type: "cacheInvalidated", key: "inv.jpg" });
+    await flush();
+    expect(store.getSnapshot().entries["inv.jpg"]).toBeUndefined();
+  });
+
+  it("refreshes an entry's metadata on cacheExpired", async () => {
+    backend._setEntries([makeEntry("exp.jpg", 1024)]);
+    store = createBackendCacheStore(backend);
+    await flush();
+    expect(store.getSnapshot().entries["exp.jpg"]?.size).toBe(1024);
+    (backend.getEntry as ReturnType<typeof vi.fn>).mockClear();
+
+    // Native marks it expired; the on-disk entry is still present but its
+    // metadata changed under us. The store must re-read rather than serve a
+    // stale row — mirror that with a fresh lastAccessedAt.
+    const bumped = { ...makeEntry("exp.jpg", 1024), lastAccessedAt: Date.now() + 5_000 };
+    backend._setEntries([bumped]);
+    backend._emit({ type: "cacheExpired", key: "exp.jpg" });
+    await flush();
+
+    expect(backend.getEntry).toHaveBeenCalledWith("exp.jpg");
+    expect(store.getSnapshot().entries["exp.jpg"]?.lastAccessedAt).toBe(bumped.lastAccessedAt);
   });
 
   it("clears all entries locally on cacheCleared", async () => {
