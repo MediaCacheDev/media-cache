@@ -272,6 +272,15 @@ public struct CacheConfig: @unchecked Sendable {
     /// Negative values are treated as `0`.
     public let maxConcurrentDownloads: Int
     public let cleanupIntervalMs: Int64
+    /// Emit-side coalescing for `.downloadProgress` events — per-key interval (ms)
+    /// **and** min byte advance; terminal (100%) always flushes. Defaults 100 / 0.
+    /// Independent of the `cacheProgress*` knobs. Mirrors the JS/native config.
+    public let downloadProgressIntervalMs: Int
+    public let downloadProgressMinBytes: Int64
+    /// Emit-side coalescing for `.cacheProgress` (streamed-write) events. Defaults
+    /// 100 / 0. Mirrors the JS/native `cacheProgress*` config.
+    public let cacheProgressIntervalMs: Int
+    public let cacheProgressMinBytes: Int64
     public let debug: Bool
     /// Retry policy for this cache. See ``RetryConfig`` for details.
     /// `nil` means "use native defaults": HTTP lane off (`maxRetries: 0`),
@@ -337,6 +346,10 @@ public struct CacheConfig: @unchecked Sendable {
         defaultTTL: Int64? = nil,
         maxConcurrentDownloads: Int = 0,
         cleanupIntervalMs: Int64 = 3_600_000,
+        downloadProgressIntervalMs: Int = 100,
+        downloadProgressMinBytes: Int64 = 0,
+        cacheProgressIntervalMs: Int = 100,
+        cacheProgressMinBytes: Int64 = 0,
         debug: Bool = false,
         retry: RetryConfig? = nil,
         evictionPolicy: EvictionPolicyProtocol = DecayEvictionPolicy(),
@@ -366,6 +379,10 @@ public struct CacheConfig: @unchecked Sendable {
         self.defaultTTL = defaultTTL
         self.maxConcurrentDownloads = maxConcurrentDownloads
         self.cleanupIntervalMs = cleanupIntervalMs
+        self.downloadProgressIntervalMs = downloadProgressIntervalMs
+        self.downloadProgressMinBytes = downloadProgressMinBytes
+        self.cacheProgressIntervalMs = cacheProgressIntervalMs
+        self.cacheProgressMinBytes = cacheProgressMinBytes
         self.debug = debug
         self.retry = retry
         self.evictionPolicy = evictionPolicy
@@ -844,6 +861,11 @@ public struct CacheEvent: Sendable {
     /// Total bytes (Content-Length). `0` = unknown — chunked transfer
     /// encoding or a server that omitted Content-Length.
     public let totalBytes: Int64
+    /// Merged cached byte ranges at emit time. Populated only on `.cacheProgress`
+    /// events whose subscription opted in (see `onForKey(wantsRanges:)` /
+    /// `onCacheProgress`); empty otherwise. Lets a buffer bar render straight
+    /// from the payload without a `bufferedRanges(for:)` round-trip.
+    public let ranges: [MediaCache.ByteRange]
 
     public init(
         type: EventType,
@@ -851,7 +873,8 @@ public struct CacheEvent: Sendable {
         sizeBytes: Int64,
         percent: Double,
         bytesReceived: Int64 = 0,
-        totalBytes: Int64 = 0
+        totalBytes: Int64 = 0,
+        ranges: [MediaCache.ByteRange] = []
     ) {
         self.type = type
         self.key = key
@@ -859,6 +882,7 @@ public struct CacheEvent: Sendable {
         self.percent = percent
         self.bytesReceived = bytesReceived
         self.totalBytes = totalBytes
+        self.ranges = ranges
     }
 }
 
@@ -926,6 +950,10 @@ public final class MediaCache: @unchecked Sendable {
             defaultTTL: config.defaultTTL ?? -1,
             maxConcurrentDownloads: Int32(config.maxConcurrentDownloads),
             cleanupIntervalMs: config.cleanupIntervalMs,
+            downloadProgressIntervalMs: Int32(config.downloadProgressIntervalMs),
+            downloadProgressMinBytes: config.downloadProgressMinBytes,
+            cacheProgressIntervalMs: Int32(config.cacheProgressIntervalMs),
+            cacheProgressMinBytes: config.cacheProgressMinBytes,
             debug: config.debug,
             retryConfigJson: config.retry?.toJsonString(),
             evictionPolicy: evictionType,
@@ -1290,8 +1318,24 @@ public final class MediaCache: @unchecked Sendable {
     /// Subscribe to cache events. Returns a cancellation closure that removes the listener.
     @discardableResult
     public func on(_ eventType: EventType, handler: @escaping @Sendable (CacheEvent) -> Void) -> Cancellable {
+        return on(eventType, options: SubscribeOptions(), handler: handler)
+    }
+
+    /// Subscribe to cache events with client-side throttling. `options` applies
+    /// the same `everyMs` / `deltaPercent` / `deltaBytes` OR-gate as
+    /// ``Handle/on(_:options:handler:)`` — useful for high-frequency
+    /// `.downloadProgress` / `.cacheProgress` streams. Returns a cancellation
+    /// closure that removes the listener.
+    @discardableResult
+    public func on(
+        _ eventType: EventType,
+        options: SubscribeOptions,
+        handler: @escaping @Sendable (CacheEvent) -> Void
+    ) -> Cancellable {
+        let throttled = makeThrottledListener(handler: handler, options: options,
+                                              eventType: eventType)
         let cancel: MCCancellable = native.on(eventType.rawValue) { mcEvent in
-            handler(MediaCache.bridge(mcEvent))
+            throttled(MediaCache.bridge(mcEvent))
         }
 
         lock.lock()
@@ -1324,9 +1368,12 @@ public final class MediaCache: @unchecked Sendable {
     public func onForKey(
         _ eventType: EventType,
         key: String,
+        wantsRanges: Bool = false,
         handler: @escaping @Sendable (CacheEvent) -> Void
     ) -> Cancellable {
-        let cancel: MCCancellable = native.onForKey(key, eventType: eventType.rawValue) { mcEvent in
+        let cancel: MCCancellable = native.onForKey(
+            key, eventType: eventType.rawValue, wantsRanges: wantsRanges
+        ) { mcEvent in
             handler(MediaCache.bridge(mcEvent))
         }
         lock.lock()
@@ -1386,13 +1433,17 @@ public final class MediaCache: @unchecked Sendable {
     }
 
     fileprivate static func bridge(_ mcEvent: MCCacheEvent) -> CacheEvent {
+        let ranges = mcEvent.ranges.isEmpty
+            ? []
+            : mcEvent.ranges.map { ByteRange(start: $0.start, end: $0.end) }
         return CacheEvent(
             type: EventType(rawValue: Int32(mcEvent.type)) ?? .error,
             key: mcEvent.key,
             sizeBytes: mcEvent.sizeBytes,
             percent: mcEvent.percent,
             bytesReceived: mcEvent.bytesReceived,
-            totalBytes: mcEvent.totalBytes
+            totalBytes: mcEvent.totalBytes,
+            ranges: ranges
         )
     }
 
@@ -1636,7 +1687,7 @@ public final class MediaCache: @unchecked Sendable {
         for key: String,
         handler: @escaping @Sendable (CacheProgress) -> Void
     ) -> Cancellable {
-        return onForKey(.cacheProgress, key: key) { [weak self] event in
+        return onForKey(.cacheProgress, key: key, wantsRanges: true) { [weak self] event in
             guard let self else { return }
             // CacheProgress payload: bytesReceived = cachedBytes,
             // totalBytes = totalSize (0 = unknown → fall back to the entry).
@@ -1644,12 +1695,13 @@ public final class MediaCache: @unchecked Sendable {
             let total = event.totalBytes > 0
                 ? event.totalBytes
                 : (self.getEntry(for: key)?.totalSize ?? 0)
+            // Ranges ride the payload (wantsRanges opt-in) — no round-trip.
             handler(CacheProgress(
                 key: key,
                 cachedBytes: cached,
                 totalSize: total,
                 percent: total > 0 ? (Double(cached) / Double(total)) * 100.0 : 0.0,
-                ranges: self.bufferedRanges(for: key)
+                ranges: event.ranges
             ))
         }
     }

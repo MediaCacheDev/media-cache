@@ -81,18 +81,18 @@ function isProgressEvent(e: CacheEvent): e is CacheDownloadProgressEvent {
  * `leading: true` (default) delivers the first event for free; `trailing:
  * true` (default) ensures the final terminal event is always delivered.
  */
-function makeThrottled<T extends CacheEvent>(
+export function makeThrottled<T extends CacheEvent>(
   listener: CacheEventListener<T>,
   opts: HandleSubscribeOptions | undefined,
 ): CacheEventListener<T> {
-  const every = opts?.every ?? 0;
+  const everyMs = opts?.everyMs ?? 0;
   const deltaPercent = opts?.deltaPercent ?? 0;
   const deltaBytes = opts?.deltaBytes ?? 0;
   const leading = opts?.leading !== false;
   const trailing = opts?.trailing !== false;
 
   // Fast path: no throttling configured.
-  if (every <= 0 && deltaPercent <= 0 && deltaBytes <= 0) return listener;
+  if (everyMs <= 0 && deltaPercent <= 0 && deltaBytes <= 0) return listener;
 
   let lastAt = 0;
   let lastPercent = -Infinity;
@@ -124,7 +124,7 @@ function makeThrottled<T extends CacheEvent>(
     // progress at the requested cadence, plus immediate updates when the
     // download advances by more than `deltaPercent`/`deltaBytes`.
     let allow = false;
-    if (every > 0 && now - lastAt >= every) allow = true;
+    if (everyMs > 0 && now - lastAt >= everyMs) allow = true;
     if (!allow && isProgressEvent(event)) {
       const pct = event.percent;
       const by = event.bytesReceived;

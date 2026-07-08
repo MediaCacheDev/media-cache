@@ -587,6 +587,14 @@ export interface CacheEvent {
    * rationale as `bytesReceived`.
    */
   totalBytes?: number;
+  /**
+   * Merged cached byte ranges at emit time. Populated only on `cacheProgress`
+   * events whose bridge attaches them (payload-driven buffer bar with no
+   * `getBufferedRanges` round-trip); empty / undefined on every other event.
+   * Mirrors the C++ `mediacache::CacheEvent.ranges` and the web `cacheProgress`
+   * `ranges` payload.
+   */
+  ranges?: ByteRange[];
 }
 
 /** Where on the device the cache directory should live. */
@@ -628,6 +636,29 @@ export interface MediaCacheConfig {
   maxConcurrentDownloads?: number;
   /** Cleanup interval in milliseconds (default: 3600000 = 1 hour). */
   cleanupIntervalMs?: number;
+  /**
+   * Emit-side coalescing for `downloadProgress` events — per-key minimum
+   * interval (ms) between deliveries. Terminal (100%) always flushes. Default
+   * 100. Set `0` to emit every HTTP chunk. Independent of `cacheProgress*`.
+   * Mirrors the web / native config knob of the same name.
+   */
+  downloadProgressIntervalMs?: number;
+  /**
+   * Emit-side coalescing for `downloadProgress` events — minimum byte advance
+   * between deliveries. Default 0 (disabled). OR-combined with the interval.
+   */
+  downloadProgressMinBytes?: number;
+  /**
+   * Emit-side coalescing for `cacheProgress` (streamed-write) events — per-key
+   * minimum interval (ms) between deliveries. Default 100. Mirrors the web /
+   * native `cacheProgressIntervalMs`.
+   */
+  cacheProgressIntervalMs?: number;
+  /**
+   * Emit-side coalescing for `cacheProgress` events — minimum byte advance
+   * between deliveries. Default 0 (disabled).
+   */
+  cacheProgressMinBytes?: number;
   /** Enable debug logging. */
   debug?: boolean;
   /**
@@ -875,6 +906,10 @@ export interface NativeCreateConfig {
   defaultTTL: number;
   maxConcurrentDownloads: number;
   cleanupIntervalMs: number;
+  downloadProgressIntervalMs: number;
+  downloadProgressMinBytes: number;
+  cacheProgressIntervalMs: number;
+  cacheProgressMinBytes: number;
   debug: boolean;
   /**
    * JSON-serialised {@link RetryConfig}. `null` / undefined = native defaults.

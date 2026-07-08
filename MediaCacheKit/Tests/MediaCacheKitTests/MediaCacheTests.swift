@@ -1576,6 +1576,29 @@ final class HandleSurfaceTests: XCTestCase {
                           "everyMs=100 should swallow some of 5 rapid puts (got \(total))")
     }
 
+    /// Cache-level `on(_:options:)` shares the same throttler as
+    /// `Handle.on` — five rapid `cacheStored` puts under one key with a
+    /// 100 ms gate MUST collapse to strictly fewer deliveries.
+    func testCacheLevelEveryMsThrottle_coalescesRapidEvents() async throws {
+        let countBox = ThreadSafeCounter()
+        let off = cache.on(.cacheStored, options: SubscribeOptions(everyMs: 100)) { _ in
+            countBox.increment()
+        }
+        defer { off() }
+
+        let url = "https://example.com/cache-throttle.bin"
+        for i in 0..<5 {
+            _ = try? cache.put(url, data: Data([UInt8(i)]))
+            try await Task.sleep(nanoseconds: 5_000_000) // 5 ms between puts
+        }
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let total = countBox.value()
+        XCTAssertGreaterThan(total, 0, "leading edge should fire at least once")
+        XCTAssertLessThan(total, 5,
+                          "cache-level everyMs=100 should swallow some of 5 rapid puts (got \(total))")
+    }
+
     /// Terminal events (`downloadCompleted` / `downloadFailed` /
     /// `downloadCancelled`) MUST bypass throttling — consumers
     /// rendering a progress bar would otherwise miss the final tick.

@@ -1412,11 +1412,11 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
     long long capturedCachePtr = cachePtr;
 
     auto unsub = cache->on(static_cast<mediacache::EventType>(eventType),
-        [weakSelf, capturedCachePtr](const mediacache::CacheEvent& event) {
+        [weakSelf, capturedCachePtr, cache](const mediacache::CacheEvent& event) {
             FlutterMediaCachePlugin *strongSelf = weakSelf;
             if (!strongSelf) return;
             NSString *k = [NSString stringWithUTF8String:event.key.c_str()];
-            NSDictionary *evt = @{
+            NSMutableDictionary *evt = [@{
                 @"cachePtr":      @(capturedCachePtr),
                 @"type":          @(static_cast<int>(event.type)),
                 @"key":           k,
@@ -1429,7 +1429,19 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
                 // byte-level updates without a second round-trip.
                 @"bytesReceived": @(event.bytesReceived),
                 @"totalBytes":    @(event.totalBytes),
-            };
+            } mutableCopy];
+            // For cacheProgress, ride the merged buffered ranges on the payload
+            // so `cacheProgressStream` avoids a per-event round-trip (mirrors the
+            // web/native `cacheProgress` shape).
+            if (event.type == mediacache::EventType::CacheProgress) {
+                auto ranges = cache->getBufferedRanges(event.key);
+                NSMutableArray *arr = [NSMutableArray arrayWithCapacity:ranges.size() * 2];
+                for (const auto& r : ranges) {
+                    [arr addObject:@(r.start)];
+                    [arr addObject:@(r.end)];
+                }
+                evt[@"ranges"] = arr;
+            }
             dispatch_async(dispatch_get_main_queue(), ^{
                 FlutterEventSink sink = strongSelf.eventSink;
                 if (sink) sink(evt);

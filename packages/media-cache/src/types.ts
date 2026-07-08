@@ -562,6 +562,25 @@ export interface MediaCacheConfig {
    * `maxConcurrentDownloads` on every native binding.
    */
   maxConcurrentDownloads?: number | null;
+  /**
+   * Emit-side coalescing for `downloadProgress` events, mirroring the native
+   * core. The producer rate-limits per key by interval (ms) **and** a minimum
+   * byte advance; the terminal (100%) always flushes. Defaults: 100 ms / 0.
+   * Set `downloadProgressIntervalMs: 0` to emit one event per network chunk.
+   * Only relevant while at least one `downloadProgress` listener is attached
+   * (the emit is listener-gated regardless). Aligned with the C++/native
+   * `downloadProgressIntervalMs` / `downloadProgressMinBytes` config.
+   */
+  downloadProgressIntervalMs?: number;
+  downloadProgressMinBytes?: number;
+  /**
+   * Emit-side coalescing for `cacheProgress` (streamed-write) events. Independent
+   * of the `downloadProgress*` knobs. Default cadence 100 ms / 0 bytes; used as
+   * the default for `cache.stream()`'s per-session `cacheInterval`. Aligned with
+   * the C++/native `cacheProgressIntervalMs` / `cacheProgressMinBytes` config.
+   */
+  cacheProgressIntervalMs?: number;
+  cacheProgressMinBytes?: number;
   retry?: RetryConfig;
   plugins?: MediaCachePlugin[];
   debug?: boolean;
@@ -1080,7 +1099,7 @@ export type HandleChangeListener = (state: HandleState) => void;
  * (`downloadCompleted` / `downloadFailed` / `downloadCancelled`) bypass
  * throttling so consumers never miss the final signal.
  *
- * Defaults: no throttling. Pass `{ every: 100 }` for a UI progress bar,
+ * Defaults: no throttling. Pass `{ everyMs: 100 }` for a UI progress bar,
  * `{ deltaPercent: 5 }` for a 5%-stepped reporter, or both for "smooth UI
  * with a guaranteed update on every 5% jump".
  */
@@ -1088,9 +1107,10 @@ export interface HandleSubscribeOptions {
   /**
    * Minimum gap (in ms) between deliveries. `0` (default) disables.
    * Independent from `deltaPercent` / `deltaBytes` — any rule firing
-   * delivers the event.
+   * delivers the event. Named `everyMs` for cross-platform parity with the
+   * native `SubscribeOptions`.
    */
-  every?: number;
+  everyMs?: number;
   /**
    * Deliver when `percent` advances by at least this much (in percentage
    * points, 0–100). Only checked on `downloadProgress` events.
@@ -1181,7 +1201,7 @@ export interface DownloadHandle extends Promise<CachedMedia> {
    * ```ts
    * const handle = cache.get(url);
    * const off = handle.on("downloadProgress", (e) => setPercent(e.percent), {
-   *   every: 100,        // smooth ~10 fps update
+   *   everyMs: 100,       // smooth ~10 fps update
    *   deltaPercent: 5,   // also fire on every 5% jump
    * });
    * await handle;
@@ -1303,6 +1323,7 @@ export interface StreamHandle {
   on<K extends keyof StreamEventMap>(
     type: K,
     listener: (event: StreamEventMap[K]) => void,
+    opts?: StreamSubscribeOptions,
   ): () => void;
   /**
    * Feed an MSE MediaSource into `video` from the same cache (non-SW path).
@@ -1348,6 +1369,22 @@ export interface StreamHandle {
 export interface ByteRange {
   start: number;
   end: number;
+}
+
+/**
+ * Options for {@link StreamHandle.on}. Currently only `cacheProgress` honours
+ * these — mirrors the native `includeRanges` opt-in.
+ */
+export interface StreamSubscribeOptions {
+  /**
+   * For `cacheProgress`: include the full merged `ranges` array in each event
+   * payload (used to draw a buffer bar). Default `true` on web (ranges are an
+   * in-memory walk); pass `false` for stats-only consumers that read
+   * `cachedBytes` / `percent` and don't want the per-event array. On the native
+   * bindings the default is `false` because ranges cross a bridge — pass `true`
+   * there to receive them.
+   */
+  includeRanges?: boolean;
 }
 
 /** `cacheProgress` event from {@link StreamHandle.on}. */
@@ -1732,9 +1769,15 @@ export interface MediaCache {
   getMetrics(): CacheMetrics;
   getQueueState(): QueueState;
   has(url: string): Promise<boolean>;
+  /**
+   * Subscribe to a cache-level event. Pass `opts` to throttle high-frequency
+   * streams (`downloadProgress` / `cacheProgress`) at the cache level — same
+   * {@link HandleSubscribeOptions} semantics as `handle.on(...)`.
+   */
   on<T extends CacheEvent = CacheEvent>(
     type: CacheEventType,
-    listener: CacheEventListener<T>
+    listener: CacheEventListener<T>,
+    opts?: HandleSubscribeOptions,
   ): () => void;
   /**
    * Promise-based companion to `on()` — resolves with the next matching event.

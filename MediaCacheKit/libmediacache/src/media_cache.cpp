@@ -271,6 +271,8 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     // EventEmitter — gated on `hasListenersFor` so it's a single hash
     // lookup when no SDK listener is attached (the common case).
     downloads_->setEventEmitter(events_.get());
+    downloads_->setDownloadProgressCoalescing(config.downloadProgressIntervalMs,
+                                              config.downloadProgressMinBytes);
 
     {
         EvictionConfig ecfg;
@@ -1131,22 +1133,9 @@ void MediaCache::maybeEmitCacheProgress(const std::string& key,
 
     // Emit-side coalescing: rate-limit by interval + byte-delta, per key. The
     // terminal state always flushes so the final 100% is never dropped.
-    {
-        int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                            std::chrono::steady_clock::now().time_since_epoch())
-                            .count();
-        std::lock_guard<std::mutex> lk(progressMutex_);
-        auto& st = progressCoalescers_[key];
-        if (!terminal) {
-            bool intervalOk = (config_.progressIntervalMs <= 0) ||
-                              (nowMs - st.lastEmitMs >= config_.progressIntervalMs);
-            bool bytesOk = (config_.progressMinBytes <= 0) ||
-                           (cachedBytes - st.lastEmitBytes >= config_.progressMinBytes);
-            if (!(intervalOk && bytesOk)) return;
-        }
-        st.lastEmitMs = nowMs;
-        st.lastEmitBytes = cachedBytes;
-        if (terminal) progressCoalescers_.erase(key);
+    if (!cacheProgressGate_.shouldEmit(key, cachedBytes, config_.cacheProgressIntervalMs,
+                                       config_.cacheProgressMinBytes, terminal)) {
+        return;
     }
 
     CacheEvent ev{};
@@ -1159,6 +1148,12 @@ void MediaCache::maybeEmitCacheProgress(const std::string& key,
         : 0.0;
     ev.rangeStart = rangeStart;
     ev.rangeLength = rangeLength;
+    // Attach the full merged range set only when a subscriber asked for it — the
+    // scalars + delta above are always cheap; the range list is the only
+    // variable-cost part (grows with seek fragmentation), so we build it lazily.
+    if (events_->keyWantsRanges(key)) {
+        ev.ranges = store_->getRangeMap(key).getAll();
+    }
     events_->emit(ev);
 }
 

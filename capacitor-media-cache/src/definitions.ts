@@ -211,6 +211,27 @@ export interface CacheConfigBase {
    */
   maxConcurrentDownloads?: number;
   cleanupIntervalMs?: number;
+  /**
+   * Emit-side coalescing for `downloadProgress` events — per-key minimum
+   * interval (ms) between deliveries. Terminal (100%) always flushes. Default
+   * 100. Set `0` to emit every HTTP chunk. Independent of `cacheProgress*`.
+   */
+  downloadProgressIntervalMs?: number;
+  /**
+   * Emit-side coalescing for `downloadProgress` events — minimum byte advance
+   * between deliveries. Default 0 (disabled). OR-combined with the interval.
+   */
+  downloadProgressMinBytes?: number;
+  /**
+   * Emit-side coalescing for `cacheProgress` (streamed-write) events — per-key
+   * minimum interval (ms) between deliveries. Default 100.
+   */
+  cacheProgressIntervalMs?: number;
+  /**
+   * Emit-side coalescing for `cacheProgress` events — minimum byte advance
+   * between deliveries. Default 0 (disabled).
+   */
+  cacheProgressMinBytes?: number;
   debug?: boolean;
   /**
    * Retry policy. Omit to use native defaults:
@@ -868,8 +889,11 @@ export interface HandleState {
  * bypass throttling so consumers never miss the final signal.
  */
 export interface SubscribeOptions {
-  every?: number;
+  /** Minimum milliseconds between deliveries. `0` = unthrottled. */
+  everyMs?: number;
+  /** Minimum percent advance between deliveries. `0` = unthrottled. */
   deltaPercent?: number;
+  /** Minimum byte advance between deliveries. `0` = unthrottled. */
   deltaBytes?: number;
   /** Deliver the first event for free (default `true`). */
   leading?: boolean;

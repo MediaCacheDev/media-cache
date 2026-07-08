@@ -294,7 +294,7 @@ void main() {
     testWidgets('every:200 caps the rate of progress deliveries',
         (tester) async {
       // The throttler's contract: successive non-terminal deliveries
-      // must be ≥ `every` ms apart. The leading delivery and any
+      // must be ≥ `everyMs` ms apart. The leading delivery and any
       // terminal-bypass deliveries don't have to obey, so we only
       // check internal gaps. Same logic implemented on every binding.
       final handle = cache.getLive(urlC(delayMs: 400));
@@ -302,7 +302,7 @@ void main() {
       final off = handle.on(
         EventType.downloadProgress,
         (_) => stamps.add(DateTime.now()),
-        options: const SubscribeOptions(every: 200),
+        options: const SubscribeOptions(everyMs: 200),
       );
       await handle.asFuture;
       off();
@@ -317,7 +317,7 @@ void main() {
           expect(
             gapMs >= 150,
             isTrue,
-            reason: 'progress deliveries closer than 150 ms violate every:200 (gap=$gapMs)',
+            reason: 'progress deliveries closer than 150 ms violate everyMs:200 (gap=$gapMs)',
           );
         }
       }

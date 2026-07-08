@@ -58,7 +58,7 @@ export interface HandleState {
  */
 export interface SubscribeOptions {
   /** Minimum milliseconds between deliveries. `0` = unthrottled. */
-  every?: number;
+  everyMs?: number;
   /** Minimum percent advance between deliveries. `0` = unthrottled. */
   deltaPercent?: number;
   /** Minimum byte advance between deliveries. `0` = unthrottled. */
@@ -88,17 +88,17 @@ const PRIORITY_MAP: Record<DownloadPriority, number> = {
  * RN's behaviour (leading/trailing semantics, byte/percent/time gates,
  * terminal-event bypass) is identical bit-for-bit.
  */
-function makeThrottled(
+export function makeThrottled(
   listener: (event: CacheEvent) => void,
   opts: SubscribeOptions | undefined,
 ): (event: CacheEvent) => void {
-  const every = opts?.every ?? 0;
+  const everyMs = opts?.everyMs ?? 0;
   const deltaPercent = opts?.deltaPercent ?? 0;
   const deltaBytes = opts?.deltaBytes ?? 0;
   const leading = opts?.leading !== false;
   const trailing = opts?.trailing !== false;
 
-  if (every <= 0 && deltaPercent <= 0 && deltaBytes <= 0) return listener;
+  if (everyMs <= 0 && deltaPercent <= 0 && deltaBytes <= 0) return listener;
 
   let lastAt = 0;
   let lastPercent = -Infinity;
@@ -126,7 +126,7 @@ function makeThrottled(
     }
 
     let allow = false;
-    if (every > 0 && now - lastAt >= every) allow = true;
+    if (everyMs > 0 && now - lastAt >= everyMs) allow = true;
     if (!allow && event.type === 'downloadProgress') {
       const pct = event.percent;
       const bytes = event.bytesReceived ?? 0;

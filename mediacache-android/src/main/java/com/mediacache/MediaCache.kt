@@ -267,6 +267,20 @@ data class CacheConfig(
      */
     val maxConcurrentDownloads: Int = 0,
     val cleanupIntervalMs: Long = 3_600_000,
+    /**
+     * Emit-side coalescing for `downloadProgress` events. The native core
+     * rate-limits per key by interval (ms) **and** a minimum byte advance;
+     * terminal (100%) always flushes. Defaults 100 ms / 0 bytes. Independent of
+     * the `cacheProgress*` knobs. Mirrors the JS/native `downloadProgress*`.
+     */
+    val downloadProgressIntervalMs: Int = 100,
+    val downloadProgressMinBytes: Long = 0,
+    /**
+     * Emit-side coalescing for `cacheProgress` (streamed-write) events. Default
+     * 100 ms / 0 bytes. Mirrors the JS/native `cacheProgress*` config.
+     */
+    val cacheProgressIntervalMs: Int = 100,
+    val cacheProgressMinBytes: Long = 0,
     val debug: Boolean = false,
     val ignoreServerHeaders: Boolean = false,
     /**
@@ -1157,23 +1171,28 @@ class MediaCache private constructor(nativePtr: Long) {
      */
     fun onCacheProgress(key: String, listener: (CacheProgress) -> Unit): () -> Unit {
         checkNotDestroyed()
-        val id = onForKey(key, EventType.CACHE_PROGRESS, object : KeyedEventCallback {
+        // wantsRanges = true → the core rides the merged range list on every
+        // emit (payload-driven, no `getBufferedRanges` round-trip per event).
+        val id = onForKeyRanges(key, EventType.CACHE_PROGRESS, true, object : KeyedRangeEventCallback {
             override fun onEvent(
                 type: Int, eventKey: String, sizeBytes: Long, percent: Double,
-                bytesReceived: Long, totalBytes: Long
+                bytesReceived: Long, totalBytes: Long, ranges: LongArray
             ) {
                 // CacheProgress payload: bytesReceived = cachedBytes,
                 // totalBytes = totalSize (0 = unknown).
                 val cached = bytesReceived
                 val total = if (totalBytes > 0) totalBytes
                     else NativeBridge.getTotalSize(nativePtr, eventKey)
+                val byteRanges = (ranges.indices step 2).map {
+                    ByteRange(ranges[it], ranges[it + 1])
+                }
                 listener(
                     CacheProgress(
                         key = eventKey,
                         cachedBytes = cached,
                         totalSize = total,
                         percent = if (total > 0) (cached.toDouble() / total) * 100.0 else 0.0,
-                        ranges = bufferedRanges(eventKey),
+                        ranges = byteRanges,
                     )
                 )
             }
@@ -1341,6 +1360,32 @@ class MediaCache private constructor(nativePtr: Long) {
         return NativeBridge.onEvent(nativePtr, eventType, callback)
     }
 
+    /**
+     * Cache-level event subscription with client-side throttling. Applies the
+     * same `everyMs` / `deltaPercent` / `deltaBytes` OR-gate as
+     * [Handle.on] — useful for high-frequency `DOWNLOAD_PROGRESS` /
+     * `CACHE_PROGRESS` streams. Backed by the rich keyed payload
+     * (`bytesReceived` / `totalBytes`), so `deltaBytes` gating works.
+     * Returns an unsubscribe lambda.
+     */
+    fun on(
+        eventType: Int,
+        options: SubscribeOptions,
+        listener: (CacheEvent) -> Unit,
+    ): () -> Unit {
+        checkNotDestroyed()
+        val gated = wrapCacheEventThrottle(options, listener)
+        val id = NativeBridge.onEventKeyed(nativePtr, eventType, object : KeyedEventCallback {
+            override fun onEvent(
+                type: Int, key: String, sizeBytes: Long, percent: Double,
+                bytesReceived: Long, totalBytes: Long
+            ) {
+                gated(CacheEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes))
+            }
+        })
+        return { try { removeEventListener(id) } catch (_: Throwable) {} }
+    }
+
     fun removeEventListener(listenerId: Int) {
         checkNotDestroyed()
         NativeBridge.removeEvent(nativePtr, listenerId)
@@ -1356,6 +1401,23 @@ class MediaCache private constructor(nativePtr: Long) {
     fun onForKey(key: String, eventType: Int, callback: KeyedEventCallback): Int {
         checkNotDestroyed()
         return NativeBridge.onEventForKey(nativePtr, key, eventType, callback)
+    }
+
+    /**
+     * Per-key subscription that also delivers the merged cached byte `ranges`
+     * in the payload (see [KeyedRangeEventCallback]). When [wantsRanges] is
+     * true the core attaches the current range list to every emit (gated at the
+     * C++ `EventEmitter`, so ranges are only materialised for opted-in keys).
+     * Returns a listener id (same id space as [onForKey] / [removeEventListener]).
+     */
+    fun onForKeyRanges(
+        key: String,
+        eventType: Int,
+        wantsRanges: Boolean,
+        callback: KeyedRangeEventCallback,
+    ): Int {
+        checkNotDestroyed()
+        return NativeBridge.onEventForKeyRanges(nativePtr, key, eventType, wantsRanges, callback)
     }
 
     /**
@@ -1898,6 +1960,10 @@ class MediaCache private constructor(nativePtr: Long) {
                 put("defaultTTL", config.defaultTTL ?: -1L)
                 put("maxConcurrentDownloads", config.maxConcurrentDownloads)
                 put("cleanupIntervalMs", config.cleanupIntervalMs)
+                put("downloadProgressIntervalMs", config.downloadProgressIntervalMs)
+                put("downloadProgressMinBytes", config.downloadProgressMinBytes)
+                put("cacheProgressIntervalMs", config.cacheProgressIntervalMs)
+                put("cacheProgressMinBytes", config.cacheProgressMinBytes)
                 put("debug", config.debug)
                 put("ignoreServerHeaders", config.ignoreServerHeaders)
                 put("includeQueryString", config.includeQueryString)

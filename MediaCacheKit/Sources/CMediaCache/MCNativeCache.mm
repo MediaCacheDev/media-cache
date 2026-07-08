@@ -36,6 +36,13 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
                      percent:(double)p
                bytesReceived:(int64_t)br
                   totalBytes:(int64_t)tb;
+- (instancetype)initWithType:(int)type
+                         key:(NSString *)key
+                   sizeBytes:(int64_t)sb
+                     percent:(double)p
+               bytesReceived:(int64_t)br
+                  totalBytes:(int64_t)tb
+                      ranges:(NSArray<MCByteRange *> *)ranges;
 @end
 
 // MARK: - Data class implementations
@@ -195,6 +202,16 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
                      percent:(double)p
                bytesReceived:(int64_t)br
                   totalBytes:(int64_t)tb {
+    return [self initWithType:type key:key sizeBytes:sb percent:p
+                bytesReceived:br totalBytes:tb ranges:@[]];
+}
+- (instancetype)initWithType:(int)type
+                         key:(NSString *)key
+                   sizeBytes:(int64_t)sb
+                     percent:(double)p
+               bytesReceived:(int64_t)br
+                  totalBytes:(int64_t)tb
+                      ranges:(NSArray<MCByteRange *> *)ranges {
     self = [super init];
     if (self) {
         _type = type;
@@ -203,6 +220,7 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
         _percent = p;
         _bytesReceived = br;
         _totalBytes = tb;
+        _ranges = [ranges copy] ?: @[];
     }
     return self;
 }
@@ -413,6 +431,10 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t start,
                       defaultTTL:(int64_t)ttl
            maxConcurrentDownloads:(int)maxDownloads
               cleanupIntervalMs:(int64_t)cleanupMs
+       downloadProgressIntervalMs:(int)downloadProgressIntervalMs
+        downloadProgressMinBytes:(int64_t)downloadProgressMinBytes
+          cacheProgressIntervalMs:(int)cacheProgressIntervalMs
+           cacheProgressMinBytes:(int64_t)cacheProgressMinBytes
                            debug:(BOOL)debug
                  retryConfigJson:(nullable NSString *)retryConfigJson
                   evictionPolicy:(int32_t)evictionPolicy
@@ -461,6 +483,10 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     if (defaultNaming.length > 0) cfg.defaultNaming = std::string(defaultNaming.UTF8String);
     if (maxDownloads > 0) cfg.maxConcurrentDownloads = maxDownloads;
     if (cleanupMs > 0) cfg.cleanupIntervalMs = cleanupMs;
+    if (downloadProgressIntervalMs >= 0) cfg.downloadProgressIntervalMs = downloadProgressIntervalMs;
+    if (downloadProgressMinBytes >= 0) cfg.downloadProgressMinBytes = downloadProgressMinBytes;
+    if (cacheProgressIntervalMs >= 0) cfg.cacheProgressIntervalMs = cacheProgressIntervalMs;
+    if (cacheProgressMinBytes >= 0) cfg.cacheProgressMinBytes = cacheProgressMinBytes;
     cfg.debug = debug;
     cfg.ignoreServerHeaders = ignoreServerHeaders;
     cfg.http = mediacache::createURLSessionHttp();
@@ -808,13 +834,24 @@ MCCancellable wrapUnsubscribe(std::function<void()> unsub) {
 std::function<void(const mediacache::CacheEvent&)>
 toNativeListener(MCEventHandler handler) {
     return [handler](const mediacache::CacheEvent& event) {
+        NSArray<MCByteRange *> *ranges = @[];
+        if (!event.ranges.empty()) {
+            NSMutableArray *arr =
+                [NSMutableArray arrayWithCapacity:event.ranges.size()];
+            for (const auto& r : event.ranges) {
+                [arr addObject:[[MCByteRange alloc] initWithStart:r.start
+                                                             end:r.end]];
+            }
+            ranges = [arr copy];
+        }
         MCCacheEvent *evt = [[MCCacheEvent alloc]
             initWithType:static_cast<int>(event.type)
                      key:[NSString stringWithUTF8String:event.key.c_str()]
                sizeBytes:event.sizeBytes
                  percent:event.percent
            bytesReceived:event.bytesReceived
-              totalBytes:event.totalBytes];
+              totalBytes:event.totalBytes
+                  ranges:ranges];
         handler(evt);
     };
 }
@@ -828,11 +865,13 @@ toNativeListener(MCEventHandler handler) {
 
 - (MCCancellable)onForKey:(NSString *)key
                 eventType:(int32_t)eventType
+              wantsRanges:(BOOL)wantsRanges
                   handler:(MCEventHandler)handler {
     auto unsub = _cache->eventEmitter().onForKey(
         static_cast<mediacache::EventType>(eventType),
         std::string(key.UTF8String),
-        toNativeListener(handler));
+        toNativeListener(handler),
+        wantsRanges ? true : false);
     return wrapUnsubscribe(std::move(unsub));
 }
 

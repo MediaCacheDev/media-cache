@@ -94,6 +94,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// Total bytes (Content-Length). `0` = unknown (chunked transfer
 /// encoding / server omitted Content-Length).
 @property (nonatomic, readonly) int64_t totalBytes;
+/// Merged cached byte ranges (`[start, end)`) at emit time. Populated only on
+/// `.cacheProgress` events whose subscription opted in via `wantsRanges` — lets
+/// a buffer bar render straight from the payload with no `bufferedRanges:`
+/// round-trip. Empty on every other event / when ranges weren't requested.
+@property (nonatomic, copy, readonly) NSArray<MCByteRange *> *ranges;
 @end
 
 typedef void(^MCEventHandler)(MCCacheEvent *event);
@@ -276,6 +281,10 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
                       defaultTTL:(int64_t)ttl
            maxConcurrentDownloads:(int)maxDownloads
               cleanupIntervalMs:(int64_t)cleanupMs
+       downloadProgressIntervalMs:(int)downloadProgressIntervalMs
+        downloadProgressMinBytes:(int64_t)downloadProgressMinBytes
+          cacheProgressIntervalMs:(int)cacheProgressIntervalMs
+           cacheProgressMinBytes:(int64_t)cacheProgressMinBytes
                            debug:(BOOL)debug
                  retryConfigJson:(nullable NSString *)retryConfigJson
                   evictionPolicy:(int32_t)evictionPolicy
@@ -405,8 +414,9 @@ NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 /// in the hot path. Used by Swift `Handle.on(_:handler:)`.
 - (MCCancellable)onForKey:(NSString *)key
                 eventType:(int32_t)eventType
+              wantsRanges:(BOOL)wantsRanges
                   handler:(MCEventHandler)handler
-NS_SWIFT_NAME(onForKey(_:eventType:handler:));
+NS_SWIFT_NAME(onForKey(_:eventType:wantsRanges:handler:));
 
 /// Producer-side gate: returns YES when at least one cache-level OR
 /// per-key listener is registered for `(eventType, key)`. Lets host code

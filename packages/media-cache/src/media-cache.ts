@@ -11,6 +11,7 @@ import type {
   CacheStrategy,
   CompositeEntry,
   DownloadHandle,
+  HandleSubscribeOptions,
   InvalidationMode,
   MediaCache,
   MediaCacheConfig,
@@ -51,7 +52,7 @@ import {
   registerCacheNamespace,
 } from "./namespaced-storage.js";
 import { fetchRange } from "./range-fetch.js";
-import { createDownloadHandle } from "./download-handle.js";
+import { createDownloadHandle, makeThrottled } from "./download-handle.js";
 import { parseHlsManifest } from "./hls/manifest-parser.js";
 import { parseDashMpd } from "./dash/mpd-parser.js";
 import {
@@ -1415,9 +1416,15 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   function on<T extends CacheEvent = CacheEvent>(
     type: CacheEventType,
-    listener: CacheEventListener<T>
+    listener: CacheEventListener<T>,
+    opts?: HandleSubscribeOptions,
   ): () => void {
-    return emitter.on(type, listener);
+    // Same throttle semantics as `handle.on(...)` — coalesce high-frequency
+    // streams (downloadProgress / cacheProgress) at the cache level too, so a
+    // long-lived cache-wide observer can rate-limit without hand-rolling a
+    // debounce. No opts → the raw listener is registered unchanged.
+    const wrapped = (opts ? makeThrottled<T>(listener, opts) : listener) as CacheEventListener<T>;
+    return emitter.on(type, wrapped);
   }
 
   function once<T extends CacheEvent = CacheEvent>(

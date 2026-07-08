@@ -79,6 +79,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Chunk-Level Video Eviction](#chunk-level-video-eviction)
 - [Cache Invalidation](#cache-invalidation)
 - [Event System](#event-system)
+  - [Throttling events](#throttling-events)
 - [Metrics & Observability](#metrics--observability)
 - [Retry & Network Reconnect](#retry--network-reconnect)
 - [Smart Resolve & Signed URLs](#smart-resolve--signed-urls)
@@ -2142,7 +2143,7 @@ Awaiting alone gets you the resolved entry, but loses access to:
 - **Per-item progress events** — `handle.on("downloadProgress", cb)` fires
   only for *this* request, no key-comparison runs in your code, no
   cache-level fan-out cost.
-- **Throttling** — pass `{ every: 100, deltaPercent: 5 }` to gate progress
+- **Throttling** — pass `{ everyMs: 100, deltaPercent: 5 }` to gate progress
   updates. Terminal events (`downloadCompleted` / `downloadFailed` /
   `downloadCancelled`) bypass throttling so you never miss the final signal.
 - **Live state** — `handle.status` / `handle.loading` / `handle.error` /
@@ -2155,6 +2156,10 @@ Awaiting alone gets you the resolved entry, but loses access to:
 `await handle` (or `handle.value` / `handle.await()` / `handle.asFuture`,
 depending on the language) still resolves to `CachedMedia`, so the existing
 "one-shot read" code path is unchanged.
+
+> **Throttling per-item events?** See
+> [Throttling events](#throttling-events) in the Event System section for the
+> defaults and the `SubscribeOptions` gates.
 
 ### Cross-platform shape
 
@@ -2180,7 +2185,7 @@ returning `Future<CachedMedia?>` and exposes the live observable via:
 final handle = cache.getLive('https://cdn.example.com/photo.jpg');
 final off = handle.on(EventType.downloadProgress, (e) {
   print('${e.percent}% — ${e.bytesReceived}/${e.totalBytes} bytes');
-}, options: const SubscribeOptions(every: 100));
+}, options: const SubscribeOptions(everyMs: 100));
 final entry = await handle.asFuture;
 off();
 ```
@@ -2203,7 +2208,7 @@ const handle = cache.get("https://cdn.example.com/photo.jpg");
 const off = handle.on(
   "downloadProgress",
   (e) => console.log(`${e.percent}% — ${e.bytesReceived}/${e.totalBytes}`),
-  { every: 100, deltaPercent: 5, deltaBytes: 256 * 1024 }
+  { everyMs: 100, deltaPercent: 5, deltaBytes: 256 * 1024 }
 );
 
 const entry = await handle;        // Handle is thenable
@@ -3255,7 +3260,7 @@ const unsub = handle.onChange((state) => {
 const offProgress = handle.on("downloadProgress", (e) => {
   setPercent(e.percent);
 }, {
-  every: 100,        // ms — coalesce noisy progress to ~10 fps
+  everyMs: 100,      // ms — coalesce noisy progress to ~10 fps
   deltaPercent: 5,   // also fire on every 5%-point jump
 });
 
@@ -6969,7 +6974,7 @@ cache.clear()
 
 ## Event System
 
-Every cache operation fires a typed event. Subscribe with `on(type, callback)` on any platform — the event types and numeric IDs are consistent across JS, C++, and all native SDKs.
+Every cache operation fires a typed event. Subscribe with `on(type, callback)` — or `on(type, callback, options)` to throttle a noisy subscription's delivery (see [Throttling events](#throttling-events)) — on any platform. The event types and numeric IDs are consistent across JS, C++, and all native SDKs.
 
 ### All 18 Event Types
 
@@ -6977,7 +6982,7 @@ Every cache operation fires a typed event. Subscribe with `on(type, callback)` o
 |---|-------|-----------|---------------|
 | 0 | `mediaRequested` | `get()` is called for a URL. | — |
 | 1 | `downloadStarted` | A network download begins. | — |
-| 2 | `downloadProgress` | Bytes received during a download. | `bytesReceived`, `totalBytes`, `percent` |
+| 2 | `downloadProgress` | Bytes received during a download. Coalesced per key by default (~100 ms), so it stays cheap under high chunk rates — see [Throttling events](#throttling-events). | `bytesReceived`, `totalBytes`, `percent` |
 | 3 | `downloadCompleted` | A download finishes successfully. | `sizeBytes` |
 | 4 | `downloadFailed` | A download fails (network error, HTTP error). | `reason` |
 | 5 | `downloadCancelled` | A download is cancelled by the caller. | — |
@@ -6992,9 +6997,13 @@ Every cache operation fires a typed event. Subscribe with `on(type, callback)` o
 | 14 | `cacheSyncCompleted` | A sync operation completed. | `sizeBytes` (orphan count), `freedBytes` (removed count) |
 | 15 | `error` | A generic error occurred. | — |
 | 16 | `entryRevalidated` | An SWR background revalidation completed — fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `key`, `url` |
-| 17 | `cacheProgress` | Streamed bytes/ranges grew for a key (video streaming). Gated on a live listener and coalesced per key, so it stays cheap under high chunk rates. | `bytesReceived` (cachedBytes), `totalBytes` (totalSize), `percent`, `ranges` |
+| 17 | `cacheProgress` | Streamed bytes/ranges grew for a key (video streaming). Gated on a live listener and coalesced per key by default (~100 ms), so it stays cheap under high chunk rates — see [Throttling events](#throttling-events). | `bytesReceived` (cachedBytes), `totalBytes` (totalSize), `percent`, `ranges` |
 
 ### Subscribing
+
+The basic form takes a type and a callback. Each `on(...)` also accepts an
+optional third argument to throttle *that* subscription's delivery — see
+[Throttling events](#throttling-events).
 
 ```typescript
 // JS / Web / React Native / Capacitor
@@ -7002,6 +7011,13 @@ const unsub = cache.on("downloadProgress", (event) => {
   console.log(`${event.key}: ${event.percent}%`);
 });
 // later: unsub();
+
+// …or throttle this subscription (optional 3rd arg):
+const unsub2 = cache.on(
+  "downloadProgress",
+  (event) => console.log(`${event.key}: ${event.percent}%`),
+  { everyMs: 100, deltaPercent: 5 },
+);
 ```
 
 ```swift
@@ -7029,6 +7045,50 @@ cache.eventStream().listen((event) {
 // C API
 mc_on_event(cache, 2 /* DownloadProgress */, my_callback, user_data);
 ```
+
+### Throttling events
+
+Some events fire far more often than a UI can consume — `downloadProgress` (per
+network chunk) and `cacheProgress` (per streamed range write) can emit hundreds
+of times per file. The cache throttles **event delivery** at two independent
+layers, with deliberately different defaults so the noisy events are tamed while
+discrete events are never silently dropped:
+
+- **Source-side coalescing — the defaults, always on for the two hot events.**
+  `downloadProgress` and `cacheProgress` are rate-limited *at the core*, per
+  key, before any bridge crossing, each defaulting to a **100 ms** interval
+  (config knobs `downloadProgressIntervalMs` / `cacheProgressIntervalMs`, plus
+  optional `downloadProgressMinBytes` / `cacheProgressMinBytes` byte gates). The
+  terminal tick (100 % / `downloadCompleted`) always flushes so the final value
+  is never lost. **Every other event type — `cacheStored`, `cacheEvicted`,
+  `downloadStarted`, `cacheHit`, … — is emitted immediately, never coalesced**,
+  so a consumer counting them sees *every* occurrence.
+- **Per-subscription `SubscribeOptions` — opt-in, off by default.** Any
+  `on(...)` / `handle.on(...)` subscription may additionally throttle its own
+  event delivery by passing
+  `{ everyMs, deltaPercent, deltaBytes, leading, trailing }`. This defaults to
+  **`everyMs: 0` (unthrottled) for every event type** and can be applied to
+  *any* event. Gates are OR-combined; terminal events
+  (`downloadCompleted` / `downloadFailed` / `downloadCancelled`) always bypass.
+
+```typescript
+// Throttle THIS subscription's downloadProgress deliveries to ~10 fps,
+// or whenever the percentage jumps 5 points, whichever comes first.
+const unsub = cache.on(
+  "downloadProgress",
+  (e) => setPercent(e.percent),
+  { everyMs: 100, deltaPercent: 5 },
+);
+```
+
+> **Throttling is latest-wins (lossy).** It suits progress bars, where you only
+> care about the most recent value. Applying it to a **discrete** event like
+> `cacheStored` drops intermediate occurrences — so only throttle an event when
+> that trade-off is what you want. By default, discrete events are unthrottled
+> (`everyMs: 0`) and every one is delivered.
+
+Net default: progress events arrive at ~10 fps, everything else is delivered in
+full — and you can tighten (or loosen) either via config or per subscription.
 
 ### Awaiting a single event — `once()`
 

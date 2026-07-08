@@ -19,6 +19,22 @@ Stream<dynamic> _getSharedBroadcastStream() {
   return _sharedEventStream ??= _eventChannel.receiveBroadcastStream().asBroadcastStream();
 }
 
+/// Decode a flat `[start, end, start, end, ...]` range list (as emitted by the
+/// native plugins on `cacheProgress` payloads) into [ByteRange]s. Returns
+/// `null` when absent so consumers can distinguish "no ranges on payload"
+/// (fall back to a round-trip) from "empty ranges".
+List<ByteRange>? _decodeFlatRanges(Object? raw) {
+  if (raw is! List) return null;
+  final out = <ByteRange>[];
+  for (int i = 0; i + 1 < raw.length; i += 2) {
+    out.add(ByteRange(
+      start: (raw[i] as num).toInt(),
+      end: (raw[i + 1] as num).toInt(),
+    ));
+  }
+  return out;
+}
+
 /// MethodChannel client used on Android and iOS. Desktop platforms bypass
 /// this and talk to the native library directly via FFI (see bindings.dart).
 class MediaCacheChannel {
@@ -44,6 +60,10 @@ class MediaCacheChannel {
       'defaultTTL': config.defaultTTL ?? -1,
       'maxConcurrentDownloads': config.maxConcurrentDownloads,
       'cleanupIntervalMs': config.cleanupIntervalMs,
+      'downloadProgressIntervalMs': config.downloadProgressIntervalMs,
+      'downloadProgressMinBytes': config.downloadProgressMinBytes,
+      'cacheProgressIntervalMs': config.cacheProgressIntervalMs,
+      'cacheProgressMinBytes': config.cacheProgressMinBytes,
       'debug': config.debug ? 1 : 0,
       'retryConfigJson':
           config.retry == null ? null : jsonEncode(config.retry!.toJson()),
@@ -137,6 +157,10 @@ class MediaCacheChannel {
         // shape stays forward-compatible.
         bytesReceived: (raw['bytesReceived'] as num?)?.toInt() ?? 0,
         totalBytes: (raw['totalBytes'] as num?)?.toInt() ?? 0,
+        // `ranges` rides `cacheProgress` payloads (flat [start,end,...] longs)
+        // so `cacheProgressStream` skips a per-event round-trip. Absent on
+        // other event types / older native plugins.
+        ranges: _decodeFlatRanges(raw['ranges']),
       ));
     });
 

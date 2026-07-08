@@ -283,7 +283,7 @@ type HandleLike = PromiseLike<{ src: string; fromCache: boolean; key: string } |
       bytesReceived?: number;
       totalBytes?: number;
     }) => void,
-    options?: { every?: number; deltaPercent?: number; deltaBytes?: number; leading?: boolean; trailing?: boolean },
+    options?: { everyMs?: number; deltaPercent?: number; deltaBytes?: number; leading?: boolean; trailing?: boolean },
   ): () => void;
   once(
     eventType: string,
@@ -2597,7 +2597,7 @@ const TestRunnerPage: React.FC = () => {
         const off = handle.on(
           'downloadProgress',
           () => { stamps.push(Date.now()); },
-          { every: 200, leading: true, trailing: true },
+          { everyMs: 200, leading: true, trailing: true },
         );
         await handle;
         await new Promise((r) => setTimeout(r, 50));

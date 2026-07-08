@@ -1,4 +1,5 @@
 #pragma once
+#include "range_map.h"  // ByteRange
 #include <string>
 #include <functional>
 #include <unordered_map>
@@ -46,6 +47,11 @@ struct CacheEvent {
     // incrementally without re-reading the whole range map.
     int64_t rangeStart = 0;
     int64_t rangeLength = 0;
+    // CacheProgress only: the full merged buffered range set for the key. Built
+    // and attached by the producer **only** when a subscriber for the key asked
+    // for ranges (`onForKey(..., wantsRanges=true)` → `keyWantsRanges(key)`), so
+    // stats-only subscribers never pay the build/marshal cost. Empty otherwise.
+    std::vector<ByteRange> ranges;
 };
 
 using EventListener = std::function<void(const CacheEvent&)>;
@@ -79,7 +85,8 @@ public:
      * fan-out is O(1) by key, with no key comparison. Used by the C++
      * `Handle::on()` per-request facade.
      */
-    std::function<void()> onForKey(EventType type, const std::string& key, EventListener listener);
+    std::function<void()> onForKey(EventType type, const std::string& key, EventListener listener,
+                                   bool wantsRanges = false);
 
     /**
      * Fan an event out to both tiers — cache-level subscribers for the
@@ -101,6 +108,14 @@ public:
      */
     bool hasListenersFor(EventType type) const;
     bool hasListenersFor(EventType type, const std::string& key) const;
+
+    /**
+     * True if at least one per-key `CacheProgress` subscriber for `key`
+     * registered with `wantsRanges=true`. Producers use this to decide whether
+     * to build the (variable-cost) merged range list for the payload — the
+     * in-core equivalent of the bindings' `includeRanges` opt-in.
+     */
+    bool keyWantsRanges(const std::string& key) const;
 
     void removeAllListeners(EventType type);
     void removeAllListeners();
@@ -128,6 +143,9 @@ private:
         EventType,
         std::unordered_map<std::string, std::vector<Slot>>,
         EventTypeHash> perKey_;
+    // Per-key count of CacheProgress subscribers that asked for ranges. Keyed by
+    // cache key; a positive count means `keyWantsRanges(key)` is true.
+    std::unordered_map<std::string, int> rangeWanters_;
     std::atomic<ListenerId> nextId_{0};
 };
 

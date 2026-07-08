@@ -1973,7 +1973,7 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   boost: 1dca942403ed9342f98334bf4c3621f011aa7946
-  CMediaCache: 3122e478e407d94253909552b70894da7083fc31
+  CMediaCache: d02dbecb0e1125dc3b863bd1be750aacbe3bd395
   DemoPlugins: a41cb7b2ca67042d487df378d749c72eab1ae14b
   DoubleConversion: f16ae600a246532c4020132d54af21d0ddb2a385
   dr-pogodin-react-native-fs: 2667f4c21fd0a1013400555945f336baae6f7f1d
@@ -1989,7 +1989,7 @@ SPEC CHECKSUMS:
   glog: 08b301085f15bcbb6ff8632a8ebaf239aae04e6a
   hermes-engine: eb4a80f6bf578536c58a44198ec93a30f6e69218
   media-cache-react-native: 5436a70a54f120fe0771047ea86e02a61514fdaf
-  MediaCacheKit: f75070d7c70fe6c8105ba91abb3b533eb92888e2
+  MediaCacheKit: 21fe59c359fd65dd83632584a82824884c3a8345
   RCT-Folly: 84578c8756030547307e4572ab1947de1685c599
   RCTDeprecation: 7691283dd69fed46f6653d376de6fa83aaad774c
   RCTRequired: eac044a04629288f272ee6706e31f81f3a2b4bfe

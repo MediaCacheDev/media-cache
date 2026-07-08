@@ -209,6 +209,14 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
         if (segSz > 0) out.videoChunking.segmentSizeBytes = segSz;
     }
 
+    // ── Progress event coalescing (independent download / cache knobs) ───────
+    out.cacheProgressIntervalMs =
+        static_cast<int>(jInt(j, "cacheProgressIntervalMs", out.cacheProgressIntervalMs));
+    out.cacheProgressMinBytes = jInt(j, "cacheProgressMinBytes", out.cacheProgressMinBytes);
+    out.downloadProgressIntervalMs =
+        static_cast<int>(jInt(j, "downloadProgressIntervalMs", out.downloadProgressIntervalMs));
+    out.downloadProgressMinBytes = jInt(j, "downloadProgressMinBytes", out.downloadProgressMinBytes);
+
     // ── Video prefetch defaults ─────────────────────────────────────────────
     out.videoPrefetch.prefetchBytes = jInt(j, "videoPrefetchBytes", 0);
     out.videoPrefetch.prefetchSeconds = jInt(j, "videoPrefetchSeconds", 0);

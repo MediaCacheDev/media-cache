@@ -357,6 +357,19 @@ class CacheConfig {
   /// impose a strict app-level cap (e.g. `2` on metered connections).
   final int maxConcurrentDownloads;
   final int cleanupIntervalMs;
+  /// Emit-side coalescing for `downloadProgress` events — per-key minimum
+  /// interval (ms) between deliveries. Terminal (100%) always flushes. Default
+  /// 100. Set `0` to emit every HTTP chunk. Independent of `cacheProgress*`.
+  final int downloadProgressIntervalMs;
+  /// Emit-side coalescing for `downloadProgress` events — minimum byte advance
+  /// between deliveries. Default 0 (disabled). OR-combined with the interval.
+  final int downloadProgressMinBytes;
+  /// Emit-side coalescing for `cacheProgress` (streamed-write) events — per-key
+  /// minimum interval (ms) between deliveries. Default 100.
+  final int cacheProgressIntervalMs;
+  /// Emit-side coalescing for `cacheProgress` events — minimum byte advance
+  /// between deliveries. Default 0 (disabled).
+  final int cacheProgressMinBytes;
   final bool debug;
   /// Unified retry policy. `null` uses the native defaults (see [RetryConfig]).
   final RetryConfig? retry;
@@ -459,6 +472,10 @@ class CacheConfig {
     this.defaultTTL,
     this.maxConcurrentDownloads = 0,
     this.cleanupIntervalMs = 3600000,
+    this.downloadProgressIntervalMs = 100,
+    this.downloadProgressMinBytes = 0,
+    this.cacheProgressIntervalMs = 100,
+    this.cacheProgressMinBytes = 0,
     this.debug = false,
     this.retry,
     this.evictionPolicy = 'decay',
@@ -909,6 +926,13 @@ class CacheEvent {
   /// [bytesReceived].
   final int totalBytes;
 
+  /// Merged cached byte ranges, carried on `cacheProgress` events so
+  /// consumers (e.g. [MediaCache.cacheProgressStream]) can drive a buffer
+  /// bar without a second `getBufferedRanges` round-trip. `null` when the
+  /// event type doesn't carry ranges or on the desktop FFI push path (which
+  /// still pulls ranges lazily). Mirrors the web `cacheProgress` payload.
+  final List<ByteRange>? ranges;
+
   const CacheEvent({
     required this.type,
     required this.key,
@@ -916,6 +940,7 @@ class CacheEvent {
     required this.percent,
     this.bytesReceived = 0,
     this.totalBytes = 0,
+    this.ranges,
   });
 }
 
@@ -1338,7 +1363,7 @@ class HandleState {
 /// directly without translation.
 class SubscribeOptions {
   /// Minimum milliseconds between deliveries. `0` = unthrottled.
-  final int every;
+  final int everyMs;
 
   /// Minimum percent advance between deliveries. `0` = unthrottled.
   final double deltaPercent;
@@ -1353,7 +1378,7 @@ class SubscribeOptions {
   final bool trailing;
 
   const SubscribeOptions({
-    this.every = 0,
+    this.everyMs = 0,
     this.deltaPercent = 0,
     this.deltaBytes = 0,
     this.leading = true,

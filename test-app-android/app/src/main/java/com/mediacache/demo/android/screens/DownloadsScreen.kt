@@ -42,6 +42,7 @@ import com.mediacache.CacheStats
 import com.mediacache.DownloadPriority
 import com.mediacache.EventCallback
 import com.mediacache.MediaCache
+import com.mediacache.SubscribeOptions
 import com.mediacache.demo.android.DemoConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,11 +55,11 @@ private data class DownloadItem(
     val priority: DownloadPriority = DownloadPriority.NORMAL
 )
 
-// Cache-mutating events that should refresh the download snapshot — the
-// event-driven replacement for a polling loop.
-private val DOWNLOAD_REFRESH_EVENTS = listOf(
+// Structural events that change the list shape or aggregate stats. These get a
+// single debounced snapshot reconcile — never the `downloadProgress` firehose,
+// which is patched per-key straight from its rich payload (see below).
+private val DOWNLOAD_STRUCTURAL_EVENTS = listOf(
     MediaCache.EventType.DOWNLOAD_STARTED,
-    MediaCache.EventType.DOWNLOAD_PROGRESS,
     MediaCache.EventType.DOWNLOAD_COMPLETED,
     MediaCache.EventType.DOWNLOAD_FAILED,
     MediaCache.EventType.DOWNLOAD_CANCELLED,
@@ -66,7 +67,6 @@ private val DOWNLOAD_REFRESH_EVENTS = listOf(
     MediaCache.EventType.CACHE_EVICTED,
     MediaCache.EventType.CACHE_INVALIDATED,
     MediaCache.EventType.CACHE_CLEARED,
-    MediaCache.EventType.CACHE_PROGRESS,
 )
 
 @Composable
@@ -78,6 +78,7 @@ fun DownloadsScreen(cache: MediaCache) {
         }
     }
     val cachedBytesMap = remember { mutableStateMapOf<String, Long>() }
+    val totalBytesMap = remember { mutableStateMapOf<String, Long>() }
     var stats by remember { mutableStateOf<CacheStats?>(null) }
     var metrics by remember { mutableStateOf<CacheMetrics?>(null) }
     var videoEnqueued by remember { mutableStateOf(false) }
@@ -92,11 +93,13 @@ fun DownloadsScreen(cache: MediaCache) {
         try { metrics = cache.metrics() } catch (_: Exception) {}
     }
 
-    // Event-driven, not polling: subscribe to the download/cache mutation events
-    // and coalesce the resulting refreshes to ≤1 per 120ms. Zero work when idle.
+    // Payload-driven, not snapshot-per-event:
+    //  • `downloadProgress` patches the changed key's bytes straight from the
+    //    rich event payload (`bytesReceived` / `totalBytes`) — zero round-trips.
+    //  • Structural events schedule ONE debounced snapshot reconcile.
     DisposableEffect(Unit) {
         refresh()
-        val callback = object : EventCallback {
+        val structuralCb = object : EventCallback {
             override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
                 if (refreshScheduled.compareAndSet(false, true)) {
                     scope.launch {
@@ -107,8 +110,17 @@ fun DownloadsScreen(cache: MediaCache) {
                 }
             }
         }
-        val ids = DOWNLOAD_REFRESH_EVENTS.map { cache.on(it, callback) }
-        onDispose { ids.forEach { cache.removeEventListener(it) } }
+        val ids = DOWNLOAD_STRUCTURAL_EVENTS.map { cache.on(it, structuralCb) }
+        // Hot path: rich cache-level subscription carries bytesReceived/totalBytes.
+        val progressUnsub = cache.on(MediaCache.EventType.DOWNLOAD_PROGRESS, SubscribeOptions()) { event ->
+            if (event.key.isEmpty()) return@on
+            cachedBytesMap[event.key] = if (event.bytesReceived > 0) event.bytesReceived else event.sizeBytes
+            if (event.totalBytes > 0) totalBytesMap[event.key] = event.totalBytes
+        }
+        onDispose {
+            ids.forEach { cache.removeEventListener(it) }
+            progressUnsub()
+        }
     }
 
     LazyColumn(
@@ -173,7 +185,12 @@ fun DownloadsScreen(cache: MediaCache) {
 
         items(downloadItems, key = { it.key }) { item ->
             val cached = cachedBytesMap[item.key] ?: 0L
-            DownloadItemCard(label = item.label, url = item.url, cachedBytes = cached)
+            DownloadItemCard(
+                label = item.label,
+                url = item.url,
+                cachedBytes = cached,
+                totalBytes = totalBytesMap[item.key] ?: 0L
+            )
         }
 
         val videoCached = cachedBytesMap[DemoConfig.VIDEO_URL] ?: 0L
@@ -182,7 +199,8 @@ fun DownloadsScreen(cache: MediaCache) {
                 DownloadItemCard(
                     label = "Big Buck Bunny (Video)",
                     url = DemoConfig.VIDEO_URL,
-                    cachedBytes = videoCached
+                    cachedBytes = videoCached,
+                    totalBytes = totalBytesMap[DemoConfig.VIDEO_URL] ?: 0L
                 )
             }
         }
@@ -261,9 +279,16 @@ fun DownloadsScreen(cache: MediaCache) {
 }
 
 @Composable
-private fun DownloadItemCard(label: String, url: String, cachedBytes: Long) {
+private fun DownloadItemCard(label: String, url: String, cachedBytes: Long, totalBytes: Long = 0L) {
+    // Determinate fraction from the payload when the total is known; otherwise
+    // fall back to "has bytes → full bar" so an unknown-length stream still reads.
+    val fraction = when {
+        totalBytes > 0 -> (cachedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+        cachedBytes > 0 -> 1f
+        else -> 0f
+    }
     val animatedProgress by animateFloatAsState(
-        targetValue = if (cachedBytes > 0) 1f else 0f,
+        targetValue = fraction,
         label = "progress"
     )
 
@@ -283,7 +308,10 @@ private fun DownloadItemCard(label: String, url: String, cachedBytes: Long) {
             ) {
                 Text(label, style = MaterialTheme.typography.titleSmall)
                 Text(
-                    formatBytes(cachedBytes),
+                    if (totalBytes > 0)
+                        "${formatBytes(cachedBytes)} / ${formatBytes(totalBytes)}"
+                    else
+                        formatBytes(cachedBytes),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -297,7 +325,7 @@ private fun DownloadItemCard(label: String, url: String, cachedBytes: Long) {
             )
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(
-                progress = if (cachedBytes > 0) animatedProgress else 0f,
+                progress = animatedProgress,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

@@ -50,6 +50,33 @@ TEST(ConfigJson, NonObjectReturnsFalse) {
     EXPECT_FALSE(parseMediaCacheConfigJson("42", cfg, nullptr));
 }
 
+// ── Progress event coalescing knobs ─────────────────────────────────────────
+
+TEST(ConfigJson, ProgressCoalescingDefaults) {
+    MediaCacheConfig cfg;
+    const MediaCacheConfig defaults;
+    ASSERT_TRUE(parseMediaCacheConfigJson("{}", cfg, nullptr));
+    EXPECT_EQ(cfg.cacheProgressIntervalMs, defaults.cacheProgressIntervalMs);
+    EXPECT_EQ(cfg.cacheProgressMinBytes, defaults.cacheProgressMinBytes);
+    EXPECT_EQ(cfg.downloadProgressIntervalMs, defaults.downloadProgressIntervalMs);
+    EXPECT_EQ(cfg.downloadProgressMinBytes, defaults.downloadProgressMinBytes);
+}
+
+TEST(ConfigJson, ProgressCoalescingParsed) {
+    MediaCacheConfig cfg;
+    const char* j = R"({
+        "cacheProgressIntervalMs": 250,
+        "cacheProgressMinBytes": 4096,
+        "downloadProgressIntervalMs": 500,
+        "downloadProgressMinBytes": 8192
+    })";
+    ASSERT_TRUE(parseMediaCacheConfigJson(j, cfg, nullptr));
+    EXPECT_EQ(cfg.cacheProgressIntervalMs, 250);
+    EXPECT_EQ(cfg.cacheProgressMinBytes, 4096);
+    EXPECT_EQ(cfg.downloadProgressIntervalMs, 500);
+    EXPECT_EQ(cfg.downloadProgressMinBytes, 8192);
+}
+
 // ── Core scalars ────────────────────────────────────────────────────────────
 
 TEST(ConfigJson, CoreScalars) {

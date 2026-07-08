@@ -40,7 +40,7 @@ protected:
         config.defaultStrategy = CacheStrategy::CacheFirst;
         config.maxConcurrentDownloads = 2;
         config.http = mockHttp;
-        config.progressIntervalMs = progressIntervalMs;
+        config.cacheProgressIntervalMs = progressIntervalMs;
         return std::make_unique<MediaCache>(config);
     }
 
@@ -93,6 +93,52 @@ TEST_F(CacheProgressEventsTest, PushGrowsMonotonicallyToFullSize) {
     }
     EXPECT_EQ(events.back().bytesReceived, static_cast<int64_t>(body));
     for (const auto& e : events) EXPECT_EQ(e.key, "https://ex.com/v.mp4");
+}
+
+// ── includeRanges gate: ranges only built when a subscriber asks for them ──
+TEST_F(CacheProgressEventsTest, RangesOmittedWhenNotRequested) {
+    auto cache = makeCache(/*progressIntervalMs=*/0);
+    const size_t body = 64 * 1024;
+    setBody("https://ex.com/nr.mp4", body);
+
+    std::mutex m;
+    std::vector<CacheEvent> events;
+    // wantsRanges defaults to false → payload carries scalars + delta only.
+    auto off = cache->eventEmitter().onForKey(
+        EventType::CacheProgress, "https://ex.com/nr.mp4",
+        [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
+
+    cache->get("https://ex.com/nr.mp4");
+    off();
+
+    ASSERT_GE(events.size(), 1u);
+    for (const auto& e : events) EXPECT_TRUE(e.ranges.empty());
+}
+
+TEST_F(CacheProgressEventsTest, RangesIncludedWhenRequested) {
+    auto cache = makeCache(/*progressIntervalMs=*/0);
+    const size_t body = 64 * 1024;
+    setBody("https://ex.com/wr.mp4", body);
+
+    std::mutex m;
+    std::vector<CacheEvent> events;
+    // wantsRanges=true → producer attaches the merged buffered range set.
+    auto off = cache->eventEmitter().onForKey(
+        EventType::CacheProgress, "https://ex.com/wr.mp4",
+        [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); },
+        /*wantsRanges=*/true);
+
+    cache->get("https://ex.com/wr.mp4");
+    off();
+
+    ASSERT_GE(events.size(), 1u);
+    // Terminal push carries the full contiguous coverage [0, body).
+    const auto& last = events.back();
+    ASSERT_FALSE(last.ranges.empty());
+    int64_t covered = 0;
+    for (const auto& r : last.ranges) covered += (r.end - r.start);
+    EXPECT_EQ(covered, static_cast<int64_t>(body));
+    EXPECT_EQ(last.ranges.front().start, 0);
 }
 
 // ── Emit-side coalescing: fewer CacheProgress than raw write chunks ────────

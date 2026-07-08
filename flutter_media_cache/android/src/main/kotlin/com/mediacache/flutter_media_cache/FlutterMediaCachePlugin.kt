@@ -353,8 +353,15 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             bytesReceived: Long,
                             totalBytes: Long,
                         ) {
+                            // For cacheProgress, ride the merged buffered ranges on the
+                            // payload so `cacheProgressStream` avoids a per-event
+                            // round-trip (mirrors the web/native `cacheProgress` shape).
+                            val ranges: List<Long>? =
+                                if (type == com.mediacache.MediaCache.EventType.CACHE_PROGRESS)
+                                    NativeBridge.getBufferedRanges(cachePtr, key).toList()
+                                else null
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                eventSink?.success(mapOf(
+                                val payload = mutableMapOf<String, Any?>(
                                     "cachePtr" to cachePtr,
                                     "type" to type,
                                     "key" to key,
@@ -362,7 +369,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                                     "percent" to percent,
                                     "bytesReceived" to bytesReceived,
                                     "totalBytes" to totalBytes,
-                                ))
+                                )
+                                if (ranges != null) payload["ranges"] = ranges
+                                eventSink?.success(payload)
                             }
                         }
                     })

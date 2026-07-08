@@ -136,6 +136,17 @@ typedef struct {
     const char* storage_adapter_config_json; // JSON object of scalars; NULL = none
     const char* index_adapter_type;          // e.g. "sqlite"; NULL = filesystem
     const char* index_adapter_config_json;   // JSON object of scalars; NULL = none
+
+    // ── Progress event coalescing (emit-side) ───────────────────────────
+    // Per-key gates applied by the core before emitting high-frequency
+    // progress events. Interval + byte-delta are OR-combined; terminal
+    // (100%) always flushes. 0 = unset → engine default (interval 100ms,
+    // min bytes 0). Mirror the JS/native `downloadProgress*`/`cacheProgress*`
+    // config knobs. downloadProgress and cacheProgress are independent.
+    int download_progress_interval_ms;   // 0 = default (100)
+    int64_t download_progress_min_bytes; // 0 = disabled
+    int cache_progress_interval_ms;      // 0 = default (100)
+    int64_t cache_progress_min_bytes;    // 0 = disabled
 } mc_config_t;
 
 // Lifecycle

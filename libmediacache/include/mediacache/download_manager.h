@@ -5,6 +5,7 @@
 #include "retry_policy.h"
 #include "connectivity_observer.h"
 #include "event_emitter.h"
+#include "progress_gate.h"
 #include <string>
 #include <functional>
 #include <memory>
@@ -161,6 +162,14 @@ public:
      */
     void setEventEmitter(EventEmitter* emitter);
 
+    /**
+     * Configure emit-side coalescing for `EventType::DownloadProgress`, mirroring
+     * the core's `CacheProgress` coalescer. Per-key rate-limit by interval (ms)
+     * **and** min byte advance; terminal (100%) always flushes. Defaults
+     * 100 ms / 0. Wired from `MediaCacheConfig.downloadProgress*`.
+     */
+    void setDownloadProgressCoalescing(int intervalMs, int64_t minBytes);
+
 private:
     struct QueueEntry {
         DownloadRequest request;
@@ -210,6 +219,10 @@ private:
     RetryEventCallback retryEventCb_;
     // Optional, non-owning. Producer-side `hasListenersFor` gates per-chunk emits.
     EventEmitter* eventEmitter_ = nullptr;
+    // Emit-side coalescing for DownloadProgress (see setDownloadProgressCoalescing).
+    int downloadProgressIntervalMs_ = 100;
+    int64_t downloadProgressMinBytes_ = 0;
+    ProgressGate downloadProgressGate_;
 
     void workerLoop();
     void executeDownload(QueueEntry entry);

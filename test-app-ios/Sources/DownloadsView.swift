@@ -20,14 +20,21 @@ struct DownloadsView: View {
     @State private var stats: CacheStats?
     @State private var metrics: CacheMetrics?
     @State private var entries: [CacheEntry] = []
+    // Live progress overlay patched from the `downloadProgress` payload (the
+    // firehose) so the per-row bar updates with zero SDK round-trips. Terminal
+    // events clear the overlay so the reconciled snapshot wins.
+    @State private var liveCached: [String: Int64] = [:]
+    @State private var liveTotal: [String: Int64] = [:]
     @State private var cancellables: [() -> Void] = []
     @State private var coalescer = RefreshCoalescer()
     @State private var isEnqueuing = false
     @State private var isPrefetching = false
 
-    // Cache-mutating events that should refresh the download snapshot.
-    private static let refreshEvents: [EventType] = [
-        .downloadStarted, .downloadProgress, .downloadCompleted,
+    // Structural events that change the list shape or aggregate stats — these
+    // get one debounced snapshot reconcile. `downloadProgress` is handled
+    // separately (patched from its payload), never triggering a re-pull.
+    private static let structuralEvents: [EventType] = [
+        .downloadStarted, .downloadCompleted,
         .downloadFailed, .downloadCancelled, .cacheStored,
         .cacheEvicted, .cacheInvalidated, .cacheCleared
     ]
@@ -124,16 +131,20 @@ struct DownloadsView: View {
                             .font(.caption.monospaced())
                             .lineLimit(1)
 
-                        let progress: Double = entry.totalSize > 0
-                            ? Double(entry.cachedBytes) / Double(entry.totalSize)
+                        // Prefer the live overlay (patched from the
+                        // downloadProgress payload) over the last snapshot.
+                        let cached = liveCached[entry.key] ?? entry.cachedBytes
+                        let total = liveTotal[entry.key] ?? entry.totalSize
+                        let progress: Double = total > 0
+                            ? Double(cached) / Double(total)
                             : (entry.complete ? 1.0 : 0.0)
 
-                        ProgressView(value: progress) {
+                        ProgressView(value: min(max(progress, 0), 1)) {
                             HStack {
                                 Text(entry.complete ? "Complete" : "Downloading…")
                                     .font(.caption2)
                                 Spacer()
-                                Text("\(formatBytes(entry.cachedBytes)) / \(formatBytes(entry.totalSize))")
+                                Text("\(formatBytes(cached)) / \(formatBytes(total))")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -186,15 +197,38 @@ struct DownloadsView: View {
 
     private func subscribe() {
         unsubscribe()
-        refreshState() // initial snapshot
-        for eventType in Self.refreshEvents {
-            let cancel = cache.on(eventType) { _ in
+        refreshState() // initial snapshot on mount
+        // Structural events → one debounced snapshot reconcile.
+        for eventType in Self.structuralEvents {
+            let cancel = cache.on(eventType) { event in
+                let key = event.key
+                let isTerminal = event.type == .downloadCompleted
+                    || event.type == .downloadFailed
+                    || event.type == .downloadCancelled
                 DispatchQueue.main.async {
+                    // Drop the overlay for terminal keys so the reconciled
+                    // snapshot is authoritative.
+                    if isTerminal {
+                        liveCached[key] = nil
+                        liveTotal[key] = nil
+                    }
                     coalescer.schedule { refreshState() }
                 }
             }
             cancellables.append(cancel)
         }
+        // Hot path: patch the overlay straight from the payload — no re-pull.
+        let progressCancel = cache.on(.downloadProgress) { event in
+            let key = event.key
+            let cached = event.bytesReceived
+            let total = event.totalBytes
+            guard !key.isEmpty else { return }
+            DispatchQueue.main.async {
+                liveCached[key] = cached
+                if total > 0 { liveTotal[key] = total }
+            }
+        }
+        cancellables.append(progressCancel)
     }
 
     private func unsubscribe() {

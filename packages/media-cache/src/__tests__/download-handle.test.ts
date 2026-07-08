@@ -961,7 +961,7 @@ describe("createDownloadHandle", () => {
         emitter,
       });
       const fn = vi.fn();
-      handle.on("downloadProgress", fn, { every: 9999, leading: true, trailing: false });
+      handle.on("downloadProgress", fn, { everyMs: 9999, leading: true, trailing: false });
       // Burst of 5 emits in the same tick — only the leading one should get through.
       for (let i = 0; i < 5; i++) {
         emitter.emit({ type: "downloadProgress", timestamp: 1, key: "k", bytesReceived: i, totalBytes: 10, percent: i / 10 } as any);
@@ -969,7 +969,7 @@ describe("createDownloadHandle", () => {
       expect(fn).toHaveBeenCalledTimes(1);
     });
 
-    it("`deltaPercent` lets bigger jumps through even when `every` blocks", () => {
+    it("`deltaPercent` lets bigger jumps through even when `everyMs` blocks", () => {
       const emitter = new CacheEventEmitter();
       const handle = createDownloadHandle({
         promise: new Promise(() => {}),
@@ -981,7 +981,7 @@ describe("createDownloadHandle", () => {
       });
       const fn = vi.fn();
       // Effectively block on time, but deliver every 50% jump.
-      handle.on("downloadProgress", fn, { every: 9999, deltaPercent: 50, leading: true });
+      handle.on("downloadProgress", fn, { everyMs: 9999, deltaPercent: 50, leading: true });
       // 0% (leading) → 0.1 (skipped) → 0.6 (≥50% jump, allowed) → 0.7 (skipped) → 1.0 (terminal-like, but still progress so skipped)
       const pcts = [0, 0.1, 0.6, 0.7, 1.0];
       for (const pct of pcts) {
@@ -1002,7 +1002,7 @@ describe("createDownloadHandle", () => {
         emitter,
       });
       const fn = vi.fn();
-      handle.on("downloadCompleted", fn, { every: 9999 });
+      handle.on("downloadCompleted", fn, { everyMs: 9999 });
       emitter.emit({ type: "downloadCompleted", timestamp: 1, key: "k", size: 1, latencyMs: 1 } as any);
       expect(fn).toHaveBeenCalledOnce();
     });

@@ -6,6 +6,7 @@
 #include "cache_plugin.h"
 #include "invalidation.h"
 #include "event_emitter.h"
+#include "progress_gate.h"
 #include "streaming_session.h"
 #include "blocking_reader.h"
 #include "tee_buffer.h"
@@ -106,13 +107,23 @@ struct MediaCacheConfig {
      * Emit-side coalescing for the `CacheProgress` event on streamed writes.
      * The core rate-limits `CacheProgress` per key so bindings crossing the
      * JNI/FFI boundary don't pay one crossing per HTTP chunk. Mirrors the JS
-     * MSE `cacheInterval` (shared **100 ms** default). `progressMinBytes`
+     * MSE `cacheInterval` (shared **100 ms** default). `cacheProgressMinBytes`
      * (0 = off) additionally requires a minimum byte advance between emits.
      * The terminal state (complete / 100%) is always flushed regardless.
      * Only relevant while at least one `CacheProgress` listener is attached.
      */
-    int progressIntervalMs = 100;
-    int64_t progressMinBytes = 0;
+    int cacheProgressIntervalMs = 100;
+    int64_t cacheProgressMinBytes = 0;
+    /**
+     * Emit-side coalescing for the `DownloadProgress` event. Independent of the
+     * `cacheProgress*` knobs above (download and streamed-cache progress have
+     * different cadences). Same semantics: rate-limit per key by interval (ms)
+     * **and** min byte advance, terminal (100%) always flushes. Default 100 ms /
+     * 0 bytes. Only relevant while at least one `DownloadProgress` listener is
+     * attached (the emit is listener-gated regardless).
+     */
+    int downloadProgressIntervalMs = 100;
+    int64_t downloadProgressMinBytes = 0;
     /**
      * Index↔data reconciliation. Mirrors the web `sync` config. `onStartup`
      * runs one reconcile after construction; `periodic` runs every `intervalMs`.
@@ -454,10 +465,12 @@ private:
 
     // Emit the first-class CacheProgress event for `key` after a streamed write
     // grew coverage by `[rangeStart, rangeStart+rangeLength)`. Gated on a live
-    // `CacheProgress` listener and coalesced per key by `progressIntervalMs` /
-    // `progressMinBytes` (config), so it stays cheap under high chunk rates. The
-    // terminal state (cachedBytes >= totalSize) always flushes. Cheap no-op when
-    // nobody is subscribed.
+    // `CacheProgress` listener and coalesced per key by `cacheProgressIntervalMs`
+    // / `cacheProgressMinBytes` (config), so it stays cheap under high chunk
+    // rates. The terminal state (cachedBytes >= totalSize) always flushes. Cheap
+    // no-op when nobody is subscribed. The full merged buffered range set is
+    // attached to the payload only when a subscriber for `key` asked for ranges
+    // (see EventEmitter::keyWantsRanges) — otherwise scalars + delta only.
     void maybeEmitCacheProgress(const std::string& key,
                                 int64_t rangeStart, int64_t rangeLength);
 
@@ -478,18 +491,12 @@ private:
     // write. Loss-tolerant: a missed reset just enforces a little early/late.
     std::atomic<int64_t> streamBytesSinceEnforce_{0};
 
-    // Per-key emit-side coalescer state for the CacheProgress event. Tracks the
-    // last emit time + last emitted cachedBytes so we can throttle by
-    // `progressIntervalMs` and `progressMinBytes`. Entries are lightweight and
-    // cleared lazily when a key completes; a streaming app touches only its
-    // in-flight keys. Guarded by its own mutex (progress fires on worker
-    // threads, off the main API lock).
-    struct ProgressCoalescer {
-        int64_t lastEmitMs = 0;
-        int64_t lastEmitBytes = 0;
-    };
-    std::mutex progressMutex_;
-    std::unordered_map<std::string, ProgressCoalescer> progressCoalescers_;
+    // Per-key emit-side coalescer for the CacheProgress event. Throttles by
+    // `cacheProgressIntervalMs` / `cacheProgressMinBytes`; terminal always
+    // flushes. Shared implementation with the DownloadManager's download-progress
+    // coalescer (progress_gate.h). A streaming app touches only its in-flight
+    // keys; entries clear on terminal.
+    ProgressGate cacheProgressGate_;
 
     // Detached `prefetchStream` sessions, kept alive only until their head-warm
     // chain finishes enqueuing (the session's `startPrefetch` onComplete erases

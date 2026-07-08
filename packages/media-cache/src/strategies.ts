@@ -40,18 +40,49 @@ const log = createNamespacedLogger("strategy");
  * loop — saving a per-chunk read/await pair and (for RN/Capacitor bridge
  * fetchers) the JS↔native serialisation hop on every chunk.
  */
+/**
+ * Per-download emit-side coalescer for `downloadProgress`, mirroring the native
+ * core's `ProgressGate`: rate-limit by interval (ms) **and** a min byte advance,
+ * terminal (100%) always flushes. State is local to a single download
+ * invocation (one key, one fetch), so no per-key map is needed. Both conditions
+ * must pass to emit; `intervalMs <= 0` / `minBytes <= 0` disable that condition.
+ */
+function makeProgressGate(intervalMs: number, minBytes: number) {
+  let lastMs = 0;
+  let lastBytes = 0;
+  return (bytesReceived: number, terminal: boolean): boolean => {
+    if (terminal) {
+      lastMs = Date.now();
+      lastBytes = bytesReceived;
+      return true;
+    }
+    const now = Date.now();
+    const intervalOk = intervalMs <= 0 || now - lastMs >= intervalMs;
+    const bytesOk = minBytes <= 0 || bytesReceived - lastBytes >= minBytes;
+    if (!(intervalOk && bytesOk)) return false;
+    lastMs = now;
+    lastBytes = bytesReceived;
+    return true;
+  };
+}
+
 function makeProgressForwarder(
   emitter: CacheEventEmitter,
   key: string,
   url: string,
+  intervalMs: number,
+  minBytes: number,
 ): {
   onProgress: NonNullable<FetcherInit["onProgress"]>;
   delivered: () => boolean;
 } {
   let delivered = false;
+  const gate = makeProgressGate(intervalMs, minBytes);
   return {
     onProgress: (e) => {
       delivered = true;
+      const terminal = !!e.totalBytes && e.bytesReceived >= e.totalBytes;
+      if (!gate(e.bytesReceived, terminal)) return;
       emitter.emit({
         type: "downloadProgress",
         timestamp: Date.now(),
@@ -113,6 +144,8 @@ async function readBodyWithProgress(
   url: string,
   emitter: CacheEventEmitter,
   fetcherDeliveredProgress: boolean,
+  intervalMs: number,
+  minBytes: number,
 ): Promise<ArrayBuffer> {
   if (fetcherDeliveredProgress) return response.arrayBuffer();
   if (!emitter.hasListenersFor("downloadProgress", key)) {
@@ -131,24 +164,38 @@ async function readBodyWithProgress(
   const cl = response.headers.get("Content-Length");
   const totalBytes = cl ? parseInt(cl, 10) || null : null;
 
+  const gate = makeProgressGate(intervalMs, minBytes);
+  const emitProgress = (received: number) =>
+    emitter.emit({
+      type: "downloadProgress",
+      timestamp: Date.now(),
+      key,
+      url,
+      bytesReceived: received,
+      totalBytes,
+      percent: totalBytes ? received / totalBytes : null,
+    });
+
   const chunks: Uint8Array[] = [];
   let received = 0;
+  let lastEmittedBytes = -1;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     if (value) {
       chunks.push(value);
       received += value.byteLength;
-      emitter.emit({
-        type: "downloadProgress",
-        timestamp: Date.now(),
-        key,
-        url,
-        bytesReceived: received,
-        totalBytes,
-        percent: totalBytes ? received / totalBytes : null,
-      });
+      const terminal = totalBytes != null && received >= totalBytes;
+      if (gate(received, terminal)) {
+        emitProgress(received);
+        lastEmittedBytes = received;
+      }
     }
+  }
+  // Guarantee a terminal emit carrying the final byte count when coalescing
+  // dropped the last chunk (e.g. unknown Content-Length → no byte-terminal).
+  if (received > 0 && lastEmittedBytes !== received) {
+    emitProgress(received);
   }
 
   // Concatenate without an extra allocation by sizing the destination once.
@@ -414,7 +461,15 @@ async function networkOnly(
   // that natively expose progress (XHR, RN bridges) call it; otherwise we
   // fall back to streaming `response.body` ourselves in `readBodyWithProgress`.
   const wantProgress = ctx.emitter.hasListenersFor("downloadProgress", key);
-  const progress = wantProgress ? makeProgressForwarder(ctx.emitter, key, url) : null;
+  const progress = wantProgress
+    ? makeProgressForwarder(
+        ctx.emitter,
+        key,
+        url,
+        ctx.config.downloadProgressIntervalMs ?? 100,
+        ctx.config.downloadProgressMinBytes ?? 0,
+      )
+    : null;
 
   let response: Response;
   const fetchStart = performance.now();
@@ -480,6 +535,8 @@ async function networkOnly(
         url,
         ctx.emitter,
         progress?.delivered() ?? false,
+        ctx.config.downloadProgressIntervalMs ?? 100,
+        ctx.config.downloadProgressMinBytes ?? 0,
       );
     }
     return cachedRead;
@@ -623,7 +680,15 @@ async function doFetchAndStoreLeader(
   // See `networkOnly` for the rationale: only build the forwarder when
   // someone is listening for `downloadProgress` on this key.
   const wantProgress = ctx.emitter.hasListenersFor("downloadProgress", key);
-  const progress = wantProgress ? makeProgressForwarder(ctx.emitter, key, url) : null;
+  const progress = wantProgress
+    ? makeProgressForwarder(
+        ctx.emitter,
+        key,
+        url,
+        ctx.config.downloadProgressIntervalMs ?? 100,
+        ctx.config.downloadProgressMinBytes ?? 0,
+      )
+    : null;
 
   let response: Response;
   const fetchStart = performance.now();
@@ -785,6 +850,8 @@ async function doFetchAndStoreLeader(
       url,
       ctx.emitter,
       progress?.delivered() ?? false,
+      ctx.config.downloadProgressIntervalMs ?? 100,
+      ctx.config.downloadProgressMinBytes ?? 0,
     );
 
     // Content-Length verification

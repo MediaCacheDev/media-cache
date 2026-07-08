@@ -117,9 +117,12 @@ export function createStream(
   // ── Handle-level event surface ──
   type Listener = (event: StreamEventMap[keyof StreamEventMap]) => void;
   const listeners = new Map<keyof StreamEventMap, Set<Listener>>();
+  // Count of cacheProgress subscribers that opted into the merged range array.
+  let cacheProgressRangeWanters = 0;
   function on<K extends keyof StreamEventMap>(
     type: K,
     listener: (event: StreamEventMap[K]) => void,
+    opts?: import("../types.js").StreamSubscribeOptions,
   ): () => void {
     let set = listeners.get(type);
     if (!set) {
@@ -127,9 +130,15 @@ export function createStream(
       listeners.set(type, set);
     }
     set.add(listener as Listener);
+    // `includeRanges` (default true) opt-in: track how many cacheProgress
+    // subscribers want the merged range array so `emitProgress` can drop it
+    // from the payload when nobody does (parity with the native gate).
+    const wantsRanges = type === "cacheProgress" && opts?.includeRanges !== false;
+    if (wantsRanges) cacheProgressRangeWanters++;
     if (type === "cacheProgress") syncCacheProgressForwarder();
     return () => {
       listeners.get(type)?.delete(listener as Listener);
+      if (wantsRanges && cacheProgressRangeWanters > 0) cacheProgressRangeWanters--;
       if (type === "cacheProgress") syncCacheProgressForwarder();
     };
   }
@@ -153,7 +162,16 @@ export function createStream(
     const total = session.totalSize ?? 0;
     const cachedBytes = ranges.reduce((a, r) => a + (r.end - r.start), 0);
     const percent = total > 0 ? (cachedBytes / total) * 100 : 0;
-    emit("cacheProgress", { type: "cacheProgress", cachedBytes, totalSize: total, percent, ranges });
+    // Only attach the range array when a subscriber asked for it (includeRanges).
+    // Stats-only consumers still get cachedBytes / percent.
+    const payloadRanges = cacheProgressRangeWanters > 0 ? ranges : [];
+    emit("cacheProgress", {
+      type: "cacheProgress",
+      cachedBytes,
+      totalSize: total,
+      percent,
+      ranges: payloadRanges,
+    });
   }
 
   const emitter = new CacheEventEmitter();
@@ -322,7 +340,7 @@ export function createStream(
       resolverScope,
       chunkSize: options.chunkSize,
       feedInterval: options.feedInterval,
-      cacheInterval: options.cacheInterval,
+      cacheInterval: options.cacheInterval ?? cache._config?.cacheProgressIntervalMs,
       prefetchBytes: options.prefetchBytes,
       prefetchSeconds: options.prefetchSeconds,
       bufferAheadMs:

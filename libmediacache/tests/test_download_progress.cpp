@@ -42,6 +42,10 @@ protected:
         downloads = std::make_unique<DownloadManager>(*store, *teeBuffer, mockHttp, 2);
         emitter = std::make_unique<EventEmitter>();
         downloads->setEventEmitter(emitter.get());
+        // Default is 100 ms coalescing; disable it here so the per-chunk
+        // fan-out / gating assertions below see every chunk. The dedicated
+        // Coalescing_* test re-enables it to verify the throttle.
+        downloads->setDownloadProgressCoalescing(0, 0);
         downloads->start();
     }
 
@@ -135,6 +139,29 @@ TEST_F(DownloadProgressTest, CacheLevelListener_FiresForAllKeys) {
     drive("https://example.com/y.mp4", "y.mp4", 64 * 1024);
 
     EXPECT_EQ(count, 8);  // 4 chunks × 2 downloads
+    off();
+}
+
+// ─── Emit-side coalescing: interval collapses bursts, terminal always flushes ─
+
+TEST_F(DownloadProgressTest, Coalescing_CollapsesBurstButFlushesTerminal) {
+    // Wide interval so every non-terminal chunk emit inside the window collapses
+    // into the leading emit; the terminal (100%) always flushes regardless.
+    downloads->setDownloadProgressCoalescing(10000, 0);
+
+    std::mutex m;
+    std::vector<CacheEvent> events;
+    auto off = emitter->onForKey(EventType::DownloadProgress, "c.mp4",
+        [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
+
+    drive("https://example.com/c.mp4", "c.mp4", 64 * 1024);  // 4 chunks @ 16KB
+
+    // Leading emit + terminal flush — strictly fewer than the 4 raw chunks.
+    ASSERT_GE(events.size(), 1u);
+    EXPECT_LT(events.size(), 4u);
+    // The terminal always carries the final byte count / 100%.
+    EXPECT_EQ(events.back().bytesReceived, 64 * 1024);
+    EXPECT_NEAR(events.back().percent, 1.0, 1e-6);
     off();
 }
 

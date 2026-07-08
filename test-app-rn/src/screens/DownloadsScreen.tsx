@@ -11,16 +11,18 @@ import {
   type BackendCacheStats,
   type BackendCacheMetrics,
   type BackendCacheEntry,
+  type BackendCacheEvent,
   type BackendEventType,
 } from 'media-cache/react-native';
 import { DemoConfig } from '../cache-context';
 
-// Cache-mutating events that should refresh the download snapshot. We pull a
-// fresh stats/metrics/list on each (rather than polling) so the UI is idle when
-// nothing is downloading and live the instant bytes land.
-const REFRESH_EVENTS: BackendEventType[] = [
+// Structural events change the *shape* of the list (rows added/removed) or the
+// aggregate stats/metrics. We pull a fresh, debounced snapshot on these only —
+// never on the `downloadProgress` firehose, which is patched in place from the
+// event payload (see below). This turns "N round-trips per event" into
+// "1 snapshot on mount + O(1) local patches".
+const STRUCTURAL_EVENTS: BackendEventType[] = [
   'downloadStarted',
-  'downloadProgress',
   'downloadCompleted',
   'downloadFailed',
   'downloadCancelled',
@@ -63,14 +65,17 @@ export function DownloadsScreen() {
   const [metrics, setMetrics] = useState<BackendCacheMetrics>(EMPTY_METRICS);
   const [entries, setEntries] = useState<BackendCacheEntry[]>([]);
 
-  // Event-driven, not polling: subscribe to the download/cache mutation events
-  // and pull a fresh snapshot on each. A short trailing coalesce collapses the
-  // burst of `downloadProgress` events into ≤1 refresh per 100ms; when no
-  // downloads are running, zero timers fire.
+  // Payload-driven, not snapshot-per-event:
+  //  • `downloadProgress` (the firehose) patches the matching row in place from
+  //    the event payload (`bytesReceived` / `totalBytes` / `percent`) — zero SDK
+  //    round-trips on the hot path.
+  //  • Structural events (add/remove/evict/clear) schedule ONE debounced
+  //    `list()` + `stats()` + `metrics()` reconcile to pick up rows/aggregates a
+  //    single payload can't describe (e.g. URL on first insert, total size).
   useEffect(() => {
     let cancelled = false;
     let scheduled = false;
-    const refresh = async () => {
+    const reconcile = async () => {
       scheduled = false;
       try {
         const [s, m, e] = await Promise.all([
@@ -84,13 +89,49 @@ export function DownloadsScreen() {
         setEntries(e);
       } catch {}
     };
-    const schedule = () => {
+    const scheduleReconcile = () => {
       if (scheduled || cancelled) return;
       scheduled = true;
-      setTimeout(refresh, 100);
+      setTimeout(reconcile, 100);
     };
-    refresh(); // initial snapshot
-    const unsubs = REFRESH_EVENTS.map(t => cache.on(t, schedule));
+
+    // Hot path: patch the row from the payload. Upsert a minimal row if the
+    // structural reconcile hasn't landed it yet (progress can beat the debounce).
+    // On `downloadProgress`, `sizeBytes` carries bytesReceived and `totalBytes`
+    // the advertised content length (see BackendCacheEvent docs).
+    const onProgress = (event: BackendCacheEvent) => {
+      if (cancelled || !event.key) return;
+      const cachedBytes = event.sizeBytes ?? 0;
+      const totalBytes = event.totalBytes ?? 0;
+      setEntries(prev => {
+        let found = false;
+        const next = prev.map(row => {
+          if (row.key !== event.key) return row;
+          found = true;
+          return {
+            ...row,
+            cachedBytes,
+            totalSize: totalBytes > 0 ? totalBytes : row.totalSize,
+            complete: false,
+          };
+        });
+        if (found) return next;
+        return [
+          ...next,
+          {
+            key: event.key,
+            url: event.key,
+            cachedBytes,
+            totalSize: totalBytes,
+            complete: false,
+          } as BackendCacheEntry,
+        ];
+      });
+    };
+
+    reconcile(); // initial snapshot on mount
+    const unsubs = STRUCTURAL_EVENTS.map(t => cache.on(t, scheduleReconcile));
+    unsubs.push(cache.on('downloadProgress', onProgress));
     return () => {
       cancelled = true;
       unsubs.forEach(u => u());

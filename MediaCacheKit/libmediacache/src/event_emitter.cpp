@@ -23,16 +23,24 @@ std::function<void()> EventEmitter::on(EventType type, EventListener listener) {
     };
 }
 
-std::function<void()> EventEmitter::onForKey(EventType type, const std::string& key, EventListener listener) {
+std::function<void()> EventEmitter::onForKey(EventType type, const std::string& key, EventListener listener,
+                                             bool wantsRanges) {
     const ListenerId id = nextId_.fetch_add(1, std::memory_order_relaxed);
     {
         std::lock_guard<std::mutex> lock(mutex_);
         perKey_[type][key].push_back(Slot{id, std::move(listener)});
+        if (wantsRanges) rangeWanters_[key]++;
     }
     // Hold the key by value so the unsubscribe lambda is safe to call after
     // the original `key` argument goes out of scope on the caller side.
-    return [this, type, key, id]() {
+    return [this, type, key, id, wantsRanges]() {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (wantsRanges) {
+            auto rwIt = rangeWanters_.find(key);
+            if (rwIt != rangeWanters_.end() && --rwIt->second <= 0) {
+                rangeWanters_.erase(rwIt);
+            }
+        }
         auto outerIt = perKey_.find(type);
         if (outerIt == perKey_.end()) return;
         auto& byKey = outerIt->second;
@@ -98,6 +106,12 @@ bool EventEmitter::hasListenersFor(EventType type, const std::string& key) const
     if (pit == perKey_.end()) return false;
     auto kit = pit->second.find(key);
     return kit != pit->second.end() && !kit->second.empty();
+}
+
+bool EventEmitter::keyWantsRanges(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = rangeWanters_.find(key);
+    return it != rangeWanters_.end() && it->second > 0;
 }
 
 void EventEmitter::removeAllListeners(EventType type) {

@@ -498,93 +498,10 @@ class Handle internal constructor(
         options: SubscribeOptions,
         listener: (CacheEvent) -> Unit,
     ): (CacheEvent) -> Unit {
-        // Fast-path: no gate configured → deliver everything, skipping the
-        // per-event allocation so the Handle.on hot path stays a single
-        // virtual call. `leading`/`trailing` only matter once a gate is set,
-        // so they're not consulted here (matches JS / Dart).
-        if (options.everyMs <= 0L && options.deltaPercent <= 0.0 &&
-            options.deltaBytes <= 0L) {
-            return listener
-        }
-        val state = ThrottleState()
-        val leading = options.leading
-        val trailing = options.trailing
-        return inner@{ event ->
-            if (trailing && isTerminalDownloadEvent(event.type)) {
-                listener(event)
-                return@inner
-            }
-            if (state.shouldDeliver(event, options, leading)) {
-                listener(event)
-            }
-        }
-    }
-
-    /**
-     * Terminal download events that bypass any configured throttle so
-     * a progress-bar consumer never misses the final tick. Matches
-     * Swift's `isTerminal(_:)` and the JS terminal-bypass list.
-     * `CACHE_HIT` / `CACHE_STORED` are NOT terminal — they're regular
-     * cache-lifecycle events that the caller can throttle if they want.
-     */
-    private fun isTerminalDownloadEvent(type: Int): Boolean {
-        return type == MediaCache.EventType.DOWNLOAD_COMPLETED ||
-               type == MediaCache.EventType.DOWNLOAD_FAILED ||
-               type == MediaCache.EventType.DOWNLOAD_CANCELLED
-    }
-
-    /**
-     * Per-subscription throttle state. Allocated once per `on(...)`
-     * call; the gating closure mutates the fields under its own lock
-     * (events can fan out from multiple JNI threads concurrently).
-     * Mirrors Swift's `ThrottleState`.
-     */
-    private class ThrottleState {
-        private val lock = Any()
-        private var lastDeliveryMs: Long = 0L
-        private var lastPercent: Double = -1.0
-        private var lastBytes: Long = -1L
-        private var anyDelivered = false
-
-        fun shouldDeliver(
-            event: CacheEvent,
-            options: SubscribeOptions,
-            leading: Boolean,
-        ): Boolean = synchronized(lock) {
-            val nowMs = System.currentTimeMillis()
-
-            // Always deliver the first matching event when `leading`.
-            // After that point the rate gates take over.
-            if (!anyDelivered && leading) {
-                stamp(event, nowMs)
-                return@synchronized true
-            }
-
-            var pass = false
-            if (options.everyMs > 0L &&
-                nowMs - lastDeliveryMs >= options.everyMs) {
-                pass = true
-            }
-            if (options.deltaPercent > 0.0 &&
-                kotlin.math.abs(event.percent - lastPercent) >=
-                    options.deltaPercent - 1e-9) {
-                pass = true
-            }
-            if (options.deltaBytes > 0L &&
-                kotlin.math.abs(event.bytesReceived - lastBytes) >=
-                    options.deltaBytes) {
-                pass = true
-            }
-            if (pass) stamp(event, nowMs)
-            pass
-        }
-
-        private fun stamp(event: CacheEvent, nowMs: Long) {
-            anyDelivered = true
-            lastDeliveryMs = nowMs
-            lastPercent = event.percent
-            lastBytes = event.bytesReceived
-        }
+        // Delegate to the shared module-level throttler so per-handle
+        // `Handle.on` and cache-level `MediaCache.on(options)` apply
+        // identical gating.
+        return wrapCacheEventThrottle(options, listener)
     }
 }
 
@@ -601,3 +518,100 @@ internal fun MediaCache.makeHandle(
     deferred: Deferred<CachedMedia?>,
     scope: CoroutineScope,
 ): Handle = Handle(this, url, key, deferred, scope)
+
+// ─── Shared subscription throttler ────────────────────────────────────────
+//
+// Used by both per-handle `Handle.on(_, options, _)` and cache-level
+// `MediaCache.on(_, options, _)` so the throttle contract (everyMs /
+// deltaPercent / deltaBytes OR-gate, leading, trailing) is identical no
+// matter where a listener is attached. Mirrors the Swift `makeThrottledListener`
+// helper and the JS `makeThrottled`.
+
+/**
+ * Terminal download events that bypass any configured throttle so a
+ * progress-bar consumer never misses the final tick. `CACHE_HIT` /
+ * `CACHE_STORED` are NOT terminal — regular cache-lifecycle events that the
+ * caller may throttle if desired.
+ */
+private fun mckIsTerminalDownloadEvent(type: Int): Boolean {
+    return type == MediaCache.EventType.DOWNLOAD_COMPLETED ||
+           type == MediaCache.EventType.DOWNLOAD_FAILED ||
+           type == MediaCache.EventType.DOWNLOAD_CANCELLED
+}
+
+/**
+ * Per-subscription throttle state. Allocated once per `on(...)` call; the
+ * gating closure mutates the fields under its own lock (events can fan out
+ * from multiple JNI threads concurrently).
+ */
+private class MckThrottleState {
+    private val lock = Any()
+    private var lastDeliveryMs: Long = 0L
+    private var lastPercent: Double = -1.0
+    private var lastBytes: Long = -1L
+    private var anyDelivered = false
+
+    fun shouldDeliver(
+        event: CacheEvent,
+        options: SubscribeOptions,
+        leading: Boolean,
+    ): Boolean = synchronized(lock) {
+        val nowMs = System.currentTimeMillis()
+
+        if (!anyDelivered && leading) {
+            stamp(event, nowMs)
+            return@synchronized true
+        }
+
+        var pass = false
+        if (options.everyMs > 0L &&
+            nowMs - lastDeliveryMs >= options.everyMs) {
+            pass = true
+        }
+        if (options.deltaPercent > 0.0 &&
+            kotlin.math.abs(event.percent - lastPercent) >=
+                options.deltaPercent - 1e-9) {
+            pass = true
+        }
+        if (options.deltaBytes > 0L &&
+            kotlin.math.abs(event.bytesReceived - lastBytes) >=
+                options.deltaBytes) {
+            pass = true
+        }
+        if (pass) stamp(event, nowMs)
+        pass
+    }
+
+    private fun stamp(event: CacheEvent, nowMs: Long) {
+        anyDelivered = true
+        lastDeliveryMs = nowMs
+        lastPercent = event.percent
+        lastBytes = event.bytesReceived
+    }
+}
+
+/**
+ * Wrap [listener] with the throttle rules in [options]. Returns [listener]
+ * unchanged when no gate is configured (fast path).
+ */
+internal fun wrapCacheEventThrottle(
+    options: SubscribeOptions,
+    listener: (CacheEvent) -> Unit,
+): (CacheEvent) -> Unit {
+    if (options.everyMs <= 0L && options.deltaPercent <= 0.0 &&
+        options.deltaBytes <= 0L) {
+        return listener
+    }
+    val state = MckThrottleState()
+    val leading = options.leading
+    val trailing = options.trailing
+    return inner@{ event ->
+        if (trailing && mckIsTerminalDownloadEvent(event.type)) {
+            listener(event)
+            return@inner
+        }
+        if (state.shouldDeliver(event, options, leading)) {
+            listener(event)
+        }
+    }
+}

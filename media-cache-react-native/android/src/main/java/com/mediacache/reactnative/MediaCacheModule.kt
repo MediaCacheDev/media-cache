@@ -191,6 +191,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     config.getInt("maxConcurrentDownloads") else 0
                 val cleanupIntervalMs = if (config.hasKey("cleanupIntervalMs"))
                     config.getDouble("cleanupIntervalMs").toLong() else 3_600_000L
+                val downloadProgressIntervalMs = if (config.hasKey("downloadProgressIntervalMs"))
+                    config.getInt("downloadProgressIntervalMs") else 100
+                val downloadProgressMinBytes = if (config.hasKey("downloadProgressMinBytes"))
+                    config.getDouble("downloadProgressMinBytes").toLong() else 0L
+                val cacheProgressIntervalMs = if (config.hasKey("cacheProgressIntervalMs"))
+                    config.getInt("cacheProgressIntervalMs") else 100
+                val cacheProgressMinBytes = if (config.hasKey("cacheProgressMinBytes"))
+                    config.getDouble("cacheProgressMinBytes").toLong() else 0L
                 val debug = config.hasKey("debug") && config.getBoolean("debug")
                 val ignoreServerHeaders = config.hasKey("ignoreServerHeaders") && config.getBoolean("ignoreServerHeaders")
                 val includeQueryString = if (config.hasKey("includeQueryString")) config.getBoolean("includeQueryString") else true
@@ -324,6 +332,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     defaultTTL = defaultTTL,
                     maxConcurrentDownloads = maxConcurrentDownloads,
                     cleanupIntervalMs = cleanupIntervalMs,
+                    downloadProgressIntervalMs = downloadProgressIntervalMs,
+                    downloadProgressMinBytes = downloadProgressMinBytes,
+                    cacheProgressIntervalMs = cacheProgressIntervalMs,
+                    cacheProgressMinBytes = cacheProgressMinBytes,
                     debug = debug,
                     ignoreServerHeaders = ignoreServerHeaders,
                     retry = retryConfig,
@@ -1766,6 +1778,23 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         params.putDouble("percent", percent)
                         params.putDouble("bytesReceived", bytesReceived.toDouble())
                         params.putDouble("totalBytes", totalBytes.toDouble())
+                        // Attach the merged byte ranges on cacheProgress so a JS
+                        // buffer bar renders straight from the single bridge event
+                        // (no JS→native `getBufferedRanges` round-trip). Resolved
+                        // natively here on the emit thread; cheap RangeStore read.
+                        if (type == MediaCache.EventType.CACHE_PROGRESS) {
+                            val raw = NativeBridge.getBufferedRanges(ptr, key)
+                            val arr = Arguments.createArray()
+                            var i = 0
+                            while (i + 1 < raw.size) {
+                                val r = Arguments.createMap()
+                                r.putDouble("start", raw[i].toDouble())
+                                r.putDouble("end", raw[i + 1].toDouble())
+                                arr.pushMap(r)
+                                i += 2
+                            }
+                            params.putArray("ranges", arr)
+                        }
                         try {
                             reactApplicationContext
                                 .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)

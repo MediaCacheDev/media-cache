@@ -2017,7 +2017,7 @@ let result = try await handle.value
 print(result.fromCache)
 
 // Per-item progress + cancel - no key comparison runs in your code:
-handle.on(.downloadProgress, options: SubscribeOptions(every: 100)) { event in
+handle.on(.downloadProgress, options: SubscribeOptions(everyMs: 100)) { event in
     print("\\(event.percent)% - \\(event.bytesReceived)/\\(event.totalBytes) bytes")
 }`;
   }
@@ -2072,7 +2072,7 @@ val result = handle.await()
 println(result.fromCache)
 
 // Per-item progress + cancel - no key comparison runs in your code:
-handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(every = 100)) { event ->
+handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(everyMs = 100)) { event ->
     println("\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes")
 }`;
   }
@@ -2177,7 +2177,7 @@ print(result?.fromCache);
 final handle = cache.getLive('https://cdn.example.com/photo.jpg');
 handle.on(EventType.downloadProgress, (event) {
   print('\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes');
-}, options: const SubscribeOptions(every: 100));
+}, options: const SubscribeOptions(everyMs: 100));
 final entry = await handle.asFuture;
 print(entry?.src);`;
   }
@@ -2253,7 +2253,7 @@ ${optsIndented}
 
 const off = handle.on("downloadProgress", (event) => {
   console.log(\`\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes\`);
-}, { every: 100 });
+}, { everyMs: 100 });
 
 const entry = await handle;    // Handle is thenable
 console.log(entry?.src);
@@ -2271,7 +2271,7 @@ console.log(result.src);                 // serveable URL
 // Per-item progress / cancel / setPriority - no listener-side key filtering:
 handle.on("downloadProgress", (event) => {
   console.log(\`\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes\`);
-}, { every: 100 });`;
+}, { everyMs: 100 });`;
 }
 
 function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): GeneratedCode {
@@ -2808,7 +2808,7 @@ const handle = MediaCache.getLive({
 });
 const off = handle.on('downloadProgress', (e) => {
   console.log(\`\${e.percent}% - \${e.bytesReceived}/\${e.totalBytes} bytes\`);
-}, { every: 100 });
+}, { everyMs: 100 });
 const entry = await handle;  // Handle is awaitable
 off();`,
       perItem: generatePerItemCode(ctx, opts),

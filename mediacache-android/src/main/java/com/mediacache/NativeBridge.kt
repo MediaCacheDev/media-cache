@@ -25,6 +25,27 @@ interface KeyedEventCallback {
     )
 }
 
+/**
+ * Per-key event callback that additionally carries the merged cached byte
+ * `ranges` in the payload (flattened `[start0, end0, start1, end1, …]`), so a
+ * buffer bar can render straight from the event with no `getBufferedRanges`
+ * round-trip. Populated only on `CACHE_PROGRESS` subscriptions that opted in
+ * via `wantsRanges` (see [NativeBridge.onEventForKeyRanges]); empty otherwise.
+ * Mirrors the iOS `MCCacheEvent.ranges` field and the web `cacheProgress`
+ * `ranges` payload.
+ */
+interface KeyedRangeEventCallback {
+    fun onEvent(
+        type: Int,
+        key: String,
+        sizeBytes: Long,
+        percent: Double,
+        bytesReceived: Long,
+        totalBytes: Long,
+        ranges: LongArray
+    )
+}
+
 object NativeBridge {
     init { System.loadLibrary("mediacache_jni") }
 
@@ -243,6 +264,23 @@ object NativeBridge {
         key: String,
         eventType: Int,
         callback: KeyedEventCallback
+    ): Int
+
+    /**
+     * Per-key subscription that also delivers the merged cached byte `ranges`
+     * in the payload (see [KeyedRangeEventCallback]). When [wantsRanges] is
+     * true the native side attaches the current range list to every emit (gated
+     * at the C++ `EventEmitter` so ranges are only materialised for opted-in
+     * keys); when false `ranges` is always empty. Used by [MediaCache.onCacheProgress]
+     * to drive a buffer bar without a `getBufferedRanges` round-trip. Returns a
+     * listener id that maps to the same `removeEvent` table as [onEventForKey].
+     */
+    external fun onEventForKeyRanges(
+        ptr: Long,
+        key: String,
+        eventType: Int,
+        wantsRanges: Boolean,
+        callback: KeyedRangeEventCallback
     ): Int
 
     /**

@@ -1251,6 +1251,100 @@ Java_com_mediacache_NativeBridge_onEventForKey(
     return listenerId;
 }
 
+// ─── Per-key event subscription with ranges in payload ────────────────────
+//
+// Like `onEventForKey`, but the callback (`KeyedRangeEventCallback`) also
+// receives the merged cached byte `ranges` (flattened long[] of start,end
+// pairs). `wantsRanges` is threaded to the C++ `EventEmitter::onForKey` so the
+// core only materialises ranges for opted-in keys; when false the array is
+// always empty. Mirrors the iOS `onForKey:wantsRanges:` path.
+JNIEXPORT jint JNICALL
+Java_com_mediacache_NativeBridge_onEventForKeyRanges(
+        JNIEnv* env, jobject, jlong ptr,
+        jstring key, jint eventType, jboolean wantsRanges, jobject callback) {
+    if (!g_jvm) env->GetJavaVM(&g_jvm);
+
+    auto* cache = toCache(ptr);
+    jobject globalCallback = env->NewGlobalRef(callback);
+    jclass cls = env->GetObjectClass(callback);
+    // `KeyedRangeEventCallback.onEvent(type, key, sizeBytes, percent,
+    //  bytesReceived, totalBytes, ranges)`
+    jmethodID method = env->GetMethodID(cls, "onEvent", "(ILjava/lang/String;JDJJ[J)V");
+    env->DeleteLocalRef(cls);
+
+    int listenerId;
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        listenerId = g_nextListenerId++;
+    }
+
+    const char* keyChars = env->GetStringUTFChars(key, nullptr);
+    std::string keyStr(keyChars ? keyChars : "");
+    env->ReleaseStringUTFChars(key, keyChars);
+
+    auto unsub = cache->eventEmitter().onForKey(
+        static_cast<mediacache::EventType>(eventType),
+        keyStr,
+        [globalCallback, method](const mediacache::CacheEvent& event) {
+            JNIEnv* env = nullptr;
+            bool attached = false;
+            int status = g_jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
+            if (status == JNI_EDETACHED) {
+                g_jvm->AttachCurrentThread(&env, nullptr);
+                attached = true;
+            }
+            if (!env) return;
+
+            jstring key = env->NewStringUTF(event.key.c_str());
+
+            std::vector<jlong> flat;
+            flat.reserve(event.ranges.size() * 2);
+            for (const auto& r : event.ranges) {
+                flat.push_back(r.start);
+                flat.push_back(r.end);
+            }
+            jlongArray ranges = env->NewLongArray(static_cast<jsize>(flat.size()));
+            if (ranges && !flat.empty()) {
+                env->SetLongArrayRegion(ranges, 0,
+                    static_cast<jsize>(flat.size()), flat.data());
+            }
+
+            env->CallVoidMethod(globalCallback, method,
+                static_cast<jint>(event.type), key,
+                static_cast<jlong>(event.sizeBytes), event.percent,
+                static_cast<jlong>(event.bytesReceived),
+                static_cast<jlong>(event.totalBytes), ranges);
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(key);
+            if (ranges) env->DeleteLocalRef(ranges);
+
+            if (attached) g_jvm->DetachCurrentThread();
+        },
+        wantsRanges == JNI_TRUE);
+
+    {
+        std::lock_guard<std::mutex> lock(g_listenerMutex);
+        g_unsubscribers[listenerId] = [unsub = std::move(unsub), globalCallback]() {
+            unsub();
+            JNIEnv* env = nullptr;
+            if (g_jvm) {
+                bool attached = false;
+                int status = g_jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
+                if (status == JNI_EDETACHED) {
+                    g_jvm->AttachCurrentThread(&env, nullptr);
+                    attached = true;
+                }
+                if (env) {
+                    env->DeleteGlobalRef(globalCallback);
+                    if (attached) g_jvm->DetachCurrentThread();
+                }
+            }
+        };
+    }
+
+    return listenerId;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_mediacache_NativeBridge_hasListenersForKey(
         JNIEnv* env, jobject, jlong ptr, jstring key, jint eventType) {

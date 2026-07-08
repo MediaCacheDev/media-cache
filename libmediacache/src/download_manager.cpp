@@ -475,13 +475,21 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
             if (emitter && emitter->hasListenersFor(EventType::DownloadProgress, entry.request.key)) {
                 const int64_t received = totalReceived.load();
                 const int64_t total = contentLength.load();
-                CacheEvent ev{};
-                ev.type = EventType::DownloadProgress;
-                ev.key = entry.request.key;
-                ev.bytesReceived = received;
-                ev.totalBytes = total;  // 0 = unknown (chunked / no Content-Length)
-                ev.percent = total > 0 ? static_cast<double>(received) / static_cast<double>(total) : 0;
-                emitter->emit(ev);
+                const bool terminal = (total > 0 && received >= total);
+                // Emit-side coalescing: same per-key interval + byte-delta gate as
+                // CacheProgress, so a fast download doesn't fire one bridge crossing
+                // per HTTP chunk. Terminal (100%) always flushes.
+                if (downloadProgressGate_.shouldEmit(entry.request.key, received,
+                                                     downloadProgressIntervalMs_,
+                                                     downloadProgressMinBytes_, terminal)) {
+                    CacheEvent ev{};
+                    ev.type = EventType::DownloadProgress;
+                    ev.key = entry.request.key;
+                    ev.bytesReceived = received;
+                    ev.totalBytes = total;  // 0 = unknown (chunked / no Content-Length)
+                    ev.percent = total > 0 ? static_cast<double>(received) / static_cast<double>(total) : 0;
+                    emitter->emit(ev);
+                }
             }
         },
         [&](const HttpResponse& finalResponse) {
@@ -556,6 +564,11 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     if (totalReceived.load() > 0) {
         store_.persistIndex(entry.request.key);
     }
+
+    // Drop the download-progress coalescer state for this key so a subsequent
+    // download (retry / re-fetch) starts fresh with a leading emit. Cheap no-op
+    // when the terminal emit already erased it.
+    downloadProgressGate_.reset(entry.request.key);
 
     return finalResult;
 }
@@ -848,6 +861,12 @@ void DownloadManager::setRetryEventCallback(RetryEventCallback cb) {
 void DownloadManager::setEventEmitter(EventEmitter* emitter) {
     std::lock_guard<std::mutex> lock(mutex_);
     eventEmitter_ = emitter;
+}
+
+void DownloadManager::setDownloadProgressCoalescing(int intervalMs, int64_t minBytes) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    downloadProgressIntervalMs_ = intervalMs;
+    downloadProgressMinBytes_ = minBytes;
 }
 
 int64_t DownloadManager::parseTotalSizeFromHeaders(

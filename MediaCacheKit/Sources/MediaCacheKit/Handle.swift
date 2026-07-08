@@ -439,83 +439,11 @@ public final class Handle: @unchecked Sendable {
         options: SubscribeOptions,
         eventType: EventType
     ) -> @Sendable (CacheEvent) -> Void {
-        // Fast-path: no gate configured → deliver everything. `leading` /
-        // `trailing` only matter once a gate is set, so they're not consulted
-        // here (matches the JS / Dart contract).
-        if options.everyMs <= 0, options.deltaPercent <= 0,
-           options.deltaBytes <= 0 {
-            return handler
-        }
-        let state = ThrottleState(options: options)
-        let leading = options.leading
-        let trailing = options.trailing
-        return { @Sendable event in
-            // Terminal events bypass throttling when `trailing` (the default).
-            if trailing, Self.isTerminal(event.type) {
-                handler(event)
-                return
-            }
-            if state.shouldDeliver(event: event, leading: leading) {
-                handler(event)
-            }
-        }
-    }
-
-    private static func isTerminal(_ type: EventType) -> Bool {
-        switch type {
-        case .downloadCompleted, .downloadFailed, .downloadCancelled:
-            return true
-        default:
-            return false
-        }
-    }
-
-    /// Per-subscription throttle state. Allocates once per `on(...)`
-    /// call; the throttled closure mutates the fields under its own
-    /// lock.
-    private final class ThrottleState: @unchecked Sendable {
-        private let options: SubscribeOptions
-        private let lock = NSLock()
-        private var lastDeliveryMs: Int64 = 0
-        private var lastPercent: Double = -1
-        private var lastBytes: Int64 = -1
-        private var anyDelivered = false
-
-        init(options: SubscribeOptions) { self.options = options }
-
-        func shouldDeliver(event: CacheEvent, leading: Bool) -> Bool {
-            lock.lock(); defer { lock.unlock() }
-            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-
-            // Always deliver the first matching event when leading.
-            if !anyDelivered, leading {
-                stamp(event: event, nowMs: nowMs)
-                return true
-            }
-
-            var pass = false
-            if options.everyMs > 0,
-               nowMs - lastDeliveryMs >= Int64(options.everyMs) {
-                pass = true
-            }
-            if options.deltaPercent > 0,
-               abs(event.percent - lastPercent) >= options.deltaPercent - 1e-9 {
-                pass = true
-            }
-            if options.deltaBytes > 0,
-               abs(event.bytesReceived - lastBytes) >= options.deltaBytes {
-                pass = true
-            }
-            if pass { stamp(event: event, nowMs: nowMs) }
-            return pass
-        }
-
-        private func stamp(event: CacheEvent, nowMs: Int64) {
-            anyDelivered = true
-            lastDeliveryMs = nowMs
-            lastPercent = event.percent
-            lastBytes = event.bytesReceived
-        }
+        // Delegate to the shared module-level throttler so cache-level
+        // `MediaCache.on(_:options:handler:)` and per-handle `Handle.on`
+        // apply identical gating.
+        return makeThrottledListener(handler: handler, options: options,
+                                     eventType: eventType)
     }
 
     // MARK: Private — blocking native bridge
@@ -550,5 +478,93 @@ extension MediaCache {
     /// ``MediaCache/get(_:options:)``.
     internal func makeHandle(url: String, options: GetOptions) -> Handle {
         return Handle(cache: self, url: url, options: options)
+    }
+}
+
+// MARK: - Shared subscription throttler
+//
+// Used by both `Handle.on(_:options:handler:)` and cache-level
+// `MediaCache.on(_:options:handler:)` so the throttle contract
+// (everyMs / deltaPercent / deltaBytes OR-gate, leading, trailing) is
+// identical no matter where a listener is attached. Mirrors the JS
+// `makeThrottled` helper.
+
+private func mckIsTerminalEvent(_ type: EventType) -> Bool {
+    switch type {
+    case .downloadCompleted, .downloadFailed, .downloadCancelled:
+        return true
+    default:
+        return false
+    }
+}
+
+/// Per-subscription throttle state. Allocates once per subscription; the
+/// throttled closure mutates the fields under its own lock.
+private final class MCKThrottleState: @unchecked Sendable {
+    private let options: SubscribeOptions
+    private let lock = NSLock()
+    private var lastDeliveryMs: Int64 = 0
+    private var lastPercent: Double = -1
+    private var lastBytes: Int64 = -1
+    private var anyDelivered = false
+
+    init(options: SubscribeOptions) { self.options = options }
+
+    func shouldDeliver(event: CacheEvent, leading: Bool) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+
+        if !anyDelivered, leading {
+            stamp(event: event, nowMs: nowMs)
+            return true
+        }
+
+        var pass = false
+        if options.everyMs > 0,
+           nowMs - lastDeliveryMs >= Int64(options.everyMs) {
+            pass = true
+        }
+        if options.deltaPercent > 0,
+           abs(event.percent - lastPercent) >= options.deltaPercent - 1e-9 {
+            pass = true
+        }
+        if options.deltaBytes > 0,
+           abs(event.bytesReceived - lastBytes) >= options.deltaBytes {
+            pass = true
+        }
+        if pass { stamp(event: event, nowMs: nowMs) }
+        return pass
+    }
+
+    private func stamp(event: CacheEvent, nowMs: Int64) {
+        anyDelivered = true
+        lastDeliveryMs = nowMs
+        lastPercent = event.percent
+        lastBytes = event.bytesReceived
+    }
+}
+
+/// Wrap `handler` with the throttle rules in `options`. Returns `handler`
+/// unchanged when no gate is configured (fast path).
+internal func makeThrottledListener(
+    handler: @escaping @Sendable (CacheEvent) -> Void,
+    options: SubscribeOptions,
+    eventType: EventType
+) -> @Sendable (CacheEvent) -> Void {
+    if options.everyMs <= 0, options.deltaPercent <= 0,
+       options.deltaBytes <= 0 {
+        return handler
+    }
+    let state = MCKThrottleState(options: options)
+    let leading = options.leading
+    let trailing = options.trailing
+    return { @Sendable event in
+        if trailing, mckIsTerminalEvent(event.type) {
+            handler(event)
+            return
+        }
+        if state.shouldDeliver(event: event, leading: leading) {
+            handler(event)
+        }
     }
 }

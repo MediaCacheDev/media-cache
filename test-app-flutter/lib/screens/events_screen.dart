@@ -59,8 +59,10 @@ class _EventsScreenState extends State<EventsScreen> {
       _events.insert(0, _logFor(event));
       if (_events.length > 200) _events.removeLast();
     });
-    // Refresh the live metrics card off the same push signal (coalesced).
-    _scheduleMetricsRefresh();
+    // Refresh the aggregate metrics card off the same push signal (coalesced),
+    // but skip the `downloadProgress` firehose — per-chunk ticks don't change
+    // hit/miss/bytes-downloaded totals, so re-pulling metrics on each is waste.
+    if (event.type != EventType.downloadProgress) _scheduleMetricsRefresh();
   }
 
   void _scheduleMetricsRefresh() {

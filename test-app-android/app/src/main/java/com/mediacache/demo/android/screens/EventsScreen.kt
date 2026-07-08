@@ -138,7 +138,12 @@ fun EventsScreen(cache: MediaCache) {
                     ))
                     if (events.size > 200) events.removeAt(events.lastIndex)
                 }
-                if (metricsRefreshScheduled.compareAndSet(false, true)) {
+                // Refresh the aggregate metrics card (coalesced), but skip the
+                // progress firehoses — per-chunk ticks don't move hit/miss/
+                // download totals, so re-pulling metrics on each is waste.
+                if (type != MediaCache.EventType.DOWNLOAD_PROGRESS &&
+                    type != MediaCache.EventType.CACHE_PROGRESS &&
+                    metricsRefreshScheduled.compareAndSet(false, true)) {
                     scope.launch {
                         delay(200)
                         metricsRefreshScheduled.set(false)

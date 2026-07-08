@@ -39,7 +39,8 @@ import type {
   SignedUrlResolver,
 } from './types';
 import { isPutFilePath } from './types';
-import { Handle, createHandle } from './Handle';
+import { Handle, createHandle, makeThrottled } from './Handle';
+import type { SubscribeOptions } from './Handle';
 
 /**
  * Parse the public `bitrate` string into the wire pair the native
@@ -391,6 +392,10 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     defaultTTL: config.defaultTTL ?? -1,
     maxConcurrentDownloads: config.maxConcurrentDownloads ?? 0,
     cleanupIntervalMs: config.cleanupIntervalMs ?? 3_600_000,
+    downloadProgressIntervalMs: config.downloadProgressIntervalMs ?? 100,
+    downloadProgressMinBytes: config.downloadProgressMinBytes ?? 0,
+    cacheProgressIntervalMs: config.cacheProgressIntervalMs ?? 100,
+    cacheProgressMinBytes: config.cacheProgressMinBytes ?? 0,
     debug: config.debug ?? false,
     retryConfigJson: config.retry ? JSON.stringify(config.retry) : null,
     evictionPolicy: config.evictionPolicy ?? 'decay',
@@ -1194,15 +1199,24 @@ export class MediaCache {
     this._nm.sessionPlayerIdle(this._instanceId, sessionId);
   }
 
-  on(eventType: EventType, callback: (event: CacheEvent) => void): () => void {
+  on(
+    eventType: EventType,
+    callback: (event: CacheEvent) => void,
+    options?: SubscribeOptions,
+  ): () => void {
     this.ensureAlive();
     const typeNum = EVENT_TYPE_MAP[eventType];
+
+    // Client-side throttle — same `everyMs` / `deltaPercent` / `deltaBytes`
+    // OR-gate as `Handle.on`. Terminal events bypass throttling. No-op when
+    // `options` is undefined (fast path returns the listener unchanged).
+    const gated = makeThrottled(callback, options);
 
     let listenerId: number | undefined;
     const emitter = new NativeEventEmitter(this._nm as any);
     const sub = emitter.addListener('MediaCacheEvent', (data: any) => {
       if (data.instanceId === this._instanceId && data.type === typeNum) {
-        callback({
+        gated({
           type: eventType,
           key: data.key,
           sizeBytes: data.sizeBytes,
@@ -1212,6 +1226,11 @@ export class MediaCache {
           // for older builds keeps the event shape stable.
           bytesReceived: data.bytesReceived ?? 0,
           totalBytes: data.totalBytes ?? 0,
+          // `ranges` rides `cacheProgress` events on bridges that attach
+          // them; undefined elsewhere. Payload-driven buffer bar.
+          ranges: Array.isArray(data.ranges)
+            ? data.ranges.map((r: any) => ({ start: r.start, end: r.end }))
+            : undefined,
         });
       }
     });

@@ -72,6 +72,10 @@ class MediaCache {
     configPtr.ref.defaultTTL = config.defaultTTL ?? -1;
     configPtr.ref.maxConcurrentDownloads = config.maxConcurrentDownloads;
     configPtr.ref.cleanupIntervalMs = config.cleanupIntervalMs;
+    configPtr.ref.downloadProgressIntervalMs = config.downloadProgressIntervalMs;
+    configPtr.ref.downloadProgressMinBytes = config.downloadProgressMinBytes;
+    configPtr.ref.cacheProgressIntervalMs = config.cacheProgressIntervalMs;
+    configPtr.ref.cacheProgressMinBytes = config.cacheProgressMinBytes;
     configPtr.ref.debug = config.debug ? 1 : 0;
     configPtr.ref.http = nullptr;
 
@@ -2079,12 +2083,16 @@ class MediaCache {
           // totalBytes = totalSize (0 = unknown → fall back to the entry).
           final cached = e.bytesReceived;
           final total = e.totalBytes > 0 ? e.totalBytes : await getTotalSize(key);
+          // Mobile plugins ride the merged ranges on the payload; only the
+          // desktop FFI push path (which can't cheaply attach the full array
+          // to the C ABI event) falls back to a lazy round-trip.
+          final ranges = e.ranges ?? await bufferedRanges(key);
           return CacheProgress(
             key: key,
             cachedBytes: cached,
             totalSize: total,
             percent: total > 0 ? (cached / total) * 100.0 : 0.0,
-            ranges: await bufferedRanges(key),
+            ranges: ranges,
           );
         });
   }
@@ -2222,13 +2230,13 @@ void Function(CacheEvent) _makeThrottled(
   void Function(CacheEvent) listener,
   SubscribeOptions? opts,
 ) {
-  final every = opts?.every ?? 0;
+  final everyMs = opts?.everyMs ?? 0;
   final deltaPercent = opts?.deltaPercent ?? 0;
   final deltaBytes = opts?.deltaBytes ?? 0;
   final leading = opts?.leading ?? true;
   final trailing = opts?.trailing ?? true;
 
-  if (every <= 0 && deltaPercent <= 0 && deltaBytes <= 0) return listener;
+  if (everyMs <= 0 && deltaPercent <= 0 && deltaBytes <= 0) return listener;
 
   var lastAt = 0;
   var lastPercent = double.negativeInfinity;
@@ -2256,7 +2264,7 @@ void Function(CacheEvent) _makeThrottled(
     }
 
     var allow = false;
-    if (every > 0 && now - lastAt >= every) allow = true;
+    if (everyMs > 0 && now - lastAt >= everyMs) allow = true;
     if (!allow && event.type == EventType.downloadProgress) {
       final pct = event.percent;
       final bytes = event.bytesReceived;

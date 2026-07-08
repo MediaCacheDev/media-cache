@@ -12,9 +12,11 @@ import type { CacheStats, CacheMetrics, CacheEntry, EventType } from 'capacitor-
 import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
 
-// Cache-mutating events that should refresh the download snapshot. Driven by
-// native push (MediaCache.on + the MediaCacheEvent listener) — no polling timer.
-const REFRESH_EVENTS: EventType[] = [
+// Event types we arm native emission for. `downloadProgress` (the firehose) is
+// patched into the matching row from its payload — never re-pulls; the rest are
+// structural (rows added/removed, aggregates change) and trigger one debounced
+// snapshot reconcile. All are armed so the native side actually emits them.
+const ARMED_EVENTS: EventType[] = [
   'downloadStarted',
   'downloadProgress',
   'downloadCompleted',
@@ -40,14 +42,15 @@ const DownloadsPage: React.FC = () => {
   const listenerIdsRef = useRef<string[]>([]);
   const pluginHandleRef = useRef<any>(null);
 
-  // Event-driven, not polling: arm native emission for the mutation events,
-  // then re-pull the snapshot on each. A short trailing coalesce collapses the
-  // burst of `downloadProgress` events into ≤1 refresh per 100ms; the UI is
-  // idle when nothing is downloading.
+  // Payload-driven, not snapshot-per-event:
+  //  • `downloadProgress` patches the matching row in place from the payload
+  //    (`bytesReceived` / `totalBytes`) — zero round-trips on the hot path.
+  //  • Structural events schedule ONE debounced snapshot reconcile to pick up
+  //    rows/aggregates a single payload can't describe (URL, total size, stats).
   useEffect(() => {
     let cancelled = false;
     let scheduled = false;
-    const refresh = async () => {
+    const reconcile = async () => {
       scheduled = false;
       try {
         const [s, m, e] = await Promise.all([
@@ -61,15 +64,41 @@ const DownloadsPage: React.FC = () => {
         setEntries(e.entries);
       } catch {}
     };
-    const schedule = () => {
+    const scheduleReconcile = () => {
       if (scheduled || cancelled) return;
       scheduled = true;
-      setTimeout(refresh, 100);
+      setTimeout(reconcile, 100);
+    };
+
+    // Hot path: patch the row from the payload. Upsert a minimal row if the
+    // debounced reconcile hasn't landed it yet (progress can beat the debounce).
+    const patchProgress = (data: any) => {
+      if (cancelled || !data.key) return;
+      const cachedBytes: number = data.bytesReceived ?? data.sizeBytes ?? 0;
+      const totalBytes: number = data.totalBytes ?? 0;
+      setEntries((prev) => {
+        let found = false;
+        const next = prev.map((row) => {
+          if (row.key !== data.key) return row;
+          found = true;
+          return {
+            ...row,
+            cachedBytes,
+            totalSize: totalBytes > 0 ? totalBytes : row.totalSize,
+            complete: false,
+          };
+        });
+        if (found) return next;
+        return [
+          ...next,
+          { key: data.key, url: data.key, cachedBytes, totalSize: totalBytes, complete: false } as CacheEntry,
+        ];
+      });
     };
 
     const subscribe = async () => {
       const ids: string[] = [];
-      for (const eventType of REFRESH_EVENTS) {
+      for (const eventType of ARMED_EVENTS) {
         const { listenerId } = await MediaCache.on({ cacheId, eventType });
         ids.push(listenerId);
       }
@@ -78,12 +107,13 @@ const DownloadsPage: React.FC = () => {
         'MediaCacheEvent',
         (data: any) => {
           if (data.cacheId !== cacheId) return;
-          schedule();
+          if (data.type === 'downloadProgress') patchProgress(data);
+          else scheduleReconcile();
         },
       );
     };
 
-    refresh(); // initial snapshot
+    reconcile(); // initial snapshot on mount
     subscribe();
 
     return () => {

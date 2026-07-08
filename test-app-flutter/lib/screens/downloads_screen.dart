@@ -34,6 +34,13 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   CacheMetrics? _metrics;
   List<CacheEntry> _entries = [];
 
+  // Live progress overlay patched from the `downloadProgress` payload (the
+  // firehose) so the per-row buffer bar updates with zero SDK round-trips.
+  // Structural events reconcile the full snapshot; terminal events clear the
+  // overlay so the reconciled entry wins.
+  final Map<String, int> _liveCached = {};
+  final Map<String, int> _liveTotal = {};
+
   @override
   void initState() {
     super.initState();
@@ -55,10 +62,29 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     ];
 
     _refresh();
-    // Event-driven, not polling: the native EventChannel pushes a CacheEvent
-    // for every download/cache mutation (including `downloadProgress`). Coalesce
-    // the burst into ≤1 snapshot refresh per 100ms; idle when nothing downloads.
-    _eventSub = widget.cache.eventStream().listen((_) => _scheduleRefresh());
+    // Payload-driven, not snapshot-per-event: `downloadProgress` patches the
+    // live overlay from its payload (no re-pull); structural events schedule one
+    // debounced snapshot reconcile.
+    _eventSub = widget.cache.eventStream().listen(_onEvent);
+  }
+
+  void _onEvent(CacheEvent e) {
+    if (e.type == EventType.downloadProgress) {
+      if (!mounted || e.key.isEmpty) return;
+      setState(() {
+        _liveCached[e.key] = e.bytesReceived;
+        if (e.totalBytes > 0) _liveTotal[e.key] = e.totalBytes;
+      });
+      return;
+    }
+    // Terminal events: drop the overlay so the reconciled snapshot is authoritative.
+    if (e.type == EventType.downloadCompleted ||
+        e.type == EventType.downloadFailed ||
+        e.type == EventType.downloadCancelled) {
+      _liveCached.remove(e.key);
+      _liveTotal.remove(e.key);
+    }
+    _scheduleRefresh();
   }
 
   void _scheduleRefresh() {
@@ -264,11 +290,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
           ..._tasks.map((task) {
             final entry = _entryForKey(task.key);
-            final progress = entry != null && entry.totalSize > 0
-                ? entry.cachedBytes / entry.totalSize
-                : 0.0;
+            // Prefer the live overlay (patched from the downloadProgress
+            // payload) over the last snapshot so the bar tracks in real time.
+            final liveCached = _liveCached[task.key];
+            final cachedBytes = liveCached ?? entry?.cachedBytes ?? 0;
+            final totalSize = _liveTotal[task.key] ?? entry?.totalSize ?? 0;
+            final progress = totalSize > 0 ? cachedBytes / totalSize : 0.0;
             final isComplete = entry?.complete ?? false;
-            final hasEntry = entry != null;
+            final hasEntry = entry != null || liveCached != null;
 
             return Card(
               margin: const EdgeInsets.only(bottom: 8),
@@ -328,8 +357,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${_formatBytes(entry.cachedBytes)} / '
-                        '${_formatBytes(entry.totalSize)} '
+                        '${_formatBytes(cachedBytes)} / '
+                        '${_formatBytes(totalSize)} '
                         '(${(progress * 100).toStringAsFixed(1)}%)',
                         style: tt.bodySmall,
                       ),

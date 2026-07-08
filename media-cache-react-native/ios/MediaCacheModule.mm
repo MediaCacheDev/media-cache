@@ -2002,11 +2002,11 @@ RCT_EXPORT_METHOD(on:(double)instanceId
             int capturedInstanceId = instId;
 
             auto unsub = cache->on(static_cast<mediacache::EventType>(typeInt),
-                [weakSelf, capturedInstanceId](const mediacache::CacheEvent& event) {
+                [weakSelf, capturedInstanceId, cache](const mediacache::CacheEvent& event) {
                     MediaCacheModule *strongSelf = weakSelf;
                     if (!strongSelf || !strongSelf->_hasListeners) return;
                     NSString *key = [NSString stringWithUTF8String:event.key.c_str()];
-                    NSDictionary *body = @{
+                    NSMutableDictionary *body = [@{
                         @"instanceId": @(capturedInstanceId),
                         @"type": @(static_cast<int>(event.type)),
                         @"key": key,
@@ -2020,7 +2020,23 @@ RCT_EXPORT_METHOD(on:(double)instanceId
                         // do byte-delta gating without a second round-trip.
                         @"bytesReceived": @((double)event.bytesReceived),
                         @"totalBytes": @((double)event.totalBytes),
-                    };
+                    } mutableCopy];
+                    // Attach the merged byte ranges on cacheProgress so a JS
+                    // buffer bar renders straight from the single bridge event
+                    // (no JS→native `getBufferedRanges` round-trip). Resolved
+                    // natively here; cheap RangeStore read. (The cache-level
+                    // `on()` subscription doesn't opt into payload ranges, so
+                    // we fetch them here rather than relying on `event.ranges`.)
+                    if (event.type == mediacache::EventType::CacheProgress) {
+                        auto ranges = cache->getBufferedRanges(event.key);
+                        NSMutableArray *arr =
+                            [NSMutableArray arrayWithCapacity:ranges.size()];
+                        for (const auto& r : ranges) {
+                            [arr addObject:@{ @"start": @((double)r.start),
+                                              @"end": @((double)r.end) }];
+                        }
+                        body[@"ranges"] = arr;
+                    }
                     [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
                 });
 

@@ -93,6 +93,16 @@ final class McConfig extends Struct {
   external Pointer<Utf8> storageAdapterConfigJson;
   external Pointer<Utf8> indexAdapterType;
   external Pointer<Utf8> indexAdapterConfigJson;
+
+  // Progress event coalescing (emit-side). 0 = engine default.
+  @Int32()
+  external int downloadProgressIntervalMs;
+  @Int64()
+  external int downloadProgressMinBytes;
+  @Int32()
+  external int cacheProgressIntervalMs;
+  @Int64()
+  external int cacheProgressMinBytes;
 }
 
 typedef McCreateNative = Pointer<Void> Function(Pointer<McConfig> config);

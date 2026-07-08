@@ -294,7 +294,7 @@ test.describe("DownloadHandle.on(...) throttling", () => {
         () => {
           throttled++;
         },
-        { every: 200, leading: true, trailing: true },
+        { everyMs: 200, leading: true, trailing: true },
       );
       cache.on("downloadProgress", (e: any) => {
         if (e.key === handle.key) unthrottled++;
@@ -303,7 +303,7 @@ test.describe("DownloadHandle.on(...) throttling", () => {
       return { throttled, unthrottled };
     }, url);
 
-    // `every: 200` over a sub-second download should produce far fewer
+    // `everyMs: 200` over a sub-second download should produce far fewer
     // throttled emissions than the unthrottled baseline. We don't pin an
     // exact ratio because both streams depend on browser scheduling and
     // chunk size; the inequality alone proves coalescing is happening.
@@ -327,17 +327,17 @@ test.describe("DownloadHandle.on(...) throttling", () => {
         () => {
           progress++;
         },
-        // `every: 60_000` would, without the terminal-bypass rule, also
+        // `everyMs: 60_000` would, without the terminal-bypass rule, also
         // suppress `downloadCompleted` since it's the same listener
         // contract. The contract guarantees it never does.
-        { every: 60_000, leading: false },
+        { everyMs: 60_000, leading: false },
       );
       handle.on(
         "downloadCompleted",
         () => {
           completed++;
         },
-        { every: 60_000, leading: false, trailing: true },
+        { everyMs: 60_000, leading: false, trailing: true },
       );
       await handle;
       return { progress, completed };
