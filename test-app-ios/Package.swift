@@ -101,6 +101,14 @@ let package = Package(
         // shared tester-plugins/ + its git-ignored third_party/sqlite3/ fetch
         // dir. SQLite is NOT bundled in MediaCacheKit (design §11.4); run
         // `scripts/fetch_sqlite.sh` at the repo root before `swift build`.
+        //
+        // `dist-headers` is an in-package symlink → ../../dist/mediacache-headers
+        // (the flat-header copy emitted by build_xcframework.sh). SwiftPM
+        // rejects a `.headerSearchPath` that lexically escapes the package
+        // root, so we point at the symlink (which lives inside the target)
+        // rather than at `../../dist/...` directly — same trick the sqlite3.c
+        // symlink uses. Run `make build-xcframework` before `swift build` so
+        // the symlink target exists.
         .target(
             name: "DemoPlugins",
             dependencies: ["MediaCacheKit", "CMediaCache"],
@@ -113,7 +121,7 @@ let package = Package(
                 .define("SQLITE_THREADSAFE", to: "1"),
             ],
             cxxSettings: [
-                .headerSearchPath("../../dist/mediacache-headers"),
+                .headerSearchPath("dist-headers"),
                 .headerSearchPath("."),
             ]
         ),

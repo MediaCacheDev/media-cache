@@ -418,14 +418,21 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertEqual(server.requestCount, 1)
     }
 
-    func testNoStoreSkipsCache() async throws{
+    func testNoStoreIsIgnoredAndCached() async throws{
+        // Policy: `no-store` is intentionally ignored — fetching through
+        // MediaCache is treated as intent to cache, so the response is
+        // stored like any other. The second get is therefore a cache hit
+        // and only one HTTP request is made. (Use the `network-only`
+        // strategy to opt out of storage.) See docs/ttl-and-cache-headers.md
+        // and strategy_engine.cpp.
         server.enqueue("no-store-1", headers: ["Cache-Control": "no-store"])
-        server.enqueue("no-store-2", headers: ["Cache-Control": "no-store"])
 
-        try await fetchAssertOk("/nostore.txt")
-        try await fetchAssertOk("/nostore.txt")
+        let r1 = try await fetchAssertOk("/nostore.txt")
+        XCTAssertFalse(r1.fromCache)
 
-        XCTAssertEqual(server.requestCount, 2)
+        let r2 = try await fetchAssertOk("/nostore.txt")
+        XCTAssertTrue(r2.fromCache, "no-store must be ignored — the entry stays cached")
+        XCTAssertEqual(server.requestCount, 1)
     }
 
     func testExplicitTtlZeroOverridesServerMaxAge() async throws{
@@ -517,17 +524,21 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertEqual(server.requestCount, 1)
     }
 
-    func testCacheLevelFalseRespectsNoStore() async throws{
-        // Companion: locks in that ignoreServerHeaders defaults to false
-        // and the cache still honours no-store when the flag isn't set.
+    func testDefaultStillIgnoresNoStore() async throws{
+        // Companion: locks in that even at the default `ignoreServerHeaders`
+        // (false), `no-store` is still ignored. The flag governs whether
+        // *freshness* headers (max-age/no-cache) are consulted — it is not
+        // what makes no-store non-blocking. Only the `network-only` strategy
+        // opts out of storage. See docs/ttl-and-cache-headers.md.
         server.enqueue("no-store-default-1", headers: ["Cache-Control": "no-store"])
-        server.enqueue("no-store-default-2", headers: ["Cache-Control": "no-store"])
 
-        try await fetchAssertOk("/ns-default.txt")
-        try await fetchAssertOk("/ns-default.txt")
+        let r1 = try await fetchAssertOk("/ns-default.txt")
+        XCTAssertFalse(r1.fromCache)
 
-        XCTAssertEqual(server.requestCount, 2,
-            "default ignoreServerHeaders=false must still honour no-store")
+        let r2 = try await fetchAssertOk("/ns-default.txt")
+        XCTAssertTrue(r2.fromCache,
+            "default ignoreServerHeaders=false still ignores no-store (entry cached)")
+        XCTAssertEqual(server.requestCount, 1)
     }
 
     // ─── Stale-While-Revalidate ─────────────────────────────────

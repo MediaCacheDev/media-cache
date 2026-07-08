@@ -263,6 +263,10 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     cfg.defaultTTL = c->default_ttl;
     if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
     if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
+    if (c->download_progress_interval_ms > 0) cfg.downloadProgressIntervalMs = c->download_progress_interval_ms;
+    if (c->download_progress_min_bytes > 0) cfg.downloadProgressMinBytes = c->download_progress_min_bytes;
+    if (c->cache_progress_interval_ms > 0) cfg.cacheProgressIntervalMs = c->cache_progress_interval_ms;
+    if (c->cache_progress_min_bytes > 0) cfg.cacheProgressMinBytes = c->cache_progress_min_bytes;
     cfg.debug = c->debug != 0;
     cfg.ignoreServerHeaders = c->ignore_server_headers != 0;
     if (c->http) {
