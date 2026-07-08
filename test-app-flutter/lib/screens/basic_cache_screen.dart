@@ -31,20 +31,31 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
   CacheStats? _stats;
   List<CacheEntry> _entries = [];
   bool _fetching = false;
-  Timer? _pollTimer;
+  StreamSubscription<CacheEvent>? _eventSub;
+  bool _refreshScheduled = false;
 
   @override
   void initState() {
     super.initState();
     _refreshStats();
-    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+    // Live stats via push: the native EventChannel pushes a CacheEvent on every
+    // cache mutation. We coalesce bursts into ≤1 refresh per 150ms instead of
+    // polling on a timer, so the card is idle when the cache is idle.
+    _eventSub = widget.cache.eventStream().listen((_) => _scheduleRefresh());
+  }
+
+  void _scheduleRefresh() {
+    if (_refreshScheduled) return;
+    _refreshScheduled = true;
+    Future.delayed(const Duration(milliseconds: 150), () {
+      _refreshScheduled = false;
       if (mounted) _refreshStats();
     });
   }
 
   @override
   void dispose() {
-    _pollTimer?.cancel();
+    _eventSub?.cancel();
     super.dispose();
   }
 

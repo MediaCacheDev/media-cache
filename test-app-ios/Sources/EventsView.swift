@@ -10,7 +10,9 @@ struct EventsView: View {
         .mediaRequested, .downloadStarted, .downloadProgress,
         .downloadCompleted, .downloadFailed, .downloadCancelled,
         .cacheHit, .cacheMiss, .cacheStored, .cacheEvicted,
-        .cacheExpired, .cacheInvalidated, .cacheCleared, .error
+        .cacheExpired, .cacheInvalidated, .cacheCleared,
+        .entryRevalidated, .cacheProgress, .cacheSyncOrphaned,
+        .cacheSyncCompleted, .error
     ]
 
     var body: some View {
@@ -137,6 +139,10 @@ struct EventsView: View {
         case .cacheExpired:      ("EXPIRED", .gray)
         case .cacheInvalidated:  ("INVALIDATED", .orange)
         case .cacheCleared:      ("CLEARED", .red)
+        case .entryRevalidated:  ("REVALIDATED", .teal)
+        case .cacheProgress:     ("PROGRESS", .cyan)
+        case .cacheSyncOrphaned: ("SYNC ORPHAN", .gray)
+        case .cacheSyncCompleted: ("SYNC DONE", .teal)
         case .error:             ("ERROR", .red)
         @unknown default:        ("UNKNOWN", .gray)
         }

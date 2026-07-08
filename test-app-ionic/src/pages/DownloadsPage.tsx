@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   IonPage,
   IonHeader,
@@ -8,9 +8,23 @@ import {
   IonButton,
 } from '@ionic/react';
 import { MediaCache } from 'capacitor-media-cache';
-import type { CacheStats, CacheMetrics, CacheEntry } from 'capacitor-media-cache';
+import type { CacheStats, CacheMetrics, CacheEntry, EventType } from 'capacitor-media-cache';
 import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
+
+// Cache-mutating events that should refresh the download snapshot. Driven by
+// native push (MediaCache.on + the MediaCacheEvent listener) — no polling timer.
+const REFRESH_EVENTS: EventType[] = [
+  'downloadStarted',
+  'downloadProgress',
+  'downloadCompleted',
+  'downloadFailed',
+  'downloadCancelled',
+  'cacheStored',
+  'cacheEvicted',
+  'cacheInvalidated',
+  'cacheCleared',
+];
 
 function formatBytes(b: number): string {
   if (b < 1024) return `${b} B`;
@@ -23,23 +37,64 @@ const DownloadsPage: React.FC = () => {
   const [stats, setStats] = useState<CacheStats | null>(null);
   const [metrics, setMetrics] = useState<CacheMetrics | null>(null);
   const [entries, setEntries] = useState<CacheEntry[]>([]);
+  const listenerIdsRef = useRef<string[]>([]);
+  const pluginHandleRef = useRef<any>(null);
 
+  // Event-driven, not polling: arm native emission for the mutation events,
+  // then re-pull the snapshot on each. A short trailing coalesce collapses the
+  // burst of `downloadProgress` events into ≤1 refresh per 100ms; the UI is
+  // idle when nothing is downloading.
   useEffect(() => {
+    let cancelled = false;
+    let scheduled = false;
     const refresh = async () => {
+      scheduled = false;
       try {
         const [s, m, e] = await Promise.all([
           MediaCache.getStats({ cacheId }),
           MediaCache.getMetrics({ cacheId }),
           MediaCache.listAll({ cacheId }),
         ]);
+        if (cancelled) return;
         setStats(s);
         setMetrics(m);
         setEntries(e.entries);
       } catch {}
     };
-    refresh();
-    const interval = setInterval(refresh, 500);
-    return () => clearInterval(interval);
+    const schedule = () => {
+      if (scheduled || cancelled) return;
+      scheduled = true;
+      setTimeout(refresh, 100);
+    };
+
+    const subscribe = async () => {
+      const ids: string[] = [];
+      for (const eventType of REFRESH_EVENTS) {
+        const { listenerId } = await MediaCache.on({ cacheId, eventType });
+        ids.push(listenerId);
+      }
+      listenerIdsRef.current = ids;
+      pluginHandleRef.current = await (MediaCache as any).addListener(
+        'MediaCacheEvent',
+        (data: any) => {
+          if (data.cacheId !== cacheId) return;
+          schedule();
+        },
+      );
+    };
+
+    refresh(); // initial snapshot
+    subscribe();
+
+    return () => {
+      cancelled = true;
+      for (const listenerId of listenerIdsRef.current) {
+        MediaCache.removeCacheListener({ cacheId, listenerId }).catch(() => {});
+      }
+      listenerIdsRef.current = [];
+      pluginHandleRef.current?.remove?.();
+      pluginHandleRef.current = null;
+    };
   }, [cacheId]);
 
   const enqueueImages = useCallback(() => {

@@ -11,8 +11,24 @@ import {
   type BackendCacheStats,
   type BackendCacheMetrics,
   type BackendCacheEntry,
+  type BackendEventType,
 } from 'media-cache/react-native';
 import { DemoConfig } from '../cache-context';
+
+// Cache-mutating events that should refresh the download snapshot. We pull a
+// fresh stats/metrics/list on each (rather than polling) so the UI is idle when
+// nothing is downloading and live the instant bytes land.
+const REFRESH_EVENTS: BackendEventType[] = [
+  'downloadStarted',
+  'downloadProgress',
+  'downloadCompleted',
+  'downloadFailed',
+  'downloadCancelled',
+  'cacheStored',
+  'cacheEvicted',
+  'cacheInvalidated',
+  'cacheCleared',
+];
 
 const EMPTY_STATS: BackendCacheStats = {
   totalSize: 0,
@@ -47,22 +63,38 @@ export function DownloadsScreen() {
   const [metrics, setMetrics] = useState<BackendCacheMetrics>(EMPTY_METRICS);
   const [entries, setEntries] = useState<BackendCacheEntry[]>([]);
 
+  // Event-driven, not polling: subscribe to the download/cache mutation events
+  // and pull a fresh snapshot on each. A short trailing coalesce collapses the
+  // burst of `downloadProgress` events into ≤1 refresh per 100ms; when no
+  // downloads are running, zero timers fire.
   useEffect(() => {
+    let cancelled = false;
+    let scheduled = false;
     const refresh = async () => {
+      scheduled = false;
       try {
         const [s, m, e] = await Promise.all([
           cache.stats(),
           cache.metrics(),
           cache.list(),
         ]);
+        if (cancelled) return;
         setStats(s);
         setMetrics(m);
         setEntries(e);
       } catch {}
     };
-    refresh();
-    const interval = setInterval(refresh, 300);
-    return () => clearInterval(interval);
+    const schedule = () => {
+      if (scheduled || cancelled) return;
+      scheduled = true;
+      setTimeout(refresh, 100);
+    };
+    refresh(); // initial snapshot
+    const unsubs = REFRESH_EVENTS.map(t => cache.on(t, schedule));
+    return () => {
+      cancelled = true;
+      unsubs.forEach(u => u());
+    };
   }, [cache]);
 
   const enqueueImages = useCallback(() => {

@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   IonPage,
   IonHeader,
@@ -9,13 +9,23 @@ import {
   IonSpinner,
 } from '@ionic/react';
 import { MediaCache } from 'capacitor-media-cache';
-import type { CachedMedia, CacheStats } from 'capacitor-media-cache';
+import type { CachedMediaWire, CacheStats, EventType } from 'capacitor-media-cache';
 import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
 
+// Events after which the stats card / usage bar should re-pull — keeps the
+// header live via native push instead of a polling timer.
+const STATS_EVENTS: EventType[] = [
+  'downloadCompleted',
+  'cacheStored',
+  'cacheEvicted',
+  'cacheInvalidated',
+  'cacheCleared',
+];
+
 interface CacheItem {
   url: string;
-  result?: CachedMedia;
+  result?: CachedMediaWire;
   loading: boolean;
   elapsedMs?: number;
 }
@@ -34,10 +44,45 @@ const BasicCachePage: React.FC = () => {
   const [stats, setStats] = useState<CacheStats | null>(null);
   const [fetchingAll, setFetchingAll] = useState(false);
 
+  const listenerIdsRef = useRef<string[]>([]);
+  const pluginHandleRef = useRef<any>(null);
+
   const refreshStats = useCallback(async () => {
     const s = await MediaCache.getStats({ cacheId });
     setStats(s);
   }, [cacheId]);
+
+  // Live stats via push: pull once on mount, then whenever a cache-mutating
+  // event fires (from this tab or any other). No polling timer.
+  useEffect(() => {
+    let cancelled = false;
+    const subscribe = async () => {
+      const ids: string[] = [];
+      for (const eventType of STATS_EVENTS) {
+        const { listenerId } = await MediaCache.on({ cacheId, eventType });
+        ids.push(listenerId);
+      }
+      listenerIdsRef.current = ids;
+      pluginHandleRef.current = await (MediaCache as any).addListener(
+        'MediaCacheEvent',
+        (data: any) => {
+          if (data.cacheId !== cacheId || cancelled) return;
+          refreshStats().catch(() => {});
+        },
+      );
+    };
+    refreshStats().catch(() => {});
+    subscribe();
+    return () => {
+      cancelled = true;
+      for (const listenerId of listenerIdsRef.current) {
+        MediaCache.removeCacheListener({ cacheId, listenerId }).catch(() => {});
+      }
+      listenerIdsRef.current = [];
+      pluginHandleRef.current?.remove?.();
+      pluginHandleRef.current = null;
+    };
+  }, [cacheId, refreshStats]);
 
   const fetchOne = useCallback(
     async (index: number) => {
@@ -50,7 +95,7 @@ const BasicCachePage: React.FC = () => {
         const elapsedMs = Date.now() - start;
         setItems((prev) =>
           prev.map((item, i) =>
-            i === index ? { ...item, result, loading: false, elapsedMs } : item,
+            i === index ? { ...item, result: result ?? undefined, loading: false, elapsedMs } : item,
           ),
         );
       } catch {

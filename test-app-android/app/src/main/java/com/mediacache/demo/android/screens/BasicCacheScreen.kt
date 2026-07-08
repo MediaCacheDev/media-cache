@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mediacache.CacheStats
+import com.mediacache.EventCallback
 import com.mediacache.MediaCache
 import com.mediacache.demo.android.DemoConfig
 import com.mediacache.demo.android.urlDisplayName
@@ -54,6 +56,16 @@ private data class FetchResult(
     val cached: Boolean? = null,
 )
 
+// Cache-mutating events after which the stats card should re-pull (push-driven,
+// no polling timer).
+private val BASIC_STATS_EVENTS = listOf(
+    MediaCache.EventType.DOWNLOAD_COMPLETED,
+    MediaCache.EventType.CACHE_STORED,
+    MediaCache.EventType.CACHE_EVICTED,
+    MediaCache.EventType.CACHE_INVALIDATED,
+    MediaCache.EventType.CACHE_CLEARED,
+)
+
 @Composable
 fun BasicCacheScreen(cache: MediaCache) {
     val scope = rememberCoroutineScope()
@@ -63,6 +75,19 @@ fun BasicCacheScreen(cache: MediaCache) {
 
     fun refreshStats() {
         try { stats = cache.stats() } catch (_: Exception) {}
+    }
+
+    // Live stats via push: pull once on entry, then whenever a cache-mutating
+    // event fires (from this tab or any other).
+    DisposableEffect(Unit) {
+        refreshStats()
+        val callback = object : EventCallback {
+            override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                scope.launch { refreshStats() }
+            }
+        }
+        val ids = BASIC_STATS_EVENTS.map { cache.on(it, callback) }
+        onDispose { ids.forEach { cache.removeEventListener(it) } }
     }
 
     LazyColumn(

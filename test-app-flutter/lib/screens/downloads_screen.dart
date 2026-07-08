@@ -28,7 +28,8 @@ class _DownloadTask {
 
 class _DownloadsScreenState extends State<DownloadsScreen> {
   late final List<_DownloadTask> _tasks;
-  Timer? _pollTimer;
+  StreamSubscription<CacheEvent>? _eventSub;
+  bool _refreshScheduled = false;
   CacheStats? _stats;
   CacheMetrics? _metrics;
   List<CacheEntry> _entries = [];
@@ -53,16 +54,25 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       ),
     ];
 
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
-      if (!mounted) return;
-      _refresh();
-    });
     _refresh();
+    // Event-driven, not polling: the native EventChannel pushes a CacheEvent
+    // for every download/cache mutation (including `downloadProgress`). Coalesce
+    // the burst into ≤1 snapshot refresh per 100ms; idle when nothing downloads.
+    _eventSub = widget.cache.eventStream().listen((_) => _scheduleRefresh());
+  }
+
+  void _scheduleRefresh() {
+    if (_refreshScheduled) return;
+    _refreshScheduled = true;
+    Future.delayed(const Duration(milliseconds: 100), () {
+      _refreshScheduled = false;
+      if (mounted) _refresh();
+    });
   }
 
   @override
   void dispose() {
-    _pollTimer?.cancel();
+    _eventSub?.cancel();
     super.dispose();
   }
 

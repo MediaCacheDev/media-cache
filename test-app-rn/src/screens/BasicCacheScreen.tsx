@@ -7,8 +7,23 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import { useCacheBackend, type BackendCachedMedia, type BackendCacheStats } from 'media-cache/react-native';
+import {
+  useCacheBackend,
+  type BackendCachedMedia,
+  type BackendCacheStats,
+  type BackendEventType,
+} from 'media-cache/react-native';
 import { DemoConfig } from '../cache-context';
+
+// Events after which the stats card / usage bar should re-pull — keeps the
+// header live via push instead of a polling timer.
+const STATS_EVENTS: BackendEventType[] = [
+  'downloadCompleted',
+  'cacheStored',
+  'cacheEvicted',
+  'cacheInvalidated',
+  'cacheCleared',
+];
 
 const EMPTY_STATS: BackendCacheStats = {
   totalSize: 0,
@@ -37,9 +52,13 @@ export function BasicCacheScreen() {
     cache.stats().then(setStats).catch(() => {});
   }, [cache]);
 
+  // Live stats via push: refresh once on mount, then whenever a cache-mutating
+  // event fires (from this tab or any other). No polling timer.
   useEffect(() => {
     refreshStats();
-  }, [refreshStats]);
+    const unsubs = STATS_EVENTS.map(t => cache.on(t, () => refreshStats()));
+    return () => unsubs.forEach(u => u());
+  }, [cache, refreshStats]);
 
   const fetchOne = useCallback(
     async (index: number) => {

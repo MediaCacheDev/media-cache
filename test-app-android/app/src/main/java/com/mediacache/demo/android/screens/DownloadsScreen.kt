@@ -26,11 +26,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -39,9 +40,12 @@ import androidx.compose.ui.unit.dp
 import com.mediacache.CacheMetrics
 import com.mediacache.CacheStats
 import com.mediacache.DownloadPriority
+import com.mediacache.EventCallback
 import com.mediacache.MediaCache
 import com.mediacache.demo.android.DemoConfig
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 private data class DownloadItem(
     val key: String,
@@ -50,8 +54,24 @@ private data class DownloadItem(
     val priority: DownloadPriority = DownloadPriority.NORMAL
 )
 
+// Cache-mutating events that should refresh the download snapshot — the
+// event-driven replacement for a polling loop.
+private val DOWNLOAD_REFRESH_EVENTS = listOf(
+    MediaCache.EventType.DOWNLOAD_STARTED,
+    MediaCache.EventType.DOWNLOAD_PROGRESS,
+    MediaCache.EventType.DOWNLOAD_COMPLETED,
+    MediaCache.EventType.DOWNLOAD_FAILED,
+    MediaCache.EventType.DOWNLOAD_CANCELLED,
+    MediaCache.EventType.CACHE_STORED,
+    MediaCache.EventType.CACHE_EVICTED,
+    MediaCache.EventType.CACHE_INVALIDATED,
+    MediaCache.EventType.CACHE_CLEARED,
+    MediaCache.EventType.CACHE_PROGRESS,
+)
+
 @Composable
 fun DownloadsScreen(cache: MediaCache) {
+    val scope = rememberCoroutineScope()
     val downloadItems = remember {
         DemoConfig.IMAGE_URLS.mapIndexed { i, url ->
             DownloadItem(key = url, url = url, label = "Image ${i + 1}")
@@ -60,18 +80,35 @@ fun DownloadsScreen(cache: MediaCache) {
     val cachedBytesMap = remember { mutableStateMapOf<String, Long>() }
     var stats by remember { mutableStateOf<CacheStats?>(null) }
     var metrics by remember { mutableStateOf<CacheMetrics?>(null) }
-    var polling by remember { mutableStateOf(false) }
+    var videoEnqueued by remember { mutableStateOf(false) }
+    val refreshScheduled = remember { AtomicBoolean(false) }
 
-    LaunchedEffect(polling) {
-        while (polling) {
-            downloadItems.forEach { item ->
-                try { cachedBytesMap[item.key] = cache.cachedBytes(item.key) } catch (_: Exception) {}
-            }
-            try { cachedBytesMap[DemoConfig.VIDEO_URL] = cache.cachedBytes(DemoConfig.VIDEO_URL) } catch (_: Exception) {}
-            try { stats = cache.stats() } catch (_: Exception) {}
-            try { metrics = cache.metrics() } catch (_: Exception) {}
-            delay(500)
+    fun refresh() {
+        downloadItems.forEach { item ->
+            try { cachedBytesMap[item.key] = cache.cachedBytes(item.key) } catch (_: Exception) {}
         }
+        try { cachedBytesMap[DemoConfig.VIDEO_URL] = cache.cachedBytes(DemoConfig.VIDEO_URL) } catch (_: Exception) {}
+        try { stats = cache.stats() } catch (_: Exception) {}
+        try { metrics = cache.metrics() } catch (_: Exception) {}
+    }
+
+    // Event-driven, not polling: subscribe to the download/cache mutation events
+    // and coalesce the resulting refreshes to ≤1 per 120ms. Zero work when idle.
+    DisposableEffect(Unit) {
+        refresh()
+        val callback = object : EventCallback {
+            override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                if (refreshScheduled.compareAndSet(false, true)) {
+                    scope.launch {
+                        delay(120)
+                        refreshScheduled.set(false)
+                        refresh()
+                    }
+                }
+            }
+        }
+        val ids = DOWNLOAD_REFRESH_EVENTS.map { cache.on(it, callback) }
+        onDispose { ids.forEach { cache.removeEventListener(it) } }
     }
 
     LazyColumn(
@@ -98,7 +135,6 @@ fun DownloadsScreen(cache: MediaCache) {
                             priority = DownloadPriority.NORMAL
                         )
                     }
-                    polling = true
                 }) {
                     Icon(Icons.Default.CloudDownload, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
@@ -108,7 +144,6 @@ fun DownloadsScreen(cache: MediaCache) {
                 OutlinedButton(
                     onClick = {
                         cache.cancelAllDownloads()
-                        polling = false
                     },
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
@@ -128,7 +163,7 @@ fun DownloadsScreen(cache: MediaCache) {
                     url = DemoConfig.VIDEO_URL,
                     priority = DownloadPriority.LOW
                 )
-                polling = true
+                videoEnqueued = true
             }) {
                 Icon(Icons.Default.Movie, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
@@ -142,7 +177,7 @@ fun DownloadsScreen(cache: MediaCache) {
         }
 
         val videoCached = cachedBytesMap[DemoConfig.VIDEO_URL] ?: 0L
-        if (videoCached > 0 || polling) {
+        if (videoCached > 0 || videoEnqueued) {
             item {
                 DownloadItemCard(
                     label = "Big Buck Bunny (Video)",

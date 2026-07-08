@@ -28,9 +28,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mediacache.CacheMetrics
+import com.mediacache.EventCallback
 import com.mediacache.MediaCache
 import com.mediacache.demo.android.DemoConfig
 import kotlinx.coroutines.delay
@@ -52,17 +54,62 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-private enum class EventType { HIT, MISS, DOWNLOAD, ERROR, CLEAR, FETCH }
+import java.util.concurrent.atomic.AtomicBoolean
 
 private data class CacheEvent(
     val id: Long = System.nanoTime(),
     val timestamp: Long = System.currentTimeMillis(),
-    val type: EventType,
+    val type: Int,
+    val label: String,
+    val color: Color,
     val key: String = "",
-    val detail: String = "",
-    val sizeBytes: Long = 0
+    val sizeBytes: Long = 0,
+    val percent: Double = 0.0,
 )
+
+// Every event type the C++ core can emit, mapped to a label + accent colour.
+private val ALL_EVENT_TYPES = listOf(
+    MediaCache.EventType.MEDIA_REQUESTED,
+    MediaCache.EventType.DOWNLOAD_STARTED,
+    MediaCache.EventType.DOWNLOAD_PROGRESS,
+    MediaCache.EventType.DOWNLOAD_COMPLETED,
+    MediaCache.EventType.DOWNLOAD_FAILED,
+    MediaCache.EventType.DOWNLOAD_CANCELLED,
+    MediaCache.EventType.CACHE_HIT,
+    MediaCache.EventType.CACHE_MISS,
+    MediaCache.EventType.CACHE_STORED,
+    MediaCache.EventType.CACHE_EVICTED,
+    MediaCache.EventType.CACHE_EXPIRED,
+    MediaCache.EventType.CACHE_INVALIDATED,
+    MediaCache.EventType.CACHE_CLEARED,
+    MediaCache.EventType.CACHE_SYNC_ORPHANED,
+    MediaCache.EventType.CACHE_SYNC_COMPLETED,
+    MediaCache.EventType.ERROR,
+    MediaCache.EventType.ENTRY_REVALIDATED,
+    MediaCache.EventType.CACHE_PROGRESS,
+)
+
+private fun eventInfo(type: Int): Pair<String, Color> = when (type) {
+    MediaCache.EventType.MEDIA_REQUESTED -> "REQUESTED" to Color(0xFF2196F3)
+    MediaCache.EventType.DOWNLOAD_STARTED -> "DL STARTED" to Color(0xFF03A9F4)
+    MediaCache.EventType.DOWNLOAD_PROGRESS -> "DL PROGRESS" to Color(0xFF00BCD4)
+    MediaCache.EventType.DOWNLOAD_COMPLETED -> "DL DONE" to Color(0xFF4CAF50)
+    MediaCache.EventType.DOWNLOAD_FAILED -> "DL FAILED" to Color(0xFFF44336)
+    MediaCache.EventType.DOWNLOAD_CANCELLED -> "DL CANCELLED" to Color(0xFFFF9800)
+    MediaCache.EventType.CACHE_HIT -> "HIT" to Color(0xFF8BC34A)
+    MediaCache.EventType.CACHE_MISS -> "MISS" to Color(0xFFFF5722)
+    MediaCache.EventType.CACHE_STORED -> "STORED" to Color(0xFF9C27B0)
+    MediaCache.EventType.CACHE_EVICTED -> "EVICTED" to Color(0xFFFFC107)
+    MediaCache.EventType.CACHE_EXPIRED -> "EXPIRED" to Color(0xFF795548)
+    MediaCache.EventType.CACHE_INVALIDATED -> "INVALIDATED" to Color(0xFF607D8B)
+    MediaCache.EventType.CACHE_CLEARED -> "CLEARED" to Color(0xFFE91E63)
+    MediaCache.EventType.CACHE_SYNC_ORPHANED -> "SYNC ORPHAN" to Color(0xFF607D8B)
+    MediaCache.EventType.CACHE_SYNC_COMPLETED -> "SYNC DONE" to Color(0xFF009688)
+    MediaCache.EventType.ERROR -> "ERROR" to Color(0xFFF44336)
+    MediaCache.EventType.ENTRY_REVALIDATED -> "REVALIDATED" to Color(0xFF009688)
+    MediaCache.EventType.CACHE_PROGRESS -> "PROGRESS" to Color(0xFF00BCD4)
+    else -> "EVENT#$type" to Color(0xFF9E9E9E)
+}
 
 @Composable
 fun EventsScreen(cache: MediaCache) {
@@ -72,47 +119,36 @@ fun EventsScreen(cache: MediaCache) {
     var monitoring by remember { mutableStateOf(true) }
     var lastMetrics by remember { mutableStateOf<CacheMetrics?>(null) }
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss.SSS", Locale.US) }
+    val metricsRefreshScheduled = remember { AtomicBoolean(false) }
 
-    DisposableEffect(Unit) {
-        onDispose { monitoring = false }
-    }
-
-    LaunchedEffect(monitoring) {
-        if (!monitoring) return@LaunchedEffect
-        try { lastMetrics = cache.metrics() } catch (_: Exception) {}
-
-        while (monitoring) {
-            delay(500)
-            try {
-                val current = cache.metrics()
-                val prev = lastMetrics
-                if (prev != null) {
-                    val newHits = current.cacheHits - prev.cacheHits
-                    val newMisses = current.cacheMisses - prev.cacheMisses
-                    val newCompleted = current.completedDownloads - prev.completedDownloads
-                    val newErrors = current.totalErrors - prev.totalErrors
-                    val newFailed = current.failedDownloads - prev.failedDownloads
-                    val byteDelta = current.totalBytesDownloaded - prev.totalBytesDownloaded
-
-                    repeat(newHits.toInt().coerceAtLeast(0)) {
-                        events.add(0, CacheEvent(type = EventType.HIT, detail = "Cache hit", sizeBytes = byteDelta / newHits.coerceAtLeast(1)))
-                    }
-                    repeat(newMisses.toInt().coerceAtLeast(0)) {
-                        events.add(0, CacheEvent(type = EventType.MISS, detail = "Cache miss → network fetch"))
-                    }
-                    repeat(newCompleted.coerceAtLeast(0)) {
-                        events.add(0, CacheEvent(type = EventType.DOWNLOAD, detail = "Download completed", sizeBytes = byteDelta / newCompleted.coerceAtLeast(1).toLong()))
-                    }
-                    repeat(newErrors.toInt().coerceAtLeast(0)) {
-                        events.add(0, CacheEvent(type = EventType.ERROR, detail = "Error occurred"))
-                    }
-                    repeat(newFailed.toInt().coerceAtLeast(0)) {
-                        events.add(0, CacheEvent(type = EventType.ERROR, detail = "Download failed"))
+    // Real push, no polling: subscribe to every event type via the C++
+    // EventEmitter. Each callback appends the actual event to the log and
+    // (coalesced) refreshes the live metrics card. Re-subscribes when the user
+    // toggles `monitoring`.
+    DisposableEffect(monitoring) {
+        if (!monitoring) return@DisposableEffect onDispose { }
+        scope.launch { try { lastMetrics = cache.metrics() } catch (_: Exception) {} }
+        val callback = object : EventCallback {
+            override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                val (label, color) = eventInfo(type)
+                scope.launch {
+                    events.add(0, CacheEvent(
+                        type = type, label = label, color = color,
+                        key = key, sizeBytes = sizeBytes, percent = percent,
+                    ))
+                    if (events.size > 200) events.removeAt(events.lastIndex)
+                }
+                if (metricsRefreshScheduled.compareAndSet(false, true)) {
+                    scope.launch {
+                        delay(200)
+                        metricsRefreshScheduled.set(false)
+                        try { lastMetrics = cache.metrics() } catch (_: Exception) {}
                     }
                 }
-                lastMetrics = current
-            } catch (_: Exception) {}
+            }
         }
+        val ids = ALL_EVENT_TYPES.map { cache.on(it, callback) }
+        onDispose { ids.forEach { cache.removeEventListener(it) } }
     }
 
     LazyColumn(
@@ -123,7 +159,7 @@ fun EventsScreen(cache: MediaCache) {
         item {
             Text("Live Events", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Metrics-driven event stream — trigger operations to see events",
+                "Real-time push events from the native cache (no polling)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -161,8 +197,9 @@ fun EventsScreen(cache: MediaCache) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
+                    // Real cacheHit/cacheMiss/download events flow back through
+                    // the subscription — no synthetic log entries needed.
                     scope.launch {
-                        events.add(0, CacheEvent(type = EventType.FETCH, detail = "Fetching all images..."))
                         DemoConfig.IMAGE_URLS.forEach { url ->
                             try { cache.get(url).await() } catch (_: Exception) {}
                         }
@@ -177,11 +214,19 @@ fun EventsScreen(cache: MediaCache) {
                     DemoConfig.IMAGE_URLS.forEach { url ->
                         cache.enqueueDownload(key = url, url = url)
                     }
-                    events.add(0, CacheEvent(type = EventType.DOWNLOAD, detail = "Enqueued ${DemoConfig.IMAGE_URLS.size} downloads"))
                 }) {
                     Icon(Icons.Default.CloudDownload, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text("Enqueue Downloads")
+                }
+
+                Button(onClick = { monitoring = !monitoring }) {
+                    Icon(
+                        if (monitoring) Icons.Default.Pause else Icons.Default.PlayCircle,
+                        contentDescription = null
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (monitoring) "Pause" else "Resume")
                 }
             }
         }
@@ -195,10 +240,7 @@ fun EventsScreen(cache: MediaCache) {
                 }
 
                 OutlinedButton(
-                    onClick = {
-                        cache.clear()
-                        events.add(0, CacheEvent(type = EventType.CLEAR, detail = "Cache cleared"))
-                    },
+                    onClick = { cache.clear() },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
                     Text("Clear Cache")
@@ -206,8 +248,7 @@ fun EventsScreen(cache: MediaCache) {
 
                 OutlinedButton(onClick = {
                     cache.resetMetrics()
-                    lastMetrics = null
-                    events.add(0, CacheEvent(type = EventType.CLEAR, detail = "Metrics reset"))
+                    scope.launch { try { lastMetrics = cache.metrics() } catch (_: Exception) {} }
                 }) {
                     Text("Reset Metrics")
                 }
@@ -231,18 +272,13 @@ fun EventsScreen(cache: MediaCache) {
 
 @Composable
 private fun EventCard(event: CacheEvent, timeFormat: SimpleDateFormat) {
-    val (bgColor, accentColor) = when (event.type) {
-        EventType.HIT -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) to Color(0xFF4CAF50)
-        EventType.MISS -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.3f) to Color(0xFFFF9800)
-        EventType.DOWNLOAD -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.3f) to Color(0xFF2196F3)
-        EventType.ERROR -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f) to Color(0xFFF44336)
-        EventType.CLEAR -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) to Color(0xFF9E9E9E)
-        EventType.FETCH -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.2f) to Color(0xFF03A9F4)
-    }
+    val accentColor = event.color
 
     Card(
         Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = bgColor)
+        colors = CardDefaults.cardColors(
+            containerColor = accentColor.copy(alpha = 0.12f)
+        )
     ) {
         Row(
             Modifier.padding(10.dp),
@@ -256,7 +292,7 @@ private fun EventCard(event: CacheEvent, timeFormat: SimpleDateFormat) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        event.type.name,
+                        event.label,
                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                         color = accentColor
                     )
@@ -267,23 +303,21 @@ private fun EventCard(event: CacheEvent, timeFormat: SimpleDateFormat) {
                     )
                 }
                 Text(
-                    event.detail,
-                    style = MaterialTheme.typography.bodySmall,
+                    if (event.key.isEmpty()) "—" else event.key.take(60),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (event.key.isNotEmpty()) {
+                if (event.sizeBytes > 0 || event.percent > 0) {
                     Text(
-                        event.key.take(50),
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (event.sizeBytes > 0) {
-                    Text(
-                        formatBytes(event.sizeBytes),
+                        buildString {
+                            if (event.sizeBytes > 0) append(formatBytes(event.sizeBytes))
+                            if (event.percent > 0) {
+                                if (isNotEmpty()) append(" · ")
+                                append("${"%.0f".format(event.percent)}%")
+                            }
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

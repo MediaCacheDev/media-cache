@@ -7,6 +7,13 @@ struct BasicCacheView: View {
     @State private var stats: CacheStats?
     @State private var entries: [CacheEntry] = []
     @State private var isFetchingAll = false
+    @State private var cancellables: [() -> Void] = []
+
+    // Cache-mutating events after which the stats card / entries should re-pull.
+    private static let statsEvents: [EventType] = [
+        .downloadCompleted, .cacheStored, .cacheEvicted,
+        .cacheInvalidated, .cacheCleared
+    ]
 
     var body: some View {
         NavigationStack {
@@ -25,7 +32,26 @@ struct BasicCacheView: View {
                 }
             }
         }
-        .onAppear { refreshStats() }
+        .onAppear { subscribe() }
+        .onDisappear { unsubscribe() }
+    }
+
+    // MARK: - Events (push, no polling)
+
+    private func subscribe() {
+        unsubscribe()
+        refreshStats() // initial snapshot
+        for eventType in Self.statsEvents {
+            let cancel = cache.on(eventType) { _ in
+                DispatchQueue.main.async { refreshStats() }
+            }
+            cancellables.append(cancel)
+        }
+    }
+
+    private func unsubscribe() {
+        for cancel in cancellables { cancel() }
+        cancellables.removeAll()
     }
 
     // MARK: - Sections

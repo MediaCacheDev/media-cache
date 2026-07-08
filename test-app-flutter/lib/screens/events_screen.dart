@@ -27,146 +27,130 @@ class _EventLog {
 }
 
 class _EventsScreenState extends State<EventsScreen> {
-  Timer? _pollTimer;
-  CacheMetrics? _prevMetrics;
+  StreamSubscription<CacheEvent>? _eventSub;
   CacheMetrics? _currentMetrics;
-  int _prevEntryCount = 0;
   final List<_EventLog> _events = [];
+  bool _listening = true;
+  bool _metricsRefreshScheduled = false;
 
   @override
   void initState() {
     super.initState();
-    _initMetrics();
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 750), (_) async {
-      if (!mounted) return;
-      await _detectChanges();
-      _refresh();
-    });
+    _refreshMetrics();
+    _subscribe();
   }
 
-  Future<void> _initMetrics() async {
-    _prevMetrics = await widget.cache.metrics();
-    final entries = await widget.cache.listAll();
-    _prevEntryCount = entries.length;
-    _refresh();
+  void _subscribe() {
+    // Real push, no polling: `eventStream()` is backed by the native
+    // EventChannel and emits an actual CacheEvent for every cache mutation.
+    _eventSub = widget.cache.eventStream().listen(_onEvent);
+    _listening = true;
+  }
+
+  Future<void> _unsubscribe() async {
+    await _eventSub?.cancel();
+    _eventSub = null;
+    _listening = false;
+  }
+
+  void _onEvent(CacheEvent event) {
+    if (!mounted) return;
+    setState(() {
+      _events.insert(0, _logFor(event));
+      if (_events.length > 200) _events.removeLast();
+    });
+    // Refresh the live metrics card off the same push signal (coalesced).
+    _scheduleMetricsRefresh();
+  }
+
+  void _scheduleMetricsRefresh() {
+    if (_metricsRefreshScheduled) return;
+    _metricsRefreshScheduled = true;
+    Future.delayed(const Duration(milliseconds: 200), () {
+      _metricsRefreshScheduled = false;
+      if (mounted) _refreshMetrics();
+    });
   }
 
   @override
   void dispose() {
-    _pollTimer?.cancel();
+    _eventSub?.cancel();
     super.dispose();
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refreshMetrics() async {
     final m = await widget.cache.metrics();
     if (!mounted) return;
-    setState(() {
-      _currentMetrics = m;
-    });
+    setState(() => _currentMetrics = m);
   }
 
-  Future<void> _detectChanges() async {
-    final m = await widget.cache.metrics();
-    final prev = _prevMetrics;
-    if (prev == null) {
-      _prevMetrics = m;
-      return;
+  void _toggleListening() {
+    if (_listening) {
+      _unsubscribe();
+    } else {
+      _subscribe();
     }
-
-    final now = DateTime.now();
-    final entries = await widget.cache.listAll();
-
-    final newHits = m.cacheHits - prev.cacheHits;
-    if (newHits > 0) {
-      _addEvent(_EventLog(
-        time: now,
-        type: 'CACHE HIT',
-        message: '$newHits new cache hit${newHits > 1 ? 's' : ''}',
-        color: Colors.greenAccent,
-        icon: Icons.bolt,
-      ));
-    }
-
-    final newMisses = m.cacheMisses - prev.cacheMisses;
-    if (newMisses > 0) {
-      _addEvent(_EventLog(
-        time: now,
-        type: 'CACHE MISS',
-        message: '$newMisses new cache miss${newMisses > 1 ? 'es' : ''}',
-        color: Colors.orangeAccent,
-        icon: Icons.cloud_off,
-      ));
-    }
-
-    final newBytes = m.totalBytesDownloaded - prev.totalBytesDownloaded;
-    if (newBytes > 0) {
-      _addEvent(_EventLog(
-        time: now,
-        type: 'DOWNLOAD',
-        message: '${_formatBytes(newBytes)} downloaded',
-        color: Colors.cyanAccent,
-        icon: Icons.download,
-      ));
-    }
-
-    final newErrors = m.totalErrors - prev.totalErrors;
-    if (newErrors > 0) {
-      _addEvent(_EventLog(
-        time: now,
-        type: 'ERROR',
-        message: '$newErrors new error${newErrors > 1 ? 's' : ''}',
-        color: Colors.redAccent,
-        icon: Icons.error,
-      ));
-    }
-
-    final newFailed = m.failedDownloads - prev.failedDownloads;
-    if (newFailed > 0) {
-      _addEvent(_EventLog(
-        time: now,
-        type: 'FAILED',
-        message: '$newFailed download${newFailed > 1 ? 's' : ''} failed',
-        color: Colors.red,
-        icon: Icons.cancel,
-      ));
-    }
-
-    final currentEntryCount = entries.length;
-    if (currentEntryCount > _prevEntryCount) {
-      final diff = currentEntryCount - _prevEntryCount;
-      _addEvent(_EventLog(
-        time: now,
-        type: 'STORED',
-        message: '$diff new entr${diff > 1 ? 'ies' : 'y'} cached',
-        color: Colors.purpleAccent,
-        icon: Icons.save,
-      ));
-    } else if (currentEntryCount < _prevEntryCount) {
-      final diff = _prevEntryCount - currentEntryCount;
-      _addEvent(_EventLog(
-        time: now,
-        type: 'EVICTED',
-        message: '$diff entr${diff > 1 ? 'ies' : 'y'} removed',
-        color: Colors.amber,
-        icon: Icons.delete,
-      ));
-    }
-
-    _prevMetrics = m;
-    _prevEntryCount = currentEntryCount;
+    setState(() {});
   }
 
-  void _addEvent(_EventLog event) {
-    _events.insert(0, event);
-    if (_events.length > 200) _events.removeLast();
+  _EventLog _logFor(CacheEvent e) {
+    final (String label, Color color, IconData icon) = switch (e.type) {
+      EventType.mediaRequested => ('REQUESTED', Colors.blueAccent, Icons.search),
+      EventType.downloadStarted =>
+        ('DL STARTED', Colors.lightBlueAccent, Icons.download),
+      EventType.downloadProgress =>
+        ('DL PROGRESS', Colors.cyanAccent, Icons.downloading),
+      EventType.downloadCompleted =>
+        ('DL DONE', Colors.greenAccent, Icons.check_circle),
+      EventType.downloadFailed => ('DL FAILED', Colors.redAccent, Icons.error),
+      EventType.downloadCancelled =>
+        ('DL CANCELLED', Colors.orangeAccent, Icons.cancel),
+      EventType.cacheHit => ('CACHE HIT', Colors.greenAccent, Icons.bolt),
+      EventType.cacheMiss => ('CACHE MISS', Colors.orangeAccent, Icons.cloud_off),
+      EventType.cacheStored => ('STORED', Colors.purpleAccent, Icons.save),
+      EventType.cacheEvicted => ('EVICTED', Colors.amber, Icons.delete),
+      EventType.cacheExpired => ('EXPIRED', Colors.brown, Icons.timer_off),
+      EventType.cacheInvalidated =>
+        ('INVALIDATED', Colors.blueGrey, Icons.block),
+      EventType.cacheCleared =>
+        ('CLEARED', Colors.pinkAccent, Icons.delete_sweep),
+      EventType.entryRevalidated =>
+        ('REVALIDATED', Colors.tealAccent, Icons.sync),
+      EventType.cacheProgress => ('PROGRESS', Colors.cyan, Icons.timeline),
+      EventType.cacheSyncOrphaned =>
+        ('SYNC ORPHAN', Colors.blueGrey, Icons.link_off),
+      EventType.cacheSyncCompleted =>
+        ('SYNC DONE', Colors.tealAccent, Icons.done_all),
+      EventType.error => ('ERROR', Colors.red, Icons.warning),
+    };
+    return _EventLog(
+      time: DateTime.now(),
+      type: label,
+      message: _messageFor(e),
+      color: color,
+      icon: icon,
+    );
+  }
+
+  String _messageFor(CacheEvent e) {
+    final key = e.key.isEmpty
+        ? '—'
+        : (e.key.length > 40 ? '…${e.key.substring(e.key.length - 38)}' : e.key);
+    if (e.type == EventType.downloadProgress || e.type == EventType.cacheProgress) {
+      final total = e.totalBytes > 0 ? _formatBytes(e.totalBytes) : '?';
+      final got = e.bytesReceived > 0 ? e.bytesReceived : e.sizeBytes;
+      return '$key · ${_formatBytes(got)}/$total (${e.percent.toStringAsFixed(0)}%)';
+    }
+    if (e.sizeBytes > 0) return '$key · ${_formatBytes(e.sizeBytes)}';
+    return key;
   }
 
   Future<void> _triggerFetches() async {
+    // No manual refresh needed — the resulting cacheHit/cacheMiss/download
+    // events flow back through the event stream and update the log + metrics.
     for (final url in DemoConfig.imageUrls) {
       await widget.cache.get(url);
     }
-    await _detectChanges();
-    _refresh();
   }
 
   Future<void> _triggerDownloads() async {
@@ -181,14 +165,11 @@ class _EventsScreenState extends State<EventsScreen> {
         DemoConfig.imageUrls[i],
       );
     }
-    _refresh();
   }
 
   Future<void> _resetMetrics() async {
     await widget.cache.resetMetrics();
-    _prevMetrics = await widget.cache.metrics();
-    if (!mounted) return;
-    setState(() => _currentMetrics = _prevMetrics);
+    await _refreshMetrics();
   }
 
   @override
@@ -200,6 +181,11 @@ class _EventsScreenState extends State<EventsScreen> {
       appBar: AppBar(
         title: const Text('Events & Metrics'),
         actions: [
+          IconButton(
+            icon: Icon(_listening ? Icons.pause_circle : Icons.play_circle),
+            onPressed: _toggleListening,
+            tooltip: _listening ? 'Pause (unsubscribe)' : 'Resume (subscribe)',
+          ),
           IconButton(
             icon: const Icon(Icons.restart_alt),
             onPressed: _resetMetrics,

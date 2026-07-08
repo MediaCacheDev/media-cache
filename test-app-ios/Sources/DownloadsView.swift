@@ -1,14 +1,36 @@
 import SwiftUI
 import MediaCacheKit
 
+/// Collapses a burst of push events (esp. `downloadProgress`) into at most one
+/// UI refresh per interval — the event-driven replacement for a polling timer.
+private final class RefreshCoalescer {
+    private var scheduled = false
+    func schedule(after interval: TimeInterval = 0.1, _ work: @escaping () -> Void) {
+        if scheduled { return }
+        scheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + interval) { [weak self] in
+            self?.scheduled = false
+            work()
+        }
+    }
+}
+
 struct DownloadsView: View {
     let cache: MediaCache
     @State private var stats: CacheStats?
     @State private var metrics: CacheMetrics?
     @State private var entries: [CacheEntry] = []
-    @State private var timer: Timer?
+    @State private var cancellables: [() -> Void] = []
+    @State private var coalescer = RefreshCoalescer()
     @State private var isEnqueuing = false
     @State private var isPrefetching = false
+
+    // Cache-mutating events that should refresh the download snapshot.
+    private static let refreshEvents: [EventType] = [
+        .downloadStarted, .downloadProgress, .downloadCompleted,
+        .downloadFailed, .downloadCancelled, .cacheStored,
+        .cacheEvicted, .cacheInvalidated, .cacheCleared
+    ]
 
     var body: some View {
         NavigationStack {
@@ -19,8 +41,8 @@ struct DownloadsView: View {
                 entriesSection
             }
             .navigationTitle("Downloads")
-            .onAppear { startPolling() }
-            .onDisappear { stopPolling() }
+            .onAppear { subscribe() }
+            .onDisappear { unsubscribe() }
         }
     }
 
@@ -160,18 +182,24 @@ struct DownloadsView: View {
         refreshState()
     }
 
-    // MARK: - Polling
+    // MARK: - Events (push, no polling)
 
-    private func startPolling() {
-        refreshState()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-            Task { @MainActor in refreshState() }
+    private func subscribe() {
+        unsubscribe()
+        refreshState() // initial snapshot
+        for eventType in Self.refreshEvents {
+            let cancel = cache.on(eventType) { _ in
+                DispatchQueue.main.async {
+                    coalescer.schedule { refreshState() }
+                }
+            }
+            cancellables.append(cancel)
         }
     }
 
-    private func stopPolling() {
-        timer?.invalidate()
-        timer = nil
+    private func unsubscribe() {
+        for cancel in cancellables { cancel() }
+        cancellables.removeAll()
     }
 
     private func refreshState() {

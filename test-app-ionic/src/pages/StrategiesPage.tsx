@@ -9,7 +9,7 @@ import {
   IonChip,
 } from '@ionic/react';
 import { MediaCache } from 'capacitor-media-cache';
-import type { CacheStrategy, CachedMedia } from 'capacitor-media-cache';
+import type { CacheStrategy, CachedMediaWire } from 'capacitor-media-cache';
 import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
 
@@ -25,7 +25,7 @@ interface HistoryEntry {
   id: number;
   strategy: CacheStrategy;
   url: string;
-  result?: CachedMedia;
+  result?: CachedMediaWire;
   error?: string;
   elapsedMs: number;
 }
@@ -59,8 +59,12 @@ const StrategiesPage: React.FC = () => {
         options: { strategy: selected },
       });
       const elapsedMs = Date.now() - start;
+      // `get()` resolves `null` on a miss that can't hit the network
+      // (e.g. `cache-only` with nothing cached) — surface that explicitly.
       setHistory((prev) => [
-        { id, strategy: selected, url: currentUrl, result, elapsedMs },
+        result
+          ? { id, strategy: selected, url: currentUrl, result, elapsedMs }
+          : { id, strategy: selected, url: currentUrl, error: 'Cache miss (null)', elapsedMs },
         ...prev,
       ]);
     } catch (e: any) {
