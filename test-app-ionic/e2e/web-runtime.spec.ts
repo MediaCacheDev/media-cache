@@ -208,6 +208,19 @@ test.describe('Capacitor Web — Handle (cache.getLive)', () => {
     expect(d.sawLoading).toBe(true);
     expect(d.sawCached).toBe(true);
   });
+
+  test('handle.on cadence: fine everyMs retunes the producer', async ({ page }) => {
+    // Real web coverage now that `MediaCacheWeb.setProgressCadence` forwards
+    // the resolved interval into the JS core emitter — a fine `everyMs`
+    // sibling retunes the JS download producer and the raw sibling sees the
+    // extra ticks, exactly as the native `setProgressCadence` bridge does on
+    // iOS / Android (driven under Maestro).
+    const r = await run(page, 'handle-cadence-retune');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as { retuned?: number; baseline?: number; relaxed?: number };
+    expect(d.retuned!).toBeGreaterThan(d.baseline!);
+    expect(d.relaxed!).toBeLessThan(d.retuned!);
+  });
 });
 
 test.describe('Capacitor Web — registry sanity', () => {

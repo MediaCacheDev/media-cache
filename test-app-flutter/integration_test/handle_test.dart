@@ -323,4 +323,82 @@ void main() {
       }
     });
   });
+
+  // ─── Subscription-driven producer cadence (retune / relax) ─────────
+  //
+  // The throttle case above proves a *subscription* filters its own
+  // view. This one proves the *native producer* itself retunes: a
+  // coarse cache-wide default (5 s) is tightened by a fine
+  // `handle.on(everyMs)` subscription, and the effect is visible to a
+  // RAW sibling that requested no cadence of its own — so the extra
+  // ticks can only come from the source emit rate, not consumer-side
+  // filtering. Drives the full Dart → MethodChannel → native producer
+  // path. Mirrors Swift `testProgressCadence_*`, Kotlin
+  // `handleCadence_*`, RN / Capacitor `handle-cadence-retune`, and the
+  // JS `progress-cadence-e2e.test.ts` suite.
+  group('handle.on producer cadence', () {
+    testWidgets('fine everyMs retunes the native producer for a raw sibling',
+        (tester) async {
+      final coarse = await MediaCache.create(
+        config: CacheConfig(
+          basePath: '$basePath/cadence',
+          maxSizeBytes: 50 * 1024 * 1024,
+          maxConcurrentDownloads: 4,
+          // Coarse default: on its own `downloadProgress` collapses to
+          // leading + terminal for the whole download.
+          downloadProgressIntervalMs: 5000,
+        ),
+      );
+      await coarse.clear();
+
+      // ~1.17 MB paced in the test-server's 16 KB chunks (~70 producer
+      // ticks) so the coarse/fine separation is unambiguous. Distinct
+      // `__cad` tokens → distinct cache keys → each phase re-downloads.
+      String paced(String tok) =>
+          '$_testServerBase/media/testvideo-faststart.mp4'
+          '?__throttle_kbps=16000&__cad=$tok';
+
+      Future<int> countRawTicks(String url, {required bool withFine}) async {
+        final handle = coarse.getLive(url);
+        var raw = 0;
+        final offRaw = handle.on(EventType.downloadProgress, (_) => raw++);
+        // Fine sibling on the SAME key retunes the producer to ~1 ms.
+        final offFine = withFine
+            ? handle.on(
+                EventType.downloadProgress,
+                (_) {},
+                options: const SubscribeOptions(everyMs: 1),
+              )
+            : null;
+        await handle.asFuture;
+        // Drain any post-future ticks before snapshotting.
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        offRaw();
+        offFine?.call();
+        handle.dispose();
+        return raw;
+      }
+
+      final baseline = await countRawTicks(paced('base'), withFine: false);
+      final retuned = await countRawTicks(paced('fine'), withFine: true);
+      // After the fine sibling above is disposed, the producer relaxes:
+      // a fresh raw-only download collapses back toward the baseline.
+      final relaxed = await countRawTicks(paced('relax'), withFine: false);
+
+      await coarse.dispose();
+
+      expect(
+        retuned > baseline,
+        isTrue,
+        reason: 'fine everyMs must retune the producer so the raw sibling '
+            'sees more ticks (baseline=$baseline retuned=$retuned)',
+      );
+      expect(
+        relaxed < retuned,
+        isTrue,
+        reason: 'producer must relax after the fine subscriber leaves '
+            '(relaxed=$relaxed retuned=$retuned)',
+      );
+    });
+  });
 }

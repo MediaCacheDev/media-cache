@@ -1786,6 +1786,106 @@ final class HandleSurfaceTests: XCTestCase {
         XCTAssertLessThan(pCount, 4,
             "everyMs=60_000 should swallow all non-leading progress ticks (got \(pCount))")
     }
+
+    // ─── Subscription-driven producer cadence (retune / relax) ──────
+    //
+    // The cases above prove a *subscription* filters its own view. The
+    // two below prove the *native producer* itself retunes: a coarse
+    // cache-wide default (10 s) is tightened by a fine
+    // `handle.on(everyMs:)` subscription, and the effect is visible to a
+    // RAW sibling listener that requested no cadence of its own — so the
+    // extra ticks can only come from the source emit rate, not
+    // consumer-side filtering. Exercised through the full Swift facade →
+    // `MCNativeCache` (ObjC++) → native `DownloadManager` bridge. Mirrors
+    // the C++ `test_download_progress.cpp` PerKeyCadence_* / ClearCadence_*
+    // cases and the JS `progress-cadence-e2e.test.ts` suite.
+
+    /// A fine per-key `everyMs` retunes the native producer finer; a raw
+    /// unthrottled sibling on the same key sees ~one tick per chunk,
+    /// where the coarse 10 s default alone would yield only
+    /// leading + terminal.
+    func testProgressCadence_fineSubscriberRetunesNativeProducer() async throws {
+        let coarsePath = NSTemporaryDirectory() +
+            "test_mc_cadence_\(ProcessInfo.processInfo.globallyUniqueString)"
+        let coarseCache = MediaCache(config: CacheConfig(
+            basePath: coarsePath,
+            maxSizeBytes: 50_000_000,
+            downloadProgressIntervalMs: 10_000   // coarse: normally leading+terminal
+        ))
+        defer { try? FileManager.default.removeItem(atPath: coarsePath) }
+
+        // 64 KiB in 4 KiB chunks @ 30 ms ≈ 16 raw ticks over ~480 ms.
+        server.enqueueChunked(
+            body: Data(count: 64 * 1024), chunkSize: 4 * 1024, interChunkDelay: 0.03
+        )
+        let handle = coarseCache.get(server.url("/cadence-fine.bin"))
+
+        // Raw sibling: no options ⇒ no throttle AND no cadence request. A
+        // pure window onto the producer's emit rate.
+        let raw = BytesBox()
+        let offRaw = handle.on(.downloadProgress) { raw.append($0.bytesReceived) }
+        // Fine subscriber on the same key retunes the producer to ~1 ms.
+        let offFine = handle.on(
+            .downloadProgress,
+            options: SubscribeOptions(everyMs: 1)
+        ) { _ in }
+        defer { offFine(); offRaw() }
+
+        _ = try await handle.value
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        let ticks = raw.values()
+        XCTAssertGreaterThanOrEqual(ticks.count, 6,
+            "fine everyMs should retune the native producer so the raw sibling sees per-chunk ticks (got \(ticks.count))")
+        XCTAssertEqual(ticks.last, 64 * 1024,
+            "terminal tick must carry the final byte count")
+    }
+
+    /// Once the fine subscriber unsubscribes, the native producer relaxes
+    /// back to the coarse default: a fresh download observed only by a raw
+    /// sibling collapses to leading + terminal again.
+    func testProgressCadence_relaxesToDefaultAfterFineSubscriberLeaves() async throws {
+        let coarsePath = NSTemporaryDirectory() +
+            "test_mc_cadence_relax_\(ProcessInfo.processInfo.globallyUniqueString)"
+        let coarseCache = MediaCache(config: CacheConfig(
+            basePath: coarsePath,
+            maxSizeBytes: 50_000_000,
+            downloadProgressIntervalMs: 10_000
+        ))
+        defer { try? FileManager.default.removeItem(atPath: coarsePath) }
+
+        // Phase 1 — fine subscriber live during the first download.
+        server.enqueueChunked(
+            body: Data(count: 64 * 1024), chunkSize: 4 * 1024, interChunkDelay: 0.03
+        )
+        let h1 = coarseCache.get(server.url("/cadence-relax-1.bin"))
+        let fine = BytesBox()
+        let offFine = h1.on(
+            .downloadProgress,
+            options: SubscribeOptions(everyMs: 1)
+        ) { fine.append($0.bytesReceived) }
+        _ = try await h1.value
+        try await Task.sleep(nanoseconds: 100_000_000)
+        offFine()  // fine observer leaves → its cadence request is withdrawn
+        XCTAssertGreaterThanOrEqual(fine.values().count, 6,
+            "sanity: the fine subscriber saw per-chunk ticks in phase 1")
+
+        // Phase 2 — fresh key, only a raw observer. Producer has relaxed.
+        server.enqueueChunked(
+            body: Data(count: 64 * 1024), chunkSize: 4 * 1024, interChunkDelay: 0.03
+        )
+        let h2 = coarseCache.get(server.url("/cadence-relax-2.bin"))
+        let raw = BytesBox()
+        let offRaw = h2.on(.downloadProgress) { raw.append($0.bytesReceived) }
+        defer { offRaw() }
+        _ = try await h2.value
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        let ticks = raw.values()
+        XCTAssertLessThanOrEqual(ticks.count, 4,
+            "after the fine subscriber left, the producer must relax to the 10 s default (got \(ticks.count))")
+        XCTAssertEqual(ticks.last, 64 * 1024)
+    }
 }
 
 // MARK: - Helpers

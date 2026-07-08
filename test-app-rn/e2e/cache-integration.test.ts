@@ -1226,6 +1226,24 @@ describe("MediaCache Integration", () => {
     assert.strictEqual((r.data as any)?.sawLoading, true);
     assert.strictEqual((r.data as any)?.sawCached, true);
   });
+
+  it("handle.on cadence: fine everyMs retunes the native producer for a raw sibling", async () => {
+    const r = await tapAndWaitForResult("handle-cadence-retune");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    if ((r.data as any)?._skipped) return;
+    const d = r.data as any;
+    // A raw sibling sees strictly MORE producer ticks when a fine subscriber
+    // is present (retune), and fewer again once it leaves (relax) — proving
+    // the everyMs request drove the source, not just this listener's view.
+    assert.ok(
+      d.retuned > d.baseline,
+      `retuned(${d.retuned}) must exceed coarse baseline(${d.baseline})`,
+    );
+    assert.ok(
+      d.relaxed < d.retuned,
+      `relaxed(${d.relaxed}) must drop back below retuned(${d.retuned})`,
+    );
+  });
 });
 
 /**

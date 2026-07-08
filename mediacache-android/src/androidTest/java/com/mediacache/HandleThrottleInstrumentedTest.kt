@@ -317,9 +317,139 @@ class HandleThrottleInstrumentedTest {
         }
     }
 
+    // ─── Subscription-driven producer cadence (retune / relax) ──────────
+    //
+    // The cases above prove a *subscription* filters its own view. The two
+    // below prove the *native producer* itself retunes: a coarse cache-wide
+    // default (10 s) is tightened by a fine `handle.on(everyMs)` subscription,
+    // and the effect is visible to a RAW sibling listener that requested no
+    // cadence of its own — so the extra ticks can only come from the source
+    // emit rate, not consumer-side filtering. Exercised through the full
+    // Kotlin facade → JNI → native `DownloadManager` bridge.
+    //
+    // Sibling suites: C++ `test_download_progress.cpp` (PerKeyCadence_* /
+    // ClearCadence_*), iOS `MediaCacheTests.swift`
+    // (`testProgressCadence_*`), JS `progress-cadence-e2e.test.ts`.
+
+    /**
+     * A fine per-key `everyMs` retunes the native producer finer; a raw
+     * unthrottled sibling on the same key sees ~one tick per chunk, where
+     * the coarse 10 s default alone would yield only leading + terminal.
+     */
+    @Test
+    fun handleCadence_fineSubscriberRetunesNativeProducer() = runBlocking {
+        val body = ByteArray(64 * 1024) { (it and 0xFF).toByte() }
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Length", body.size.toString())
+                .setBody(Buffer().apply { write(body) })
+                .throttleBody(4 * 1024L, 30L, TimeUnit.MILLISECONDS),
+        )
+
+        val cache = makeCoarseCache()
+        val handle = cache.get(server.url("/cadence-fine.bin").toString())
+
+        // Raw sibling: no options ⇒ no throttle AND no cadence request — a
+        // pure window onto the producer's emit rate.
+        val raw = CopyOnWriteArrayList<Long>()
+        val offRaw = handle.on(MediaCache.EventType.DOWNLOAD_PROGRESS) {
+            raw += it.bytesReceived
+        }
+        // Fine subscriber on the same key retunes the producer to ~1 ms.
+        val offFine = handle.on(
+            MediaCache.EventType.DOWNLOAD_PROGRESS,
+            SubscribeOptions(everyMs = 1L),
+        ) { }
+
+        try {
+            handle.await()
+            Thread.sleep(50)
+        } finally {
+            offFine()
+            offRaw()
+        }
+
+        assertTrue(
+            "fine everyMs should retune the native producer so the raw " +
+                "sibling sees per-chunk ticks (got ${raw.size})",
+            raw.size >= 6,
+        )
+        assertTrue(
+            "terminal tick must carry the final byte count (got ${raw.lastOrNull()})",
+            raw.lastOrNull() == body.size.toLong(),
+        )
+    }
+
+    /**
+     * Once the fine subscriber unsubscribes, the native producer relaxes
+     * back to the coarse default: a fresh download observed only by a raw
+     * sibling collapses to leading + terminal again.
+     */
+    @Test
+    fun handleCadence_relaxesToDefaultAfterFineSubscriberLeaves() = runBlocking {
+        val cache = makeCoarseCache()
+
+        // Phase 1 — fine subscriber live during the first download.
+        val body1 = ByteArray(64 * 1024) { (it and 0xFF).toByte() }
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Length", body1.size.toString())
+                .setBody(Buffer().apply { write(body1) })
+                .throttleBody(4 * 1024L, 30L, TimeUnit.MILLISECONDS),
+        )
+        val h1 = cache.get(server.url("/cadence-relax-1.bin").toString())
+        val fine = CopyOnWriteArrayList<Long>()
+        val offFine = h1.on(
+            MediaCache.EventType.DOWNLOAD_PROGRESS,
+            SubscribeOptions(everyMs = 1L),
+        ) { fine += it.bytesReceived }
+        h1.await()
+        Thread.sleep(50)
+        offFine() // fine observer leaves → its cadence request is withdrawn
+        assertTrue(
+            "sanity: the fine subscriber saw per-chunk ticks in phase 1 " +
+                "(got ${fine.size})",
+            fine.size >= 6,
+        )
+
+        // Phase 2 — fresh key, only a raw observer. Producer has relaxed.
+        val body2 = ByteArray(64 * 1024) { (it and 0xFF).toByte() }
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Length", body2.size.toString())
+                .setBody(Buffer().apply { write(body2) })
+                .throttleBody(4 * 1024L, 30L, TimeUnit.MILLISECONDS),
+        )
+        val h2 = cache.get(server.url("/cadence-relax-2.bin").toString())
+        val raw = CopyOnWriteArrayList<Long>()
+        val offRaw = h2.on(MediaCache.EventType.DOWNLOAD_PROGRESS) {
+            raw += it.bytesReceived
+        }
+
+        try {
+            h2.await()
+            Thread.sleep(50)
+        } finally {
+            offRaw()
+        }
+
+        assertTrue(
+            "after the fine subscriber left, the producer must relax to the " +
+                "10 s default (got ${raw.size})",
+            raw.size <= 4,
+        )
+        assertTrue(raw.lastOrNull() == body2.size.toLong())
+    }
+
     // ─── helpers ────────────────────────────────────────────────────────
 
-    private fun makeCache(): MediaCache {
+    private fun makeCache(): MediaCache = makeCache(downloadProgressIntervalMs = 100)
+
+    /** Coarse producer default (10 s) so a fine subscriber can tighten it. */
+    private fun makeCoarseCache(): MediaCache =
+        makeCache(downloadProgressIntervalMs = 10_000)
+
+    private fun makeCache(downloadProgressIntervalMs: Int): MediaCache {
         val root = File(
             InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
             "media-cache-handle-throttle-${UUID.randomUUID()}",
@@ -330,6 +460,7 @@ class HandleThrottleInstrumentedTest {
                 basePath = root.absolutePath,
                 maxSizeBytes = 50L * 1024 * 1024,
                 defaultTTL = null,
+                downloadProgressIntervalMs = downloadProgressIntervalMs,
             ),
         )
         caches += cache to root

@@ -971,6 +971,17 @@ The two remaining bridge SDKs now self-wire cadence exactly like RN, and the web
   (added for the bridge; wraps `MCNativeCache`); Android calls the existing
   public `com.mediacache.MediaCache.setProgressCadence(...)`. `downloadProgress`
   only (kind 0) — `cacheProgress` is stream-only here, same as RN.
+  - **Web parity.** The same aggregator/`Handle` wiring runs unchanged on web;
+    the difference is only the boundary. `MediaCacheWeb.setProgressCadence` /
+    `clearProgressCadence` forward the resolved interval into the JS core
+    emitter (`_emitter.registerProgressCadence`), holding one live registration
+    per `(kind, key)` (replace-on-repush, `"*"` → the emitter's `null` global
+    bucket) and disposing them on `destroy`. Since the JS download producer
+    resolves its emit rate from `min(configDefault, minProgressInterval)`
+    (`strategies.ts`), a fine `everyMs` sibling genuinely retunes the *source* on
+    web too — real producer parity, not just a consumer throttle. The web
+    `create` config now also forwards `downloadProgress*`/`cacheProgress*`
+    interval/min-bytes so an app's coarse default is honoured there as on native.
 - **Flutter.** A pure-Dart `ProgressCadence` aggregator on `MediaCache`;
   `DownloadHandle.on(…, everyMs: …)` registers via `registerProgressCadence`.
   The push/clear callbacks dispatch on the hybrid bridge — MethodChannel on
@@ -993,7 +1004,7 @@ The two remaining bridge SDKs now self-wire cadence exactly like RN, and the web
 
 | Layer | File(s) | What |
 |---|---|---|
-| **Capacitor** | `src/progress-cadence.ts`, `src/index.ts` (per-`cacheId` aggregator + `destroy` cleanup + `getLive` wiring), `src/Handle.ts` (`registerCadence`), `src/definitions.ts`, `ios/Plugin/MediaCachePlugin.swift`, `android/.../MediaCachePlugin.kt`; plus public `MediaCacheKit.MediaCache.setProgressCadence/clear`. `downloadProgress` only. Tests: `src/__tests__/progress-cadence.test.ts` (10). |
+| **Capacitor** | `src/progress-cadence.ts`, `src/index.ts` (per-`cacheId` aggregator + `destroy` cleanup + `getLive` wiring), `src/Handle.ts` (`registerCadence`), `src/definitions.ts`, `ios/Plugin/MediaCachePlugin.swift`, `android/.../MediaCachePlugin.kt`; plus public `MediaCacheKit.MediaCache.setProgressCadence/clear`. **Web:** `src/web.ts` (`setProgressCadence`/`clearProgressCadence` → JS-core `_emitter.registerProgressCadence`; config forwards `*ProgressIntervalMs`/`*MinBytes`). `downloadProgress` only. Tests: `src/__tests__/progress-cadence.test.ts` (10), `src/__tests__/web-cadence.test.ts` (8); e2e `test-app-ionic/e2e/web-runtime.spec.ts` (`handle-cadence-retune`, now runs on web). |
 | **Flutter** | `lib/src/progress_cadence.dart`, `lib/src/media_cache_io.dart` (`registerProgressCadence` + `DownloadHandle.on`), `lib/src/bindings.dart` (FFI), `lib/src/media_cache_channel.dart`, `android/.../FlutterMediaCachePlugin.kt`, `ios/Classes/FlutterMediaCachePlugin.mm`. Both kinds. Tests: `test/progress_cadence_test.dart` (11). |
 | **Web (`media-cache`) — progressive/MSE** | `types.ts` (`StreamSubscribeOptions.everyMs`), `video/cache-progress-cadence.ts` (shared `makeCacheProgressThrottle`), `video/stream.ts` (stream-scoped cadence + warm gate + provider), `video/mse-session.ts` (`getCacheProgressGateMs` + `emitCacheProgress` gate). Tests: `video/__tests__/stream.test.ts`, `video/__tests__/mse-session.test.ts`, `video/__tests__/cache-progress-cadence.test.ts`. |
 | **Web (`media-cache`) — adaptive (HLS/DASH)** | `video/adaptive-stream-handle.ts` (`on` accepts `StreamSubscribeOptions`; `everyMs` consumer throttle + `includeRanges` on `cacheProgress`). **Consumer-side only** — hls.js / dash.js own their MSE buffers, so there is no byte-level `cacheProgress` producer to retune (the adaptive player emits it only opportunistically); the throttle is forward-compatible with a future loader-level producer. Tests: `video/__tests__/cache-progress-cadence.test.ts`. |

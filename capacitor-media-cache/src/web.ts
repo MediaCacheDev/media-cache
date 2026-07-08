@@ -125,6 +125,24 @@ function intToPriority(p: number | undefined): 'high' | 'normal' | 'low' | 'back
 }
 
 /**
+ * Map the C ABI `ProgressKind` int used by the cadence aggregator
+ * (`0` = downloadProgress, `1` = cacheProgress) to the JS core's
+ * `CacheEventType` string the emitter's `registerProgressCadence` expects.
+ * Returns `null` for unknown kinds so the web cadence path stays a no-op
+ * rather than registering against a bogus event type. Typed as `string`
+ * (not the Capacitor `EventType`) because `cacheProgress` is a streaming-tier
+ * event on Capacitor — not a `handle.on`/`cache.on` `EventType` — but the JS
+ * core emitter still understands it, so we keep the mapping forward-compatible.
+ */
+function progressKindToEventType(kind: number): string | null {
+  switch (kind) {
+    case 0: return 'downloadProgress';
+    case 1: return 'cacheProgress';
+    default: return null;
+  }
+}
+
+/**
  * Map the Capacitor `range` option onto the JS-core `RangeRequest`. A byte
  * `{start, end}` becomes `{fromByte, toByte}` (half-open, end exclusive); a
  * seconds `{fromSec, toSec}` is passed through unchanged (the JS core resolves
@@ -156,6 +174,19 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
    * so completed downloads don't pin handle references.
    */
   private liveHandles = new Map<string, Map<string, DownloadHandleLike>>();
+  /**
+   * Active producer-cadence registrations on the JS core, indexed by
+   * `cacheId → "${kind}:${key}" → disposer`. The Capacitor JS proxy's
+   * `NativeProgressCadence` aggregator pushes one *resolved* interval per
+   * `(kind, key)` through `setProgressCadence`; on web we forward each push
+   * to the core emitter's `registerProgressCadence`, holding a single live
+   * registration per `(kind, key)` and replacing it when the resolved value
+   * moves (or dropping it on `clearProgressCadence`). This gives web the same
+   * subscription-driven producer retuning the native plugins get through the
+   * C ABI — the JS core's download producer resolves its emit interval via
+   * `emitter.minProgressInterval(...)`. See design §10.
+   */
+  private cadenceDisposers = new Map<string, Map<string, () => void>>();
   private swRegistration: ServiceWorkerRegistration | null = null;
   private swCacheCount = 0;
   private nextId = 1;
@@ -262,6 +293,15 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // 0 / -1 / undefined = unlimited (DownloadQueue caps internally at 64).
       maxConcurrentDownloads: resolved.maxConcurrentDownloads,
       cleanupIntervalMs: resolved.cleanupIntervalMs,
+      // Progress-producer defaults — the source's coalescing floor before any
+      // subscription-driven `everyMs` retunes it finer (design §10). Forwarded
+      // so a coarse app-configured default is honoured on web exactly as it is
+      // on native, and `handle.on(…, { everyMs })` can genuinely make the JS
+      // core producer emit faster (not just filter per-subscriber).
+      downloadProgressIntervalMs: resolved.downloadProgressIntervalMs,
+      downloadProgressMinBytes: resolved.downloadProgressMinBytes,
+      cacheProgressIntervalMs: resolved.cacheProgressIntervalMs,
+      cacheProgressMinBytes: resolved.cacheProgressMinBytes,
       debug: resolved.debug,
       retry: resolved.retry,
       evictionPolicy,
@@ -308,6 +348,13 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   async destroy(options: { cacheId: string }): Promise<void> {
     const cache = this.getCache(options.cacheId);
     this.cleanupListenersForCache(options.cacheId);
+    // Dispose any live producer-cadence registrations so the emitter's
+    // multiset doesn't retain relaxed-away intervals across a recreate.
+    const cadence = this.cadenceDisposers.get(options.cacheId);
+    if (cadence) {
+      for (const off of cadence.values()) off();
+      this.cadenceDisposers.delete(options.cacheId);
+    }
     for (const [storeId, entry] of this.videoStores) {
       if (entry.cacheId === options.cacheId) this.videoStores.delete(storeId);
     }
@@ -765,6 +812,75 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     if (cancel) cancel();
     this.eventCancellers.delete(options.listenerId);
     this.listenerCaches.delete(options.listenerId);
+  }
+
+  /**
+   * Subscription-driven producer cadence (design §10) — web wiring.
+   *
+   * On native the Capacitor plugin forwards this to the C ABI
+   * `mc_set_progress_cadence`; on web there is no ABI, so we register the
+   * resolved interval directly on the JS core's event emitter. The core's
+   * download producer resolves its emit interval as
+   * `min(configDefault, emitter.minProgressInterval(type, key))`, so pushing
+   * a finer `intervalMs` here makes the *source* emit faster (and relaxes
+   * when the finest observer leaves) — real producer parity with native, not
+   * just a per-subscriber consumer throttle.
+   *
+   * `kind`: `0` = downloadProgress, `1` = cacheProgress. `key`: a cache key,
+   * or `"*"` for the global (keyless) floor across all keys — mapped to the
+   * emitter's `null` global bucket. `minBytes` is ignored on web: the JS
+   * cadence registry gates purely on time (`everyMs`); byte-delta filtering
+   * stays a per-subscriber concern applied by the `Handle` throttle.
+   */
+  async setProgressCadence(options: {
+    cacheId: string;
+    kind: number;
+    key: string;
+    intervalMs: number;
+    minBytes: number;
+  }): Promise<void> {
+    const cache = this.caches.get(options.cacheId);
+    // Racey teardown / unknown cache: nothing to retune. Swallow rather than
+    // throw — the aggregator fires this fire-and-forget on subscribe churn.
+    const emitter = cache?._emitter;
+    if (!emitter || typeof emitter.registerProgressCadence !== 'function') return;
+    if (!(options.intervalMs > 0)) return;
+
+    const type = progressKindToEventType(options.kind);
+    if (!type) return;
+    // `"*"` is the aggregator's global-floor sentinel → the emitter's keyless
+    // (null) bucket, which applies to every key lacking a per-key override.
+    const emitterKey = options.key === '*' ? null : options.key;
+
+    let byKey = this.cadenceDisposers.get(options.cacheId);
+    if (!byKey) {
+      byKey = new Map();
+      this.cadenceDisposers.set(options.cacheId, byKey);
+    }
+    const slot = `${options.kind}:${options.key}`;
+    // Replace: the aggregator only re-pushes when the resolved value moved, so
+    // drop the previous registration before installing the new one — otherwise
+    // the stale (coarser/finer) entry would linger in the emitter's multiset.
+    byKey.get(slot)?.();
+    const off = emitter.registerProgressCadence(type, emitterKey, options.intervalMs);
+    byKey.set(slot, off);
+  }
+
+  /** Remove a cadence override set via {@link setProgressCadence}; relaxes the producer to its default. */
+  async clearProgressCadence(options: {
+    cacheId: string;
+    kind: number;
+    key: string;
+  }): Promise<void> {
+    const byKey = this.cadenceDisposers.get(options.cacheId);
+    if (!byKey) return;
+    const slot = `${options.kind}:${options.key}`;
+    const off = byKey.get(slot);
+    if (off) {
+      off();
+      byKey.delete(slot);
+    }
+    if (byKey.size === 0) this.cadenceDisposers.delete(options.cacheId);
   }
 
   // Streaming

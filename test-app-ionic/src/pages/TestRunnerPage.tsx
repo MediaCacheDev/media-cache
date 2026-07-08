@@ -2616,6 +2616,56 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
+      id: 'handle-cadence-retune',
+      label: 'Handle.on everyMs retunes the producer (raw sibling observes)',
+      fn: async (): Promise<Result> => {
+        // Runs on every platform. On iOS / Android the producer-cadence
+        // bridge (`setProgressCadence`) drives the native C++ core; on web
+        // `MediaCacheWeb.setProgressCadence` forwards the same resolved
+        // interval to the JS core emitter (`registerProgressCadence`), whose
+        // download producer resolves its emit rate from
+        // `min(configDefault, minProgressInterval)`. Same observable
+        // contract, so the assertion below holds identically in both.
+        await MediaCache.clear({ cacheId });
+        // A fine `handle.on(everyMs)` subscription retunes the producer
+        // finer; a RAW sibling that requested no cadence of its own sees the
+        // extra ticks — so the change can only come from the source emit
+        // rate, not this listener's view. Drives the full JS → plugin bridge
+        // → producer path (native core or JS core). Mirrors Swift/Kotlin/RN/JS
+        // cadence suites. ~1.17 MB paced in the test-server's 16 KB chunks
+        // (~70 producer ticks); distinct `__cad` tokens → distinct keys.
+        const paced = (tok: string) =>
+          `${mediaUrl('testvideo-faststart.mp4', 16000)}&__cad=${tok}`;
+
+        const countRawTicks = async (
+          url: string,
+          withFine: boolean,
+        ): Promise<number> => {
+          const handle = callGetLive({ cacheId, url });
+          let raw = 0;
+          const offRaw = handle.on('downloadProgress', () => { raw += 1; });
+          // Fine sibling on the SAME key retunes the producer to ~1 ms.
+          const offFine = withFine
+            ? handle.on('downloadProgress', () => {}, { everyMs: 1 })
+            : null;
+          await handle;
+          await new Promise((r) => setTimeout(r, 50));
+          offRaw();
+          if (offFine) offFine();
+          return raw;
+        };
+
+        const baseline = await countRawTicks(paced('base'), false);
+        const retuned = await countRawTicks(paced('fine'), true);
+        // After the fine sibling is disposed the producer relaxes: a fresh
+        // raw-only download collapses back toward the baseline.
+        const relaxed = await countRawTicks(paced('relax'), false);
+
+        const ok = retuned > baseline && relaxed < retuned;
+        return { ok, data: { baseline, retuned, relaxed } };
+      },
+    },
+    {
       id: 'handle-onchange-fires',
       label: 'Handle.onChange fires for status transitions',
       fn: async (): Promise<Result> => {

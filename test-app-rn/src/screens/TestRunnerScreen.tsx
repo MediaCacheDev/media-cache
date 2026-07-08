@@ -4280,6 +4280,110 @@ export function TestRunnerScreen() {
       },
     },
     {
+      id: 'handle-cadence-retune',
+      label: 'Handle.on everyMs retunes the producer (raw sibling observes)',
+      fn: async (): Promise<Result> => {
+        // A *coarse* producer default (5 s) collapses `downloadProgress`
+        // to leading + terminal. A *fine* `handle.on(everyMs)` subscription
+        // must retune the producer finer — observed by a RAW sibling that
+        // requested no cadence of its own, so the extra ticks can only come
+        // from the source emit rate, not consumer-side filtering.
+        if (Platform.OS === 'web') {
+          // Web parity: the low-level `MediaCache`/native handle API is
+          // native-only (it throws on web), so on web the same contract runs
+          // through the JS core that backs `createJSBackend` — the RN web
+          // runtime. `handle.on(…, { everyMs })` there registers on the core
+          // emitter (`registerProgressCadence`), whose download producer
+          // resolves its rate from `min(configDefault, min everyMs)`. Same
+          // assertion, proving the wiring end-to-end on web too. Mirrors the
+          // Capacitor web path and `progress-cadence-e2e.test.ts`.
+          const be = createJSBackend({
+            name: `mctest-cadence-web-${Date.now()}`,
+            storage: new MemoryStorageAdapter(),
+            downloadProgressIntervalMs: 5000,
+          });
+          const core = be.inner as unknown as {
+            get(url: string): HandleLike & {
+              on(t: string, cb: () => void, o?: { everyMs?: number }): () => void;
+            };
+            clear(): Promise<void>;
+          };
+          try {
+            await core.clear();
+            const pacedWeb = (tok: string) =>
+              `${assetUrl('faststart', 16000)}&__cad=web-${tok}`;
+            const countRawWeb = async (
+              url: string,
+              withFine: boolean,
+            ): Promise<number> => {
+              const handle = core.get(url);
+              let raw = 0;
+              const offRaw = handle.on('downloadProgress', () => { raw += 1; });
+              const offFine = withFine
+                ? handle.on('downloadProgress', () => {}, { everyMs: 1 })
+                : undefined;
+              await handle;
+              await new Promise((r) => setTimeout(r, 50));
+              offRaw();
+              if (offFine) offFine();
+              return raw;
+            };
+            const baseline = await countRawWeb(pacedWeb('base'), false);
+            const retuned = await countRawWeb(pacedWeb('fine'), true);
+            const relaxed = await countRawWeb(pacedWeb('relax'), false);
+            const ok = retuned > baseline && relaxed < retuned;
+            return { ok, data: { platform: 'web', baseline, retuned, relaxed } };
+          } finally {
+            await be.destroy().catch(() => {});
+          }
+        }
+        // Native: runs the full JS → bridge → C++ producer path. Mirrors Swift
+        // `testProgressCadence_*` and Kotlin `handleCadence_*`, plus the JS
+        // `progress-cadence-e2e.test.ts`.
+        const mc = await MediaCache.create({
+          name: `mctest-cadence-${Date.now()}`,
+          downloadProgressIntervalMs: 5000,
+        });
+        try {
+          await mc.clear();
+          // ~1.17 MB paced in the test-server's 16 KB chunks (~70 producer
+          // ticks) so the coarse/fine separation is unambiguous. Distinct
+          // `__cad` tokens → distinct cache keys → each phase re-downloads.
+          const paced = (tok: string) => `${assetUrl('faststart', 16000)}&__cad=${tok}`;
+
+          const countRawTicks = async (
+            url: string,
+            withFine: boolean,
+          ): Promise<number> => {
+            const handle = (mc.get(url) as unknown) as HandleLike;
+            let raw = 0;
+            const offRaw = handle.on('downloadProgress', () => { raw += 1; });
+            // Fine sibling on the SAME key retunes the producer to ~1 ms.
+            const offFine = withFine
+              ? handle.on('downloadProgress', () => {}, { everyMs: 1 })
+              : undefined;
+            await handle;
+            // Drain any post-await ticks before snapshotting.
+            await new Promise((r) => setTimeout(r, 50));
+            offRaw();
+            if (offFine) offFine();
+            return raw;
+          };
+
+          const baseline = await countRawTicks(paced('base'), false);
+          const retuned = await countRawTicks(paced('fine'), true);
+          // After the fine sibling above is disposed, the producer relaxes:
+          // a fresh raw-only download collapses back toward the baseline.
+          const relaxed = await countRawTicks(paced('relax'), false);
+
+          const ok = retuned > baseline && relaxed < retuned;
+          return { ok, data: { baseline, retuned, relaxed } };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
       id: 'handle-onchange-fires',
       label: 'Handle.onChange fires for status transitions',
       fn: async (): Promise<Result> => {
