@@ -165,6 +165,96 @@ TEST_F(DownloadProgressTest, Coalescing_CollapsesBurstButFlushesTerminal) {
     off();
 }
 
+// ─── Subscription-driven cadence: per-key override retunes the producer ────
+
+TEST_F(DownloadProgressTest, PerKeyCadence_MakesInFlightProducerFiner) {
+    // Default coalescing is wide → this key would normally collapse to a
+    // leading emit + terminal flush. A per-key cadence override requesting a
+    // fine (per-chunk) rate retunes just this key's producer back to every
+    // chunk, proving the override wins over the cache-wide default (design §10).
+    downloads->setDownloadProgressCoalescing(10000, 0);
+    downloads->setProgressCadence("fine.mp4", 0, 0);
+
+    std::mutex m;
+    std::vector<CacheEvent> events;
+    auto off = emitter->onForKey(EventType::DownloadProgress, "fine.mp4",
+        [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
+
+    drive("https://example.com/fine.mp4", "fine.mp4", 64 * 1024);  // 4 chunks @ 16KB
+
+    EXPECT_EQ(events.size(), 4u);
+    off();
+}
+
+TEST_F(DownloadProgressTest, PerKeyCadence_ScopedToItsKey) {
+    // A per-key coarsening override applies ONLY to its key; a sibling key with
+    // no override keeps the (fine, fixture-default) per-chunk cadence.
+    downloads->setProgressCadence("slow.mp4", 10000, 0);
+
+    std::mutex m;
+    std::vector<CacheEvent> slow, fast;
+    auto offS = emitter->onForKey(EventType::DownloadProgress, "slow.mp4",
+        [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); slow.push_back(e); });
+    auto offF = emitter->onForKey(EventType::DownloadProgress, "fast.mp4",
+        [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); fast.push_back(e); });
+
+    drive("https://example.com/slow.mp4", "slow.mp4", 64 * 1024);
+    drive("https://example.com/fast.mp4", "fast.mp4", 64 * 1024);
+
+    EXPECT_LT(slow.size(), 4u);        // coarsened → leading + terminal
+    EXPECT_EQ(slow.back().bytesReceived, 64 * 1024);
+    EXPECT_EQ(fast.size(), 4u);        // untouched → per chunk
+    offS();
+    offF();
+}
+
+TEST_F(DownloadProgressTest, GlobalCadence_CoarsensEveryKey) {
+    // A `"*"` global floor retunes all keys at once.
+    downloads->setProgressCadence("*", 10000, 0);
+
+    std::mutex m;
+    std::vector<CacheEvent> events;
+    auto off = emitter->onForKey(EventType::DownloadProgress, "g.mp4",
+        [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
+
+    drive("https://example.com/g.mp4", "g.mp4", 64 * 1024);
+
+    EXPECT_LT(events.size(), 4u);
+    EXPECT_EQ(events.back().bytesReceived, 64 * 1024);
+    off();
+}
+
+TEST_F(DownloadProgressTest, ClearCadence_RelaxesBackToDefault) {
+    downloads->setProgressCadence("r.mp4", 10000, 0);
+    downloads->clearProgressCadence("r.mp4");  // back to fixture default (0 = per chunk)
+
+    std::mutex m;
+    std::vector<CacheEvent> events;
+    auto off = emitter->onForKey(EventType::DownloadProgress, "r.mp4",
+        [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
+
+    drive("https://example.com/r.mp4", "r.mp4", 64 * 1024);
+
+    EXPECT_EQ(events.size(), 4u);
+    off();
+}
+
+TEST_F(DownloadProgressTest, NegativeCadenceField_InheritsDefault) {
+    // -1 in a field means "inherit the configured default" for that field.
+    downloads->setDownloadProgressCoalescing(10000, 0);
+    downloads->setProgressCadence("inh.mp4", -1, -1);  // both inherit → wide default
+
+    std::mutex m;
+    std::vector<CacheEvent> events;
+    auto off = emitter->onForKey(EventType::DownloadProgress, "inh.mp4",
+        [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
+
+    drive("https://example.com/inh.mp4", "inh.mp4", 64 * 1024);
+
+    EXPECT_LT(events.size(), 4u);  // inherited the wide default
+    off();
+}
+
 // ─── totalBytes + percent populated from Content-Length ───────────────────
 
 TEST_F(DownloadProgressTest, ContentLength_PopulatesTotalBytesAndPercent) {

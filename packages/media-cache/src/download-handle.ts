@@ -356,8 +356,14 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
 
         const wrapped = makeThrottled<T>(listener, opts) as CacheEventListener;
         const off = init.emitter.onForKey(type, init.key, wrapped);
+        // Retune the per-key native/source producer cadence to this
+        // subscriber's requested rate (progress events only; no-op otherwise).
+        // The source emits at the finest rate any live observer wants and
+        // relaxes when they leave; `wrapped` still filters this view. See §10.
+        const offCadence = init.emitter.registerProgressCadence(type, init.key, opts?.everyMs);
         const cleanup = () => {
           off();
+          offCadence();
           eventUnsubs.delete(cleanup);
         };
         eventUnsubs.add(cleanup);

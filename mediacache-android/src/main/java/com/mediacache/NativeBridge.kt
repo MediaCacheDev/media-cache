@@ -171,6 +171,15 @@ object NativeBridge {
      */
     external fun setPriority(ptr: Long, key: String, priority: Int)
 
+    /**
+     * Subscription-driven producer cadence (design §10). `kind` 0=download,
+     * 1=cache; `key` is the cache key or `"*"` for a global floor; `intervalMs`
+     * / `minBytes` are the resolved values (`-1` inherits the configured
+     * default). The JS/Kotlin layer computes the min across live subscribers.
+     */
+    external fun setProgressCadence(ptr: Long, kind: Int, key: String, intervalMs: Int, minBytes: Long)
+    external fun clearProgressCadence(ptr: Long, kind: Int, key: String)
+
     // Stats / Metrics
     external fun getStatsJSON(ptr: Long): String
     /** Cache-level fetch-ahead default (`VideoPrefetchDefaults.bufferAheadMs`, ms). 0/unset → use 10s. */

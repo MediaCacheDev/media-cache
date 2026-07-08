@@ -197,6 +197,14 @@ class Handle internal constructor(
      */
     private val userListenerIds = mutableListOf<Int>()
 
+    /**
+     * Producer-cadence disposers from [on] (design §10) — one per user
+     * subscription that requested an `everyMs`. Tracked alongside
+     * [userListenerIds] so [cancel] relaxes the native producer for this key
+     * just like it detaches the listeners.
+     */
+    private val userCadenceDisposers = mutableListOf<() -> Unit>()
+
     init {
         // Mirror download lifecycle into [state]. Subscriptions live as
         // long as the handle does — they are explicitly removed when
@@ -326,9 +334,17 @@ class Handle internal constructor(
                 gated(CacheEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes))
             }
         })
+        // Retune the per-key native producer to this subscriber's requested
+        // rate (progress events only; no-op otherwise). `gated` still filters
+        // this view — the producer just emits at the finest rate any live
+        // observer of the key wants, and relaxes when they leave (design §10).
+        val offCadence = cache.registerProgressCadence(eventType, key, options.everyMs)
         synchronized(userListenerIds) { userListenerIds.add(id) }
+        synchronized(userCadenceDisposers) { userCadenceDisposers.add(offCadence) }
         return {
             synchronized(userListenerIds) { userListenerIds.remove(id) }
+            synchronized(userCadenceDisposers) { userCadenceDisposers.remove(offCadence) }
+            offCadence()
             try { cache.removeEventListener(id) } catch (_: Throwable) { /* already destroyed */ }
         }
     }
@@ -479,6 +495,15 @@ class Handle internal constructor(
         }
         for (id in ids) {
             try { cache.removeEventListener(id) } catch (_: Throwable) { /* already destroyed */ }
+        }
+        // Relax any producer-cadence overrides this handle installed (design §10).
+        val disposers = synchronized(userCadenceDisposers) {
+            val copy = userCadenceDisposers.toList()
+            userCadenceDisposers.clear()
+            copy
+        }
+        for (d in disposers) {
+            try { d() } catch (_: Throwable) { /* already destroyed */ }
         }
     }
 

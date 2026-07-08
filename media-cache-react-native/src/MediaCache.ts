@@ -198,6 +198,133 @@ export const EVENT_TYPE_MAP: Record<EventType, number> = {
 };
 
 /**
+ * C ABI `ProgressKind` values (`0` = downloadProgress, `1` = cacheProgress) —
+ * see `mc_set_progress_cadence`. Both are honoured by the native core; the
+ * cacheProgress kind is reserved for the streaming/video path, which owns
+ * `cacheProgress` delivery on RN.
+ */
+const PROGRESS_KIND_DOWNLOAD = 0;
+
+/**
+ * Subscribable (`cache.on`/`handle.on`) event types whose native producer
+ * cadence can be retuned by subscriptions (design §10.9), mapped to the C ABI
+ * `ProgressKind`. Only `downloadProgress` qualifies on the RN event bus:
+ * `cacheProgress` is deliberately NOT a `cache.on` event here (it's delivered
+ * via `<StreamingVideo>` / the video handle — see `event-type-parity.test.ts`),
+ * so it retunes through the streaming path rather than this map. Every other
+ * event type keeps JS-side throttling only.
+ */
+const EVENT_TO_PROGRESS_KIND: Partial<Record<EventType, number>> = {
+  downloadProgress: PROGRESS_KIND_DOWNLOAD,
+};
+
+function minOf(arr: number[]): number {
+  let m = Infinity;
+  for (const v of arr) if (v < m) m = v;
+  return m;
+}
+
+/**
+ * JS-owned ref-count + min aggregator that retunes the native producer cadence
+ * (design §10.6). Subscriptions register their requested `everyMs` per
+ * `(kind, key)` (or globally with `key === null`); this collapses them to a
+ * single resolved interval per key — the finest (min) across that key's
+ * subscribers and the global floor — and pushes only the *diffs* across the
+ * bridge, so a burst of subscribe/unsubscribe churns at most one native call
+ * per key whose resolved value actually moved. The native side stays dumb: it
+ * stores the pushed value and feeds it to the coalescer.
+ */
+export class NativeProgressCadence {
+  // kind → global everyMs multiset
+  private global = new Map<number, number[]>();
+  // kind → key → everyMs multiset
+  private perKey = new Map<number, Map<string, number[]>>();
+  // kind → (key|"*") → last value pushed to native (diff suppression)
+  private lastPushed = new Map<number, Map<string, number>>();
+
+  constructor(
+    private readonly push: (kind: number, key: string, intervalMs: number) => void,
+    private readonly clear: (kind: number, key: string) => void,
+  ) {}
+
+  register(kind: number, key: string | null, everyMs: number | undefined): () => void {
+    if (!everyMs || everyMs <= 0) return () => {};
+    const arr =
+      key === null ? this._globalBucket(kind) : this._perKeyBucket(kind, key);
+    arr.push(everyMs);
+    this._recompute(kind);
+    let disposed = false;
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      const i = arr.indexOf(everyMs);
+      if (i >= 0) arr.splice(i, 1);
+      if (key !== null && arr.length === 0) this.perKey.get(kind)?.delete(key);
+      this._recompute(kind);
+    };
+  }
+
+  private _globalBucket(kind: number): number[] {
+    let a = this.global.get(kind);
+    if (!a) {
+      a = [];
+      this.global.set(kind, a);
+    }
+    return a;
+  }
+
+  private _perKeyBucket(kind: number, key: string): number[] {
+    let byKey = this.perKey.get(kind);
+    if (!byKey) {
+      byKey = new Map();
+      this.perKey.set(kind, byKey);
+    }
+    let a = byKey.get(key);
+    if (!a) {
+      a = [];
+      byKey.set(key, a);
+    }
+    return a;
+  }
+
+  /**
+   * Recompute the desired per-key resolved intervals for `kind` and push only
+   * the diffs. A per-key interval is the min of that key's own subscribers and
+   * the global floor; the `"*"` entry carries the global floor alone (native
+   * uses it for any key without a per-key override).
+   */
+  private _recompute(kind: number): void {
+    const globalMin = minOf(this.global.get(kind) ?? []);
+    const desired = new Map<string, number>();
+    if (Number.isFinite(globalMin)) desired.set('*', globalMin);
+    const byKey = this.perKey.get(kind);
+    if (byKey) {
+      for (const [key, arr] of byKey) {
+        const m = Math.min(globalMin, minOf(arr));
+        if (Number.isFinite(m)) desired.set(key, m);
+      }
+    }
+    let last = this.lastPushed.get(kind);
+    if (!last) {
+      last = new Map();
+      this.lastPushed.set(kind, last);
+    }
+    for (const [key, val] of desired) {
+      if (last.get(key) !== val) {
+        this.push(kind, key, val);
+        last.set(key, val);
+      }
+    }
+    for (const key of [...last.keys()]) {
+      if (!desired.has(key)) {
+        this.clear(kind, key);
+        last.delete(key);
+      }
+    }
+  }
+}
+
+/**
  * Serialize a {@link GetOptions} or {@link PutOptions} bundle to the
  * record shape consumed by the native bridge. Shared between
  * {@link MediaCache.get} and {@link MediaCache.put} so both paths emit
@@ -510,6 +637,13 @@ export class MediaCache {
    * `true` matches the C++ default in `mediacache::Config`.
    */
   private _includeQueryString: boolean;
+  /**
+   * Subscription-driven native producer cadence (design §10). Populated by
+   * `handle.on(...)` (per-key) and keyless `cache.on(...)` (global) for progress
+   * events; pushes resolved intervals to `nm.setProgressCadence` and relaxes via
+   * `nm.clearProgressCadence`. Inert on native builds without those methods.
+   */
+  private _cadence: NativeProgressCadence;
 
   private constructor(
     nm: NativeMediaCache,
@@ -524,6 +658,33 @@ export class MediaCache {
     if (typeof nm.readBytes === 'function') {
       this._bridgeReader = (key: string) => nm.readBytes!(instanceId, key);
     }
+    this._cadence = new NativeProgressCadence(
+      (kind, key, intervalMs) => {
+        // minBytes stays at the configured default (subscriptions drive only
+        // the time interval via `everyMs`), signalled with the -1 sentinel.
+        nm.setProgressCadence?.(instanceId, kind, key, intervalMs, -1);
+      },
+      (kind, key) => {
+        nm.clearProgressCadence?.(instanceId, kind, key);
+      },
+    );
+  }
+
+  /**
+   * Register a subscriber's requested producer cadence for `eventType`
+   * (design §10). No-op for non-progress event types or a non-positive
+   * `everyMs`. `key === null` registers a global (keyless `cache.on`) floor.
+   * Returns a disposer that relaxes the producer when the finest observer
+   * leaves.
+   */
+  private registerCadence(
+    eventType: EventType,
+    key: string | null,
+    everyMs: number | undefined,
+  ): () => void {
+    const kind = EVENT_TO_PROGRESS_KIND[eventType];
+    if (kind === undefined) return () => {};
+    return this._cadence.register(kind, key, everyMs);
   }
 
   static async create(config: MediaCacheConfig): Promise<MediaCache> {
@@ -592,6 +753,9 @@ export class MediaCache {
         instanceId: this._instanceId,
         nm: this._nm,
         subscribe: (type, cb) => this.on(type, cb),
+        // Per-key producer-cadence retuning for `handle.on(type, …, {everyMs})`
+        // — bound to this handle's key (design §10).
+        registerCadence: (type, everyMs) => this.registerCadence(type, key, everyMs),
       },
       url,
       key,
@@ -1239,10 +1403,16 @@ export class MediaCache {
       listenerId = id;
     });
 
+    // A keyless cache-level progress subscriber contributes a *global* cadence
+    // floor across every key (design §10.8-A). No-op for non-progress types or
+    // when no `everyMs` was requested.
+    const offCadence = this.registerCadence(eventType, null, options?.everyMs);
+
     return () => {
       if (!this._destroyed && listenerId !== undefined) {
         this._nm.removeListener(this._instanceId, listenerId);
       }
+      offCadence();
       sub.remove();
     };
   }

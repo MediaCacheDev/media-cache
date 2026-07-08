@@ -20,9 +20,39 @@ const log = createNamespacedLogger("events");
  * eagerly torn down when their last listener unsubscribes so a cache
  * with millions of short-lived handles doesn't accumulate empty `Map`s.
  */
+/**
+ * Event types whose producer cadence can be retuned by subscriptions (design
+ * §10.9). Only the high-frequency, producer-gated progress events qualify;
+ * discrete events have no source-side gate to retune and stay JS-filter-only.
+ *
+ * On this emitter that is `downloadProgress` alone — `cacheProgress` is a
+ * StreamHandle event (`StreamEventMap`), retuned in the MSE/stream layer (web)
+ * and via the native `cacheProgress` gate (RN), not through `CacheEventEmitter`.
+ */
+const CADENCE_TYPES: ReadonlySet<CacheEventType> = new Set<CacheEventType>([
+  "downloadProgress",
+]);
+
 export class CacheEventEmitter {
   private cacheLevel = new Map<CacheEventType, Set<CacheEventListener>>();
   private perKey = new Map<CacheEventType, Map<string, Set<CacheEventListener>>>();
+
+  /**
+   * Subscription-driven producer cadence (design §10). For each progress
+   * event type we track the positive `everyMs` requested by live subscribers,
+   * split into a global bucket (keyless `cache.on`) and per-key buckets
+   * (`handle.on` / per-key `cache.on`). `minProgressInterval(type, key)`
+   * returns the finest (min) request across both, letting the producer emit
+   * at exactly the fastest rate anyone is watching — and relax as observers
+   * leave. Each subscriber still filters its own view via `makeThrottled`;
+   * this only governs how often the *source* emits.
+   *
+   * Multisets (arrays) so duplicate rates and one-at-a-time removal both work.
+   */
+  private cadence = new Map<
+    CacheEventType,
+    { global: number[]; perKey: Map<string, number[]> }
+  >();
 
   /**
    * Subscribe to all events of the given type, regardless of cache key.
@@ -178,13 +208,77 @@ export class CacheEventEmitter {
     return (this.perKey.get(type)?.get(key)?.size ?? 0) > 0;
   }
 
+  /**
+   * Register a subscriber's requested producer cadence for a progress event.
+   * `key === null` registers a global (cross-key) floor from a keyless
+   * `cache.on`; a string registers a per-key request. No-ops (returns an inert
+   * disposer) for non-progress types or a non-positive `everyMs` — i.e. a
+   * subscriber that didn't ask for a specific rate leaves the producer at its
+   * configured default. The returned disposer removes exactly this request,
+   * so the producer relaxes when the finest observer unsubscribes.
+   */
+  registerProgressCadence(
+    type: CacheEventType,
+    key: string | null,
+    everyMs: number | undefined,
+  ): () => void {
+    if (!CADENCE_TYPES.has(type) || !everyMs || everyMs <= 0) return () => {};
+    let bucket = this.cadence.get(type);
+    if (!bucket) {
+      bucket = { global: [], perKey: new Map() };
+      this.cadence.set(type, bucket);
+    }
+    let arr: number[];
+    if (key === null) {
+      arr = bucket.global;
+    } else {
+      arr = bucket.perKey.get(key) ?? [];
+      if (arr.length === 0) bucket.perKey.set(key, arr);
+    }
+    arr.push(everyMs);
+    let disposed = false;
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      const i = arr.indexOf(everyMs);
+      if (i >= 0) arr.splice(i, 1);
+      if (key !== null && arr.length === 0) {
+        const b = this.cadence.get(type);
+        b?.perKey.delete(key);
+        if (b && b.global.length === 0 && b.perKey.size === 0) this.cadence.delete(type);
+      } else if (key === null && arr.length === 0) {
+        const b = this.cadence.get(type);
+        if (b && b.global.length === 0 && b.perKey.size === 0) this.cadence.delete(type);
+      }
+    };
+  }
+
+  /**
+   * Finest (minimum) subscriber-requested `everyMs` for `(type, key)`,
+   * combining the per-key requests with the global (keyless) floor. Returns
+   * `null` when no subscriber has requested a specific rate — the producer
+   * then falls back to its configured default. The producer resolves its
+   * effective interval as `min(configDefault, minProgressInterval ?? ∞)`.
+   */
+  minProgressInterval(type: CacheEventType, key: string): number | null {
+    const bucket = this.cadence.get(type);
+    if (!bucket) return null;
+    let min = Infinity;
+    for (const v of bucket.global) if (v < min) min = v;
+    const arr = bucket.perKey.get(key);
+    if (arr) for (const v of arr) if (v < min) min = v;
+    return min === Infinity ? null : min;
+  }
+
   removeAllListeners(type?: CacheEventType): void {
     if (type) {
       this.cacheLevel.delete(type);
       this.perKey.delete(type);
+      this.cadence.delete(type);
     } else {
       this.cacheLevel.clear();
       this.perKey.clear();
+      this.cadence.clear();
     }
   }
 

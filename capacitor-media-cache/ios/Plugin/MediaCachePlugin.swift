@@ -31,6 +31,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "cancelDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelAllDownloads", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setPriority", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setProgressCadence", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearProgressCadence", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resolveCacheKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "markActive", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runProactiveSweep", returnType: CAPPluginReturnPromise),
@@ -806,6 +808,39 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let priority = call.getInt("priority") ?? 1
         let prio = DownloadPriority(rawValue: Int32(priority)) ?? .normal
         cache.setPriority(forKey: key, priority: prio)
+        call.resolve()
+    }
+
+    /// Subscription-driven producer cadence (design §10). The JS aggregator
+    /// (`NativeProgressCadence`) computed the finest `everyMs` across live
+    /// subscribers of `(kind, key)` and pushes the resolved value here; the
+    /// MediaCacheKit facade forwards it to the C++ coalescer. `kind`: 0 =
+    /// downloadProgress, 1 = cacheProgress; `key` = cache key or `"*"`.
+    @objc func setProgressCadence(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId and key required")
+            return
+        }
+        let kind = call.getInt("kind") ?? 0
+        let intervalMs = call.getInt("intervalMs") ?? -1
+        let minBytes = Int64(call.getInt("minBytes") ?? -1)
+        cache.setProgressCadence(kind: kind, key: key, intervalMs: intervalMs, minBytes: minBytes)
+        call.resolve()
+    }
+
+    /// Relax a cadence override set via `setProgressCadence` back to the
+    /// configured default once the finest observer unsubscribes.
+    @objc func clearProgressCadence(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId and key required")
+            return
+        }
+        let kind = call.getInt("kind") ?? 0
+        cache.clearProgressCadence(kind: kind, key: key)
         call.resolve()
     }
 

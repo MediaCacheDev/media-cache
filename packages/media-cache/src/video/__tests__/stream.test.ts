@@ -212,6 +212,52 @@ describe("cache.stream()", () => {
     cache.destroy();
   });
 
+  it("consumer-throttles a coarse cacheProgress subscriber (everyMs) while an unthrottled sibling stays full rate", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fn as any });
+
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 192 * 1024 });
+    const fast: number[] = [];
+    const slow: number[] = [];
+    // Unthrottled sibling keeps the producer emitting on every warm write…
+    const offFast = handle.on("cacheProgress", (e) => fast.push(e.cachedBytes));
+    // …while this coarse subscriber only sees its own leading frame within the
+    // short (<100 s) warm window — the per-subscription everyMs gate.
+    const offSlow = handle.on("cacheProgress", (e) => slow.push(e.cachedBytes), {
+      everyMs: 100_000,
+    });
+
+    await handle.prefetched;
+
+    expect(fast.length).toBeGreaterThan(0);
+    expect(slow.length).toBe(1);
+    expect(slow.length).toBeLessThanOrEqual(fast.length);
+    offFast();
+    offSlow();
+    cache.destroy();
+  });
+
+  it("relaxes the warm producer cadence once a coarse subscriber is the only observer", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fn as any });
+
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 192 * 1024 });
+    const events: number[] = [];
+    // Only observer is coarse ⇒ the producer itself throttles (source-side
+    // coalescing): a short warm window yields just the leading frame.
+    const off = handle.on("cacheProgress", (e) => events.push(e.cachedBytes), {
+      everyMs: 100_000,
+    });
+
+    await handle.prefetched;
+
+    expect(events.length).toBe(1);
+    off();
+    cache.destroy();
+  });
+
   it("cancel() aborts the head warm", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));

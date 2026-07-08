@@ -120,6 +120,17 @@ export interface Spec extends TurboModule {
   on(instanceId: number, eventType: number): Promise<number>;
   removeListener(instanceId: number, id: number): void;
 
+  /**
+   * Subscription-driven producer cadence for progress events (design §10).
+   * `kind`: 0 = downloadProgress, 1 = cacheProgress. `key`: cache key or `"*"`
+   * for a global floor. `intervalMs`/`minBytes`: the resolved values the JS
+   * layer computed as the min across live subscribers; `-1` inherits the
+   * configured default. Fire-and-forget (synchronous void). `clear` relaxes the
+   * key back to the default once the last observer of that rate unsubscribes.
+   */
+  setProgressCadence(instanceId: number, kind: number, key: string, intervalMs: number, minBytes: number): void;
+  clearProgressCadence(instanceId: number, kind: number, key: string): void;
+
   // Streaming
   createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: number): Promise<number>;
   /**

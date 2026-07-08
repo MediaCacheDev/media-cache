@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -59,6 +60,72 @@ private:
     };
     std::mutex mutex_;
     std::unordered_map<std::string, State> states_;
+};
+
+/**
+ * Subscription-driven producer-cadence overrides for a single progress kind
+ * (design §10). The JS layer owns the ref-count / min across live subscribers
+ * and pushes a single resolved value per key (or a `"*"` global floor); this
+ * registry just stores it and hands the gate an effective interval/minBytes,
+ * falling back to the cache-configured default when no override exists.
+ *
+ * `intervalMs < 0` / `minBytes < 0` in an override mean "inherit the default"
+ * for that field — the bridge sends `-1` when a subscriber only constrains the
+ * other field. Thread-safe: overrides mutate on the JS thread while the gate
+ * reads on worker threads.
+ */
+class ProgressCadence {
+public:
+    void set(const std::string& key, int intervalMs, int64_t minBytes) {
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (key == "*") {
+            global_ = Override{intervalMs, minBytes};
+        } else {
+            overrides_[key] = Override{intervalMs, minBytes};
+        }
+    }
+
+    void clear(const std::string& key) {
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (key == "*") {
+            global_.reset();
+        } else {
+            overrides_.erase(key);
+        }
+    }
+
+    /**
+     * Resolve the effective interval + minBytes for `key`: a per-key override
+     * wins, else the global (`"*"`) override, else the supplied defaults. A
+     * negative field in the chosen override inherits the corresponding default.
+     */
+    void resolve(const std::string& key, int defIntervalMs, int64_t defMinBytes,
+                 int& outIntervalMs, int64_t& outMinBytes) const {
+        std::lock_guard<std::mutex> lk(mutex_);
+        const Override* ov = nullptr;
+        auto it = overrides_.find(key);
+        if (it != overrides_.end()) {
+            ov = &it->second;
+        } else if (global_.has_value()) {
+            ov = &global_.value();
+        }
+        if (ov == nullptr) {
+            outIntervalMs = defIntervalMs;
+            outMinBytes = defMinBytes;
+            return;
+        }
+        outIntervalMs = ov->intervalMs >= 0 ? ov->intervalMs : defIntervalMs;
+        outMinBytes = ov->minBytes >= 0 ? ov->minBytes : defMinBytes;
+    }
+
+private:
+    struct Override {
+        int intervalMs;
+        int64_t minBytes;
+    };
+    mutable std::mutex mutex_;
+    std::unordered_map<std::string, Override> overrides_;
+    std::optional<Override> global_;
 };
 
 }  // namespace mediacache

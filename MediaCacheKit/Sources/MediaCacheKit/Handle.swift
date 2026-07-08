@@ -270,7 +270,16 @@ public final class Handle: @unchecked Sendable {
     ) -> Cancellable {
         let throttled = makeThrottled(handler: handler, options: options,
                                       eventType: eventType)
-        return cache.onForKey(eventType, key: key, handler: throttled)
+        let offEvent = cache.onForKey(eventType, key: key, handler: throttled)
+        // Retune the per-key native producer to this subscriber's requested
+        // rate (progress events only; no-op otherwise). `throttled` still
+        // filters this view — the producer just emits at the finest rate any
+        // live observer of the key wants, and relaxes when they leave (§10).
+        let offCadence = cache.registerProgressCadence(eventType, key: key, everyMs: options.everyMs)
+        return {
+            offCadence()
+            offEvent()
+        }
     }
 
     /// Async one-shot wait for the next event of `eventType` scoped to

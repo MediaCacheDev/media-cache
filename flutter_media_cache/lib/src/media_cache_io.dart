@@ -7,6 +7,7 @@ import 'package:ffi/ffi.dart';
 
 import 'bindings.dart';
 import 'media_cache_channel.dart';
+import 'progress_cadence.dart';
 import 'types.dart';
 import 'watch_stream.dart';
 
@@ -29,6 +30,13 @@ class MediaCache {
 
   bool _disposed = false;
   SignedUrlResolver? _configResolver;
+
+  /// Subscription-driven native producer cadence (design §10). Fed by per-key
+  /// `DownloadHandle.on(…, everyMs: …)` for progress events; pushes resolved
+  /// intervals to native and relaxes them as observers leave. See
+  /// [registerProgressCadence].
+  late final ProgressCadence _cadence =
+      ProgressCadence(_pushProgressCadence, _clearProgressCadence);
 
   MediaCache._();
 
@@ -373,6 +381,70 @@ class MediaCache {
     // Desktop FFI: not yet exposed through the C ABI. Silently
     // no-op so app code doesn't have to branch — when the binding
     // lands, this drops in seamlessly.
+  }
+
+  /// Progress-event kind for the native cadence registry (design §10):
+  /// `0` = downloadProgress, `1` = cacheProgress. `null` for every other event
+  /// type — those have no source-side gate to retune.
+  static int? _progressKind(EventType eventType) {
+    switch (eventType) {
+      case EventType.downloadProgress:
+        return 0;
+      case EventType.cacheProgress:
+        return 1;
+      default:
+        return null;
+    }
+  }
+
+  /// Register a subscriber's requested producer cadence for [eventType]
+  /// (design §10). No-op (inert disposer) for non-progress event types or a
+  /// non-positive [everyMs]. [key] `null` registers a global (keyless) floor.
+  /// Returns a disposer that relaxes the native producer once the finest
+  /// observer of that rate unsubscribes. Used by [DownloadHandle.on].
+  void Function() registerProgressCadence(
+      EventType eventType, String? key, int everyMs) {
+    if (_disposed) return () {};
+    final kind = _progressKind(eventType);
+    if (kind == null) return () {};
+    return _cadence.register(kind, key, everyMs);
+  }
+
+  /// Push a resolved cadence to native — channel on mobile, FFI on desktop.
+  /// Fire-and-forget; degrades to a no-op when the native side lacks the
+  /// symbol/method (older embedded libmediacache), leaving the per-subscriber
+  /// client-side throttle as the only gate.
+  void _pushProgressCadence(int kind, String key, int intervalMs) {
+    if (_disposed) return;
+    if (_useChannel) {
+      unawaited(
+          _channel!.setProgressCadence(kind, key, intervalMs, -1).catchError((_) {}));
+      return;
+    }
+    final fn = _bindings?.setProgressCadence;
+    if (fn == null) return;
+    final keyPtr = key.toNativeUtf8();
+    try {
+      fn(_native, kind, keyPtr, intervalMs, -1);
+    } finally {
+      calloc.free(keyPtr);
+    }
+  }
+
+  void _clearProgressCadence(int kind, String key) {
+    if (_disposed) return;
+    if (_useChannel) {
+      unawaited(_channel!.clearProgressCadence(kind, key).catchError((_) {}));
+      return;
+    }
+    final fn = _bindings?.clearProgressCadence;
+    if (fn == null) return;
+    final keyPtr = key.toNativeUtf8();
+    try {
+      fn(_native, kind, keyPtr);
+    } finally {
+      calloc.free(keyPtr);
+    }
   }
 
   CachedMedia? _getNative(String url, GetOptions opts) {
@@ -2507,7 +2579,14 @@ class DownloadHandle {
         sub = null;
       }
     });
+    // Retune the per-key native producer to this subscriber's requested rate
+    // (progress events only; no-op otherwise). `throttled` still filters this
+    // view on top — the producer just emits at the finest rate any live
+    // observer of the key wants, and relaxes when they leave (design §10).
+    final offCadence =
+        _cache.registerProgressCadence(eventType, key, options?.everyMs ?? 0);
     return () {
+      offCadence();
       sub?.cancel();
       sub = null;
     };

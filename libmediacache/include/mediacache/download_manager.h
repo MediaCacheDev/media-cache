@@ -170,6 +170,16 @@ public:
      */
     void setDownloadProgressCoalescing(int intervalMs, int64_t minBytes);
 
+    /**
+     * Subscription-driven per-key override of the DownloadProgress cadence
+     * (design §10). `key == "*"` sets a global floor; a negative field inherits
+     * the coalescing default. The JS layer computes the min across live
+     * subscribers and pushes the resolved value here; `clearProgressCadence`
+     * removes it so the producer relaxes back to the default.
+     */
+    void setProgressCadence(const std::string& key, int intervalMs, int64_t minBytes);
+    void clearProgressCadence(const std::string& key);
+
 private:
     struct QueueEntry {
         DownloadRequest request;
@@ -223,6 +233,8 @@ private:
     int downloadProgressIntervalMs_ = 100;
     int64_t downloadProgressMinBytes_ = 0;
     ProgressGate downloadProgressGate_;
+    // Subscription-driven per-key cadence overrides (design §10).
+    ProgressCadence downloadProgressCadence_;
 
     void workerLoop();
     void executeDownload(QueueEntry entry);

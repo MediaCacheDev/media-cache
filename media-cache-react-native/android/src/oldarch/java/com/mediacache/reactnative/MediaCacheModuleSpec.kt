@@ -46,6 +46,8 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun getTotalSize(instanceId: Double, key: String, promise: Promise)
     abstract fun requestRange(instanceId: Double, sessionId: Double, start: Double, end: Double)
     abstract fun sessionPlayerIdle(instanceId: Double, sessionId: Double)
+    abstract fun setProgressCadence(instanceId: Double, kind: Double, key: String, intervalMs: Double, minBytes: Double)
+    abstract fun clearProgressCadence(instanceId: Double, kind: Double, key: String)
     abstract fun readRange(instanceId: Double, key: String, start: Double, end: Double, promise: Promise)
     abstract fun compositeWriteMember(instanceId: Double, parentKey: String, memberId: String, dataBase64: String, ttlSec: Double, promise: Promise)
     abstract fun compositeReadMember(instanceId: Double, parentKey: String, memberId: String, promise: Promise)

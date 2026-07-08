@@ -1714,6 +1714,19 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         instanceSessions[instanceId.toInt()]?.get(sessionId.toInt())?.let { NativeBridge.sessionPlayerIdle(it) }
     }
 
+    // Subscription-driven producer cadence (design §10). Fire-and-forget; the
+    // JS layer resolves the min across live subscribers and pushes only diffs.
+    // A missing instance is a safe no-op (the cache is gone / being torn down).
+    @ReactMethod
+    override fun setProgressCadence(instanceId: Double, kind: Double, key: String, intervalMs: Double, minBytes: Double) {
+        instances[instanceId.toInt()]?.setProgressCadence(kind.toInt(), key, intervalMs.toInt(), minBytes.toLong())
+    }
+
+    @ReactMethod
+    override fun clearProgressCadence(instanceId: Double, kind: Double, key: String) {
+        instances[instanceId.toInt()]?.clearProgressCadence(kind.toInt(), key)
+    }
+
     // --- Events ---
 
     @ReactMethod

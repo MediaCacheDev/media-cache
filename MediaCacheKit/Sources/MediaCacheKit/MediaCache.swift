@@ -908,6 +908,27 @@ public final class MediaCache: @unchecked Sendable {
     private var nextCancelId = 0
     public let defaultStrategy: CacheStrategy
 
+    /// Subscription-driven native producer cadence (design §10). Fed by per-key
+    /// `Handle.on(…, everyMs:)` and keyless `MediaCache.on(…, everyMs:)` for
+    /// progress events; pushes resolved intervals to the native coalescer and
+    /// relaxes them as observers leave. See ``registerProgressCadence(_:key:everyMs:)``.
+    private let progressCadence: ProgressCadence
+
+    /// Build the cadence aggregator bound to `native`. The push/clear closures
+    /// retain `native` (already owned by this cache), so no retain cycle back to
+    /// `self`. `minBytes` is always `-1` (inherit) — only `everyMs` retunes the
+    /// producer (design refinement A); `deltaBytes` stays a pure JS/consumer filter.
+    private static func makeProgressCadence(native: MCNativeCache) -> ProgressCadence {
+        ProgressCadence(
+            push: { kind, key, intervalMs in
+                native.setProgressCadence(kind, key: key, intervalMs: intervalMs, minBytes: -1)
+            },
+            clear: { kind, key in
+                native.clearProgressCadence(kind, key: key)
+            }
+        )
+    }
+
     /// Creates a cache instance with a URLSession-based HTTP backend.
     public init(config: CacheConfig = CacheConfig()) {
         var evictionType: Int32 = 2  // Decay default
@@ -993,6 +1014,7 @@ public final class MediaCache: @unchecked Sendable {
             indexAdapterConfigJson: adapterConfigJson(config.indexAdapterConfig)
         )
         defaultStrategy = config.defaultStrategy
+        progressCadence = MediaCache.makeProgressCadence(native: native)
     }
 
     /// Wrap an existing `MCNativeCache` (which has adopted a C++ handle built by
@@ -1003,6 +1025,7 @@ public final class MediaCache: @unchecked Sendable {
     init(adopting native: MCNativeCache, defaultStrategy: CacheStrategy = .cacheFirst) {
         self.native = native
         self.defaultStrategy = defaultStrategy
+        self.progressCadence = MediaCache.makeProgressCadence(native: native)
     }
 
     deinit {
@@ -1344,13 +1367,35 @@ public final class MediaCache: @unchecked Sendable {
         activeCancellables[cancelId] = cancel
         lock.unlock()
 
+        // A keyless cache-level progress subscriber contributes a *global*
+        // producer-cadence floor across every key (design §10.8-A). No-op for
+        // non-progress types or when no `everyMs` was requested.
+        let offCadence = registerProgressCadence(eventType, key: nil, everyMs: options.everyMs)
+
         return { [weak self] in
+            offCadence()
             cancel()
             guard let self else { return }
             self.lock.lock()
             self.activeCancellables.removeValue(forKey: cancelId)
             self.lock.unlock()
         }
+    }
+
+    /// Register a subscriber's requested producer cadence for `eventType`
+    /// (design §10). No-op (inert disposer) for non-progress event types or a
+    /// non-positive `everyMs`. `key == nil` registers a global (keyless) floor;
+    /// a cache key registers a per-key request. Returns a disposer that relaxes
+    /// the native producer once the finest observer of that rate unsubscribes.
+    /// `internal` so ``Handle/on(_:options:handler:)`` can register per-key.
+    internal func registerProgressCadence(_ eventType: EventType, key: String?, everyMs: Int) -> @Sendable () -> Void {
+        let kind: Int32
+        switch eventType {
+        case .downloadProgress: kind = 0
+        case .cacheProgress: kind = 1
+        default: return {}
+        }
+        return progressCadence.register(kind: kind, key: key, everyMs: everyMs)
     }
 
     public func onEntryRevalidated(handler: @escaping @Sendable (String, Int64) -> Void) -> Cancellable {
@@ -1729,6 +1774,25 @@ public final class MediaCache: @unchecked Sendable {
     /// queue serialises priority updates internally.
     public func setPriority(forKey key: String, priority: DownloadPriority) {
         native.setPriority(key, priority: priority.rawValue)
+    }
+
+    /// Imperatively set a subscription-driven producer-cadence override
+    /// (design §10). `kind` selects the stream (`0` = downloadProgress,
+    /// `1` = cacheProgress); `key` is the cache key or `"*"` for a global floor;
+    /// `intervalMs` / `minBytes` are the resolved values (`-1` inherits the
+    /// configured default). Most callers should not call this directly — the
+    /// `handle.on`/`cache.on` facades wire cadence automatically via the
+    /// internal aggregator. Exposed for framework bridges (e.g. Capacitor) that
+    /// own their own JS-side aggregator and push resolved values here.
+    public func setProgressCadence(kind: Int, key: String, intervalMs: Int, minBytes: Int64 = -1) {
+        native.setProgressCadence(Int32(kind), key: key,
+                                  intervalMs: Int32(intervalMs), minBytes: minBytes)
+    }
+
+    /// Remove a cadence override set via ``setProgressCadence(kind:key:intervalMs:minBytes:)``;
+    /// relaxes the producer back to the configured default.
+    public func clearProgressCadence(kind: Int, key: String) {
+        native.clearProgressCadence(Int32(kind), key: key)
     }
 
     // MARK: Streaming

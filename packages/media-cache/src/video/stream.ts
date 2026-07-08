@@ -38,6 +38,28 @@ import { createNamespacedLogger } from "../log.js";
 const log = createNamespacedLogger("stream");
 
 /**
+ * Per-subscription consumer throttle for `cacheProgress` (design §10). Delivers
+ * the leading frame for free, then at most one frame per `everyMs`; the terminal
+ * 100% frame always passes so a coarse subscriber still lands the final buffer
+ * state. Mirrors the `everyMs` gate of `makeThrottled` on `DownloadHandle.on`.
+ */
+function makeCacheProgressThrottle(
+  listener: (event: StreamEventMap["cacheProgress"]) => void,
+  everyMs: number,
+): (event: StreamEventMap["cacheProgress"]) => void {
+  let last = 0;
+  let seen = false;
+  return (event) => {
+    const now = Date.now();
+    if (!seen || event.percent >= 100 || now - last >= everyMs) {
+      seen = true;
+      last = now;
+      listener(event);
+    }
+  };
+}
+
+/**
  * Build a {@link StreamHandle} for a video.
  *
  * `url` is the real (logical) stream URL for a regular video, or `null` for a
@@ -119,6 +141,22 @@ export function createStream(
   const listeners = new Map<keyof StreamEventMap, Set<Listener>>();
   // Count of cacheProgress subscribers that opted into the merged range array.
   let cacheProgressRangeWanters = 0;
+  // Subscription-driven producer cadence (design §10): the `everyMs` multiset
+  // across live *throttled* `cacheProgress` subscribers, plus a count of
+  // *unthrottled* ones. The warm head-fill and the attached MSE cache loop
+  // throttle their emission to the finest (min) requested rate — but only while
+  // every live observer opted into a rate. A single unthrottled subscriber
+  // (`everyMs` 0/omitted) means "as fast as the source produces", so the gate
+  // stays `0` (emit on every write / tick — the historical default). The
+  // producer relaxes as observers leave.
+  const cacheProgressEveryMs: number[] = [];
+  let cacheProgressUnthrottled = 0;
+  function resolveCacheProgressGateMs(): number {
+    if (cacheProgressUnthrottled > 0) return 0;
+    let min = Infinity;
+    for (const v of cacheProgressEveryMs) if (v < min) min = v;
+    return min === Infinity ? 0 : min;
+  }
   function on<K extends keyof StreamEventMap>(
     type: K,
     listener: (event: StreamEventMap[K]) => void,
@@ -129,17 +167,41 @@ export function createStream(
       set = new Set();
       listeners.set(type, set);
     }
-    set.add(listener as Listener);
+    // Per-subscription consumer throttle for `cacheProgress` (mirrors
+    // `makeThrottled` on `DownloadHandle.on`): the producer emits at the finest
+    // rate any observer wants, but *this* listener still only sees its own
+    // requested `everyMs`. Leading edge + the terminal 100% frame always pass.
+    const everyMs = type === "cacheProgress" ? (opts?.everyMs ?? 0) : 0;
+    const stored: Listener =
+      everyMs > 0
+        ? (makeCacheProgressThrottle(
+            listener as (e: StreamEventMap["cacheProgress"]) => void,
+            everyMs,
+          ) as Listener)
+        : (listener as Listener);
+    set.add(stored);
     // `includeRanges` (default true) opt-in: track how many cacheProgress
     // subscribers want the merged range array so `emitProgress` can drop it
     // from the payload when nobody does (parity with the native gate).
     const wantsRanges = type === "cacheProgress" && opts?.includeRanges !== false;
     if (wantsRanges) cacheProgressRangeWanters++;
-    if (type === "cacheProgress") syncCacheProgressForwarder();
+    if (type === "cacheProgress") {
+      if (everyMs > 0) cacheProgressEveryMs.push(everyMs);
+      else cacheProgressUnthrottled++;
+      syncCacheProgressForwarder();
+    }
     return () => {
-      listeners.get(type)?.delete(listener as Listener);
+      listeners.get(type)?.delete(stored);
       if (wantsRanges && cacheProgressRangeWanters > 0) cacheProgressRangeWanters--;
-      if (type === "cacheProgress") syncCacheProgressForwarder();
+      if (type === "cacheProgress") {
+        if (everyMs > 0) {
+          const i = cacheProgressEveryMs.indexOf(everyMs);
+          if (i >= 0) cacheProgressEveryMs.splice(i, 1);
+        } else if (cacheProgressUnthrottled > 0) {
+          cacheProgressUnthrottled--;
+        }
+        syncCacheProgressForwarder();
+      }
     };
   }
   function emit<K extends keyof StreamEventMap>(
@@ -156,8 +218,20 @@ export function createStream(
       }
     }
   }
+  // Warm head-fill producer-cadence anchor (design §10) — last wall-clock ms a
+  // warm-path `cacheProgress` actually emitted.
+  let warmLastCacheProgressEmitMs = 0;
   async function emitProgress(): Promise<void> {
     if (!listeners.get("cacheProgress")?.size) return;
+    // Subscription-driven cadence: skip the buffered-range walk when the finest
+    // requested `everyMs` is coarser than the time since the last warm emit.
+    // `0` (nobody asked) ⇒ emit on every write, the historical behaviour.
+    const gateMs = resolveCacheProgressGateMs();
+    if (gateMs > 0) {
+      const now = Date.now();
+      if (now - warmLastCacheProgressEmitMs < gateMs) return;
+      warmLastCacheProgressEmitMs = now;
+    }
     const ranges = await session.getBufferedRanges();
     const total = session.totalSize ?? 0;
     const cachedBytes = ranges.reduce((a, r) => a + (r.end - r.start), 0);
@@ -341,6 +415,7 @@ export function createStream(
       chunkSize: options.chunkSize,
       feedInterval: options.feedInterval,
       cacheInterval: options.cacheInterval ?? cache._config?.cacheProgressIntervalMs,
+      getCacheProgressGateMs: resolveCacheProgressGateMs,
       prefetchBytes: options.prefetchBytes,
       prefetchSeconds: options.prefetchSeconds,
       bufferAheadMs:

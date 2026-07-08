@@ -20,6 +20,10 @@ namespace {
 constexpr int kCacheStored = 8;
 constexpr int kCacheProgress = 17;
 
+// ProgressKind taxonomy for mc_set_progress_cadence (mirrors the C ABI doc).
+constexpr int kKindDownload = 0;
+constexpr int kKindCache = 1;
+
 struct Capture {
     std::atomic<int> count{0};
     int lastType = -1;
@@ -141,6 +145,40 @@ TEST_F(CapiEventsTest, OnEventForKeyScopesToKeyAndCarriesProgress) {
     EXPECT_GT(cap.lastBytesReceived, 0);
 
     mc_remove_event(cache_, id);
+}
+
+// mc_set_progress_cadence retunes the CacheProgress producer per key: a fine
+// (per-write) override emits on every coverage growth, while a coarse override
+// on a sibling key collapses the same burst — proving the C ABI routes to the
+// right kind + key and the core honours it (design §10).
+TEST_F(CapiEventsTest, ProgressCadenceCabiRetunesCacheProgressPerKey) {
+    Capture fine, coarse;
+    int idF = mc_on_event_for_key(cache_, kCacheProgress, "fineK", onEvent, &fine);
+    int idC = mc_on_event_for_key(cache_, kCacheProgress, "coarseK", onEvent, &coarse);
+    ASSERT_GT(idF, 0);
+    ASSERT_GT(idC, 0);
+
+    mc_set_progress_cadence(cache_, kKindCache, "fineK", 0, 0);        // per write
+    mc_set_progress_cadence(cache_, kKindCache, "coarseK", 100000, 0); // collapse burst
+
+    for (int i = 0; i < 4; ++i) {
+        auto d = makeData(1000, static_cast<uint8_t>(i + 1));
+        std::string member = "s" + std::to_string(i);
+        mc_composite_write_member(cache_, "fineK", member.c_str(), d.data(), d.size(), MC_TTL_UNSET);
+        mc_composite_write_member(cache_, "coarseK", member.c_str(), d.data(), d.size(), MC_TTL_UNSET);
+    }
+
+    EXPECT_GT(fine.count.load(), coarse.count.load());
+    EXPECT_GE(fine.count.load(), 4);
+
+    // Clearing relaxes the override; a NULL/bad cache and the download kind are
+    // safe no-ops (no download in flight here).
+    mc_clear_progress_cadence(cache_, kKindCache, "fineK");
+    mc_set_progress_cadence(nullptr, kKindCache, "x", 0, 0);
+    mc_set_progress_cadence(cache_, kKindDownload, "x", 50, 0);
+
+    mc_remove_event(cache_, idF);
+    mc_remove_event(cache_, idC);
 }
 
 // mc_on_event_owned hands the callback a heap-owned, deep-copied event (struct

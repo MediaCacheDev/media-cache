@@ -558,6 +558,32 @@ Java_com_mediacache_NativeBridge_setPriority(
     env->ReleaseStringUTFChars(key, keyStr);
 }
 
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_setProgressCadence(
+    JNIEnv* env, jobject, jlong ptr, jint kind, jstring key, jint intervalMs, jlong minBytes) {
+    // Subscription-driven producer cadence (design §10). The JS/Kotlin layer
+    // already resolved the min across live subscribers; we just hand it to the
+    // core, which feeds it to the CacheProgress / DownloadProgress coalescer.
+    auto* cache = toCache(ptr);
+    if (!cache) return;
+    auto k = (kind == 1) ? mediacache::MediaCache::ProgressKind::Cache
+                         : mediacache::MediaCache::ProgressKind::Download;
+    std::string k2 = jstringToString(env, key);
+    cache->setProgressCadence(k, k2, static_cast<int>(intervalMs),
+                              static_cast<int64_t>(minBytes));
+}
+
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_clearProgressCadence(
+    JNIEnv* env, jobject, jlong ptr, jint kind, jstring key) {
+    auto* cache = toCache(ptr);
+    if (!cache) return;
+    auto k = (kind == 1) ? mediacache::MediaCache::ProgressKind::Cache
+                         : mediacache::MediaCache::ProgressKind::Download;
+    std::string k2 = jstringToString(env, key);
+    cache->clearProgressCadence(k, k2);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_mediacache_NativeBridge_getStatsJSON(JNIEnv* env, jobject, jlong ptr) {
     auto* cache = toCache(ptr);

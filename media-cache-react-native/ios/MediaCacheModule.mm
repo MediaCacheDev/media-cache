@@ -2325,6 +2325,33 @@ RCT_EXPORT_METHOD(sessionPlayerIdle:(double)instanceId sessionId:(double)session
     }
 }
 
+// Subscription-driven producer cadence (design §10). `kind` 0=download,
+// 1=cache; `key` is the cache key or "*" for a global floor; -1 fields inherit
+// the configured default. Fire-and-forget — the JS layer already computed the
+// resolved min across live subscribers.
+RCT_EXPORT_METHOD(setProgressCadence:(double)instanceId
+                  kind:(double)kind
+                  key:(NSString *)key
+                  intervalMs:(double)intervalMs
+                  minBytes:(double)minBytes) {
+    auto* cache = [self cacheForInstance:(int)instanceId];
+    if (!cache) return;
+    auto k = ((int)kind == 1) ? mediacache::MediaCache::ProgressKind::Cache
+                              : mediacache::MediaCache::ProgressKind::Download;
+    cache->setProgressCadence(k, std::string(key.UTF8String),
+                              (int)intervalMs, (int64_t)minBytes);
+}
+
+RCT_EXPORT_METHOD(clearProgressCadence:(double)instanceId
+                  kind:(double)kind
+                  key:(NSString *)key) {
+    auto* cache = [self cacheForInstance:(int)instanceId];
+    if (!cache) return;
+    auto k = ((int)kind == 1) ? mediacache::MediaCache::ProgressKind::Cache
+                              : mediacache::MediaCache::ProgressKind::Download;
+    cache->clearProgressCadence(k, std::string(key.UTF8String));
+}
+
 #ifdef RCT_NEW_ARCH_ENABLED
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:(const facebook::react::ObjCTurboModule::InitParams &)params {
     // Eagerly install the JSI fast-path on the JS thread via the

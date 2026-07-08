@@ -1103,6 +1103,37 @@ class MediaCachePlugin : Plugin() {
     }
 
     /**
+     * Subscription-driven producer cadence (design §10). The JS aggregator
+     * (`NativeProgressCadence`) computed the finest `everyMs` across live
+     * subscribers of `(kind, key)` and pushes the resolved value here; the
+     * Kotlin SDK forwards it via JNI to the C++ coalescer. `kind`: 0 =
+     * downloadProgress, 1 = cacheProgress; `key` = cache key or `"*"`;
+     * `intervalMs` / `minBytes` = resolved values (`-1` inherits the default).
+     */
+    @PluginMethod
+    fun setProgressCadence(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val kind = call.getInt("kind") ?: 0
+        val intervalMs = call.getInt("intervalMs") ?: -1
+        val minBytes = (call.getInt("minBytes") ?: -1).toLong()
+        cache.setProgressCadence(kind, key, intervalMs, minBytes)
+        call.resolve()
+    }
+
+    /** Relax a cadence override set via [setProgressCadence] back to the default. */
+    @PluginMethod
+    fun clearProgressCadence(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val kind = call.getInt("kind") ?: 0
+        cache.clearProgressCadence(kind, key)
+        call.resolve()
+    }
+
+    /**
      * Resolve the cache key for `(url, options)` *without* dispatching
      * a fetch. Lets the JS `Handle` install per-key listeners *before*
      * `get()` so a fast cache-hit can't fire events between the two

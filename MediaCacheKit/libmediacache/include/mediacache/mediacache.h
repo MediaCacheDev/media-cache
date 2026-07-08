@@ -773,6 +773,26 @@ void mc_event_free(mc_event_t* ev);
 
 void mc_remove_event(mc_cache_t cache, int listener_id);
 
+// ─────────────────── Subscription-driven progress cadence ────────────────
+//
+// Retune the *producer* cadence of a high-frequency progress event from the
+// subscription layer (design §10). The JS/host layer owns the ref-count and
+// computes the min `everyMs` across all live subscribers of a key, then pushes
+// the resolved value here; the core coalescer emits at that rate (relaxing to
+// the configured default once `mc_clear_progress_cadence` is called).
+//
+//   kind        : 0 = downloadProgress, 1 = cacheProgress
+//   key         : cache key, or "*" for a global floor across all keys
+//   interval_ms : resolved emit interval in ms; -1 = inherit the config default
+//   min_bytes   : resolved min byte advance; -1 = inherit the config default
+//
+// Only the two producer-gated progress events have a cadence to retune; calls
+// for any other event are meaningless. Thread-safe; NULL/invalid cache is a
+// no-op.
+void mc_set_progress_cadence(mc_cache_t cache, int kind, const char* key,
+                             int interval_ms, int64_t min_bytes);
+void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* key);
+
 // ───────────────────────── Cache Plugins ─────────────────────────────
 //
 // Plugin factory registry — mirrors the eviction-policy story (see

@@ -1424,7 +1424,15 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     // long-lived cache-wide observer can rate-limit without hand-rolling a
     // debounce. No opts → the raw listener is registered unchanged.
     const wrapped = (opts ? makeThrottled<T>(listener, opts) : listener) as CacheEventListener<T>;
-    return emitter.on(type, wrapped);
+    const off = emitter.on(type, wrapped);
+    // A keyless cache-level progress subscriber contributes a *global* cadence
+    // floor — it retunes the source producer for every key (progress events
+    // only; no-op otherwise). See §10.3/§10.8-A.
+    const offCadence = emitter.registerProgressCadence(type, null, opts?.everyMs);
+    return () => {
+      off();
+      offCadence();
+    };
   }
 
   function once<T extends CacheEvent = CacheEvent>(

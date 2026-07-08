@@ -449,6 +449,18 @@ typedef McCancelDownloadNative = Void Function(
 typedef McCancelDownloadDart = void Function(
     Pointer<Void> cache, Pointer<Utf8> key);
 
+// Subscription-driven producer cadence (design §10). kind: 0=downloadProgress,
+// 1=cacheProgress; key = cache key or "*" for a global floor; a negative
+// interval/minBytes inherits the configured default.
+typedef McSetProgressCadenceNative = Void Function(Pointer<Void> cache, Int32 kind,
+    Pointer<Utf8> key, Int32 intervalMs, Int64 minBytes);
+typedef McSetProgressCadenceDart = void Function(Pointer<Void> cache, int kind,
+    Pointer<Utf8> key, int intervalMs, int minBytes);
+typedef McClearProgressCadenceNative = Void Function(
+    Pointer<Void> cache, Int32 kind, Pointer<Utf8> key);
+typedef McClearProgressCadenceDart = void Function(
+    Pointer<Void> cache, int kind, Pointer<Utf8> key);
+
 // ── Streaming ────────────────────────────────────────────────────────────
 typedef McCreateSessionNative = Pointer<Void> Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, Int32 downloadMode, Int32 cacheStrategy);
@@ -833,6 +845,11 @@ class MediaCacheBindings {
   // binaries. We look them up lazily and surface a StateError if missing.
   McListChunksDart? listChunks;
   McSetEvictionGranularityDart? setEvictionGranularity;
+  // Subscription-driven producer cadence (design §10) — added late; absent in
+  // older embedded libmediacache binaries, so looked up lazily and null-guarded
+  // by the caller (desktop FFI cadence silently no-ops when missing).
+  McSetProgressCadenceDart? setProgressCadence;
+  McClearProgressCadenceDart? clearProgressCadence;
 
   // Composite / VideoMemberStore — added April 2026; absent in older embedded
   // libmediacache binaries, so looked up lazily and null-guarded by the caller
@@ -991,6 +1008,15 @@ class MediaCacheBindings {
           McSetEvictionGranularityDart>('mc_set_video_eviction_granularity');
     } catch (_) {
       setEvictionGranularity = null;
+    }
+    try {
+      setProgressCadence = _lib.lookupFunction<McSetProgressCadenceNative,
+          McSetProgressCadenceDart>('mc_set_progress_cadence');
+      clearProgressCadence = _lib.lookupFunction<McClearProgressCadenceNative,
+          McClearProgressCadenceDart>('mc_clear_progress_cadence');
+    } catch (_) {
+      setProgressCadence = null;
+      clearProgressCadence = null;
     }
     // Composite / VideoMemberStore — added together in the same C-API version,
     // so a single try/catch: an older embedded binary missing one symbol leaves

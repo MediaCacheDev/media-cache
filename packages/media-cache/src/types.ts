@@ -1385,6 +1385,19 @@ export interface StreamSubscribeOptions {
    * there to receive them.
    */
   includeRanges?: boolean;
+  /**
+   * Subscription-driven producer cadence for `cacheProgress` (design §10).
+   * Minimum milliseconds between deliveries to *this* listener; also retunes the
+   * source producer (warm head-fill + attached MSE cache loop) down to the
+   * finest `everyMs` across all live `cacheProgress` observers of this handle,
+   * so a coarse subscriber (e.g. a 500 ms buffer bar) stops the producer from
+   * walking buffered ranges 10× a second. `0` / omitted = unthrottled (the
+   * historical default: emit on every head-fill write / cache-loop tick). Finer
+   * than the cache-loop tick is bounded by the tick — the producer cannot emit
+   * faster than it fetches. Mirrors `everyMs` on `DownloadHandle.on` for
+   * `downloadProgress`.
+   */
+  everyMs?: number;
 }
 
 /** `cacheProgress` event from {@link StreamHandle.on}. */

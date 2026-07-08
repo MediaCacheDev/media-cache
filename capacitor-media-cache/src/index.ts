@@ -14,6 +14,7 @@ import type {
 import { attachBodyMethods } from './attach-body-methods';
 import { Handle } from './Handle';
 import { setPluginRef } from './plugin-ref';
+import { NativeProgressCadence } from './progress-cadence';
 
 export { attachBodyMethods } from './attach-body-methods';
 
@@ -68,6 +69,68 @@ function stripFileUriScheme(p: string): string {
 // orchestrate resolution on the JS side before invoking the native plugin.
 const configResolvers = new Map<string, SignedUrlResolver>();
 
+// ─── Subscription-driven producer cadence (design §10) ──────────────────────
+//
+// Only `downloadProgress` is retunable through the Capacitor event bus:
+// `cacheProgress` is a streaming-tier event (`videoCacheProgress`), not a
+// `handle.on`/`cache.on` `EventType` — same split as React Native.
+const PROGRESS_KIND_DOWNLOAD = 0;
+const EVENT_TO_PROGRESS_KIND: Partial<Record<EventType, number>> = {
+  downloadProgress: PROGRESS_KIND_DOWNLOAD,
+};
+
+// One aggregator per live cache instance (keyed by cacheId). Created lazily on
+// first cadence registration and torn down in `destroy`.
+const cadences = new Map<string, NativeProgressCadence>();
+
+function cadenceFor(cacheId: string): NativeProgressCadence {
+  let c = cadences.get(cacheId);
+  if (!c) {
+    c = new NativeProgressCadence(
+      (kind, key, intervalMs) => {
+        const fn = (rawPlugin as unknown as {
+          setProgressCadence?: (opts: {
+            cacheId: string; kind: number; key: string; intervalMs: number; minBytes: number;
+          }) => Promise<void>;
+        }).setProgressCadence;
+        // Fire-and-forget. Older native builds without the method reject —
+        // swallow so the per-subscriber JS throttle still applies.
+        if (typeof fn === 'function') {
+          void fn({ cacheId, kind, key, intervalMs, minBytes: -1 }).catch(() => {});
+        }
+      },
+      (kind, key) => {
+        const fn = (rawPlugin as unknown as {
+          clearProgressCadence?: (opts: {
+            cacheId: string; kind: number; key: string;
+          }) => Promise<void>;
+        }).clearProgressCadence;
+        if (typeof fn === 'function') {
+          void fn({ cacheId, kind, key }).catch(() => {});
+        }
+      },
+    );
+    cadences.set(cacheId, c);
+  }
+  return c;
+}
+
+/**
+ * Register a subscriber's requested producer cadence for `eventType` on
+ * `(cacheId, key)`. No-op for non-progress event types or a non-positive
+ * `everyMs`. `key === null` registers a global (keyless) floor.
+ */
+function registerCadence(
+  cacheId: string,
+  eventType: EventType,
+  key: string | null,
+  everyMs: number | undefined,
+): () => void {
+  const kind = EVENT_TO_PROGRESS_KIND[eventType];
+  if (kind === undefined) return () => {};
+  return cadenceFor(cacheId).register(kind, key, everyMs);
+}
+
 function isForbiddenError(err: unknown): boolean {
   const msg = (err as Error)?.message ?? String(err ?? '');
   return /\b403\b|forbidden/i.test(msg);
@@ -97,6 +160,7 @@ const overrides = {
 
   async destroy(options: { cacheId: string }): Promise<void> {
     configResolvers.delete(options.cacheId);
+    cadences.delete(options.cacheId);
     return rawPlugin.destroy(options);
   },
 
@@ -325,6 +389,8 @@ const overrides = {
       options: opts,
       promise: fetchPromise,
       subscribe,
+      registerCadence: (eventType, everyMs) =>
+        registerCadence(options.cacheId, eventType, key, everyMs),
     });
   },
 } as const;

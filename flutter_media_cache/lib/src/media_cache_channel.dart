@@ -614,6 +614,34 @@ class MediaCacheChannel {
     });
   }
 
+  /// Subscription-driven producer cadence (design §10). The Dart aggregator
+  /// (`ProgressCadence`) computed the finest `everyMs` across live subscribers
+  /// of `(kind, key)` and pushes the resolved value here; the native plugin
+  /// forwards it to the C++ coalescer. `kind`: 0=downloadProgress,
+  /// 1=cacheProgress; `key` = cache key or `"*"`; a negative `intervalMs` /
+  /// `minBytes` inherits the configured default. Fire-and-forget.
+  Future<void> setProgressCadence(
+      int kind, String key, int intervalMs, int minBytes) async {
+    _checkDisposed();
+    await _channel.invokeMethod('setProgressCadence', {
+      'cachePtr': _cachePtr,
+      'kind': kind,
+      'key': key,
+      'intervalMs': intervalMs,
+      'minBytes': minBytes,
+    });
+  }
+
+  /// Relax a cadence override set via [setProgressCadence] back to the default.
+  Future<void> clearProgressCadence(int kind, String key) async {
+    _checkDisposed();
+    await _channel.invokeMethod('clearProgressCadence', {
+      'cachePtr': _cachePtr,
+      'kind': kind,
+      'key': key,
+    });
+  }
+
   /// Resolve the cache key for `(url, options)` *without* dispatching
   /// a fetch. Honours the explicit-cacheKey precedence and the
   /// `includeQueryString` cache-default fallback exactly as `get(...)`

@@ -47,7 +47,7 @@ const log = createNamespacedLogger("strategy");
  * invocation (one key, one fetch), so no per-key map is needed. Both conditions
  * must pass to emit; `intervalMs <= 0` / `minBytes <= 0` disable that condition.
  */
-function makeProgressGate(intervalMs: number, minBytes: number) {
+function makeProgressGate(getIntervalMs: () => number, minBytes: number) {
   let lastMs = 0;
   let lastBytes = 0;
   return (bytesReceived: number, terminal: boolean): boolean => {
@@ -56,6 +56,10 @@ function makeProgressGate(intervalMs: number, minBytes: number) {
       lastBytes = bytesReceived;
       return true;
     }
+    // Interval is resolved per tick: subscriptions can retune the source
+    // cadence live (design §10), so we read the current effective value each
+    // time rather than capturing it at download start.
+    const intervalMs = getIntervalMs();
     const now = Date.now();
     const intervalOk = intervalMs <= 0 || now - lastMs >= intervalMs;
     const bytesOk = minBytes <= 0 || bytesReceived - lastBytes >= minBytes;
@@ -66,18 +70,36 @@ function makeProgressGate(intervalMs: number, minBytes: number) {
   };
 }
 
+/**
+ * Resolve the effective `downloadProgress` producer interval for `key`:
+ * the finest of the cache-configured default and any live subscriber request
+ * (`min(default, minSubscriberEveryMs)`). A `defaultIntervalMs` of 0 (emit per
+ * chunk) always wins. See design §10.6.
+ */
+function resolveDownloadInterval(
+  emitter: CacheEventEmitter,
+  key: string,
+  defaultIntervalMs: number,
+): number {
+  const sub = emitter.minProgressInterval("downloadProgress", key);
+  return sub === null ? defaultIntervalMs : Math.min(defaultIntervalMs, sub);
+}
+
 function makeProgressForwarder(
   emitter: CacheEventEmitter,
   key: string,
   url: string,
-  intervalMs: number,
+  defaultIntervalMs: number,
   minBytes: number,
 ): {
   onProgress: NonNullable<FetcherInit["onProgress"]>;
   delivered: () => boolean;
 } {
   let delivered = false;
-  const gate = makeProgressGate(intervalMs, minBytes);
+  const gate = makeProgressGate(
+    () => resolveDownloadInterval(emitter, key, defaultIntervalMs),
+    minBytes,
+  );
   return {
     onProgress: (e) => {
       delivered = true;
@@ -164,7 +186,10 @@ async function readBodyWithProgress(
   const cl = response.headers.get("Content-Length");
   const totalBytes = cl ? parseInt(cl, 10) || null : null;
 
-  const gate = makeProgressGate(intervalMs, minBytes);
+  const gate = makeProgressGate(
+    () => resolveDownloadInterval(emitter, key, intervalMs),
+    minBytes,
+  );
   const emitProgress = (received: number) =>
     emitter.emit({
       type: "downloadProgress",

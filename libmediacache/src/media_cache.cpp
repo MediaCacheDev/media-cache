@@ -1132,9 +1132,15 @@ void MediaCache::maybeEmitCacheProgress(const std::string& key,
     bool terminal = (totalBytes > 0 && cachedBytes >= totalBytes);
 
     // Emit-side coalescing: rate-limit by interval + byte-delta, per key. The
-    // terminal state always flushes so the final 100% is never dropped.
-    if (!cacheProgressGate_.shouldEmit(key, cachedBytes, config_.cacheProgressIntervalMs,
-                                       config_.cacheProgressMinBytes, terminal)) {
+    // terminal state always flushes so the final 100% is never dropped. The
+    // interval / minBytes are resolved per emit from the subscription-driven
+    // cadence registry (design §10): a live CacheProgress observer requesting a
+    // finer rate retunes the stream; the configured default applies otherwise.
+    int intervalMs;
+    int64_t minBytes;
+    cacheProgressCadence_.resolve(key, config_.cacheProgressIntervalMs,
+                                  config_.cacheProgressMinBytes, intervalMs, minBytes);
+    if (!cacheProgressGate_.shouldEmit(key, cachedBytes, intervalMs, minBytes, terminal)) {
         return;
     }
 
@@ -1155,6 +1161,23 @@ void MediaCache::maybeEmitCacheProgress(const std::string& key,
         ev.ranges = store_->getRangeMap(key).getAll();
     }
     events_->emit(ev);
+}
+
+void MediaCache::setProgressCadence(ProgressKind kind, const std::string& key,
+                                    int intervalMs, int64_t minBytes) {
+    if (kind == ProgressKind::Download) {
+        if (downloads_) downloads_->setProgressCadence(key, intervalMs, minBytes);
+    } else {
+        cacheProgressCadence_.set(key, intervalMs, minBytes);
+    }
+}
+
+void MediaCache::clearProgressCadence(ProgressKind kind, const std::string& key) {
+    if (kind == ProgressKind::Download) {
+        if (downloads_) downloads_->clearProgressCadence(key);
+    } else {
+        cacheProgressCadence_.clear(key);
+    }
 }
 
 namespace {

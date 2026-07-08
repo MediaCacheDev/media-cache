@@ -478,10 +478,18 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 const bool terminal = (total > 0 && received >= total);
                 // Emit-side coalescing: same per-key interval + byte-delta gate as
                 // CacheProgress, so a fast download doesn't fire one bridge crossing
-                // per HTTP chunk. Terminal (100%) always flushes.
+                // per HTTP chunk. Terminal (100%) always flushes. The interval /
+                // minBytes are resolved per emit from the subscription-driven
+                // cadence registry (design §10) — a live observer requesting a
+                // finer rate retunes this in-flight download; default otherwise.
+                int intervalMs;
+                int64_t minBytes;
+                downloadProgressCadence_.resolve(entry.request.key,
+                                                 downloadProgressIntervalMs_,
+                                                 downloadProgressMinBytes_,
+                                                 intervalMs, minBytes);
                 if (downloadProgressGate_.shouldEmit(entry.request.key, received,
-                                                     downloadProgressIntervalMs_,
-                                                     downloadProgressMinBytes_, terminal)) {
+                                                     intervalMs, minBytes, terminal)) {
                     CacheEvent ev{};
                     ev.type = EventType::DownloadProgress;
                     ev.key = entry.request.key;
@@ -867,6 +875,15 @@ void DownloadManager::setDownloadProgressCoalescing(int intervalMs, int64_t minB
     std::lock_guard<std::mutex> lock(mutex_);
     downloadProgressIntervalMs_ = intervalMs;
     downloadProgressMinBytes_ = minBytes;
+}
+
+void DownloadManager::setProgressCadence(const std::string& key, int intervalMs, int64_t minBytes) {
+    // ProgressCadence has its own mutex; no need to take mutex_.
+    downloadProgressCadence_.set(key, intervalMs, minBytes);
+}
+
+void DownloadManager::clearProgressCadence(const std::string& key) {
+    downloadProgressCadence_.clear(key);
 }
 
 int64_t DownloadManager::parseTotalSizeFromHeaders(

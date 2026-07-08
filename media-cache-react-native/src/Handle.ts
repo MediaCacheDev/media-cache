@@ -158,6 +158,14 @@ interface HandleInit {
       type: EventType,
       cb: (event: CacheEvent) => void,
     ) => () => void;
+    /**
+     * Retune the native producer cadence for this handle's key when a
+     * `handle.on(type, …, { everyMs })` subscription asks for a specific rate
+     * (progress events only; a no-op otherwise). Returns a disposer that
+     * relaxes the producer on unsubscribe. Implemented by `MediaCache` so the
+     * ref-count / min aggregation is shared across all handles + `cache.on`.
+     */
+    registerCadence: (type: EventType, everyMs: number | undefined) => () => void;
   };
   url: string;
   key: string;
@@ -384,9 +392,15 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     };
 
     off = this._cache.subscribe(eventType, wrapped);
+    // Retune the per-key native producer to this subscriber's requested rate
+    // (progress events only; no-op otherwise). `throttled` still filters this
+    // view on top — the producer just emits at the finest rate any live
+    // observer of the key wants, and relaxes when they leave (design §10).
+    const offCadence = this._cache.registerCadence(eventType, options?.everyMs);
     return () => {
       const f = off;
       off = null;
+      offCadence();
       if (f) f();
     };
   }

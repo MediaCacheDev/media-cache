@@ -1043,6 +1043,19 @@ export interface NativeMediaCache {
   on(instanceId: number, eventType: number): Promise<number>;
   removeListener(instanceId: number, id: number): void;
 
+  /**
+   * Retune the *producer* cadence of a progress event stream (design §10).
+   * `kind` selects the stream (`0` = downloadProgress, `1` = cacheProgress),
+   * `key` is the cache key or `"*"` for a global floor, `intervalMs` is the
+   * resolved emit interval and `minBytes` the resolved byte-advance (`-1`
+   * inherits the configured default). Fire-and-forget. Optional so older native
+   * module builds (without cadence support) degrade gracefully — the JS layer
+   * calls it through `?.` and the per-subscriber JS throttle still applies.
+   */
+  setProgressCadence?(instanceId: number, kind: number, key: string, intervalMs: number, minBytes: number): void;
+  /** Remove a cadence override set via {@link setProgressCadence}; relaxes to the default. */
+  clearProgressCadence?(instanceId: number, kind: number, key: string): void;
+
   createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: number): Promise<number>;
   createStreamingSessionWithOptions(instanceId: number, key: string, url: string, downloadMode: number, options: Record<string, unknown>): Promise<number>;
   /**

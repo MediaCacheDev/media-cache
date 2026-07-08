@@ -1000,6 +1000,33 @@ export interface MediaCachePlugin {
   setPriority(options: { cacheId: string; key: string; priority: number }): Promise<void>;
 
   /**
+   * Subscription-driven producer cadence (design §10). Retunes how often a
+   * high-frequency progress producer emits, based on the finest `everyMs`
+   * across live subscribers. Called by the JS aggregator (`NativeProgressCadence`)
+   * on subscribe/unsubscribe — app code never calls it directly.
+   *
+   * `kind`: `0` = downloadProgress, `1` = cacheProgress. `key`: cache key or
+   * `"*"` for a global floor across all keys. `intervalMs` / `minBytes`: the
+   * resolved values the aggregator computed (`-1` inherits the configured
+   * default). Optional so older native builds degrade gracefully — the JS
+   * proxy calls it through a `typeof`-guard and the per-subscriber JS throttle
+   * still applies.
+   */
+  setProgressCadence?(options: {
+    cacheId: string;
+    kind: number;
+    key: string;
+    intervalMs: number;
+    minBytes: number;
+  }): Promise<void>;
+  /** Remove a cadence override set via {@link setProgressCadence}; relaxes to the default. */
+  clearProgressCadence?(options: {
+    cacheId: string;
+    kind: number;
+    key: string;
+  }): Promise<void>;
+
+  /**
    * Resolve the cache key for `(url, options)` *without* dispatching
    * a fetch. Lets `Handle` install per-key listeners *before* `get()`
    * so a fast cache-hit can't fire events between the two calls.

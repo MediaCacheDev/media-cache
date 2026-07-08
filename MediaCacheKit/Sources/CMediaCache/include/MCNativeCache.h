@@ -447,6 +447,23 @@ NS_SWIFT_NAME(cacheKey(forUrl:options:));
  */
 - (void)setPriority:(NSString *)key priority:(int32_t)priority;
 
+/**
+ * Subscription-driven producer-cadence override (design §10). `kind` selects
+ * the stream (0 = downloadProgress, 1 = cacheProgress); `key` is the cache key
+ * or `"*"` for a global floor; `intervalMs` / `minBytes` are the resolved
+ * values (a negative field inherits the configured default). The Swift SDK
+ * computes the finest rate across live subscribers and pushes it here;
+ * `clearProgressCadence` relaxes the key back to the default.
+ */
+- (void)setProgressCadence:(int32_t)kind
+                       key:(NSString *)key
+                intervalMs:(int32_t)intervalMs
+                  minBytes:(int64_t)minBytes
+NS_SWIFT_NAME(setProgressCadence(_:key:intervalMs:minBytes:));
+- (void)clearProgressCadence:(int32_t)kind
+                         key:(NSString *)key
+NS_SWIFT_NAME(clearProgressCadence(_:key:));
+
 - (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end;
 - (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end timeoutMs:(int64_t)timeoutMs;
 

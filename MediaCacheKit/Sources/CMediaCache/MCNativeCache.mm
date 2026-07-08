@@ -917,6 +917,22 @@ toNativeListener(MCEventHandler handler) {
                         static_cast<mediacache::DownloadPriority>(priority));
 }
 
+- (void)setProgressCadence:(int32_t)kind
+                       key:(NSString *)key
+                intervalMs:(int32_t)intervalMs
+                  minBytes:(int64_t)minBytes {
+    auto k = (kind == 1) ? mediacache::MediaCache::ProgressKind::Cache
+                         : mediacache::MediaCache::ProgressKind::Download;
+    _cache->setProgressCadence(k, std::string(key.UTF8String),
+                               (int)intervalMs, (int64_t)minBytes);
+}
+
+- (void)clearProgressCadence:(int32_t)kind key:(NSString *)key {
+    auto k = (kind == 1) ? mediacache::MediaCache::ProgressKind::Cache
+                         : mediacache::MediaCache::ProgressKind::Download;
+    _cache->clearProgressCadence(k, std::string(key.UTF8String));
+}
+
 - (void)cancelAllDownloads {
     _cache->cancelAllDownloads();
 }

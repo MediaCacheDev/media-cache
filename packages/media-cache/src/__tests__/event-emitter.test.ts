@@ -228,4 +228,77 @@ describe("CacheEventEmitter", () => {
       expect(emitter.hasListenersFor("downloadProgress", "a.mp4")).toBe(false);
     });
   });
+
+  describe("progress cadence registry (§10)", () => {
+    it("returns null when no subscriber requested a rate", () => {
+      const emitter = new CacheEventEmitter();
+      expect(emitter.minProgressInterval("downloadProgress", "a.mp4")).toBeNull();
+    });
+
+    it("tracks the finest (min) per-key request", () => {
+      const emitter = new CacheEventEmitter();
+      emitter.registerProgressCadence("downloadProgress", "a.mp4", 200);
+      emitter.registerProgressCadence("downloadProgress", "a.mp4", 50);
+      emitter.registerProgressCadence("downloadProgress", "a.mp4", 100);
+      expect(emitter.minProgressInterval("downloadProgress", "a.mp4")).toBe(50);
+    });
+
+    it("relaxes to the next-finest when the fastest observer unsubscribes", () => {
+      const emitter = new CacheEventEmitter();
+      emitter.registerProgressCadence("downloadProgress", "a.mp4", 200);
+      const offFast = emitter.registerProgressCadence("downloadProgress", "a.mp4", 50);
+      expect(emitter.minProgressInterval("downloadProgress", "a.mp4")).toBe(50);
+      offFast();
+      expect(emitter.minProgressInterval("downloadProgress", "a.mp4")).toBe(200);
+    });
+
+    it("goes back to null (producer default) once every observer leaves", () => {
+      const emitter = new CacheEventEmitter();
+      const a = emitter.registerProgressCadence("downloadProgress", "a.mp4", 50);
+      const b = emitter.registerProgressCadence("downloadProgress", "a.mp4", 50);
+      a();
+      expect(emitter.minProgressInterval("downloadProgress", "a.mp4")).toBe(50);
+      b();
+      expect(emitter.minProgressInterval("downloadProgress", "a.mp4")).toBeNull();
+    });
+
+    it("a keyless (global) request applies to every key", () => {
+      const emitter = new CacheEventEmitter();
+      emitter.registerProgressCadence("downloadProgress", null, 75);
+      expect(emitter.minProgressInterval("downloadProgress", "a.mp4")).toBe(75);
+      expect(emitter.minProgressInterval("downloadProgress", "b.mp4")).toBe(75);
+    });
+
+    it("combines the global floor with a finer per-key request", () => {
+      const emitter = new CacheEventEmitter();
+      emitter.registerProgressCadence("downloadProgress", null, 500);
+      emitter.registerProgressCadence("downloadProgress", "a.mp4", 40);
+      expect(emitter.minProgressInterval("downloadProgress", "a.mp4")).toBe(40);
+      expect(emitter.minProgressInterval("downloadProgress", "b.mp4")).toBe(500);
+    });
+
+    it("ignores non-positive everyMs (no-opts subscriber ⇒ producer default)", () => {
+      const emitter = new CacheEventEmitter();
+      const off1 = emitter.registerProgressCadence("downloadProgress", "a.mp4", 0);
+      const off2 = emitter.registerProgressCadence("downloadProgress", "a.mp4", undefined);
+      expect(emitter.minProgressInterval("downloadProgress", "a.mp4")).toBeNull();
+      // Disposers are inert no-ops, safe to call.
+      off1();
+      off2();
+    });
+
+    it("does not retune non-progress (discrete) event types", () => {
+      const emitter = new CacheEventEmitter();
+      const off = emitter.registerProgressCadence("cacheStored", "a.mp4", 50);
+      expect(emitter.minProgressInterval("cacheStored", "a.mp4")).toBeNull();
+      off();
+    });
+
+    it("removeAllListeners(type) clears that type's cadence", () => {
+      const emitter = new CacheEventEmitter();
+      emitter.registerProgressCadence("downloadProgress", "a.mp4", 50);
+      emitter.removeAllListeners("downloadProgress");
+      expect(emitter.minProgressInterval("downloadProgress", "a.mp4")).toBeNull();
+    });
+  });
 });

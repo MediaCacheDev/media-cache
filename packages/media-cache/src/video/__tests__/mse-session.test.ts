@@ -124,6 +124,42 @@ describe("createVideoSession", () => {
     unstubMediaSource();
   });
 
+  it("retunes the cacheProgress producer to the subscription cadence gate", async () => {
+    stubMediaSource();
+
+    const runFor = async (
+      getCacheProgressGateMs: (() => number) | undefined,
+    ): Promise<number> => {
+      const vs = createVideoSession(TEST_URL, {
+        cache: mockCache(new MemoryStorageAdapter(), createRangeFetcher(data)),
+        fetcher: createRangeFetcher(data),
+        mimeType: TEST_MIME,
+        chunkSize: 8 * 1024,
+        cacheInterval: 20,
+        getCacheProgressGateMs,
+      });
+      const events: CacheProgressEvent[] = [];
+      vs.on("cacheProgress", (e) => events.push(e));
+      vs.startCaching();
+      await new Promise((r) => setTimeout(r, 300));
+      vs.stopCaching();
+      vs.destroy();
+      return events.length;
+    };
+
+    // Baseline: no gate ⇒ the ~20 ms cache loop emits on many ticks.
+    const openCount = await runFor(undefined);
+    // Coarse gate ⇒ the producer skips the per-tick range walk; only the
+    // leading frame lands within the short window (source-side coalescing).
+    const gatedCount = await runFor(() => 100_000);
+
+    expect(openCount).toBeGreaterThan(gatedCount);
+    expect(gatedCount).toBeGreaterThan(0);
+    expect(gatedCount).toBeLessThanOrEqual(2);
+
+    unstubMediaSource();
+  });
+
   it("caches the full file progressively", async () => {
     stubMediaSource();
 

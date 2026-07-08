@@ -42,6 +42,15 @@ export interface VideoSessionConfig {
    * native C++ core's `progressIntervalMs`).
    */
   cacheInterval?: number;
+  /**
+   * Subscription-driven producer cadence hook (design §10). Returns the finest
+   * `everyMs` requested across live `cacheProgress` subscribers of the owning
+   * stream handle, or `0` when none asked. `emitCacheProgress` uses it to skip
+   * the per-tick `getBufferedRanges()` / emit work when the resolved cadence is
+   * coarser than the elapsed time — genuine source-side coalescing rather than
+   * consumer-side filtering. Omitted ⇒ emit on every tick (historical default).
+   */
+  getCacheProgressGateMs?: () => number;
   /** Bytes to prefetch before playback starts (fast-start). Falls back to cache.videoPrefetch.prefetchBytes. */
   prefetchBytes?: number;
   /**
@@ -1060,18 +1069,34 @@ export function createVideoSession(
     }, cacheInterval);
   }
 
-  async function emitCacheProgress(): Promise<void> {
+  // Last wall-clock ms a `cacheProgress` actually emitted — the anchor for the
+  // subscription-driven producer-cadence gate (design §10).
+  let lastCacheProgressEmitMs = 0;
+  async function emitCacheProgress(force = false): Promise<void> {
     // Skip the buffered-range computation entirely when nobody is listening —
     // the cache loop calls this every tick, so gating avoids per-tick
     // getBufferedRanges()/getBufferedPercent() work for the common
     // no-subscriber case. (The handle attaches a forwarder only on demand.)
     if (!listeners.get("cacheProgress")?.size) return;
+    // Subscription-driven producer cadence: when the finest `everyMs` any live
+    // subscriber asked for is coarser than the time since the last emit, skip
+    // this tick entirely (no range walk). `force` bypasses for the final
+    // prefetch-complete snapshot. `gateMs === 0` (nobody asked) ⇒ every tick,
+    // preserving the historical unthrottled behaviour.
+    if (!force) {
+      const gateMs = config.getCacheProgressGateMs?.() ?? 0;
+      if (gateMs > 0) {
+        const now = Date.now();
+        if (now - lastCacheProgressEmitMs < gateMs) return;
+      }
+    }
     const total = session.totalSize ?? 0;
     if (total <= 0) return;
     const ranges = await session.getBufferedRanges();
     const percent = await session.getBufferedPercent();
     const cachedBytes = ranges.reduce((s, r) => s + (r.end - r.start), 0);
 
+    lastCacheProgressEmitMs = Date.now();
     emit({
       type: "cacheProgress",
       cachedBytes,
@@ -1218,7 +1243,9 @@ export function createVideoSession(
       totalSize: total,
     });
 
-    await emitCacheProgress();
+    // Final fast-start snapshot: force past the cadence gate so a coarse
+    // subscriber still sees the prefetch-complete buffer state.
+    await emitCacheProgress(true);
   }
 
   function stopCaching(): void {

@@ -124,6 +124,15 @@ export interface HandleInit {
     eventType: EventType,
     cb: (event: CacheEvent) => void,
   ) => Promise<PluginListenerHandle>;
+  /**
+   * Retune the native producer cadence for this handle's key when a
+   * `handle.on(type, …, { everyMs })` subscription asks for a specific rate
+   * (progress events only; a no-op otherwise). Returns a disposer that relaxes
+   * the producer on unsubscribe. Implemented by `getLive` so the ref-count / min
+   * aggregation is shared across every handle + cache-level subscriber of the
+   * same cache (design §10).
+   */
+  registerCadence: (eventType: EventType, everyMs: number | undefined) => () => void;
 }
 
 /**
@@ -156,6 +165,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   private _promise: Promise<CachedMedia | null>;
   private _resolveCancelled: (() => void) | null = null;
   private _subscribe: HandleInit['subscribe'];
+  private _registerCadence: HandleInit['registerCadence'];
 
   private _state: HandleState = {
     status: 'idle',
@@ -178,6 +188,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     // `init.options` is captured by the caller (`getLive`) for the
     // underlying fetch; the Handle itself doesn't re-read it.
     this._subscribe = init.subscribe;
+    this._registerCadence = init.registerCadence;
 
     const cancelDeferred = new Promise<CachedMedia | null>((resolve) => {
       this._resolveCancelled = () => resolve(null);
@@ -362,9 +373,16 @@ export class Handle implements PromiseLike<CachedMedia | null> {
       listenerHandle = h;
     });
 
+    // Retune the per-key native producer to this subscriber's requested rate
+    // (progress events only; no-op otherwise). `throttled` still filters this
+    // view on top — the producer just emits at the finest rate any live
+    // observer of the key wants, and relaxes when they leave (design §10).
+    const offCadence = this._registerCadence(eventType, options?.everyMs);
+
     return () => {
       if (removed) return;
       removed = true;
+      offCadence();
       if (listenerHandle) {
         void listenerHandle.remove();
         listenerHandle = null;

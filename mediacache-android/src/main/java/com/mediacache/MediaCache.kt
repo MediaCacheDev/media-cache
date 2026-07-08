@@ -1272,6 +1272,24 @@ class MediaCache private constructor(nativePtr: Long) {
         NativeBridge.cancelDownload(nativePtr, key)
     }
 
+    /**
+     * Subscription-driven producer cadence (design §10). Retune how often the
+     * `downloadProgress` (`kind` 0) or `cacheProgress` (`kind` 1) coalescer
+     * emits for `key` (`"*"` = a global floor across all keys). `intervalMs` /
+     * `minBytes` are the resolved values the subscription layer computed as the
+     * min across live subscribers; `-1` inherits the configured default.
+     */
+    fun setProgressCadence(kind: Int, key: String, intervalMs: Int, minBytes: Long) {
+        checkNotDestroyed()
+        NativeBridge.setProgressCadence(nativePtr, kind, key, intervalMs, minBytes)
+    }
+
+    /** Remove a cadence override set via [setProgressCadence]; relaxes to the default. */
+    fun clearProgressCadence(kind: Int, key: String) {
+        checkNotDestroyed()
+        NativeBridge.clearProgressCadence(nativePtr, kind, key)
+    }
+
     fun cancelAllDownloads() {
         checkNotDestroyed()
         NativeBridge.cancelAllDownloads(nativePtr)
@@ -1333,6 +1351,38 @@ class MediaCache private constructor(nativePtr: Long) {
         return nativePtr
     }
 
+    /**
+     * Subscription-driven native producer cadence (design §10). Populated by
+     * per-key `Handle.on(…, everyMs=…)` and keyless `MediaCache.on(…, everyMs=…)`
+     * for progress events; pushes resolved intervals to [setProgressCadence] and
+     * relaxes via [clearProgressCadence]. Wrapped in try/catch so a late
+     * push/clear after [destroy] is a harmless no-op.
+     */
+    private val progressCadence = ProgressCadence(
+        push = { kind, key, intervalMs ->
+            try { setProgressCadence(kind, key, intervalMs, -1L) } catch (_: Throwable) {}
+        },
+        clear = { kind, key ->
+            try { clearProgressCadence(kind, key) } catch (_: Throwable) {}
+        },
+    )
+
+    /**
+     * Register a subscriber's requested producer cadence for [eventType]
+     * (design §10). No-op for non-progress event types or a non-positive
+     * [everyMs]. [key] `null` registers a global (keyless) floor. Returns a
+     * disposer that relaxes the producer when the finest observer leaves.
+     * `internal` so [Handle.on] can register per-key.
+     */
+    internal fun registerProgressCadence(eventType: Int, key: String?, everyMs: Long): () -> Unit {
+        val kind = when (eventType) {
+            EventType.DOWNLOAD_PROGRESS -> 0
+            EventType.CACHE_PROGRESS -> 1
+            else -> return {}
+        }
+        return progressCadence.register(kind, key, everyMs)
+    }
+
     // Events
     object EventType {
         const val MEDIA_REQUESTED = 0
@@ -1383,7 +1433,14 @@ class MediaCache private constructor(nativePtr: Long) {
                 gated(CacheEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes))
             }
         })
-        return { try { removeEventListener(id) } catch (_: Throwable) {} }
+        // A keyless cache-level progress subscriber contributes a *global*
+        // producer-cadence floor across every key (design §10.8-A). No-op for
+        // non-progress types or when no `everyMs` was requested.
+        val offCadence = registerProgressCadence(eventType, null, options.everyMs)
+        return {
+            offCadence()
+            try { removeEventListener(id) } catch (_: Throwable) {}
+        }
     }
 
     fun removeEventListener(listenerId: Int) {

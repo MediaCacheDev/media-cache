@@ -359,6 +359,30 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 static_cast<mediacache::DownloadPriority>(intArg(args, @"priority", 1)));
             result(nil);
         }
+        else if ([m isEqualToString:@"setProgressCadence"]) {
+            // Subscription-driven producer cadence (design §10). The Dart
+            // aggregator computed the finest everyMs across live subscribers
+            // of (kind, key); forward the resolved value to the C++ coalescer.
+            // kind: 0=downloadProgress, 1=cacheProgress; key = cache key or
+            // "*"; a negative interval/minBytes inherits the configured default.
+            auto kind = (intArg(args, @"kind", 0) == 1)
+                            ? mediacache::MediaCache::ProgressKind::Cache
+                            : mediacache::MediaCache::ProgressKind::Download;
+            toCache(llArg(args, @"cachePtr"))->setProgressCadence(
+                kind,
+                std::string([strArg(args, @"key") UTF8String]),
+                intArg(args, @"intervalMs", -1),
+                (int64_t)llArg(args, @"minBytes"));
+            result(nil);
+        }
+        else if ([m isEqualToString:@"clearProgressCadence"]) {
+            auto kind = (intArg(args, @"kind", 0) == 1)
+                            ? mediacache::MediaCache::ProgressKind::Cache
+                            : mediacache::MediaCache::ProgressKind::Download;
+            toCache(llArg(args, @"cachePtr"))->clearProgressCadence(
+                kind, std::string([strArg(args, @"key") UTF8String]));
+            result(nil);
+        }
         else if ([m isEqualToString:@"resolveCacheKey"]) {
             // Resolve the cache key for `(url, options)` *without* dispatching
             // a fetch. Lets `DownloadHandle` install per-key listeners *before*

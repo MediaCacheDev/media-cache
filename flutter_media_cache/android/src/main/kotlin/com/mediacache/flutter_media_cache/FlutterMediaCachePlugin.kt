@@ -203,6 +203,30 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     )
                     result.success(null)
                 }
+                // Subscription-driven producer cadence (design §10). The Dart
+                // aggregator computed the finest everyMs across live subscribers
+                // of (kind, key); we hand the resolved value to the C++
+                // coalescer via JNI. kind: 0=downloadProgress, 1=cacheProgress;
+                // key = cache key or "*"; a negative interval/minBytes inherits
+                // the configured default.
+                "setProgressCadence" -> {
+                    NativeBridge.setProgressCadence(
+                        call.long("cachePtr"),
+                        call.argument<Int>("kind") ?: 0,
+                        call.string("key"),
+                        call.argument<Int>("intervalMs") ?: -1,
+                        (call.argument<Int>("minBytes") ?: -1).toLong()
+                    )
+                    result.success(null)
+                }
+                "clearProgressCadence" -> {
+                    NativeBridge.clearProgressCadence(
+                        call.long("cachePtr"),
+                        call.argument<Int>("kind") ?: 0,
+                        call.string("key")
+                    )
+                    result.success(null)
+                }
                 // Resolve the cache key for `(url, options)` *without*
                 // dispatching a fetch. Lets `DownloadHandle` install per-
                 // key listeners *before* `get()` so a fast cache-hit

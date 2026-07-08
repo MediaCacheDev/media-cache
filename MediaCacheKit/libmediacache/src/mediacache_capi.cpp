@@ -1392,6 +1392,23 @@ void mc_remove_event(mc_cache_t cache, int listener_id) {
     if (unsub) unsub();  // detaches from the (still-alive) emitter
 }
 
+void mc_set_progress_cadence(mc_cache_t cache, int kind, const char* key,
+                             int interval_ms, int64_t min_bytes) {
+    auto* mc = cast(cache);
+    if (!mc || !key) return;
+    const auto k = (kind == 1) ? MediaCache::ProgressKind::Cache
+                               : MediaCache::ProgressKind::Download;
+    mc->setProgressCadence(k, std::string(key), interval_ms, min_bytes);
+}
+
+void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* key) {
+    auto* mc = cast(cache);
+    if (!mc || !key) return;
+    const auto k = (kind == 1) ? MediaCache::ProgressKind::Cache
+                               : MediaCache::ProgressKind::Download;
+    mc->clearProgressCadence(k, std::string(key));
+}
+
 // --- Connectivity ---
 
 void* mc_create_connectivity_observer(void) {

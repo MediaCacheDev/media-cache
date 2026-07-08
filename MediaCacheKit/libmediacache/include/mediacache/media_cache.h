@@ -433,6 +433,20 @@ public:
     const VideoPrefetchDefaults& videoPrefetchDefaults() const { return config_.videoPrefetch; }
     const RetryPolicy& retryPolicy() const { return config_.retryPolicy; }
 
+    /**
+     * Subscription-driven producer-cadence override (design §10). `kind`
+     * selects the stream: 0 = DownloadProgress (routes to the DownloadManager),
+     * 1 = CacheProgress (streamed writes). `key == "*"` sets a global floor for
+     * that kind; a negative interval/minBytes inherits the configured default.
+     * The JS layer computes the min across live subscribers and pushes the
+     * resolved value; `clearProgressCadence` removes it. See the C ABI
+     * `mc_set_progress_cadence` / `mc_clear_progress_cadence`.
+     */
+    enum class ProgressKind { Download = 0, Cache = 1 };
+    void setProgressCadence(ProgressKind kind, const std::string& key,
+                            int intervalMs, int64_t minBytes);
+    void clearProgressCadence(ProgressKind kind, const std::string& key);
+
 private:
     // Builds the streaming session for `key`/`url`: signed-URL resolve, entry
     // registration (TTL/tags/pinned/priority/granularity/storage-mode) and
@@ -497,6 +511,8 @@ private:
     // coalescer (progress_gate.h). A streaming app touches only its in-flight
     // keys; entries clear on terminal.
     ProgressGate cacheProgressGate_;
+    // Subscription-driven per-key CacheProgress cadence overrides (design §10).
+    ProgressCadence cacheProgressCadence_;
 
     // Detached `prefetchStream` sessions, kept alive only until their head-warm
     // chain finishes enqueuing (the session's `startPrefetch` onComplete erases
