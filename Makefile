@@ -39,6 +39,19 @@
 #   make reset-rn-metro       # clear Metro / watchman / haste-map caches (fixes TreeFS errors)
 #   make clean                # wipe all build caches (iOS, Android, C++, Flutter)
 #
+# Launch demo apps (interactive dev — installs modules, starts the test server,
+# boots the device, then builds/installs/launches the app in the foreground):
+#   make launch-test-app-android          # native Android (Compose)
+#   make launch-test-app-ios              # native iOS (SwiftUI)
+#   make launch-test-app-rn-android       # React Native on Android (Expo + Metro)
+#   make launch-test-app-rn-ios           # React Native on iOS (Expo + Metro)
+#   make launch-test-app-rn-web           # React Native on Web (Expo + CORS proxy)
+#   make launch-test-app-ionic-android    # Ionic/Capacitor on Android
+#   make launch-test-app-ionic-ios        # Ionic/Capacitor on iOS
+#   make launch-test-app-ionic-web        # Ionic/Capacitor on Web (Vite dev)
+#   make launch-test-app-flutter-android  # Flutter on Android
+#   make launch-test-app-flutter-ios      # Flutter on iOS
+#
 # NOTE: All test apps install media-cache / capacitor-media-cache / media-cache-react-native
 # from npm-pack tarballs (NOT `file:directory` links). This matches what real users see
 # from `npm install media-cache` and prevents the source workspace's devDependencies
@@ -137,6 +150,10 @@ QUIET := scripts/quiet-build.sh
         clean-local-registries \
         pack-core pack-rn pack-capacitor pack-all \
         install-test-app-rn install-test-app-ionic install-test-app-flutter install-test-apps \
+        launch-test-app-android launch-test-app-ios \
+        launch-test-app-rn-android launch-test-app-rn-ios launch-test-app-rn-web \
+        launch-test-app-ionic-android launch-test-app-ionic-ios launch-test-app-ionic-web \
+        launch-test-app-flutter-android launch-test-app-flutter-ios \
         reset-rn-metro clean
 
 # Tarball locations — derived from each package's "version" field. Bump these
@@ -832,6 +849,95 @@ install-test-app-flutter: publish-local-pub
 	@echo "   • flutter_cached_video_player (see pubspec.lock for pinned version)"
 
 install-test-apps: install-test-app-rn install-test-app-ionic install-test-app-flutter
+
+# ── Launch demo apps (interactive dev loop) ───────────────────
+#
+# One target per app × platform. Each mirrors the corresponding e2e-* prereq
+# chain (build the native SDK artifact → install the JS/Dart modules from the
+# local registry → boot the emulator/simulator → start the Node test-server on
+# :4567) and then builds, installs, and launches the demo app in the FOREGROUND.
+#
+# The final process is intentionally foreground and long-lived: expo's Metro
+# bundler (RN), `flutter run` (Flutter hot reload), or the Vite dev server (web)
+# take over the terminal so you can iterate. Ctrl-C to stop; the test server it
+# started stays up (stop it with `make stop-test-server`).
+#
+# The video-tab showcase reads its fixtures from the same test-server the e2e
+# suite uses (localhost:4567 on iOS-sim/web/native-iOS, 10.0.2.2:4567 on the
+# Android emulator), so `start-test-server` is a prerequisite of every target.
+#
+# Native apps consume the SDK directly (Android → mavenLocal AAR via build-aar;
+# iOS → dist/*.xcframework via build-xcframework) and have no JS/Dart modules to
+# install. The hybrid apps additionally run install-test-app-* to (re)publish +
+# install media-cache / the framework binding from the local registry.
+
+# ── Native Android (Jetpack Compose) ──
+launch-test-app-android: build-aar verify-tester-plugins ensure-android-emulator start-test-server
+	@$(QUIET) native-android-launch-build -- \
+		bash -c "cd test-app-android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:installDebug"
+	@echo "🚀 Launching com.mediacache.demo.android on the emulator..."
+	@adb shell monkey -p com.mediacache.demo.android -c android.intent.category.LAUNCHER 1 >/dev/null
+	@echo "✅ test-app-android launched. Test server on :4567 (stop with 'make stop-test-server')."
+
+# ── Native iOS (SwiftUI) ──
+launch-test-app-ios: build-xcframework verify-tester-plugins ensure-ios-simulator start-test-server
+	@$(QUIET) native-ios-launch-xcodegen -- bash -c "cd test-app-ios && xcodegen generate"
+	@$(QUIET) native-ios-launch-build -- \
+		bash -c "cd test-app-ios && xcodebuild -project MediaCacheDemo.xcodeproj -scheme MediaCacheDemo -sdk iphonesimulator -configuration Debug -derivedDataPath build -quiet build"
+	@echo "🚀 Installing + launching com.mediacache.demo.ios on the simulator..."
+	@xcrun simctl install booted test-app-ios/build/Build/Products/Debug-iphonesimulator/MediaCacheDemo.app
+	@xcrun simctl launch booted com.mediacache.demo.ios
+	@echo "✅ test-app-ios launched. Test server on :4567 (stop with 'make stop-test-server')."
+
+# ── React Native (Expo run — builds, installs, launches, starts Metro) ──
+# expo run:* boots the app AND runs the Metro dev server in the foreground.
+launch-test-app-rn-android: build-aar install-test-app-rn verify-tester-plugins ensure-android-emulator start-test-server
+	@echo "🚀 Building + launching test-app-rn on Android (Metro runs in the foreground; Ctrl-C to stop)..."
+	cd test-app-rn && npx expo run:android
+
+launch-test-app-rn-ios: build-xcframework install-test-app-rn verify-tester-plugins ensure-ios-simulator start-test-server
+	@$(QUIET) rn-ios-launch-pods -- \
+		bash -c "cd test-app-rn/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install"
+	@echo "🚀 Building + launching test-app-rn on iOS (Metro runs in the foreground; Ctrl-C to stop)..."
+	cd test-app-rn && npx expo run:ios
+
+# RN-Web: `npm run web` starts the CORS proxy + `expo start --web` (foreground).
+launch-test-app-rn-web: install-test-app-rn start-test-server
+	@echo "🚀 Launching test-app-rn on Web (Expo dev server + CORS proxy in the foreground; Ctrl-C to stop)..."
+	cd test-app-rn && npm run web
+
+# ── Ionic / Capacitor ──
+launch-test-app-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure-android-emulator start-test-server
+	@$(QUIET) ionic-android-launch-build -- \
+		bash -c "cd test-app-ionic && npm run build && npx cap sync android && cd android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew installDebug"
+	@echo "🚀 Launching com.mediacache.demo.ionic.android on the emulator..."
+	@adb shell monkey -p com.mediacache.demo.ionic.android -c android.intent.category.LAUNCHER 1 >/dev/null
+	@echo "✅ test-app-ionic launched. Test server on :4567 (stop with 'make stop-test-server')."
+
+launch-test-app-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins ensure-ios-simulator start-test-server
+	@$(QUIET) ionic-ios-launch-build -- \
+		bash -c "cd test-app-ionic && npm run build && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 npx cap sync ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath ios/build -quiet build"
+	@echo "🚀 Installing + launching com.mediacache.demo.ionic.ios on the simulator..."
+	@xcrun simctl install booted test-app-ionic/ios/build/Build/Products/Debug-iphonesimulator/App.app
+	@xcrun simctl launch booted com.mediacache.demo.ionic.ios
+	@echo "✅ test-app-ionic launched. Test server on :4567 (stop with 'make stop-test-server')."
+
+# Ionic-Web: Vite dev server (foreground).
+launch-test-app-ionic-web: install-test-app-ionic start-test-server
+	@echo "🚀 Launching test-app-ionic on Web (Vite dev server in the foreground; Ctrl-C to stop)..."
+	cd test-app-ionic && npm run dev
+
+# ── Flutter (flutter run — builds, installs, launches, hot reload) ──
+launch-test-app-flutter-android: build-aar install-test-app-flutter verify-tester-plugins ensure-android-emulator start-test-server
+	@device_id=$$(adb devices | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1); \
+	echo "🚀 Building + launching test-app-flutter on Android ($$device_id; hot reload in the foreground; Ctrl-C to stop)..."; \
+	cd test-app-flutter && PUB_HOSTED_URL=http://localhost:4000 flutter run -d "$$device_id"
+
+launch-test-app-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugins ensure-ios-simulator start-test-server
+	@$(QUIET) flutter-ios-launch-pods -- \
+		bash -c "cd test-app-flutter/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install"
+	@echo "🚀 Building + launching test-app-flutter on iOS ($(IOS_SIMULATOR); hot reload in the foreground; Ctrl-C to stop)..."
+	cd test-app-flutter && PUB_HOSTED_URL=http://localhost:4000 flutter run -d "$(IOS_SIMULATOR)"
 
 # ── Clean all build caches ────────────────────────────────────
 
