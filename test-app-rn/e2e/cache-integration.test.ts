@@ -1238,6 +1238,30 @@ describe("MediaCache Integration", () => {
 describe("MediaCache Video Playback", () => {
   const VIDEO_TIMEOUT = 120000;
 
+  // Formats AVFoundation cannot handle are skipped on iOS outright (not run and
+  // watched to fail): WebM/VP9 has no iOS decoder, and AVPlayer has no DASH
+  // demuxer (DASH is Android + web only). They still run on Android.
+  const isIOS = device.getPlatform() === "ios";
+
+  // Video ops keep the app perpetually "non-idle" — a throttled/looping media
+  // download is an in-flight NSURLSession request and the in-app progress/poll
+  // loops enqueue short JS timers. On iOS, DetoxSync idles on BOTH of those, so
+  // every `element(...).getAttributes()` in `tapAndWaitForResult` blocks until
+  // the idle timeout (the repeated "The app is busy with the following tasks"
+  // logs — 10 s each). Android's IdlingResource model doesn't gate on those, so
+  // there's no wait there. These ops decide completion IN-APP (they write the
+  // result JSON themselves) and the poll loop provides its own liveness, so we
+  // don't need Detox's synchronization here at all — turn it off for the whole
+  // block. This is the standard Detox pattern for media-playback tests and is
+  // what removes the multi-minute iOS waits (it does NOT affect what the ops
+  // assert). Re-enabled afterwards so later suites keep full sync.
+  beforeAll(async () => {
+    await device.disableSynchronization();
+  });
+  afterAll(async () => {
+    await device.enableSynchronization();
+  });
+
   it("V1.1 cold progressive stream decodes; ranges grow from 0", async () => {
     const r = await tapAndWaitForResult("video-stream-cold", VIDEO_TIMEOUT);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
@@ -1278,12 +1302,10 @@ describe("MediaCache Video Playback", () => {
     assert.ok((r.data as any)?.maxTime >= 2);
   }, VIDEO_TIMEOUT + 10000);
 
-  it("V1.6 WebM (VP9): decodes on Android, graceful on iOS", async () => {
+  (isIOS ? it.skip : it)("V1.6 WebM (VP9): decodes on Android/web (skipped on iOS — no AVFoundation VP9)", async () => {
     const r = await tapAndWaitForResult("video-stream-webm", VIDEO_TIMEOUT);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    if ((r.data as any)?.platform !== "ios") {
-      assert.strictEqual((r.data as any)?.decoded, true, "Android/web must decode WebM");
-    }
+    assert.strictEqual((r.data as any)?.decoded, true, "Android/web must decode WebM");
   }, VIDEO_TIMEOUT + 10000);
 
   it("V1.7 mid-file cold seek jumps ranges (no linear walk)", async () => {
@@ -1389,7 +1411,7 @@ describe("MediaCache Video Playback", () => {
     );
   }, VIDEO_TIMEOUT * 2 + 10000);
 
-  it("V4.1/4.2 cold DASH play caches .m4s members, warm replay re-fetches zero", async () => {
+  (isIOS ? it.skip : it)("V4.1/4.2 cold DASH play caches .m4s members, warm replay re-fetches zero", async () => {
     const r = await tapAndWaitForResult("video-dash-cold-warm", VIDEO_TIMEOUT);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
     const d = r.data as any;

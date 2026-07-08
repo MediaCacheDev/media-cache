@@ -5057,6 +5057,16 @@ export function TestRunnerScreen() {
             data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' },
           };
         }
+        // DASH is Android + web only (test-plan matrix V4). iOS AVPlayer has no
+        // DASH demuxer — the RN view deliberately routes `format:'dash'` to the
+        // progressive fallback (which can't decode an .mpd), so there is nothing
+        // to assert here. iOS DASH graceful-fallback is V4.4's concern.
+        if (Platform.OS === 'ios') {
+          return {
+            ok: true,
+            data: { _skipped: 'ios (AVPlayer has no DASH support — Android/web only)' },
+          };
+        }
         await backend.clear();
         await ctlReset();
         const id: VideoAssetId = 'dash';

@@ -93,7 +93,15 @@ public final class HlsProxyServer {
     private func start() {
         do {
             let params = NWParameters.tcp
-            params.acceptLocalOnly = true
+            // Bind to the loopback interface (lo0). `acceptLocalOnly` restricts to
+            // the local *link*, which on the iOS simulator EXCLUDES loopback — so
+            // AVPlayer's inbound 127.0.0.1 connection was dropped at the NW layer
+            // before any HTTP request reached us (client saw NSURLError -1005; the
+            // proxy never logged a request). macOS tolerated `acceptLocalOnly`,
+            // which is why the host-run native HLS tests passed and only the iOS
+            // simulator (RN e2e) surfaced it. `requiredInterfaceType = .loopback`
+            // accepts 127.0.0.1 clients and keeps the proxy off the wider network.
+            params.requiredInterfaceType = .loopback
             listener = try NWListener(using: params, on: .any)
         } catch {
             NSLog("[HlsProxy] Failed to create NWListener: %@", error.localizedDescription)
@@ -154,7 +162,7 @@ public final class HlsProxyServer {
     }
 
     private func receiveHTTPRequest(_ connection: NWConnection) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, _ in
             guard let self = self, let data = data, !data.isEmpty else {
                 connection.cancel()
                 return
