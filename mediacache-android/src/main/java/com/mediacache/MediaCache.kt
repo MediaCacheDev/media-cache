@@ -1852,6 +1852,7 @@ class MediaCache private constructor(nativePtr: Long) {
             config.headers.keys.toTypedArray(),
             config.headers.values.toTypedArray(),
             if (config.includeQueryString) 1 else 0,
+            config.cacheKey,
             config.storageMode,
             config.segmentSize,
             config.format,
@@ -2123,6 +2124,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.headers.keys.toTypedArray(),
                 config.headers.values.toTypedArray(),
                 if (config.includeQueryString) 1 else 0,
+                config.cacheKey,
                 config.storageMode,
                 config.segmentSize,
                 config.format,
@@ -2230,6 +2232,13 @@ data class VideoMemberStoreConfig(
     val keyTtl: Long? = null,
     val headers: Map<String, String> = emptyMap(),
     val includeQueryString: Boolean = true,
+    /**
+     * Explicit composite parent identity (the "cache key"). `null` → derive the
+     * parent key from the first manifest/segment URL (legacy). Non-null → group
+     * distinct manifest/segment URLs under one video entry while the URLs are
+     * still used for fetches + member ids. Mirrors `GetOptions.cacheKey`.
+     */
+    val cacheKey: String? = null,
     /** "sparse" (default) | "segmented". */
     val storageMode: String? = null,
     val segmentSize: Long = 0,

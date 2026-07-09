@@ -57,10 +57,15 @@ async function setupPage(page: Page) {
 async function playAdaptive(
   page: Page,
   manifestPath: string,
-  opts: { dir: string; format?: "hls" | "dash"; bitrate?: string },
+  opts: {
+    dir: string;
+    format?: "hls" | "dash";
+    bitrate?: string;
+    cacheKey?: string;
+  },
 ): Promise<void> {
   await page.evaluate(
-    async ({ manifestPath, dir, format, bitrate }) => {
+    async ({ manifestPath, dir, format, bitrate, cacheKey }) => {
       const w = window as any;
       const url = `${location.origin}${manifestPath}`;
       const cache = w.createMediaCache({
@@ -72,6 +77,7 @@ async function playAdaptive(
         url,
         format,
         bitrate,
+        cacheKey,
         hlsLib: w.HlsLib,
         dashLib: w.dashjsLib,
       });
@@ -80,7 +86,9 @@ async function playAdaptive(
       (video as any).playsInline = true;
       video.style.width = "320px";
       document.body.appendChild(video);
-      w.__ad = { cache, handle, video, url };
+      // `parentKey` is the composite identity: the explicit cacheKey when given,
+      // otherwise the manifest URL (the store derives it from the URL).
+      w.__ad = { cache, handle, video, url, parentKey: cacheKey ?? url };
       await handle.attach(video);
       await handle.play();
     },
@@ -89,6 +97,7 @@ async function playAdaptive(
       dir: opts.dir,
       format: opts.format ?? null,
       bitrate: opts.bitrate ?? null,
+      cacheKey: opts.cacheKey ?? null,
     },
   );
 }
@@ -180,8 +189,17 @@ async function assertLiveness(page: Page) {
 async function memberUrls(page: Page): Promise<string[]> {
   const list = await page.evaluate(async () => {
     const w = window as any;
-    return w.__ad.cache.composite(w.__ad.url).members().list();
+    return w.__ad.cache.composite(w.__ad.parentKey).members().list();
   });
+  return (list as Array<{ id: string }>).map((m) => m.id);
+}
+
+/** Member ids of the composite parent addressed by an explicit key. */
+async function memberUrlsForKey(page: Page, key: string): Promise<string[]> {
+  const list = await page.evaluate(async (k) => {
+    const w = window as any;
+    return w.__ad.cache.composite(k).members().list();
+  }, key);
   return (list as Array<{ id: string }>).map((m) => m.id);
 }
 
@@ -244,6 +262,50 @@ test.describe("V3 HLS adaptive playback", () => {
     // Playlists may revalidate per TTL policy; SEGMENTS must not re-fetch.
     const segmentHits = (await originHits(page, "/cdn/media/hls/")).filter(
       (u) => u.endsWith(".ts"),
+    );
+    expect(segmentHits).toEqual([]);
+  });
+
+  test("V3.11 custom cacheKey: members land under the key, not the URL", async ({ page }) => {
+    await setupPage(page);
+    const key = `logical-hls-${Date.now()}`;
+    await playAdaptive(page, "/cdn/media/hls/master.m3u8", {
+      dir: `ad-hlskey-${Date.now()}`,
+      cacheKey: key,
+    });
+    await assertLiveness(page);
+
+    // Composite members live under the explicit cacheKey…
+    const members = await memberUrlsForKey(page, key);
+    expect(members).toContain("manifest");
+    expect(members.filter((u) => u.endsWith(".ts")).length).toBeGreaterThan(0);
+    // …and NOT under the manifest URL (which would be the legacy identity).
+    const byUrl = await page.evaluate(async () => {
+      const w = window as any;
+      return w.__ad.cache.composite(w.__ad.url).members().list();
+    });
+    expect(byUrl).toEqual([]);
+  });
+
+  test("V3.12 custom cacheKey: two different manifest URLs share one entry (warm 0 segment fetches)", async ({ page }) => {
+    test.setTimeout(45_000);
+    await setupPage(page);
+    const dir = `ad-hlskeywarm-${Date.now()}`;
+    const key = `shared-hls-${Date.now()}`;
+
+    // Cold play manifest URL A (a signed-style query variant).
+    await playAdaptive(page, "/cdn/media/hls/master.m3u8?sig=a", { dir, cacheKey: key });
+    await waitForPlayback(page, 3);
+    await teardownPlayer(page);
+
+    // Warm play a DIFFERENT manifest URL B sharing the same cacheKey: relative
+    // segments resolve to identical URLs, so the shared entry serves them.
+    await resetLog(page);
+    await playAdaptive(page, "/cdn/media/hls/master.m3u8?sig=b", { dir, cacheKey: key });
+    await waitForPlayback(page, 2);
+
+    const segmentHits = (await originHits(page, "/cdn/media/hls/")).filter((u) =>
+      u.endsWith(".ts"),
     );
     expect(segmentHits).toEqual([]);
   });
@@ -627,6 +689,41 @@ test.describe("V4 DASH adaptive playback", () => {
 
     await resetLog(page);
     await playAdaptive(page, "/cdn/media/dash/manifest.mpd", { dir });
+    await waitForPlayback(page, 2);
+    const segmentHits = (await originHits(page, "/cdn/media/dash/")).filter(
+      (u) => u.includes("seg_") || u.includes("init_"),
+    );
+    expect(segmentHits).toEqual([]);
+  });
+
+  test("V4.4 custom cacheKey: members land under the key; two manifest URLs share one entry (warm 0 fetches)", async ({ page }) => {
+    test.setTimeout(45_000);
+    await setupPage(page);
+    const dir = `ad-dashkeywarm-${Date.now()}`;
+    const key = `shared-dash-${Date.now()}`;
+
+    // Cold play manifest URL A; assert members land under the explicit key.
+    await playAdaptive(page, "/cdn/media/dash/manifest.mpd?sig=a", {
+      dir,
+      cacheKey: key,
+    });
+    await waitForPlayback(page, 3);
+    const members = await memberUrlsForKey(page, key);
+    expect(members).toContain("manifest");
+    expect(members.filter((u) => u.includes("seg_")).length).toBeGreaterThan(0);
+    const byUrl = await page.evaluate(async () => {
+      const w = window as any;
+      return w.__ad.cache.composite(w.__ad.url).members().list();
+    });
+    expect(byUrl).toEqual([]);
+    await teardownPlayer(page);
+
+    // Warm play a DIFFERENT manifest URL B sharing the same cacheKey.
+    await resetLog(page);
+    await playAdaptive(page, "/cdn/media/dash/manifest.mpd?sig=b", {
+      dir,
+      cacheKey: key,
+    });
     await waitForPlayback(page, 2);
     const segmentHits = (await originHits(page, "/cdn/media/dash/")).filter(
       (u) => u.includes("seg_") || u.includes("init_"),

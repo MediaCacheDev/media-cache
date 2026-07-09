@@ -699,6 +699,90 @@ void main() {
       );
     }, skip: Platform.isIOS);
 
+    // V3.11 — custom cacheKey: an HLS `options.cacheKey` that differs from the
+    // URL becomes the composite parent identity. Members land under the key, NOT
+    // under the manifest URL. Mirrors RN Detox V3.11 + web V3.11. Runs on iOS too
+    // (HLS proxy path honors options.request.cacheKey).
+    testWidgets('V3.11 HLS custom cacheKey members under key', (tester) async {
+      await cache.clear();
+      await _ctlReset();
+      final url = _mediaUrl(_hls);
+      final key = 'logical-hls-${DateTime.now().millisecondsSinceEpoch}';
+      await _withVideo(
+        cache,
+        url: url,
+        format: 'hls',
+        getOptions: StreamingSessionOptions(cacheKey: key),
+        driver: (events, c) async {
+          final live = await _waitFor(
+              () => events.loaded && events.maxTimeSec >= 1,
+              const Duration(seconds: 45));
+          final underKey = await _compositeMemberIds(cache, key);
+          final underUrl = await _compositeMemberIds(cache, url);
+          final hasPlaylist =
+              underKey.any((i) => i.contains('.m3u8') || i == 'manifest');
+          final hasSegment = underKey.any((i) => i.contains('.ts'));
+          expect(live, isTrue, reason: 'HLS playback did not advance');
+          expect(hasPlaylist, isTrue,
+              reason: 'no media-playlist member under key, got $underKey');
+          expect(hasSegment, isTrue,
+              reason: 'no TS segment members under key, got $underKey');
+          expect(underUrl, isEmpty,
+              reason: 'members must not land under the URL, got $underUrl');
+        },
+      );
+    });
+
+    // V3.12 — custom cacheKey shares distinct manifest URLs: two plays with the
+    // SAME cacheKey but DIFFERENT manifest URLs (query variants) resolve to one
+    // composite entry, so the warm replay re-fetches ZERO .ts — proving URL ≠
+    // identity end-to-end. Mirrors RN V3.12 + web V3.12.
+    testWidgets('V3.12 HLS custom cacheKey shares URLs, warm 0 seg', (tester) async {
+      await cache.clear();
+      await _ctlReset();
+      final url = _mediaUrl(_hls);
+      final key = 'shared-hls-${DateTime.now().millisecondsSinceEpoch}';
+      // Cold: play manifest A until the pinned variant's segments are cached.
+      var cachedSegs = 0;
+      await _withVideo(
+        cache,
+        url: '$url?sig=a',
+        format: 'hls',
+        getOptions: StreamingSessionOptions(cacheKey: key, bitrate: 'highest'),
+        driver: (events, c) async {
+          final sw = Stopwatch()..start();
+          while (sw.elapsed < const Duration(seconds: 45)) {
+            final ids = await _compositeMemberIds(cache, key);
+            cachedSegs = ids.where((i) => i.contains('.ts')).length;
+            if (cachedSegs >= 5) break;
+            await Future.delayed(const Duration(milliseconds: 500));
+          }
+        },
+      );
+      await Future.delayed(const Duration(milliseconds: 300));
+      await _ctlReset(); // count only warm-phase requests
+      // Warm: play manifest B (different URL, same key) — segments must serve
+      // from the shared entry, so zero .ts re-fetches.
+      await _withVideo(
+        cache,
+        url: '$url?sig=b',
+        format: 'hls',
+        getOptions: StreamingSessionOptions(cacheKey: key, bitrate: 'highest'),
+        driver: (events, c) async {
+          final live = await _waitFor(
+              () => events.loaded && events.maxTimeSec >= 1,
+              const Duration(seconds: 45));
+          await Future.delayed(const Duration(milliseconds: 1500));
+          final tsFetches = await _ctlCountContains('.ts');
+          expect(cachedSegs, greaterThanOrEqualTo(5),
+              reason: 'whole variant not cached cold ($cachedSegs)');
+          expect(live, isTrue, reason: 'warm HLS playback did not advance');
+          expect(tsFetches, 0,
+              reason: 'warm replay via a different URL re-fetched TS ($tsFetches)');
+        },
+      );
+    });
+
     // NOTE: V1.7 (cold seek) is intentionally omitted here — the same
     // seek-to-uncached-offset-during-stream behaviour flagged for Capacitor
     // needs a dedicated repro before it becomes a cross-binding assertion.

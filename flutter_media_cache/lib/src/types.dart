@@ -1099,6 +1099,12 @@ class VideoMemberStoreConfig {
   final Map<String, String> headers;
   final bool includeQueryString;
 
+  /// Explicit composite parent identity (the "cache key"). `null` → derive the
+  /// parent key from the first manifest/segment URL (legacy). Non-null → group
+  /// distinct manifest/segment URLs under one video entry while the URLs are
+  /// still used for fetches + member ids. Mirrors `GetOptions.cacheKey`.
+  final String? cacheKey;
+
   /// `"sparse"` (default) | `"segmented"`.
   final String? storageMode;
   final int segmentSize;
@@ -1141,6 +1147,7 @@ class VideoMemberStoreConfig {
     this.keyTtl,
     this.headers = const {},
     this.includeQueryString = true,
+    this.cacheKey,
     this.storageMode,
     this.segmentSize = 0,
     this.format,

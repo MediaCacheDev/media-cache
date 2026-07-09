@@ -276,6 +276,11 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                     VideoMemberStoreConfig(
                         strategy = cacheStrategy,
                         format = adaptiveFormat,
+                        // An explicit cacheKey (a `source.key` that differs from
+                        // the URL) becomes the composite parent identity so
+                        // distinct manifest URLs share one video entry; a key
+                        // equal to the URL keeps the legacy normalizeUrl parent.
+                        cacheKey = currentKey?.takeIf { it != url },
                         headers = streamOptions?.request?.headers ?: emptyMap(),
                         includeQueryString = streamOptions?.request?.includeQueryString ?: true,
                     )

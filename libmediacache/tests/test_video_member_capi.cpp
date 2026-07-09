@@ -98,6 +98,22 @@ TEST_F(VideoMemberCapiTest, CreateDestroyAndParentKey) {
     mc_video_member_destroy(vms);
 }
 
+TEST_F(VideoMemberCapiTest, ExplicitCacheKeyDrivesParentKey) {
+    auto cfg = baseConfig();
+    cfg.cache_key = "custom-parent";
+    mc_video_member_t vms = mc_video_member_create(cache_, &cfg);
+    ASSERT_NE(vms, nullptr);
+
+    // Parent key is the explicit cache_key regardless of the noted manifest URL.
+    mc_video_member_note(vms, "https://cdn/v.m3u8?token=abc", /*is_manifest=*/1);
+    char key[256] = {0};
+    int len = mc_video_member_parent_key(vms, key, sizeof(key));
+    EXPECT_GT(len, 0);
+    EXPECT_STREQ(key, "custom-parent");
+
+    mc_video_member_destroy(vms);
+}
+
 TEST_F(VideoMemberCapiTest, MemberIdSchemeMatchesWeb) {
     auto cfg = baseConfig();
     mc_video_member_t vms = mc_video_member_create(cache_, &cfg);

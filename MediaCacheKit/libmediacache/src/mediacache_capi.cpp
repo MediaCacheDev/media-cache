@@ -1172,6 +1172,7 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
         }
     }
     cfg.includeQueryString = config->include_query_string != 0;
+    if (config->cache_key && *config->cache_key) cfg.cacheKey = config->cache_key;
     if (config->storage_mode &&
         std::string(config->storage_mode) == "segmented") {
         cfg.storageMode = VideoStorageMode::Segmented;

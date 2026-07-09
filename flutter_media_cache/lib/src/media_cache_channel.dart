@@ -935,6 +935,7 @@ class MediaCacheChannel {
       'headerKeys': config.headers.keys.toList(),
       'headerValues': config.headers.values.toList(),
       'includeQueryString': config.includeQueryString ? 1 : 0,
+      'cacheKey': config.cacheKey,
       'storageMode': config.storageMode,
       'segmentSize': config.segmentSize,
       'format': config.format,

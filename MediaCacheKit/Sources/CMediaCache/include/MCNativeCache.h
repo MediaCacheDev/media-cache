@@ -191,6 +191,10 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// Headers sent with every member fetch.
 @property (nonatomic, copy, nullable) NSDictionary<NSString *, NSString *> *headers;
 @property (nonatomic) BOOL includeQueryString;
+/// Explicit composite parent identity (the "cache key"). Nil/empty → derive the
+/// parent key from the first manifest/segment URL (legacy). Non-nil → grouped
+/// under one video entry while URLs are still used for fetches + member ids.
+@property (nonatomic, copy, nullable) NSString *cacheKey;
 /// "sparse" (default) | "segmented".
 @property (nonatomic, copy, nullable) NSString *storageMode;
 @property (nonatomic) int64_t segmentSize;

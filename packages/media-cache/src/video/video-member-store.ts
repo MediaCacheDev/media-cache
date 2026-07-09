@@ -131,7 +131,14 @@ export class VideoMemberStore {
    */
   note(url: string, isManifest: boolean): void {
     if (isManifest && !this.masterManifestUrl) this.masterManifestUrl = url;
-    if (!this._parentKey) this._parentKey = normalizeUrl(url, this.includeQuery);
+    if (!this._parentKey) {
+      // Explicit cacheKey wins as the composite parent identity, so distinct
+      // manifest/segment URLs can share one video entry; otherwise derive it
+      // from the first URL (legacy). URLs are still used for fetches + member
+      // ids either way. Mirrors the native `VideoMemberStoreConfig.cacheKey`.
+      this._parentKey =
+        this.options.cacheKey || normalizeUrl(url, this.includeQuery);
+    }
   }
 
   /** Member id for a request URL (+ optional byte range). Master → `"manifest"`. */

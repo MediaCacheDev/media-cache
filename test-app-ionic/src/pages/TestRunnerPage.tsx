@@ -253,7 +253,7 @@ function callCreatePlayer(args: {
   playerPosition?: 'overlay' | 'behind';
   localSrc?: string;
   muted?: boolean;
-  options?: { downloadMode?: 'progressive' | 'full'; format?: 'hls' | 'dash'; bitrate?: string };
+  options?: { downloadMode?: 'progressive' | 'full'; format?: 'hls' | 'dash'; bitrate?: string; cacheKey?: string };
 }): Promise<{ playerId: string; cacheKey: string }> {
   return (MediaCache as unknown as {
     createPlayer: (a: typeof args) => Promise<{ playerId: string; cacheKey: string }>;
@@ -351,6 +351,7 @@ const TestRunnerPage: React.FC = () => {
         downloadMode?: 'progressive' | 'full';
         format?: 'hls' | 'dash';
         bitrate?: string;
+        cacheKey?: string;
         localSrc?: string;
       },
       driver: (h: {
@@ -420,11 +421,12 @@ const TestRunnerPage: React.FC = () => {
           localSrc: spec.localSrc,
           muted: true,
           options:
-            spec.downloadMode || spec.format || spec.bitrate
+            spec.downloadMode || spec.format || spec.bitrate || spec.cacheKey
               ? {
                   ...(spec.downloadMode ? { downloadMode: spec.downloadMode } : {}),
                   ...(spec.format ? { format: spec.format } : {}),
                   ...(spec.bitrate ? { bitrate: spec.bitrate } : {}),
+                  ...(spec.cacheKey ? { cacheKey: spec.cacheKey } : {}),
                 }
               : undefined,
         });
@@ -3192,6 +3194,85 @@ const TestRunnerPage: React.FC = () => {
         // Warm: replay; the cached variant must serve every TS segment.
         return withVideoPlayer(
           { url, format: 'hls', downloadMode: 'progressive', bitrate: 'highest' },
+          async ({ events, waitFor }) => {
+            const live = await waitFor(() => events.maxTime >= 1, 45000);
+            await sleep(1500);
+            const tsFetches = await ctlCountContains('.ts');
+            return {
+              ok: live && cachedSegs >= 5 && tsFetches === 0,
+              data: { cachedSegs, tsFetchesDuringWarm: tsFetches, maxTime: events.maxTime },
+            };
+          },
+        );
+      },
+    },
+    {
+      // V3.11 — custom cacheKey: an HLS `options.cacheKey` that differs from the
+      // URL becomes the composite parent identity. Members land under the key,
+      // NOT under the manifest URL. Mirrors RN Detox V3.11 + web V3.11. Runs on
+      // iOS too (HLS proxy path honors options.cacheKey).
+      id: 'video-hls-custom-cachekey',
+      label: 'video: HLS custom cacheKey members (V3.11)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await ctlReset();
+        const url = mediaUrl(MEDIA.hls.file);
+        const key = `logical-hls-${Date.now()}`;
+        return withVideoPlayer(
+          { url, format: 'hls', downloadMode: 'progressive', cacheKey: key },
+          async ({ events, waitFor }) => {
+            const live = await waitFor(() => events.maxTime >= 1, 45000);
+            const underKey = await compositeMemberIds(cacheId, key);
+            const underUrl = await compositeMemberIds(cacheId, url);
+            const hasPlaylist = underKey.some((i) => i.includes('.m3u8') || i === 'manifest');
+            const hasSegment = underKey.some((i) => i.includes('.ts'));
+            return {
+              ok: live && hasPlaylist && hasSegment && underUrl.length === 0,
+              data: {
+                maxTime: events.maxTime,
+                underKeyCount: underKey.length,
+                underUrlCount: underUrl.length,
+                hasPlaylist,
+                hasSegment,
+                members: underKey.slice(0, 12),
+              },
+            };
+          },
+        );
+      },
+    },
+    {
+      // V3.12 — custom cacheKey shares distinct manifest URLs: two plays with the
+      // SAME cacheKey but DIFFERENT manifest URLs (query variants) resolve to one
+      // composite entry, so the warm replay re-fetches ZERO .ts — proving URL ≠
+      // identity end-to-end. Mirrors RN V3.12 + web V3.12.
+      id: 'video-hls-custom-cachekey-shared',
+      label: 'video: HLS custom cacheKey shares URLs, warm 0 seg (V3.12)',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await ctlReset();
+        const url = mediaUrl(MEDIA.hls.file);
+        const key = `shared-hls-${Date.now()}`;
+        let cachedSegs = 0;
+        // Cold: play manifest A until the pinned variant's segments are cached.
+        await withVideoPlayer(
+          { url: `${url}?sig=a`, format: 'hls', downloadMode: 'progressive', bitrate: 'highest', cacheKey: key },
+          async () => {
+            const start = Date.now();
+            while (Date.now() - start < 45000) {
+              const ids = await compositeMemberIds(cacheId, key);
+              cachedSegs = ids.filter((i) => i.includes('.ts')).length;
+              if (cachedSegs >= 5) break;
+              await sleep(500);
+            }
+          },
+        );
+        await sleep(300);
+        await ctlReset(); // count only warm-phase requests
+        // Warm: play manifest B (different URL, same key) — segments must serve
+        // from the shared entry, so zero .ts re-fetches.
+        return withVideoPlayer(
+          { url: `${url}?sig=b`, format: 'hls', downloadMode: 'progressive', bitrate: 'highest', cacheKey: key },
           async ({ events, waitFor }) => {
             const live = await waitFor(() => events.maxTime >= 1, 45000);
             await sleep(1500);

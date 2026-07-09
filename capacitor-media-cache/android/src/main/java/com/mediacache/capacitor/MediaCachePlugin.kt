@@ -592,6 +592,7 @@ class MediaCachePlugin : Plugin() {
                 keyTtl = if (cfg.has("keyTtl")) cfg.optLong("keyTtl") else null,
                 headers = headersMap,
                 includeQueryString = cfg.optBoolean("includeQueryString", true),
+                cacheKey = if (cfg.has("cacheKey")) cfg.getString("cacheKey") else null,
                 storageMode = if (cfg.has("storageMode")) cfg.getString("storageMode") else null,
                 segmentSize = cfg.optLong("segmentSize", 0L),
                 format = if (cfg.has("format")) cfg.getString("format") else null,
@@ -1539,6 +1540,12 @@ class MediaCachePlugin : Plugin() {
                     VideoMemberStoreConfig(
                         strategy = cacheStrategy,
                         format = adaptiveFormat,
+                        // The resolved cacheKey (explicit options.cacheKey, else
+                        // normalizeUrl(url)) becomes the composite parent identity
+                        // so a custom key groups distinct manifest URLs under one
+                        // video entry; for the default it equals the value the
+                        // store would derive from the URL itself (legacy parity).
+                        cacheKey = cacheKey,
                         headers = streamOptions?.request?.headers ?: emptyMap(),
                         includeQueryString = streamOptions?.request?.includeQueryString ?: true,
                     )

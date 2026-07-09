@@ -40,7 +40,7 @@ extension MediaCache {
         let resolvedStrategy = options?.request.strategy ?? strategy ?? defaultStrategy
 
         if useHLS {
-            return hlsAsset(for: url, strategy: resolvedStrategy, options: options)
+            return hlsAsset(for: url, key: key, strategy: resolvedStrategy, options: options)
         }
         let resolvedKey = key ?? url.absoluteString
 
@@ -128,12 +128,22 @@ extension MediaCache {
     /// `/segment` and `/key` request to that store via a `vid` token carried in
     /// the rewritten URLs, so caching, offline replay, TTLs and the
     /// native→JS signed-URL resolver all flow through ``VideoMemberStore``.
-    private func hlsAsset(for url: URL, strategy: CacheStrategy, options: StreamingSessionOptions?) -> AVURLAsset {
+    private func hlsAsset(for url: URL, key: String?, strategy: CacheStrategy, options: StreamingSessionOptions?) -> AVURLAsset {
         let proxy = HlsProxyServer.acquire(cache: self)
-        let videoId = url.absoluteString
+        // Explicit cache key (`options.request.cacheKey`, or a positional `key`
+        // that differs from the URL) becomes the composite parent identity, so
+        // distinct manifest URLs can share one video entry; otherwise derive the
+        // parent key from the manifest URL (legacy — callers that pass `key ==
+        // url`, e.g. the RN view's default, keep the normalizeUrl derivation).
+        // The URL is still used for proxy fetches + member ids. The key also
+        // serves as the proxy's per-video store lookup token (`vid`).
+        let explicitKey =
+            options?.request.cacheKey ?? key.flatMap { $0 != url.absoluteString ? $0 : nil }
+        let videoId = explicitKey ?? url.absoluteString
 
         _ = proxy.acquireStore(videoId: videoId) {
             var cfg = VideoMemberStoreConfig(strategy: strategy, format: "hls")
+            if let explicitKey { cfg.cacheKey = explicitKey }
             if let req = options?.request {
                 cfg.headers = req.headers
                 if let iqs = req.includeQueryString { cfg.includeQueryString = iqs }

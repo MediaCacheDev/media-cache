@@ -1630,6 +1630,7 @@ class MediaCache {
     Pointer<Utf8> credentialsPtr = nullptr;
     Pointer<Utf8> versionPtr = nullptr;
     Pointer<Utf8> retryJsonPtr = nullptr;
+    Pointer<Utf8> cacheKeyPtr = nullptr;
     try {
       cfgPtr.ref.strategy = config.strategy.value;
       cfgPtr.ref.manifestTtlSec = config.manifestTtl ?? -1;
@@ -1688,6 +1689,10 @@ class MediaCache {
           ? nullptr
           : jsonEncode(config.retry!.toJson()).toNativeUtf8();
       cfgPtr.ref.retryConfigJson = retryJsonPtr;
+      cacheKeyPtr = (config.cacheKey == null || config.cacheKey!.isEmpty)
+          ? nullptr
+          : config.cacheKey!.toNativeUtf8();
+      cfgPtr.ref.cacheKey = cacheKeyPtr;
       final vms = create(_native, cfgPtr);
       return VideoMemberStore.native(this, vms);
     } finally {
@@ -1702,6 +1707,7 @@ class MediaCache {
       if (credentialsPtr != nullptr) calloc.free(credentialsPtr);
       if (versionPtr != nullptr) calloc.free(versionPtr);
       if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
+      if (cacheKeyPtr != nullptr) calloc.free(cacheKeyPtr);
       calloc.free(cfgPtr);
     }
   }

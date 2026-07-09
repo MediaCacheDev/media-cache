@@ -488,6 +488,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<List<String>>("headerKeys")?.toTypedArray() ?: emptyArray(),
                         call.argument<List<String>>("headerValues")?.toTypedArray() ?: emptyArray(),
                         call.argument<Int>("includeQueryString") ?: 0,
+                        call.argument<String>("cacheKey"),
                         call.argument<String>("storageMode"),
                         call.argument<Number>("segmentSize")?.toLong() ?: 0L,
                         call.argument<String>("format"),

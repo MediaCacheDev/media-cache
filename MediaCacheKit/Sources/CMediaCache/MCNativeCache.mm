@@ -1185,6 +1185,7 @@ toNativeListener(MCEventHandler handler) {
                 std::string(config.headers[hKey].UTF8String);
         }
         cfg.includeQueryString = config.includeQueryString;
+        if (config.cacheKey.length > 0) cfg.cacheKey = config.cacheKey.UTF8String;
         if (config.storageMode &&
             [config.storageMode isEqualToString:@"segmented"]) {
             cfg.storageMode = mediacache::VideoStorageMode::Segmented;

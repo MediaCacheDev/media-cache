@@ -429,6 +429,13 @@ export interface VideoMemberStoreConfig {
   headers?: Record<string, string>;
   /** Include query-string params in the derived member id. Default: true. */
   includeQueryString?: boolean;
+  /**
+   * Explicit composite parent identity (the "cache key"). Omitted → derive the
+   * parent key from the first manifest/segment URL (legacy). Set → group
+   * distinct manifest/segment URLs under one video entry while the URLs are
+   * still used for fetches + member ids. Mirrors `GetOptions.cacheKey`.
+   */
+  cacheKey?: string;
   /** Physical storage shape for the video's bytes (set on the parent key). */
   storageMode?: 'sparse' | 'segmented';
   /** Segment-file size (bytes) for `'segmented'` storage; 0 = default. */

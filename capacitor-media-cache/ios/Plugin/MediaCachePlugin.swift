@@ -1754,6 +1754,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         config.keyTtl = (cfg["keyTtl"] as? NSNumber)?.int64Value
         if let h = cfg["headers"] as? [String: String] { config.headers = h }
         config.includeQueryString = cfg["includeQueryString"] as? Bool ?? true
+        if let ck = cfg["cacheKey"] as? String, !ck.isEmpty { config.cacheKey = ck }
         config.storageMode = cfg["storageMode"] as? String
         config.segmentSize = (cfg["segmentSize"] as? NSNumber)?.int64Value ?? 0
         config.format = cfg["format"] as? String

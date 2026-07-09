@@ -55,6 +55,46 @@ class MediaCacheInstrumentedTest {
         return result!!
     }
 
+    // ─── video member store: custom cacheKey ────────────────────
+
+    @Test
+    fun videoMemberStoreExplicitCacheKeyOverridesUrlDerivedParent() {
+        val store = cache.createVideoMemberStore(
+            VideoMemberStoreConfig(cacheKey = "my-video-id")
+        )
+        try {
+            store.note("https://cdn.example.com/hls/master.m3u8?token=abc", isManifest = true)
+            assertEquals("my-video-id", store.parentKey)
+            assertEquals("manifest",
+                store.memberId("https://cdn.example.com/hls/master.m3u8?token=abc"))
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
+    fun videoMemberStoreExplicitCacheKeyGroupsDistinctManifestUrls() {
+        // Two stores over DIFFERENT manifest URLs sharing one cacheKey resolve to
+        // the same composite parent, so a segment written via URL A reads via B.
+        val seg = "https://cdn.example.com/hls/seg_00001.ts"
+        val bytes = ByteArray(2048) { 0x5A }
+
+        val a = cache.createVideoMemberStore(VideoMemberStoreConfig(cacheKey = "shared-key"))
+        a.note("https://cdn.example.com/hls/master.m3u8", isManifest = true)
+        a.write(seg, bytes, MemberKind.SEGMENT)
+        assertEquals("shared-key", a.parentKey)
+        a.close()
+
+        val b = cache.createVideoMemberStore(VideoMemberStoreConfig(cacheKey = "shared-key"))
+        try {
+            b.note("https://cdn.example.com/hls/master.m3u8?token=other", isManifest = true)
+            assertEquals("shared-key", b.parentKey)
+            assertArrayEquals(bytes, b.read(seg))
+        } finally {
+            b.close()
+        }
+    }
+
     // ─── get + has round-trip ───────────────────────────────────
 
     @Test

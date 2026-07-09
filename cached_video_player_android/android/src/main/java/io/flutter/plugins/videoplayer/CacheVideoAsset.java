@@ -103,9 +103,13 @@ final class CacheVideoAsset extends VideoAsset {
             // Trailing args mirror the Kotlin data class's parent-entry request
             // defaults (ttl/tags/pinned/priority/credentials/version/
             // ignoreServerHeaders/retry) — Java can't use Kotlin default args, so
-            // every param is passed; `null`/empty/false = "inherit".
+            // every param is passed; `null`/empty/false = "inherit". The resolved
+            // `cacheKey` (7th arg) becomes the composite parent identity so an
+            // explicit options.cacheKey groups distinct manifest URLs under one
+            // video entry; for the default (no explicit key) it equals
+            // normalizeUrl(url) — the same value the store would derive itself.
             VideoMemberStoreConfig config = new VideoMemberStoreConfig(
-                cs, null, null, null, headers, includeQuery, null, 0L, adaptiveFormat, null,
+                cs, null, null, null, headers, includeQuery, cacheKey, null, 0L, adaptiveFormat, null,
                 null, Collections.<String>emptyList(), false, null, null, null, null, null);
             videoMemberDsFactory =
                 MediaCache.videoMemberDataSourceFactoryFromPtr(cachePtr, config);

@@ -1712,7 +1712,7 @@ Java_com_mediacache_NativeBridge_createVideoMemberStore(
         JNIEnv* env, jobject, jlong ptr, jint strategy, jobject resolver,
         jlong manifestTtl, jlong segmentTtl, jlong keyTtl,
         jobjectArray headerKeys, jobjectArray headerValues,
-        jint includeQueryString, jstring storageMode, jlong segmentSize,
+        jint includeQueryString, jstring cacheKey, jstring storageMode, jlong segmentSize,
         jstring format, jlong ttl, jobjectArray tags, jint pinned,
         jint priority, jstring credentials, jstring version, jint ignoreServerHeaders,
         jstring retryConfigJson) {
@@ -1725,6 +1725,10 @@ Java_com_mediacache_NativeBridge_createVideoMemberStore(
     cfg.keyTtl = keyTtl;
     cfg.headers = headersFromJava(env, headerKeys, headerValues);
     cfg.includeQueryString = includeQueryString != 0;
+    if (cacheKey) {
+        auto ck = jstringToString(env, cacheKey);
+        if (!ck.empty()) cfg.cacheKey = ck;
+    }
     if (storageMode) {
         auto sm = jstringToString(env, storageMode);
         if (sm == "segmented") cfg.storageMode = mediacache::VideoStorageMode::Segmented;

@@ -639,6 +639,11 @@ typedef struct {
     int ignore_server_headers;  // tristate: -1 unset, 0 false, 1 true
     const char* retry_config_json;  // partial retry override (JSON) or NULL
     const char* version;        // content version stamp on the parent entry; NULL = unset
+    // Explicit composite parent identity (the "cache key"). NULL/empty → derive
+    // the parent key from the first manifest/segment URL via normalizeUrl
+    // (legacy). Non-empty → use verbatim so distinct manifest/segment URLs group
+    // under one video entry; the URLs are still used for fetches + member ids.
+    const char* cache_key;
 } mc_video_member_config_t;
 
 // Create / destroy a per-video member store bound to `cache`. Returns NULL on

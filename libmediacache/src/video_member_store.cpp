@@ -87,7 +87,12 @@ VideoMemberStore::VideoMemberStore(CompositeStore& composite, RangeStore& store,
 void VideoMemberStore::note(const std::string& url, bool isManifest) {
     if (isManifest && masterManifestUrl_.empty()) masterManifestUrl_ = url;
     if (parentKey_.empty()) {
-        parentKey_ = normalizeUrl(url, config_.includeQueryString);
+        // Explicit cacheKey wins as the composite parent identity; otherwise
+        // derive it from the first URL (legacy behaviour). URLs are still used
+        // for fetches and member ids either way.
+        parentKey_ = config_.cacheKey.empty()
+                         ? normalizeUrl(url, config_.includeQueryString)
+                         : config_.cacheKey;
         // Load any range coverage persisted for this parent in a previous session
         // BEFORE asserting storage mode. Member presence is derived from the
         // RangeStore coverage, which a fresh RangeStore only populates lazily per

@@ -68,6 +68,15 @@ struct VideoMemberStoreConfig {
     /** Extra headers sent with every member fetch. */
     std::unordered_map<std::string, std::string> headers;
     bool includeQueryString = true;
+    /**
+     * Explicit composite parent identity (the "cache key"). When non-empty it
+     * becomes the store's parent key verbatim, so distinct manifest/segment
+     * URLs can be grouped under one video entry while the URLs are still used
+     * for fetches and member ids. Empty (default) → derive the parent key from
+     * the first URL via `normalizeUrl(url, includeQueryString)` (legacy
+     * behaviour). Mirrors `GetOptions::cacheKey` for progressive `get()`.
+     */
+    std::string cacheKey;
     /** Physical storage shape for the video's bytes (set on the parent key). */
     VideoStorageMode storageMode = VideoStorageMode::Sparse;
     int64_t segmentSize = 0;
@@ -123,8 +132,8 @@ public:
     /**
      * Note a request so the parent key can be established. The first manifest
      * seen becomes the master (its bytes map to `"manifest"`); the parent key is
-     * taken from the first request of any kind. Sets the parent's storage mode
-     * on first call.
+     * `config.cacheKey` when set, otherwise derived from the first request of
+     * any kind via `normalizeUrl`. Sets the parent's storage mode on first call.
      */
     void note(const std::string& url, bool isManifest);
 

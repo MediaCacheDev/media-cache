@@ -1007,7 +1007,11 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     rate?: number;
   }): Promise<{ playerId: string; cacheKey: string }> {
     const cacheInstance = this.caches.get(options.cacheId);
-    const cacheKey = options.url;
+    // Explicit `options.cacheKey` becomes the storage/composite identity (parity
+    // with the native plugins' resolved key); omitted → the URL is the key. Used
+    // for player tracking, progress event keying, and the return value.
+    const explicitCacheKey = options.options?.cacheKey;
+    const cacheKey = explicitCacheKey || options.url;
     const playerId = this.genId('player');
 
     // Create + style the element ourselves (cache.stream() is element-agnostic;
@@ -1101,7 +1105,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       const adaptiveHandle = videoMod.createAdaptiveStream({
         cache: cacheInstance,
         url: options.url,
-        cacheKey,
+        // Pass only an EXPLICIT key so the member store keeps deriving the parent
+        // from the manifest URL by default (legacy); a custom key groups distinct
+        // manifest URLs under one composite entry.
+        cacheKey: explicitCacheKey,
         format: adaptiveFormat,
         strategy: mapStrategy(options.options?.strategy),
         bitrate: options.options?.bitrate,
@@ -1438,6 +1445,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
         strategy: mapStrategy(cfg.strategy) as any,
         headers: cfg.headers,
         includeQueryString: cfg.includeQueryString,
+        cacheKey: cfg.cacheKey,
         manifestTtl: cfg.manifestTtl,
         segmentTtl: cfg.segmentTtl,
         keyTtl: cfg.keyTtl,

@@ -367,7 +367,7 @@ object NativeBridge {
         ptr: Long, strategy: Int, resolver: Any?,
         manifestTtl: Long, segmentTtl: Long, keyTtl: Long,
         headerKeys: Array<String>, headerValues: Array<String>,
-        includeQueryString: Int, storageMode: String?, segmentSize: Long,
+        includeQueryString: Int, cacheKey: String?, storageMode: String?, segmentSize: Long,
         format: String?, ttl: Long, tags: Array<String>, pinned: Int,
         priority: Int, credentials: String?, version: String?, ignoreServerHeaders: Int,
         retryConfigJson: String?

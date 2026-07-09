@@ -1,0 +1,15 @@
+# V3.11 — custom cacheKey: an HLS `options.cacheKey` that differs from the URL
+# becomes the composite parent identity, so members land under the KEY (not the
+# manifest URL). Runs on both Android and iOS (HLS proxy honors options.cacheKey).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-hls-custom-cachekey"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 90000
+- assertVisible: "RESULT OK"

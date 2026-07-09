@@ -814,6 +814,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     keyTtl = if (config.hasKey("keyTtl")) config.getDouble("keyTtl").toLong().takeIf { it >= 0 } else null,
                     headers = headers,
                     includeQueryString = if (config.hasKey("includeQueryString")) config.getBoolean("includeQueryString") else true,
+                    cacheKey = if (config.hasKey("cacheKey")) config.getString("cacheKey") else null,
                     storageMode = if (config.hasKey("storageMode")) config.getString("storageMode") else null,
                     segmentSize = if (config.hasKey("segmentSize")) config.getDouble("segmentSize").toLong() else 0L,
                     format = if (config.hasKey("format")) config.getString("format") else null,

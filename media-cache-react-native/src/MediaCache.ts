@@ -438,6 +438,7 @@ export function serializeVideoMemberStoreConfig(
     bundle.headerKeys = Object.keys(c.headers);
     bundle.headerValues = Object.values(c.headers);
   }
+  if (c.cacheKey) bundle.cacheKey = c.cacheKey;
   if (c.storageMode) bundle.storageMode = c.storageMode;
   if (c.format) bundle.format = c.format;
   // Parent-entry request defaults (mirror serializeNativeOpts).

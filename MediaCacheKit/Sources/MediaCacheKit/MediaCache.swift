@@ -2157,6 +2157,11 @@ public struct VideoMemberStoreConfig: Sendable {
     public var keyTtl: Int64?
     public var headers: [String: String]
     public var includeQueryString: Bool
+    /// Explicit composite parent identity (the "cache key"). `nil` → derive the
+    /// parent key from the first manifest/segment URL (legacy). Non-nil → group
+    /// distinct manifest/segment URLs under one video entry while the URLs are
+    /// still used for fetches + member ids. Mirrors `GetOptions.cacheKey`.
+    public var cacheKey: String?
     /// "sparse" (default) | "segmented".
     public var storageMode: String?
     public var segmentSize: Int64
@@ -2192,6 +2197,7 @@ public struct VideoMemberStoreConfig: Sendable {
         keyTtl: Int64? = nil,
         headers: [String: String] = [:],
         includeQueryString: Bool = true,
+        cacheKey: String? = nil,
         storageMode: String? = nil,
         segmentSize: Int64 = 0,
         format: String? = nil,
@@ -2211,6 +2217,7 @@ public struct VideoMemberStoreConfig: Sendable {
         self.keyTtl = keyTtl
         self.headers = headers
         self.includeQueryString = includeQueryString
+        self.cacheKey = cacheKey
         self.storageMode = storageMode
         self.segmentSize = segmentSize
         self.format = format
@@ -2319,6 +2326,7 @@ extension MediaCache {
         mc.keyTtl = config.keyTtl ?? -1
         mc.headers = config.headers
         mc.includeQueryString = config.includeQueryString
+        mc.cacheKey = config.cacheKey
         mc.storageMode = config.storageMode
         mc.segmentSize = config.segmentSize
         mc.format = config.format

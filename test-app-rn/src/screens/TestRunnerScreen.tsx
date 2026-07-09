@@ -5146,6 +5146,110 @@ export function TestRunnerScreen() {
       },
     },
     {
+      // V3.11 — custom cacheKey: an HLS `source.key` that differs from the URL
+      // becomes the composite parent identity. Members land under the key, NOT
+      // under the manifest URL. Mirrors web adaptive-playback.spec V3.11.
+      id: 'video-hls-custom-cachekey',
+      label: 'video: HLS custom cacheKey members (V3.11)',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') {
+          return {
+            ok: true,
+            data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' },
+          };
+        }
+        await backend.clear();
+        await ctlReset();
+        const url = assetUrl('hls');
+        const key = `logical-hls-${Date.now()}`;
+        const source: StreamingVideoSource = { key, url, format: 'hls' };
+        return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
+          const live = await waitFor(
+            () => events.loaded && events.maxTime >= 1,
+            45000,
+          );
+          const underKey = (await compositeList(backend, key)).map((m) => m.id);
+          const underUrl = await compositeList(backend, url);
+          const hasPlaylist = underKey.some((i) => i.includes('.m3u8') || i === 'manifest');
+          const hasSegment = underKey.some((i) => i.includes('.ts'));
+          return {
+            ok: live && hasPlaylist && hasSegment && underUrl.length === 0,
+            data: {
+              maxTime: events.maxTime,
+              underKeyCount: underKey.length,
+              underUrlCount: underUrl.length,
+              hasPlaylist,
+              hasSegment,
+              members: underKey.slice(0, 12),
+            },
+          };
+        });
+      },
+    },
+    {
+      // V3.12 — custom cacheKey shares distinct manifest URLs: two plays with the
+      // SAME `source.key` but DIFFERENT manifest URLs (query variants) resolve to
+      // one composite entry, so the warm replay re-fetches ZERO .ts segments —
+      // proving URL ≠ identity end-to-end. Mirrors web V3.12.
+      id: 'video-hls-custom-cachekey-shared',
+      label: 'video: HLS custom cacheKey shares URLs, warm 0 seg (V3.12)',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') {
+          return {
+            ok: true,
+            data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' },
+          };
+        }
+        await backend.clear();
+        await ctlReset();
+        const url = assetUrl('hls');
+        const key = `shared-hls-${Date.now()}`;
+        const sourceA: StreamingVideoSource = {
+          key,
+          url: `${url}?sig=a`,
+          format: 'hls',
+          options: { bitrate: 'highest' },
+        };
+        const sourceB: StreamingVideoSource = {
+          key,
+          url: `${url}?sig=b`,
+          format: 'hls',
+          options: { bitrate: 'highest' },
+        };
+        // Cold: play manifest A until the pinned variant's segments are cached.
+        const cachedSegs = await withVideo(
+          { kind: 'stream', source: sourceA },
+          async () => {
+            let segs = 0;
+            const start = Date.now();
+            while (Date.now() - start < 45000) {
+              const members = await compositeList(backend, key);
+              segs = members.filter((m) => m.id.includes('.ts') && m.present).length;
+              if (segs >= 5) break;
+              await sleep(500);
+            }
+            return segs;
+          },
+        );
+        await sleep(300);
+        await ctlReset(); // count only warm-phase requests
+        // Warm: play manifest B (different URL, same key) — segments must serve
+        // from the shared entry, so zero .ts re-fetches.
+        return withVideo({ kind: 'stream', source: sourceB }, async ({ events, waitFor }) => {
+          const live = await waitFor(
+            () => events.loaded && events.maxTime >= 1,
+            45000,
+          );
+          await sleep(1500);
+          const tsFetches = await ctlCountContains('.ts');
+          return {
+            ok: live && cachedSegs >= 5 && tsFetches === 0,
+            data: { cachedSegs, tsFetchesDuringWarm: tsFetches, maxTime: events.maxTime },
+          };
+        });
+      },
+    },
+    {
       // V4.1 + V4.2 — cold DASH VOD play caches init + media (.m4s) segments as
       // members of one parent entry, then a warm replay re-fetches ZERO .m4s.
       // Both plays pin the SAME representation via the `bitrate` option

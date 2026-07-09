@@ -705,6 +705,8 @@ final class McVideoMemberConfig extends Struct {
   external int ignoreServerHeaders;
   external Pointer<Utf8> retryConfigJson;
   external Pointer<Utf8> version;
+  // Explicit composite parent identity; NULL/empty → derive from the first URL.
+  external Pointer<Utf8> cacheKey;
 }
 
 typedef McVideoMemberCreateNative = Pointer<Void> Function(

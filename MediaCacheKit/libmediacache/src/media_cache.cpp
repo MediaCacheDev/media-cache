@@ -673,12 +673,18 @@ void MediaCache::clear() {
 // --- Streaming ---
 
 std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
-    const std::string& key, const std::string& url, StreamingConfig config,
+    const std::string& keyArg, const std::string& url, StreamingConfig config,
     int64_t& outPrefetchBytes, int64_t& outPrefetchSeconds) {
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
 
     const GetOptions& opts = config.requestOptions;
+
+    // Explicit options.cacheKey wins as the storage identity, mirroring get()'s
+    // resolveKey (cacheKey over url). Otherwise fall back to the positional key.
+    // This closes the streaming/session asymmetry where only the positional key
+    // was honoured and options.cache_key was silently ignored.
+    const std::string key = opts.cacheKey.empty() ? keyArg : opts.cacheKey;
 
     // Signed-URL resolve, mirroring the `cache.get()` leader path: per-request
     // resolver wins over the cache-level default. If a previously-stored signed
@@ -1256,7 +1262,7 @@ bool MediaCache::tryPrefetchAdaptiveSection(const std::string& key,
                                             const std::string& url,
                                             const StreamingConfig& config,
                                             VariantSelector variant) {
-    (void)key;  // parent key is derived from the manifest URL by the store
+    (void)key;  // adaptive identity comes from options.cacheKey (below) or the URL
     const WarmKind kind = detectKindFromUrl(url);
     if (kind == WarmKind::Unknown) return false;  // progressive → caller warms
 
@@ -1267,6 +1273,11 @@ bool MediaCache::tryPrefetchAdaptiveSection(const std::string& key,
     const GetOptions& req = config.requestOptions;
     VideoMemberStoreConfig vmsCfg;
     vmsCfg.strategy = config.cacheStrategy;
+    // Explicit cacheKey (options.cacheKey — the same knob get() uses) drives the
+    // composite parent identity so distinct manifest URLs can share one video
+    // entry; the URL is still used for fetches. Empty → store derives the parent
+    // key from the manifest URL via normalizeUrl (legacy warm/playback parity).
+    vmsCfg.cacheKey = req.cacheKey;
     vmsCfg.resolveSignedUrl = req.resolveSignedUrl;
     vmsCfg.headers = req.headers;
     vmsCfg.includeQueryString = req.includeQueryString != 0;

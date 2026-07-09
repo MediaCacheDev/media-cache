@@ -97,6 +97,38 @@ final class CompositeAndVideoMemberTests: XCTestCase {
         XCTAssertNil(store.read(url: "https://cdn.example.com/hls/seg_99999.ts"))
     }
 
+    func testExplicitCacheKeyOverridesUrlDerivedParent() {
+        let store = cache.createVideoMemberStore(
+            VideoMemberStoreConfig(cacheKey: "my-video-id")
+        )
+        store.note(url: "https://cdn.example.com/hls/master.m3u8?token=abc",
+                   isManifest: true)
+        // Parent key is the explicit cacheKey, not normalizeUrl(master).
+        XCTAssertEqual(store.parentKey, "my-video-id")
+        // URLs are still used for member ids (master → "manifest").
+        XCTAssertEqual(store.memberId(forUrl: "https://cdn.example.com/hls/master.m3u8?token=abc"),
+                       "manifest")
+    }
+
+    func testExplicitCacheKeyGroupsDistinctManifestUrls() {
+        // Two stores over DIFFERENT manifest URLs sharing one cacheKey resolve to
+        // the same composite parent, so a segment written via URL A reads via B.
+        let cfg = VideoMemberStoreConfig(cacheKey: "shared-key")
+        let seg = "https://cdn.example.com/hls/seg_00001.ts"
+        let bytes = Data(repeating: 0x7E, count: 2048)
+
+        let a = cache.createVideoMemberStore(cfg)
+        a.note(url: "https://cdn.example.com/hls/master.m3u8", isManifest: true)
+        a.write(url: seg, data: bytes, kind: .segment)
+        XCTAssertEqual(a.parentKey, "shared-key")
+
+        let b = cache.createVideoMemberStore(cfg)
+        b.note(url: "https://cdn.example.com/hls/master.m3u8?token=other",
+               isManifest: true)
+        XCTAssertEqual(b.parentKey, "shared-key")
+        XCTAssertEqual(b.read(url: seg), bytes)
+    }
+
     func testVideoMemberIdSchemeMatchesComposite() {
         let store = cache.createVideoMemberStore()
         let master = "https://cdn.example.com/x/master.m3u8"

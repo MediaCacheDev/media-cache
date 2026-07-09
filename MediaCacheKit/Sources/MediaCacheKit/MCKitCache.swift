@@ -127,7 +127,13 @@ public final class MCKitCache: NSObject {
         }
 
         let includeQS = obj["includeQueryString"] as? Bool
-        let req = GetOptions(strategy: strategy, headers: headers, includeQueryString: includeQS)
+        // Explicit cacheKey (the Flutter/Capacitor `options.cacheKey`) becomes the
+        // composite parent identity for HLS so distinct manifest URLs can share
+        // one video entry; nil → the store derives the parent from the manifest
+        // URL (legacy). `hlsAsset` reads it off `options.request.cacheKey`.
+        let cacheKey = (obj["cacheKey"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let req = GetOptions(strategy: strategy, cacheKey: cacheKey,
+                             headers: headers, includeQueryString: includeQS)
 
         // Explicit args (separate view props) win over anything in the JSON bundle.
         let full = (downloadMode ?? (obj["downloadMode"] as? String)) == "full"

@@ -1386,6 +1386,10 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
             if (config[@"segmentTtl"]) cfg.segmentTtl = [config[@"segmentTtl"] longLongValue];
             if (config[@"keyTtl"]) cfg.keyTtl = [config[@"keyTtl"] longLongValue];
             if (config[@"includeQueryString"]) cfg.includeQueryString = [config[@"includeQueryString"] boolValue];
+            NSString *vmsCacheKey = config[@"cacheKey"];
+            if ([vmsCacheKey isKindOfClass:[NSString class]] && vmsCacheKey.length > 0) {
+                cfg.cacheKey = vmsCacheKey.UTF8String;
+            }
             if (config[@"segmentSize"]) cfg.segmentSize = [config[@"segmentSize"] longLongValue];
             if (config[@"format"] && ![config[@"format"] isKindOfClass:[NSNull class]]) {
                 cfg.format = [config[@"format"] UTF8String];

@@ -1429,6 +1429,27 @@ describe("MediaCache Video Playback", () => {
     );
   }, VIDEO_TIMEOUT * 2 + 10000);
 
+  it("V3.11 custom cacheKey: HLS members land under the key, not the URL", async () => {
+    const r = await tapAndWaitForResult("video-hls-custom-cachekey", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.strictEqual(d?.hasPlaylist, true, `playlist under key: ${JSON.stringify(d)}`);
+    assert.strictEqual(d?.hasSegment, true, `segments under key: ${JSON.stringify(d)}`);
+    assert.strictEqual(d?.underUrlCount, 0, `no members under URL: ${JSON.stringify(d)}`);
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V3.12 custom cacheKey: two manifest URLs share one entry (warm 0 TS)", async () => {
+    const r = await tapAndWaitForResult("video-hls-custom-cachekey-shared", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.ok(d?.cachedSegs >= 5, `whole variant cached cold: ${JSON.stringify(d)}`);
+    assert.strictEqual(
+      d?.tsFetchesDuringWarm,
+      0,
+      `warm replay via a different URL must not re-fetch a TS segment: ${JSON.stringify(d)}`,
+    );
+  }, VIDEO_TIMEOUT * 2 + 10000);
+
   (isIOS ? it.skip : it)("V4.1/4.2 cold DASH play caches .m4s members, warm replay re-fetches zero", async () => {
     const r = await tapAndWaitForResult("video-dash-cold-warm", VIDEO_TIMEOUT);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);

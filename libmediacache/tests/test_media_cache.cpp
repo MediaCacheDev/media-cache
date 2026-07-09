@@ -215,6 +215,22 @@ TEST_F(MediaCacheTest, StreamingSessionAppliesRequestOptionsToEntry) {
     EXPECT_EQ(entry->requestHeaders.at("Authorization"), "Bearer xyz");
 }
 
+TEST_F(MediaCacheTest, StreamingSessionOptionsCacheKeyOverridesPositionalKey) {
+    // options.cacheKey wins over the positional key as the storage identity,
+    // mirroring get()'s resolveKey (closes the streaming/session asymmetry).
+    StreamingConfig config;
+    config.requestOptions.cacheKey = "logical-key";
+
+    auto session = cache->createStreamingSession(
+        "https://example.com/positional.mp4", "https://example.com/positional.mp4",
+        config);
+    ASSERT_NE(session, nullptr);
+
+    // Entry lands under the explicit cacheKey, not the positional key/url.
+    EXPECT_TRUE(cache->getMetadata("logical-key").has_value());
+    EXPECT_FALSE(cache->getMetadata("https://example.com/positional.mp4").has_value());
+}
+
 TEST_F(MediaCacheTest, StreamingSessionPerCallEvictionGranularity) {
     StreamingConfig config;
     config.evictionGranularity = "chunk";

@@ -73,6 +73,40 @@ TEST_F(VideoMemberStoreTest, NoteEstablishesParentKeyAndMasterId) {
     EXPECT_EQ(vms.memberId(kSeg), kSeg);
 }
 
+TEST_F(VideoMemberStoreTest, ExplicitCacheKeyOverridesUrlDerivedParent) {
+    VideoMemberStoreConfig cfg;
+    cfg.cacheKey = "my-video-id";
+    auto vms = make(cfg);
+    // The parent key is the explicit cacheKey, not normalizeUrl(kMaster).
+    vms.note(kMaster, /*isManifest=*/true);
+    EXPECT_EQ(vms.parentKey(), "my-video-id");
+    // URLs are still used for member ids (master → "manifest", others → URL).
+    EXPECT_EQ(vms.memberId(kMaster), "manifest");
+    EXPECT_EQ(vms.memberId(kSeg), kSeg);
+}
+
+TEST_F(VideoMemberStoreTest, ExplicitCacheKeyGroupsDistinctManifestUrls) {
+    // Two stores over DIFFERENT manifest URLs but one shared cacheKey resolve to
+    // the same composite parent, so members written via URL A read back via URL B.
+    static constexpr const char* kMasterB =
+        "https://cdn.example.com/master.m3u8?token=other";
+    VideoMemberStoreConfig cfg;
+    cfg.cacheKey = "shared-key";
+
+    auto a = make(cfg);
+    a.note(kMaster, true);
+    auto seg = makeData(48, 7);
+    a.write(kSeg, seg.data(), seg.size(), MemberKind::Segment);
+    EXPECT_EQ(a.parentKey(), "shared-key");
+
+    auto b = make(cfg);
+    b.note(kMasterB, true);
+    EXPECT_EQ(b.parentKey(), "shared-key");
+    auto out = b.read(kSeg);  // segment written under URL A is visible under B
+    ASSERT_TRUE(out.has_value());
+    EXPECT_EQ(*out, seg);
+}
+
 TEST_F(VideoMemberStoreTest, ByteRangeMemberIds) {
     auto vms = make();
     vms.note(kMaster, true);

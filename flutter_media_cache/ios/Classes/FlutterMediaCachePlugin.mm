@@ -760,6 +760,11 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             }
             cfg.includeQueryString = intArg(args, @"includeQueryString", 0) != 0;
             {
+                NSString *ck = args[@"cacheKey"];
+                if ([ck isKindOfClass:[NSString class]] && ck.length > 0)
+                    cfg.cacheKey = std::string(ck.UTF8String);
+            }
+            {
                 NSString *sm = args[@"storageMode"];
                 if ([sm isKindOfClass:[NSString class]] && [sm isEqualToString:@"segmented"])
                     cfg.storageMode = mediacache::VideoStorageMode::Segmented;

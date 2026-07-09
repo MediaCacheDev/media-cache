@@ -205,6 +205,13 @@ export function createAdaptiveStream(
   }
   const key = config.cacheKey ?? config.url;
   const pref = parseBitrate(config.bitrate);
+  // Thread an explicit cacheKey into the loader/interceptor so the composite
+  // parent identity is `key` (distinct manifest URLs can share one video entry);
+  // the URL is still used for fetches. Omit when no custom key was given so the
+  // store keeps deriving the parent from the manifest URL (legacy).
+  const cacheOptions = config.cacheKey
+    ? { ...(config.cacheOptions ?? {}), cacheKey: config.cacheKey }
+    : config.cacheOptions;
 
   const listeners = new Map<keyof AdaptiveEventMap, Set<Listener>>();
   function emit<K extends keyof AdaptiveEventMap>(
@@ -272,7 +279,7 @@ export function createAdaptiveStream(
         loader: createHlsCacheLoader({
           cache: config.cache,
           strategy: config.strategy,
-          cacheOptions: config.cacheOptions,
+          cacheOptions,
         }),
       });
       hls = instance;
@@ -333,7 +340,7 @@ export function createAdaptiveStream(
     dashPlayer = player;
     dashDetach = attachDashCacheInterceptor(player, config.cache, {
       strategy: config.strategy,
-      cacheOptions: config.cacheOptions,
+      cacheOptions,
     });
     if (pref.kind !== "highest") {
       try {
