@@ -1,4 +1,8 @@
-# V1.6 — WebM (VP9): decodes on Android; iOS AVPlayer graceful non-decode.
+# V1.6 — WebM (VP9): decodes on Android. Android-only — iOS AVPlayer has no
+# native VP9 decoder. The scenario self-skips on iOS (returns RESULT OK with
+# `_skipped`) — the installed Maestro CLI ignores the flow-config `platform:`
+# field, so the skip is enforced in the TS op (mirrors the RN Detox `it.skip` +
+# Flutter `skip: Platform.isIOS`) rather than run to a 30 s vacuous pass.
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml

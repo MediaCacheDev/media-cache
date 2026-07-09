@@ -1635,6 +1635,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     if (options.hasKey("videoStorageMode")) options.getString("videoStorageMode") else null
                 val fetchAheadSeconds =
                     if (options.hasKey("fetchAheadSeconds")) options.getDouble("fetchAheadSeconds").toLong() else 0L
+                // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR
+                // cap selects — parse `bitrate` to the native wire pair. No-op
+                // for progressive URLs (the core ignores it).
+                val bitrate = com.mediacache.BitrateOption.parse(
+                    if (options.hasKey("bitrate")) options.getString("bitrate") else null)
 
                 NativeBridge.prefetchStream(
                     ptr, key, url,
@@ -1644,7 +1649,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     retryConfigJson, priority, credentials, version, evictionGranularity,
                     if (bytes > 0.0) bytes.toLong() else optBytes,
                     if (seconds > 0.0) seconds.toLong() else optSeconds,
-                    videoStorageMode, fetchAheadSeconds
+                    videoStorageMode, fetchAheadSeconds,
+                    bitrate.preference, bitrate.maxBitrate
                 )
                 promise.resolve(null)
             } catch (e: Exception) {

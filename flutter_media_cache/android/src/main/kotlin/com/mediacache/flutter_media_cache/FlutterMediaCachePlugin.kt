@@ -292,6 +292,11 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     val includeQs = when (call.argument<Boolean>("includeQueryString")) {
                         null -> -1; true -> 1; false -> 0
                     }
+                    // Adaptive (HLS/DASH) URLs warm the rendition the player's
+                    // ABR cap selects — parse `bitrate` to the native wire pair.
+                    // No-op for progressive URLs (the core ignores it).
+                    val prefetchBitrate =
+                        com.mediacache.BitrateOption.parse(call.argument<String>("bitrate"))
                     NativeBridge.prefetchStream(
                         call.long("cachePtr"),
                         call.string("key"),
@@ -317,7 +322,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             ?: call.argument<Number>("prefetchSeconds")?.toLong() ?: 0L,
                         call.argument<String>("videoStorageMode"),
                         // Seconds — the C++ core converts to ms internally.
-                        call.argument<Number>("fetchAheadSeconds")?.toLong() ?: 0L
+                        call.argument<Number>("fetchAheadSeconds")?.toLong() ?: 0L,
+                        prefetchBitrate.preference,
+                        prefetchBitrate.maxBitrate
                     )
                     result.success(null)
                 }

@@ -1025,7 +1025,9 @@ toNativeListener(MCEventHandler handler) {
                         bytes:(int64_t)bytes
                       seconds:(int64_t)seconds
                       options:(MCGetOptions *)options
-          evictionGranularity:(NSString *)evictionGranularity {
+          evictionGranularity:(NSString *)evictionGranularity
+             variantPreference:(int)variantPreference
+                    maxBitrate:(int64_t)maxBitrate {
     mediacache::StreamingConfig sc;
     sc.downloadMode = mediacache::DownloadMode::Progressive;  // feed warm
     if (options) {
@@ -1045,7 +1047,8 @@ toNativeListener(MCEventHandler handler) {
         sc.evictionGranularity = std::string(evictionGranularity.UTF8String);
     }
     _cache->prefetchStream(std::string(key.UTF8String), std::string(url.UTF8String),
-                           bytes, seconds, std::move(sc));
+                           bytes, seconds, std::move(sc), variantPreference,
+                           maxBitrate);
 }
 
 - (void)markActive { _cache->markActive(); }

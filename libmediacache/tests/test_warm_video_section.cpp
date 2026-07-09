@@ -1,9 +1,11 @@
 #include <gtest/gtest.h>
 #include <mediacache/media_cache.h>
 #include <mediacache/platform_http.h>
+#include <chrono>
 #include <filesystem>
 #include <numeric>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -386,4 +388,61 @@ TEST_F(WarmVideoSectionTest, BestEffortCountsFailedSegments) {
     EXPECT_FALSE(store->read(url("bad.ts")).has_value());
     EXPECT_EQ(r.membersFailed, 1);
     EXPECT_EQ(r.membersWarmed, 2);  // manifest + ok.ts
+}
+
+// ── prefetchStream adaptive routing (warm⇄playback bitrate coherence) ────────
+// prefetchStream on an HLS/DASH URL routes to warmVideoSection on a detached
+// thread, honouring the requested rendition — so a feed-style prewarm caches
+// the same variant the player's ABR cap will select (design §5). The warm is
+// async, so we poll the mock's request counts.
+namespace {
+bool waitForCount(MockPlatformHttp& http, const std::string& u, int atLeast,
+                  int timeoutMs = 4000) {
+    auto deadline = std::chrono::steady_clock::now() +
+                    std::chrono::milliseconds(timeoutMs);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (http.getRequestCount(u) >= atLeast) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return http.getRequestCount(u) >= atLeast;
+}
+}  // namespace
+
+TEST_F(WarmVideoSectionTest, PrefetchStreamAdaptiveWarmsLowestRendition) {
+    setUp3VariantMaster(*http_, kBase);
+
+    // bitrate: "lowest" → VariantPreference::Lowest (1).
+    cache_->prefetchStream(url("master.m3u8"), url("master.m3u8"),
+                           /*bytes=*/0, /*seconds=*/0, StreamingConfig{},
+                           /*variantPreference=*/1, /*maxBitrate=*/-1);
+
+    // Detached warm fetches the master + the lowest media playlist + its seg.
+    ASSERT_TRUE(waitForCount(*http_, url("low-seg0.ts"), 1));
+    EXPECT_GE(http_->getRequestCount(url("low.m3u8")), 1);
+    // Higher renditions are never touched.
+    EXPECT_EQ(http_->getRequestCount(url("mid.m3u8")), 0);
+    EXPECT_EQ(http_->getRequestCount(url("high.m3u8")), 0);
+    EXPECT_EQ(http_->getRequestCount(url("high-seg0.ts")), 0);
+}
+
+TEST_F(WarmVideoSectionTest, PrefetchStreamAdaptiveHonoursBitrateCap) {
+    setUp3VariantMaster(*http_, kBase);
+
+    // Cap at 1.6 Mbps → highest at-or-below = mid (1.5 Mbps); high excluded.
+    cache_->prefetchStream(url("master.m3u8"), url("master.m3u8"),
+                           /*bytes=*/0, /*seconds=*/0, StreamingConfig{},
+                           /*variantPreference=*/2, /*maxBitrate=*/1600000);
+
+    ASSERT_TRUE(waitForCount(*http_, url("mid-seg0.ts"), 1));
+    EXPECT_EQ(http_->getRequestCount(url("high.m3u8")), 0);
+    EXPECT_EQ(http_->getRequestCount(url("low-seg0.ts")), 0);
+}
+
+TEST_F(WarmVideoSectionTest, PrefetchStreamProgressiveUrlIsNotRouted) {
+    // A non-adaptive URL falls through to the progressive head-warm — the
+    // adaptive router must ignore it (no manifest parse / member warm).
+    http_->setRangeResponse(url("clip.mp4"), makeData(4096));
+    cache_->prefetchStream(url("clip.mp4"), url("clip.mp4"), /*bytes=*/1024);
+    // The entry is registered by the progressive path; no HLS members exist.
+    EXPECT_TRUE(waitForCount(*http_, url("clip.mp4"), 1));
 }

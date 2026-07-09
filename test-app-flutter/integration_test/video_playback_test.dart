@@ -410,9 +410,9 @@ void main() {
       );
     });
 
-    // V1.6 — WebM (VP9). Decodes on Android; iOS AVPlayer has no native VP9
-    // guarantee, so a non-decode there is a documented graceful failure (the
-    // test completing without a crash is the proof).
+    // V1.6 — WebM (VP9). Decodes on Android; skipped outright on iOS (AVPlayer
+    // has no native VP9 decoder), mirroring the RN Detox suite rather than
+    // running a no-assertion pass. Runs only on Android.
     testWidgets('V1.6 WebM (VP9)', (tester) async {
       await cache.clear();
       await _withVideo(
@@ -421,13 +421,10 @@ void main() {
         driver: (events, c) async {
           await _waitFor(() => events.maxTimeSec >= 2, const Duration(seconds: 30));
           final decoded = events.maxTimeSec >= 2;
-          if (!Platform.isIOS) {
-            expect(decoded, isTrue, reason: 'WebM should decode off iOS');
-          }
-          // iOS: no assertion — reaching here without a crash is the verdict.
+          expect(decoded, isTrue, reason: 'WebM should decode off iOS');
         },
       );
-    });
+    }, skip: Platform.isIOS);
 
     // V2.1 — download-then-play: get() fully downloads, then playback runs off
     // the local file (0 media requests during play).
@@ -653,7 +650,8 @@ void main() {
     // V4.1 + V4.2 — cold DASH VOD play caches init + media (.m4s) segments as
     // members of one parent entry, then a warm replay re-fetches ZERO .m4s. Both
     // plays pin the SAME representation via the `bitrate` option (`'highest'`) so
-    // the warm replay is deterministic. Mirrors native v4_1.
+    // the warm replay is deterministic. Mirrors native v4_1. Skipped on iOS —
+    // AVPlayer has no DASH demuxer (DASH is Android + web only), matching RN.
     testWidgets('V4.1/4.2 DASH cold members + warm zero fetch', (tester) async {
       await cache.clear();
       await _ctlReset();
@@ -699,7 +697,7 @@ void main() {
               reason: 'warm replay re-fetched .m4s segments ($m4sFetches)');
         },
       );
-    });
+    }, skip: Platform.isIOS);
 
     // NOTE: V1.7 (cold seek) is intentionally omitted here — the same
     // seek-to-uncached-offset-during-stream behaviour flagged for Capacitor

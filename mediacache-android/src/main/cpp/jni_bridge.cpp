@@ -980,7 +980,7 @@ Java_com_mediacache_NativeBridge_prefetchStream(
         jstring retryConfigJson, jint priority,
         jstring credentials, jstring version, jstring evictionGranularity,
         jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode,
-        jlong fetchAheadSeconds) {
+        jlong fetchAheadSeconds, jint variantPreference, jlong maxBitrate) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -1016,7 +1016,8 @@ Java_com_mediacache_NativeBridge_prefetchStream(
     }
     if (fetchAheadSeconds > 0) config.prefetchWindowMs = fetchAheadSeconds * 1000;
 
-    cache->prefetchStream(k, u, prefetchBytes, prefetchSeconds, config);
+    cache->prefetchStream(k, u, prefetchBytes, prefetchSeconds, config,
+                          variantPreference, maxBitrate);
 
     if (globalResolver) {
         env->DeleteGlobalRef(globalResolver);

@@ -1322,6 +1322,9 @@ export class MediaCache {
     if (getOpts.prefetchSeconds) nativeOpts.prefetchSeconds = getOpts.prefetchSeconds;
     if (getOpts.fetchAheadSeconds) nativeOpts.fetchAheadSeconds = getOpts.fetchAheadSeconds;
     if (getOpts.videoStorageMode) nativeOpts.videoStorageMode = getOpts.videoStorageMode;
+    // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap selects;
+    // the native side parses it. No-op for progressive URLs.
+    if (getOpts.bitrate) nativeOpts.bitrate = getOpts.bitrate;
 
     if (!this._nm.prefetchStream) {
       throw new Error(

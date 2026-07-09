@@ -1,6 +1,12 @@
 #import <Foundation/Foundation.h>
 #import <Capacitor/Capacitor.h>
 
+// The CAP_PLUGIN macro is the authoritative bridge registration on iOS: a
+// method that has an @objc implementation but is NOT listed here reports
+// "… is not implemented on ios" when called from JS. Keep this list in sync
+// with every @objc func in MediaCachePlugin.swift (and the Swift
+// `pluginMethods` array). Missing composite*/videoMember* entries were why
+// HLS/DASH composite member assertions failed on iOS.
 CAP_PLUGIN(MediaCachePlugin, "MediaCache",
     CAP_PLUGIN_METHOD(create, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(destroy, CAPPluginReturnPromise);
@@ -25,6 +31,10 @@ CAP_PLUGIN(MediaCachePlugin, "MediaCache",
     CAP_PLUGIN_METHOD(enqueueDownload, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(cancelDownload, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(cancelAllDownloads, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(setPriority, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(setProgressCadence, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(clearProgressCadence, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(resolveCacheKey, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(markActive, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(runProactiveSweep, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(runIdleSweep, CAPPluginReturnPromise);
@@ -37,6 +47,26 @@ CAP_PLUGIN(MediaCachePlugin, "MediaCache",
     CAP_PLUGIN_METHOD(requestRange, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(sessionPlayerIdle, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(getBufferedRanges, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(compositeWriteMember, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(compositeReadMember, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(compositeHasMember, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(compositeListMembers, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(compositeEvictMember, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(compositeWriteChunk, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(compositeReadChunk, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(compositeGetRanges, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(compositeEvictChunk, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(createVideoMemberStore, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(destroyVideoMemberStore, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(videoMemberNote, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(videoMemberParentKey, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(videoMemberId, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(videoMemberRead, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(videoMemberWrite, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(videoMemberFetchThrough, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(videoMemberSignUrl, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(videoMemberInvalidateSignedUrl, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(warmVideoSection, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(createPlayer, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(updatePlayerBounds, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(playerPlay, CAPPluginReturnPromise);

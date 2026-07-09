@@ -482,11 +482,13 @@ typedef McCreateSessionOptsDart = Pointer<Void> Function(
 typedef McPrefetchStreamNative = Void Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url,
     Int64 prefetchBytes, Int64 prefetchSeconds,
-    Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity);
+    Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity,
+    Int32 variantPreference, Int64 maxBitrate);
 typedef McPrefetchStreamDart = void Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url,
     int prefetchBytes, int prefetchSeconds,
-    Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity);
+    Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity,
+    int variantPreference, int maxBitrate);
 
 typedef McDestroySessionNative = Void Function(Pointer<Void> session);
 typedef McDestroySessionDart = void Function(Pointer<Void> session);

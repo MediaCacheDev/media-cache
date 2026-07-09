@@ -501,7 +501,9 @@ NS_SWIFT_NAME(clearProgressCadence(_:key:));
                         bytes:(int64_t)bytes
                       seconds:(int64_t)seconds
                       options:(nullable MCGetOptions *)options
-          evictionGranularity:(nullable NSString *)evictionGranularity;
+          evictionGranularity:(nullable NSString *)evictionGranularity
+             variantPreference:(int)variantPreference
+                    maxBitrate:(int64_t)maxBitrate;
 
 - (void)markActive;
 - (int)runProactiveSweep;

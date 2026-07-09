@@ -23,6 +23,7 @@
 #include <memory>
 #include <chrono>
 #include <mutex>
+#include <condition_variable>
 #include <unordered_map>
 #include <atomic>
 
@@ -282,10 +283,19 @@ public:
      *
      * `bytes`/`seconds` override `config.prefetchBytes`/`prefetchSeconds`; if
      * all are 0 the entry is registered and only the cheap head probe runs.
+     *
+     * `variantPreference`/`maxBitrate` mirror {@link VariantSelector} as the
+     * boundary-safe int pair (0 = highest, 1 = lowest, 2 = cap at `maxBitrate`
+     * bits/sec). For an **adaptive** (`.m3u8`/`.mpd`) `url` the prefetch routes
+     * to {@link warmVideoSection} on a detached background thread — warming the
+     * selected rendition's segment window (`seconds`, or the whole video when
+     * `0`) so the pre-warmed rendition matches the one the player's ABR cap
+     * selects (warm⇄playback coherence, design §5). Ignored for progressive URLs.
      */
     void prefetchStream(const std::string& key, const std::string& url,
                         int64_t bytes = 0, int64_t seconds = 0,
-                        StreamingConfig config = {});
+                        StreamingConfig config = {},
+                        int variantPreference = 0, int64_t maxBitrate = -1);
 
     std::optional<std::vector<uint8_t>> readBlocking(
         const std::string& key, int64_t start, int64_t end,
@@ -523,6 +533,21 @@ private:
     std::mutex detachedPrefetchMutex_;
     std::unordered_map<StreamingSession*, std::shared_ptr<StreamingSession>>
         detachedPrefetches_;
+
+    // Route an adaptive (HLS/DASH) `prefetchStream` to warmVideoSection on a
+    // detached thread, honouring the requested rendition. Returns false for a
+    // non-adaptive URL (caller falls through to the progressive head-warm).
+    // The spawned warm holds a member store referencing cache-owned subsystems,
+    // so the destructor waits (via warmCv_) for all in-flight warms to drain
+    // before those subsystems are torn down.
+    bool tryPrefetchAdaptiveSection(const std::string& key,
+                                    const std::string& url,
+                                    const StreamingConfig& config,
+                                    VariantSelector variant);
+    std::mutex warmMutex_;
+    std::condition_variable warmCv_;
+    int inflightPrefetchWarms_ = 0;
+    bool shuttingDownWarms_ = false;
 
     std::unique_ptr<CachePluginRegistry> pluginRegistry_;
     std::unique_ptr<EventEmitter> events_;

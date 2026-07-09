@@ -83,6 +83,10 @@ const EVENT_TO_PROGRESS_KIND: Partial<Record<EventType, number>> = {
 // first cadence registration and torn down in `destroy`.
 const cadences = new Map<string, NativeProgressCadence>();
 
+// Cache-level `on(…, { everyMs })` listenerId → its global-cadence disposer, so
+// `removeCacheListener` relaxes the producer floor the subscription requested.
+const cadenceByListener = new Map<string, () => void>();
+
 function cadenceFor(cacheId: string): NativeProgressCadence {
   let c = cadences.get(cacheId);
   if (!c) {
@@ -162,6 +166,37 @@ const overrides = {
     configResolvers.delete(options.cacheId);
     cadences.delete(options.cacheId);
     return rawPlugin.destroy(options);
+  },
+
+  // ── on() / removeCacheListener() ──────────────────────────────────────
+  //
+  // Cache-level (keyless) event registration. `on` delegates to the native
+  // refcounted filter and, when `everyMs` is supplied, also contributes a
+  // GLOBAL producer-cadence floor across every key (design §10 — mirrors RN's
+  // `MediaCache.on(type, cb, { everyMs })`). The floor is tied to the returned
+  // listenerId so `removeCacheListener` relaxes it. `everyMs` cannot cross the
+  // native bridge as a producer knob, so the aggregation lives here in JS and
+  // pushes resolved diffs via `setProgressCadence`.
+  async on(options: {
+    cacheId: string;
+    eventType: EventType;
+    everyMs?: number;
+  }): Promise<{ listenerId: string }> {
+    const { cacheId, eventType, everyMs } = options;
+    const res = await rawPlugin.on({ cacheId, eventType });
+    if (everyMs && everyMs > 0) {
+      cadenceByListener.set(res.listenerId, registerCadence(cacheId, eventType, null, everyMs));
+    }
+    return res;
+  },
+
+  async removeCacheListener(options: { cacheId: string; listenerId: string }): Promise<void> {
+    const off = cadenceByListener.get(options.listenerId);
+    if (off) {
+      off();
+      cadenceByListener.delete(options.listenerId);
+    }
+    return rawPlugin.removeCacheListener(options);
   },
 
   // ── put() ───────────────────────────────────────────────────────────

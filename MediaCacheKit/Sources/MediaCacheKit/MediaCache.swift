@@ -1862,11 +1862,17 @@ public final class MediaCache: @unchecked Sendable {
     public func prefetchStream(key: String, url: String,
                                options: StreamingSessionOptions = .init()) {
         let mcOpts = makeMCStreamingOptions(options)
+        // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
+        // selects — parse `bitrate` to the native (preference, maxBitrate) wire
+        // pair. No-op for progressive URLs (the core ignores it).
+        let (preference, maxBitrate) = BitrateOption.parse(options.bitrate)
         native.prefetchStream(withKey: key, url: url,
                               bytes: options.prefetchBytes,
                               seconds: options.prefetchSeconds,
                               options: mcOpts,
-                              evictionGranularity: options.evictionGranularity)
+                              evictionGranularity: options.evictionGranularity,
+                              variantPreference: preference,
+                              maxBitrate: maxBitrate)
     }
 
     /// Build the ObjC bridge options struct from the Swift `GetOptions`.

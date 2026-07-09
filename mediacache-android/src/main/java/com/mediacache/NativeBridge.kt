@@ -142,7 +142,8 @@ object NativeBridge {
         evictionGranularity: String?,
         prefetchBytes: Long, prefetchSeconds: Long,
         videoStorageMode: String?,
-        fetchAheadSeconds: Long
+        fetchAheadSeconds: Long,
+        variantPreference: Int, maxBitrate: Long
     )
     external fun destroySession(sessionPtr: Long)
     external fun sessionRequestRange(sessionPtr: Long, start: Long, end: Long)

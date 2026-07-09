@@ -1,5 +1,9 @@
 # V4.1 + V4.2 — cold DASH play caches init + media (.m4s) segments as members of
 # one parent entry, then a warm replay re-fetches ZERO .m4s (two play phases).
+# Android-only: AVPlayer has no DASH demuxer (DASH is Android + web). The
+# scenario self-skips on iOS (returns RESULT OK with `_skipped`) — the installed
+# Maestro CLI ignores the flow-config `platform:` field, so the skip is enforced
+# in the TS op (mirrors the RN Detox `it.skip` + Flutter `skip: Platform.isIOS`).
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml

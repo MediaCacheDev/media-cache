@@ -10,6 +10,7 @@
 #include <set>
 #include <sstream>
 #include <iomanip>
+#include <thread>
 #include <sys/stat.h>
 
 namespace mediacache {
@@ -446,6 +447,14 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
 }
 
 MediaCache::~MediaCache() {
+    // Stop accepting new detached adaptive prefetch warms, then wait for the
+    // in-flight ones to finish — their member stores reference subsystems
+    // (composite_/store_/http) destroyed after this body returns.
+    {
+        std::unique_lock<std::mutex> lk(warmMutex_);
+        shuttingDownWarms_ = true;
+        warmCv_.wait(lk, [this] { return inflightPrefetchWarms_ == 0; });
+    }
     eviction_->stopBackgroundCleanup();
     sync_->stopPeriodicSync();
     downloads_->stop();
@@ -814,10 +823,20 @@ std::shared_ptr<StreamingSession> MediaCache::createStreamingSession(
 
 void MediaCache::prefetchStream(const std::string& key, const std::string& url,
                                 int64_t bytes, int64_t seconds,
-                                StreamingConfig config) {
+                                StreamingConfig config, int variantPreference,
+                                int64_t maxBitrate) {
     // Explicit verb args win over anything carried on the config bundle.
     if (bytes > 0) config.prefetchBytes = bytes;
     if (seconds > 0) config.prefetchSeconds = seconds;
+
+    // Adaptive (HLS/DASH) URLs can't be head-warmed as a byte range: route to
+    // the member-store warm so `bitrate` picks the same rendition the player's
+    // ABR cap will select (warm⇄playback coherence, design §5). Progressive URLs
+    // fall through to the byte/seconds head-warm below (bitrate is a no-op).
+    VariantSelector variant;
+    variant.preference = static_cast<VariantPreference>(variantPreference);
+    variant.maxBitrate = maxBitrate;
+    if (tryPrefetchAdaptiveSection(key, url, config, variant)) return;
 
     int64_t effBytes = 0, effSeconds = 0;
     auto session = makeStreamingSession(key, url, std::move(config),
@@ -1232,6 +1251,72 @@ size_t selectVariantByBandwidth(const std::vector<int64_t>& bandwidths,
 }
 
 }  // namespace
+
+bool MediaCache::tryPrefetchAdaptiveSection(const std::string& key,
+                                            const std::string& url,
+                                            const StreamingConfig& config,
+                                            VariantSelector variant) {
+    (void)key;  // parent key is derived from the manifest URL by the store
+    const WarmKind kind = detectKindFromUrl(url);
+    if (kind == WarmKind::Unknown) return false;  // progressive → caller warms
+
+    // Mirror the streaming session's entry policy onto the member store so the
+    // warmed parent lands under the same key with the same TTL/tags/pin/… the
+    // player's dataSourceFactory resolves — otherwise warm and playback would
+    // diverge.
+    const GetOptions& req = config.requestOptions;
+    VideoMemberStoreConfig vmsCfg;
+    vmsCfg.strategy = config.cacheStrategy;
+    vmsCfg.resolveSignedUrl = req.resolveSignedUrl;
+    vmsCfg.headers = req.headers;
+    vmsCfg.includeQueryString = req.includeQueryString != 0;
+    vmsCfg.ttl = req.ttl;
+    vmsCfg.tags = req.tags;
+    vmsCfg.pinned = req.pinned;
+    vmsCfg.priority = req.priority;
+    vmsCfg.prioritySet = req.prioritySet;
+    vmsCfg.retry = req.retry;
+    vmsCfg.credentials = req.credentials;
+    vmsCfg.ignoreServerHeadersTri = req.ignoreServerHeadersTri;
+    vmsCfg.version = req.version;
+    vmsCfg.evictionGranularity = config.evictionGranularity;
+    if (config.videoStorageMode == "segmented")
+        vmsCfg.storageMode = VideoStorageMode::Segmented;
+    vmsCfg.format = (kind == WarmKind::Hls) ? "hls" : "dash";
+
+    auto store = createVideoMemberStore(std::move(vmsCfg));
+
+    // `prefetchSeconds` → warm the head window `[0, seconds)`; 0/unset → whole
+    // video (fromSec < 0 warms every segment).
+    const double toSec =
+        config.prefetchSeconds > 0 ? static_cast<double>(config.prefetchSeconds)
+                                   : -1.0;
+    const double fromSec = config.prefetchSeconds > 0 ? 0.0 : -1.0;
+
+    {
+        std::lock_guard<std::mutex> lk(warmMutex_);
+        if (shuttingDownWarms_) return true;  // dropped during teardown
+        ++inflightPrefetchWarms_;
+    }
+    // Detached: feed-style prefetch must return immediately. The member store is
+    // moved into the worker; the destructor waits for `inflightPrefetchWarms_`
+    // to drain before the subsystems the store references are destroyed.
+    std::thread([this, store = std::move(store), url, fromSec, toSec,
+                 variant]() mutable {
+        try {
+            warmVideoSection(*store, url, fromSec, toSec, variant);
+        } catch (...) {
+            // best-effort prefetch — never propagate
+        }
+        store.reset();
+        {
+            std::lock_guard<std::mutex> lk(warmMutex_);
+            --inflightPrefetchWarms_;
+        }
+        warmCv_.notify_all();
+    }).detach();
+    return true;
+}
 
 MediaCache::WarmSectionResult MediaCache::warmVideoSection(
     VideoMemberStore& store, const std::string& manifestUrl, double fromSec,

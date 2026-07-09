@@ -1378,6 +1378,11 @@ class MediaCachePlugin : Plugin() {
         val includeQs = if (opts.has("includeQueryString"))
             (if (opts.optBoolean("includeQueryString", true)) 1 else 0) else -1
         val strategyInt = mapStrategy(opts.optString("strategy", "cache-first")).value
+        // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
+        // selects — parse `bitrate` to the native wire pair. No-op for
+        // progressive URLs (the core ignores it).
+        val prefetchBitrate = com.mediacache.BitrateOption.parse(
+            if (opts.has("bitrate")) opts.optString("bitrate", "").ifEmpty { null } else null)
 
         NativeBridge.prefetchStream(
             cache.getNativePtr(), key, url,
@@ -1399,7 +1404,9 @@ class MediaCachePlugin : Plugin() {
             opts.optLong("prefetchBytes", 0L),
             opts.optLong("prefetchSeconds", 0L),
             if (opts.has("videoStorageMode")) opts.optString("videoStorageMode", "").ifEmpty { null } else null,
-            opts.optLong("fetchAheadSeconds", 0L)
+            opts.optLong("fetchAheadSeconds", 0L),
+            prefetchBitrate.preference,
+            prefetchBitrate.maxBitrate
         )
         call.resolve()
     }

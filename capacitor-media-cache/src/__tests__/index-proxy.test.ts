@@ -49,6 +49,10 @@ const hoisted = vi.hoisted(() => {
     getStats: vi.fn(),
     addListener: vi.fn(),
     removeAllListeners: vi.fn(),
+    on: vi.fn(),
+    removeCacheListener: vi.fn(),
+    setProgressCadence: vi.fn(),
+    clearProgressCadence: vi.fn(),
   };
   return { native };
 });
@@ -841,6 +845,128 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       expect(passed.options.version).toBe('v2');
       expect(passed.options.tags).toEqual(['a', 'b']);
       expect(passed.options.ttl).toBe(3600);
+    });
+  });
+
+  // ── on / removeCacheListener — cache-level producer cadence ───────────────
+  //
+  // A keyless `on(…, { everyMs })` is the cache-level analogue of RN's
+  // `MediaCache.on(type, cb, { everyMs })`: it registers a GLOBAL producer
+  // cadence floor (pushed to native as the `"*"` key) and relaxes it when the
+  // matching `removeCacheListener` fires. `everyMs` cannot cross the native
+  // bridge as a producer knob, so the JS proxy aggregates and pushes resolved
+  // diffs via `setProgressCadence` / `clearProgressCadence`.
+  describe('on / removeCacheListener (producer cadence)', () => {
+    // Distinct cacheId per test: the aggregator (`cadences` map in index.ts) is
+    // module-scoped and only torn down on `destroy`, so sharing a cacheId would
+    // leak diff-suppression state across cases.
+    beforeEach(() => {
+      mockNative.on.mockResolvedValue({ listenerId: 'L1' });
+      mockNative.removeCacheListener.mockResolvedValue(undefined);
+      mockNative.setProgressCadence.mockResolvedValue(undefined);
+      mockNative.clearProgressCadence.mockResolvedValue(undefined);
+    });
+
+    it('registers a global (kind 0, key "*") floor for downloadProgress everyMs', async () => {
+      await MediaCache.on({
+        cacheId: 'cad-a',
+        eventType: 'downloadProgress',
+        everyMs: 40,
+      });
+
+      // Native filter still installed exactly once, with everyMs stripped.
+      expect(mockNative.on).toHaveBeenCalledWith({
+        cacheId: 'cad-a',
+        eventType: 'downloadProgress',
+      });
+      // Global floor pushed as the "*" key so native applies it to every key.
+      expect(mockNative.setProgressCadence).toHaveBeenCalledWith({
+        cacheId: 'cad-a',
+        kind: 0,
+        key: '*',
+        intervalMs: 40,
+        minBytes: -1,
+      });
+    });
+
+    it('does not register a cadence when everyMs is omitted', async () => {
+      await MediaCache.on({ cacheId: 'cad-b', eventType: 'downloadProgress' });
+      expect(mockNative.setProgressCadence).not.toHaveBeenCalled();
+    });
+
+    it('ignores everyMs for non-progress event types', async () => {
+      await MediaCache.on({
+        cacheId: 'cad-c',
+        eventType: 'downloadCompleted',
+        everyMs: 40,
+      });
+      expect(mockNative.setProgressCadence).not.toHaveBeenCalled();
+    });
+
+    it('relaxes the global floor when its listener is removed', async () => {
+      mockNative.on.mockResolvedValue({ listenerId: 'L-relax' });
+      await MediaCache.on({
+        cacheId: 'cad-d',
+        eventType: 'downloadProgress',
+        everyMs: 40,
+      });
+      expect(mockNative.setProgressCadence).toHaveBeenCalledTimes(1);
+
+      await MediaCache.removeCacheListener({
+        cacheId: 'cad-d',
+        listenerId: 'L-relax',
+      });
+      // Producer relaxes (no live subscriber left) + native filter detached.
+      expect(mockNative.clearProgressCadence).toHaveBeenCalledWith({
+        cacheId: 'cad-d',
+        kind: 0,
+        key: '*',
+      });
+      expect(mockNative.removeCacheListener).toHaveBeenCalledWith({
+        cacheId: 'cad-d',
+        listenerId: 'L-relax',
+      });
+    });
+
+    it('takes the finest everyMs across two keyless subscribers', async () => {
+      mockNative.on
+        .mockResolvedValueOnce({ listenerId: 'coarse' })
+        .mockResolvedValueOnce({ listenerId: 'fine' });
+
+      await MediaCache.on({
+        cacheId: 'cad-e',
+        eventType: 'downloadProgress',
+        everyMs: 200,
+      });
+      await MediaCache.on({
+        cacheId: 'cad-e',
+        eventType: 'downloadProgress',
+        everyMs: 50,
+      });
+
+      // Diff-suppressed: first push 200, then re-push 50 (the new min).
+      const pushes = mockNative.setProgressCadence.mock.calls.map(
+        (c) => c[0].intervalMs,
+      );
+      expect(pushes).toEqual([200, 50]);
+
+      // Removing the fine one relaxes back up to the coarse floor (200).
+      await MediaCache.removeCacheListener({ cacheId: 'cad-e', listenerId: 'fine' });
+      const last = mockNative.setProgressCadence.mock.calls.at(-1)?.[0];
+      expect(last).toMatchObject({ key: '*', intervalMs: 200 });
+      // The coarse floor is still live, so nothing is cleared yet.
+      expect(mockNative.clearProgressCadence).not.toHaveBeenCalled();
+    });
+
+    it('removeCacheListener without a cadence entry just detaches the filter', async () => {
+      mockNative.on.mockResolvedValue({ listenerId: 'plain' });
+      await MediaCache.on({ cacheId: 'cad-f', eventType: 'downloadProgress' });
+      await MediaCache.removeCacheListener({ cacheId: 'cad-f', listenerId: 'plain' });
+      expect(mockNative.clearProgressCadence).not.toHaveBeenCalled();
+      expect(mockNative.removeCacheListener).toHaveBeenCalledWith({
+        cacheId: 'cad-f',
+        listenerId: 'plain',
+      });
     });
   });
 

@@ -2232,8 +2232,32 @@ RCT_EXPORT_METHOD(prefetchStream:(double)instanceId
             if ([fas isKindOfClass:[NSNumber class]] && fas.longLongValue > 0)
                 sc.prefetchWindowMs = fas.longLongValue * 1000;
 
+            // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
+            // selects — parse `bitrate` to the native (preference, maxBitrate)
+            // wire pair. No-op for progressive URLs (the core ignores it).
+            int variantPreference = 0;
+            int64_t maxBitrate = -1;
+            NSString *br = options[@"bitrate"];
+            if ([br isKindOfClass:[NSString class]] && br.length > 0) {
+                NSString *s = [[br stringByTrimmingCharactersInSet:
+                    [NSCharacterSet whitespaceCharacterSet]] lowercaseString];
+                if ([s isEqualToString:@"lowest"]) {
+                    variantPreference = 1;
+                } else if (![s isEqualToString:@"highest"] &&
+                           ![s isEqualToString:@"auto"] && s.length > 0) {
+                    double mult = 1.0;
+                    unichar last = [s characterAtIndex:s.length - 1];
+                    if (last == 'k') { mult = 1e3; s = [s substringToIndex:s.length - 1]; }
+                    else if (last == 'm') { mult = 1e6; s = [s substringToIndex:s.length - 1]; }
+                    else if (last == 'g') { mult = 1e9; s = [s substringToIndex:s.length - 1]; }
+                    double n = [s doubleValue];
+                    if (n > 0) { variantPreference = 2; maxBitrate = (int64_t)(n * mult); }
+                }
+            }
+
             cache->prefetchStream(std::string(key.UTF8String), std::string(url.UTF8String),
-                                  (int64_t)bytes, (int64_t)seconds, sc);
+                                  (int64_t)bytes, (int64_t)seconds, sc,
+                                  variantPreference, maxBitrate);
             resolve(nil);
         } @catch (NSException *exception) {
             reject(@"PREFETCH_STREAM_ERROR", exception.reason, nil);

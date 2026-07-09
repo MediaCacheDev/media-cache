@@ -115,8 +115,8 @@ final class CacheVideoAsset extends VideoAsset {
         // Rebuild the per-session bundle with the resolved download `strategy`
         // (parsed via a separate field), preserving the streaming knobs the Dart
         // controller serialized: prefetchBytes / prefetchSeconds / fetchAhead /
-        // videoStorageMode. Passing 0/null here (the old behaviour) silently
-        // dropped any per-video prefetch/fetch-ahead override.
+        // videoStorageMode / bitrate. Passing 0/null here (the old behaviour)
+        // silently dropped any per-video prefetch/fetch-ahead override.
         StreamingSessionOptions sessionOptions = streamOptions == null
             ? null
             : new StreamingSessionOptions(
@@ -125,7 +125,8 @@ final class CacheVideoAsset extends VideoAsset {
                 streamOptions.getPrefetchSeconds(),
                 streamOptions.getFetchAheadSeconds(),
                 streamOptions.getVideoStorageMode(),
-                evictionGranularity);
+                evictionGranularity,
+                streamOptions.getBitrate());
         dsFactory = new CacheDataSourceFactory(
             cachePtr, strategy, cs, sessionOptions, evictionGranularity, cacheKey);
         return new ProgressiveMediaSource.Factory(dsFactory);

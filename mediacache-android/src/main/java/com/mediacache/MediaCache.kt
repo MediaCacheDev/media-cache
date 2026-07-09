@@ -556,7 +556,7 @@ data class GetOptions(
  * `StreamingSessionOptions`. Keeps `get()`/`put()`'s [GetOptions] clean of
  * streaming-only fields.
  */
-data class StreamingSessionOptions(
+data class StreamingSessionOptions @JvmOverloads constructor(
     /** The per-request bundle applied to the streamed entry (ttl/tags/headers/…). */
     val request: GetOptions = GetOptions(),
     /** Sequential head-first (`PROGRESSIVE`) vs whole-file (`FULL`). */
@@ -580,7 +580,10 @@ data class StreamingSessionOptions(
      * player ABR (`DefaultTrackSelector.setMaxVideoBitrate`). `null`/`"highest"`/
      * `"auto"` = uncapped; `"lowest"`; or a bits/sec cap (`"2500000"`/`"2500k"`/
      * `"2.5M"`). No-op for a progressive source. Mirrors web `StreamOptions.bitrate`.
-     * Declared last so existing positional constructor callers stay source-compatible.
+     * Declared last, and the primary constructor is `@JvmOverloads`, so existing
+     * positional callers — including Java ones like `cached_video_player`'s
+     * `CacheVideoAsset` that can't use Kotlin default args — stay compatible via
+     * the generated shorter-arity constructors.
      */
     val bitrate: String? = null,
 ) {
@@ -1233,6 +1236,10 @@ class MediaCache private constructor(nativePtr: Long) {
         checkNotDestroyed()
         val req = options.request
         val key = cacheKey(url, req)
+        // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
+        // selects — parse `bitrate` to the native (preference, maxBitrate) wire
+        // pair. No-op for progressive URLs (the core ignores it).
+        val bitrate = BitrateOption.parse(options.bitrate)
         NativeBridge.prefetchStream(
             nativePtr, key, url,
             req.strategy.value, req.ttl ?: -1L,
@@ -1251,7 +1258,9 @@ class MediaCache private constructor(nativePtr: Long) {
             options.prefetchBytes,
             options.prefetchSeconds,
             options.videoStorageMode,
-            options.fetchAheadSeconds
+            options.fetchAheadSeconds,
+            bitrate.preference,
+            bitrate.maxBitrate
         )
     }
 

@@ -1371,6 +1371,7 @@ class MediaCache {
             fetchAheadSeconds: opts.fetchAheadSeconds,
             videoStorageMode: opts.videoStorageMode,
             evictionGranularity: opts.evictionGranularity,
+            bitrate: opts.bitrate,
           )
         : opts;
 
@@ -1406,10 +1407,14 @@ class MediaCache {
     final b = _bindings!;
     final keyPtr = key.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
+    // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap selects —
+    // parse `bitrate` to the native wire pair. No-op for progressive URLs.
+    final bitrate = BitrateWire.parse(opts.bitrate);
     try {
       _withMarshalledOpts(opts, (optsPtr, egPtr) {
         b.prefetchStream(_native, keyPtr, urlPtr, opts.prefetchBytes,
-            opts.prefetchSeconds, optsPtr, egPtr);
+            opts.prefetchSeconds, optsPtr, egPtr, bitrate.preference,
+            bitrate.maxBitrate);
         return null;
       });
     } finally {

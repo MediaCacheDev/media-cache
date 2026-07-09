@@ -655,7 +655,8 @@ mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* ur
 void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
                         int64_t prefetch_bytes, int64_t prefetch_seconds,
                         const mc_get_options_t* options,
-                        const char* eviction_granularity) {
+                        const char* eviction_granularity,
+                        int variant_preference, int64_t max_bitrate) {
     if (!cache || !key || !url) return;
 
     // Build the same StreamingConfig as mc_create_session_opts (entry policy,
@@ -678,7 +679,8 @@ void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
     }
 
     cast(cache)->prefetchStream(key, url, prefetch_bytes, prefetch_seconds,
-                                std::move(config));
+                                std::move(config), variant_preference,
+                                max_bitrate);
 }
 
 void mc_destroy_session(mc_session_t session) {

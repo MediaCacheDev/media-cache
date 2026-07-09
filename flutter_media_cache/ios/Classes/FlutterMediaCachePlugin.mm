@@ -571,10 +571,33 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             id sVal = args[@"seconds"];
             if ([sVal isKindOfClass:[NSNumber class]]) seconds = [sVal longLongValue];
 
+            // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
+            // selects — parse `bitrate` to the native (preference, maxBitrate)
+            // wire pair. No-op for progressive URLs (the core ignores it).
+            int variantPreference = 0;
+            int64_t maxBitrate = -1;
+            id brVal = args[@"bitrate"];
+            if ([brVal isKindOfClass:[NSString class]] && [brVal length] > 0) {
+                NSString *s = [[(NSString *)brVal stringByTrimmingCharactersInSet:
+                    [NSCharacterSet whitespaceCharacterSet]] lowercaseString];
+                if ([s isEqualToString:@"lowest"]) {
+                    variantPreference = 1;
+                } else if (![s isEqualToString:@"highest"] &&
+                           ![s isEqualToString:@"auto"] && s.length > 0) {
+                    double mult = 1.0;
+                    unichar last = [s characterAtIndex:s.length - 1];
+                    if (last == 'k') { mult = 1e3; s = [s substringToIndex:s.length - 1]; }
+                    else if (last == 'm') { mult = 1e6; s = [s substringToIndex:s.length - 1]; }
+                    else if (last == 'g') { mult = 1e9; s = [s substringToIndex:s.length - 1]; }
+                    double n = [s doubleValue];
+                    if (n > 0) { variantPreference = 2; maxBitrate = (int64_t)(n * mult); }
+                }
+            }
+
             cache->prefetchStream(
                 std::string([strArg(args, @"key") UTF8String]),
                 std::string([strArg(args, @"url") UTF8String]),
-                bytes, seconds, sc);
+                bytes, seconds, sc, variantPreference, maxBitrate);
             result(nil);
         }
         else if ([m isEqualToString:@"destroySession"]) {

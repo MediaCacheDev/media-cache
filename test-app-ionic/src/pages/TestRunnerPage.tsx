@@ -683,7 +683,7 @@ const TestRunnerPage: React.FC = () => {
         await MediaCache.invalidate({ cacheId, key: url });
         const r1 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
         const r2 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
-        return { ok: r2.fromCache === true, data: { firstFromCache: r1.fromCache, secondFromCache: r2.fromCache } };
+        return { ok: r2?.fromCache === true, data: { firstFromCache: r1?.fromCache, secondFromCache: r2?.fromCache } };
       },
     },
     {
@@ -694,7 +694,7 @@ const TestRunnerPage: React.FC = () => {
         await MediaCache.invalidate({ cacheId, key: url });
         const r1 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
         const r2 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
-        return { ok: !r1.fromCache && r2.fromCache, data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache } };
+        return { ok: !r1?.fromCache && r2?.fromCache === true, data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache } };
       },
     },
     {
@@ -704,13 +704,13 @@ const TestRunnerPage: React.FC = () => {
         const url = `${TEST_SERVER}/swr/stale-in-window`;
         await MediaCache.invalidate({ cacheId, key: url });
         const r1 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
-        const initialSize = r1.sizeBytes;
+        const initialSize = r1?.sizeBytes;
         const r2 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
         await new Promise(res => setTimeout(res, 2000));
         const r3 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
         return {
-          ok: r2.fromCache && r3.fromCache && r3.sizeBytes === initialSize,
-          data: { r2Cache: r2.fromCache, r3Cache: r3.fromCache, initialSize, r3Size: r3.sizeBytes },
+          ok: r2?.fromCache === true && r3?.fromCache === true && r3?.sizeBytes === initialSize,
+          data: { r2Cache: r2?.fromCache, r3Cache: r3?.fromCache, initialSize, r3Size: r3?.sizeBytes },
         };
       },
     },
@@ -721,13 +721,13 @@ const TestRunnerPage: React.FC = () => {
         const url = `${TEST_SERVER}/swr/changed`;
         await MediaCache.invalidate({ cacheId, key: url });
         const r1 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
-        const v1Size = r1.sizeBytes;
+        const v1Size = r1?.sizeBytes;
         const r2 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
         await new Promise(res => setTimeout(res, 2000));
         const r3 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
         return {
-          ok: r2.fromCache && r3.fromCache && r3.sizeBytes !== v1Size,
-          data: { r2Cache: r2.fromCache, r3Cache: r3.fromCache, v1Size, v2Size: r3.sizeBytes },
+          ok: r2?.fromCache === true && r3?.fromCache === true && r3?.sizeBytes !== v1Size,
+          data: { r2Cache: r2?.fromCache, r3Cache: r3?.fromCache, v1Size, v2Size: r3?.sizeBytes },
         };
       },
     },
@@ -740,8 +740,8 @@ const TestRunnerPage: React.FC = () => {
         const r1 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
         const r2 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
         return {
-          ok: !r1.fromCache && !r2.fromCache,
-          data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache },
+          ok: !r1?.fromCache && !r2?.fromCache,
+          data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache },
         };
       },
     },
@@ -753,9 +753,9 @@ const TestRunnerPage: React.FC = () => {
         await MediaCache.get({ cacheId, url: TEST_URL_A, options: { tags: ['group-a'] } });
         await MediaCache.get({ cacheId, url: TEST_URL_B, options: { tags: ['group-a'] } });
         await MediaCache.get({ cacheId, url: TEST_URL_C, options: { tags: ['group-b'] } });
-        const { removedCount } = await MediaCache.invalidateByTag({ cacheId, tag: 'group-a' });
+        const { count } = await MediaCache.invalidateByTag({ cacheId, tag: 'group-a' });
         const { entries } = await MediaCache.listAll({ cacheId });
-        return { ok: entries.length === 1, data: { removedCount, remaining: entries.length } };
+        return { ok: entries.length === 1, data: { removedCount: count, remaining: entries.length } };
       },
     },
     {
@@ -2617,52 +2617,103 @@ const TestRunnerPage: React.FC = () => {
     },
     {
       id: 'handle-cadence-retune',
-      label: 'Handle.on everyMs retunes the producer (raw sibling observes)',
+      label: 'cache.on everyMs retunes the producer (raw sibling observes)',
       fn: async (): Promise<Result> => {
-        // Runs on every platform. On iOS / Android the producer-cadence
-        // bridge (`setProgressCadence`) drives the native C++ core; on web
-        // `MediaCacheWeb.setProgressCadence` forwards the same resolved
-        // interval to the JS core emitter (`registerProgressCadence`), whose
-        // download producer resolves its emit rate from
-        // `min(configDefault, minProgressInterval)`. Same observable
-        // contract, so the assertion below holds identically in both.
-        await MediaCache.clear({ cacheId });
-        // A fine `handle.on(everyMs)` subscription retunes the producer
-        // finer; a RAW sibling that requested no cadence of its own sees the
-        // extra ticks — so the change can only come from the source emit
-        // rate, not this listener's view. Drives the full JS → plugin bridge
-        // → producer path (native core or JS core). Mirrors Swift/Kotlin/RN/JS
-        // cadence suites. ~1.17 MB paced in the test-server's 16 KB chunks
-        // (~70 producer ticks); distinct `__cad` tokens → distinct keys.
+        // Runs on every platform. On iOS / Android the keyless cache-level
+        // `MediaCache.on(type, cb, { everyMs })` registers a GLOBAL producer
+        // cadence floor that drives the native C++ core via `setProgressCadence`;
+        // on web `MediaCacheWeb.setProgressCadence` forwards the same resolved
+        // interval to the JS core emitter (`registerProgressCadence`). Same
+        // observable contract, so the assertion below holds identically in both.
+        //
+        // Determinism (mirrors the RN keyless fix). We pre-register BOTH a raw
+        // keyless observer AND the fine keyless cadence floor BEFORE `get()`,
+        // then SETTLE so the native `on` + `setProgressCadence` land first. The
+        // producer gate is therefore created already-tuned and the raw observer
+        // counts from the very first tick — no reliance on in-flight retune or
+        // the download racing the async bridge (the all-zeros trap the old
+        // handle.on-after-getLive shape hit). The 4000 kbps pacing only makes
+        // the chunk count (≈ 70 ticks) deterministic.
+        //
+        // Dedicated cache with a coarse 5 s default interval: the shared app
+        // cache uses the 100 ms default, too fine to separate cleanly. A coarse
+        // default collapses the un-retuned baseline to leading + terminal, so
+        // fine (≈ 70) ≫ baseline (≈ 2). Distinct `__cad` tokens → distinct keys
+        // → each phase re-downloads cold.
+        const { cacheId: cadenceCacheId } = await MediaCache.create({
+          config: {
+            name: `cadence_ionic_${Date.now()}`,
+            maxSizeBytes: 64 * 1024 * 1024,
+            downloadProgressIntervalMs: 5000,
+          },
+        });
+        const settle = () => new Promise((r) => setTimeout(r, 150));
         const paced = (tok: string) =>
-          `${mediaUrl('testvideo-faststart.mp4', 16000)}&__cad=${tok}`;
+          `${mediaUrl('testvideo-faststart.mp4', 4000)}&__cad=${tok}`;
 
         const countRawTicks = async (
           url: string,
           withFine: boolean,
         ): Promise<number> => {
-          const handle = callGetLive({ cacheId, url });
           let raw = 0;
-          const offRaw = handle.on('downloadProgress', () => { raw += 1; });
-          // Fine sibling on the SAME key retunes the producer to ~1 ms.
-          const offFine = withFine
-            ? handle.on('downloadProgress', () => {}, { everyMs: 1 })
-            : null;
-          await handle;
-          await new Promise((r) => setTimeout(r, 50));
-          offRaw();
-          if (offFine) offFine();
+          // Cache-level raw observer (no cadence) — a pure window into the
+          // producer emit rate, catching every key's downloadProgress.
+          const evtHandle = await (
+            MediaCache as unknown as {
+              addListener: (
+                name: string,
+                cb: (evt: { type?: string; cacheId?: string }) => void,
+              ) => Promise<{ remove: () => Promise<void> }>;
+            }
+          ).addListener('MediaCacheEvent', (evt) => {
+            if (evt?.cacheId && evt.cacheId !== cadenceCacheId) return;
+            if (evt?.type === 'downloadProgress') raw += 1;
+          });
+          const { listenerId: rawId } = await MediaCache.on({
+            cacheId: cadenceCacheId,
+            eventType: 'downloadProgress',
+          });
+          // Fine keyless cadence floor — retunes the producer to ≈ 1 ms.
+          let fineId: string | null = null;
+          if (withFine) {
+            fineId = (
+              await MediaCache.on({
+                cacheId: cadenceCacheId,
+                eventType: 'downloadProgress',
+                everyMs: 1,
+              })
+            ).listenerId;
+          }
+          // Land the native on() + setProgressCadence before the download starts.
+          await settle();
+          await MediaCache.get({ cacheId: cadenceCacheId, url });
+          await settle(); // drain trailing producer ticks
+          await MediaCache.removeCacheListener({
+            cacheId: cadenceCacheId,
+            listenerId: rawId,
+          });
+          if (fineId) {
+            await MediaCache.removeCacheListener({
+              cacheId: cadenceCacheId,
+              listenerId: fineId,
+            });
+          }
+          await evtHandle.remove();
           return raw;
         };
 
-        const baseline = await countRawTicks(paced('base'), false);
-        const retuned = await countRawTicks(paced('fine'), true);
-        // After the fine sibling is disposed the producer relaxes: a fresh
-        // raw-only download collapses back toward the baseline.
-        const relaxed = await countRawTicks(paced('relax'), false);
+        try {
+          const baseline = await countRawTicks(paced('base'), false);
+          const retuned = await countRawTicks(paced('fine'), true);
+          // After the fine sub is removed the producer relaxes: a fresh
+          // raw-only download collapses back toward the baseline.
+          const relaxed = await countRawTicks(paced('relax'), false);
 
-        const ok = retuned > baseline && relaxed < retuned;
-        return { ok, data: { baseline, retuned, relaxed } };
+          const ok = retuned > baseline && relaxed < retuned;
+          return { ok, data: { baseline, retuned, relaxed } };
+        } finally {
+          await MediaCache.destroy({ cacheId: cadenceCacheId }).catch(() => {});
+        }
       },
     },
     {
@@ -2860,19 +2911,27 @@ const TestRunnerPage: React.FC = () => {
     },
     {
       // V1.6 — WebM (VP9). Decodes on Android/web; iOS AVPlayer has no native VP9
-      // guarantee, so a non-decode there is a documented graceful failure.
+      // decoder, so this op is SKIPPED on iOS (mirrors the RN Detox `it.skip` and
+      // Flutter `skip: Platform.isIOS`) rather than run to a 30 s timeout and pass
+      // vacuously. Maestro's flow-config `platform:` field is ignored by the
+      // installed CLI version, so the skip is enforced here in the scenario.
       id: 'video-stream-webm',
       label: 'video: WebM (VP9)',
       fn: async (): Promise<Result> => {
+        if (Capacitor.getPlatform() === 'ios') {
+          return {
+            ok: true,
+            data: { _skipped: 'ios (AVPlayer has no native VP9 decoder — Android/web only)' },
+          };
+        }
         await MediaCache.clear({ cacheId });
         return withVideoPlayer(
           { url: mediaUrl(MEDIA.webm.file), mimeType: MEDIA.webm.mimeType },
           async ({ events, waitFor }) => {
             await waitFor(() => events.maxTime >= 2, 30000);
             const decoded = events.maxTime >= 2;
-            const expectDecode = Capacitor.getPlatform() !== 'ios';
             return {
-              ok: expectDecode ? decoded : true,
+              ok: decoded,
               data: { decoded, platform: Capacitor.getPlatform(), maxTime: events.maxTime },
             };
           },
@@ -3153,6 +3212,17 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-dash-cold-warm',
       label: 'video: DASH cold members + warm 0 (V4.1/4.2)',
       fn: async (): Promise<Result> => {
+        // DASH is Android + web only (test-plan matrix V4). iOS AVPlayer has no
+        // DASH demuxer, so this op is SKIPPED on iOS (mirrors the RN Detox
+        // `it.skip` and Flutter `skip: Platform.isIOS`). Maestro's flow-config
+        // `platform:` field is ignored by the installed CLI version, so the skip
+        // is enforced here in the scenario.
+        if (Capacitor.getPlatform() === 'ios') {
+          return {
+            ok: true,
+            data: { _skipped: 'ios (AVPlayer has no DASH demuxer — Android/web only)' },
+          };
+        }
         await MediaCache.clear({ cacheId });
         await ctlReset();
         const url = mediaUrl(MEDIA.dash.file);

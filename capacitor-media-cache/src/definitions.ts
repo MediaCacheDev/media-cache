@@ -1045,7 +1045,26 @@ export interface MediaCachePlugin {
   runBackgroundSweep(options: { cacheId: string }): Promise<{ evicted: number }>;
 
   // Events
-  on(options: { cacheId: string; eventType: EventType }): Promise<{ listenerId: string }>;
+  /**
+   * Register the native-side filter for `eventType` (one C++ callback per type,
+   * refcounted across JS subscribers) and return its `listenerId`. Pair with
+   * `addListener('MediaCacheEvent', cb)` to receive the broadcast, and
+   * [removeCacheListener] to detach.
+   *
+   * `everyMs` (optional) makes this a **cache-level producer-cadence** subscriber:
+   * it contributes a *global* floor across every key for the finest requested
+   * interval — the keyless analogue of `Handle.on(type, cb, { everyMs })` and a
+   * mirror of RN's `MediaCache.on(type, cb, { everyMs })`. Only meaningful for
+   * high-frequency progress types (`downloadProgress` / `cacheProgress`); ignored
+   * otherwise. The floor is tied to the returned `listenerId` and relaxed when
+   * you call [removeCacheListener]. No-op on native builds without
+   * `setProgressCadence`.
+   */
+  on(options: {
+    cacheId: string;
+    eventType: EventType;
+    everyMs?: number;
+  }): Promise<{ listenerId: string }>;
   removeCacheListener(options: { cacheId: string; listenerId: string }): Promise<void>;
 
   // ── Composite members (control-plane + opt-in Layer-2 bytes) ──────────

@@ -352,10 +352,18 @@ int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds);
 // on `options`; 0/0 with no cache-level default = register + cheap probe only.
 // `eviction_granularity` / `options->video_storage_mode` apply as in
 // `mc_create_session_opts`.
+//
+// `variant_preference`/`max_bitrate` mirror `mc_warm_video_section`
+// (`MC_VARIANT_HIGHEST`/`LOWEST`/`BITRATE_CAP`, bits/sec ceiling). For an
+// adaptive (`.m3u8`/`.mpd`) `url` the prefetch warms the selected rendition's
+// head window (`prefetch_seconds`, or the whole video when 0) via the member
+// store, so the pre-warmed rendition matches the player's ABR cap. Ignored for
+// progressive URLs. Pass `MC_VARIANT_HIGHEST` / `-1` for the default (uncapped).
 void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
                         int64_t prefetch_bytes, int64_t prefetch_seconds,
                         const mc_get_options_t* options,
-                        const char* eviction_granularity);
+                        const char* eviction_granularity,
+                        int variant_preference, int64_t max_bitrate);
 
 // Returns the total file size for a given key, or -1 if unknown/not found.
 int64_t mc_get_total_size(mc_cache_t cache, const char* key);

@@ -746,6 +746,9 @@ class MediaCacheChannel {
       if (opts.fetchAheadSeconds != 0) 'fetchAheadSeconds': opts.fetchAheadSeconds,
       if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
         'videoStorageMode': opts.videoStorageMode,
+      // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
+      // selects; the native side parses it. No-op for progressive URLs.
+      if (opts.bitrate != null && opts.bitrate!.isNotEmpty) 'bitrate': opts.bitrate,
     });
   }
 
