@@ -137,6 +137,13 @@ typedef struct {
     const char* index_adapter_type;          // e.g. "sqlite"; NULL = filesystem
     const char* index_adapter_config_json;   // JSON object of scalars; NULL = none
 
+    // ── Index write cadence + cross-realm coherence ─────────────────────
+    // One JSON doc `{"indexPersistence":{...},"indexCoherence":{...}}` parsed
+    // by the shared config parser (index-persistence design §5); the same
+    // convention as retry_config_json. NULL/empty = defaults (coalesced
+    // write-back, no cross-realm read-through).
+    const char* index_tuning_json;
+
     // ── Progress event coalescing (emit-side) ───────────────────────────
     // Per-key gates applied by the core before emitting high-frequency
     // progress events. Interval + byte-delta are OR-combined; terminal
@@ -474,6 +481,14 @@ void mc_set_online(void* observer, int online);
 size_t mc_compute_tee_capacity(int64_t total_size, double duration_ms);
 // Resize the tee buffer for a specific key (auto-clamped to [512KB, 32MB]).
 void mc_resize_tee(mc_cache_t cache, const char* key, size_t capacity);
+
+/**
+ * Flush coalesced index changes to the backing store now — the explicit
+ * lifecycle durability point (index-persistence design §5.6). Call from the
+ * app's own lifecycle callbacks (onPause / didEnterBackground); clean shutdown
+ * already flushes on destroy.
+ */
+void mc_flush_index(mc_cache_t cache);
 
 // Sweep & Activity
 void mc_mark_active(mc_cache_t cache);

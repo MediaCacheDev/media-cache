@@ -325,6 +325,29 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val indexAdapterType = adapterTypeOf("indexAdapterType")
                 val indexAdapterConfig = adapterConfigOf("indexAdapterConfigJson")
 
+                // Index write cadence + cross-realm coherence (index-persistence §5).
+                val indexPersistence = if (config.hasKey("indexPersistence") &&
+                    config.getType("indexPersistence") == ReadableType.Map
+                ) {
+                    val m = config.getMap("indexPersistence")!!
+                    com.mediacache.IndexPersistenceConfig(
+                        mode = m.getString("mode") ?: "auto",
+                        debounceMs = if (m.hasKey("debounceMs")) m.getDouble("debounceMs").toLong() else 100L,
+                        maxDelayMs = if (m.hasKey("maxDelayMs")) m.getDouble("maxDelayMs").toLong() else 1000L,
+                        maxBatch = if (m.hasKey("maxBatch")) m.getInt("maxBatch") else 256,
+                    )
+                } else null
+                val indexCoherence = if (config.hasKey("indexCoherence") &&
+                    config.getType("indexCoherence") == ReadableType.Map
+                ) {
+                    val m = config.getMap("indexCoherence")!!
+                    com.mediacache.IndexCoherenceConfig(
+                        shared = m.hasKey("shared") && m.getBoolean("shared"),
+                        readThrough = m.hasKey("readThrough") && m.getBoolean("readThrough"),
+                        staleMs = if (m.hasKey("staleMs")) m.getDouble("staleMs").toLong() else 0L,
+                    )
+                } else null
+
                 val cache = MediaCache(CacheConfig(
                     basePath = basePath,
                     maxSizeBytes = maxSizeBytes,
@@ -362,6 +385,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     storageAdapterConfig = storageAdapterConfig,
                     indexAdapterType = indexAdapterType,
                     indexAdapterConfig = indexAdapterConfig,
+                    indexPersistence = indexPersistence,
+                    indexCoherence = indexCoherence,
                 ))
                 val id = synchronized(this) {
                     val id = nextInstanceId++
@@ -1063,6 +1088,19 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun flushIndex(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()] ?: return@execute promise.reject("NOT_FOUND", "Cache not found")
+                cache.flushIndex()
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("FLUSH_INDEX_ERROR", e.message, e)
             }
         }
     }

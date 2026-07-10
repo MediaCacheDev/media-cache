@@ -149,6 +149,7 @@ if(MC_BUILD_TESTS)
         tests/test_download_status_gate.cpp
         tests/test_adapters.cpp
         tests/test_config_json.cpp
+        tests/test_index_coherence.cpp
     )
 
     # Optionally compile the tester-plugins SQLite example + the fetched

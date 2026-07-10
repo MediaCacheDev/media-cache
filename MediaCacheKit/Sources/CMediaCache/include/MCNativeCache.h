@@ -321,7 +321,8 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
               storageAdapterType:(nullable NSString *)storageAdapterType
         storageAdapterConfigJson:(nullable NSString *)storageAdapterConfigJson
                 indexAdapterType:(nullable NSString *)indexAdapterType
-          indexAdapterConfigJson:(nullable NSString *)indexAdapterConfigJson;
+          indexAdapterConfigJson:(nullable NSString *)indexAdapterConfigJson
+                 indexTuningJson:(nullable NSString *)indexTuningJson;
 
 /// Create **and own** a native cache from a single JSON config document (the
 /// canonical JS/RN config shape — see `mediacache::parseMediaCacheConfigJson`).
@@ -509,6 +510,9 @@ NS_SWIFT_NAME(clearProgressCadence(_:key:));
              variantPreference:(int)variantPreference
                     maxBitrate:(int64_t)maxBitrate;
 
+/// Flush coalesced index changes to the backing store now (index-persistence
+/// design §5.6). Call from app lifecycle callbacks (didEnterBackground).
+- (void)flushIndex;
 - (void)markActive;
 - (int)runProactiveSweep;
 - (int)runIdleSweep;

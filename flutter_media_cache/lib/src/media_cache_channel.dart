@@ -117,6 +117,10 @@ class MediaCacheChannel {
           (config.indexAdapterConfig?.isNotEmpty ?? false)
               ? jsonEncode(config.indexAdapterConfig)
               : null,
+      // Index write cadence + cross-realm coherence (index-persistence §5) —
+      // nested canonical shape parsed by the shared C++ config parser.
+      'indexPersistence': config.indexPersistence?.toJson(),
+      'indexCoherence': config.indexCoherence?.toJson(),
     });
     _cachePtr = (result!['cachePtr'] as num).toInt();
     _connectivityPtr = (result['connectivityPtr'] as num).toInt();
@@ -455,6 +459,11 @@ class MediaCacheChannel {
   Future<void> markActive() async {
     _checkDisposed();
     await _channel.invokeMethod('markActive', {'cachePtr': _cachePtr});
+  }
+
+  Future<void> flushIndex() async {
+    _checkDisposed();
+    await _channel.invokeMethod('flushIndex', {'cachePtr': _cachePtr});
   }
 
   Future<void> cancelAllDownloads() async {

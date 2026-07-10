@@ -338,6 +338,12 @@ public struct CacheConfig: @unchecked Sendable {
     /// custom factory.
     public let indexAdapterType: String?
     public let indexAdapterConfig: [String: Any]?
+    /// Index write cadence (index-persistence design §5). `nil` = defaults
+    /// (coalesced write-back). Mirrors the web/C++ `indexPersistence` group.
+    public let indexPersistence: IndexPersistenceConfig?
+    /// Cross-realm index coherence (index-persistence design §5). `nil` = off.
+    /// Mirrors the web/C++ `indexCoherence` group.
+    public let indexCoherence: IndexCoherenceConfig?
 
     public init(
         basePath: String? = nil,
@@ -366,7 +372,9 @@ public struct CacheConfig: @unchecked Sendable {
         storageAdapterType: String? = nil,
         storageAdapterConfig: [String: Any]? = nil,
         indexAdapterType: String? = nil,
-        indexAdapterConfig: [String: Any]? = nil
+        indexAdapterConfig: [String: Any]? = nil,
+        indexPersistence: IndexPersistenceConfig? = nil,
+        indexCoherence: IndexCoherenceConfig? = nil
     ) {
         if let basePath {
             self.basePath = basePath
@@ -400,6 +408,45 @@ public struct CacheConfig: @unchecked Sendable {
         self.storageAdapterConfig = storageAdapterConfig
         self.indexAdapterType = indexAdapterType
         self.indexAdapterConfig = indexAdapterConfig
+        self.indexPersistence = indexPersistence
+        self.indexCoherence = indexCoherence
+    }
+}
+
+/// Index write cadence (mirrors the web/C++ `indexPersistence` group —
+/// index-persistence design §5). `mode: "auto"` resolves to coalesced;
+/// `"through"` writes every mutation's record immediately (O(1) per key on
+/// every native index backend).
+public struct IndexPersistenceConfig: Sendable {
+    /// `"auto"` (default, ⇒ coalesced) | `"coalesced"` | `"through"`.
+    public let mode: String
+    public let debounceMs: Int64
+    public let maxDelayMs: Int64
+    public let maxBatch: Int
+
+    public init(mode: String = "auto", debounceMs: Int64 = 100,
+                maxDelayMs: Int64 = 1000, maxBatch: Int = 256) {
+        self.mode = mode
+        self.debounceMs = debounceMs
+        self.maxDelayMs = maxDelayMs
+        self.maxBatch = maxBatch
+    }
+}
+
+/// Cross-realm index coherence (mirrors the web/C++ `indexCoherence` group —
+/// index-persistence design §5). `shared` marks this holder as a secondary
+/// realm on a shared index: implies `readThrough` and turns local periodic
+/// sweeps OFF (the designated eviction owner uses `readThrough: true` WITHOUT
+/// `shared`). `staleMs` gates re-read frequency (0 = every read).
+public struct IndexCoherenceConfig: Sendable {
+    public let shared: Bool
+    public let readThrough: Bool
+    public let staleMs: Int64
+
+    public init(shared: Bool = false, readThrough: Bool = false, staleMs: Int64 = 0) {
+        self.shared = shared
+        self.readThrough = readThrough
+        self.staleMs = staleMs
     }
 }
 
@@ -964,6 +1011,29 @@ public final class MediaCache: @unchecked Sendable {
             return String(data: data, encoding: .utf8)
         }
 
+        // Index write cadence + coherence crosses the bridge as one small JSON
+        // doc parsed by the shared C++ config parser (index-persistence §5).
+        var indexTuning: [String: Any] = [:]
+        if let p = config.indexPersistence {
+            indexTuning["indexPersistence"] = [
+                "mode": p.mode,
+                "debounceMs": p.debounceMs,
+                "maxDelayMs": p.maxDelayMs,
+                "maxBatch": p.maxBatch,
+            ]
+        }
+        if let c = config.indexCoherence {
+            indexTuning["indexCoherence"] = [
+                "shared": c.shared,
+                "readThrough": c.readThrough,
+                "staleMs": c.staleMs,
+            ]
+        }
+        let indexTuningJson: String? = indexTuning.isEmpty
+            ? nil
+            : (try? JSONSerialization.data(withJSONObject: indexTuning))
+                .flatMap { String(data: $0, encoding: .utf8) }
+
         native = MCNativeCache(
             basePath: config.basePath,
             maxSizeBytes: config.maxSizeBytes,
@@ -1011,7 +1081,8 @@ public final class MediaCache: @unchecked Sendable {
             storageAdapterType: (config.storageAdapterType?.isEmpty == false) ? config.storageAdapterType : nil,
             storageAdapterConfigJson: adapterConfigJson(config.storageAdapterConfig),
             indexAdapterType: (config.indexAdapterType?.isEmpty == false) ? config.indexAdapterType : nil,
-            indexAdapterConfigJson: adapterConfigJson(config.indexAdapterConfig)
+            indexAdapterConfigJson: adapterConfigJson(config.indexAdapterConfig),
+            indexTuningJson: indexTuningJson
         )
         defaultStrategy = config.defaultStrategy
         progressCadence = MediaCache.makeProgressCadence(native: native)
@@ -1922,6 +1993,14 @@ public final class MediaCache: @unchecked Sendable {
     }
 
     // MARK: Sweep & Activity
+
+    /// Flush coalesced index changes to the backing store now — the explicit
+    /// lifecycle durability point (index-persistence design §5.6). Call from
+    /// `applicationDidEnterBackground`; clean shutdown already flushes on
+    /// deinit/destroy.
+    public func flushIndex() {
+        native.flushIndex()
+    }
 
     /// Reset the idle decay timer. Called automatically on cache operations.
     public func markActive() {

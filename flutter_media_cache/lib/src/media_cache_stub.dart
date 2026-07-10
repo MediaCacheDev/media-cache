@@ -60,6 +60,7 @@ class MediaCache {
   Future<CacheMetrics> metrics() async => throw UnsupportedError(_kUnsupported);
   Future<void> resetMetrics() async => throw UnsupportedError(_kUnsupported);
   Future<void> markActive() async => throw UnsupportedError(_kUnsupported);
+  Future<void> flushIndex() async => throw UnsupportedError(_kUnsupported);
   Future<void> cancelAllDownloads() async =>
       throw UnsupportedError(_kUnsupported);
   Future<int> runProactiveSweep() async =>

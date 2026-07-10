@@ -22,6 +22,7 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun invalidate(instanceId: Double, key: String, promise: Promise)
     abstract fun pin(instanceId: Double, key: String, promise: Promise)
     abstract fun unpin(instanceId: Double, key: String, promise: Promise)
+    abstract fun flushIndex(instanceId: Double, promise: Promise)
     abstract fun invalidateByTag(instanceId: Double, tag: String, promise: Promise)
     abstract fun clear(instanceId: Double, promise: Promise)
     abstract fun stats(instanceId: Double, promise: Promise)

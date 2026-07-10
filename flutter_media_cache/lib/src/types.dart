@@ -448,6 +448,14 @@ class CacheConfig {
   final String? indexAdapterType;
   final Map<String, Object>? indexAdapterConfig;
 
+  /// Index write cadence (index-persistence design §5). Mirrors the web/C++
+  /// `indexPersistence` group. `null` = coalesced write-back defaults.
+  final IndexPersistenceConfig? indexPersistence;
+
+  /// Cross-realm index coherence (index-persistence design §5). Mirrors the
+  /// web/C++ `indexCoherence` group. `null` = off (memory-only reads).
+  final IndexCoherenceConfig? indexCoherence;
+
   // ── Web-only configuration ──────────────────────────────────────────
 
   /// Storage backend for Flutter web. Ignored on native platforms.
@@ -496,10 +504,67 @@ class CacheConfig {
     this.storageAdapterConfig,
     this.indexAdapterType,
     this.indexAdapterConfig,
+    this.indexPersistence,
+    this.indexCoherence,
     this.webStorageType = WebStorageType.indexeddb,
     this.webCacheName = 'media-cache',
     this.webServiceWorkerUrl,
   });
+}
+
+/// Index write cadence — when in-memory index mutations reach the backing
+/// store (index-persistence design §5). `mode: 'auto'` (default) resolves to
+/// coalesced write-back; `'through'` writes every mutation's record
+/// immediately (O(1) per key on every native backend).
+class IndexPersistenceConfig {
+  /// `'auto'` (default, resolves to coalesced) | `'coalesced'` | `'through'`.
+  final String mode;
+
+  /// Coalesce window in ms before a write-back fires. Default 100.
+  final int debounceMs;
+
+  /// Cap so a steady write stream still flushes at least this often. Default 1000.
+  final int maxDelayMs;
+
+  /// Flush after this many pending changes regardless of the timer. Default 256.
+  final int maxBatch;
+
+  const IndexPersistenceConfig({
+    this.mode = 'auto',
+    this.debounceMs = 100,
+    this.maxDelayMs = 1000,
+    this.maxBatch = 256,
+  });
+
+  Map<String, Object> toJson() => {
+        'mode': mode,
+        'debounceMs': debounceMs,
+        'maxDelayMs': maxDelayMs,
+        'maxBatch': maxBatch,
+      };
+}
+
+/// Cross-realm index coherence — for sharing one backing index across
+/// processes (index-persistence design §5). [shared] marks this holder as a
+/// secondary realm: implies [readThrough] and turns local periodic sweeps OFF
+/// (the designated eviction owner uses `readThrough: true` WITHOUT [shared]).
+/// [staleMs] gates re-read frequency (0 = every read).
+class IndexCoherenceConfig {
+  final bool shared;
+  final bool readThrough;
+  final int staleMs;
+
+  const IndexCoherenceConfig({
+    this.shared = false,
+    this.readThrough = false,
+    this.staleMs = 0,
+  });
+
+  Map<String, Object> toJson() => {
+        'shared': shared,
+        'readThrough': readThrough,
+        'staleMs': staleMs,
+      };
 }
 
 /// Persistable subset of [GetOptions] / [PutOptions] surfaced on a

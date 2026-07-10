@@ -387,10 +387,23 @@ export interface IndexPersistenceConfig {
  * Same-realm sharing is handled by strict naming, not this.
  */
 export interface IndexCoherenceConfig {
-  /** Opt into cross-realm sharing. Default false. */
+  /**
+   * Opt into cross-realm sharing. Default false. Implies `readThrough` (unless
+   * explicitly disabled) and turns local periodic sweeps OFF — a single
+   * designated holder owns eviction (index-persistence design §5.7).
+   */
   shared?: boolean;
-  /** Read-through on every `get` (true), or only when older than `staleMs`. Default false. */
-  readThrough?: boolean | number;
+  /**
+   * Consult the backing index on public reads so cross-realm create / update /
+   * delete are reflected. Granular adapters only (a blob backend would reparse
+   * the whole index per read — warned + ignored). Default: `shared`.
+   */
+  readThrough?: boolean;
+  /**
+   * Re-read a key only if the local copy is older than this many ms.
+   * `0` (default) = consult the backend on every coherent read.
+   */
+  staleMs?: number;
 }
 
 /** Eviction policy — controls which items are removed first when the cache is full. */
@@ -1787,6 +1800,12 @@ export interface MediaCache {
   unpin(key: string): Promise<void>;
   /** Set eviction granularity for a video entry ("video" or "chunk"). */
   setEvictionGranularity(key: string, granularity: string): Promise<void>;
+  /**
+   * Flush coalesced index changes to the backing store now — the explicit
+   * lifecycle durability point. Web also flushes automatically on
+   * pagehide/hidden when `indexPersistence.flushOnHidden` is on.
+   */
+  flushIndex(): Promise<void>;
   clear(): Promise<void>;
   list(): Promise<CacheEntry[]>;
   /** Returns chunk detail entries for a specific video. */

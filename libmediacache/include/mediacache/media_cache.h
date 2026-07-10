@@ -169,6 +169,21 @@ struct MediaCacheConfig {
     std::string indexAdapterType;
     /** Scalar config forwarded to the index-adapter factory. */
     ScalarConfig indexAdapterConfig;
+
+    /**
+     * Index write cadence (design §9.6 / index-persistence doc §5): mode
+     * (auto ⇒ coalesced | coalesced | through) + coalesce tuning. Mirrors the
+     * web `indexPersistence` config group.
+     */
+    IndexPersistConfig indexPersistence;
+    /**
+     * Cross-realm index coherence (persistence doc §5): `readThrough` /
+     * `staleMs` re-read keys from the shared backend on reads; `shared` marks
+     * this holder as a secondary realm — implies read-through and turns local
+     * periodic sweeps OFF (the designated eviction owner uses
+     * `readThrough=true` without `shared`). Mirrors web `indexCoherence`.
+     */
+    IndexCoherenceConfig indexCoherence;
 };
 
 class MediaCache {
@@ -336,6 +351,15 @@ public:
 
     // Events
     std::function<void()> on(EventType type, EventListener listener);
+
+    /**
+     * Flush coalesced index changes to the backing store NOW — the explicit
+     * lifecycle durability point (persistence doc §5.6). C++ has no
+     * `visibilitychange`; apps call this from their own lifecycle callbacks
+     * (onPause / applicationDidEnterBackground). Clean shutdown already
+     * flushes via the destructor.
+     */
+    void flushIndex();
 
     // Sweep & Activity
     void markActive();

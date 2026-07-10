@@ -94,6 +94,11 @@ final class McConfig extends Struct {
   external Pointer<Utf8> indexAdapterType;
   external Pointer<Utf8> indexAdapterConfigJson;
 
+  /// Index write cadence + cross-realm coherence: one JSON doc
+  /// `{"indexPersistence":{...},"indexCoherence":{...}}` parsed by the shared
+  /// C++ config parser (index-persistence design §5). NULL = defaults.
+  external Pointer<Utf8> indexTuningJson;
+
   // Progress event coalescing (emit-side). 0 = engine default.
   @Int32()
   external int downloadProgressIntervalMs;
@@ -585,6 +590,9 @@ typedef McEventFreeDart = void Function(Pointer<McEvent> ev);
 typedef McMarkActiveNative = Void Function(Pointer<Void> cache);
 typedef McMarkActiveDart = void Function(Pointer<Void> cache);
 
+typedef McFlushIndexNative = Void Function(Pointer<Void> cache);
+typedef McFlushIndexDart = void Function(Pointer<Void> cache);
+
 typedef McRunSweepNative = Int32 Function(Pointer<Void> cache);
 typedef McRunSweepDart = int Function(Pointer<Void> cache);
 
@@ -838,6 +846,7 @@ class MediaCacheBindings {
   late final McDestroyConnectivityObserverDart destroyConnectivityObserver;
   late final McSetOnlineDart setOnline;
   late final McMarkActiveDart markActive;
+  late final McFlushIndexDart flushIndex;
   late final McRunSweepDart runProactiveSweep;
   late final McRunSweepDart runIdleSweep;
   late final McRunSweepDart runBackgroundSweep;
@@ -988,6 +997,8 @@ class MediaCacheBindings {
         .lookupFunction<McSetOnlineNative, McSetOnlineDart>('mc_set_online');
     markActive = _lib
         .lookupFunction<McMarkActiveNative, McMarkActiveDart>('mc_mark_active');
+    flushIndex = _lib
+        .lookupFunction<McFlushIndexNative, McFlushIndexDart>('mc_flush_index');
     runProactiveSweep = _lib.lookupFunction<McRunSweepNative, McRunSweepDart>(
         'mc_run_proactive_sweep');
     runIdleSweep = _lib.lookupFunction<McRunSweepNative, McRunSweepDart>(

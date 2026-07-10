@@ -260,8 +260,34 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
     if (auto it = j.find("sync"); it != j.end() && it->is_object()) {
         out.sync.onStartup = jBool(*it, "onStartup", out.sync.onStartup);
         out.sync.periodic = jBool(*it, "periodic", out.sync.periodic);
+        out.sync.removeOrphanedFiles =
+            jBool(*it, "removeOrphanedFiles", out.sync.removeOrphanedFiles);
         int64_t iv = jInt(*it, "intervalMs", 0);
         if (iv > 0) out.sync.intervalMs = iv;
+    }
+
+    // ── Index persistence cadence (design §9.6 / persistence doc §5) ────────
+    // Same object shape as the web `indexPersistence`. `flushOnHidden` is a
+    // web-only knob (no C++ lifecycle hook) and is ignored here — apps call
+    // MediaCache::flushIndex() from their own lifecycle callbacks.
+    if (auto it = j.find("indexPersistence"); it != j.end() && it->is_object()) {
+        std::string mode = jStr(*it, "mode", "auto");
+        if (mode == "through") out.indexPersistence.mode = IndexPersistMode::Through;
+        else if (mode == "coalesced") out.indexPersistence.mode = IndexPersistMode::Coalesced;
+        else out.indexPersistence.mode = IndexPersistMode::Auto;
+        int64_t v;
+        if ((v = jInt(*it, "debounceMs", 0)) > 0) out.indexPersistence.debounceMs = v;
+        if ((v = jInt(*it, "maxDelayMs", 0)) > 0) out.indexPersistence.maxDelayMs = v;
+        if ((v = jInt(*it, "maxBatch", 0)) > 0) out.indexPersistence.maxBatch = static_cast<int>(v);
+    }
+
+    // ── Cross-realm index coherence (persistence doc §5) ────────────────────
+    if (auto it = j.find("indexCoherence"); it != j.end() && it->is_object()) {
+        out.indexCoherence.shared = jBool(*it, "shared", out.indexCoherence.shared);
+        out.indexCoherence.readThrough =
+            jBool(*it, "readThrough", out.indexCoherence.readThrough);
+        int64_t stale = jInt(*it, "staleMs", 0);
+        if (stale > 0) out.indexCoherence.staleMs = stale;
     }
 
     return true;

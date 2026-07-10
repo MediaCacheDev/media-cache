@@ -4,6 +4,7 @@ import type {
   ChunkMeta,
   StorageAdapter,
   IndexPersistenceConfig,
+  IndexCoherenceConfig,
 } from "./types.js";
 import type { IndexAdapter } from "./index-storage.js";
 import type { EvictionPolicy } from "./eviction-policy.js";
@@ -49,6 +50,13 @@ const DEFAULT_PERSISTENCE: ResolvedPersistence = {
   flushOnHidden: true,
 };
 
+/** Resolved cross-realm coherence after defaults (design §9.6 / persistence doc §5). */
+interface ResolvedCoherence {
+  shared: boolean;
+  readThrough: boolean;
+  staleMs: number;
+}
+
 /**
  * Manages cache entry metadata, persisted via an IndexAdapter.
  * By default falls back to the main StorageAdapter (wrapped).
@@ -83,14 +91,19 @@ export class MetadataStore {
   /** Whether the index adapter supports per-chunk records (tier 2). */
   private readonly chunksGranular: boolean;
   private readonly persistence: ResolvedPersistence;
+  private readonly coherence: ResolvedCoherence;
+  /** Read-through recency: epoch ms of the last backend consult per key. */
+  private lastReadAt = new Map<string, number>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private firstDirtyAt = 0;
   private disposed = false;
+  private hiddenFlushHandler: (() => void) | null = null;
 
   constructor(
     storage: StorageAdapter,
     indexStorage?: IndexAdapter,
     persistence?: IndexPersistenceConfig,
+    coherence?: IndexCoherenceConfig,
   ) {
     this.indexStorage = indexStorage ?? new StorageBackedIndexAdapter(storage);
     // Namespacing is applied by the wrapped storage/index adapter (design §9.2),
@@ -124,6 +137,55 @@ export class MetadataStore {
       maxBatch: persistence?.maxBatch ?? DEFAULT_PERSISTENCE.maxBatch,
       flushOnHidden: persistence?.flushOnHidden ?? DEFAULT_PERSISTENCE.flushOnHidden,
     };
+
+    // Coherence (design §9.6 / persistence doc §5): `shared` implies
+    // read-through unless explicitly disabled. Like `through`, read-through is
+    // only honoured on granular backends — a blob store would reparse the
+    // whole index per read.
+    const shared = coherence?.shared ?? false;
+    let readThrough = coherence?.readThrough ?? shared;
+    if (readThrough && !this.granular) {
+      log.warn(
+        "indexCoherence.readThrough requires a granular index adapter; disabling (blob backend would reparse the whole index per read).",
+      );
+      readThrough = false;
+    }
+    this.coherence = {
+      shared,
+      readThrough,
+      staleMs: Math.max(0, coherence?.staleMs ?? 0),
+    };
+
+    // Lifecycle flush (design §9.6 "flushOnHidden"): backgrounding the page is
+    // the last reliable moment to make coalesced changes durable.
+    if (
+      this.persistence.flushOnHidden &&
+      typeof document !== "undefined" &&
+      typeof document.addEventListener === "function"
+    ) {
+      this.hiddenFlushHandler = () => {
+        if (document.visibilityState === "hidden") {
+          void this.persist().catch((err) =>
+            log.warn("flushOnHidden index flush failed:", String(err)),
+          );
+        }
+      };
+      document.addEventListener("visibilitychange", this.hiddenFlushHandler);
+      // pagehide fires on bfcache navigation where visibilitychange may not.
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener("pagehide", this.hiddenFlushHandler);
+      }
+    }
+  }
+
+  /** True when cross-realm `shared` mode is on (sweeps default off — §5.7). */
+  get isShared(): boolean {
+    return this.coherence.shared;
+  }
+
+  /** True when public reads consult the backing index (cross-realm coherence). */
+  get isReadThrough(): boolean {
+    return this.coherence.readThrough;
   }
 
   private markDirty(key: string): void {
@@ -353,11 +415,72 @@ export class MetadataStore {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.hiddenFlushHandler) {
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", this.hiddenFlushHandler);
+      }
+      if (typeof window !== "undefined") {
+        window.removeEventListener("pagehide", this.hiddenFlushHandler);
+      }
+      this.hiddenFlushHandler = null;
+    }
     await this.persist();
   }
 
   get(key: string): CacheEntry | null {
     return this.cache.get(key) ?? null;
+  }
+
+  /**
+   * Cross-realm read-through (design §9.6 / persistence doc §5): re-read one
+   * key from the backing index and reconcile the local copy, so another realm's
+   * create / update / delete becomes visible here. No-op unless
+   * `indexCoherence.readThrough` is on (granular backends only).
+   *
+   * Semantics:
+   * - `staleMs` gates frequency: skip if this key was consulted more recently.
+   * - A locally-dirty key wins (our un-flushed write is newer than the store).
+   * - Backend `null` ⇒ cross-realm delete ⇒ drop the local entry.
+   * - Backend present ⇒ adopt it, but keep the LOCAL packed chunk table:
+   *   per-chunk coherence is deferred (parent-level only, doc §4) and tier-2
+   *   parent records are persisted chunks-stripped anyway.
+   */
+  async refreshFromBackend(key: string): Promise<void> {
+    if (!this.coherence.readThrough) return;
+    const now = Date.now();
+    if (this.coherence.staleMs > 0) {
+      const last = this.lastReadAt.get(key) ?? 0;
+      if (now - last < this.coherence.staleMs) return;
+    }
+    if (this.dirtyKeys.has(key) || this.removedKeys.has(key)) return;
+
+    try {
+      const backend = await this.indexStorage.getEntry?.(key);
+      this.lastReadAt.set(key, now);
+      if (!backend) {
+        const local = this.cache.get(key);
+        if (local) {
+          // Cross-realm delete. Drop local state without re-persisting the
+          // removal — the other realm already deleted the record.
+          this.cache.delete(key);
+          this.dirtyChunks.delete(key);
+          this.removedChunks.delete(key);
+        }
+        return;
+      }
+      const local = this.cache.get(key);
+      const adopted = this.hydrate(backend);
+      if (local?.chunks) adopted.chunks = local.chunks;
+      this.cache.set(key, adopted);
+    } catch (err) {
+      log.warn("Read-through refresh failed for", key, "—", String(err));
+    }
+  }
+
+  /** {@link refreshFromBackend} + local lookup, for async read entry points. */
+  async getCoherent(key: string): Promise<CacheEntry | null> {
+    await this.refreshFromBackend(key);
+    return this.get(key);
   }
 
   set(key: string, metadata: CacheEntry): void {

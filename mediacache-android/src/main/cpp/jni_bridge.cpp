@@ -121,6 +121,11 @@ Java_com_mediacache_NativeBridge_destroyCache(JNIEnv*, jobject, jlong ptr) {
 }
 
 JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_flushIndex(JNIEnv*, jobject, jlong ptr) {
+    toCache(ptr)->flushIndex();
+}
+
+JNIEXPORT void JNICALL
 Java_com_mediacache_NativeBridge_markActive(JNIEnv*, jobject, jlong ptr) {
     toCache(ptr)->markActive();
 }

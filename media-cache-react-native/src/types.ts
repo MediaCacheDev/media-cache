@@ -781,6 +781,44 @@ export interface MediaCacheConfig {
    */
   indexAdapterType?: string;
   indexAdapterConfig?: Record<string, number | string | boolean>;
+  /**
+   * Index write cadence (index-persistence design §5). Mirrors the web/C++
+   * `indexPersistence` group. Omitted = coalesced write-back defaults.
+   */
+  indexPersistence?: IndexPersistenceConfig;
+  /**
+   * Cross-realm index coherence (index-persistence design §5). Mirrors the
+   * web/C++ `indexCoherence` group. Omitted = off (memory-only reads).
+   */
+  indexCoherence?: IndexCoherenceConfig;
+}
+
+/**
+ * Index write cadence — when in-memory index mutations reach the backing
+ * store. `mode: 'auto'` (default) resolves to coalesced; `'through'` writes
+ * every mutation's record immediately (O(1) per key on every native backend).
+ */
+export interface IndexPersistenceConfig {
+  mode?: 'auto' | 'coalesced' | 'through';
+  /** Coalesce window in ms before a write-back fires. Default 100. */
+  debounceMs?: number;
+  /** Cap so a steady write stream still flushes at least this often. Default 1000. */
+  maxDelayMs?: number;
+  /** Flush after this many pending changes regardless of the timer. Default 256. */
+  maxBatch?: number;
+}
+
+/**
+ * Cross-realm index coherence — for sharing one backing index across
+ * processes (app + extension). `shared` marks this holder as a secondary
+ * realm: implies `readThrough` and turns local periodic sweeps OFF (the
+ * designated eviction owner uses `readThrough: true` WITHOUT `shared`).
+ * `staleMs` gates re-read frequency (0 = every read).
+ */
+export interface IndexCoherenceConfig {
+  shared?: boolean;
+  readThrough?: boolean;
+  staleMs?: number;
 }
 
 export interface VideoChunkingConfig {
@@ -960,6 +998,19 @@ export interface NativeCreateConfig {
   storageAdapterConfigJson: string | null;
   indexAdapterType: string | null;
   indexAdapterConfigJson: string | null;
+  /** Index write cadence (canonical JSON shape parsed natively). Null = defaults. */
+  indexPersistence: {
+    mode: string;
+    debounceMs: number;
+    maxDelayMs: number;
+    maxBatch: number;
+  } | null;
+  /** Cross-realm index coherence (canonical JSON shape). Null = off. */
+  indexCoherence: {
+    shared: boolean;
+    readThrough: boolean;
+    staleMs: number;
+  } | null;
 }
 
 /**
@@ -1020,6 +1071,8 @@ export interface NativeMediaCache {
   invalidate(instanceId: number, key: string): Promise<void>;
   pin(instanceId: number, key: string): Promise<void>;
   unpin(instanceId: number, key: string): Promise<void>;
+  /** Flush coalesced index changes to the backing store now (§5.6). */
+  flushIndex(instanceId: number): Promise<void>;
   invalidateByTag(instanceId: number, tag: string): Promise<number>;
   clear(instanceId: number): Promise<void>;
   stats(instanceId: number): Promise<CacheStats>;

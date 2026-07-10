@@ -123,6 +123,10 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     NativeBridge.markActive(call.long("cachePtr"))
                     result.success(null)
                 }
+                "flushIndex" -> {
+                    NativeBridge.flushIndex(call.long("cachePtr"))
+                    result.success(null)
+                }
                 "cancelAllDownloads" -> {
                     NativeBridge.cancelAllDownloads(call.long("cachePtr"))
                     result.success(null)

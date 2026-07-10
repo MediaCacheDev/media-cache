@@ -1928,6 +1928,80 @@ const TestRunnerPage: React.FC = () => {
         }
       },
     },
+    // ── Index persistence & coherence (index-persistence design §5) ──
+    //
+    // Exercises the new config groups + flushIndex() end-to-end through the
+    // Capacitor plugin → native C++ core (or the JS core on web). Two
+    // instances on the SAME name/basePath act as two "realms" sharing one
+    // granular index backend.
+    {
+      id: 'index-flush-through',
+      label: 'Index: through-mode + flushIndex durable before shutdown',
+      fn: async (): Promise<Result> => {
+        const name = `idx_flush_${Date.now()}`;
+        const url = `${TEST_URL_A}?idx-flush=${Date.now()}`;
+        // Writer with through-mode persistence: every index mutation lands in
+        // the backing store immediately — no debounce window to lose.
+        // `as any`: indexPersistence/flushIndex land in the packed plugin
+        // types after the next `make install-test-app-ionic`.
+        const { cacheId: idA } = await MediaCache.create({
+          config: { name, indexPersistence: { mode: 'through' } } as any,
+        });
+        try {
+          const r1 = await MediaCache.get({ cacheId: idA, url });
+          const miss = !!r1 && !r1.fromCache;
+          await (MediaCache as any).flushIndex({ cacheId: idA });
+          // Second instance on the same name — WITHOUT destroying A first.
+          // Seeing the entry from a fresh load proves the records are already
+          // in the shared store rather than only durable via destroy().
+          const { cacheId: idB } = await MediaCache.create({
+            config: { name } as any,
+          });
+          try {
+            const { value: visible } = await MediaCache.has({ cacheId: idB, key: url });
+            return { ok: miss && visible === true, data: { miss, visible } };
+          } finally {
+            await MediaCache.destroy({ cacheId: idB });
+          }
+        } finally {
+          await MediaCache.destroy({ cacheId: idA });
+        }
+      },
+    },
+    {
+      id: 'index-coherence-readthrough',
+      label: 'Index: readThrough sees cross-realm create + delete',
+      fn: async (): Promise<Result> => {
+        const name = `idx_coh_${Date.now()}`;
+        const url = `${TEST_URL_A}?idx-coh=${Date.now()}`;
+        // Realm A: writer (default coalesced persistence).
+        const { cacheId: idA } = await MediaCache.create({
+          config: { name } as any,
+        });
+        // Realm B: reader with read-through — loaded BEFORE A's write, so it
+        // can only see the entry by consulting the shared backend per read.
+        const { cacheId: idB } = await MediaCache.create({
+          config: { name, indexCoherence: { readThrough: true } } as any,
+        });
+        try {
+          const { value: before } = await MediaCache.has({ cacheId: idB, key: url });
+          const r1 = await MediaCache.get({ cacheId: idA, url });
+          const miss = !!r1 && !r1.fromCache;
+          await (MediaCache as any).flushIndex({ cacheId: idA }); // push A's records
+          const { value: afterCreate } = await MediaCache.has({ cacheId: idB, key: url });
+          await MediaCache.invalidate({ cacheId: idA, key: url });
+          await (MediaCache as any).flushIndex({ cacheId: idA }); // push the removal
+          const { value: afterDelete } = await MediaCache.has({ cacheId: idB, key: url });
+          return {
+            ok: !before && miss && afterCreate === true && afterDelete === false,
+            data: { before, miss, afterCreate, afterDelete },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: idB });
+          await MediaCache.destroy({ cacheId: idA });
+        }
+      },
+    },
     // ── Retry (HTTP lane via /retry/* endpoints) ─────────────────
     //
     // Mirrors the Playwright (web), Detox (RN) and Flutter integration

@@ -337,6 +337,23 @@ class MediaCachePlugin : Plugin() {
         val indexAdapterType = adapterTypeOf("indexAdapterType")
         val indexAdapterConfig = adapterConfigOf("indexAdapterConfig")
 
+        // Index write cadence + cross-realm coherence (index-persistence §5).
+        val indexPersistence = config.optJSONObject("indexPersistence")?.let { m ->
+            com.mediacache.IndexPersistenceConfig(
+                mode = m.optString("mode", "auto"),
+                debounceMs = m.optLong("debounceMs", 100),
+                maxDelayMs = m.optLong("maxDelayMs", 1000),
+                maxBatch = m.optInt("maxBatch", 256),
+            )
+        }
+        val indexCoherence = config.optJSONObject("indexCoherence")?.let { m ->
+            com.mediacache.IndexCoherenceConfig(
+                shared = m.optBoolean("shared", false),
+                readThrough = m.optBoolean("readThrough", false),
+                staleMs = m.optLong("staleMs", 0),
+            )
+        }
+
         val cacheConfig = CacheConfig(
             basePath = basePath,
             maxSizeBytes = config.optLong("maxSizeBytes", 500L * 1024 * 1024),
@@ -364,6 +381,8 @@ class MediaCachePlugin : Plugin() {
             storageAdapterConfig = storageAdapterConfig,
             indexAdapterType = indexAdapterType,
             indexAdapterConfig = indexAdapterConfig,
+            indexPersistence = indexPersistence,
+            indexCoherence = indexCoherence,
         )
 
         val cache = MediaCache(cacheConfig)
@@ -1164,6 +1183,14 @@ class MediaCachePlugin : Plugin() {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         cache.markActive()
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun flushIndex(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        cache.flushIndex()
         call.resolve()
     }
 

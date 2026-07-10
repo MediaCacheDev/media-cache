@@ -582,6 +582,24 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
       config.indexAdapterConfig && Object.keys(config.indexAdapterConfig).length
         ? JSON.stringify(config.indexAdapterConfig)
         : null,
+    // Index write cadence + cross-realm coherence (index-persistence §5) —
+    // canonical nested shape parsed by the shared C++ config parser.
+    indexPersistence: config.indexPersistence
+      ? {
+          mode: config.indexPersistence.mode ?? 'auto',
+          debounceMs: config.indexPersistence.debounceMs ?? 100,
+          maxDelayMs: config.indexPersistence.maxDelayMs ?? 1000,
+          maxBatch: config.indexPersistence.maxBatch ?? 256,
+        }
+      : null,
+    indexCoherence: config.indexCoherence
+      ? {
+          shared: config.indexCoherence.shared ?? false,
+          readThrough:
+            config.indexCoherence.readThrough ?? config.indexCoherence.shared ?? false,
+          staleMs: config.indexCoherence.staleMs ?? 0,
+        }
+      : null,
   };
 }
 
@@ -1150,6 +1168,17 @@ export class MediaCache {
   async unpin(key: string): Promise<void> {
     this.ensureAlive();
     return this._nm.unpin(this._instanceId, key);
+  }
+
+  /**
+   * Flush coalesced index changes to the backing store now — the explicit
+   * lifecycle durability point (index-persistence design §5.6). Call from an
+   * AppState `background` handler; clean shutdown already flushes on
+   * `destroy()`.
+   */
+  async flushIndex(): Promise<void> {
+    this.ensureAlive();
+    return this._nm.flushIndex(this._instanceId);
   }
 
   async invalidateByTag(tag: string): Promise<number> {

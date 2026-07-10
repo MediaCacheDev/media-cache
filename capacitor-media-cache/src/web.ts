@@ -337,6 +337,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
             fetchAheadSeconds: resolved.videoPrefetch.fetchAheadSeconds ?? 0,
           }
         : undefined,
+      // Index write cadence + cross-realm coherence (index-persistence §5) —
+      // forwarded verbatim; the JS core owns mode resolution + capability gates.
+      indexPersistence: resolved.indexPersistence,
+      indexCoherence: resolved.indexCoherence,
     });
 
     const cacheId = this.genId('cache');
@@ -758,6 +762,11 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
   async markActive(_options: { cacheId: string }): Promise<void> {
     // Visibility API handles this on web
+  }
+
+  async flushIndex(options: { cacheId: string }): Promise<void> {
+    const cache = this.getCache(options.cacheId);
+    await cache.flushIndex();
   }
 
   async runProactiveSweep(_options: { cacheId: string }): Promise<{ evicted: number }> {

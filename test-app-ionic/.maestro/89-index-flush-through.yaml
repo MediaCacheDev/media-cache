@@ -1,0 +1,17 @@
+# Dispatches op 'index-flush-through' via deep link. Creates a cache with
+# indexPersistence.mode = 'through', fetches a URL, calls flushIndex(), then
+# opens a SECOND instance on the same name WITHOUT destroying the writer and
+# asserts the entry is visible — i.e. index records were durable in the shared
+# backend before any shutdown flush.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/index-flush-through"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 20000
+- assertVisible: "RESULT OK"

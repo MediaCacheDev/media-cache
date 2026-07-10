@@ -339,8 +339,49 @@ void CacheIndex::put(const CacheEntry& entry) {
     markDirty(entry.key);
 }
 
+void CacheIndex::setCoherenceConfig(const IndexCoherenceConfig& cfg) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    coherence_ = cfg;
+}
+
+void CacheIndex::refreshFromBackendLocked(const std::string& key) const {
+    if (!coherence_.readThrough) return;
+    const int64_t now = nowMs();
+    if (coherence_.staleMs > 0) {
+        auto lit = lastReadAt_.find(key);
+        if (lit != lastReadAt_.end() && now - lit->second < coherence_.staleMs) return;
+    }
+    // A locally-dirty (un-flushed) key wins — our write is newer than the store.
+    if (dirtyKeys_.count(key) > 0 || removedKeys_.count(key) > 0) return;
+
+    auto record = adapter_->getEntry(key);
+    lastReadAt_[key] = now;
+    if (!record) {
+        // Cross-realm delete: drop the local copy without re-persisting the
+        // removal — the other realm already deleted the record.
+        entries_.erase(key);
+        return;
+    }
+    auto j = nlohmann::json::parse(*record, nullptr, false);
+    if (j.is_discarded()) return;
+    try {
+        CacheEntry fresh = jsonToEntry(j);
+        // Per-chunk coherence is deferred (persistence doc §4): keep the LOCAL
+        // packed chunk table. On tier-2 the parent record is persisted
+        // chunks-stripped, so the backend copy never carries one anyway.
+        auto lit = entries_.find(key);
+        if (lit != entries_.end() && !lit->second.chunks.empty() && fresh.chunks.empty()) {
+            fresh.chunks = lit->second.chunks;
+        }
+        entries_[key] = std::move(fresh);
+    } catch (...) {
+        // Unparseable backend record — keep the local copy.
+    }
+}
+
 std::optional<CacheEntry> CacheIndex::get(const std::string& key) const {
     std::lock_guard<std::mutex> lock(mutex_);
+    refreshFromBackendLocked(key);
     auto it = entries_.find(key);
     if (it == entries_.end()) return std::nullopt;
     return it->second;
@@ -353,6 +394,7 @@ void CacheIndex::remove(const std::string& key) {
 
 bool CacheIndex::has(const std::string& key) const {
     std::lock_guard<std::mutex> lock(mutex_);
+    refreshFromBackendLocked(key);
     return entries_.count(key) > 0;
 }
 
@@ -776,6 +818,23 @@ void CacheIndex::setPersistConfig(const IndexPersistConfig& cfg) {
 }
 
 void CacheIndex::schedulePersist() {
+    // Through mode (design §9.6 / persistence doc §5): every mutation writes
+    // its dirty record(s) immediately — O(changed) on the caller thread, no
+    // debounce window to lose in a crash. Granular is guaranteed on native.
+    bool through = false;
+    {
+        std::lock_guard<std::mutex> lk(schedMutex_);
+        if (disposed_) return;
+        through = persistConfig_.mode == IndexPersistMode::Through;
+        if (through) {
+            flushPending_ = false;
+            pendingCount_ = 0;
+        }
+    }
+    if (through) {
+        writeToDisk(/*fullSnapshot=*/false);
+        return;
+    }
     {
         std::lock_guard<std::mutex> lk(schedMutex_);
         if (disposed_) return;
@@ -854,6 +913,7 @@ void CacheIndex::load() {
     dirtyKeys_.clear();
     removedKeys_.clear();
     chunkShadow_.clear();
+    lastReadAt_.clear();
 
     // Meta doc (lastActiveAt). Also tolerate the legacy monolithic format (an
     // array, or an object carrying an `entries` array) so an index written by an

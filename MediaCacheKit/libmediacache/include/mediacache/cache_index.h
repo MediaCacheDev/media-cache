@@ -17,6 +17,14 @@
 namespace mediacache {
 
 /**
+ * Index write cadence (design §9.6 / index-persistence doc §5.3). Native
+ * mirror of the web `indexPersistence.mode`. `Auto` resolves to `Coalesced`
+ * (perf-by-default on both platforms); `Through` writes each mutation's one
+ * record immediately — O(1) on every native adapter since all are granular.
+ */
+enum class IndexPersistMode { Auto, Coalesced, Through };
+
+/**
  * Coalesced index-persistence cadence (design §9.6). The native mirror of the
  * web `IndexPersistenceConfig`. `persist()` stays an immediate synchronous
  * flush; `schedulePersist()` batches frequent loss-tolerant writes (the
@@ -24,12 +32,34 @@ namespace mediacache {
  * 1000-segment download does not rewrite the whole index 1000 times.
  */
 struct IndexPersistConfig {
+    /** Write cadence. `Through` bypasses the debounce entirely. */
+    IndexPersistMode mode = IndexPersistMode::Auto;
     /** Quiet-period after the last change before a coalesced flush fires. */
     int64_t debounceMs = 100;
     /** Hard cap: a steady write stream still flushes at least this often. */
     int64_t maxDelayMs = 1000;
     /** Flush after this many pending changes regardless of the timers. */
     int maxBatch = 256;
+};
+
+/**
+ * Cross-realm index coherence (design §9.6 / index-persistence doc §5) — for
+ * sharing one backing index across processes (app + extension). Native mirror
+ * of the web `IndexCoherenceConfig`. Cheap here because every native adapter
+ * is granular (one record per key).
+ */
+struct IndexCoherenceConfig {
+    /**
+     * This holder is a *secondary* realm on a shared index: implies
+     * `readThrough` (unless explicitly disabled) and the owning `MediaCache`
+     * turns local periodic sweeps OFF — one designated holder owns eviction
+     * (§5.7). The eviction owner uses `readThrough=true` WITHOUT `shared`.
+     */
+    bool shared = false;
+    /** Consult the backend on reads so cross-realm create/update/delete show. */
+    bool readThrough = false;
+    /** Re-read a key only if the local copy is older than this (0 = every read). */
+    int64_t staleMs = 0;
 };
 
 // Forward-declared in strategy_engine.h; mirror it here as an int so we can
@@ -217,14 +247,37 @@ public:
     /** Stop the background flush thread and write any pending changes. */
     void dispose();
 
-    /** Override the coalescing cadence (call before scheduling). */
+    /** Override the coalescing cadence / write mode (call before scheduling). */
     void setPersistConfig(const IndexPersistConfig& cfg);
+
+    /**
+     * Enable cross-realm read coherence (design §9.6 / persistence doc §5).
+     * `shared` implies `readThrough` unless it was explicitly disabled by the
+     * caller — resolve that before calling (MediaCache does).
+     */
+    void setCoherenceConfig(const IndexCoherenceConfig& cfg);
 
 private:
     std::shared_ptr<IIndexAdapter> adapter_;
     mutable std::mutex mutex_;
-    std::unordered_map<std::string, CacheEntry> entries_;
+    // `mutable`: read-through refresh (a logically-const read) reconciles the
+    // local copy with the backend under mutex_ (design §9.6).
+    mutable std::unordered_map<std::string, CacheEntry> entries_;
     int64_t lastActiveAt_ = 0;
+
+    // ── Cross-realm read-through (design §9.6 / persistence doc §5) ─────
+    IndexCoherenceConfig coherence_;
+    /** Per-key recency of the last backend consult (epoch ms). */
+    mutable std::unordered_map<std::string, int64_t> lastReadAt_;
+    /**
+     * Re-read one key from the adapter and reconcile the local copy: backend
+     * absent ⇒ cross-realm delete (drop local, do NOT re-persist the removal);
+     * present ⇒ adopt, preserving the LOCAL packed chunk table (per-chunk
+     * coherence is deferred; tier-2 parents are stored chunks-stripped anyway).
+     * A locally-dirty/removed key wins. Caller holds mutex_. No-op unless
+     * `coherence_.readThrough`.
+     */
+    void refreshFromBackendLocked(const std::string& key) const;
 
     // ── Granular per-entry persistence (design §9.4/§6.5) ───────────────
     // The index is stored as one file per entry under `<indexDir>/entries/`,

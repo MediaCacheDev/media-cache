@@ -217,7 +217,16 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     : undefined;
 
   const emitter = new CacheEventEmitter();
-  const metadata = new MetadataStore(config.storage, namespacedIndexStorage, config.indexPersistence);
+  const metadata = new MetadataStore(
+    config.storage,
+    namespacedIndexStorage,
+    config.indexPersistence,
+    config.indexCoherence,
+  );
+  // Cross-realm `shared` rule (index-persistence design §5.7): local periodic
+  // sweeps default OFF — one designated holder owns eviction. Explicit config
+  // still wins.
+  const sharedIndex = config.indexCoherence?.shared === true;
   const plugins = new PluginRunner(config.plugins ?? []);
   const queue = new DownloadQueue(config.maxConcurrentDownloads, (key) => {
     // Parity with the C++ core: a real abort surfaces as a bus event so
@@ -243,10 +252,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     emitter,
     plugins,
     config.maxSizeBytes ?? DEFAULT_MAX_CACHE_SIZE_BYTES,
-    config.cleanupIntervalMs ?? DEFAULT_CLEANUP_INTERVAL_MS,
+    config.cleanupIntervalMs ?? (sharedIndex ? null : DEFAULT_CLEANUP_INTERVAL_MS),
     evictionPolicy.type,
-    config.proactiveSweep,
-    config.idleCacheDecay,
+    sharedIndex ? { enabled: false, ...config.proactiveSweep } : config.proactiveSweep,
+    sharedIndex ? { enabled: false, ...config.idleCacheDecay } : config.idleCacheDecay,
     undefined,
     async (parentKey, chunkStart, chunkEnd) => {
       await evictionRangeStore.deleteRange(parentKey, chunkStart, chunkEnd);
@@ -523,6 +532,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     const promise: Promise<CachedMedia> = (async () => {
       await ensureInitialized();
       touchActivity();
+      // Cross-realm coherence (§9.6): re-read this key from the backing index
+      // before the strategy consults the local copy. No-op unless
+      // indexCoherence.readThrough is enabled.
+      await metadata.refreshFromBackend(key);
 
       const optionsWithSignal: CacheRequestOptions = {
         ...options,
@@ -1371,12 +1384,15 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   async function has(url: string): Promise<boolean> {
     await ensureInitialized();
     const key = resolveCacheKey(url, {}, config);
-    return metadata.has(key);
+    // Coherent read (§9.6): reflects a cross-realm create/delete.
+    return (await metadata.getCoherent(key)) !== null;
   }
 
   async function pin(key: string): Promise<void> {
     await ensureInitialized();
-    const entry = metadata.get(key);
+    // Read-modify-write on the freshest copy so a cross-realm update isn't
+    // silently clobbered by a stale local entry.
+    const entry = await metadata.getCoherent(key);
     if (entry) {
       entry.pinned = true;
       metadata.set(key, entry);
@@ -1386,7 +1402,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   async function unpin(key: string): Promise<void> {
     await ensureInitialized();
-    const entry = metadata.get(key);
+    const entry = await metadata.getCoherent(key);
     if (entry) {
       entry.pinned = false;
       metadata.set(key, entry);
@@ -1396,12 +1412,23 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   async function setEvictionGranularity(key: string, granularity: string): Promise<void> {
     await ensureInitialized();
-    const entry = metadata.get(key);
+    const entry = await metadata.getCoherent(key);
     if (entry) {
       entry.evictionGranularity = granularity;
       metadata.set(key, entry);
       await metadata.persist();
     }
+  }
+
+  /**
+   * Flush any coalesced index changes to the backing store NOW. The explicit
+   * lifecycle hook (persistence doc §5.6): web also flushes automatically on
+   * pagehide/visibilitychange:hidden when `flushOnHidden` is on; native apps
+   * call this from their own lifecycle callbacks.
+   */
+  async function flushIndex(): Promise<void> {
+    await ensureInitialized();
+    await metadata.persist();
   }
 
   function on<T extends CacheEvent = CacheEvent>(
@@ -1614,6 +1641,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     pin,
     unpin,
     setEvictionGranularity,
+    flushIndex,
     markActive: () => eviction.markActive(),
     runProactiveSweep: () => eviction.runProactiveSweep(),
     on,
@@ -1738,6 +1766,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   Object.defineProperties(cache, {
     _emitter: { value: emitter, enumerable: false },
     _metadata: { value: metadata, enumerable: false },
+    _eviction: { value: eviction, enumerable: false },
   });
 
   return cache;

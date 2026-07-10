@@ -467,7 +467,8 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
               storageAdapterType:(nullable NSString *)storageAdapterType
         storageAdapterConfigJson:(nullable NSString *)storageAdapterConfigJson
                 indexAdapterType:(nullable NSString *)indexAdapterType
-          indexAdapterConfigJson:(nullable NSString *)indexAdapterConfigJson {
+          indexAdapterConfigJson:(nullable NSString *)indexAdapterConfigJson
+                 indexTuningJson:(nullable NSString *)indexTuningJson {
     self = [super init];
     if (!self) return nil;
 
@@ -591,6 +592,13 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
         cfg.indexAdapterType = indexAdapterType.UTF8String;
         cfg.indexAdapterConfig = mediacache::scalarConfigFromJson(
             indexAdapterConfigJson ? indexAdapterConfigJson.UTF8String : "");
+    }
+    // Index write cadence + cross-realm coherence (index-persistence design
+    // §5): a small JSON doc `{"indexPersistence":{...},"indexCoherence":{...}}`
+    // applied via the shared C++ parser so Swift stays in lockstep with every
+    // other binding's serialization.
+    if (indexTuningJson.length > 0) {
+        mediacache::parseMediaCacheConfigJson(indexTuningJson.UTF8String, cfg, nullptr);
     }
 
     _cache = new mediacache::MediaCache(cfg);
@@ -1051,6 +1059,7 @@ toNativeListener(MCEventHandler handler) {
                            maxBitrate);
 }
 
+- (void)flushIndex { _cache->flushIndex(); }
 - (void)markActive { _cache->markActive(); }
 - (int)runProactiveSweep { return _cache->runProactiveSweep(); }
 - (int)runIdleSweep { return _cache->runIdleSweep(); }

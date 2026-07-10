@@ -3306,6 +3306,77 @@ export function TestRunnerScreen() {
         }
       },
     },
+    // ── Index persistence & coherence (index-persistence design §5) ──
+    //
+    // Exercises the new config groups + flushIndex() end-to-end through the
+    // RN module → C++ core. Two instances on the SAME basePath act as two
+    // "realms" over one shared filesystem index (per-entry records, granular).
+    {
+      id: 'index-flush-through',
+      label: 'Index: through-mode + flushIndex durable before shutdown',
+      fn: async () => {
+        const name = `idx_flush_${Date.now()}`;
+        const url = `${TEST_SERVER}/image/a?idx-flush=${Date.now()}`;
+        // Writer with through-mode persistence: every index mutation lands in
+        // the backing store immediately — no debounce window to lose.
+        const mcA = await MediaCache.create({
+          name,
+          indexPersistence: { mode: 'through' },
+        } as any);
+        try {
+          const r1 = await mcA.get(url);
+          const miss = !(r1?.fromCache ?? true);
+          // `as any`: flushIndex lands in the packed .d.ts after the next
+          // `make install-test-app-rn` (same workaround as indexAdapterType).
+          await (mcA as any).flushIndex(); // explicit durability point (no-op after through writes)
+          // Second instance on the same basePath — WITHOUT destroying A first.
+          // Pre-flush/through the entry would only be durable after destroy();
+          // seeing it from a fresh load proves the records are already on disk.
+          const mcB = await MediaCache.create({ name } as any);
+          try {
+            const visible = await mcB.has(url);
+            return { ok: miss && visible === true, data: { miss, visible } };
+          } finally {
+            await mcB.destroy();
+          }
+        } finally {
+          await mcA.destroy();
+        }
+      },
+    },
+    {
+      id: 'index-coherence-readthrough',
+      label: 'Index: readThrough sees cross-realm create + delete',
+      fn: async () => {
+        const name = `idx_coh_${Date.now()}`;
+        const url = `${TEST_SERVER}/image/a?idx-coh=${Date.now()}`;
+        // Realm A: writer (default coalesced persistence).
+        const mcA = await MediaCache.create({ name } as any);
+        // Realm B: reader with read-through — loaded BEFORE A's write, so it
+        // can only see the entry by consulting the shared backend per read.
+        const mcB = await MediaCache.create({
+          name,
+          indexCoherence: { readThrough: true },
+        } as any);
+        try {
+          const before = await mcB.has(url); // not written yet
+          const r1 = await mcA.get(url);
+          const miss = !(r1?.fromCache ?? true);
+          await (mcA as any).flushIndex(); // push A's records to the shared store
+          const afterCreate = await mcB.has(url); // cross-realm create visible
+          await mcA.invalidate(url);
+          await (mcA as any).flushIndex(); // push the removal
+          const afterDelete = await mcB.has(url); // cross-realm delete visible
+          return {
+            ok: !before && miss && afterCreate === true && afterDelete === false,
+            data: { before, miss, afterCreate, afterDelete },
+          };
+        } finally {
+          await mcB.destroy();
+          await mcA.destroy();
+        }
+      },
+    },
     {
       id: 'etag-update',
       label: 'ETag: SWR 200 updates data',

@@ -35,6 +35,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "clearProgressCadence", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resolveCacheKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "markActive", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "flushIndex", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runProactiveSweep", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runIdleSweep", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runBackgroundSweep", returnType: CAPPluginReturnPromise),
@@ -300,6 +301,23 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let indexAdapterType = (config["indexAdapterType"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let indexAdapterConfig = config["indexAdapterConfig"] as? [String: Any]
 
+        // Index write cadence + cross-realm coherence (index-persistence §5).
+        let indexPersistence = (config["indexPersistence"] as? [String: Any]).map { m in
+            MediaCacheKit.IndexPersistenceConfig(
+                mode: m["mode"] as? String ?? "auto",
+                debounceMs: (m["debounceMs"] as? NSNumber)?.int64Value ?? 100,
+                maxDelayMs: (m["maxDelayMs"] as? NSNumber)?.int64Value ?? 1000,
+                maxBatch: (m["maxBatch"] as? NSNumber)?.intValue ?? 256
+            )
+        }
+        let indexCoherence = (config["indexCoherence"] as? [String: Any]).map { m in
+            MediaCacheKit.IndexCoherenceConfig(
+                shared: m["shared"] as? Bool ?? false,
+                readThrough: m["readThrough"] as? Bool ?? false,
+                staleMs: (m["staleMs"] as? NSNumber)?.int64Value ?? 0
+            )
+        }
+
         let cacheConfig = MediaCacheKit.CacheConfig(
             basePath: basePath,
             maxSizeBytes: config["maxSizeBytes"] as? Int64 ?? 500 * 1024 * 1024,
@@ -326,7 +344,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             storageAdapterType: storageAdapterType,
             storageAdapterConfig: storageAdapterConfig,
             indexAdapterType: indexAdapterType,
-            indexAdapterConfig: indexAdapterConfig
+            indexAdapterConfig: indexAdapterConfig,
+            indexPersistence: indexPersistence,
+            indexCoherence: indexCoherence
         )
 
         let cache = MediaCacheKit.MediaCache(config: cacheConfig)
@@ -879,6 +899,16 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         cache.markActive()
+        call.resolve()
+    }
+
+    @objc func flushIndex(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId] else {
+            call.reject("cacheId required")
+            return
+        }
+        cache.flushIndex()
         call.resolve()
     }
 

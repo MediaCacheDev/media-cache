@@ -417,7 +417,7 @@ const cache = createMediaCache({
   storage: new IndexedDBStorageAdapter({ dbName: "media" }), // required — pluggable: IndexedDB / CacheAPI / OPFS
   indexStorage: undefined,                             // optional IndexAdapter for the metadata index (IndexedDBIndexAdapter / OPFSIndexAdapter / custom); falls back to `storage`. See §"The Metadata Index"
   indexPersistence: undefined,                         // optional { mode, debounceMs, maxDelayMs, maxBatch, flushOnHidden } — index write-back cadence
-  indexCoherence: undefined,                           // optional { shared, readThrough } — cross-realm index sharing (granular backends only)
+  indexCoherence: undefined,                           // optional { shared, readThrough, staleMs } — cross-realm index sharing (granular backends only)
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ────
   layout: "mirror",                                    // "mirror" (default — slashes in cacheKey become folders) | "flat" | "hashed"
@@ -5452,14 +5452,22 @@ const cache = await createMediaCache({
   storage,
   indexStorage: new IndexedDBIndexAdapter(),
   indexCoherence: {
-    shared: true,          // opt into cross-realm sharing (default false)
-    readThrough: 2000,     // re-read an entry only if older than 2s (or `true` for every get)
+    shared: true,          // opt into cross-realm sharing (default false; implies readThrough, turns local sweeps OFF)
+    readThrough: true,     // consult the shared backend on reads so another realm's create/delete is visible
+    staleMs: 2000,         // re-read an entry only if the local copy is older than 2s (0/absent = every read)
   },
 });
 ```
 
 This is opt-in and granular-only; same-realm sharing is handled by strict naming,
-not this. (Cross-realm propagation is evolving — see the design doc.)
+not this. Under `shared: true` local periodic sweeps are disabled — designate one
+holder as the eviction owner. The writing realm can push its pending records to
+the shared backend at any explicit durability point with `cache.flushIndex()`.
+
+Both config groups (and `flushIndex()`) exist with the same shape on the native
+C++ core and all bindings (Swift, Kotlin, React Native, Flutter, Capacitor) —
+the native per-entry filesystem index (or a custom granular backend such as the
+SQLite example) is the shared store there.
 
 ### Multi-cache naming — index + data isolation
 

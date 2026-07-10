@@ -1229,4 +1229,85 @@ void main() {
       }
     });
   });
+
+  // ── Index persistence & coherence ───────────────────────────────
+  //
+  // New config groups (indexPersistence / indexCoherence) + flushIndex()
+  // through the plugin into the C++ core. Two MediaCache instances on the
+  // SAME basePath act as two "realms" sharing one granular per-entry
+  // filesystem index.
+
+  group('index persistence & coherence', () {
+    testWidgets('through-mode + flushIndex durable before shutdown',
+        (tester) async {
+      final dir = '$basePath/idx_flush_${DateTime.now().millisecondsSinceEpoch}';
+      final url =
+          '$_testServerBase/image/a?idx-flush=${DateTime.now().millisecondsSinceEpoch}';
+      // Writer with through-mode persistence: every index mutation lands in
+      // the backing store immediately — no debounce window to lose.
+      final mcA = await MediaCache.create(
+        config: CacheConfig(
+          basePath: dir,
+          maxSizeBytes: 10 * 1024 * 1024,
+          indexPersistence: const IndexPersistenceConfig(mode: 'through'),
+        ),
+      );
+      try {
+        final r1 = await mcA.get(url);
+        expect(r1.fromCache, isFalse, reason: 'first get must be a miss');
+        await mcA.flushIndex();
+        // Second instance on the same basePath — WITHOUT disposing A first.
+        // Seeing the entry from a fresh index load proves the records were
+        // already on disk rather than only durable via dispose().
+        final mcB = await MediaCache.create(
+          config: CacheConfig(basePath: dir, maxSizeBytes: 10 * 1024 * 1024),
+        );
+        try {
+          expect(await mcB.has(url), isTrue,
+              reason:
+                  'a fresh instance on the same basePath must see the entry pre-shutdown');
+        } finally {
+          await mcB.dispose();
+        }
+      } finally {
+        await mcA.dispose();
+      }
+    });
+
+    testWidgets('readThrough sees cross-realm create + delete',
+        (tester) async {
+      final dir = '$basePath/idx_coh_${DateTime.now().millisecondsSinceEpoch}';
+      final url =
+          '$_testServerBase/image/a?idx-coh=${DateTime.now().millisecondsSinceEpoch}';
+      // Realm A: writer (default coalesced persistence).
+      final mcA = await MediaCache.create(
+        config: CacheConfig(basePath: dir, maxSizeBytes: 10 * 1024 * 1024),
+      );
+      // Realm B: reader with read-through — loaded BEFORE A's write, so it
+      // can only see the entry by consulting the shared backend per read.
+      final mcB = await MediaCache.create(
+        config: CacheConfig(
+          basePath: dir,
+          maxSizeBytes: 10 * 1024 * 1024,
+          indexCoherence: const IndexCoherenceConfig(readThrough: true),
+        ),
+      );
+      try {
+        expect(await mcB.has(url), isFalse,
+            reason: 'reader must not see the key before the write');
+        final r1 = await mcA.get(url);
+        expect(r1.fromCache, isFalse, reason: 'first get must be a miss');
+        await mcA.flushIndex(); // push A's records to the shared store
+        expect(await mcB.has(url), isTrue,
+            reason: 'read-through must surface the cross-realm create');
+        await mcA.invalidate(url);
+        await mcA.flushIndex(); // push the removal
+        expect(await mcB.has(url), isFalse,
+            reason: 'read-through must surface the cross-realm delete');
+      } finally {
+        await mcB.dispose();
+        await mcA.dispose();
+      }
+    });
+  });
 }

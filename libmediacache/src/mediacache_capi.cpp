@@ -5,6 +5,7 @@
 #include <mediacache/connectivity_observer.h>
 #include <mediacache/retry_policy.h>
 #include <mediacache/retry_policy_json.h>
+#include <mediacache/config_json.h>
 #include <nlohmann/json.hpp>
 #include <vector>
 #include <string>
@@ -378,6 +379,11 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         cfg.indexAdapterType = c->index_adapter_type;
         cfg.indexAdapterConfig = scalarConfigFromJson(
             c->index_adapter_config_json ? c->index_adapter_config_json : "");
+    }
+    // Index write cadence + coherence (index-persistence design §5) — applied
+    // via the shared JSON parser so every host serializes the same shape.
+    if (c->index_tuning_json && *c->index_tuning_json) {
+        parseMediaCacheConfigJson(c->index_tuning_json, cfg, nullptr);
     }
 
     // Plugin handles — each handle is a heap-allocated
@@ -912,6 +918,10 @@ mc_sync_result_t mc_sync(mc_cache_t cache, int remove_orphans) {
     out.orphaned_files = static_cast<int>(r.orphanedFiles.size());
     out.removed_files = r.removedOrphanedFiles;
     return out;
+}
+
+void mc_flush_index(mc_cache_t cache) {
+    cast(cache)->flushIndex();
 }
 
 // --- Sweep & Activity ---

@@ -1,0 +1,17 @@
+# Dispatches op 'index-coherence-readthrough' via deep link. Two cache
+# instances share one name/basePath: realm A writes an entry and flushes,
+# realm B (created earlier, with indexCoherence.readThrough = true) must see
+# the cross-realm create; after A invalidates + flushes, B must see the
+# cross-realm delete.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/index-coherence-readthrough"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 20000
+- assertVisible: "RESULT OK"

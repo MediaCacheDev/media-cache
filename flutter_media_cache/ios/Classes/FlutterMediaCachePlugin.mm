@@ -271,6 +271,10 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             toCache(llArg(args, @"cachePtr"))->markActive();
             result(nil);
         }
+        else if ([m isEqualToString:@"flushIndex"]) {
+            toCache(llArg(args, @"cachePtr"))->flushIndex();
+            result(nil);
+        }
         else if ([m isEqualToString:@"cancelAllDownloads"]) {
             toCache(llArg(args, @"cachePtr"))->cancelAllDownloads();
             result(nil);

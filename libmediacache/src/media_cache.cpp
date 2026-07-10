@@ -244,6 +244,15 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
 
     index_ = indexAdapter ? std::make_unique<CacheIndex>(std::move(indexAdapter))
                           : std::make_unique<CacheIndex>(config.basePath + "/index.json");
+    // Wire the write cadence + cross-realm coherence (design §9.6 /
+    // index-persistence doc §5). `shared` implies read-through — every native
+    // adapter is granular, so both are O(1) per key.
+    index_->setPersistConfig(config.indexPersistence);
+    {
+        IndexCoherenceConfig coh = config.indexCoherence;
+        if (coh.shared) coh.readThrough = true;
+        index_->setCoherenceConfig(coh);
+    }
     index_->load();
 
     store_ = std::make_unique<RangeStore>(config.basePath + "/data", config.layout);
@@ -284,13 +293,24 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         ecfg.proactiveSweep = config.proactiveSweep;
         ecfg.idleCacheDecay = config.idleCacheDecay;
         ecfg.videoChunking = config.videoChunking;
+        // Cross-realm `shared` rule (persistence doc §5.7): a secondary holder
+        // never runs local periodic sweeps — one designated holder owns
+        // eviction (it configures readThrough WITHOUT shared).
+        if (config.indexCoherence.shared) {
+            ecfg.cleanupIntervalMs = 0;
+            ecfg.proactiveSweep.enabled = false;
+            ecfg.idleCacheDecay.enabled = false;
+        }
         eviction_ = std::make_unique<EvictionManager>(*index_, *store_, ecfg);
         // Emit reason-tagged CacheEvicted (ttl/size) as entries are reaped.
         eviction_->setEventEmitter(events_.get());
     }
 
     // Startup catch-up: run sweeps before markActive() resets the idle budget
-    eviction_->runBackgroundSweep();
+    // (skipped for a shared secondary holder — the eviction owner sweeps).
+    if (!config.indexCoherence.shared) {
+        eviction_->runBackgroundSweep();
+    }
 
     invalidation_ = std::make_unique<InvalidationEngine>(
         *index_, *store_, *events_);
@@ -944,6 +964,8 @@ SyncResult MediaCache::sync(bool removeOrphans) {
 std::function<void()> MediaCache::on(EventType type, EventListener listener) {
     return events_->on(type, std::move(listener));
 }
+
+void MediaCache::flushIndex() { index_->persist(); }
 
 // --- Sweep & Activity ---
 

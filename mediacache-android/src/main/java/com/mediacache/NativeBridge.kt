@@ -76,6 +76,8 @@ object NativeBridge {
     ): Long
     external fun destroyCache(ptr: Long)
 
+    external fun flushIndex(ptr: Long)
+
     // Sweep & Activity
     external fun markActive(ptr: Long)
     external fun runProactiveSweep(ptr: Long): Int

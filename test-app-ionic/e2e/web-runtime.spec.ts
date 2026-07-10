@@ -223,6 +223,37 @@ test.describe('Capacitor Web — Handle (cache.getLive)', () => {
   });
 });
 
+test.describe('Capacitor Web — index persistence & coherence', () => {
+  // Same op-ids Maestro drives natively (89/90-index-*.yaml). On web the two
+  // "realms" are two JS-core instances over one IndexedDB-backed granular
+  // index (derived via `createIndexAdapter()`), so through-writes, explicit
+  // `flushIndex()`, and read-through coherence are all real here too.
+  test.beforeEach(async ({ page }) => {
+    await gotoApp(page);
+  });
+
+  test('through-mode + flushIndex durable before shutdown', async ({ page }) => {
+    const r = await run(page, 'index-flush-through');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as { miss: boolean; visible: boolean };
+    expect(d.miss).toBe(true);
+    expect(d.visible).toBe(true);
+  });
+
+  test('readThrough sees cross-realm create + delete', async ({ page }) => {
+    const r = await run(page, 'index-coherence-readthrough');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as {
+      before: boolean;
+      afterCreate: boolean;
+      afterDelete: boolean;
+    };
+    expect(d.before).toBe(false);
+    expect(d.afterCreate).toBe(true);
+    expect(d.afterDelete).toBe(false);
+  });
+});
+
 test.describe('Capacitor Web — registry sanity', () => {
   test('exposes a non-empty op list', async ({ page }) => {
     await gotoApp(page);

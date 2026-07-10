@@ -875,6 +875,25 @@ RCT_EXPORT_METHOD(unpin:(double)instanceId
     });
 }
 
+RCT_EXPORT_METHOD(flushIndex:(double)instanceId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject)
+{
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                reject(@"NOT_FOUND", @"Cache not found", nil);
+                return;
+            }
+            cache->flushIndex();
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"FLUSH_INDEX_ERROR", exception.reason, nil);
+        }
+    });
+}
+
 RCT_EXPORT_METHOD(setEvictionGranularity:(double)instanceId
                   key:(NSString *)key
                   granularity:(NSString *)granularity

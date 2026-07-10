@@ -914,6 +914,38 @@ describe("MediaCache Integration", () => {
     assert.ok((r.data?.storageCreated ?? 0) >= 1, "storage factory must run");
   });
 
+  // ── Index persistence & coherence ────────────────────────────────
+  // New config groups (indexPersistence / indexCoherence) + flushIndex()
+  // through the RN module into the C++ core. Two instances on one basePath
+  // share the per-entry filesystem index as a common backend.
+
+  it("index: through-mode + flushIndex makes records durable pre-shutdown", async () => {
+    const r = await tapAndWaitForResult("index-flush-through");
+    assert.strictEqual(r.ok, true, `index flush/through failed: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.miss, true, "first get should be a network miss");
+    assert.strictEqual(
+      r.data?.visible,
+      true,
+      "a second instance loading the same basePath must see the entry without the writer being destroyed",
+    );
+  });
+
+  it("index: readThrough observes cross-realm create and delete", async () => {
+    const r = await tapAndWaitForResult("index-coherence-readthrough");
+    assert.strictEqual(r.ok, true, `index read-through failed: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.before, false, "reader must not see the key before the write");
+    assert.strictEqual(
+      r.data?.afterCreate,
+      true,
+      "read-through must surface the cross-realm create after the writer flushes",
+    );
+    assert.strictEqual(
+      r.data?.afterDelete,
+      false,
+      "read-through must surface the cross-realm delete after the writer flushes",
+    );
+  });
+
   // ── GetOptions.pinned + GetOptions.priority ─────────────────────────
   // Cross-SDK parity check landed in Bucket B5 (priority added to all
   // native bindings; pinned added to Flutter). These two cases are the

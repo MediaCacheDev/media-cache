@@ -170,6 +170,18 @@ class MediaCache {
     configPtr.ref.indexAdapterType = indexAdapterTypePtr;
     configPtr.ref.indexAdapterConfigJson = indexAdapterConfigPtr;
 
+    // Index write cadence + cross-realm coherence (index-persistence §5):
+    // one JSON doc parsed by the shared C++ config parser.
+    final indexTuning = <String, Object>{
+      if (config.indexPersistence != null)
+        'indexPersistence': config.indexPersistence!.toJson(),
+      if (config.indexCoherence != null)
+        'indexCoherence': config.indexCoherence!.toJson(),
+    };
+    final indexTuningPtr =
+        indexTuning.isNotEmpty ? jsonEncode(indexTuning).toNativeUtf8() : nullptr;
+    configPtr.ref.indexTuningJson = indexTuningPtr;
+
     if ((Platform.isIOS || Platform.isMacOS) && b.createWithUrlsession != null) {
       _native = b.createWithUrlsession!(configPtr);
     } else {
@@ -187,6 +199,7 @@ class MediaCache {
     if (storageAdapterConfigPtr != nullptr) calloc.free(storageAdapterConfigPtr);
     if (indexAdapterTypePtr != nullptr) calloc.free(indexAdapterTypePtr);
     if (indexAdapterConfigPtr != nullptr) calloc.free(indexAdapterConfigPtr);
+    if (indexTuningPtr != nullptr) calloc.free(indexTuningPtr);
     calloc.free(configPtr);
 
     if (_native == nullptr) {
@@ -1031,6 +1044,16 @@ class MediaCache {
     _checkDisposed();
     if (_useChannel) return _channel!.markActive();
     _bindings!.markActive(_native);
+  }
+
+  /// Flushes coalesced index changes to the backing store now — the explicit
+  /// lifecycle durability point (index-persistence design §5.6). Call from an
+  /// `AppLifecycleState.paused` handler; clean shutdown already flushes on
+  /// [dispose].
+  Future<void> flushIndex() async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.flushIndex();
+    _bindings!.flushIndex(_native);
   }
 
   /// Cancels every in-flight and queued download owned by this cache.

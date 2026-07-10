@@ -90,6 +90,7 @@ export interface Spec extends TurboModule {
   invalidate(instanceId: number, key: string): Promise<void>;
   pin(instanceId: number, key: string): Promise<void>;
   unpin(instanceId: number, key: string): Promise<void>;
+  flushIndex(instanceId: number): Promise<void>;
   invalidateByTag(instanceId: number, tag: string): Promise<number>;
   clear(instanceId: number): Promise<void>;
   stats(instanceId: number): Promise<Object>;

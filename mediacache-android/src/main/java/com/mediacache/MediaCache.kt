@@ -204,6 +204,32 @@ data class VideoPrefetchConfig(
     val fetchAheadSeconds: Long = 0L,
 )
 
+/**
+ * Index write cadence (mirrors the web/C++ `indexPersistence` group —
+ * index-persistence design §5). `mode = "auto"` resolves to coalesced;
+ * `"through"` writes every mutation's record immediately (O(1) per key on
+ * every native index backend).
+ */
+data class IndexPersistenceConfig(
+    val mode: String = "auto",       // "auto" | "coalesced" | "through"
+    val debounceMs: Long = 100,
+    val maxDelayMs: Long = 1000,
+    val maxBatch: Int = 256,
+)
+
+/**
+ * Cross-realm index coherence (mirrors the web/C++ `indexCoherence` group —
+ * index-persistence design §5). [shared] marks this holder as a secondary
+ * realm on a shared index: implies [readThrough] and turns local periodic
+ * sweeps OFF (the designated eviction owner uses `readThrough = true`
+ * WITHOUT `shared`). [staleMs] gates re-read frequency (0 = every read).
+ */
+data class IndexCoherenceConfig(
+    val shared: Boolean = false,
+    val readThrough: Boolean = false,
+    val staleMs: Long = 0,
+)
+
 data class ProactiveSweepConfig(
     val enabled: Boolean = false,
     val targetPercent: Double = 50.0,
@@ -338,6 +364,10 @@ data class CacheConfig(
      */
     val indexAdapterType: String? = null,
     val indexAdapterConfig: Map<String, Any>? = null,
+    /** Index write cadence (index-persistence design §5). Null = defaults. */
+    val indexPersistence: IndexPersistenceConfig? = null,
+    /** Cross-realm index coherence (index-persistence design §5). Null = off. */
+    val indexCoherence: IndexCoherenceConfig? = null,
 )
 
 /**
@@ -1304,6 +1334,16 @@ class MediaCache private constructor(nativePtr: Long) {
         NativeBridge.cancelAllDownloads(nativePtr)
     }
 
+    /**
+     * Flush coalesced index changes to the backing store now — the explicit
+     * lifecycle durability point (index-persistence design §5.6). Call from
+     * `onPause`/`onStop`; clean shutdown already flushes on [destroy].
+     */
+    fun flushIndex() {
+        checkNotDestroyed()
+        NativeBridge.flushIndex(nativePtr)
+    }
+
     fun markActive() {
         checkNotDestroyed()
         NativeBridge.markActive(nativePtr)
@@ -2080,6 +2120,21 @@ class MediaCache private constructor(nativePtr: Long) {
                     config.indexAdapterConfig?.let { m ->
                         put("indexAdapterConfigJson", JSONObject(m).toString())
                     }
+                }
+                config.indexPersistence?.let { p ->
+                    put("indexPersistence", JSONObject().apply {
+                        put("mode", p.mode)
+                        put("debounceMs", p.debounceMs)
+                        put("maxDelayMs", p.maxDelayMs)
+                        put("maxBatch", p.maxBatch)
+                    })
+                }
+                config.indexCoherence?.let { c ->
+                    put("indexCoherence", JSONObject().apply {
+                        put("shared", c.shared)
+                        put("readThrough", c.readThrough)
+                        put("staleMs", c.staleMs)
+                    })
                 }
             }
 

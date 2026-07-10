@@ -349,6 +349,49 @@ export interface CacheConfigBase {
    */
   indexAdapterType?: string;
   indexAdapterConfig?: Record<string, number | string | boolean>;
+
+  /**
+   * Index write cadence (index-persistence design §5). Mirrors the web/C++
+   * `indexPersistence` group. Omitted = coalesced write-back defaults.
+   */
+  indexPersistence?: IndexPersistenceConfig;
+
+  /**
+   * Cross-realm index coherence (index-persistence design §5). Mirrors the
+   * web/C++ `indexCoherence` group. Omitted = off (memory-only reads).
+   */
+  indexCoherence?: IndexCoherenceConfig;
+}
+
+/**
+ * Index write cadence — when in-memory index mutations reach the backing
+ * store. `mode: 'auto'` (default) resolves to coalesced; `'through'` writes
+ * every mutation's record immediately (granular backends; O(1) per key on
+ * every native backend).
+ */
+export interface IndexPersistenceConfig {
+  mode?: 'auto' | 'coalesced' | 'through';
+  /** Coalesce window in ms before a write-back fires. Default 100. */
+  debounceMs?: number;
+  /** Cap so a steady write stream still flushes at least this often. Default 1000. */
+  maxDelayMs?: number;
+  /** Flush after this many pending changes regardless of the timer. Default 256. */
+  maxBatch?: number;
+  /** Web only: flush automatically on pagehide/visibility-hidden. Default true. */
+  flushOnHidden?: boolean;
+}
+
+/**
+ * Cross-realm index coherence — for sharing one backing index across realms
+ * (tab + Service Worker on web; app + extension on native). `shared` marks
+ * this holder as a secondary realm: implies `readThrough` and turns local
+ * periodic sweeps OFF (the designated eviction owner uses `readThrough: true`
+ * WITHOUT `shared`). `staleMs` gates re-read frequency (0 = every read).
+ */
+export interface IndexCoherenceConfig {
+  shared?: boolean;
+  readThrough?: boolean;
+  staleMs?: number;
 }
 
 // ── Per-platform overrides ────────────────────────────────────────────
@@ -1047,6 +1090,12 @@ export interface MediaCachePlugin {
 
   // Sweep / Activity
   markActive(options: { cacheId: string }): Promise<void>;
+  /**
+   * Flush coalesced index changes to the backing store now — the explicit
+   * lifecycle durability point (index-persistence design §5.6). Web also
+   * flushes automatically on pagehide/hidden (`indexPersistence.flushOnHidden`).
+   */
+  flushIndex(options: { cacheId: string }): Promise<void>;
   runProactiveSweep(options: { cacheId: string }): Promise<{ evicted: number }>;
   runIdleSweep(options: { cacheId: string }): Promise<{ evicted: number }>;
   runBackgroundSweep(options: { cacheId: string }): Promise<{ evicted: number }>;
