@@ -1,4 +1,4 @@
-import type { StorageAdapter, ProactiveSweepConfig, IdleCacheDecayConfig } from "./types.js";
+import type { CacheEntry, StorageAdapter, ProactiveSweepConfig, IdleCacheDecayConfig } from "./types.js";
 import type { MetadataStore } from "./metadata-store.js";
 import type { CacheEventEmitter } from "./event-emitter.js";
 import type { PluginRunner } from "./plugin-runner.js";
@@ -159,7 +159,7 @@ export class EvictionManager {
 
     for (const entry of expired) {
       if (entry.etag || entry.lastModified) continue;
-      await this.evict(entry.key, "ttl");
+      await this.evictEntry(entry, "ttl");
     }
   }
 
@@ -185,28 +185,49 @@ export class EvictionManager {
       );
       if (!allowed) break;
 
-      await this.evict(entry.key, this.policyType);
+      await this.evictEntry(entry, this.policyType);
       totalSize -= entrySize;
     }
   }
 
   /**
-   * Evict a single entry by key.
+   * Evict a single entry by key. Top-level keys resolve from the index;
+   * synthetic chunk keys (`<parent>:range:<start>-<end>`) resolve from the
+   * parent's packed table (§9) so callers can still evict one chunk by key.
    */
   async evict(
     key: string,
     reason: string
   ): Promise<void> {
-    const entry = this.metadata.get(key);
-    const freedBytes = entry?.size ?? 0;
+    const entry =
+      this.metadata.get(key) ?? this.metadata.getChunkRow(key) ?? { key };
+    await this.evictEntry(entry, reason);
+  }
 
-    if (entry?.parentKey) {
-      // Evicting a chunk — delete only the chunk's storage
+  /**
+   * Evict a candidate row. Accepts real index entries AND ephemeral chunk rows
+   * from `getEvictionCandidates()` / `getExpired()` (which carry `parentKey` +
+   * `chunkStart`/`chunkEnd` but do not live in the index map).
+   */
+  private async evictEntry(
+    entry: Partial<CacheEntry> & { key: string },
+    reason: string,
+  ): Promise<void> {
+    const key = entry.key;
+    const freedBytes = entry.size ?? 0;
+
+    if (entry.parentKey) {
+      // Evicting a chunk — delete only the chunk's bytes, then its packed-table
+      // record. `storage.delete(key)` reclaims the chunked-mode fragment blob
+      // (same key string); `onChunkEvict` → RangeStore.deleteRange updates the
+      // manifest and handles segmented/sparse shapes.
       await this.storage.delete(key);
       if (this.onChunkEvict && entry.chunkStart != null && entry.chunkEnd != null) {
         await this.onChunkEvict(entry.parentKey, entry.chunkStart, entry.chunkEnd);
       }
-      this.metadata.delete(key);
+      if (entry.chunkStart != null && entry.chunkEnd != null) {
+        this.metadata.removeChunkMeta(entry.parentKey, entry.chunkStart, entry.chunkEnd);
+      }
 
       // Update parent's cached size
       const parent = this.metadata.get(entry.parentKey);
@@ -234,8 +255,8 @@ export class EvictionManager {
           freedBytes: parentFreed,
         });
       }
-    } else if (entry?.evictionGranularity) {
-      // Evicting a video parent — also remove all its chunks
+    } else if (entry.evictionGranularity || (entry.chunks && Object.keys(entry.chunks).length > 0)) {
+      // Evicting a video parent — also remove all its chunks (packed table)
       const chunks = this.metadata.getChunks(key);
       for (const chunk of chunks) {
         await this.storage.delete(chunk.key);
@@ -287,7 +308,7 @@ export class EvictionManager {
       const entry = candidates[0];
       const entrySize = entry.size;
 
-      await this.evict(entry.key, this.policyType);
+      await this.evictEntry(entry, this.policyType);
       totalSize -= entrySize;
       count++;
     }
@@ -313,7 +334,7 @@ export class EvictionManager {
       const entry = candidates[0];
       const entrySize = entry.size;
 
-      await this.evict(entry.key, this.policyType);
+      await this.evictEntry(entry, this.policyType);
       totalSize -= entrySize;
       count++;
     }

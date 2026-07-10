@@ -1,5 +1,7 @@
 import type { StorageAdapter, StorageLayout } from "../../types.js";
+import type { IndexAdapter } from "../../index-storage.js";
 import { mirrorPath, hashedPath, flatPath } from "../../cache-key.js";
+import { IndexedDBIndexAdapter } from "./indexeddb-index.js";
 
 const DEFAULT_DB_NAME = "media-cache";
 const DEFAULT_STORE_NAME = "files";
@@ -200,5 +202,10 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
       this.dbPromise.then((db) => db.close()).catch(() => {});
       this.dbPromise = null;
     }
+  }
+
+  /** Companion granular index in a separate `<dbName>-index` IDB database. */
+  createIndexAdapter(): IndexAdapter {
+    return new IndexedDBIndexAdapter({ dbName: `${this.dbName}-index` });
   }
 }

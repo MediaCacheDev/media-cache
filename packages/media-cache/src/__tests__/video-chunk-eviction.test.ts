@@ -11,55 +11,15 @@ import type { CacheEntry } from "../types.js";
  * Integration tests for the RangeStore ↔ MetadataStore bridge.
  *
  * Verifies that video byte-range fragments written via RangeStore are
- * tracked as MetadataStore chunk entries, enabling chunk-level eviction
- * to act on real video data.
+ * tracked in the parent's packed chunk table (§9 — the single source of
+ * truth for chunk metadata), enabling chunk-level eviction to act on real
+ * video data.
  */
 
 const RANGE_PREFIX = ":range:";
 
 function makeChunkKey(parentKey: string, start: number, end: number): string {
   return `${parentKey}${RANGE_PREFIX}${start}-${end}`;
-}
-
-function createChunkEntry(
-  parentKey: string,
-  start: number,
-  end: number,
-  chunkIndex: number
-): CacheEntry {
-  const key = makeChunkKey(parentKey, start, end);
-  const now = Date.now();
-  return {
-    key,
-    url: parentKey,
-    filename: key,
-    size: end - start,
-    contentType: null,
-    etag: null,
-    lastModified: null,
-    createdAt: now,
-    lastAccessedAt: now,
-    expiresAt: null,
-    ttl: null,
-    strategy: "cache-first",
-    tags: [],
-    version: null,
-    storedHash: null,
-    headers: {},
-    bytesReceived: end - start,
-    totalBytes: null,
-    complete: true,
-    stale: false,
-    signedUrlExpiresAt: null,
-    swrExpiresAt: null,
-    score: 1.0,
-    accessCount: 1,
-    pinned: false,
-    parentKey,
-    chunkIndex,
-    chunkStart: start,
-    chunkEnd: end,
-  };
 }
 
 function createParentEntry(
@@ -144,9 +104,8 @@ describe("Video chunk eviction — RangeStore ↔ MetadataStore bridge", () => {
       new Uint8Array(data).fill(i + 1);
 
       await rangeStore.writeRange(VIDEO_KEY, start, data);
-
-      const chunk = createChunkEntry(VIDEO_KEY, start, end, i);
-      metadata.set(chunk.key, chunk);
+      // Packed table only (§9) — no per-chunk index entries.
+      metadata.upsertChunkMeta(VIDEO_KEY, start, end);
     }
 
     // Update parent size to reflect total stored bytes (mirrors aggregateParent)
@@ -157,9 +116,9 @@ describe("Video chunk eviction — RangeStore ↔ MetadataStore bridge", () => {
     metadata.set(VIDEO_KEY, p);
   }
 
-  // ─── Chunk metadata entries ────────────────────────────────
+  // ─── Chunk metadata (packed table) ─────────────────────────
 
-  it("chunk metadata entries have correct parentKey and byte ranges", async () => {
+  it("synthesized chunk rows have correct parentKey and byte ranges", async () => {
     await writeVideoChunks(4);
 
     const chunks = metadata.getChunks(VIDEO_KEY);
@@ -167,14 +126,15 @@ describe("Video chunk eviction — RangeStore ↔ MetadataStore bridge", () => {
 
     for (let i = 0; i < 4; i++) {
       expect(chunks[i].parentKey).toBe(VIDEO_KEY);
-      expect(chunks[i].chunkIndex).toBe(i);
       expect(chunks[i].chunkStart).toBe(i * CHUNK_SIZE);
       expect(chunks[i].chunkEnd).toBe((i + 1) * CHUNK_SIZE);
       expect(chunks[i].size).toBe(CHUNK_SIZE);
     }
+    // Chunks are not separate index entries — one entry for the whole video.
+    expect(metadata.size).toBe(1);
   });
 
-  it("chunk metadata key matches RangeStore storage key format", async () => {
+  it("synthesized chunk key matches RangeStore storage key format", async () => {
     await writeVideoChunks(2);
 
     const chunks = metadata.getChunks(VIDEO_KEY);

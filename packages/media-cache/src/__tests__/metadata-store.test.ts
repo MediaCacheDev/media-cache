@@ -275,26 +275,45 @@ describe("MetadataStore — persist / load", () => {
     expect(loaded.pinned).toBe(false);
   });
 
-  it("preserves chunk fields through persist/load", async () => {
+  it("preserves the packed chunk table through persist/load", async () => {
     const indexStorage = new MemoryIndexAdapter();
     const s1 = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
-    const chunk = makeEntry("chunk:0-1024", {
-      parentKey: "video.mp4",
-      chunkIndex: 0,
-      chunkStart: 0,
-      chunkEnd: 1024,
-      evictionGranularity: "chunk",
-    });
-    s1.set("chunk:0-1024", chunk);
+    s1.set(
+      "video.mp4",
+      makeEntry("video.mp4", { evictionGranularity: "chunk" }),
+    );
+    s1.upsertChunkMeta("video.mp4", 0, 1024, 111, 60);
+    s1.upsertChunkMeta("video.mp4", 1024, 2048, 222);
     await s1.persist();
 
     const s2 = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
     await s2.load();
-    const loaded = s2.get("chunk:0-1024")!;
-    expect(loaded.parentKey).toBe("video.mp4");
-    expect(loaded.chunkIndex).toBe(0);
-    expect(loaded.chunkStart).toBe(0);
-    expect(loaded.chunkEnd).toBe(1024);
+    const loaded = s2.get("video.mp4")!;
+    expect(Object.keys(loaded.chunks ?? {}).sort()).toEqual([
+      "0-1024",
+      "1024-2048",
+    ]);
+    expect(loaded.chunks!["0-1024"].ttl).toBe(60);
+    expect(loaded.chunks!["0-1024"].offset).toBe(0);
+    expect(loaded.chunks!["1024-2048"].length).toBe(1024);
+  });
+
+  it("drops legacy per-chunk child rows at load (pre-release clean break)", async () => {
+    const indexStorage = new MemoryIndexAdapter();
+    const legacyRows = [
+      makeEntry("video.mp4", { evictionGranularity: "chunk" }),
+      makeEntry("video.mp4:range:0-1024", {
+        parentKey: "video.mp4",
+        chunkStart: 0,
+        chunkEnd: 1024,
+      }),
+    ];
+    await indexStorage.setBlob("__meta_index__", JSON.stringify(legacyRows));
+
+    const store = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
+    await store.load();
+    expect(store.has("video.mp4")).toBe(true);
+    expect(store.has("video.mp4:range:0-1024")).toBe(false);
   });
 });
 
@@ -583,61 +602,66 @@ describe("MetadataStore — upsertStreamingEntry", () => {
 
 // ─── Chunk Helpers ───────────────────────────────────────────
 
-describe("MetadataStore — chunk helpers", () => {
+describe("MetadataStore — chunk helpers (packed table, §9)", () => {
   let store: MetadataStore;
 
   beforeEach(() => {
     ({ store } = makeStore());
     store.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
-    store.set("c0", makeEntry("c0", { parentKey: "video", chunkIndex: 0, size: 100 }));
-    store.set("c1", makeEntry("c1", { parentKey: "video", chunkIndex: 1, size: 200 }));
-    store.set("c2", makeEntry("c2", { parentKey: "video", chunkIndex: 2, size: 300 }));
+    // Packed table is the single source of truth — no per-chunk child rows.
+    store.upsertChunkMeta("video", 0, 100);
+    store.upsertChunkMeta("video", 100, 300);
+    store.upsertChunkMeta("video", 300, 600);
     store.set("other", makeEntry("other"));
   });
 
-  it("getChunks returns sorted by chunkIndex", () => {
+  it("getChunks synthesizes rows from the packed table sorted by offset", () => {
     const chunks = store.getChunks("video");
-    expect(chunks.map((c) => c.key)).toEqual(["c0", "c1", "c2"]);
+    expect(chunks.map((c) => c.key)).toEqual([
+      "video:range:0-100",
+      "video:range:100-300",
+      "video:range:300-600",
+    ]);
+    expect(chunks.map((c) => c.size)).toEqual([100, 200, 300]);
+    expect(chunks.every((c) => c.parentKey === "video")).toBe(true);
+    expect(chunks[1].chunkStart).toBe(100);
+    expect(chunks[1].chunkEnd).toBe(300);
   });
 
   it("getChunks returns empty for non-parent", () => {
     expect(store.getChunks("other")).toEqual([]);
   });
 
-  it("removeChunks removes all chunks for parent", () => {
+  it("synthesized chunk rows do NOT live in the index map", () => {
+    expect(store.has("video:range:0-100")).toBe(false);
+    expect(store.size).toBe(2); // video + other only
+  });
+
+  it("removeChunks drops the whole packed table", () => {
     store.removeChunks("video");
     expect(store.getChunks("video")).toEqual([]);
-    expect(store.has("c0")).toBe(false);
-    expect(store.has("c1")).toBe(false);
-    expect(store.has("c2")).toBe(false);
+    expect(store.get("video")!.chunks).toBeUndefined();
     expect(store.has("video")).toBe(true);
   });
 
-  it("isChunkEntry returns true for entries with parentKey", () => {
-    expect(store.isChunkEntry("c0")).toBe(true);
-    expect(store.isChunkEntry("video")).toBe(false);
-    expect(store.isChunkEntry("other")).toBe(false);
-    expect(store.isChunkEntry("missing")).toBe(false);
-  });
-
-  it("getAllTopLevel excludes chunk entries", () => {
+  it("getAllTopLevel / getTopLevelCount see one entry per video", () => {
     const top = store.getAllTopLevel();
     expect(top.map((e) => e.key).sort()).toEqual(["other", "video"]);
-  });
-
-  it("getTopLevelCount excludes chunks", () => {
     expect(store.getTopLevelCount()).toBe(2);
   });
 });
 
 // ─── aggregateParent ─────────────────────────────────────────
 
-describe("MetadataStore — aggregateParent", () => {
+describe("MetadataStore — aggregateParent (packed table)", () => {
   it("aggregates chunk sizes into parent", () => {
     const { store } = makeStore();
-    store.set("video", makeEntry("video", { totalBytes: 600, evictionGranularity: "chunk" }));
-    store.set("c0", makeEntry("c0", { parentKey: "video", chunkIndex: 0, size: 200, score: 1, accessCount: 2 }));
-    store.set("c1", makeEntry("c1", { parentKey: "video", chunkIndex: 1, size: 400, score: 2, accessCount: 3 }));
+    const video = makeEntry("video", { totalBytes: 600, evictionGranularity: "chunk" });
+    video.chunks = {
+      "0-200": { offset: 0, length: 200, lastAccessedAt: 1, accessCount: 2, score: 1, createdAt: 1 },
+      "200-600": { offset: 200, length: 400, lastAccessedAt: 1, accessCount: 3, score: 2, createdAt: 1 },
+    };
+    store.set("video", video);
 
     const agg = store.aggregateParent("video")!;
     expect(agg.size).toBe(600);
@@ -655,7 +679,7 @@ describe("MetadataStore — aggregateParent", () => {
   it("reports incomplete when totalBytes not reached", () => {
     const { store } = makeStore();
     store.set("video", makeEntry("video", { totalBytes: 1000 }));
-    store.set("c0", makeEntry("c0", { parentKey: "video", chunkIndex: 0, size: 300 }));
+    store.upsertChunkMeta("video", 0, 300);
 
     const agg = store.aggregateParent("video")!;
     expect(agg.complete).toBe(false);
@@ -665,7 +689,7 @@ describe("MetadataStore — aggregateParent", () => {
   it("reports incomplete when totalBytes is null", () => {
     const { store } = makeStore();
     store.set("video", makeEntry("video", { totalBytes: null }));
-    store.set("c0", makeEntry("c0", { parentKey: "video", chunkIndex: 0, size: 300 }));
+    store.upsertChunkMeta("video", 0, 300);
 
     const agg = store.aggregateParent("video")!;
     expect(agg.complete).toBe(false);
@@ -674,8 +698,8 @@ describe("MetadataStore — aggregateParent", () => {
   it("uses max lastAccessedAt from parent and chunks", () => {
     const { store } = makeStore();
     store.set("video", makeEntry("video", { lastAccessedAt: 100 }));
-    store.set("c0", makeEntry("c0", { parentKey: "video", lastAccessedAt: 50 }));
-    store.set("c1", makeEntry("c1", { parentKey: "video", lastAccessedAt: 200 }));
+    store.upsertChunkMeta("video", 0, 10, 50);
+    store.upsertChunkMeta("video", 10, 20, 200);
 
     const agg = store.aggregateParent("video")!;
     expect(agg.lastAccessedAt).toBe(200);
@@ -694,21 +718,30 @@ describe("MetadataStore — getEvictionCandidates", () => {
     expect(candidates.map((e) => e.key)).toEqual(["normal"]);
   });
 
-  it("excludes chunk-mode parents (chunks are candidates instead)", () => {
+  it("excludes chunk-mode parents (packed-table chunks are candidates instead)", () => {
     const { store } = makeStore();
     store.set("video", makeEntry("video", { evictionGranularity: "chunk", lastAccessedAt: 1 }));
-    store.set("c0", makeEntry("c0", { parentKey: "video", lastAccessedAt: 1 }));
+    store.upsertChunkMeta("video", 0, 100, 1);
 
     const candidates = store.getEvictionCandidates(10);
-    expect(candidates.map((e) => e.key)).toEqual(["c0"]);
+    expect(candidates.map((e) => e.key)).toEqual(["video:range:0-100"]);
+    expect(candidates[0].parentKey).toBe("video");
   });
 
   it("excludes chunks when parent is pinned", () => {
     const { store } = makeStore();
     store.set("video", makeEntry("video", { evictionGranularity: "chunk", pinned: true }));
-    store.set("c0", makeEntry("c0", { parentKey: "video" }));
+    store.upsertChunkMeta("video", 0, 100);
 
     expect(store.getEvictionCandidates(10)).toEqual([]);
+  });
+
+  it("excludes chunks when parent is protected (in-flight)", () => {
+    const { store } = makeStore();
+    store.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    store.upsertChunkMeta("video", 0, 100);
+
+    expect(store.getEvictionCandidates(10, (k) => k === "video")).toEqual([]);
   });
 
   it("sorts by lastAccessedAt (LRU) by default", () => {

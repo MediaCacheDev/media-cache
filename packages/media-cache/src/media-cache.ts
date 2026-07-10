@@ -203,8 +203,17 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   const cacheName = config.name ?? "default";
   const unregisterNamespace = registerCacheNamespace(storageInitial, cacheName);
   config = { ...config, storage: createNamespacedStorageAdapter(config.storage, cacheName) };
-  const namespacedIndexStorage = config.indexStorage
-    ? createNamespacedIndexAdapter(config.indexStorage, cacheName)
+  // Index resolution (storage-vs-index design §8 Phase 2):
+  //   explicit `indexStorage` → the data adapter's companion granular index
+  //   (`createIndexAdapter()`, same backend family at its max tier, separate
+  //   bucket/db/dir) → blob-tier wrapper over the data storage (inside
+  //   MetadataStore). Derived from the ORIGINAL adapter (pre-namespace/tee
+  //   wrapping) and then namespaced, so multiple caches sharing one backend
+  //   stay isolated.
+  const resolvedIndexStorage =
+    config.indexStorage ?? storageInitial.createIndexAdapter?.();
+  const namespacedIndexStorage = resolvedIndexStorage
+    ? createNamespacedIndexAdapter(resolvedIndexStorage, cacheName)
     : undefined;
 
   const emitter = new CacheEventEmitter();
@@ -275,7 +284,6 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   // Composite/member primitive (cache.composite). Reuses the same storage,
   // RangeStore machinery, and metadata-backed parent/chunk eviction as
   // streaming entries — members are just id-addressed chunks under one parent.
-  const RANGE_PREFIX = ":range:";
   const compositeManager = createCompositeManager({
     storage: config.storage,
     defaultStorageMode: config.videoStorageMode,
@@ -324,35 +332,17 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       metadata.set(parentKey, entry);
     },
     onChunkWritten(parentKey, start, end, ttlSec) {
-      const now = Date.now();
-      // Packed chunk table on the parent (design §6): one record per cached
-      // chunk keyed by byte-window, carrying full eviction stats — the
-      // row-explosion-free target shape, mirrored by the native core. Maintained
-      // here alongside the legacy child rows; Phase 3 switches eviction onto this
-      // table and stops materialising child rows.
-      metadata.upsertChunkMeta(parentKey, start, end, now, ttlSec);
-
-      const chunkKey = `${parentKey}${RANGE_PREFIX}${start}-${end}`;
-      const existing = metadata.get(chunkKey);
-      if (existing) {
-        existing.lastAccessedAt = now;
-        metadata.set(chunkKey, existing);
-        return;
-      }
-      const chunkEntry = metadata.createEntry(chunkKey, parentKey, chunkKey, {
-        size: end - start,
-        ...(ttlSec != null ? { ttl: ttlSec } : {}),
-      });
-      chunkEntry.parentKey = parentKey;
-      chunkEntry.chunkStart = start;
-      chunkEntry.chunkEnd = end;
-      chunkEntry.createdAt = now;
-      chunkEntry.lastAccessedAt = now;
-      metadata.set(chunkKey, chunkEntry);
+      // Packed chunk table on the parent (design §6, §9): one record per cached
+      // chunk keyed by byte-window, carrying full eviction stats — the SINGLE
+      // source of truth for chunk metadata (no per-chunk child rows). Eviction
+      // candidates and listChunks() are synthesized from it; tier-2 index
+      // adapters persist each record O(1) via putChunk.
+      metadata.upsertChunkMeta(parentKey, start, end, Date.now(), ttlSec);
+      metadata.schedulePersist();
     },
     onChunkEvicted(parentKey, start, end) {
       metadata.removeChunkMeta(parentKey, start, end);
-      metadata.delete(`${parentKey}${RANGE_PREFIX}${start}-${end}`);
+      metadata.schedulePersist();
     },
   });
 
@@ -1641,31 +1631,24 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     _fetcher: fetcher,
     _config: config,
     isServiceWorkerControlled: swControlled,
-    _registerVideoChunk(parentKey: string, url: string, start: number, end: number, chunkIndex: number): void {
-      const RANGE_PREFIX = ":range:";
-      const chunkKey = `${parentKey}${RANGE_PREFIX}${start}-${end}`;
+    _registerVideoChunk(parentKey: string, url: string, start: number, end: number, _chunkIndex: number): void {
+      // Packed table only (§9): the progressive/MSE path now records chunks the
+      // same way the composite path does — previously it materialised child
+      // rows and never populated the packed table, leaving the two video paths
+      // inconsistent.
       metadata.upsertStreamingEntry(parentKey, url, null, {
         evictionGranularity: "chunk",
         chunkType: "progressive",
       });
-      const now = Date.now();
-      const chunkEntry = metadata.createEntry(chunkKey, url, chunkKey, {
-        size: end - start,
-      });
-      chunkEntry.parentKey = parentKey;
-      chunkEntry.chunkIndex = chunkIndex;
-      chunkEntry.chunkStart = start;
-      chunkEntry.chunkEnd = end;
-      chunkEntry.createdAt = now;
-      chunkEntry.lastAccessedAt = now;
-      metadata.set(chunkKey, chunkEntry);
+      metadata.upsertChunkMeta(parentKey, start, end);
+      metadata.schedulePersist();
 
       // Streamed writes never reach the inline enforceSizeLimit() that get()/
       // put() run after storing, so a long stream could balloon past the budget
       // until the next get/put or background sweep. Enforce here too, coalesced
       // to once per ~chunk of new bytes. `parentKey` is protected from eviction
       // for a short window (recentStreamWrites) so we never delete mid-write.
-      recentStreamWrites.set(parentKey, now);
+      recentStreamWrites.set(parentKey, Date.now());
       streamBytesSinceEnforce += Math.max(0, end - start);
       if (streamBytesSinceEnforce >= STREAM_ENFORCE_BYTES) {
         streamBytesSinceEnforce = 0;

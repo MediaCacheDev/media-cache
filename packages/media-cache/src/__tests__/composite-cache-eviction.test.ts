@@ -7,11 +7,13 @@ import type { MediaCache } from "../types.js";
 /**
  * Phase 1.7 — eviction wiring through the real cache.
  *
- * Member writes register a parent entry plus per-chunk metadata entries (so the
- * eviction engine can target individual chunks), and dropping a chunk's bytes
- * via `RangeStore.deleteRange` — exactly what the eviction engine's chunk-evict
- * callback does — flips the affected member to `present:false` while leaving its
- * neighbours intact, because presence is derived from RangeStore coverage.
+ * Member writes register ONE parent entry whose packed chunk table (§9) is the
+ * single source of truth for per-chunk metadata (no per-chunk child rows — the
+ * eviction engine synthesizes candidates from the table), and dropping a
+ * chunk's bytes via `RangeStore.deleteRange` — exactly what the eviction
+ * engine's chunk-evict callback does — flips the affected member to
+ * `present:false` while leaving its neighbours intact, because presence is
+ * derived from RangeStore coverage.
  */
 
 function ramp(len: number, base = 0): ArrayBuffer {
@@ -31,14 +33,23 @@ describe("composite eviction through the real cache", () => {
     cache = createMediaCache({ storage, request: vi.fn() });
   });
 
-  it("registers a parent entry and per-chunk metadata entries for members", async () => {
+  it("registers a parent entry with packed chunk records for members (no child rows)", async () => {
     const m = cache.composite(KEY, { composite: { format: "hls" } }).members();
     await m.write("a", ramp(4)); // [0,4)
     await m.write("b", ramp(6)); // [4,10)
 
     expect(cache.getEntrySync(KEY)).not.toBeNull();
-    expect(cache.getEntrySync(`${KEY}:range:0-4`)).not.toBeNull();
-    expect(cache.getEntrySync(`${KEY}:range:4-10`)).not.toBeNull();
+    // §9: chunk metadata lives ONLY in the parent's packed table — per-chunk
+    // index entries are never materialised.
+    expect(cache.getEntrySync(`${KEY}:range:0-4`)).toBeNull();
+    expect(cache.getEntrySync(`${KEY}:range:4-10`)).toBeNull();
+    const chunks = cache.getEntrySync(KEY)!.chunks!;
+    expect(Object.keys(chunks).sort()).toEqual(["0-4", "4-10"]);
+    // The eviction surface still sees per-chunk rows, synthesized on demand.
+    expect((await cache.listChunks(KEY)).map((c) => c.key)).toEqual([
+      `${KEY}:range:0-4`,
+      `${KEY}:range:4-10`,
+    ]);
   });
 
   it("deleteRange (eviction callback) flips the member to present:false", async () => {

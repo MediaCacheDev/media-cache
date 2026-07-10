@@ -1,6 +1,7 @@
 import type {
   CacheEntry,
   CacheStrategy,
+  ChunkMeta,
   StorageAdapter,
   IndexPersistenceConfig,
 } from "./types.js";
@@ -13,6 +14,23 @@ const log = createNamespacedLogger("metadata");
 
 const METADATA_PREFIX = "__meta__:";
 const DEFAULT_INDEX_KEY = "__meta_index__";
+
+/**
+ * Pre-§9 indexes materialised one `CacheEntry` per chunk
+ * (`<parent>:range:<s>-<e>` with `parentKey` set) alongside the packed table.
+ * The packed table is the single source of truth now; stale persisted child
+ * rows are dropped at load (pre-release clean break, no migration).
+ */
+function isLegacyChildRow(entry: CacheEntry): boolean {
+  return entry.parentKey != null && entry.parentKey !== "";
+}
+
+/** Tier-2 parent record: chunks are their own records — never embed the table. */
+function stripChunks(entry: CacheEntry): CacheEntry {
+  if (!entry.chunks) return entry;
+  const { chunks: _chunks, ...rest } = entry;
+  return rest as CacheEntry;
+}
 
 /** Resolved cadence after defaults (design §9.6). */
 interface ResolvedPersistence {
@@ -47,12 +65,23 @@ export class MetadataStore {
   private dirtyKeys = new Set<string>();
   /** Keys removed since the last flush (delete/clear/chunk removal). */
   private removedKeys = new Set<string>();
+  /**
+   * Tier-2 only: packed-table chunk ids changed / removed since the last flush,
+   * grouped by parent. A chunk mutation on a tier-2 backend dirties ONLY its
+   * chunk record — never the parent entry — so a segment write persists as one
+   * O(1) `putChunk` instead of re-putting the parent's whole table (§9 of
+   * storage-vs-index-what-lives-where.md).
+   */
+  private dirtyChunks = new Map<string, Set<string>>();
+  private removedChunks = new Map<string, Set<string>>();
   private indexStorage: IndexAdapter;
   private evictionPolicy: EvictionPolicy | null = null;
   readonly indexKey: string;
 
   /** Whether the index adapter supports per-record writes (tier 1). */
   private readonly granular: boolean;
+  /** Whether the index adapter supports per-chunk records (tier 2). */
+  private readonly chunksGranular: boolean;
   private readonly persistence: ResolvedPersistence;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private firstDirtyAt = 0;
@@ -72,6 +101,12 @@ export class MetadataStore {
       this.indexStorage.capabilities.granularEntries === true &&
       typeof this.indexStorage.putEntry === "function" &&
       typeof this.indexStorage.iterate === "function";
+    this.chunksGranular =
+      this.granular &&
+      this.indexStorage.capabilities.granularChunks === true &&
+      typeof this.indexStorage.putChunk === "function" &&
+      typeof this.indexStorage.deleteChunk === "function" &&
+      typeof this.indexStorage.getChunks === "function";
 
     let mode = persistence?.mode ?? DEFAULT_PERSISTENCE.mode;
     // `through` is only honoured on granular backends — on a blob store it would
@@ -99,15 +134,55 @@ export class MetadataStore {
   private markRemoved(key: string): void {
     this.removedKeys.add(key);
     this.dirtyKeys.delete(key);
+    // A removed parent's chunk records go with it (adapter deleteEntry does not
+    // cascade into the tier-2 chunk store).
+    if (this.chunksGranular) {
+      this.dirtyChunks.delete(key);
+      const entry = this.cache.get(key);
+      const ids = entry?.chunks ? Object.keys(entry.chunks) : [];
+      if (ids.length > 0) {
+        const removed = this.removedChunks.get(key) ?? new Set<string>();
+        for (const id of ids) removed.add(id);
+        this.removedChunks.set(key, removed);
+      }
+    }
+  }
+
+  /** Tier-2: mark one packed-table chunk changed (does NOT dirty the parent). */
+  private markChunkDirty(parentKey: string, chunkId: string): void {
+    const dirty = this.dirtyChunks.get(parentKey) ?? new Set<string>();
+    dirty.add(chunkId);
+    this.dirtyChunks.set(parentKey, dirty);
+    this.removedChunks.get(parentKey)?.delete(chunkId);
+  }
+
+  /** Tier-2: mark one packed-table chunk removed (does NOT dirty the parent). */
+  private markChunkRemoved(parentKey: string, chunkId: string): void {
+    const removed = this.removedChunks.get(parentKey) ?? new Set<string>();
+    removed.add(chunkId);
+    this.removedChunks.set(parentKey, removed);
+    this.dirtyChunks.get(parentKey)?.delete(chunkId);
+  }
+
+  private get pendingChunkCount(): number {
+    let n = 0;
+    for (const s of this.dirtyChunks.values()) n += s.size;
+    for (const s of this.removedChunks.values()) n += s.size;
+    return n;
   }
 
   /** Anything pending a write-back. */
   private get hasPending(): boolean {
-    return this.dirtyKeys.size > 0 || this.removedKeys.size > 0;
+    return (
+      this.dirtyKeys.size > 0 ||
+      this.removedKeys.size > 0 ||
+      this.dirtyChunks.size > 0 ||
+      this.removedChunks.size > 0
+    );
   }
 
   private get pendingCount(): number {
-    return this.dirtyKeys.size + this.removedKeys.size;
+    return this.dirtyKeys.size + this.removedKeys.size + this.pendingChunkCount;
   }
 
   /**
@@ -142,7 +217,20 @@ export class MetadataStore {
     if (this.granular && this.indexStorage.iterate) {
       try {
         for await (const entry of this.indexStorage.iterate()) {
+          // Pre-§9 indexes persisted per-chunk child rows; the packed table is
+          // the single source of truth now — drop them (pre-release clean break).
+          if (isLegacyChildRow(entry)) continue;
           this.cache.set(entry.key, this.hydrate(entry));
+        }
+        // Tier-2: parent records are persisted WITHOUT their packed chunk
+        // table (each chunk is its own record); rehydrate per chunk-bearing
+        // parent — one indexed query per video.
+        if (this.chunksGranular) {
+          for (const entry of this.cache.values()) {
+            if (!entry.evictionGranularity && !entry.chunkType) continue;
+            const chunks = await this.indexStorage.getChunks!(entry.key);
+            if (Object.keys(chunks).length > 0) entry.chunks = chunks;
+          }
         }
       } catch (err) {
         log.warn("Failed to load granular index — starting fresh:", String(err));
@@ -157,6 +245,7 @@ export class MetadataStore {
     try {
       const entries: CacheEntry[] = JSON.parse(json);
       for (const entry of entries) {
+        if (isLegacyChildRow(entry)) continue;
         this.cache.set(entry.key, this.hydrate(entry));
       }
     } catch (err) {
@@ -188,8 +277,34 @@ export class MetadataStore {
       }
       for (const key of dirty) {
         const entry = this.cache.get(key);
-        if (entry) await this.indexStorage.putEntry?.(entry);
-        else await this.indexStorage.deleteEntry?.(key); // upserted then gone
+        if (entry) {
+          // Tier-2: chunks are their own records — strip the packed table from
+          // the parent record or every parent touch would rewrite all of it.
+          await this.indexStorage.putEntry?.(
+            this.chunksGranular ? stripChunks(entry) : entry,
+          );
+        } else {
+          await this.indexStorage.deleteEntry?.(key); // upserted then gone
+        }
+      }
+      if (this.chunksGranular) {
+        const dirtyChunks = [...this.dirtyChunks];
+        const removedChunks = [...this.removedChunks];
+        this.dirtyChunks.clear();
+        this.removedChunks.clear();
+        for (const [parentKey, ids] of removedChunks) {
+          for (const id of ids) {
+            await this.indexStorage.deleteChunk!(parentKey, id);
+          }
+        }
+        for (const [parentKey, ids] of dirtyChunks) {
+          const table = this.cache.get(parentKey)?.chunks;
+          for (const id of ids) {
+            const meta = table?.[id];
+            if (meta) await this.indexStorage.putChunk!(parentKey, id, meta);
+            else await this.indexStorage.deleteChunk!(parentKey, id);
+          }
+        }
       }
       return;
     }
@@ -251,8 +366,10 @@ export class MetadataStore {
   }
 
   delete(key: string): void {
-    this.cache.delete(key);
+    // Mark first: markRemoved cascades the parent's packed-table chunk ids
+    // (tier-2) and needs the entry still present to read them.
     this.markRemoved(key);
+    this.cache.delete(key);
   }
 
   has(key: string): boolean {
@@ -340,19 +457,90 @@ export class MetadataStore {
     return this.getAll().filter((e) => regex.test(e.key) || regex.test(e.url));
   }
 
+  /**
+   * A parent's cached chunks as ephemeral `CacheEntry`-shaped rows synthesized
+   * from the packed table (§9) — the SINGLE source of truth for chunk metadata.
+   * Same key shape as the old materialised child rows
+   * (`<parent>:range:<start>-<end>`), so `listChunks()` and the eviction
+   * policies see an unchanged surface. Sorted by byte offset. The rows are NOT
+   * in the index map — mutate chunks via `upsertChunkMeta`/`removeChunkMeta`.
+   */
   getChunks(parentKey: string): CacheEntry[] {
-    return this.getAll()
-      .filter((e) => e.parentKey === parentKey)
-      .sort((a, b) => (a.chunkIndex ?? 0) - (b.chunkIndex ?? 0));
+    const parent = this.cache.get(parentKey);
+    if (!parent?.chunks) return [];
+    const sorted = Object.entries(parent.chunks).sort(
+      (a, b) => a[1].offset - b[1].offset,
+    );
+    return sorted.map(([id, meta], i) =>
+      this.synthesizeChunkRow(parent, id, meta, i),
+    );
   }
 
+  /**
+   * Resolve a synthetic chunk key (`<parent>:range:<start>-<end>`) back to its
+   * packed-table row, for callers that address chunks by key (e.g. a manual
+   * `evict()` of one chunk). Returns `null` when the window isn't cached.
+   */
+  getChunkRow(key: string): CacheEntry | null {
+    const m = /^(.+):range:(\d+)-(\d+)$/.exec(key);
+    if (!m) return null;
+    const parent = this.cache.get(m[1]);
+    const meta = parent?.chunks?.[`${m[2]}-${m[3]}`];
+    if (!parent || !meta) return null;
+    return this.synthesizeChunkRow(parent, `${m[2]}-${m[3]}`, meta, 0);
+  }
+
+  /** One packed-table chunk as an ephemeral `CacheEntry`-shaped row. */
+  private synthesizeChunkRow(
+    parent: CacheEntry,
+    chunkId: string,
+    meta: ChunkMeta,
+    index: number,
+  ): CacheEntry {
+    return {
+      key: `${parent.key}:range:${chunkId}`,
+      url: parent.url,
+      filename: `${parent.key}:range:${chunkId}`,
+      size: meta.length,
+      contentType: null,
+      etag: null,
+      lastModified: null,
+      createdAt: meta.createdAt,
+      lastAccessedAt: meta.lastAccessedAt,
+      expiresAt: meta.ttl != null ? meta.createdAt + meta.ttl * 1000 : null,
+      ttl: meta.ttl ?? null,
+      strategy: parent.strategy,
+      tags: [],
+      version: null,
+      storedHash: null,
+      headers: {},
+      bytesReceived: meta.length,
+      totalBytes: meta.length,
+      complete: true,
+      stale: false,
+      swrExpiresAt: null,
+      signedUrlExpiresAt: null,
+      score: meta.score ?? 0,
+      accessCount: meta.accessCount,
+      pinned: parent.pinned,
+      parentKey: parent.key,
+      chunkIndex: index,
+      chunkStart: meta.offset,
+      chunkEnd: meta.offset + meta.length,
+    };
+  }
+
+  /** Drop a parent's whole packed table (all chunk records with it). */
   removeChunks(parentKey: string): void {
-    for (const [key, entry] of this.cache) {
-      if (entry.parentKey === parentKey) {
-        this.cache.delete(key);
-        this.markRemoved(key);
+    const parent = this.cache.get(parentKey);
+    if (!parent?.chunks) return;
+    if (this.chunksGranular) {
+      for (const id of Object.keys(parent.chunks)) {
+        this.markChunkRemoved(parentKey, id);
       }
     }
+    delete parent.chunks;
+    if (!this.chunksGranular) this.markDirty(parentKey);
   }
 
   getAllTopLevel(): CacheEntry[] {
@@ -365,11 +553,6 @@ export class MetadataStore {
       if (!entry.parentKey) count++;
     }
     return count;
-  }
-
-  isChunkEntry(key: string): boolean {
-    const entry = this.cache.get(key);
-    return !!entry?.parentKey;
   }
 
   /**
@@ -399,62 +582,39 @@ export class MetadataStore {
       ...(ttlSec != null ? { ttl: ttlSec } : prev?.ttl != null ? { ttl: prev.ttl } : {}),
       createdAt: prev?.createdAt ?? now,
     };
-    this.markDirty(parentKey);
+    // Tier-2: one O(1) chunk record — the parent entry is untouched. Otherwise
+    // the table rides the parent record / index blob, so dirty the parent.
+    if (this.chunksGranular) this.markChunkDirty(parentKey, id);
+    else this.markDirty(parentKey);
   }
 
   /** Drop a chunk from a composite parent's packed chunk table. */
   removeChunkMeta(parentKey: string, start: number, end: number): void {
     const parent = this.cache.get(parentKey);
     if (!parent?.chunks) return;
-    if (delete parent.chunks[`${start}-${end}`]) this.markDirty(parentKey);
+    const id = `${start}-${end}`;
+    if (delete parent.chunks[id]) {
+      if (this.chunksGranular) this.markChunkRemoved(parentKey, id);
+      else this.markDirty(parentKey);
+    }
   }
 
   aggregateParent(parentKey: string): CacheEntry | null {
     const parent = this.cache.get(parentKey);
     if (!parent) return null;
 
-    // Prefer the packed chunk table when present (design §6) — the native core
-    // does the same. Falls through to the legacy child-row scan for entries that
-    // predate the packed table or that still materialise child rows.
-    const packed = parent.chunks;
-    if (packed && Object.keys(packed).length > 0) {
-      let totalCached = 0;
-      let maxAccess = parent.lastAccessedAt;
-      let totalAccessCount = 0;
-      let totalScore = 0;
-      for (const c of Object.values(packed)) {
-        totalCached += c.length;
-        if (c.lastAccessedAt > maxAccess) maxAccess = c.lastAccessedAt;
-        totalAccessCount += c.accessCount;
-        totalScore += c.score ?? 0;
-      }
-      return {
-        ...parent,
-        size: totalCached,
-        bytesReceived: totalCached,
-        lastAccessedAt: maxAccess,
-        accessCount: totalAccessCount,
-        score: totalScore,
-        complete:
-          parent.totalBytes != null && parent.totalBytes > 0
-            ? totalCached >= parent.totalBytes
-            : false,
-      };
-    }
-
-    const chunks = this.getChunks(parentKey);
+    // The packed chunk table is the single source of truth (§9) — the native
+    // core aggregates the same way.
     let totalCached = 0;
     let maxAccess = parent.lastAccessedAt;
     let totalAccessCount = 0;
     let totalScore = 0;
-
-    for (const chunk of chunks) {
-      totalCached += chunk.size;
-      if (chunk.lastAccessedAt > maxAccess) maxAccess = chunk.lastAccessedAt;
-      totalAccessCount += chunk.accessCount;
-      totalScore += chunk.score;
+    for (const c of Object.values(parent.chunks ?? {})) {
+      totalCached += c.length;
+      if (c.lastAccessedAt > maxAccess) maxAccess = c.lastAccessedAt;
+      totalAccessCount += c.accessCount;
+      totalScore += c.score ?? 0;
     }
-
     return {
       ...parent,
       size: totalCached,
@@ -462,16 +622,27 @@ export class MetadataStore {
       lastAccessedAt: maxAccess,
       accessCount: totalAccessCount,
       score: totalScore,
-      complete: parent.totalBytes != null && parent.totalBytes > 0
-        ? totalCached >= parent.totalBytes
-        : false,
+      complete:
+        parent.totalBytes != null && parent.totalBytes > 0
+          ? totalCached >= parent.totalBytes
+          : false,
     };
   }
 
   getExpired(now: number = Date.now()): CacheEntry[] {
-    return this.getAll().filter(
+    const expired = this.getAll().filter(
       (e) => e.expiresAt !== null && e.expiresAt <= now
     );
+    // Packed-table chunk TTLs (§9): chunk-granularity parents expose their
+    // expired chunks as synthesized rows so the TTL sweep reclaims their bytes
+    // individually (the job the per-chunk child rows used to do).
+    for (const e of this.cache.values()) {
+      if (e.evictionGranularity !== "chunk" || !e.chunks) continue;
+      for (const row of this.getChunks(e.key)) {
+        if (row.expiresAt !== null && row.expiresAt <= now) expired.push(row);
+      }
+    }
+    return expired;
   }
 
   getLruEntries(count: number): CacheEntry[] {
@@ -488,34 +659,25 @@ export class MetadataStore {
     count: number,
     isProtected?: (key: string) => boolean
   ): CacheEntry[] {
-    const all = this.getAll().filter((e) => {
-      if (e.pinned) return false;
-      // Check if parent is pinned (chunk inherits parent pinned status)
-      if (e.parentKey) {
-        const parent = this.cache.get(e.parentKey);
-        if (parent?.pinned) return false;
-      }
-
+    const all: CacheEntry[] = [];
+    for (const e of this.cache.values()) {
+      // Chunk candidates come ONLY from packed tables (§9) — a stray child row
+      // in the map (legacy external set()) must not double-count.
+      if (e.parentKey) continue;
+      if (e.pinned) continue;
       // In-flight protection: never evict a resource (or a chunk of one)
       // whose bytes are actively being written.
-      if (isProtected) {
-        if (isProtected(e.key)) return false;
-        if (e.parentKey && isProtected(e.parentKey)) return false;
-      }
+      if (isProtected?.(e.key)) continue;
 
-      if (!e.parentKey) {
-        // Top-level entry
-        if (e.evictionGranularity === "chunk") {
-          // In chunk mode, skip the parent; chunks are eviction candidates
-          return false;
-        }
-        return true;
+      if (e.evictionGranularity === "chunk") {
+        // Chunk mode: the parent is never a candidate — its cached chunks are,
+        // synthesized from the packed table (§9). Pinned/protected parents
+        // shield all their chunks (handled by the two guards above).
+        all.push(...this.getChunks(e.key));
       } else {
-        // Chunk entry — only include if parent uses chunk-level eviction
-        const parent = this.cache.get(e.parentKey);
-        return parent?.evictionGranularity === "chunk";
+        all.push(e);
       }
-    });
+    }
 
     if (this.evictionPolicy) {
       return this.evictionPolicy.getEvictionCandidates(all).slice(0, count);

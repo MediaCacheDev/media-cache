@@ -109,6 +109,19 @@ export interface StorageAdapter {
   getSize(key: string): Promise<number | null>;
   listKeys(prefix?: string): Promise<string[]>;
   getTotalSize(): Promise<number>;
+  /**
+   * Optional companion-index factory (storage-vs-index design §8 Phase 2).
+   * A data adapter whose backend can also serve as a **granular** metadata
+   * index (IndexedDB, OPFS, Cache API, SQLite, …) returns a fresh
+   * `IndexAdapter` on the same backend family — its highest supported tier —
+   * kept in a separate bucket/db/dir from the data.
+   *
+   * When the user passes `storage` but no `indexStorage`, the core resolves
+   * `indexStorage ?? storage.createIndexAdapter?.() ?? blob-tier wrapper`, so
+   * a granular-capable backend is never silently degraded to the blob tier
+   * (one whole-index JSON rewritten per flush).
+   */
+  createIndexAdapter?(): import("./index-storage.js").IndexAdapter;
 }
 
 /**

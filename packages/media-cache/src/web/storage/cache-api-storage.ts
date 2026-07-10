@@ -1,5 +1,7 @@
 import type { StorageAdapter, StorageLayout, StorageWriteOptions } from "../../types.js";
+import type { IndexAdapter } from "../../index-storage.js";
 import { keyToUrl } from "../../sw/key-to-url.js";
+import { CacheApiIndexAdapter } from "./cache-api-index.js";
 
 export interface CacheApiStorageConfig {
   /** Name of the Cache storage bucket. Default: "media-cache" */
@@ -164,5 +166,10 @@ export class CacheApiStorageAdapter implements StorageAdapter {
       }
     }
     return total;
+  }
+
+  /** Companion granular index on the Cache API, in a separate `-index` bucket. */
+  createIndexAdapter(): IndexAdapter {
+    return new CacheApiIndexAdapter({ cacheName: `${this.cacheName}-index` });
   }
 }

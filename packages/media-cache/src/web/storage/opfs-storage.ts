@@ -1,5 +1,7 @@
 import type { StorageAdapter, StorageLayout, StorageWriteOptions } from "../../types.js";
+import type { IndexAdapter } from "../../index-storage.js";
 import { mirrorPath, hashedPath, flatPath } from "../../cache-key.js";
+import { OPFSIndexAdapter } from "./opfs-index.js";
 
 const DEFAULT_DIR_NAME = "media-cache";
 
@@ -361,6 +363,11 @@ export class OPFSStorageAdapter implements StorageAdapter {
       try { await dir.removeEntry(name, { recursive: true }); }
       catch { await dir.removeEntry(name); }
     }
+  }
+
+  /** Companion granular index in a separate `<directoryName>-index` OPFS dir. */
+  createIndexAdapter(): IndexAdapter {
+    return new OPFSIndexAdapter({ directoryName: `${this.directoryName}-index` });
   }
 }
 
