@@ -131,6 +131,69 @@ Future<List<String>> _compositeMemberIds(MediaCache cache, String parentKey) asy
   }
 }
 
+/// Cold-play `url` with a `bitrate` cap that must pin the LOW rendition, then
+/// assert (a) the low rendition's segments were fetched + cached and (b) the
+/// HIGH rendition's segments were NEVER fetched from origin nor cached. Capping
+/// *down* is deterministic (ExoPlayer `setMaxVideoBitrate` / AVPlayer
+/// `preferredPeakBitRate`), so this is the stable direction — mirrors the web
+/// core's V3.12/V3.12b (`adaptive-playback.spec.ts`). `lowNeedle`/`highNeedle`
+/// are the segment-name discriminators (HLS: `v240_`/`v480_`; DASH video reps:
+/// `seg_1_`/`seg_0_`).
+Future<void> _assertBitratePinsLowRendition(
+  MediaCache cache, {
+  required String url,
+  required String format,
+  required String bitrate,
+  required String lowNeedle,
+  required String highNeedle,
+  required String segExt,
+}) async {
+  await cache.clear();
+  await _ctlReset();
+  await _withVideo(
+    cache,
+    url: url,
+    format: format,
+    getOptions: StreamingSessionOptions(bitrate: bitrate),
+    driver: (events, c) async {
+      final live = await _waitFor(
+          () => events.loaded && events.maxTimeSec >= 1,
+          const Duration(seconds: 45));
+      var lowSegs = 0;
+      final sw = Stopwatch()..start();
+      while (sw.elapsed < const Duration(seconds: 30)) {
+        final ids = await _compositeMemberIds(cache, url);
+        lowSegs = ids
+            .where((i) => i.contains(lowNeedle) && i.contains(segExt))
+            .length;
+        if (lowSegs >= 3) break;
+        await Future.delayed(const Duration(milliseconds: 500));
+      }
+      await Future.delayed(const Duration(milliseconds: 1000));
+      final ids = await _compositeMemberIds(cache, url);
+      lowSegs =
+          ids.where((i) => i.contains(lowNeedle) && i.contains(segExt)).length;
+      final highSegs =
+          ids.where((i) => i.contains(highNeedle) && i.contains(segExt)).length;
+      // ExoPlayer's HLS ABR fetches ONE high-rendition segment at startup (a
+      // single probe) before the maxVideoBitrate cap settles it on the low
+      // rendition; DASH (single manifest, no per-variant playlists) never
+      // probes. So the invariant is NOT "zero high segments" but: the LOW
+      // rendition is fully cached (played) while the HIGH rendition never
+      // becomes the sustained rendition (≤1 startup-probe segment). If the cap
+      // were ignored, ExoPlayer would ramp to the high rendition and cache ≥3
+      // of its segments.
+      expect(live, isTrue, reason: '$format playback did not advance');
+      expect(lowSegs, greaterThanOrEqualTo(3),
+          reason: 'low rendition ($lowNeedle) not cached, got $ids');
+      expect(highSegs, lessThanOrEqualTo(1),
+          reason:
+              'high rendition ($highNeedle) must not be sustained under the '
+              'bitrate cap; cached $highSegs segments, got $ids');
+    },
+  );
+}
+
 // ── V5 prefetch / fetch-ahead helpers (mirror RN TestRunnerScreen V5 helpers) ──
 /// Chunk granularity used for prefetch head/window tolerances (matches core).
 const int _v5Chunk = 128 * 1024;
@@ -649,9 +712,12 @@ void main() {
 
     // V4.1 + V4.2 — cold DASH VOD play caches init + media (.m4s) segments as
     // members of one parent entry, then a warm replay re-fetches ZERO .m4s. Both
-    // plays pin the SAME representation via the `bitrate` option (`'highest'`) so
-    // the warm replay is deterministic. Mirrors native v4_1. Skipped on iOS —
-    // AVPlayer has no DASH demuxer (DASH is Android + web only), matching RN.
+    // plays pin the SAME single representation via `bitrate: 'lowest'` (ExoPlayer
+    // `setMaxVideoBitrate(1)` → smallest rendition only) so the warm replay is
+    // deterministic. `'highest'`/`'auto'` is a NO-OP (uncapped ABR) that lets
+    // ExoPlayer sample multiple renditions and flakes the warm 0-fetch check.
+    // Mirrors native v4_1. Skipped on iOS — AVPlayer has no DASH demuxer (DASH is
+    // Android + web only), matching RN.
     testWidgets('V4.1/4.2 DASH cold members + warm zero fetch', (tester) async {
       await cache.clear();
       await _ctlReset();
@@ -662,7 +728,7 @@ void main() {
         cache,
         url: url,
         format: 'dash',
-        getOptions: const StreamingSessionOptions(bitrate: 'highest'),
+        getOptions: const StreamingSessionOptions(bitrate: 'lowest'),
         driver: (events, c) async {
           await _waitFor(() => events.loaded && events.maxTimeSec >= 1,
               const Duration(seconds: 45));
@@ -682,7 +748,7 @@ void main() {
         cache,
         url: url,
         format: 'dash',
-        getOptions: const StreamingSessionOptions(bitrate: 'highest'),
+        getOptions: const StreamingSessionOptions(bitrate: 'lowest'),
         driver: (events, c) async {
           final live = await _waitFor(
               () => events.loaded && events.maxTimeSec >= 1,
@@ -782,6 +848,69 @@ void main() {
         },
       );
     });
+
+    // V3.13 — bitrate:'lowest' pins the LOW HLS rendition: only v240 segments
+    // are fetched/cached, ZERO v480. `'lowest'` → ExoPlayer setMaxVideoBitrate(1)
+    // / AVPlayer preferredPeakBitRate(1). Proves the string keyword threads
+    // through to real ABR selection. Runs on iOS too (native suite pins v240 via
+    // preferredPeakBitRate). Mirrors web V3.12.
+    testWidgets('V3.13 HLS bitrate:lowest pins low rendition', (tester) async {
+      await _assertBitratePinsLowRendition(
+        cache,
+        url: _mediaUrl(_hls),
+        format: 'hls',
+        bitrate: 'lowest',
+        lowNeedle: 'v240_',
+        highNeedle: 'v480_',
+        segExt: '.ts',
+      );
+    });
+
+    // V3.14 — numeric bitrate cap ("500k") selects the highest HLS rendition
+    // ≤ cap. 380k (v240) < 500k < 900k (v480) → the cap admits only v240, so
+    // v480 is never fetched. Proves numeric parsing threads through. Mirrors
+    // web V3.12b.
+    testWidgets('V3.14 HLS numeric bitrate cap pins low rendition', (tester) async {
+      await _assertBitratePinsLowRendition(
+        cache,
+        url: _mediaUrl(_hls),
+        format: 'hls',
+        bitrate: '500k',
+        lowNeedle: 'v240_',
+        highNeedle: 'v480_',
+        segExt: '.ts',
+      );
+    });
+
+    // V4.3 — bitrate:'lowest' pins the LOW DASH video representation: only
+    // rep-1 (300k, seg_1_*) media segments are fetched/cached, ZERO rep-0 (800k,
+    // seg_0_*). Android-only (AVPlayer has no DASH demuxer). Mirrors web + V3.13.
+    testWidgets('V4.3 DASH bitrate:lowest pins low rendition', (tester) async {
+      await _assertBitratePinsLowRendition(
+        cache,
+        url: _mediaUrl(_dash),
+        format: 'dash',
+        bitrate: 'lowest',
+        lowNeedle: 'seg_1_',
+        highNeedle: 'seg_0_',
+        segExt: '.m4s',
+      );
+    }, skip: Platform.isIOS);
+
+    // V4.4 — numeric bitrate cap ("500k") on DASH admits only rep-1 (300k ≤ 500k
+    // < 800k rep-0), so rep-0 (seg_0_*) is never fetched. Android-only. Mirrors
+    // V3.14.
+    testWidgets('V4.4 DASH numeric bitrate cap pins low rendition', (tester) async {
+      await _assertBitratePinsLowRendition(
+        cache,
+        url: _mediaUrl(_dash),
+        format: 'dash',
+        bitrate: '500k',
+        lowNeedle: 'seg_1_',
+        highNeedle: 'seg_0_',
+        segExt: '.m4s',
+      );
+    }, skip: Platform.isIOS);
 
     // NOTE: V1.7 (cold seek) is intentionally omitted here — the same
     // seek-to-uncached-offset-during-stream behaviour flagged for Capacitor

@@ -110,6 +110,25 @@ class MediaCache {
 
   CompositeEntry composite(String parentKey) =>
       throw UnsupportedError(_kUnsupported);
+  // Flat composite (Layer-2 member / Layer-1 chunk) convenience methods — mirror
+  // the `media_cache_io.dart` public surface so the stub (used on unsupported
+  // platforms and by bare `dart analyze`) type-checks against the same API.
+  Future<void> compositeWriteMember(
+          String parentKey, String memberId, Uint8List data, int ttlSec) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<Uint8List?> compositeReadMember(
+          String parentKey, String memberId) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<bool> compositeHasMember(String parentKey, String memberId) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<List<CompositeMemberInfo>> compositeListMembers(String parentKey) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<void> compositeEvictMember(String parentKey, String memberId) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<void> compositeWriteChunk(String key, int offset, Uint8List data) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<Uint8List?> compositeReadChunk(String key, int offset, int length) async =>
+      throw UnsupportedError(_kUnsupported);
   Future<VideoMemberStore> createVideoMemberStore(
           {VideoMemberStoreConfig config = const VideoMemberStoreConfig()}) async =>
       throw UnsupportedError(_kUnsupported);

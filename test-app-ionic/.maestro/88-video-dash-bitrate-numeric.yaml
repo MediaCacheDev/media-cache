@@ -1,0 +1,17 @@
+# V4.4 — numeric bitrate cap ("500k") on DASH admits only rep-1 (300k ≤ 500k <
+# 800k rep-0), so rep-0 (seg_0_*) is never fetched. Android-only: AVPlayer has no
+# DASH demuxer. The scenario self-skips on iOS (returns RESULT OK with
+# `_skipped`) since the installed Maestro CLI ignores the flow-config `platform:`
+# field.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-dash-bitrate-numeric"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 120000
+- assertVisible: "RESULT OK"

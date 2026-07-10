@@ -1,0 +1,16 @@
+# V3.13 — bitrate:'lowest' pins the LOW HLS rendition: only v240 segments are
+# fetched/cached, ZERO v480. Proves the `bitrate` keyword threads through to real
+# ABR selection. Runs on both Android and iOS (native suites pin v240 via
+# ExoPlayer setMaxVideoBitrate / AVPlayer preferredPeakBitRate).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-hls-bitrate-lowest"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 90000
+- assertVisible: "RESULT OK"

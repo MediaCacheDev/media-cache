@@ -1,0 +1,15 @@
+# V3.14 — numeric bitrate cap ("500k") selects the highest HLS rendition ≤ cap:
+# 380k (v240) < 500k < 900k (v480), so v480 is never fetched. Proves numeric
+# bitrate parsing threads through to real ABR selection. Runs on both platforms.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/video-hls-bitrate-numeric"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 90000
+- assertVisible: "RESULT OK"

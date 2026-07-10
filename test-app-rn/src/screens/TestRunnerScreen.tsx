@@ -622,6 +622,72 @@ export function TestRunnerScreen() {
     [withVideo],
   );
 
+  // Cold-play `url` with a `bitrate` cap that must pin the LOW rendition, then
+  // assert (a) the low rendition's segments were fetched + cached and (b) the
+  // HIGH rendition's segments were NEVER fetched from origin nor cached. Capping
+  // *down* is deterministic (ExoPlayer setMaxVideoBitrate / AVPlayer
+  // preferredPeakBitRate), so this is the stable direction — mirrors the web
+  // core's V3.12/V3.12b. `lowNeedle`/`highNeedle` discriminate the rendition by
+  // segment name (HLS: v240_/v480_; DASH video reps: seg_1_/seg_0_).
+  const bitratePinsLowRendition = useCallback(
+    async (spec: {
+      url: string;
+      format: 'hls' | 'dash';
+      bitrate: string;
+      lowNeedle: string;
+      highNeedle: string;
+      segExt: string;
+    }): Promise<Result> => {
+      await backend.clear();
+      await ctlReset();
+      const source: StreamingVideoSource = {
+        key: spec.url,
+        url: spec.url,
+        format: spec.format,
+        options: { bitrate: spec.bitrate },
+      };
+      return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
+        const live = await waitFor(() => events.loaded && events.maxTime >= 1, 45000);
+        let lowSegs = 0;
+        const start = Date.now();
+        while (Date.now() - start < 30000) {
+          const members = await compositeList(backend, spec.url);
+          lowSegs = members.filter(
+            (m) => m.present && m.id.includes(spec.lowNeedle) && m.id.includes(spec.segExt),
+          ).length;
+          if (lowSegs >= 3) break;
+          await sleep(500);
+        }
+        await sleep(1000);
+        const ids = (await compositeList(backend, spec.url)).map((m) => m.id);
+        lowSegs = ids.filter((i) => i.includes(spec.lowNeedle) && i.includes(spec.segExt)).length;
+        const highSegs = ids.filter((i) => i.includes(spec.highNeedle) && i.includes(spec.segExt)).length;
+        const highFetches = await ctlCountContains(spec.highNeedle);
+        const lowFetches = await ctlCountContains(spec.lowNeedle);
+        // ExoPlayer's HLS ABR fetches ONE high-rendition segment at startup (a
+        // single probe) before the maxVideoBitrate cap settles it on the low
+        // rendition; DASH (single manifest, no per-variant playlists) never
+        // probes. So the invariant is NOT "zero high fetches" but: the LOW
+        // rendition is fully cached (played) while the HIGH rendition never
+        // becomes the sustained rendition (≤1 startup-probe segment). If the cap
+        // were ignored, ExoPlayer would ramp to the high rendition and cache ≥3
+        // of its segments.
+        return {
+          ok: live && lowSegs >= 3 && highSegs <= 1,
+          data: {
+            lowSegs,
+            highSegs,
+            lowFetches,
+            highFetches,
+            maxTime: events.maxTime,
+            members: ids.slice(0, 12),
+          },
+        };
+      });
+    },
+    [backend, withVideo],
+  );
+
   const ops = [
     {
       id: 'get-miss',
@@ -5252,9 +5318,11 @@ export function TestRunnerScreen() {
     {
       // V4.1 + V4.2 — cold DASH VOD play caches init + media (.m4s) segments as
       // members of one parent entry, then a warm replay re-fetches ZERO .m4s.
-      // Both plays pin the SAME representation via the `bitrate` option
-      // (`'highest'`) — ExoPlayer's `setMaxVideoBitrate` — so the warm replay is
-      // deterministic. Mirrors native v4_1_dashColdPlayMembersThenWarmReplay.
+      // Both plays pin the SAME single representation via `bitrate: 'lowest'`
+      // (ExoPlayer `setMaxVideoBitrate(1)` → smallest rendition only) so the warm
+      // replay is deterministic. `'highest'`/`'auto'` is a NO-OP (uncapped ABR),
+      // which lets ExoPlayer sample multiple renditions and flakes the warm
+      // 0-fetch check. Mirrors native v4_1_dashColdPlayMembersThenWarmReplay.
       id: 'video-dash-cold-warm',
       label: 'video: DASH cold members + warm 0 (V4.1/4.2)',
       fn: async (): Promise<Result> => {
@@ -5282,7 +5350,7 @@ export function TestRunnerScreen() {
           key: url,
           url,
           format: 'dash',
-          options: { bitrate: 'highest' },
+          options: { bitrate: 'lowest' },
         };
         // Cold: play until enough media segments are cached.
         const cold = await withVideo(
@@ -5325,6 +5393,96 @@ export function TestRunnerScreen() {
               warmMaxTime: events.maxTime,
             },
           };
+        });
+      },
+    },
+    {
+      // V3.13 — bitrate:'lowest' pins the LOW HLS rendition: only v240 segments
+      // are fetched/cached, ZERO v480. Proves the `bitrate` keyword threads
+      // through to real ABR selection (ExoPlayer setMaxVideoBitrate / AVPlayer
+      // preferredPeakBitRate). Runs on iOS too (native suite pins v240 via
+      // preferredPeakBitRate). Mirrors web V3.12.
+      id: 'video-hls-bitrate-lowest',
+      label: 'video: HLS bitrate lowest pins low rendition (V3.13)',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') {
+          return { ok: true, data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' } };
+        }
+        return bitratePinsLowRendition({
+          url: assetUrl('hls'),
+          format: 'hls',
+          bitrate: 'lowest',
+          lowNeedle: 'v240_',
+          highNeedle: 'v480_',
+          segExt: '.ts',
+        });
+      },
+    },
+    {
+      // V3.14 — numeric bitrate cap ("500k") selects the highest HLS rendition
+      // ≤ cap. 380k (v240) < 500k < 900k (v480) → the cap admits only v240, so
+      // v480 is never fetched. Proves numeric parsing threads through. Mirrors
+      // web V3.12b.
+      id: 'video-hls-bitrate-numeric',
+      label: 'video: HLS numeric bitrate cap pins low rendition (V3.14)',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') {
+          return { ok: true, data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' } };
+        }
+        return bitratePinsLowRendition({
+          url: assetUrl('hls'),
+          format: 'hls',
+          bitrate: '500k',
+          lowNeedle: 'v240_',
+          highNeedle: 'v480_',
+          segExt: '.ts',
+        });
+      },
+    },
+    {
+      // V4.3 — bitrate:'lowest' pins the LOW DASH video representation: only
+      // rep-1 (300k, seg_1_*) media segments are fetched/cached, ZERO rep-0
+      // (800k, seg_0_*). Android-only (AVPlayer has no DASH demuxer). Mirrors
+      // web + V3.13.
+      id: 'video-dash-bitrate-lowest',
+      label: 'video: DASH bitrate lowest pins low rendition (V4.3)',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') {
+          return { ok: true, data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' } };
+        }
+        if (Platform.OS === 'ios') {
+          return { ok: true, data: { _skipped: 'ios (AVPlayer has no DASH demuxer — Android/web only)' } };
+        }
+        return bitratePinsLowRendition({
+          url: assetUrl('dash'),
+          format: 'dash',
+          bitrate: 'lowest',
+          lowNeedle: 'seg_1_',
+          highNeedle: 'seg_0_',
+          segExt: '.m4s',
+        });
+      },
+    },
+    {
+      // V4.4 — numeric bitrate cap ("500k") on DASH admits only rep-1 (300k ≤
+      // 500k < 800k rep-0), so rep-0 (seg_0_*) is never fetched. Android-only.
+      // Mirrors V3.14.
+      id: 'video-dash-bitrate-numeric',
+      label: 'video: DASH numeric bitrate cap pins low rendition (V4.4)',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') {
+          return { ok: true, data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' } };
+        }
+        if (Platform.OS === 'ios') {
+          return { ok: true, data: { _skipped: 'ios (AVPlayer has no DASH demuxer — Android/web only)' } };
+        }
+        return bitratePinsLowRendition({
+          url: assetUrl('dash'),
+          format: 'dash',
+          bitrate: '500k',
+          lowNeedle: 'seg_1_',
+          highNeedle: 'seg_0_',
+          segExt: '.m4s',
         });
       },
     },

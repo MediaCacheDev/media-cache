@@ -1462,4 +1462,40 @@ describe("MediaCache Video Playback", () => {
       `warm replay must not re-fetch an .m4s segment: ${JSON.stringify(d)}`,
     );
   }, VIDEO_TIMEOUT * 2 + 10000);
+
+  // NOTE: ExoPlayer's HLS ABR probes ONE high-rendition segment at startup
+  // before the maxVideoBitrate cap settles it on the low rendition, so the
+  // invariant is "low fully cached, high never sustained (≤1 probe segment)",
+  // not "zero high segments" (that only holds for DASH's single manifest).
+  it("V3.13 bitrate:'lowest' pins the low HLS rendition (v240 played, v480 not sustained)", async () => {
+    const r = await tapAndWaitForResult("video-hls-bitrate-lowest", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.ok(d?.lowSegs >= 3, `low-rendition (v240) segments cached: ${JSON.stringify(d)}`);
+    assert.ok(d?.highSegs <= 1, `high rendition (v480) must not be sustained: ${JSON.stringify(d)}`);
+  }, VIDEO_TIMEOUT + 10000);
+
+  it("V3.14 numeric bitrate cap ('500k') pins the low HLS rendition (v480 not sustained)", async () => {
+    const r = await tapAndWaitForResult("video-hls-bitrate-numeric", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.ok(d?.lowSegs >= 3, `low-rendition (v240) segments cached: ${JSON.stringify(d)}`);
+    assert.ok(d?.highSegs <= 1, `high rendition (v480) must not be sustained: ${JSON.stringify(d)}`);
+  }, VIDEO_TIMEOUT + 10000);
+
+  (isIOS ? it.skip : it)("V4.3 bitrate:'lowest' pins the low DASH rep (rep-1 played, rep-0 not sustained)", async () => {
+    const r = await tapAndWaitForResult("video-dash-bitrate-lowest", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.ok(d?.lowSegs >= 3, `rep-1 (seg_1_) segments cached: ${JSON.stringify(d)}`);
+    assert.ok(d?.highSegs <= 1, `rep-0 (seg_0_) must not be sustained: ${JSON.stringify(d)}`);
+  }, VIDEO_TIMEOUT + 10000);
+
+  (isIOS ? it.skip : it)("V4.4 numeric bitrate cap ('500k') pins the low DASH rep (rep-0 not sustained)", async () => {
+    const r = await tapAndWaitForResult("video-dash-bitrate-numeric", VIDEO_TIMEOUT);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const d = r.data as any;
+    assert.ok(d?.lowSegs >= 3, `rep-1 (seg_1_) segments cached: ${JSON.stringify(d)}`);
+    assert.ok(d?.highSegs <= 1, `rep-0 (seg_0_) must not be sustained: ${JSON.stringify(d)}`);
+  }, VIDEO_TIMEOUT + 10000);
 });
