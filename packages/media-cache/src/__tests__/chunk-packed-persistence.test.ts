@@ -341,6 +341,35 @@ describe("packed chunks — eviction integration", () => {
     expect(table[`${2 * CHUNK}-${3 * CHUNK}`]).toBeDefined();
   });
 
+  it("video-granularity: chunks are NOT independent candidates — the parent is the unit", async () => {
+    const storage = new MemoryStorageAdapter();
+    const metadata = new MetadataStore(storage);
+    const { eviction, rangeStore } = makeEviction(storage, metadata);
+
+    // Whole-video eviction granularity, but chunk metadata still tracked.
+    metadata.set("video", makeEntry("video", { evictionGranularity: "video", size: 200 }));
+    await rangeStore.writeRange("video", 0, new ArrayBuffer(100));
+    await rangeStore.writeRange("video", 100, new ArrayBuffer(100));
+    metadata.upsertChunkMeta("video", 0, 100);
+    metadata.upsertChunkMeta("video", 100, 200);
+
+    // The candidate is the parent itself — never synthesized chunk rows.
+    const candidates = metadata.getEvictionCandidates(10);
+    expect(candidates.map((c) => c.key)).toEqual(["video"]);
+    expect(candidates[0].parentKey).toBeUndefined();
+
+    // TTL sweep also treats the video as a unit: per-chunk TTLs are not
+    // surfaced for video-granularity parents.
+    metadata.upsertChunkMeta("video", 0, 100, Date.now() - 11_000, 1);
+    expect(metadata.getExpired().map((e) => e.key)).toEqual([]);
+
+    // Evicting the parent removes bytes + table + entry in one operation.
+    await eviction.evict("video", "test");
+    expect(metadata.get("video")).toBeNull();
+    const map = await rangeStore.getRangeMap("video");
+    expect(map.isEmpty()).toBe(true);
+  });
+
   it("evicting the last chunk drops the parent entry", async () => {
     const storage = new MemoryStorageAdapter();
     const metadata = new MetadataStore(storage);
