@@ -5,9 +5,38 @@
 #include <optional>
 #include <functional>
 #include <memory>
+#include <vector>
 #include <filesystem>
 
 namespace mediacache {
+
+/**
+ * §9.4 tier 3 (tier3-query-pushdown-design.md §2.2) — how an eviction
+ * policy's ordering maps onto backend columns, so a query-capable adapter can
+ * rank candidates with `WHERE … ORDER BY … LIMIT` instead of the core sorting
+ * every entry in memory.
+ *
+ * `orderBy` is an entry field name (`lastAccessedAt`, `accessCount`) or the
+ * contracted derived name `decayRank` = `ln(score) + lambda * lastAccessedAt`
+ * ascending (rows with `score <= 0` sort first — e.g.
+ * `CASE WHEN score <= 0 THEN -1e308 ELSE ln(score) + :lambda * lastAccessedAt
+ * END` in SQL); `lambda` arrives via `params`. Adapters that don't recognise
+ * an `orderBy` must return an empty list so the core falls back to the
+ * in-memory ranking.
+ */
+struct IndexQueryDescriptor {
+    std::string orderBy;
+    bool ascending = true;
+    /** Numeric inputs a derived orderBy needs (e.g. decayRank's "lambda"). */
+    ScalarConfig params;
+};
+
+/** Filters every tier-3 eviction query must honour (design §2.5). */
+struct IndexEvictionFilters {
+    bool excludePinned = true;
+    /** Size eviction keeps expired entries as (prime) candidates. */
+    bool notExpired = false;
+};
 
 /**
  * Host-swappable metadata-index backend (design §7.2 / §11.3).
@@ -71,6 +100,22 @@ struct IIndexAdapter {
     virtual void iterateChunks(
         const std::function<void(std::string_view parentKey, std::string_view chunkId,
                                  std::string_view chunkJson)>& fn) { (void)fn; }
+
+    // ── Tier 3 (iff caps().query) — backend-computed eviction candidates ──
+    //
+    /// Return up to `count` keys in eviction order (first = first to evict),
+    /// ranked per the descriptor and honouring the filters. Keys the core no
+    /// longer knows (raced deletes) are skipped host-side; returning fewer
+    /// than `count` — or empty for an unrecognised `orderBy` — is fine (the
+    /// core falls back to in-memory ranking). The core flushes its dirty keys
+    /// before every call, so the backend rows are current. Defaulted so every
+    /// existing adapter stays source-compatible.
+    virtual std::vector<std::string> evictionCandidates(
+        const IndexQueryDescriptor& descriptor, int count,
+        const IndexEvictionFilters& filters) {
+        (void)descriptor; (void)count; (void)filters;
+        return {};
+    }
 
     /// §9.4 capability tiers — all optional, all default false.
     struct Caps {

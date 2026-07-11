@@ -96,14 +96,16 @@ int EvictionManager::evictExpired() {
 // Control-char framing keeps it disjoint from any real cache key.
 static constexpr const char* kPackedChunkPrefix = "\x01pc\x01";
 
+// Candidates requested per ranking round (query pushdown or in-memory sort).
+static constexpr int kEvictionBatch = 10;
+
 int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
     int count = 0;
     while (index_.getTotalCachedSize() > targetSize) {
-        // Build a filtered view of entries for the eviction policy
-        std::unordered_map<std::string, CacheEntry> filteredEntries;
         // Side map: synthetic candidate key → the packed chunk it stands for, so
         // a chosen synthetic candidate can be resolved back to (parent, offset,
-        // length) for the actual deleteRange + packed-table update.
+        // length) for the actual deleteRange + packed-table update. Always empty
+        // on the pushdown path (chunk-granularity parents disable pushdown).
         struct SynthChunk {
             std::string parentKey;
             std::string chunkId;
@@ -111,57 +113,88 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
             int64_t length = 0;
         };
         std::unordered_map<std::string, SynthChunk> synthChunks;
+        std::vector<std::string> keys;
 
-        for (const auto& [k, v] : index_.entries()) {
-            if (v.pinned) continue;
-            // In-flight protection: never evict a resource that is currently
-            // being downloaded (deleting its bytes mid-write corrupts the
-            // stream). Applies to the parent key and, transitively, its chunks.
-            const std::string& protectKey = v.parentKey.empty() ? k : v.parentKey;
-            if (keyProtected_ && keyProtected_(protectKey)) continue;
-            // Check if parent is pinned (chunk inherits parent pinned status)
-            if (!v.parentKey.empty()) {
-                auto parent = index_.get(v.parentKey);
-                if (parent.has_value() && parent->pinned) continue;
-            }
-
-            if (v.parentKey.empty()) {
-                // Top-level entry (parent or non-video)
-                if (v.evictionGranularity == "chunk") {
-                    // Chunk-granularity composite parent: skip the parent and
-                    // synthesize one candidate per packed chunk so the configured
-                    // policy ranks chunks the same way it ranks entries (§6.4).
-                    for (const auto& [chunkId, cm] : v.chunks) {
-                        std::string synthKey =
-                            kPackedChunkPrefix + k + "\x01" + chunkId;
-                        CacheEntry cand;
-                        cand.key = synthKey;
-                        cand.parentKey = k;  // marks it as a chunk for the policy
-                        cand.cachedBytes = cm.length;
-                        cand.lastAccessedAt = cm.lastAccessedAt;
-                        cand.createdAt = cm.createdAt;
-                        cand.accessCount = cm.accessCount;
-                        cand.score = cm.score;
-                        filteredEntries[synthKey] = std::move(cand);
-                        synthChunks[synthKey] = {k, chunkId, cm.offset, cm.length};
-                    }
-                    continue;
+        // ── Tier-3 query pushdown (tier3-query-pushdown-design.md §3) ──
+        // A query-capable backend ranks the candidates itself; the core only
+        // re-checks each returned key against the live index for state the
+        // backend can't know (raced deletes/pins, in-flight protection).
+        // Zero usable keys — for any reason — falls through to the in-memory
+        // path below, so correctness never depends on the query.
+        if (index_.adapter().caps().query && !index_.hasChunkGranularityParents()) {
+            if (auto descriptor = config_.policy->queryDescriptor()) {
+                // Over-fetch to absorb the host-side post-filtering (§2.5).
+                auto raw = index_.queryEvictionCandidates(
+                    *descriptor, /*count=*/kEvictionBatch * 2 + 8,
+                    IndexEvictionFilters{});
+                for (auto& key : raw) {
+                    auto e = index_.get(key);
+                    if (!e.has_value() || e->pinned) continue;
+                    if (!e->parentKey.empty()) continue;  // top-level rows only
+                    if (keyProtected_ && keyProtected_(key)) continue;
+                    keys.push_back(std::move(key));
+                    if (static_cast<int>(keys.size()) >= kEvictionBatch) break;
                 }
-                // video-level eviction or non-video entry: include parent
-                filteredEntries[k] = v;
-            } else {
-                // Legacy child-row chunk entry (progressive). Composite parents
-                // carry no child rows — their chunks are synthesized above.
-                auto parent = index_.get(v.parentKey);
-                if (parent.has_value() && parent->evictionGranularity == "chunk") {
-                    // Chunk-level eviction: include chunks as candidates
-                    filteredEntries[k] = v;
-                }
-                // else: video-level eviction, parent is the candidate, skip chunks
             }
         }
 
-        auto keys = config_.policy->getEvictionCandidates(filteredEntries, 10);
+        if (keys.empty()) {
+            // In-memory path (no pushdown, or nothing usable this round):
+            // build a filtered view of entries for the eviction policy.
+            std::unordered_map<std::string, CacheEntry> filteredEntries;
+
+            for (const auto& [k, v] : index_.entries()) {
+                if (v.pinned) continue;
+                // In-flight protection: never evict a resource that is currently
+                // being downloaded (deleting its bytes mid-write corrupts the
+                // stream). Applies to the parent key and, transitively, its chunks.
+                const std::string& protectKey = v.parentKey.empty() ? k : v.parentKey;
+                if (keyProtected_ && keyProtected_(protectKey)) continue;
+                // Check if parent is pinned (chunk inherits parent pinned status)
+                if (!v.parentKey.empty()) {
+                    auto parent = index_.get(v.parentKey);
+                    if (parent.has_value() && parent->pinned) continue;
+                }
+
+                if (v.parentKey.empty()) {
+                    // Top-level entry (parent or non-video)
+                    if (v.evictionGranularity == "chunk") {
+                        // Chunk-granularity composite parent: skip the parent and
+                        // synthesize one candidate per packed chunk so the configured
+                        // policy ranks chunks the same way it ranks entries (§6.4).
+                        for (const auto& [chunkId, cm] : v.chunks) {
+                            std::string synthKey =
+                                kPackedChunkPrefix + k + "\x01" + chunkId;
+                            CacheEntry cand;
+                            cand.key = synthKey;
+                            cand.parentKey = k;  // marks it as a chunk for the policy
+                            cand.cachedBytes = cm.length;
+                            cand.lastAccessedAt = cm.lastAccessedAt;
+                            cand.createdAt = cm.createdAt;
+                            cand.accessCount = cm.accessCount;
+                            cand.score = cm.score;
+                            filteredEntries[synthKey] = std::move(cand);
+                            synthChunks[synthKey] = {k, chunkId, cm.offset, cm.length};
+                        }
+                        continue;
+                    }
+                    // video-level eviction or non-video entry: include parent
+                    filteredEntries[k] = v;
+                } else {
+                    // Legacy child-row chunk entry (progressive). Composite parents
+                    // carry no child rows — their chunks are synthesized above.
+                    auto parent = index_.get(v.parentKey);
+                    if (parent.has_value() && parent->evictionGranularity == "chunk") {
+                        // Chunk-level eviction: include chunks as candidates
+                        filteredEntries[k] = v;
+                    }
+                    // else: video-level eviction, parent is the candidate, skip chunks
+                }
+            }
+
+            keys = config_.policy->getEvictionCandidates(filteredEntries,
+                                                         kEvictionBatch);
+        }
         if (keys.empty()) break;
 
         bool evictedAny = false;

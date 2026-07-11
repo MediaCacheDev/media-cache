@@ -33,6 +33,7 @@
 #include "sqlite3.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <mutex>
 #include <optional>
@@ -83,8 +84,28 @@ public:
                 // composite chunk keyed [parent,id] (tier-2 granularChunks): a
                 // segment write touches a single chunk row instead of rewriting
                 // the parent's whole packed record.
+                //
+                // The VIRTUAL generated columns expose the handful of fields the
+                // tier-3 eviction query (evictionCandidates, below) sorts and
+                // filters on — extracted from the core-owned record JSON at read
+                // time, so the write path stays a single opaque upsert with zero
+                // parsing. A real app that expects large indexes would mark them
+                // STORED and index them; VIRTUAL keeps the example simple.
                 "CREATE TABLE IF NOT EXISTS entries("
-                "  key TEXT PRIMARY KEY, record TEXT NOT NULL) WITHOUT ROWID;"
+                "  key TEXT PRIMARY KEY, record TEXT NOT NULL,"
+                "  lastAccessedAt INTEGER GENERATED ALWAYS AS"
+                "    (json_extract(record,'$.lastAccessedAt')) VIRTUAL,"
+                "  accessCount INTEGER GENERATED ALWAYS AS"
+                "    (json_extract(record,'$.accessCount')) VIRTUAL,"
+                "  score REAL GENERATED ALWAYS AS"
+                "    (json_extract(record,'$.score')) VIRTUAL,"
+                "  pinned INTEGER GENERATED ALWAYS AS"
+                "    (coalesce(json_extract(record,'$.pinned'),0)) VIRTUAL,"
+                "  expiresAt INTEGER GENERATED ALWAYS AS"
+                "    (coalesce(json_extract(record,'$.expiresAt'),0)) VIRTUAL,"
+                "  parentKey TEXT GENERATED ALWAYS AS"
+                "    (json_extract(record,'$.parentKey')) VIRTUAL"
+                ") WITHOUT ROWID;"
                 "CREATE TABLE IF NOT EXISTS chunks("
                 "  parent TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL,"
                 "  PRIMARY KEY(parent, id)) WITHOUT ROWID;"
@@ -234,11 +255,73 @@ public:
         sqlite3_finalize(st);
     }
 
-    // granularChunks: real per-chunk rows (tier-2, above). query stays false —
-    // backend-computed eviction (ORDER BY last_access LIMIT n) fights the core's
-    // in-memory authoritative index + debounced writes (design §9.4 pushdown
-    // note), so it is deliberately not wired. `atomic` advertises SQLite's `x=x+1`.
-    Caps caps() const override { return Caps{/*granularChunks*/ true, /*query*/ false, /*atomic*/ true}; }
+    // ── Tier 3 (query) — backend-computed eviction candidates ──────────────
+    // The reference implementation of tier-3 query pushdown
+    // (tier3-query-pushdown-design.md §5.5): the core flushes its dirty keys
+    // before every call, so ranking over these rows is ranking over current
+    // state. `orderBy` maps onto the generated columns above; the derived
+    // `decayRank` (§2.3) is the log-domain identity of the decay policy's
+    // effectiveScore ordering — ln(score) + λ·lastAccessedAt ascending, with
+    // score <= 0 rows first. Unrecognised `orderBy` returns {} so the core
+    // falls back to its in-memory ranking (forward-compatible).
+    //
+    // NOTE: ln() needs SQLite's math functions (compile the amalgamation with
+    // SQLITE_ENABLE_MATH_FUNCTIONS, as the gated test build does).
+    std::vector<std::string> evictionCandidates(
+        const mediacache::IndexQueryDescriptor& descriptor, int count,
+        const mediacache::IndexEvictionFilters& filters) override {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!db_) return {};
+
+        std::string orderExpr;
+        if (descriptor.orderBy == "lastAccessedAt" ||
+            descriptor.orderBy == "accessCount") {
+            orderExpr = descriptor.orderBy;
+        } else if (descriptor.orderBy == "decayRank") {
+            orderExpr =
+                "CASE WHEN score <= 0 THEN -1e308 "
+                "ELSE ln(score) + :lambda * lastAccessedAt END";
+        } else {
+            return {};  // unknown ordering → core falls back to in-memory
+        }
+
+        // v1 ranks top-level rows only (§2.5); chunk candidates never push down.
+        std::string sql =
+            "SELECT key FROM entries "
+            "WHERE (parentKey IS NULL OR parentKey = '')";
+        if (filters.excludePinned) sql += " AND pinned = 0";
+        if (filters.notExpired)
+            sql += " AND (expiresAt <= 0 OR expiresAt > :now)";
+        sql += " ORDER BY " + orderExpr;
+        sql += descriptor.ascending ? " ASC" : " DESC";
+        sql += " LIMIT :count;";
+
+        sqlite3_stmt* st = nullptr;
+        if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &st, nullptr) != SQLITE_OK) {
+            sqlite3_finalize(st);
+            return {};
+        }
+        if (int idx = sqlite3_bind_parameter_index(st, ":count"))
+            sqlite3_bind_int(st, idx, count);
+        if (int idx = sqlite3_bind_parameter_index(st, ":lambda"))
+            sqlite3_bind_double(
+                st, idx, mediacache::configDouble(descriptor.params, "lambda", 0.0));
+        if (int idx = sqlite3_bind_parameter_index(st, ":now"))
+            sqlite3_bind_int64(
+                st, idx,
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count());
+
+        std::vector<std::string> keys;
+        while (sqlite3_step(st) == SQLITE_ROW) keys.push_back(columnText(st, 0));
+        sqlite3_finalize(st);
+        return keys;
+    }
+
+    // granularChunks: real per-chunk rows (tier-2, above). query: tier-3
+    // pushdown via the generated columns + evictionCandidates (above). `atomic`
+    // advertises SQLite's `x=x+1`.
+    Caps caps() const override { return Caps{/*granularChunks*/ true, /*query*/ true, /*atomic*/ true}; }
 
 private:
     sqlite3* db_ = nullptr;

@@ -151,6 +151,7 @@ if(MC_BUILD_TESTS)
         tests/test_config_json.cpp
         tests/test_index_coherence.cpp
         tests/test_storage_pressure.cpp
+        tests/test_query_pushdown.cpp
     )
 
     # Optionally compile the tester-plugins SQLite example + the fetched
@@ -188,7 +189,9 @@ if(MC_BUILD_TESTS)
         target_compile_definitions(mediacache_tests PRIVATE
             SQLITE_OMIT_LOAD_EXTENSION
             SQLITE_DQS=0
-            SQLITE_THREADSAFE=1)
+            SQLITE_THREADSAFE=1
+            # ln() for the tier-3 decayRank ORDER BY expression (§2.3).
+            SQLITE_ENABLE_MATH_FUNCTIONS)
     endif()
 
     if(MC_COVERAGE)

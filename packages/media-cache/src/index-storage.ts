@@ -46,10 +46,20 @@ export const BLOB_ONLY_CAPABILITIES: IndexCapabilities = {
  * in-memory policy path. Used by the optional tier-3 pushdown (design §9.4).
  */
 export interface IndexQueryDescriptor {
-  /** Entry field the backend should order by (e.g. `lastAccessedAt`, `score`). */
+  /**
+   * Entry field the backend should order by (e.g. `lastAccessedAt`,
+   * `accessCount`), or a **derived** name the adapter computes from entry
+   * fields. The one contracted derived name is `decayRank` =
+   * `ln(score) + lambda * lastAccessedAt` (ascending) — the log-domain
+   * equivalent of the decay policy's effective score (entries with
+   * `score <= 0` sort first). Adapters that don't recognise an `orderBy`
+   * must return an empty list so the core falls back to in-memory ranking.
+   */
   orderBy: keyof CacheEntry | string;
   /** Ascending puts the least-valuable (first-to-evict) entries first. */
   direction: "asc" | "desc";
+  /** Numeric inputs a derived `orderBy` needs (e.g. `decayRank`'s `lambda`). */
+  params?: Record<string, number>;
 }
 
 /** Filters every eviction query must honour. */

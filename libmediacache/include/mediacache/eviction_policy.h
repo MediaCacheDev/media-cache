@@ -5,6 +5,7 @@
 #include <vector>
 #include <unordered_map>
 #include <memory>
+#include <optional>
 #include <cstdint>
 
 namespace mediacache {
@@ -46,6 +47,20 @@ public:
     virtual std::vector<std::string> getEvictionCandidates(
         const std::unordered_map<std::string, CacheEntry>& entries,
         int count) = 0;
+
+    /**
+     * Tier-3 query pushdown (index_adapter.h / tier3-query-pushdown-design.md):
+     * describe this policy's eviction ordering as a single-key backend sort so
+     * a query-capable index adapter can rank candidates with
+     * `WHERE … ORDER BY … LIMIT` instead of the core sorting every entry in
+     * memory. Return nullopt (the default — the escape hatch for custom
+     * policies) when the ordering cannot be expressed as one sort key; the
+     * core then uses getEvictionCandidates as always. Pushdown replaces only
+     * this ranking; onAccess bookkeeping is unaffected.
+     */
+    virtual std::optional<IndexQueryDescriptor> queryDescriptor() const {
+        return std::nullopt;
+    }
 };
 
 // ─── Built-in policies ──────────────────────────────────────
@@ -57,6 +72,7 @@ public:
     std::vector<std::string> getEvictionCandidates(
         const std::unordered_map<std::string, CacheEntry>& entries,
         int count) override;
+    std::optional<IndexQueryDescriptor> queryDescriptor() const override;
 };
 
 class LFUEvictionPolicy : public IEvictionPolicy {
@@ -66,6 +82,7 @@ public:
     std::vector<std::string> getEvictionCandidates(
         const std::unordered_map<std::string, CacheEntry>& entries,
         int count) override;
+    std::optional<IndexQueryDescriptor> queryDescriptor() const override;
 };
 
 struct DecayConfig {
@@ -83,6 +100,7 @@ public:
     std::vector<std::string> getEvictionCandidates(
         const std::unordered_map<std::string, CacheEntry>& entries,
         int count) override;
+    std::optional<IndexQueryDescriptor> queryDescriptor() const override;
 
 private:
     DecayConfig config_;

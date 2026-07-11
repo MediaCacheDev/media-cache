@@ -8,6 +8,9 @@ const log = createNamespacedLogger("eviction");
 
 const DEFAULT_LAST_ACTIVE_KEY = "__mediacache_lastActiveAt__";
 
+/** Candidates requested per ranking round (query pushdown or in-memory sort). */
+const EVICTION_BATCH = 16;
+
 /**
  * Eviction manager — handles policy-based eviction, TTL expiry, and size-based cleanup.
  * The Great Forgetting is not chaos; it is governed by policy.
@@ -164,6 +167,35 @@ export class EvictionManager {
   }
 
   /**
+   * One ranked batch of eviction candidates: tier-3 query pushdown when the
+   * index adapter + policy support it (tier3-query-pushdown-design.md §3),
+   * otherwise the in-memory ranking. Batched (vs the old 1-per-loop) so the
+   * in-memory path sorts once per `EVICTION_BATCH` evictions instead of once
+   * per eviction — safe because evicting an entry never changes the ranking
+   * inputs of the remaining candidates.
+   */
+  private async nextCandidateBatch(): Promise<CacheEntry[]> {
+    return (
+      (await this.metadata.getEvictionCandidatesViaQuery(
+        EVICTION_BATCH,
+        this.isProtected,
+      )) ?? this.metadata.getEvictionCandidates(EVICTION_BATCH, this.isProtected)
+    );
+  }
+
+  /**
+   * A batch can go stale mid-drain: evicting the last chunk of a parent
+   * cascades into removing the parent (and vice versa a parent eviction
+   * removes its chunks), so later batch members may already be gone. Skip
+   * them instead of re-evicting (which would emit duplicate events).
+   */
+  private isCandidateAlive(entry: CacheEntry): boolean {
+    return entry.parentKey
+      ? this.metadata.getChunkRow(entry.key) != null
+      : this.metadata.has(entry.key);
+  }
+
+  /**
    * Enforce the maximum cache size by evicting entries per the configured policy.
    */
   async enforceSizeLimit(): Promise<void> {
@@ -171,22 +203,27 @@ export class EvictionManager {
 
     let totalSize = await this.storage.getTotalSize();
 
-    while (totalSize > this.maxSizeBytes) {
-      const candidates = this.metadata.getEvictionCandidates(1, this.isProtected);
-      if (candidates.length === 0) break;
+    outer: while (totalSize > this.maxSizeBytes) {
+      const batch = await this.nextCandidateBatch();
+      if (batch.length === 0) break;
 
-      const entry = candidates[0];
-      const entrySize = entry.size;
+      let progressed = false;
+      for (const entry of batch) {
+        if (totalSize <= this.maxSizeBytes) break;
+        if (!this.isCandidateAlive(entry)) continue;
 
-      const allowed = await this.plugins.runCacheWillEvict(
-        entry.url,
-        entry.key,
-        {}
-      );
-      if (!allowed) break;
+        const allowed = await this.plugins.runCacheWillEvict(
+          entry.url,
+          entry.key,
+          {}
+        );
+        if (!allowed) break outer;
 
-      await this.evictEntry(entry, this.policyType);
-      totalSize -= entrySize;
+        await this.evictEntry(entry, this.policyType);
+        totalSize -= entry.size;
+        progressed = true;
+      }
+      if (!progressed) break;
     }
   }
 
@@ -302,15 +339,20 @@ export class EvictionManager {
 
     let totalSize = await this.storage.getTotalSize();
     while (totalSize > targetSize) {
-      const candidates = this.metadata.getEvictionCandidates(1, this.isProtected);
-      if (candidates.length === 0) break;
+      const batch = await this.nextCandidateBatch();
+      if (batch.length === 0) break;
 
-      const entry = candidates[0];
-      const entrySize = entry.size;
+      let progressed = false;
+      for (const entry of batch) {
+        if (totalSize <= targetSize) break;
+        if (!this.isCandidateAlive(entry)) continue;
 
-      await this.evictEntry(entry, this.policyType);
-      totalSize -= entrySize;
-      count++;
+        await this.evictEntry(entry, this.policyType);
+        totalSize -= entry.size;
+        count++;
+        progressed = true;
+      }
+      if (!progressed) break;
     }
     return count;
   }
@@ -328,15 +370,20 @@ export class EvictionManager {
 
     let totalSize = await this.storage.getTotalSize();
     while (totalSize > budget) {
-      const candidates = this.metadata.getEvictionCandidates(1, this.isProtected);
-      if (candidates.length === 0) break;
+      const batch = await this.nextCandidateBatch();
+      if (batch.length === 0) break;
 
-      const entry = candidates[0];
-      const entrySize = entry.size;
+      let progressed = false;
+      for (const entry of batch) {
+        if (totalSize <= budget) break;
+        if (!this.isCandidateAlive(entry)) continue;
 
-      await this.evictEntry(entry, this.policyType);
-      totalSize -= entrySize;
-      count++;
+        await this.evictEntry(entry, this.policyType);
+        totalSize -= entry.size;
+        count++;
+        progressed = true;
+      }
+      if (!progressed) break;
     }
     return count;
   }

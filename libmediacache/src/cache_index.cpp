@@ -290,11 +290,13 @@ CacheIndex::~CacheIndex() {
 }
 
 void CacheIndex::markDirty(const std::string& key) {
+    chunkParentsStale_ = true;
     removedKeys_.erase(key);
     dirtyKeys_.insert(key);
 }
 
 void CacheIndex::markRemoved(const std::string& key) {
+    chunkParentsStale_ = true;
     dirtyKeys_.erase(key);
     removedKeys_.insert(key);
 }
@@ -360,6 +362,7 @@ void CacheIndex::refreshFromBackendLocked(const std::string& key) const {
         // Cross-realm delete: drop the local copy without re-persisting the
         // removal — the other realm already deleted the record.
         entries_.erase(key);
+        chunkParentsStale_ = true;
         return;
     }
     auto j = nlohmann::json::parse(*record, nullptr, false);
@@ -374,6 +377,7 @@ void CacheIndex::refreshFromBackendLocked(const std::string& key) const {
             fresh.chunks = lit->second.chunks;
         }
         entries_[key] = std::move(fresh);
+        chunkParentsStale_ = true;
     } catch (...) {
         // Unparseable backend record — keep the local copy.
     }
@@ -706,6 +710,43 @@ void CacheIndex::persist() {
     writeToDisk(/*fullSnapshot=*/true);
 }
 
+bool CacheIndex::hasChunkGranularityParents() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (chunkParentsStale_) {
+        chunkParentsCached_ = false;
+        for (const auto& [k, v] : entries_) {
+            (void)k;
+            if (v.parentKey.empty() && v.evictionGranularity == "chunk") {
+                chunkParentsCached_ = true;
+                break;
+            }
+        }
+        chunkParentsStale_ = false;
+    }
+    return chunkParentsCached_;
+}
+
+std::vector<std::string> CacheIndex::queryEvictionCandidates(
+    const IndexQueryDescriptor& descriptor, int count,
+    const IndexEvictionFilters& filters) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (queryPushdownDisabled_ || !adapter_->caps().query) return {};
+    }
+    // Freshness contract (§2.4): the backend must reflect every pending
+    // mutation before it ranks. Delta flush — O(changed), no-op when clean.
+    writeToDisk(/*fullSnapshot=*/false);
+    try {
+        // No index lock held around the backend query (it may be slow); raced
+        // mutations are post-filtered by the caller against the live index.
+        return adapter_->evictionCandidates(descriptor, count, filters);
+    } catch (...) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        queryPushdownDisabled_ = true;
+        return {};
+    }
+}
+
 void CacheIndex::reconcileChunksLocked(const std::string& parentKey) {
     if (!granularChunks_) return;
     auto it = entries_.find(parentKey);
@@ -914,6 +955,7 @@ void CacheIndex::load() {
     removedKeys_.clear();
     chunkShadow_.clear();
     lastReadAt_.clear();
+    chunkParentsStale_ = true;
 
     // Meta doc (lastActiveAt). Also tolerate the legacy monolithic format (an
     // array, or an object carrying an `entries` array) so an index written by an

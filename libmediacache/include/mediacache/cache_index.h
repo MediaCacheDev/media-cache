@@ -257,6 +257,28 @@ public:
      */
     void setCoherenceConfig(const IndexCoherenceConfig& cfg);
 
+    // ── Tier-3 query pushdown (tier3-query-pushdown-design.md §3/§5.3) ──
+
+    /**
+     * True when any top-level entry uses chunk-granularity eviction. Those
+     * caches are ineligible for query pushdown (their candidates are
+     * synthesized from packed chunk tables, which the backend can't rank).
+     * Cached — recomputed lazily after mutations, not scanned per call.
+     */
+    bool hasChunkGranularityParents() const;
+
+    /**
+     * Tier-3 query with the flush-before-query freshness contract (§2.4):
+     * flushes dirty/removed keys to the adapter first (no-op when clean / in
+     * through mode), then delegates to `adapter().evictionCandidates`.
+     * Returns empty when `caps().query` is false or when a previous adapter
+     * throw latched pushdown off for this index (fail-safe — callers fall
+     * back to the in-memory ranking).
+     */
+    std::vector<std::string> queryEvictionCandidates(
+        const IndexQueryDescriptor& descriptor, int count,
+        const IndexEvictionFilters& filters);
+
 private:
     std::shared_ptr<IIndexAdapter> adapter_;
     mutable std::mutex mutex_;
@@ -291,6 +313,15 @@ private:
     bool metaDirty_ = true;
     void markDirty(const std::string& key);    // caller holds mutex_
     void markRemoved(const std::string& key);  // caller holds mutex_
+
+    // ── Tier-3 pushdown state (guarded by mutex_) ───────────────────────
+    // Eligibility cache for hasChunkGranularityParents(): invalidated at the
+    // markDirty/markRemoved choke points (every mutation flows through one),
+    // plus load() and read-through adoption.
+    mutable bool chunkParentsStale_ = true;
+    mutable bool chunkParentsCached_ = false;
+    // Latched on after an adapter evictionCandidates throw (fail-safe).
+    bool queryPushdownDisabled_ = false;
 
     // ── Tier-2 granular chunk rows (design §9.4) ────────────────────────
     // Mirror of adapter_->caps().granularChunks, captured at construction. When

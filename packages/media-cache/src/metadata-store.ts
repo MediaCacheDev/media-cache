@@ -98,6 +98,17 @@ export class MetadataStore {
   private firstDirtyAt = 0;
   private disposed = false;
   private hiddenFlushHandler: (() => void) | null = null;
+  /**
+   * Tier-3 pushdown eligibility cache (§ tier3-query-pushdown-design 3.1):
+   * chunk-granularity parents disable the query path (their candidates are
+   * synthesized from packed chunk tables, which the backend can't rank).
+   * Recomputed lazily — invalidated at the markDirty/markRemoved choke points
+   * every mutation flows through, plus load/read-through adoption.
+   */
+  private chunkParentsStale = true;
+  private chunkParentsCached = false;
+  /** Latched off after an adapter `evictionCandidates` throw (fail-safe). */
+  private queryPushdownDisabled = false;
 
   constructor(
     storage: StorageAdapter,
@@ -189,11 +200,13 @@ export class MetadataStore {
   }
 
   private markDirty(key: string): void {
+    this.chunkParentsStale = true;
     this.dirtyKeys.add(key);
     this.removedKeys.delete(key);
   }
 
   private markRemoved(key: string): void {
+    this.chunkParentsStale = true;
     this.removedKeys.add(key);
     this.dirtyKeys.delete(key);
     // A removed parent's chunk records go with it (adapter deleteEntry does not
@@ -274,6 +287,7 @@ export class MetadataStore {
   }
 
   async load(): Promise<void> {
+    this.chunkParentsStale = true;
     // Granular backend: stream records straight into the Map (no whole-blob
     // read+parse). The blob path remains the LCD for tier-0 adapters.
     if (this.granular && this.indexStorage.iterate) {
@@ -465,6 +479,7 @@ export class MetadataStore {
           this.cache.delete(key);
           this.dirtyChunks.delete(key);
           this.removedChunks.delete(key);
+          this.chunkParentsStale = true;
         }
         return;
       }
@@ -472,6 +487,7 @@ export class MetadataStore {
       const adopted = this.hydrate(backend);
       if (local?.chunks) adopted.chunks = local.chunks;
       this.cache.set(key, adopted);
+      this.chunkParentsStale = true;
     } catch (err) {
       log.warn("Read-through refresh failed for", key, "—", String(err));
     }
@@ -770,6 +786,88 @@ export class MetadataStore {
 
   getLruEntries(count: number): CacheEntry[] {
     return this.getEvictionCandidates(count);
+  }
+
+  /** True when any top-level entry uses chunk-granularity eviction (cached). */
+  private hasChunkGranularityParents(): boolean {
+    if (this.chunkParentsStale) {
+      this.chunkParentsCached = false;
+      for (const e of this.cache.values()) {
+        if (!e.parentKey && e.evictionGranularity === "chunk") {
+          this.chunkParentsCached = true;
+          break;
+        }
+      }
+      this.chunkParentsStale = false;
+    }
+    return this.chunkParentsCached;
+  }
+
+  /**
+   * Tier-3 query pushdown (tier3-query-pushdown-design.md §3): ask the backend
+   * to rank eviction candidates with its own query instead of materializing and
+   * sorting every entry here. Returns `null` when pushdown is not eligible or
+   * yielded nothing usable — callers then take {@link getEvictionCandidates}.
+   *
+   * Contract highlights:
+   * - Freshness: dirty/removed keys are flushed to the backend first, so the
+   *   query never ranks on stale rows (free in `through` mode).
+   * - The backend returns keys only; each is resolved against the
+   *   authoritative in-memory map and re-checked (raced deletes/pins,
+   *   `isProtected` in-flight state, which cannot be pushed down).
+   * - Chunk-granularity parents force the in-memory path — their candidates
+   *   are synthesized from packed chunk tables the backend can't rank.
+   * - An adapter throw disables pushdown for this store instance (fail-safe;
+   *   the in-memory path is always correct).
+   */
+  async getEvictionCandidatesViaQuery(
+    count: number,
+    isProtected?: (key: string) => boolean,
+  ): Promise<CacheEntry[] | null> {
+    if (this.queryPushdownDisabled) return null;
+    if (!this.granular || this.indexStorage.capabilities.query !== true) return null;
+    if (typeof this.indexStorage.evictionCandidates !== "function") return null;
+    const descriptor = this.evictionPolicy?.queryDescriptor?.() ?? null;
+    if (!descriptor) return null;
+    if (this.hasChunkGranularityParents()) return null;
+
+    // Freshness contract (§2.4): the backend must reflect every pending
+    // mutation before it ranks. No-op when clean / in through mode.
+    await this.persist();
+
+    // Over-fetch to absorb host-side post-filtering (protected / raced keys).
+    const fetchCount = Math.min(count * 2 + 8, 256);
+    let keys: string[];
+    try {
+      keys = await this.indexStorage.evictionCandidates(
+        this.evictionPolicy!,
+        descriptor,
+        fetchCount,
+        { excludePinned: true, notExpired: false },
+      );
+    } catch (err) {
+      log.warn(
+        "Index adapter evictionCandidates threw — disabling query pushdown:",
+        String(err),
+      );
+      this.queryPushdownDisabled = true;
+      return null;
+    }
+    if (keys.length === 0) return null;
+
+    const usable: CacheEntry[] = [];
+    for (const key of keys) {
+      const entry = this.cache.get(key);
+      if (!entry) continue; // raced delete since the flush
+      if (entry.parentKey) continue; // backend must only rank top-level rows
+      if (entry.pinned) continue; // raced pin
+      if (isProtected?.(entry.key)) continue; // in-flight, not pushable
+      usable.push(entry);
+      if (usable.length >= count) break;
+    }
+    // A fully-filtered page falls back for this round rather than paginating —
+    // correctness never depends on the query (design §2.5).
+    return usable.length > 0 ? usable : null;
   }
 
   /**

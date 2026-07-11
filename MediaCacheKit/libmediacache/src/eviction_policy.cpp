@@ -47,6 +47,10 @@ std::vector<std::string> LRUEvictionPolicy::getEvictionCandidates(
     return result;
 }
 
+std::optional<IndexQueryDescriptor> LRUEvictionPolicy::queryDescriptor() const {
+    return IndexQueryDescriptor{"lastAccessedAt", /*ascending=*/true, {}};
+}
+
 // ─── LFU ─────────────────────────────────────────────────────
 
 void LFUEvictionPolicy::onAccess(CacheEntry& entry, int64_t now) {
@@ -75,6 +79,10 @@ std::vector<std::string> LFUEvictionPolicy::getEvictionCandidates(
         result.push_back(sorted[i]->key);
     }
     return result;
+}
+
+std::optional<IndexQueryDescriptor> LFUEvictionPolicy::queryDescriptor() const {
+    return IndexQueryDescriptor{"accessCount", /*ascending=*/true, {}};
 }
 
 // ─── Decay ───────────────────────────────────────────────────
@@ -125,6 +133,18 @@ std::vector<std::string> DecayEvictionPolicy::getEvictionCandidates(
         result.push_back(scored[i].key);
     }
     return result;
+}
+
+// Pushdownable iff the score is pure recency/frequency: ranking by
+// effectiveScore = score * e^(-lambda * (now - lastAccessedAt)) is
+// order-equivalent to ranking by ln(score) + lambda * lastAccessedAt — the
+// common e^(-lambda * now) factor cancels (score <= 0 rows sort first). The
+// size/age weight multipliers make the ordering multi-term, so those configs
+// fall back to in-memory ranking.
+std::optional<IndexQueryDescriptor> DecayEvictionPolicy::queryDescriptor() const {
+    if (config_.sizeWeight != 0.0 || config_.ageWeight != 0.0) return std::nullopt;
+    return IndexQueryDescriptor{
+        "decayRank", /*ascending=*/true, {{"lambda", lambda_}}};
 }
 
 // ─── Factory ─────────────────────────────────────────────────

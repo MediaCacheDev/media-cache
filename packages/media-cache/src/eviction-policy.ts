@@ -1,4 +1,5 @@
 import type { CacheEntry, EvictionPolicyType, DecayPolicyConfig } from "./types.js";
+import type { IndexQueryDescriptor } from "./index-storage.js";
 
 /**
  * Eviction policy interface — determines eviction ordering and
@@ -30,6 +31,18 @@ export interface EvictionPolicy {
    * (first element = first to evict).
    */
   getEvictionCandidates(entries: CacheEntry[]): CacheEntry[];
+
+  /**
+   * Tier-3 query pushdown (index-storage.ts): describe this policy's eviction
+   * ordering as a single-key backend sort, so a query-capable index adapter
+   * can rank candidates with `WHERE … ORDER BY … LIMIT` instead of the core
+   * materializing and sorting every entry in memory. Return `null` (the
+   * default for custom policies) when the ordering cannot be expressed as one
+   * sort key — the core then uses {@link getEvictionCandidates} as always.
+   * Pushdown replaces only this ranking; {@link onAccess} bookkeeping is
+   * unaffected.
+   */
+  queryDescriptor?(): IndexQueryDescriptor | null;
 }
 
 // ─── Constants ───────────────────────────────────────────────
@@ -52,6 +65,10 @@ export class LRUEvictionPolicy implements EvictionPolicy {
   getEvictionCandidates(entries: CacheEntry[]): CacheEntry[] {
     return entries.slice().sort((a, b) => a.lastAccessedAt - b.lastAccessedAt);
   }
+
+  queryDescriptor(): IndexQueryDescriptor {
+    return { orderBy: "lastAccessedAt", direction: "asc" };
+  }
 }
 
 // ─── LFU ─────────────────────────────────────────────────────
@@ -68,6 +85,10 @@ export class LFUEvictionPolicy implements EvictionPolicy {
 
   getEvictionCandidates(entries: CacheEntry[]): CacheEntry[] {
     return entries.slice().sort((a, b) => a.accessCount - b.accessCount);
+  }
+
+  queryDescriptor(): IndexQueryDescriptor {
+    return { orderBy: "accessCount", direction: "asc" };
   }
 }
 
@@ -99,6 +120,23 @@ export class DecayEvictionPolicy implements EvictionPolicy {
     return entries.slice().sort(
       (a, b) => this.effectiveScore(a, now) - this.effectiveScore(b, now)
     );
+  }
+
+  /**
+   * Pushdownable iff the score is pure recency/frequency: ranking by
+   * `effectiveScore = score · e^(−λ·(now − lastAccessedAt))` is
+   * order-equivalent to ranking by `ln(score) + λ·lastAccessedAt` (the common
+   * `e^(−λ·now)` factor cancels; `score <= 0` sorts first). The size/age
+   * weight multipliers make the ordering multi-term, so those configs fall
+   * back to in-memory ranking.
+   */
+  queryDescriptor(): IndexQueryDescriptor | null {
+    if (this.sizeWeight !== 0 || this.ageWeight !== 0) return null;
+    return {
+      orderBy: "decayRank",
+      direction: "asc",
+      params: { lambda: this.lambda },
+    };
   }
 
   private effectiveScore(entry: CacheEntry, now: number): number {

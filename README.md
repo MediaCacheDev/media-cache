@@ -5379,6 +5379,32 @@ user-facing knob:
 So a 1000-segment video that used to rewrite the whole index on every segment now
 writes **one record** (tier 1) or **one chunk row** (tier 2) per segment.
 
+#### Tier-3 query pushdown
+
+When an adapter declares `query: true` and implements `evictionCandidates`, the
+core stops materializing + sorting the whole index for eviction and instead asks
+the backend to rank candidates (`WHERE … ORDER BY … LIMIT`). Available in **both
+cores** (JS `IndexAdapter.evictionCandidates` / C++
+`IIndexAdapter::evictionCandidates`):
+
+- **Only the ranking is replaced** — the policy's `onAccess` bookkeeping is
+  untouched; state reaches the backend through ordinary tier-1 writes.
+- The policy describes its ordering via `queryDescriptor()`: LRU →
+  `lastAccessedAt asc`, LFU → `accessCount asc`, decay → the derived
+  `decayRank = ln(score) + λ·lastAccessedAt` (ascending, `score <= 0` first) —
+  order-equivalent to the in-memory effective-score sort. Custom policies (and
+  decay with `sizeWeight`/`ageWeight`) return `null` and keep the in-memory path.
+- **Freshness:** the core flushes its dirty keys to the adapter before every
+  query round, so the backend never ranks stale rows.
+- **Correctness never depends on the query:** returned keys are re-checked
+  against the authoritative in-memory index (raced deletes/pins, in-flight
+  downloads); chunk-granularity video parents, unrecognized `orderBy` values,
+  empty pages, and adapter errors all fall back to the in-memory ranking.
+
+The `tester-plugins` SQLite example adapter is the reference implementation
+(generated columns over the record JSON + one `ORDER BY` query; note `decayRank`
+needs `SQLITE_ENABLE_MATH_FUNCTIONS` for `ln()`).
+
 ### Built-in index adapters (web)
 
 ```ts
