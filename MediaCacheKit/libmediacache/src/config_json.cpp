@@ -194,6 +194,21 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
         if (sweepHrs > 0) out.idleCacheDecay.sweepIntervalHours = sweepHrs;
     }
 
+    // ── Storage pressure (storage-pressure design §2.1; opt-in) ─────────────
+    if (auto it = j.find("storagePressure"); it != j.end() && it->is_object()) {
+        auto& sp = out.storagePressure;
+        sp.enabled = jBool(*it, "enabled", sp.enabled);
+        int64_t v;
+        if ((v = jInt(*it, "thresholdBytes", 0)) > 0) sp.thresholdBytes = v;
+        if ((v = jInt(*it, "targetFreeBytes", 0)) > 0) sp.targetFreeBytes = v;
+        if ((v = jInt(*it, "minBudgetBytes", -1)) >= 0) sp.minBudgetBytes = v;
+        if ((v = jInt(*it, "cooldownMs", 0)) > 0) sp.cooldownMs = v;
+        std::string agg = jStr(*it, "aggressiveness", "");
+        if (agg == "gentle") sp.aggressiveness = StoragePressureAggressiveness::Gentle;
+        else if (agg == "aggressive") sp.aggressiveness = StoragePressureAggressiveness::Aggressive;
+        else if (agg == "moderate") sp.aggressiveness = StoragePressureAggressiveness::Moderate;
+    }
+
     // ── Video chunking ──────────────────────────────────────────────────────
     if (jBool(j, "videoChunkingEnabled", false)) {
         out.videoChunking.enabled = true;

@@ -35,6 +35,46 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     // forbids invoking them from non-platform threads.
     private val work: ExecutorService = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var appContext: android.content.Context? = null
+
+    // Per-cache context-registered receivers for the OS low-storage broadcast
+    // (storage-pressure design §4). Registered in handleCreate only when the
+    // config enables storagePressure; unregistered in handleDestroy.
+    private val storagePressureReceivers =
+        HashMap<Long, android.content.BroadcastReceiver>()
+
+    private fun registerStoragePressureReceiver(cachePtr: Long) {
+        val ctx = appContext ?: return
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, intent: android.content.Intent?) {
+                when (intent?.action) {
+                    android.content.Intent.ACTION_DEVICE_STORAGE_LOW ->
+                        // OS signal is authoritative → signalled = true; the
+                        // native provider measures free space itself (-1).
+                        NativeBridge.checkStoragePressure(cachePtr, -1L, true)
+                    android.content.Intent.ACTION_DEVICE_STORAGE_OK ->
+                        // Healthy again — an above-threshold check resets the
+                        // native hysteresis state.
+                        NativeBridge.checkStoragePressure(cachePtr, Long.MAX_VALUE, false)
+                }
+            }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_DEVICE_STORAGE_LOW)
+            addAction(android.content.Intent.ACTION_DEVICE_STORAGE_OK)
+        }
+        ctx.registerReceiver(receiver, filter)
+        storagePressureReceivers[cachePtr] = receiver
+    }
+
+    private fun unregisterStoragePressureReceiver(cachePtr: Long) {
+        val receiver = storagePressureReceivers.remove(cachePtr) ?: return
+        try {
+            appContext?.unregisterReceiver(receiver)
+        } catch (_: IllegalArgumentException) {
+            // already unregistered
+        }
+    }
 
     private inline fun <T> runOffThread(
         result: MethodChannel.Result,
@@ -52,6 +92,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        appContext = binding.applicationContext
         methodChannel = MethodChannel(binding.binaryMessenger, "flutter_media_cache")
         methodChannel.setMethodCallHandler(this)
 
@@ -69,6 +110,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
+        storagePressureReceivers.keys.toList().forEach(::unregisterStoragePressureReceiver)
         work.shutdown()
     }
 
@@ -126,6 +168,15 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "flushIndex" -> {
                     NativeBridge.flushIndex(call.long("cachePtr"))
                     result.success(null)
+                }
+                "checkStoragePressure" -> {
+                    // deviceFreeBytes < 0 delegates the probe to the native
+                    // provider (std::filesystem::space on basePath).
+                    val freeBytes = (call.argument<Number>("deviceFreeBytes") ?: -1L).toLong()
+                    val signalled = call.argument<Boolean>("signalled") ?: false
+                    result.success(
+                        NativeBridge.checkStoragePressure(call.long("cachePtr"), freeBytes, signalled)
+                    )
                 }
                 "cancelAllDownloads" -> {
                     NativeBridge.cancelAllDownloads(call.long("cachePtr"))
@@ -609,6 +660,14 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             configJson, OkHttpExecutor(), connectivityPtr, 0L, LongArray(0), null
         )
 
+        // Event-driven storage-pressure trigger (design §4): only Android has
+        // a real OS low-storage broadcast; wire it when the config opts in.
+        val spEnabled = (cfgMap["storagePressure"] as? Map<*, *>)
+            ?.get("enabled") == true
+        if (spEnabled && cachePtr != 0L) {
+            registerStoragePressureReceiver(cachePtr)
+        }
+
         result.success(mapOf(
             "cachePtr" to cachePtr,
             "connectivityPtr" to connectivityPtr
@@ -618,6 +677,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private fun handleDestroy(call: MethodCall, result: MethodChannel.Result) {
         val cachePtr = call.long("cachePtr")
         val connectivityPtr = call.long("connectivityPtr")
+        unregisterStoragePressureReceiver(cachePtr)
         NativeBridge.destroyCache(cachePtr)
         if (connectivityPtr != 0L) {
             NativeBridge.destroyConnectivityObserver(connectivityPtr)

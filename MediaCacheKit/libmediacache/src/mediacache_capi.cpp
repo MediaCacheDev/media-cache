@@ -314,6 +314,23 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
             (c->idle_decay_sweep_interval_hours > 0) ? c->idle_decay_sweep_interval_hours : 12.0;
     }
 
+    if (c->storage_pressure_enabled) {
+        cfg.storagePressure.enabled = true;
+        if (c->storage_pressure_threshold_bytes > 0)
+            cfg.storagePressure.thresholdBytes = c->storage_pressure_threshold_bytes;
+        if (c->storage_pressure_target_free_bytes > 0)
+            cfg.storagePressure.targetFreeBytes = c->storage_pressure_target_free_bytes;
+        if (c->storage_pressure_min_budget_bytes >= 0)
+            cfg.storagePressure.minBudgetBytes = c->storage_pressure_min_budget_bytes;
+        if (c->storage_pressure_cooldown_ms > 0)
+            cfg.storagePressure.cooldownMs = c->storage_pressure_cooldown_ms;
+        switch (c->storage_pressure_aggressiveness) {
+            case 0: cfg.storagePressure.aggressiveness = StoragePressureAggressiveness::Gentle; break;
+            case 2: cfg.storagePressure.aggressiveness = StoragePressureAggressiveness::Aggressive; break;
+            default: cfg.storagePressure.aggressiveness = StoragePressureAggressiveness::Moderate; break;
+        }
+    }
+
     if (c->video_chunking_enabled) {
         cfg.videoChunking.enabled = true;
         cfg.videoChunking.chunkSizeBytes =
@@ -940,6 +957,11 @@ int mc_run_idle_sweep(mc_cache_t cache) {
 
 int mc_run_background_sweep(mc_cache_t cache) {
     return cast(cache)->runBackgroundSweep();
+}
+
+int64_t mc_check_storage_pressure(mc_cache_t cache, int64_t device_free_bytes,
+                                  int signalled) {
+    return cast(cache)->checkStoragePressure(device_free_bytes, signalled != 0);
 }
 
 void mc_cancel_all_downloads(mc_cache_t cache) {

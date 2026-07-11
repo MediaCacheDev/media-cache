@@ -243,6 +243,32 @@ data class IdleCacheDecayConfig(
     val sweepIntervalHours: Double = 12.0,
 )
 
+/**
+ * Opt-in storage-pressure eviction (storage-pressure design). When the device
+ * runs low on free space, the cache evicts its least important entries via
+ * the configured eviction policy — instead of the OS deleting files blindly.
+ *
+ * Triggers when enabled:
+ * - the OS `ACTION_DEVICE_STORAGE_LOW` broadcast (call
+ *   [MediaCache.registerStoragePressureReceiver] once with a [Context]);
+ * - the native background-cleanup thread polling free space on its tick;
+ * - the [CacheSweepWorker] WorkManager sweep (app-dead coverage);
+ * - manual pushes via [MediaCache.checkStoragePressure].
+ */
+data class StoragePressureConfig(
+    val enabled: Boolean = false,
+    /** React when device free space drops below this. Default 1 GB. */
+    val thresholdBytes: Long = 1024L * 1024 * 1024,
+    /** Evict until the device has at least this much free. Default 2 GB. */
+    val targetFreeBytes: Long = 2L * 1024 * 1024 * 1024,
+    /** Never shrink the cache below this. Default 10 MB. */
+    val minBudgetBytes: Long = 10L * 1024 * 1024,
+    /** Per-round eviction cap: "gentle" (25%), "moderate" (50%), "aggressive" (all but [minBudgetBytes]). */
+    val aggressiveness: String = "moderate",
+    /** At most one eviction round per this many ms. Default 60 s. */
+    val cooldownMs: Long = 60_000,
+)
+
 data class VideoChunkingConfig(
     val enabled: Boolean = false,
     val chunkSizeBytes: Long = 2L * 1024 * 1024,
@@ -318,6 +344,8 @@ data class CacheConfig(
     val evictionPolicy: EvictionPolicy = DecayEvictionPolicy(),
     val proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
     val idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
+    /** Opt-in storage-pressure eviction. Disabled by default. */
+    val storagePressure: StoragePressureConfig = StoragePressureConfig(),
     val videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
     /**
      * Cache-level default streaming behaviour for video sessions. A per-session
@@ -784,6 +812,8 @@ class MediaCache private constructor(nativePtr: Long) {
     private val connectivityPtr: Long
     private val defaultStrategy: CacheStrategy
     @Volatile private var destroyed = false
+    private var storagePressureReceiver: android.content.BroadcastReceiver? = null
+    private var storagePressureReceiverContext: Context? = null
 
     constructor(config: CacheConfig) : this(
         initNative(config)
@@ -808,6 +838,7 @@ class MediaCache private constructor(nativePtr: Long) {
     fun destroy() {
         if (!destroyed) {
             destroyed = true
+            unregisterStoragePressureReceiver()
             NativeBridge.destroyCache(nativePtr)
             if (connectivityPtr != 0L) {
                 NativeBridge.destroyConnectivityObserver(connectivityPtr)
@@ -1368,6 +1399,82 @@ class MediaCache private constructor(nativePtr: Long) {
     fun runBackgroundSweep(): Int {
         checkNotDestroyed()
         return NativeBridge.runBackgroundSweep(nativePtr)
+    }
+
+    /**
+     * Push a storage-pressure check (storage-pressure design §2.2).
+     *
+     * @param deviceFreeBytes free space on the volume holding the cache, or a
+     *   negative value (default) to let the native core measure it itself.
+     * @param signalled `true` when the OS itself flagged low storage — the OS
+     *   signal is authoritative and bypasses the configured `thresholdBytes`
+     *   gate (deficit math, aggressiveness caps, and cooldown still apply).
+     * @return bytes evicted. Always `0` unless [CacheConfig.storagePressure]
+     *   is enabled.
+     */
+    @JvmOverloads
+    fun checkStoragePressure(deviceFreeBytes: Long = -1L, signalled: Boolean = false): Long {
+        checkNotDestroyed()
+        return NativeBridge.checkStoragePressure(nativePtr, deviceFreeBytes, signalled)
+    }
+
+    /**
+     * Register a context-registered [android.content.BroadcastReceiver] for
+     * `ACTION_DEVICE_STORAGE_LOW` / `ACTION_DEVICE_STORAGE_OK` that feeds
+     * [checkStoragePressure]. The LOW broadcast triggers a `signalled = true`
+     * check (bypasses `thresholdBytes` — the OS said storage is low); the OK
+     * broadcast resets the hysteresis state.
+     *
+     * No-op unless [CacheConfig.storagePressure] is enabled. Unregistered
+     * automatically on [destroy], or explicitly via
+     * [unregisterStoragePressureReceiver]. Uses the application context, so
+     * any context is safe to pass.
+     *
+     * Note: these broadcasts are deprecated for *manifest* receivers since
+     * API 26 but are still delivered to context-registered receivers like
+     * this one. The native background poll and [CacheSweepWorker] cover
+     * devices where the broadcast is unreliable.
+     */
+    fun registerStoragePressureReceiver(context: Context) {
+        checkNotDestroyed()
+        synchronized(this) {
+            if (storagePressureReceiver != null) return
+            val appContext = context.applicationContext
+            val receiver = object : android.content.BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: android.content.Intent?) {
+                    if (destroyed) return
+                    when (intent?.action) {
+                        android.content.Intent.ACTION_DEVICE_STORAGE_LOW ->
+                            NativeBridge.checkStoragePressure(nativePtr, -1L, true)
+                        android.content.Intent.ACTION_DEVICE_STORAGE_OK ->
+                            // Free space is healthy again — a gated check above
+                            // threshold resets the native hysteresis state.
+                            NativeBridge.checkStoragePressure(nativePtr, Long.MAX_VALUE, false)
+                    }
+                }
+            }
+            val filter = android.content.IntentFilter().apply {
+                addAction(android.content.Intent.ACTION_DEVICE_STORAGE_LOW)
+                addAction(android.content.Intent.ACTION_DEVICE_STORAGE_OK)
+            }
+            appContext.registerReceiver(receiver, filter)
+            storagePressureReceiver = receiver
+            storagePressureReceiverContext = appContext
+        }
+    }
+
+    /** Unregister the receiver installed by [registerStoragePressureReceiver]. */
+    fun unregisterStoragePressureReceiver() {
+        synchronized(this) {
+            val receiver = storagePressureReceiver ?: return
+            try {
+                storagePressureReceiverContext?.unregisterReceiver(receiver)
+            } catch (_: IllegalArgumentException) {
+                // already unregistered
+            }
+            storagePressureReceiver = null
+            storagePressureReceiverContext = null
+        }
     }
 
     fun pin(key: String) {
@@ -2093,6 +2200,16 @@ class MediaCache private constructor(nativePtr: Long) {
                     put("idleDecayHalfLifeDays", config.idleCacheDecay.halfLifeDays)
                     put("idleDecayMinBudgetBytes", config.idleCacheDecay.minBudgetBytes)
                     put("idleDecaySweepIntervalHours", config.idleCacheDecay.sweepIntervalHours)
+                }
+                if (config.storagePressure.enabled) {
+                    put("storagePressure", JSONObject().apply {
+                        put("enabled", true)
+                        put("thresholdBytes", config.storagePressure.thresholdBytes)
+                        put("targetFreeBytes", config.storagePressure.targetFreeBytes)
+                        put("minBudgetBytes", config.storagePressure.minBudgetBytes)
+                        put("aggressiveness", config.storagePressure.aggressiveness)
+                        put("cooldownMs", config.storagePressure.cooldownMs)
+                    })
                 }
                 if (config.videoChunking.enabled) {
                     put("videoChunkingEnabled", true)

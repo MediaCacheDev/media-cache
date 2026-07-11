@@ -125,6 +125,16 @@ Java_com_mediacache_NativeBridge_flushIndex(JNIEnv*, jobject, jlong ptr) {
     toCache(ptr)->flushIndex();
 }
 
+JNIEXPORT jlong JNICALL
+Java_com_mediacache_NativeBridge_checkStoragePressure(JNIEnv*, jobject, jlong ptr,
+                                                      jlong deviceFreeBytes,
+                                                      jboolean signalled) {
+    // deviceFreeBytes < 0 delegates the probe to the core's installed
+    // provider (std::filesystem::space on basePath by default).
+    return static_cast<jlong>(toCache(ptr)->checkStoragePressure(
+        static_cast<int64_t>(deviceFreeBytes), signalled == JNI_TRUE));
+}
+
 JNIEXPORT void JNICALL
 Java_com_mediacache_NativeBridge_markActive(JNIEnv*, jobject, jlong ptr) {
     toCache(ptr)->markActive();

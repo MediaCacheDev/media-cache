@@ -456,6 +456,10 @@ class CacheConfig {
   /// web/C++ `indexCoherence` group. `null` = off (memory-only reads).
   final IndexCoherenceConfig? indexCoherence;
 
+  /// Opt-in storage-pressure eviction (storage-pressure design). `null` = off.
+  /// Native-only; ignored on web.
+  final StoragePressureConfig? storagePressure;
+
   // ── Web-only configuration ──────────────────────────────────────────
 
   /// Storage backend for Flutter web. Ignored on native platforms.
@@ -506,6 +510,7 @@ class CacheConfig {
     this.indexAdapterConfig,
     this.indexPersistence,
     this.indexCoherence,
+    this.storagePressure,
     this.webStorageType = WebStorageType.indexeddb,
     this.webCacheName = 'media-cache',
     this.webServiceWorkerUrl,
@@ -564,6 +569,51 @@ class IndexCoherenceConfig {
         'shared': shared,
         'readThrough': readThrough,
         'staleMs': staleMs,
+      };
+}
+
+/// Opt-in storage-pressure eviction (storage-pressure design). When the
+/// device runs low on free space, the cache evicts its least important
+/// entries via the configured eviction policy — instead of the OS deleting
+/// files blindly. Disabled unless [enabled] is `true`. Native-only (no web
+/// analogue). Coverage when enabled: the native background poll, the OS
+/// low-storage broadcast on Android, and manual pushes via
+/// `MediaCache.checkStoragePressure()`.
+class StoragePressureConfig {
+  final bool enabled;
+
+  /// React when device free space drops below this. Default 1 GiB.
+  final int thresholdBytes;
+
+  /// Evict until the device has at least this much free. Default 2 GiB.
+  final int targetFreeBytes;
+
+  /// Never shrink the cache below this. Default 10 MiB.
+  final int minBudgetBytes;
+
+  /// Per-round eviction cap: `'gentle'` (25% of the cache), `'moderate'`
+  /// (50%, default), `'aggressive'` (everything above [minBudgetBytes]).
+  final String aggressiveness;
+
+  /// At most one eviction round per this many ms. Default 60000.
+  final int cooldownMs;
+
+  const StoragePressureConfig({
+    this.enabled = false,
+    this.thresholdBytes = 1024 * 1024 * 1024,
+    this.targetFreeBytes = 2 * 1024 * 1024 * 1024,
+    this.minBudgetBytes = 10 * 1024 * 1024,
+    this.aggressiveness = 'moderate',
+    this.cooldownMs = 60000,
+  });
+
+  Map<String, Object> toJson() => {
+        'enabled': enabled,
+        'thresholdBytes': thresholdBytes,
+        'targetFreeBytes': targetFreeBytes,
+        'minBudgetBytes': minBudgetBytes,
+        'aggressiveness': aggressiveness,
+        'cooldownMs': cooldownMs,
       };
 }
 

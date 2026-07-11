@@ -791,6 +791,15 @@ export interface MediaCacheConfig {
    * web/C++ `indexCoherence` group. Omitted = off (memory-only reads).
    */
   indexCoherence?: IndexCoherenceConfig;
+  /**
+   * Opt-in storage-pressure eviction (storage-pressure design). When the
+   * device runs low on free space, the cache evicts its least important
+   * entries via the configured eviction policy — instead of the OS deleting
+   * files blindly. Omitted = disabled. On Android the SDK reacts to the OS
+   * low-storage broadcast and the native background poll; iOS is
+   * polling-based (foreground checks + background poll + BGTask sweep).
+   */
+  storagePressure?: StoragePressureConfig;
 }
 
 /**
@@ -819,6 +828,26 @@ export interface IndexCoherenceConfig {
   shared?: boolean;
   readThrough?: boolean;
   staleMs?: number;
+}
+
+/**
+ * Opt-in storage-pressure eviction. Disabled unless `enabled: true`.
+ */
+export interface StoragePressureConfig {
+  enabled?: boolean;
+  /** React when device free space drops below this. Default 1 GiB. */
+  thresholdBytes?: number;
+  /** Evict until the device has at least this much free. Default 2 GiB. */
+  targetFreeBytes?: number;
+  /** Never shrink the cache below this. Default 10 MiB. */
+  minBudgetBytes?: number;
+  /**
+   * Per-round eviction cap: `'gentle'` (25% of the cache), `'moderate'`
+   * (50%, default), `'aggressive'` (everything above `minBudgetBytes`).
+   */
+  aggressiveness?: 'gentle' | 'moderate' | 'aggressive';
+  /** At most one eviction round per this many ms. Default 60000. */
+  cooldownMs?: number;
 }
 
 export interface VideoChunkingConfig {
@@ -1011,6 +1040,15 @@ export interface NativeCreateConfig {
     readThrough: boolean;
     staleMs: number;
   } | null;
+  /** Storage-pressure eviction (canonical JSON shape). Null = disabled. */
+  storagePressure: {
+    enabled: boolean;
+    thresholdBytes: number;
+    targetFreeBytes: number;
+    minBudgetBytes: number;
+    aggressiveness: string;
+    cooldownMs: number;
+  } | null;
 }
 
 /**
@@ -1073,6 +1111,17 @@ export interface NativeMediaCache {
   unpin(instanceId: number, key: string): Promise<void>;
   /** Flush coalesced index changes to the backing store now (§5.6). */
   flushIndex(instanceId: number): Promise<void>;
+  /**
+   * Push a storage-pressure check. `deviceFreeBytes < 0` = let the native
+   * layer measure free space itself; `signalled` = the host has its own
+   * authoritative low-storage signal (bypasses the threshold gate). Returns
+   * bytes evicted (0 unless `storagePressure.enabled`).
+   */
+  checkStoragePressure(
+    instanceId: number,
+    deviceFreeBytes: number,
+    signalled: boolean,
+  ): Promise<number>;
   invalidateByTag(instanceId: number, tag: string): Promise<number>;
   clear(instanceId: number): Promise<void>;
   stats(instanceId: number): Promise<CacheStats>;

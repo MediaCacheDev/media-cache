@@ -600,6 +600,19 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
           staleMs: config.indexCoherence.staleMs ?? 0,
         }
       : null,
+    // Storage-pressure eviction (storage-pressure design §2.1) — same
+    // canonical nested shape the shared C++ config parser understands.
+    storagePressure: config.storagePressure?.enabled
+      ? {
+          enabled: true,
+          thresholdBytes: config.storagePressure.thresholdBytes ?? 1024 * 1024 * 1024,
+          targetFreeBytes:
+            config.storagePressure.targetFreeBytes ?? 2 * 1024 * 1024 * 1024,
+          minBudgetBytes: config.storagePressure.minBudgetBytes ?? 10 * 1024 * 1024,
+          aggressiveness: config.storagePressure.aggressiveness ?? 'moderate',
+          cooldownMs: config.storagePressure.cooldownMs ?? 60_000,
+        }
+      : null,
   };
 }
 
@@ -1179,6 +1192,24 @@ export class MediaCache {
   async flushIndex(): Promise<void> {
     this.ensureAlive();
     return this._nm.flushIndex(this._instanceId);
+  }
+
+  /**
+   * Push a storage-pressure check (storage-pressure design §2.2). No-op
+   * (resolves `0`) unless `config.storagePressure.enabled`.
+   *
+   * @param deviceFreeBytes free bytes on the volume holding the cache;
+   *   omit (or pass a negative value) to let the native layer measure it.
+   * @param signalled `true` when the host has its own authoritative
+   *   low-storage signal — bypasses the configured `thresholdBytes` gate.
+   * @returns bytes evicted.
+   */
+  async checkStoragePressure(
+    deviceFreeBytes: number = -1,
+    signalled: boolean = false,
+  ): Promise<number> {
+    this.ensureAlive();
+    return this._nm.checkStoragePressure(this._instanceId, deviceFreeBytes, signalled);
   }
 
   async invalidateByTag(tag: string): Promise<number> {

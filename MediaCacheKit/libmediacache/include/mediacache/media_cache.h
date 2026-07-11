@@ -102,6 +102,15 @@ struct MediaCacheConfig {
     std::shared_ptr<IEvictionPolicy> evictionPolicy;
     ProactiveSweepConfig proactiveSweep;
     IdleCacheDecayConfig idleCacheDecay;
+    /**
+     * Opt-in storage-pressure eviction (storage-pressure design): reacts to
+     * low device free space by evicting the least important entries via the
+     * configured eviction policy. Disabled by default. Platform layers push
+     * free bytes via `checkStoragePressure()` (broadcast receiver, BGTask,
+     * app-supplied signal); a default std::filesystem::space(basePath)
+     * provider gives the background thread periodic coverage.
+     */
+    StoragePressureConfig storagePressure;
     VideoChunkingConfig videoChunking;
     VideoPrefetchDefaults videoPrefetch;
     /**
@@ -369,6 +378,24 @@ public:
     int runProactiveSweep();
     int runIdleSweep();
     int runBackgroundSweep();
+
+    /**
+     * Storage-pressure check (storage-pressure design §2.2). Pass the free
+     * bytes of the volume holding the cache, or a NEGATIVE value to have the
+     * cache measure it via the installed provider (std::filesystem::space on
+     * basePath by default); `signalled = true` when the OS itself flagged low
+     * storage (bypasses `thresholdBytes`). Returns bytes evicted. No-op
+     * unless `storagePressure.enabled`.
+     */
+    int64_t checkStoragePressure(int64_t deviceFreeBytes, bool signalled = false);
+
+    /**
+     * Override the free-bytes probe used by the background poll (§2.3). The
+     * default measures `std::filesystem::space(basePath)`; iOS installs
+     * `volumeAvailableCapacityForImportantUsage` instead (includes
+     * system-purgeable space).
+     */
+    void setDeviceFreeBytesProvider(std::function<int64_t()> provider);
 
     // Downloads
     void cancelDownload(const std::string& key);

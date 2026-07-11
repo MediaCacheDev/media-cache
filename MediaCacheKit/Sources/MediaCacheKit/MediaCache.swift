@@ -344,6 +344,12 @@ public struct CacheConfig: @unchecked Sendable {
     /// Cross-realm index coherence (index-persistence design §5). `nil` = off.
     /// Mirrors the web/C++ `indexCoherence` group.
     public let indexCoherence: IndexCoherenceConfig?
+    /// Opt-in storage-pressure eviction (storage-pressure design). `nil` = off.
+    /// When enabled the SDK also observes `didBecomeActive` to run a check on
+    /// every foreground, and the ObjC++ layer installs a
+    /// `volumeAvailableCapacityForImportantUsage` probe for the native
+    /// background poll. Mirrors the Kotlin/C++ `storagePressure` group.
+    public let storagePressure: StoragePressureConfig?
 
     public init(
         basePath: String? = nil,
@@ -374,7 +380,8 @@ public struct CacheConfig: @unchecked Sendable {
         indexAdapterType: String? = nil,
         indexAdapterConfig: [String: Any]? = nil,
         indexPersistence: IndexPersistenceConfig? = nil,
-        indexCoherence: IndexCoherenceConfig? = nil
+        indexCoherence: IndexCoherenceConfig? = nil,
+        storagePressure: StoragePressureConfig? = nil
     ) {
         if let basePath {
             self.basePath = basePath
@@ -410,6 +417,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.indexAdapterConfig = indexAdapterConfig
         self.indexPersistence = indexPersistence
         self.indexCoherence = indexCoherence
+        self.storagePressure = storagePressure
     }
 }
 
@@ -447,6 +455,45 @@ public struct IndexCoherenceConfig: Sendable {
         self.shared = shared
         self.readThrough = readThrough
         self.staleMs = staleMs
+    }
+}
+
+/// Opt-in storage-pressure eviction (storage-pressure design). When the device
+/// runs low on free space, the cache evicts its least important entries via
+/// the configured eviction policy — instead of the OS deleting files blindly.
+///
+/// iOS has no low-storage broadcast, so coverage is polling-based: a check on
+/// every app foreground (`didBecomeActive`, SDK-owned), the native
+/// background-cleanup thread's periodic probe
+/// (`volumeAvailableCapacityForImportantUsage` — includes system-purgeable
+/// space), the BGProcessingTask sweep, and manual pushes via
+/// ``MediaCache/checkStoragePressure(deviceFreeBytes:signalled:)``.
+public struct StoragePressureConfig: Sendable {
+    public let enabled: Bool
+    /// React when device free space drops below this. Default 1 GB.
+    public let thresholdBytes: Int64
+    /// Evict until the device has at least this much free. Default 2 GB.
+    public let targetFreeBytes: Int64
+    /// Never shrink the cache below this. Default 10 MB.
+    public let minBudgetBytes: Int64
+    /// Per-round eviction cap: `"gentle"` (25%), `"moderate"` (50%),
+    /// `"aggressive"` (everything above ``minBudgetBytes``).
+    public let aggressiveness: String
+    /// At most one eviction round per this many ms. Default 60 s.
+    public let cooldownMs: Int64
+
+    public init(enabled: Bool = false,
+                thresholdBytes: Int64 = 1024 * 1024 * 1024,
+                targetFreeBytes: Int64 = 2 * 1024 * 1024 * 1024,
+                minBudgetBytes: Int64 = 10 * 1024 * 1024,
+                aggressiveness: String = "moderate",
+                cooldownMs: Int64 = 60_000) {
+        self.enabled = enabled
+        self.thresholdBytes = thresholdBytes
+        self.targetFreeBytes = targetFreeBytes
+        self.minBudgetBytes = minBudgetBytes
+        self.aggressiveness = aggressiveness
+        self.cooldownMs = cooldownMs
     }
 }
 
@@ -954,6 +1001,9 @@ public final class MediaCache: @unchecked Sendable {
     private var activeCancellables: [Int: MCCancellable] = [:]
     private var nextCancelId = 0
     public let defaultStrategy: CacheStrategy
+    /// `didBecomeActive` observer driving foreground storage-pressure checks;
+    /// non-nil only when `storagePressure.enabled`. Removed in `deinit`.
+    private var storagePressureObserver: NSObjectProtocol?
 
     /// Subscription-driven native producer cadence (design §10). Fed by per-key
     /// `Handle.on(…, everyMs:)` and keyless `MediaCache.on(…, everyMs:)` for
@@ -1011,8 +1061,9 @@ public final class MediaCache: @unchecked Sendable {
             return String(data: data, encoding: .utf8)
         }
 
-        // Index write cadence + coherence crosses the bridge as one small JSON
-        // doc parsed by the shared C++ config parser (index-persistence §5).
+        // Index write cadence + coherence (and the storage-pressure group)
+        // cross the bridge as one small JSON doc parsed by the shared C++
+        // config parser (index-persistence §5 / storage-pressure §2.1).
         var indexTuning: [String: Any] = [:]
         if let p = config.indexPersistence {
             indexTuning["indexPersistence"] = [
@@ -1027,6 +1078,16 @@ public final class MediaCache: @unchecked Sendable {
                 "shared": c.shared,
                 "readThrough": c.readThrough,
                 "staleMs": c.staleMs,
+            ]
+        }
+        if let sp = config.storagePressure, sp.enabled {
+            indexTuning["storagePressure"] = [
+                "enabled": true,
+                "thresholdBytes": sp.thresholdBytes,
+                "targetFreeBytes": sp.targetFreeBytes,
+                "minBudgetBytes": sp.minBudgetBytes,
+                "aggressiveness": sp.aggressiveness,
+                "cooldownMs": sp.cooldownMs,
             ]
         }
         let indexTuningJson: String? = indexTuning.isEmpty
@@ -1086,6 +1147,23 @@ public final class MediaCache: @unchecked Sendable {
         )
         defaultStrategy = config.defaultStrategy
         progressCadence = MediaCache.makeProgressCadence(native: native)
+
+        // Foreground checkpoint (storage-pressure design §5.1): iOS has no
+        // low-storage broadcast, so run a poll-based check on every app
+        // foreground. The check self-gates (enabled/threshold/cooldown), and
+        // `deviceFreeBytes: -1` delegates the probe to the native provider.
+        #if os(iOS) || os(tvOS)
+        if config.storagePressure?.enabled == true {
+            storagePressureObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didBecomeActiveNotification,
+                object: nil, queue: nil
+            ) { [weak self] _ in
+                DispatchQueue.global(qos: .utility).async {
+                    self?.checkStoragePressure()
+                }
+            }
+        }
+        #endif
     }
 
     /// Wrap an existing `MCNativeCache` (which has adopted a C++ handle built by
@@ -1100,6 +1178,9 @@ public final class MediaCache: @unchecked Sendable {
     }
 
     deinit {
+        if let observer = storagePressureObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
         lock.lock()
         for (_, cancel) in activeCancellables {
             cancel()
@@ -2028,6 +2109,23 @@ public final class MediaCache: @unchecked Sendable {
         Int(native.runBackgroundSweep())
     }
 
+    /// Push a storage-pressure check (storage-pressure design §2.2).
+    ///
+    /// - Parameters:
+    ///   - deviceFreeBytes: free space on the volume holding the cache, or a
+    ///     negative value (default) to let the native layer measure it via
+    ///     `volumeAvailableCapacityForImportantUsage`.
+    ///   - signalled: `true` when the host has its own authoritative
+    ///     low-storage signal — bypasses the configured `thresholdBytes` gate
+    ///     (deficit math, aggressiveness caps, and cooldown still apply).
+    /// - Returns: bytes evicted. Always `0` unless
+    ///   ``CacheConfig/storagePressure`` is enabled.
+    @discardableResult
+    public func checkStoragePressure(deviceFreeBytes: Int64 = -1,
+                                     signalled: Bool = false) -> Int64 {
+        native.checkStoragePressure(deviceFreeBytes, signalled: signalled)
+    }
+
     public func pin(_ key: String) {
         native.pin(key)
     }
@@ -2050,7 +2148,8 @@ public final class MediaCache: @unchecked Sendable {
     /// `BGTaskSchedulerPermittedIdentifiers`.
     /// Multiple caches can register; the single BGTask will sweep all of them.
     public static func registerBackgroundSweep(config: CacheConfig) {
-        guard config.proactiveSweep.enabled || config.idleCacheDecay.enabled else { return }
+        guard config.proactiveSweep.enabled || config.idleCacheDecay.enabled
+                || config.storagePressure?.enabled == true else { return }
         _sweepConfigRegistry[config.basePath] = config
         #if os(iOS) || os(tvOS)
         if #available(iOS 13.0, tvOS 13.0, *) {
@@ -2068,6 +2167,11 @@ public final class MediaCache: @unchecked Sendable {
                     for (_, cfg) in configs {
                         let cache = MediaCache(config: cfg)
                         cache.runBackgroundSweep()
+                        // App-suspended storage-pressure coverage (§5.3): the
+                        // check self-gates on enabled/threshold/cooldown.
+                        if cfg.storagePressure?.enabled == true {
+                            cache.checkStoragePressure()
+                        }
                     }
                     task.setTaskCompleted(success: true)
                     _scheduleNextSweep()

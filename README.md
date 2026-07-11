@@ -75,6 +75,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Cache Plugins](#cache-plugins)
 - [Proactive Storage Sweep](#proactive-storage-sweep)
 - [Idle Cache Decay](#idle-cache-decay)
+- [Storage Pressure Eviction](#storage-pressure-eviction)
 - [Pinned Entries](#pinned-entries)
 - [Chunk-Level Video Eviction](#chunk-level-video-eviction)
 - [Cache Invalidation](#cache-invalidation)
@@ -2609,6 +2610,7 @@ let cache = MediaCache(config: CacheConfig(
     // ── Sweeps ──────────────────────────────────────────────────────
     proactiveSweep: ProactiveSweepConfig(),             // .enabled = false by default; .targetPercent = 50; .intervalHours = 24
     idleCacheDecay: IdleCacheDecayConfig(),             // .enabled = false; .halfLifeDays = 7; .minBudgetBytes = 0; .sweepIntervalHours = 12
+    storagePressure: nil,                               // opt-in; StoragePressureConfig(enabled: true, thresholdBytes: 1 GiB, targetFreeBytes: 2 GiB, ...)
 
     // ── Video ───────────────────────────────────────────────────────
     videoChunking: VideoChunkingConfig(),               // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
@@ -2749,6 +2751,7 @@ val cache = MediaCache(CacheConfig(
     // ── Sweeps ──────────────────────────────────────────────────────
     proactiveSweep = ProactiveSweepConfig(),            // .enabled = false; .targetPercent = 50; .intervalHours = 24
     idleCacheDecay = IdleCacheDecayConfig(),            // .enabled = false; .halfLifeDays = 7; .minBudgetBytes = 0; .sweepIntervalHours = 12
+    storagePressure = StoragePressureConfig(),          // .enabled = false; opt-in device-low-storage eviction (see § Storage Pressure Eviction)
 
     // ── Video ───────────────────────────────────────────────────────
     videoChunking = VideoChunkingConfig(),              // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
@@ -6709,6 +6712,72 @@ The cache tracks `lastActiveAt` — the timestamp of the most recent `get()` or 
 
 ---
 
+## Storage Pressure Eviction
+
+Native-only, **disabled by default**. When enabled, the cache reacts to the *device* running low on storage — as opposed to the cache exceeding its own budget — by proactively evicting low-importance entries until the device recovers a configured amount of free space. Being a good storage citizen this way is what keeps the OS (and the user) from nuking your app's data wholesale.
+
+Every trigger funnels into one core routine: TTL-expired entries are removed first, then the configured eviction policy runs (pinned and in-flight entries excluded, chunk granularity respected), capped per round by `aggressiveness` and floored by `minBudgetBytes`. Evictions emit the normal `evicted` events with reason `"storage-pressure"`.
+
+### Configuration
+
+```ts
+storagePressure: {
+  enabled: true,                                // default: false (opt-in per cache)
+  thresholdBytes: 1024 * 1024 * 1024,           // react when device free < 1 GiB
+  targetFreeBytes: 2 * 1024 * 1024 * 1024,      // evict until device free ≥ 2 GiB
+  minBudgetBytes: 10 * 1024 * 1024,             // never shrink the cache below 10 MiB
+  aggressiveness: 'moderate',                   // 'gentle' ≤25% | 'moderate' ≤50% | 'aggressive' all above floor
+  cooldownMs: 60_000,                           // at most one eviction round per minute
+}
+```
+
+The same object shape (with identical defaults) exists on `CacheConfig` in Swift, Kotlin, Dart, and the RN / Capacitor TypeScript configs.
+
+### Triggers
+
+| Platform | Event-driven | Periodic (app alive) | Periodic (app dead/suspended) |
+|---|---|---|---|
+| **Android** | `ACTION_DEVICE_STORAGE_LOW` / `_OK` broadcast receiver | Background-cleanup thread polls `StatFs` on its normal tick | `CacheSweepWorker` (WorkManager) checks during its sweep |
+| **iOS** | — (no OS signal exists) | `didBecomeActive` observer + background-thread poll of `volumeAvailableCapacityForImportantUsage` | `BGProcessingTask` sweep checks per registered cache |
+
+On Android, the Kotlin SDK exposes `registerStoragePressureReceiver(context)` (the `CacheConfig` itself is `Context`-free); the RN / Flutter / Capacitor bindings call it automatically at create time when `storagePressure.enabled`. On iOS everything is installed by `MediaCache.init` — no app wiring needed.
+
+### Manual checks
+
+Every SDK exposes a push API — also what makes the feature e2e-testable without filling a real disk:
+
+```ts
+// RN / Capacitor (web resolves 0 — native-only feature)
+const evictedBytes = await cache.checkStoragePressure();          // native measures free space
+await cache.checkStoragePressure({ deviceFreeBytes: 0 });         // synthetic push (tests)
+```
+
+```swift
+let evicted = cache.checkStoragePressure()                        // measures free space itself
+let evicted = cache.checkStoragePressure(deviceFreeBytes: 0)      // synthetic push
+```
+
+```kotlin
+val evicted = cache.checkStoragePressure()                        // StatFs on basePath volume
+val evicted = cache.checkStoragePressure(deviceFreeBytes = 0, signalled = true)
+```
+
+```dart
+final evicted = await cache.checkStoragePressure();               // -1 = self-measure
+```
+
+`deviceFreeBytes = -1` (the default) tells the native layer to measure free space itself. `signalled: true` marks the check as OS-signal-driven, bypassing the `thresholdBytes` gate (the OS trigger level may be lower than yours); the deficit math, aggressiveness cap, and cooldown still apply. Returns the number of bytes evicted (`0` = no pressure, cooldown active, or feature disabled).
+
+### Interactions
+
+- **`maxSizeBytes`** — unchanged; pressure may shrink the cache below it, and normal writes grow it back.
+- **Pinning** — pinned entries are never evicted by pressure rounds.
+- **TTL** — expired entries go first in every round (they were free wins anyway).
+- **Idle cache decay / proactive sweep** — independent and additive; all funnel through the same eviction machinery.
+- **`indexCoherence.shared`** — pressure eviction is force-disabled on secondary realms (one eviction owner per shared index).
+
+---
+
 ## Pinned Entries
 
 Pin individual cache entries to protect them from eviction policies, proactive sweeps, and idle cache decay. Pinned entries still respect TTL expiry and count towards the total cache size — they simply cannot be removed by eviction.
@@ -8640,6 +8709,7 @@ The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end a
 | `evictionPolicy` | Yes (LRU/LFU/Decay) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `proactiveSweep` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `idleCacheDecay` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `storagePressure` (device-low-storage eviction) | No (native-only; browsers own origin storage) | Yes (`checkStoragePressure` + provider) | Yes (foreground check + BGTask + poll) | Yes (broadcast receiver + WorkManager + poll) | Yes (config + `checkStoragePressure`) | Yes (config + `checkStoragePressure`) | Yes (native; web resolves 0) |
 | `pin()` / `unpin()` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `getEntry(key)` | Yes | Yes (`mc_get_entry`) | Yes (`getEntry(for:)`) | Yes (`getEntryJSON`) | Yes (NM `getEntry`) | Yes (FFI + method channel) | Yes |
 | **Video Streaming** | | | | | | | |

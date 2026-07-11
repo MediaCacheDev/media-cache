@@ -275,6 +275,14 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             toCache(llArg(args, @"cachePtr"))->flushIndex();
             result(nil);
         }
+        else if ([m isEqualToString:@"checkStoragePressure"]) {
+            // deviceFreeBytes < 0 delegates the probe to the installed
+            // provider (volumeAvailableCapacityForImportantUsage).
+            int64_t freeBytes = llArg(args, @"deviceFreeBytes");
+            BOOL signalled = boolArg(args, @"signalled", NO);
+            result(@((long long)toCache(llArg(args, @"cachePtr"))
+                        ->checkStoragePressure(freeBytes, signalled == YES)));
+        }
         else if ([m isEqualToString:@"cancelAllDownloads"]) {
             toCache(llArg(args, @"cachePtr"))->cancelAllDownloads();
             result(nil);
@@ -1010,6 +1018,27 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     }
 
     auto* cache = new mediacache::MediaCache(cfg);
+
+    // Storage pressure (storage-pressure design §5.2): replace the core's
+    // std::filesystem::space probe with volumeAvailableCapacityForImportant-
+    // Usage, which includes space the system could reclaim by purging other
+    // apps' caches — matching what the OS would actually give us.
+    if (cfg.storagePressure.enabled) {
+        std::string basePath = cfg.basePath;
+        cache->setDeviceFreeBytesProvider([basePath]() -> int64_t {
+            @autoreleasepool {
+                NSURL *url = [NSURL fileURLWithPath:
+                    [NSString stringWithUTF8String:basePath.c_str()]];
+                NSNumber *capacity = nil;
+                if ([url getResourceValue:&capacity
+                                   forKey:NSURLVolumeAvailableCapacityForImportantUsageKey
+                                    error:nil] && capacity != nil) {
+                    return capacity.longLongValue;
+                }
+                return INT64_MAX;  // unknown → report "no pressure"
+            }
+        });
+    }
 
     result(@{
         @"cachePtr": @((long long)(intptr_t)cache),

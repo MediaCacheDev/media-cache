@@ -80,6 +80,8 @@ object NativeBridge {
 
     // Sweep & Activity
     external fun markActive(ptr: Long)
+    // deviceFreeBytes < 0 = "measure it yourself" via the native provider.
+    external fun checkStoragePressure(ptr: Long, deviceFreeBytes: Long, signalled: Boolean): Long
     external fun runProactiveSweep(ptr: Long): Int
     external fun runIdleSweep(ptr: Long): Int
     external fun runBackgroundSweep(ptr: Long): Int

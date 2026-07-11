@@ -170,13 +170,16 @@ class MediaCache {
     configPtr.ref.indexAdapterType = indexAdapterTypePtr;
     configPtr.ref.indexAdapterConfigJson = indexAdapterConfigPtr;
 
-    // Index write cadence + cross-realm coherence (index-persistence §5):
-    // one JSON doc parsed by the shared C++ config parser.
+    // Index write cadence + cross-realm coherence (index-persistence §5) and
+    // the storage-pressure group (storage-pressure design §2.1): one JSON doc
+    // parsed by the shared C++ config parser.
     final indexTuning = <String, Object>{
       if (config.indexPersistence != null)
         'indexPersistence': config.indexPersistence!.toJson(),
       if (config.indexCoherence != null)
         'indexCoherence': config.indexCoherence!.toJson(),
+      if (config.storagePressure?.enabled ?? false)
+        'storagePressure': config.storagePressure!.toJson(),
     };
     final indexTuningPtr =
         indexTuning.isNotEmpty ? jsonEncode(indexTuning).toNativeUtf8() : nullptr;
@@ -1054,6 +1057,28 @@ class MediaCache {
     _checkDisposed();
     if (_useChannel) return _channel!.flushIndex();
     _bindings!.flushIndex(_native);
+  }
+
+  /// Pushes a storage-pressure check (storage-pressure design §2.2). No-op
+  /// (returns `0`) unless [CacheConfig.storagePressure] is enabled.
+  ///
+  /// [deviceFreeBytes] is the free space on the volume holding the cache;
+  /// omit (or pass a negative value) to let the native layer measure it.
+  /// [signalled] marks an authoritative host low-storage signal — it bypasses
+  /// the configured `thresholdBytes` gate. Returns bytes evicted.
+  Future<int> checkStoragePressure({
+    int deviceFreeBytes = -1,
+    bool signalled = false,
+  }) async {
+    _checkDisposed();
+    if (_useChannel) {
+      return _channel!.checkStoragePressure(
+        deviceFreeBytes: deviceFreeBytes,
+        signalled: signalled,
+      );
+    }
+    return _bindings!
+        .checkStoragePressure(_native, deviceFreeBytes, signalled ? 1 : 0);
   }
 
   /// Cancels every in-flight and queued download owned by this cache.

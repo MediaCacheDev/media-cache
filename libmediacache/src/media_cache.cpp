@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <random>
 #include <set>
 #include <sstream>
@@ -292,18 +293,34 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         ecfg.policy = config.evictionPolicy;
         ecfg.proactiveSweep = config.proactiveSweep;
         ecfg.idleCacheDecay = config.idleCacheDecay;
+        ecfg.storagePressure = config.storagePressure;
         ecfg.videoChunking = config.videoChunking;
         // Cross-realm `shared` rule (persistence doc §5.7): a secondary holder
         // never runs local periodic sweeps — one designated holder owns
-        // eviction (it configures readThrough WITHOUT shared).
+        // eviction (it configures readThrough WITHOUT shared). Storage-
+        // pressure eviction follows the same single-owner rule.
         if (config.indexCoherence.shared) {
             ecfg.cleanupIntervalMs = 0;
             ecfg.proactiveSweep.enabled = false;
             ecfg.idleCacheDecay.enabled = false;
+            ecfg.storagePressure.enabled = false;
         }
         eviction_ = std::make_unique<EvictionManager>(*index_, *store_, ecfg);
         // Emit reason-tagged CacheEvicted (ttl/size) as entries are reaped.
         eviction_->setEventEmitter(events_.get());
+        if (ecfg.storagePressure.enabled) {
+            // Default probe: free space on the volume that actually holds the
+            // cache (basePath may not be on the primary data volume). iOS
+            // overrides via setDeviceFreeBytesProvider with
+            // volumeAvailableCapacityForImportantUsage.
+            std::string basePath = config.basePath;
+            eviction_->setDeviceFreeBytesProvider([basePath]() -> int64_t {
+                std::error_code ec;
+                auto info = std::filesystem::space(basePath, ec);
+                if (ec) return std::numeric_limits<int64_t>::max();  // unknown → no pressure
+                return static_cast<int64_t>(info.available);
+            });
+        }
     }
 
     // Startup catch-up: run sweeps before markActive() resets the idle budget
@@ -973,6 +990,14 @@ void MediaCache::markActive() { eviction_->markActive(); }
 int MediaCache::runProactiveSweep() { return eviction_->runProactiveSweep(); }
 int MediaCache::runIdleSweep() { return eviction_->runIdleSweep(); }
 int MediaCache::runBackgroundSweep() { return eviction_->runBackgroundSweep(); }
+
+int64_t MediaCache::checkStoragePressure(int64_t deviceFreeBytes, bool signalled) {
+    return eviction_->checkStoragePressure(deviceFreeBytes, signalled);
+}
+
+void MediaCache::setDeviceFreeBytesProvider(std::function<int64_t()> provider) {
+    eviction_->setDeviceFreeBytesProvider(std::move(provider));
+}
 
 void MediaCache::pin(const std::string& key) {
     index_->pin(key);

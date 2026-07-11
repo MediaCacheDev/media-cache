@@ -518,6 +518,16 @@ NS_SWIFT_NAME(clearProgressCadence(_:key:));
 - (int)runIdleSweep;
 - (int)runBackgroundSweep;
 
+/// Push a storage-pressure check (storage-pressure design §2.2). Pass a
+/// negative `deviceFreeBytes` to let the native layer measure free space via
+/// the installed provider (volumeAvailableCapacityForImportantUsage when the
+/// cache was created through this wrapper with storagePressure enabled).
+/// `signalled` = YES bypasses the configured threshold gate. Returns bytes
+/// evicted; always 0 unless storagePressure is enabled.
+- (int64_t)checkStoragePressure:(int64_t)deviceFreeBytes
+                      signalled:(BOOL)signalled
+NS_SWIFT_NAME(checkStoragePressure(_:signalled:));
+
 - (void)pin:(NSString *)key;
 - (void)unpin:(NSString *)key;
 

@@ -82,6 +82,18 @@ typedef struct {
     int64_t idle_decay_min_budget_bytes;   // floor, default 0
     double idle_decay_sweep_interval_hours; // default 12
 
+    // Storage pressure (opt-in; storage-pressure design §2.1). Reacts to low
+    // device free space by evicting the least important entries via the
+    // configured eviction policy. Push checks via mc_check_storage_pressure;
+    // a std::filesystem::space(base_path) provider gives the background
+    // thread periodic coverage (platform TUs may override the provider).
+    int storage_pressure_enabled;              // boolean, default 0
+    int64_t storage_pressure_threshold_bytes;  // 0 = default (1 GB)
+    int64_t storage_pressure_target_free_bytes; // 0 = default (2 GB)
+    int64_t storage_pressure_min_budget_bytes; // -1 = default (10 MB)
+    int storage_pressure_aggressiveness;       // 0 gentle | 1 moderate (default) | 2 aggressive
+    int64_t storage_pressure_cooldown_ms;      // 0 = default (60000)
+
     // Video chunking
     int video_chunking_enabled;                           // boolean
     int64_t video_chunk_size_bytes;                        // 0 = use default (2MB), progressive only
@@ -495,6 +507,19 @@ void mc_mark_active(mc_cache_t cache);
 int mc_run_proactive_sweep(mc_cache_t cache);
 int mc_run_idle_sweep(mc_cache_t cache);
 int mc_run_background_sweep(mc_cache_t cache);
+
+/**
+ * Push a storage-pressure check (storage-pressure design §2.2).
+ * `device_free_bytes` = free space on the volume holding the cache, as
+ * measured by the platform; pass a NEGATIVE value to have the cache measure
+ * it itself via the installed provider (std::filesystem::space(base_path) by
+ * default). `signalled` = 1 when the OS itself flagged low storage (e.g.
+ * Android ACTION_DEVICE_STORAGE_LOW) — bypasses the configured thresholdBytes
+ * gate. Returns bytes evicted. No-op (returns 0) unless
+ * storage_pressure_enabled.
+ */
+int64_t mc_check_storage_pressure(mc_cache_t cache, int64_t device_free_bytes,
+                                  int signalled);
 
 // Cancel every in-flight + queued download owned by this cache.
 void mc_cancel_all_downloads(mc_cache_t cache);

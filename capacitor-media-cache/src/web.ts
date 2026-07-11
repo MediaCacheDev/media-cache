@@ -769,6 +769,18 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     await cache.flushIndex();
   }
 
+  async checkStoragePressure(_options: {
+    cacheId: string;
+    deviceFreeBytes?: number;
+    signalled?: boolean;
+  }): Promise<{ evictedBytes: number }> {
+    // Storage pressure is native-only: browsers already treat origin storage
+    // as best-effort/evictable, and there is no reliable device-free-space
+    // signal. Resolve as a no-op so shared cross-platform code can call it
+    // unconditionally.
+    return { evictedBytes: 0 };
+  }
+
   async runProactiveSweep(_options: { cacheId: string }): Promise<{ evicted: number }> {
     return { evicted: 0 };
   }

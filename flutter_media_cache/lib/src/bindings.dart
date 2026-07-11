@@ -46,6 +46,26 @@ final class McConfig extends Struct {
   external int idleDecayMinBudgetBytes;
   @Double()
   external double idleDecaySweepIntervalHours;
+
+  // ── Storage pressure (opt-in; storage-pressure design §2.1) ────────────
+  // Order matches the C `mc_config_t` exactly (fields sit between the idle
+  // decay block and video chunking).
+  @Int32()
+  external int storagePressureEnabled;
+  @Int64()
+  external int storagePressureThresholdBytes;
+  @Int64()
+  external int storagePressureTargetFreeBytes;
+
+  /// -1 = use the native default (10 MB).
+  @Int64()
+  external int storagePressureMinBudgetBytes;
+
+  /// 0 gentle | 1 moderate | 2 aggressive.
+  @Int32()
+  external int storagePressureAggressiveness;
+  @Int64()
+  external int storagePressureCooldownMs;
   @Int32()
   external int videoChunkingEnabled;
   @Int64()
@@ -593,6 +613,11 @@ typedef McMarkActiveDart = void Function(Pointer<Void> cache);
 typedef McFlushIndexNative = Void Function(Pointer<Void> cache);
 typedef McFlushIndexDart = void Function(Pointer<Void> cache);
 
+typedef McCheckStoragePressureNative = Int64 Function(
+    Pointer<Void> cache, Int64 deviceFreeBytes, Int32 signalled);
+typedef McCheckStoragePressureDart = int Function(
+    Pointer<Void> cache, int deviceFreeBytes, int signalled);
+
 typedef McRunSweepNative = Int32 Function(Pointer<Void> cache);
 typedef McRunSweepDart = int Function(Pointer<Void> cache);
 
@@ -847,6 +872,7 @@ class MediaCacheBindings {
   late final McSetOnlineDart setOnline;
   late final McMarkActiveDart markActive;
   late final McFlushIndexDart flushIndex;
+  late final McCheckStoragePressureDart checkStoragePressure;
   late final McRunSweepDart runProactiveSweep;
   late final McRunSweepDart runIdleSweep;
   late final McRunSweepDart runBackgroundSweep;
@@ -999,6 +1025,8 @@ class MediaCacheBindings {
         .lookupFunction<McMarkActiveNative, McMarkActiveDart>('mc_mark_active');
     flushIndex = _lib
         .lookupFunction<McFlushIndexNative, McFlushIndexDart>('mc_flush_index');
+    checkStoragePressure = _lib.lookupFunction<McCheckStoragePressureNative,
+        McCheckStoragePressureDart>('mc_check_storage_pressure');
     runProactiveSweep = _lib.lookupFunction<McRunSweepNative, McRunSweepDart>(
         'mc_run_proactive_sweep');
     runIdleSweep = _lib.lookupFunction<McRunSweepNative, McRunSweepDart>(

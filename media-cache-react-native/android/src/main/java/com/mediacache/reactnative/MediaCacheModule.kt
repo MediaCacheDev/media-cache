@@ -347,6 +347,20 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         staleMs = if (m.hasKey("staleMs")) m.getDouble("staleMs").toLong() else 0L,
                     )
                 } else null
+                // Storage-pressure eviction (storage-pressure design §2.1).
+                val storagePressure = if (config.hasKey("storagePressure") &&
+                    config.getType("storagePressure") == ReadableType.Map
+                ) {
+                    val m = config.getMap("storagePressure")!!
+                    com.mediacache.StoragePressureConfig(
+                        enabled = m.hasKey("enabled") && m.getBoolean("enabled"),
+                        thresholdBytes = if (m.hasKey("thresholdBytes")) m.getDouble("thresholdBytes").toLong() else 1024L * 1024 * 1024,
+                        targetFreeBytes = if (m.hasKey("targetFreeBytes")) m.getDouble("targetFreeBytes").toLong() else 2L * 1024 * 1024 * 1024,
+                        minBudgetBytes = if (m.hasKey("minBudgetBytes")) m.getDouble("minBudgetBytes").toLong() else 10L * 1024 * 1024,
+                        aggressiveness = m.getString("aggressiveness") ?: "moderate",
+                        cooldownMs = if (m.hasKey("cooldownMs")) m.getDouble("cooldownMs").toLong() else 60_000L,
+                    )
+                } else com.mediacache.StoragePressureConfig()
 
                 val cache = MediaCache(CacheConfig(
                     basePath = basePath,
@@ -387,7 +401,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     indexAdapterConfig = indexAdapterConfig,
                     indexPersistence = indexPersistence,
                     indexCoherence = indexCoherence,
+                    storagePressure = storagePressure,
                 ))
+                // Event-driven trigger: the OS low-storage broadcast feeds the
+                // check directly (Android is the only platform with a real
+                // signal — storage-pressure design §4). No-op when disabled.
+                if (storagePressure.enabled) {
+                    cache.registerStoragePressureReceiver(reactApplicationContext)
+                }
                 val id = synchronized(this) {
                     val id = nextInstanceId++
                     instances[id] = cache
@@ -1101,6 +1122,24 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("FLUSH_INDEX_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun checkStoragePressure(
+        instanceId: Double,
+        deviceFreeBytes: Double,
+        signalled: Boolean,
+        promise: Promise,
+    ) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()] ?: return@execute promise.reject("NOT_FOUND", "Cache not found")
+                val evicted = cache.checkStoragePressure(deviceFreeBytes.toLong(), signalled)
+                promise.resolve(evicted.toDouble())
+            } catch (e: Exception) {
+                promise.reject("STORAGE_PRESSURE_ERROR", e.message, e)
             }
         }
     }

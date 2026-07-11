@@ -361,6 +361,15 @@ export interface CacheConfigBase {
    * web/C++ `indexCoherence` group. Omitted = off (memory-only reads).
    */
   indexCoherence?: IndexCoherenceConfig;
+
+  /**
+   * Opt-in storage-pressure eviction (storage-pressure design). Native-only;
+   * ignored on web. When enabled, the native layer evicts low-importance
+   * entries when device free space drops below `thresholdBytes` —
+   * event-driven on Android (`ACTION_DEVICE_STORAGE_LOW` broadcast),
+   * foreground-check + background-poll on iOS. Omitted = off.
+   */
+  storagePressure?: StoragePressureConfig;
 }
 
 /**
@@ -392,6 +401,28 @@ export interface IndexCoherenceConfig {
   shared?: boolean;
   readThrough?: boolean;
   staleMs?: number;
+}
+
+/**
+ * Opt-in storage-pressure eviction (storage-pressure design). Disabled by
+ * default; enable per cache instance via `storagePressure: { enabled: true }`.
+ * All byte values are device-level free-space thresholds, not cache sizes.
+ */
+export interface StoragePressureConfig {
+  enabled?: boolean;
+  /** React when device free space drops below this. Default 1 GiB. */
+  thresholdBytes?: number;
+  /** Evict until the device has at least this much free. Default 2 GiB. */
+  targetFreeBytes?: number;
+  /** Never shrink the cache below this. Default 10 MiB. */
+  minBudgetBytes?: number;
+  /**
+   * Per-round eviction cap: `'gentle'` (25% of cache), `'moderate'` (50%),
+   * `'aggressive'` (everything above `minBudgetBytes`). Default `'moderate'`.
+   */
+  aggressiveness?: 'gentle' | 'moderate' | 'aggressive';
+  /** At most one eviction round per this many ms. Default 60 000. */
+  cooldownMs?: number;
 }
 
 // ── Per-platform overrides ────────────────────────────────────────────
@@ -1096,6 +1127,19 @@ export interface MediaCachePlugin {
    * flushes automatically on pagehide/hidden (`indexPersistence.flushOnHidden`).
    */
   flushIndex(options: { cacheId: string }): Promise<void>;
+  /**
+   * Run a storage-pressure check now (storage-pressure design). Native-only;
+   * resolves `{ evictedBytes: 0 }` on web (browsers already treat origin
+   * storage as evictable). `deviceFreeBytes` omitted or `-1` = the native layer
+   * measures free space itself; `signalled: true` marks the check as
+   * OS-signal-driven (bypasses the threshold gate). Resolves with the number
+   * of bytes evicted (0 = no pressure / cooldown / disabled).
+   */
+  checkStoragePressure(options: {
+    cacheId: string;
+    deviceFreeBytes?: number;
+    signalled?: boolean;
+  }): Promise<{ evictedBytes: number }>;
   runProactiveSweep(options: { cacheId: string }): Promise<{ evicted: number }>;
   runIdleSweep(options: { cacheId: string }): Promise<{ evicted: number }>;
   runBackgroundSweep(options: { cacheId: string }): Promise<{ evicted: number }>;

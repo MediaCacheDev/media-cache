@@ -37,6 +37,7 @@ CAP_PLUGIN(MediaCachePlugin, "MediaCache",
     CAP_PLUGIN_METHOD(resolveCacheKey, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(markActive, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(flushIndex, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(checkStoragePressure, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(runProactiveSweep, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(runIdleSweep, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(runBackgroundSweep, CAPPluginReturnPromise);

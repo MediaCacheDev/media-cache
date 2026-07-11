@@ -91,6 +91,11 @@ export interface Spec extends TurboModule {
   pin(instanceId: number, key: string): Promise<void>;
   unpin(instanceId: number, key: string): Promise<void>;
   flushIndex(instanceId: number): Promise<void>;
+  checkStoragePressure(
+    instanceId: number,
+    deviceFreeBytes: number,
+    signalled: boolean,
+  ): Promise<number>;
   invalidateByTag(instanceId: number, tag: string): Promise<number>;
   clear(instanceId: number): Promise<void>;
   stats(instanceId: number): Promise<Object>;

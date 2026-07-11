@@ -36,6 +36,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "resolveCacheKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "markActive", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "flushIndex", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "checkStoragePressure", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runProactiveSweep", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runIdleSweep", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runBackgroundSweep", returnType: CAPPluginReturnPromise),
@@ -318,6 +319,18 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             )
         }
 
+        // Opt-in storage-pressure eviction (storage-pressure design).
+        let storagePressure = (config["storagePressure"] as? [String: Any]).map { m in
+            MediaCacheKit.StoragePressureConfig(
+                enabled: m["enabled"] as? Bool ?? false,
+                thresholdBytes: (m["thresholdBytes"] as? NSNumber)?.int64Value ?? 1024 * 1024 * 1024,
+                targetFreeBytes: (m["targetFreeBytes"] as? NSNumber)?.int64Value ?? 2 * 1024 * 1024 * 1024,
+                minBudgetBytes: (m["minBudgetBytes"] as? NSNumber)?.int64Value ?? 10 * 1024 * 1024,
+                aggressiveness: m["aggressiveness"] as? String ?? "moderate",
+                cooldownMs: (m["cooldownMs"] as? NSNumber)?.int64Value ?? 60_000
+            )
+        }
+
         let cacheConfig = MediaCacheKit.CacheConfig(
             basePath: basePath,
             maxSizeBytes: config["maxSizeBytes"] as? Int64 ?? 500 * 1024 * 1024,
@@ -346,7 +359,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             indexAdapterType: indexAdapterType,
             indexAdapterConfig: indexAdapterConfig,
             indexPersistence: indexPersistence,
-            indexCoherence: indexCoherence
+            indexCoherence: indexCoherence,
+            storagePressure: storagePressure
         )
 
         let cache = MediaCacheKit.MediaCache(config: cacheConfig)
@@ -910,6 +924,19 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         cache.flushIndex()
         call.resolve()
+    }
+
+    @objc func checkStoragePressure(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId] else {
+            call.reject("cacheId required")
+            return
+        }
+        let deviceFreeBytes = (call.getValue("deviceFreeBytes") as? NSNumber)?.int64Value ?? -1
+        let signalled = call.getBool("signalled") ?? false
+        let evicted = cache.checkStoragePressure(
+            deviceFreeBytes: deviceFreeBytes, signalled: signalled)
+        call.resolve(["evictedBytes": evicted])
     }
 
     @objc func runProactiveSweep(_ call: CAPPluginCall) {

@@ -121,6 +121,10 @@ class MediaCacheChannel {
       // nested canonical shape parsed by the shared C++ config parser.
       'indexPersistence': config.indexPersistence?.toJson(),
       'indexCoherence': config.indexCoherence?.toJson(),
+      // Storage-pressure eviction (storage-pressure design §2.1).
+      'storagePressure': (config.storagePressure?.enabled ?? false)
+          ? config.storagePressure!.toJson()
+          : null,
     });
     _cachePtr = (result!['cachePtr'] as num).toInt();
     _connectivityPtr = (result['connectivityPtr'] as num).toInt();
@@ -464,6 +468,19 @@ class MediaCacheChannel {
   Future<void> flushIndex() async {
     _checkDisposed();
     await _channel.invokeMethod('flushIndex', {'cachePtr': _cachePtr});
+  }
+
+  Future<int> checkStoragePressure({
+    int deviceFreeBytes = -1,
+    bool signalled = false,
+  }) async {
+    _checkDisposed();
+    final result = await _channel.invokeMethod('checkStoragePressure', {
+      'cachePtr': _cachePtr,
+      'deviceFreeBytes': deviceFreeBytes,
+      'signalled': signalled,
+    });
+    return (result as num?)?.toInt() ?? 0;
   }
 
   Future<void> cancelAllDownloads() async {

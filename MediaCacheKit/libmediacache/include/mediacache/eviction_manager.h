@@ -30,6 +30,31 @@ struct IdleCacheDecayConfig {
     double sweepIntervalHours = 12.0;
 };
 
+/** How much of the cache a single storage-pressure round may sacrifice. */
+enum class StoragePressureAggressiveness { Gentle, Moderate, Aggressive };
+
+/**
+ * Storage-pressure eviction (storage-pressure design §2): opt-in, reacts to
+ * low device free space by evicting the least important entries (via the
+ * configured eviction policy) instead of letting the OS delete files blindly.
+ * The core never reads platform storage APIs — free bytes are pushed in
+ * (`checkStoragePressure`) or polled from an installed provider on the
+ * background-cleanup tick.
+ */
+struct StoragePressureConfig {
+    bool enabled = false;
+    /** React when device free space drops below this. */
+    int64_t thresholdBytes = 1024LL * 1024 * 1024;       // 1 GB
+    /** Try to free space until the device has at least this much free. */
+    int64_t targetFreeBytes = 2LL * 1024 * 1024 * 1024;  // 2 GB
+    /** Never shrink the cache below this size. */
+    int64_t minBudgetBytes = 10 * 1024 * 1024;           // 10 MB
+    StoragePressureAggressiveness aggressiveness =
+        StoragePressureAggressiveness::Moderate;
+    /** Hysteresis: at most one eviction round per this many ms. */
+    int64_t cooldownMs = 60'000;
+};
+
 struct VideoChunkingConfig {
     bool enabled = true;
     int64_t chunkSizeBytes = 2 * 1024 * 1024;  // 2MB default (progressive only)
@@ -57,6 +82,7 @@ struct EvictionConfig {
     std::shared_ptr<IEvictionPolicy> policy;
     ProactiveSweepConfig proactiveSweep;
     IdleCacheDecayConfig idleCacheDecay;
+    StoragePressureConfig storagePressure;
     VideoChunkingConfig videoChunking;
 };
 
@@ -96,6 +122,36 @@ public:
 
     int64_t computeIdleBudget() const;
 
+    /**
+     * Storage-pressure check (storage-pressure design §2.2). `deviceFreeBytes`
+     * is the free space on the volume holding the cache, as measured by the
+     * platform layer. `signalled = true` means the OS itself flagged low
+     * storage (Android ACTION_DEVICE_STORAGE_LOW) — the OS signal is
+     * authoritative and bypasses our own thresholdBytes comparison; the
+     * deficit math, aggressiveness caps, and cooldown still apply.
+     * Pass a NEGATIVE `deviceFreeBytes` to have the installed provider
+     * measure free space itself (no-op if no provider).
+     * Returns bytes evicted (0 if disabled / above threshold / in cooldown).
+     */
+    int64_t checkStoragePressure(int64_t deviceFreeBytes, bool signalled = false);
+
+    /**
+     * Optional free-bytes provider. When set AND storagePressure.enabled, the
+     * background-cleanup thread calls `checkStoragePressure(provider())` on
+     * its normal tick — periodic coverage with no extra platform wiring. The
+     * SDKs install this at create time (std::filesystem::space on the base
+     * path by default; iOS overrides with volumeAvailableCapacityFor-
+     * ImportantUsage which includes system-purgeable space).
+     */
+    void setDeviceFreeBytesProvider(std::function<int64_t()> provider) {
+        std::lock_guard<std::mutex> lk(pressureMutex_);
+        freeBytesProvider_ = std::move(provider);
+    }
+
+    const StoragePressureConfig& storagePressureConfig() const {
+        return config_.storagePressure;
+    }
+
     /** Non-owning pointer; the MediaCache owns the registry. Plugins may
         veto individual eviction candidates via `cacheWillEvict`. */
     void setPluginRegistry(CachePluginRegistry* plugins) { plugins_ = plugins; }
@@ -132,7 +188,13 @@ private:
     std::condition_variable cv_;
 
     int evictExpired();
-    int evictByPolicy(int64_t targetSize);
+    int evictByPolicy(int64_t targetSize, const char* reason = "size");
+
+    // Storage-pressure state (guarded by pressureMutex_).
+    std::mutex pressureMutex_;
+    std::function<int64_t()> freeBytesProvider_;
+    bool pressureActive_ = false;
+    int64_t lastPressureEvictionAt_ = 0;
 
     int64_t nowMs() const;
 };

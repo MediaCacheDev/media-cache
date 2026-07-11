@@ -96,7 +96,7 @@ int EvictionManager::evictExpired() {
 // Control-char framing keeps it disjoint from any real cache key.
 static constexpr const char* kPackedChunkPrefix = "\x01pc\x01";
 
-int EvictionManager::evictByPolicy(int64_t targetSize) {
+int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
     int count = 0;
     while (index_.getTotalCachedSize() > targetSize) {
         // Build a filtered view of entries for the eviction policy
@@ -195,7 +195,7 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
                     int64_t freed = parent->cachedBytes;
                     store_.deleteAll(sc.parentKey);
                     index_.remove(sc.parentKey);
-                    emitEvicted(sc.parentKey, "size", freed);
+                    emitEvicted(sc.parentKey, reason, freed);
                     count++;
                 } else {
                     index_.put(*parent);
@@ -246,7 +246,7 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
                         freed = p->cachedBytes;
                     store_.deleteAll(entry->parentKey);
                     index_.remove(entry->parentKey);
-                    emitEvicted(entry->parentKey, "size", freed);
+                    emitEvicted(entry->parentKey, reason, freed);
                     count++;
                 }
             } else {
@@ -262,7 +262,7 @@ int EvictionManager::evictByPolicy(int64_t targetSize) {
                 index_.removeChunks(key);
                 store_.deleteAll(key);
                 index_.remove(key);
-                emitEvicted(key, "size", freed);
+                emitEvicted(key, reason, freed);
                 count++;
                 evictedAny = true;
             }
@@ -365,6 +365,78 @@ int64_t EvictionManager::computeIdleBudget() const {
     return budget;
 }
 
+int64_t EvictionManager::checkStoragePressure(int64_t deviceFreeBytes,
+                                               bool signalled) {
+    const auto& sp = config_.storagePressure;
+    if (!sp.enabled) return 0;
+
+    // Negative = "measure it yourself": callers (bindings, broadcast
+    // receivers) can delegate the probe to the installed provider instead of
+    // duplicating platform free-space plumbing.
+    if (deviceFreeBytes < 0) {
+        std::function<int64_t()> provider;
+        {
+            std::lock_guard<std::mutex> lk(pressureMutex_);
+            provider = freeBytesProvider_;
+        }
+        if (!provider) return 0;
+        deviceFreeBytes = provider();
+    }
+
+    // The OS signal is authoritative (design §2.2): a developer may configure
+    // thresholdBytes LOWER than the OS trigger level, and a gated check would
+    // then no-op on an explicit OS distress signal.
+    if (!signalled && deviceFreeBytes >= sp.thresholdBytes) {
+        std::lock_guard<std::mutex> lk(pressureMutex_);
+        pressureActive_ = false;  // recovered — reset hysteresis
+        return 0;
+    }
+
+    {
+        // Cooldown: converge over repeated rounds instead of thrashing when the
+        // trigger re-fires while the device stays low.
+        std::lock_guard<std::mutex> lk(pressureMutex_);
+        int64_t now = nowMs();
+        if (lastPressureEvictionAt_ > 0 &&
+            now - lastPressureEvictionAt_ < sp.cooldownMs) {
+            return 0;
+        }
+        pressureActive_ = true;
+        lastPressureEvictionAt_ = now;
+    }
+
+    int64_t needToFree = sp.targetFreeBytes - deviceFreeBytes;
+    if (needToFree <= 0) return 0;
+
+    int64_t cacheSize = index_.getTotalCachedSize();
+    double maxFraction = 1.0;
+    switch (sp.aggressiveness) {
+        case StoragePressureAggressiveness::Gentle:   maxFraction = 0.25; break;
+        case StoragePressureAggressiveness::Moderate: maxFraction = 0.50; break;
+        case StoragePressureAggressiveness::Aggressive: maxFraction = 1.0; break;
+    }
+    int64_t maxEvictable = static_cast<int64_t>(cacheSize * maxFraction);
+    int64_t toEvict = std::min(needToFree, maxEvictable);
+    int64_t targetSize = std::max(cacheSize - toEvict, sp.minBudgetBytes);
+
+    // Phase 1: TTL-expired entries are free wins.
+    evictExpired();
+
+    // Phase 2: policy-ordered eviction down to the pressure target.
+    int64_t before = index_.getTotalCachedSize();
+    if (before > targetSize) {
+        evictByPolicy(targetSize, "storage-pressure");
+    }
+    int64_t evictedBytes = before - index_.getTotalCachedSize();
+    if (evictedBytes < 0) evictedBytes = 0;
+
+    // Persist immediately — this ran because the device is in trouble; a
+    // debounced write-back could lose the trim on a subsequent hard kill and
+    // leave the index claiming files that are gone.
+    if (evictedBytes > 0) index_.persist();
+    return evictedBytes;
+}
+
 int64_t EvictionManager::nowMs() const {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
@@ -425,6 +497,14 @@ void EvictionManager::startBackgroundCleanup() {
                 static_cast<int64_t>(config_.idleCacheDecay.sweepIntervalHours * 3600000.0));
             if (idMs < tickMs) tickMs = idMs;
         }
+        if (config_.storagePressure.enabled) {
+            // A free-space probe is cheap; the cooldown inside
+            // checkStoragePressure prevents eviction thrash. Poll at least
+            // once per cooldown window so pressure is noticed promptly.
+            auto spMs = std::chrono::milliseconds(
+                std::max<int64_t>(config_.storagePressure.cooldownMs, 1000));
+            if (spMs < tickMs) tickMs = spMs;
+        }
 
         while (running_.load()) {
             cv_.wait_for(lock, tickMs,
@@ -459,6 +539,18 @@ void EvictionManager::startBackgroundCleanup() {
                     runIdleSweep();
                     lastIdleSweep = now;
                 }
+            }
+
+            // Storage-pressure poll (design §2.3): only when a provider is
+            // installed; checkStoragePressure self-gates on enabled/threshold/
+            // cooldown so a quiet device costs one free-space probe per tick.
+            if (config_.storagePressure.enabled) {
+                std::function<int64_t()> provider;
+                {
+                    std::lock_guard<std::mutex> plk(pressureMutex_);
+                    provider = freeBytesProvider_;
+                }
+                if (provider) checkStoragePressure(provider());
             }
         }
     });

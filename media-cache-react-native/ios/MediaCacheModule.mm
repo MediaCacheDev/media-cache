@@ -894,6 +894,30 @@ RCT_EXPORT_METHOD(flushIndex:(double)instanceId
     });
 }
 
+RCT_EXPORT_METHOD(checkStoragePressure:(double)instanceId
+                  deviceFreeBytes:(double)deviceFreeBytes
+                  signalled:(BOOL)signalled
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject)
+{
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                reject(@"NOT_FOUND", @"Cache not found", nil);
+                return;
+            }
+            // Negative = delegate the free-space probe to the installed
+            // provider (volumeAvailableCapacityForImportantUsage).
+            int64_t evicted = cache->checkStoragePressure(
+                (int64_t)deviceFreeBytes, signalled == YES);
+            resolve(@((double)evicted));
+        } @catch (NSException *exception) {
+            reject(@"STORAGE_PRESSURE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
 RCT_EXPORT_METHOD(setEvictionGranularity:(double)instanceId
                   key:(NSString *)key
                   granularity:(NSString *)granularity

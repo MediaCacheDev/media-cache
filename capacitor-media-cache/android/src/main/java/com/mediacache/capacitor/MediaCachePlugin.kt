@@ -354,6 +354,18 @@ class MediaCachePlugin : Plugin() {
             )
         }
 
+        // Opt-in storage-pressure eviction (storage-pressure design).
+        val storagePressure = config.optJSONObject("storagePressure")?.let { m ->
+            com.mediacache.StoragePressureConfig(
+                enabled = m.optBoolean("enabled", false),
+                thresholdBytes = m.optLong("thresholdBytes", 1024L * 1024 * 1024),
+                targetFreeBytes = m.optLong("targetFreeBytes", 2L * 1024 * 1024 * 1024),
+                minBudgetBytes = m.optLong("minBudgetBytes", 10L * 1024 * 1024),
+                aggressiveness = m.optString("aggressiveness", "moderate"),
+                cooldownMs = m.optLong("cooldownMs", 60_000),
+            )
+        }
+
         val cacheConfig = CacheConfig(
             basePath = basePath,
             maxSizeBytes = config.optLong("maxSizeBytes", 500L * 1024 * 1024),
@@ -383,9 +395,15 @@ class MediaCachePlugin : Plugin() {
             indexAdapterConfig = indexAdapterConfig,
             indexPersistence = indexPersistence,
             indexCoherence = indexCoherence,
+            storagePressure = storagePressure ?: com.mediacache.StoragePressureConfig(),
         )
 
         val cache = MediaCache(cacheConfig)
+        // Event-driven storage-pressure trigger: register the OS low-storage
+        // broadcast receiver when the config opts in (storage-pressure design §4).
+        if (storagePressure?.enabled == true) {
+            cache.registerStoragePressureReceiver(context)
+        }
         val cacheId = genId("cache")
         caches[cacheId] = cache
         call.resolve(JSObject().put("cacheId", cacheId))
@@ -1192,6 +1210,16 @@ class MediaCachePlugin : Plugin() {
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         cache.flushIndex()
         call.resolve()
+    }
+
+    @PluginMethod
+    fun checkStoragePressure(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val deviceFreeBytes = call.getLong("deviceFreeBytes") ?: -1L
+        val signalled = call.getBoolean("signalled") ?: false
+        val evicted = cache.checkStoragePressure(deviceFreeBytes, signalled)
+        call.resolve(JSObject().put("evictedBytes", evicted))
     }
 
     @PluginMethod

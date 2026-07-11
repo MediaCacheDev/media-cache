@@ -20,6 +20,32 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
     if (!json || json.length == 0) return false;
     return mediacache::parseRetryPolicyJson(std::string_view(json.UTF8String), out);
 }
+
+// Override the core's default std::filesystem::space probe with the Apple
+// notion of usable free space: volumeAvailableCapacityForImportantUsage
+// includes space the system could reclaim by purging other apps' caches —
+// matching what the OS would actually give us (storage-pressure design §5.2).
+// Only installed when storagePressure is enabled.
+static void installStoragePressureProvider(mediacache::MediaCache* cache,
+                                           const mediacache::MediaCacheConfig& cfg) {
+    if (!cfg.storagePressure.enabled) return;
+    std::string basePath = cfg.basePath;
+    cache->setDeviceFreeBytesProvider([basePath]() -> int64_t {
+        @autoreleasepool {
+            NSURL *url = [NSURL fileURLWithPath:
+                [NSString stringWithUTF8String:basePath.c_str()]];
+            NSNumber *capacity = nil;
+            NSError *err = nil;
+            if ([url getResourceValue:&capacity
+                               forKey:NSURLVolumeAvailableCapacityForImportantUsageKey
+                                error:&err] && capacity != nil) {
+                return capacity.longLongValue;
+            }
+            // Unknown → report "no pressure" rather than risk a spurious wipe.
+            return INT64_MAX;
+        }
+    });
+}
 }  // namespace
 
 // MARK: - Private inits
@@ -603,6 +629,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
 
     _cache = new mediacache::MediaCache(cfg);
     _ownsCache = YES;
+    installStoragePressureProvider(_cache, cfg);
     return self;
 }
 
@@ -640,6 +667,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
 
     _cache = new mediacache::MediaCache(cfg);
     _ownsCache = YES;
+    installStoragePressureProvider(_cache, cfg);
     return self;
 }
 
@@ -1060,6 +1088,9 @@ toNativeListener(MCEventHandler handler) {
 }
 
 - (void)flushIndex { _cache->flushIndex(); }
+- (int64_t)checkStoragePressure:(int64_t)deviceFreeBytes signalled:(BOOL)signalled {
+    return _cache->checkStoragePressure(deviceFreeBytes, signalled == YES);
+}
 - (void)markActive { _cache->markActive(); }
 - (int)runProactiveSweep { return _cache->runProactiveSweep(); }
 - (int)runIdleSweep { return _cache->runIdleSweep(); }
