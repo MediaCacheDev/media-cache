@@ -444,6 +444,12 @@ const cache = createMediaCache({
   // ── Concurrency ─────────────────────────────────────────────────────
   maxConcurrentDownloads: undefined,                   // undefined / null / 0 / -1 = unlimited (caps internally at 64); positive int = strict app-level cap
 
+  // ── Event throttling (source-side coalescing — see §"Throttling events") ──
+  downloadProgressIntervalMs: 100,                     // min ms between downloadProgress emits per key (0 = every HTTP chunk)
+  downloadProgressMinBytes: 0,                         // min byte advance between downloadProgress emits (0 = disabled); OR-combined with the interval
+  cacheProgressIntervalMs: 100,                        // min ms between cacheProgress (streamed-write) emits per key
+  cacheProgressMinBytes: 0,                            // min byte advance between cacheProgress emits (0 = disabled)
+
   // ── Retry policy (two-lane: HTTP + transport) ───────────────────────
   retry: {
     enabled: true,                                     // master switch
@@ -1092,6 +1098,12 @@ const backend = createNativeBackend({
   cleanupIntervalMs: 60 * 60 * 1000,                   // ms — TTL/eviction sweep cadence
   debug: false,                                        // verbose logging
 
+  // ── Event throttling (source-side coalescing — see §"Throttling events") ──
+  downloadProgressIntervalMs: 100,                     // min ms between downloadProgress emits per key (0 = every HTTP chunk)
+  downloadProgressMinBytes: 0,                         // min byte advance between downloadProgress emits (0 = disabled)
+  cacheProgressIntervalMs: 100,                        // min ms between cacheProgress (streamed-write) emits per key
+  cacheProgressMinBytes: 0,                            // min byte advance between cacheProgress emits (0 = disabled)
+
   // ── Retry policy (two-lane: HTTP + transport) ─────────────────────
   retry: {
     enabled: true,
@@ -1120,6 +1132,16 @@ const backend = createNativeBackend({
   // ── Sweeps ────────────────────────────────────────────────────────
   proactiveSweep: { enabled: false, targetPercent: 50, intervalHours: 24 },
   idleCacheDecay: { enabled: false, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
+
+  // ── Storage pressure (native-only; opt-in — see § Storage Pressure Eviction) ──
+  storagePressure: {                                   // omit entirely to leave disabled
+    enabled: false,                                    // default false — device-low-storage eviction
+    thresholdBytes: 1024 * 1024 * 1024,                // react when device free < 1 GiB
+    targetFreeBytes: 2 * 1024 * 1024 * 1024,           // evict until device free ≥ 2 GiB
+    minBudgetBytes: 10 * 1024 * 1024,                  // never shrink the cache below this
+    aggressiveness: "moderate",                        // "gentle" ≤25% | "moderate" ≤50% | "aggressive"
+    cooldownMs: 60_000,                                // at most one eviction round per minute
+  },
 
   // ── Video ─────────────────────────────────────────────────────────
   videoChunking: {
@@ -1286,6 +1308,12 @@ final cache = MediaCache(
     cleanupIntervalMs: 3600000,                       // 1 hour
     debug: false,
 
+    // ── Event throttling (source-side coalescing — see §"Throttling events") ─
+    downloadProgressIntervalMs: 100,                  // min ms between downloadProgress emits per key (0 = every HTTP chunk)
+    downloadProgressMinBytes: 0,                      // min byte advance between downloadProgress emits (0 = disabled)
+    cacheProgressIntervalMs: 100,                     // min ms between cacheProgress (streamed-write) emits per key
+    cacheProgressMinBytes: 0,                         // min byte advance between cacheProgress emits (0 = disabled)
+
     // ── Retry policy (two-lane: HTTP + transport) ───────────────────
     retry: const RetryConfig(
       enabled: true,
@@ -1318,6 +1346,9 @@ final cache = MediaCache(
       // minBudgetBytes: 0,
       // sweepIntervalHours: 12,
     ),
+
+    // ── Storage pressure (native-only; opt-in — see § Storage Pressure Eviction) ─
+    storagePressure: null,                            // StoragePressureConfig(enabled: true, thresholdBytes: 1<<30, targetFreeBytes: 2<<30, minBudgetBytes: 10<<20, aggressiveness: 'moderate', cooldownMs: 60000)
 
     // ── Video ───────────────────────────────────────────────────────
     videoChunking: null,                              // VideoChunkingConfig(enabled: true, chunkSizeBytes: 2 << 20, defaultEvictionGranularity: 'video')
@@ -2006,6 +2037,12 @@ const { cacheId } = await MediaCache.create({
     cleanupIntervalMs: 60 * 60 * 1000,
     debug: false,
 
+    // ── Event throttling (source-side coalescing — see §"Throttling events") ──
+    downloadProgressIntervalMs: 100,                     // min ms between downloadProgress emits per key (0 = every HTTP chunk)
+    downloadProgressMinBytes: 0,                         // min byte advance between downloadProgress emits (0 = disabled)
+    cacheProgressIntervalMs: 100,                        // min ms between cacheProgress (streamed-write) emits per key
+    cacheProgressMinBytes: 0,                            // min byte advance between cacheProgress emits (0 = disabled)
+
     // ── Retry policy (two-lane: HTTP + transport) ─────────────────────
     retry: {
       enabled: true,
@@ -2029,6 +2066,16 @@ const { cacheId } = await MediaCache.create({
     // ── Sweeps ────────────────────────────────────────────────────────
     proactiveSweep: { enabled: false, targetPercent: 50, intervalHours: 24 },
     idleCacheDecay: { enabled: false, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
+
+    // ── Storage pressure (native-only; opt-in — see § Storage Pressure Eviction) ──
+    storagePressure: {                                   // omit entirely to leave disabled
+      enabled: false,                                    // default false — device-low-storage eviction
+      thresholdBytes: 1024 * 1024 * 1024,                // react when device free < 1 GiB
+      targetFreeBytes: 2 * 1024 * 1024 * 1024,           // evict until device free ≥ 2 GiB
+      minBudgetBytes: 10 * 1024 * 1024,                  // never shrink the cache below this
+      aggressiveness: 'moderate',                        // 'gentle' ≤25% | 'moderate' ≤50% | 'aggressive'
+      cooldownMs: 60_000,                                // at most one eviction round per minute
+    },
 
     // ── Video ─────────────────────────────────────────────────────────
     videoChunking: { enabled: false, chunkSizeBytes: 2 * 1024 * 1024, defaultEvictionGranularity: 'video' },
@@ -2590,6 +2637,12 @@ let cache = MediaCache(config: CacheConfig(
     cleanupIntervalMs: 3_600_000,
     debug: false,
 
+    // ── Event throttling (source-side coalescing — see §"Throttling events") ─
+    downloadProgressIntervalMs: 100,                    // min ms between downloadProgress emits per key (0 = every HTTP chunk)
+    downloadProgressMinBytes: 0,                        // min byte advance between downloadProgress emits (0 = disabled)
+    cacheProgressIntervalMs: 100,                       // min ms between cacheProgress (streamed-write) emits per key
+    cacheProgressMinBytes: 0,                           // min byte advance between cacheProgress emits (0 = disabled)
+
     // ── Retry policy (two-lane: HTTP + transport) ───────────────────
     retry: RetryConfig(
         enabled: true,
@@ -2730,6 +2783,12 @@ val cache = MediaCache(CacheConfig(
     cleanupIntervalMs = 3_600_000L,
     debug = false,
     ignoreServerHeaders = false,
+
+    // ── Event throttling (source-side coalescing — see §"Throttling events") ─
+    downloadProgressIntervalMs = 100,                   // min ms between downloadProgress emits per key (0 = every HTTP chunk)
+    downloadProgressMinBytes = 0L,                      // min byte advance between downloadProgress emits (0 = disabled)
+    cacheProgressIntervalMs = 100,                      // min ms between cacheProgress (streamed-write) emits per key
+    cacheProgressMinBytes = 0L,                         // min byte advance between cacheProgress emits (0 = disabled)
 
     // ── Retry policy (two-lane: HTTP + transport) ───────────────────
     retry = RetryConfig(
@@ -5965,6 +6024,15 @@ const cache = createMediaCache({
   evictionPolicy: new FIFOEvictionPolicy(),
 })
 ```
+
+> **Optional — opt into tier-3 query pushdown.** If your ordering can be
+> expressed as a single backend sort key, add a `queryDescriptor()` method so a
+> query-capable index adapter can rank candidates in the backend instead of the
+> core materializing every entry (see §"Tier-3 query pushdown"). FIFO would
+> return `{ orderBy: "createdAt", direction: "asc" }`. Omit it (or return
+> `null`) and the policy always uses `getEvictionCandidates` — the default for
+> custom policies. The C++ `IEvictionPolicy` has the same optional
+> `queryDescriptor()` returning `std::optional<IndexQueryDescriptor>`.
 
 **C++**
 
