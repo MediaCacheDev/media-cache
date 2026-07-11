@@ -1254,7 +1254,7 @@ void main() {
       );
       try {
         final r1 = await mcA.get(url);
-        expect(r1.fromCache, isFalse, reason: 'first get must be a miss');
+        expect(r1!.fromCache, isFalse, reason: 'first get must be a miss');
         await mcA.flushIndex();
         // Second instance on the same basePath — WITHOUT disposing A first.
         // Seeing the entry from a fresh index load proves the records were
@@ -1296,7 +1296,7 @@ void main() {
         expect(await mcB.has(url), isFalse,
             reason: 'reader must not see the key before the write');
         final r1 = await mcA.get(url);
-        expect(r1.fromCache, isFalse, reason: 'first get must be a miss');
+        expect(r1!.fromCache, isFalse, reason: 'first get must be a miss');
         await mcA.flushIndex(); // push A's records to the shared store
         expect(await mcB.has(url), isTrue,
             reason: 'read-through must surface the cross-realm create');
