@@ -471,6 +471,183 @@ describe("createDownloadHandle", () => {
     expect(handle.src).toMatch(/^https:\/\/cdn\.example\.com\/hero\.jpg#v=/);
   });
 
+  // ─── release() — blob URL revocation ──────────────────────────
+
+  describe("release()", () => {
+    function stubBlobUrls(urls: string[], opts?: { revokeThrows?: boolean }) {
+      let i = 0;
+      const createObjectURL = vi.fn(() => urls[Math.min(i++, urls.length - 1)]);
+      const revokeObjectURL = opts?.revokeThrows
+        ? vi.fn(() => { throw new Error("not implemented"); })
+        : vi.fn();
+      vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+      return { createObjectURL, revokeObjectURL };
+    }
+
+    function makeStorage(): StorageAdapter {
+      return { read: vi.fn().mockResolvedValue(new ArrayBuffer(8)) } as unknown as StorageAdapter;
+    }
+
+    it("revokes the blob URL created on resolution", async () => {
+      const { revokeObjectURL } = stubBlobUrls(["blob:http://localhost/u1"]);
+      const handle = createDownloadHandle({
+        promise: Promise.resolve(makeCacheEntry()),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        storage: makeStorage(),
+      });
+      await handle;
+      expect(handle.src).toMatch(/^blob:http:\/\/localhost\/u1#v=/);
+
+      handle.release();
+      expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:http://localhost/u1");
+      vi.unstubAllGlobals();
+    });
+
+    it("is idempotent — second call is a no-op", async () => {
+      const { revokeObjectURL } = stubBlobUrls(["blob:http://localhost/u1"]);
+      const handle = createDownloadHandle({
+        promise: Promise.resolve(makeCacheEntry()),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        storage: makeStorage(),
+      });
+      await handle;
+
+      handle.release();
+      handle.release();
+      expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+      vi.unstubAllGlobals();
+    });
+
+    it("never revokes non-blob src (SW mode / cache-key fallback)", async () => {
+      const revokeObjectURL = vi.fn();
+      vi.stubGlobal("URL", { ...URL, revokeObjectURL });
+
+      // SW mode: immediateSrc is the original URL, no storage read.
+      const swHandle = createDownloadHandle({
+        promise: Promise.resolve(makeCacheEntry()),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: "https://cdn.example.com/hero.jpg",
+      });
+      await swHandle;
+      swHandle.release();
+
+      // Cache-key fallback: no storage → src stays result.src (the key).
+      const keyHandle = createDownloadHandle({
+        promise: Promise.resolve(makeCacheEntry({ src: "hero.jpg" })),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+      });
+      await keyHandle;
+      keyHandle.release();
+
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+      vi.unstubAllGlobals();
+    });
+
+    it("survives a throwing URL.revokeObjectURL (React Native stub)", async () => {
+      stubBlobUrls(["blob:http://localhost/u1"], { revokeThrows: true });
+      const handle = createDownloadHandle({
+        promise: Promise.resolve(makeCacheEntry()),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        storage: makeStorage(),
+      });
+      await handle;
+
+      expect(() => handle.release()).not.toThrow();
+      vi.unstubAllGlobals();
+    });
+
+    it("revokes a blob created after release (late resolution)", async () => {
+      const { revokeObjectURL } = stubBlobUrls(["blob:http://localhost/late"]);
+      const { promise, resolve } = makeDeferred<CachedMedia>();
+      const handle = createDownloadHandle({
+        promise,
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        storage: makeStorage(),
+      });
+
+      // Unmount-style teardown before the download resolves.
+      handle.release();
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+
+      resolve(makeCacheEntry());
+      await handle;
+
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:http://localhost/late");
+      vi.unstubAllGlobals();
+    });
+
+    it("SWR swap revokes the previous blob and keeps the fresh one until release", async () => {
+      const { revokeObjectURL } = stubBlobUrls([
+        "blob:http://localhost/stale",
+        "blob:http://localhost/fresh",
+      ]);
+      const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
+      const handle = createDownloadHandle({
+        promise: Promise.resolve(makeCacheEntry({ status: "cached", fromCache: true })),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        storage: makeStorage(),
+        revalidation: { promise: revalPromise },
+      });
+      await handle;
+      expect(handle.src).toMatch(/^blob:http:\/\/localhost\/stale#v=/);
+
+      resolveReval(makeCacheEntry({ metadata: { ...makeCacheEntry().metadata, etag: '"new"' } }));
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(handle.src).toMatch(/^blob:http:\/\/localhost\/fresh#v=/);
+      expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:http://localhost/stale");
+
+      handle.release();
+      expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+      expect(revokeObjectURL).toHaveBeenLastCalledWith("blob:http://localhost/fresh");
+      vi.unstubAllGlobals();
+    });
+
+    it("revalidation blob landing after release is revoked immediately", async () => {
+      const { revokeObjectURL } = stubBlobUrls([
+        "blob:http://localhost/stale",
+        "blob:http://localhost/fresh",
+      ]);
+      const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
+      const handle = createDownloadHandle({
+        promise: Promise.resolve(makeCacheEntry({ status: "cached", fromCache: true })),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+        storage: makeStorage(),
+        revalidation: { promise: revalPromise },
+      });
+      await handle;
+      const srcBeforeRelease = handle.src;
+
+      // Unmount while revalidation is still in flight.
+      handle.release();
+      expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:http://localhost/stale");
+
+      resolveReval(makeCacheEntry({ metadata: { ...makeCacheEntry().metadata, etag: '"new"' } }));
+      await new Promise((r) => setTimeout(r, 50));
+
+      // Fresh blob revoked on arrival; released handle's state is not updated.
+      expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+      expect(revokeObjectURL).toHaveBeenLastCalledWith("blob:http://localhost/fresh");
+      expect(handle.src).toBe(srcBeforeRelease);
+      vi.unstubAllGlobals();
+    });
+  });
+
   // ─── Reactive SWR (revalidation) ────────────────────────────────
 
   it("SWR handle: onChange fires 'revalidating' then 'revalidated' on 200", async () => {

@@ -427,6 +427,18 @@ export function watchMedia(
         }
         listenerId = null;
       }
+      // Release the resolved src's backing resources. Web-only effect: in a
+      // PWA without a Service Worker the plugin minted a blob URL for this
+      // key; revoking it frees the pinned bytes. No-op on iOS/Android
+      // (file:// path) and in SW mode. Guarded so older plugin builds
+      // without release() degrade gracefully.
+      if (observedKey && typeof plugin.release === 'function') {
+        try {
+          await plugin.release({ cacheId, key: observedKey });
+        } catch {
+          /* swallow — teardown is best-effort */
+        }
+      }
     },
   };
 

@@ -119,6 +119,8 @@ export function useCachedMedia(
     return () => {
       unsub();
       h.cancel();
+      // Revoke the handle's blob URL (non-SW web mode). No-op otherwise.
+      h.release();
       setHandle(null);
     };
   }, [url, cache, refreshTick]);

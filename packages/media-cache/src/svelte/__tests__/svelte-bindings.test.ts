@@ -55,6 +55,34 @@ describe("Svelte bindings", () => {
       unsub();
     });
 
+    it("revokes the handle's blob URL when the last subscriber unsubscribes", async () => {
+      // Unique URL per call: released handles from other tests may resolve
+      // late during this test and revoke their own (guarded) blobs.
+      let n = 0;
+      const createSpy = vi.fn(() => `blob:nodedata:svelte-unsub-${++n}`);
+      const revokeSpy = vi.fn();
+      (URL as any).createObjectURL = createSpy;
+      (URL as any).revokeObjectURL = revokeSpy;
+      try {
+        const store = createCachedMediaStore(cache, "https://cdn.example.com/photo.jpg");
+        const states: Array<{ status: string; src: string | null }> = [];
+        const unsub = store.subscribe((s) => states.push({ status: s.status, src: s.src }));
+
+        await vi.waitFor(() => {
+          expect(states.some((s) => s.status === "cached")).toBe(true);
+        }, { timeout: 1000 });
+        const blobUrl = states.find((s) => s.status === "cached")!.src!.split("#")[0];
+        expect(blobUrl).toMatch(/^blob:nodedata:svelte-unsub-/);
+        expect(revokeSpy.mock.calls.flat()).not.toContain(blobUrl);
+
+        unsub();
+        expect(revokeSpy.mock.calls.flat()).toContain(blobUrl);
+      } finally {
+        delete (URL as any).createObjectURL;
+        delete (URL as any).revokeObjectURL;
+      }
+    });
+
     it("exposes `version` once resolved", async () => {
       const store = createCachedMediaStore(cache, "https://cdn.example.com/photo.jpg");
       const states: Array<{ status: string; version: string | null }> = [];

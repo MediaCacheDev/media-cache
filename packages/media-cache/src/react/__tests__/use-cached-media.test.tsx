@@ -114,6 +114,36 @@ describe("useCachedMedia", () => {
     expect(typeof result.current.cancel).toBe("function");
   });
 
+  it("revokes the handle's blob URL on unmount", async () => {
+    // jsdom has no createObjectURL — install one so the non-SW blob path
+    // runs. Unique URL per call: released handles from other tests may
+    // resolve late during this test and revoke their own (guarded) blobs.
+    let n = 0;
+    const createSpy = vi.fn(() => `blob:nodedata:react-unmount-${++n}`);
+    const revokeSpy = vi.fn();
+    (URL as any).createObjectURL = createSpy;
+    (URL as any).revokeObjectURL = revokeSpy;
+    try {
+      const { result, unmount } = renderHook(
+        () => useCachedMedia("https://cdn.example.com/hero.jpg"),
+        { wrapper: wrapper(cache) }
+      );
+
+      await waitFor(() => {
+        expect(result.current.status).toBe("cached");
+      });
+      const blobUrl = result.current.src!.split("#")[0];
+      expect(blobUrl).toMatch(/^blob:nodedata:react-unmount-/);
+      expect(revokeSpy.mock.calls.flat()).not.toContain(blobUrl);
+
+      unmount();
+      expect(revokeSpy.mock.calls.flat()).toContain(blobUrl);
+    } finally {
+      delete (URL as any).createObjectURL;
+      delete (URL as any).revokeObjectURL;
+    }
+  });
+
   it("exposes a non-null `version` once resolved", async () => {
     const { result } = renderHook(
       () => useCachedMedia("https://cdn.example.com/hero.jpg"),

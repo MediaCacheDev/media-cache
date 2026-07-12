@@ -37,14 +37,20 @@ export function useCachedVideo(
   const handle = defaultRef<DownloadHandle | null>(null);
 
   let cancelFn: (() => void) | null = null;
+  let releaseFn: (() => void) | null = null;
 
   function doFetch(targetUrl: string) {
     if (!targetUrl) return;
     loading.value = true;
     error.value = null;
 
+    // Revoke the previous handle's blob URL (non-SW web mode) before it is
+    // replaced. No-op when src is not a blob URL.
+    releaseFn?.();
+
     const h = cache.get(targetUrl, options);
     cancelFn = h.cancel;
+    releaseFn = h.release;
     handle.value = h;
 
     h.then((result: CachedMedia) => {
@@ -59,9 +65,11 @@ export function useCachedVideo(
 
   doFetch(resolvedUrl);
 
-  if (vue && typeof url !== "string") {
-    vue.watch(url, () => doFetch(url.value));
-    vue.onUnmounted(() => cancelFn?.());
+  if (vue) {
+    if (typeof url !== "string") {
+      vue.watch(url, () => doFetch(url.value));
+    }
+    vue.onUnmounted(() => { cancelFn?.(); releaseFn?.(); });
   }
 
   return { src, loading, error, cancel: () => cancelFn?.(), handle };

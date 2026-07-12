@@ -43,6 +43,10 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
   - [Multi-cache — one app, several caches](#multi-cache--one-app-several-caches)
   - [Cross-platform parity](#cross-platform-parity)
 - [Third-Party Image Library Integration](#third-party-image-library-integration)
+- [Service Worker — Do You Need One?](#service-worker--do-you-need-one)
+  - [The two serving modes](#the-two-serving-modes)
+  - [Rules of thumb](#rules-of-thumb)
+  - [Blob URL lifecycle & `release()`](#blob-url-lifecycle--release-without-a-sw)
 - [Service Worker](#service-worker)
   - [Setup](#setup-3-steps)
   - [Enriched DownloadHandle (SW-aware)](#enriched-downloadhandle-sw-aware)
@@ -212,7 +216,13 @@ npm install media-cache
 ```tsx
 import { createMediaCache } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
-import { CacheProvider, useCachedMedia, CachedImage, CachedVideo } from "media-cache/react"
+import {
+  CacheProvider,
+  useCachedMedia,
+  CachedImage,
+  CachedVideo,
+  StreamingVideo,
+} from "media-cache/react"
 
 // Create the cache once at app startup
 const cache = createMediaCache({
@@ -239,40 +249,77 @@ function Gallery() {
       <img src={src} />
 
       {/* Component-based usage */}
-      <CachedImage src="https://cdn.example.com/thumb.jpg" />
-      <CachedVideo src="https://cdn.example.com/video.mp4" controls />
+      <CachedImage source={{ uri: "https://cdn.example.com/thumb.jpg" }} />
+
+      {/* Video, stream-while-cache — playback starts immediately while the
+          cache fills behind the playhead. Wraps cache.stream(). */}
+      <StreamingVideo
+        source={{ uri: "https://cdn.example.com/movie.webm" }}
+        options={{ mimeType: 'video/webm; codecs="vp9"' }}
+        controls
+      />
+
+      {/* Video, download-then-play — the whole file is cached via cache.get(),
+          then plays from a local src. Best for short clips. */}
+      <CachedVideo source={{ uri: "https://cdn.example.com/clip.mp4" }} controls />
     </>
   )
 }
 ```
 
+> **Two video tiers, every framework.** `<StreamingVideo>` (hook:
+> `useVideoStream`) is **stream-while-cache** — it wraps
+> [`cache.stream()`](#web--cachestream-mse--service-worker-auto-selected) and
+> manages the handle's lifecycle for you (attach on mount, teardown on
+> unmount), so you only reach for `cache.stream()` directly in vanilla JS or
+> custom player integrations. `<CachedVideo>` (hook: `useCachedVideo`) is
+> **download-then-play** — the file becomes a first-class cache entry via
+> `cache.get()` and plays from a local src; best for short clips. The same
+> pair exists in every binding — Vue and Preact export the same two
+> components, Solid has `createVideoStream`/`createCachedVideo` plus the
+> components, Svelte has `createVideoStreamStore`/`createCachedVideoStore`,
+> Angular has `MediaCacheService.videoStream()`. Full comparison:
+> [Framework video bindings (simple vs streaming)](#framework-video-bindings-simple-vs-streaming).
+
 ### Vue
 
 ```vue
 <script setup>
-import { useCachedMedia, useCachedVideo } from "media-cache/vue"
+import * as vue from "vue"
+import { useMediaCache, useCachedMedia, CachedVideo, StreamingVideo } from "media-cache/vue"
 
-const image = useCachedMedia("https://cdn.example.com/hero.jpg")
-const video = useCachedVideo("https://cdn.example.com/video.mp4")
+const cache = useMediaCache(vue)
+const image = useCachedMedia(cache, "https://cdn.example.com/hero.jpg", undefined, vue)
+
+// Streaming-tier options — mimeType is required for MSE
+const streamOptions = { mimeType: 'video/webm; codecs="vp9"' }
 </script>
 
 <template>
   <img v-if="image.src.value" :src="image.src.value" />
-  <video v-if="video.src.value" :src="video.src.value" controls />
+
+  <!-- Video, stream-while-cache (wraps cache.stream) -->
+  <StreamingVideo :source="{ uri: 'https://cdn.example.com/movie.webm' }" :options="streamOptions" controls />
+
+  <!-- Video, download-then-play (cache.get) -->
+  <CachedVideo :source="{ uri: 'https://cdn.example.com/clip.mp4' }" controls />
 </template>
 ```
 
 ```typescript
 // main.ts — install the plugin
 import { createApp } from "vue"
+import { createMediaCache } from "media-cache"
 import { createCachePlugin } from "media-cache/vue"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 
-const app = createApp(App)
-app.use(createCachePlugin({
+const cache = createMediaCache({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
-}))
+})
+
+const app = createApp(App)
+app.use(createCachePlugin(cache))
 ```
 
 Pinia and Vuex adapters are also available:
@@ -315,37 +362,94 @@ export class GalleryComponent {
 }
 ```
 
+```typescript
+// player.component.ts — stream-while-cache (wraps cache.stream());
+// for download-then-play just use cache.get() and bind result.src as above.
+import { Component, ElementRef, ViewChild, inject } from "@angular/core"
+import { MediaCacheService, VideoStreamHandle } from "media-cache/angular"
+
+@Component({ selector: "app-player", template: `<video #player controls></video>` })
+export class PlayerComponent {
+  @ViewChild("player") player!: ElementRef<HTMLVideoElement>
+  private cache = inject(MediaCacheService)
+  private stream?: VideoStreamHandle
+
+  ngAfterViewInit() {
+    this.stream = this.cache.videoStream("https://cdn.example.com/movie.webm", {
+      mimeType: 'video/webm; codecs="vp9"',   // required for MSE
+    })
+    this.stream.attachTo(this.player.nativeElement)
+  }
+
+  ngOnDestroy() {
+    this.stream?.destroy()
+  }
+}
+```
+
 ### Svelte
 
 ```svelte
 <script>
-  import { createCachedMediaStore, cachedSrc } from "media-cache/svelte"
+  import { onMount } from "svelte"
+  import {
+    createCachedMediaStore,
+    createCachedVideoStore,
+    createVideoStreamStore,
+    cachedSrc,
+  } from "media-cache/svelte"
+  import { cache } from "./cache.js"   // your createMediaCache() instance
 
-  const image = createCachedMediaStore("https://cdn.example.com/hero.jpg")
+  const image = createCachedMediaStore(cache, "https://cdn.example.com/hero.jpg")
+
+  // Video, stream-while-cache (wraps cache.stream) — attach to the element
+  let playerEl
+  const stream = createVideoStreamStore(cache, "https://cdn.example.com/movie.webm", {
+    mimeType: 'video/webm; codecs="vp9"',   // required for MSE
+  })
+  onMount(() => stream.attachTo(playerEl))
+
+  // Video, download-then-play (cache.get)
+  const clip = createCachedVideoStore(cache, "https://cdn.example.com/clip.mp4")
 </script>
 
-<img use:cachedSrc={"https://cdn.example.com/thumb.jpg"} />
+<img use:cachedSrc={{ cache, url: "https://cdn.example.com/thumb.jpg" }} />
 
 {#if $image.src}
   <img src={$image.src} />
+{/if}
+
+<video bind:this={playerEl} controls />
+
+{#if $clip.src}
+  <video src={$clip.src} controls />
 {/if}
 ```
 
 ### Solid
 
 ```tsx
-import { createCachedMedia, CachedImage, CachedVideo } from "media-cache/solid"
+import { createCachedMedia, CachedImage, CachedVideo, StreamingVideo } from "media-cache/solid"
 
 function Gallery() {
-  const image = createCachedMedia("https://cdn.example.com/hero.jpg")
+  const image = createCachedMedia(() => "https://cdn.example.com/hero.jpg")
 
   return (
     <>
       <Show when={image().src}>
         <img src={image().src} />
       </Show>
-      <CachedImage src="https://cdn.example.com/thumb.jpg" />
-      <CachedVideo src="https://cdn.example.com/video.mp4" controls />
+      <CachedImage source={{ uri: "https://cdn.example.com/thumb.jpg" }} />
+
+      {/* Video, stream-while-cache (wraps cache.stream) */}
+      <StreamingVideo
+        source={{ uri: "https://cdn.example.com/movie.webm" }}
+        options={{ mimeType: 'video/webm; codecs="vp9"' }}
+        controls
+      />
+
+      {/* Video, download-then-play (cache.get) */}
+      <CachedVideo source={{ uri: "https://cdn.example.com/clip.mp4" }} controls />
     </>
   )
 }
@@ -353,7 +457,9 @@ function Gallery() {
 
 ### Preact
 
-Same API as React — swap the import path:
+Same API as React — swap the import path. This includes both video tiers
+(`<StreamingVideo>` / `<CachedVideo>` and the `useVideoStream` /
+`useCachedVideo` hooks):
 
 ```tsx
 import { CacheProvider, useCachedMedia, CachedImage } from "media-cache/preact"
@@ -392,14 +498,31 @@ const cache = createMediaCache({
   defaultStrategy: "cache-first",
 })
 
-const result = await cache.get("https://cdn.example.com/hero.jpg")
-img.src = result.src
+const handle = cache.get("https://cdn.example.com/hero.jpg")
+await handle
+img.src = handle.src!   // blob: URL — or the original URL when a SW is controlling
 
-// Video streaming with MSE
-import { createVideoSession } from "media-cache/video"
-const session = createVideoSession(cache, videoUrl)
-session.attachTo(videoElement)
+// Without a Service Worker, `src` is a blob: URL that pins the cached bytes
+// in memory until revoked. When the element is done with it, release it:
+handle.release()
+
+// Video streaming (stream-while-cache) — one call, auto-selects the path:
+// MSE feed, or SW serve-and-fill when a Service Worker controls the page.
+const stream = cache.stream("https://cdn.example.com/video.mp4", {
+  prefetchSeconds: 3,          // warm a few seconds of the head
+})
+await stream.ready             // probed + manifest registered → serveable
+videoElement.src = stream.src  // MSE object URL, or SW-served src
 ```
+
+The framework hooks above call `release()` for you on unmount — in vanilla JS
+it's your call to make. If you'd rather have no blob URLs at all, add the
+optional Service Worker: `src` then stays the original URL and there is
+nothing to release. See
+[Service Worker — Do You Need One?](#service-worker--do-you-need-one) for the
+trade-offs and [Service Worker](#service-worker) for the 3-step setup. For
+streaming options (download modes, prefetch, HLS/DASH) see
+[Web — `cache.stream()`](#web--cachestream-mse--service-worker-auto-selected).
 
 ### Full configuration surface (Vanilla JS / TypeScript)
 
@@ -3257,9 +3380,124 @@ Cancellation support is available through `MediaCache.cancel(key:)` on both plat
 
 ---
 
+## Service Worker — Do You Need One?
+
+MediaCache is fully usable on the web **with or without** a Service Worker —
+the API is identical either way and nothing breaks if you skip it. What
+changes is *how cached bytes reach your media elements*, and that has one
+important consequence: **blob URLs, and the memory they pin**.
+
+### The two serving modes
+
+**Without a SW**, `cache.get()` reads the cached bytes from storage, wraps
+them in a `Blob`, and hands you a `blob:` URL as `handle.src`. That URL is
+registered in the browser's blob URL store and **pins the full payload in
+memory until it is revoked** (or the page unloads). This costs a couple of
+extra in-memory copies per asset and puts a cleanup obligation on whoever
+consumed the URL — see [Blob URL lifecycle & `release()`](#blob-url-lifecycle--release-without-a-sw)
+below.
+
+**With a SW**, `handle.src` is simply the original URL. The SW intercepts the
+browser's fetch and streams the cached `Response` straight into the image /
+audio decoder — no blob URLs, no extra copies, nothing to clean up.
+
+| | Without SW | With SW |
+|---|---|---|
+| `handle.src` | `blob:` URL | original URL |
+| Extra in-memory copies | 2–3 per asset (read + Blob + decode) | 0 (native decode from `Response`) |
+| Cleanup | `handle.release()` — automatic in framework hooks, manual in vanilla JS | none |
+| Setup | none | SW script + registration; HTTPS (or `localhost`) |
+| First-ever visit | works immediately | ~50–100 ms SW activation (or `waitForControl: true`) |
+| Availability | everywhere | not in some embedded WebViews (e.g. Capacitor iOS WKWebView), sandboxed iframes, non-secure origins |
+
+Video is orthogonal to this choice: MSE playback never uses blob-per-file
+URLs (it feeds a `MediaSource`), and [`cache.stream()`](#web--cachestream-mse--service-worker-auto-selected)
+auto-selects between the SW pull path and the MSE feed path.
+
+### Rules of thumb
+
+**You can comfortably skip the SW when:**
+
+- You use the framework bindings (React / Vue / Svelte / Solid / Preact /
+  Angular hooks and components) — they call `release()` automatically on
+  unmount, so blob URLs never accumulate.
+- Your cached assets are few or small (icons, thumbnails, a screenful of
+  images) — the blob overhead is real but modest.
+- You're in an environment where the SW isn't available anyway (embedded
+  WebViews, iframes, non-HTTPS dev servers).
+
+**Reach for the SW when:**
+
+- The app is a **long-lived, media-heavy SPA** — galleries, feeds, dashboards
+  cycling through hundreds of large assets. Zero-copy serving is exactly what
+  the SW exists for.
+- You drive `cache.get()` from **vanilla JS** and would rather not manage
+  `release()` calls by hand.
+- You're building an **offline PWA** — the SW doubles as the offline serving
+  layer (see [Building an Offline PWA](#building-an-offline-pwa)).
+
+Setup takes three small steps — see the [Service Worker](#service-worker)
+section below.
+
+### Blob URL lifecycle & `release()` (without a SW)
+
+Without a Service Worker, `handle.src` is a `blob:` URL — the cached bytes are
+materialised into a `Blob` and registered in the browser's blob URL store,
+which **pins the full payload in memory until the URL is revoked** (or the
+page unloads). The handle owns that URL and exposes `handle.release()` to
+revoke it:
+
+```typescript
+const handle = cache.get(imageUrl);
+await handle;
+img.src = handle.src!;   // blob: URL (original URL if a SW is controlling)
+
+// ... later, when nothing uses the src anymore:
+handle.release();   // revokes the blob URL → browser can free the bytes
+```
+
+`release()` semantics:
+
+- **Idempotent** — calling it twice is a no-op.
+- **Blob-gated** — it only ever revokes `blob:` URLs. In SW mode (`src` is the
+  original URL), on React Native (cache-key / `file://` src), and for
+  cache-key fallbacks it is a safe no-op, so cross-platform code can call it
+  unconditionally.
+- **Race-safe** — if the handle is released while resolution or an SWR
+  revalidation is still in flight, the late-created blob URL is revoked the
+  moment it appears instead of leaking.
+- **Covers all handle-owned blobs** — the whole-asset path, the ranged
+  `get()` byte-window blob, and HLS/DASH manifest blobs are all registered
+  with the handle and revoked together. On an SWR 200 swap the handle also
+  revokes the *previous* blob automatically.
+- `release()` does **not** cancel an in-flight download — pair it with
+  `handle.cancel()` for full teardown.
+
+**Framework hooks do this automatically.** The React / Preact / Vue / Solid /
+Svelte / Angular bindings call `cancel()` + `release()` on unmount /
+unsubscribe / handle replacement, so hook consumers never leak blob URLs and
+need no manual calls. Manual `release()` is only needed when driving
+`cache.get()` yourself (vanilla JS, custom bindings).
+
+Two rules of thumb:
+
+- Don't release while a `<video>` element is still attached to the blob `src`
+  — revoking can break subsequent seeks. Release after detaching (the hooks
+  release on unmount, when the element is going away too). An already-decoded
+  `<img>` keeps displaying after revocation.
+- Don't copy `handle.src` into long-lived state and use it past the handle's
+  lifetime; the URL dies with `release()`. If you need the bytes longer, read
+  them via `entry.data()`.
+
+With a Service Worker none of this applies — `src` is the original URL and
+there is nothing to revoke, which is precisely the blob-overhead argument for
+SW mode above.
+
+---
+
 ## Service Worker
 
-For web apps, media-cache supports optional Service Worker integration that eliminates blob URL overhead for images, audio, and other static resources. When enabled, the SW intercepts fetch events and serves cached responses directly from the **same Cache API bucket** that `CacheApiStorageAdapter` writes to.
+For web apps, media-cache supports optional Service Worker integration that eliminates blob URL overhead for images, audio, and other static resources. When enabled, the SW intercepts fetch events and serves cached responses directly from the **same Cache API bucket** that `CacheApiStorageAdapter` writes to. Not sure whether you need it at all? See [Service Worker — Do You Need One?](#service-worker--do-you-need-one) above.
 
 **How it works**: `CacheApiStorageAdapter` stores data as `Response` objects keyed by synthetic URLs. The SW fetch handler applies the same key transform (`keyToUrl`) to incoming requests. If a match is found, the `Response` is served directly to the browser's image/audio decoder — no blob URLs, no extra copies.
 
@@ -3395,6 +3633,11 @@ const result = await handle;
 ```
 
 Framework hooks (`useCachedMedia`, Vue composables, Svelte stores, etc.) are thin wrappers around this handle — they read `handle.src` immediately and subscribe via `handle.onChange()`. See [Reactive Stale-While-Revalidate](#reactive-stale-while-revalidate) for how the handle automatically pushes fresh data after background revalidation.
+
+Without a SW, `handle.src` is a `blob:` URL that the handle owns — revoke it
+via `handle.release()` when the consuming element is done (framework hooks do
+it automatically on unmount). Full semantics in
+[Blob URL lifecycle & `release()`](#blob-url-lifecycle--release-without-a-sw).
 
 ### Generic storage adapter for SW
 
@@ -4255,7 +4498,7 @@ This optimization is implemented in the shared C++ core, so all platforms (iOS, 
 | **Android** | `cache.dataSourceFactory()` | ExoPlayer | `CacheDataSource` → BlockingReader → TeeBuffer / RangeStore |
 | **React Native** | `<StreamingVideo>` | ExoPlayer / AVPlayer | Native views wrapping the above platform integrations |
 | **Flutter** | `CachedVideoPlayer` widget | ExoPlayer / AVPlayer (forked video_player) | `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
-| **Web** | `createVideoSession()` | MSE `<video>` | JS streaming cache → in-memory tee buffer / RangeStore → SourceBuffer |
+| **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` (auto-selected) | JS streaming cache → in-memory tee buffer / RangeStore → SourceBuffer (MSE) or SW `206` Range serving (serve-and-fill) |
 
 ### Web — `cache.stream()` (MSE + Service Worker, auto-selected)
 
@@ -4353,7 +4596,15 @@ stream.handle?.on("cacheProgress", (e) => { /* … */ })
 The component forms (`<CachedVideo>` / `<StreamingVideo>`) wrap the hooks and
 exist for React, Solid, Preact, and Vue. Svelte ships the equivalent stores
 (`createCachedVideoStore` / `createVideoStreamStore`) and Angular the service
-methods.
+methods (`MediaCacheService.get()` / `videoStream()`).
+
+**When to drop down to `cache.stream()` directly:** the hooks and components
+*are* `cache.stream()` — plus lifecycle management. They create the handle,
+attach it to the `<video>` element, re-create it when the URL changes, and
+destroy it on unmount, exposing reactive state along the way. Call
+`cache.stream()` yourself only when there is no binding to do that for you:
+vanilla JS, a custom player integration, or prefetch-style warming without a
+mounted component (`cache.stream()` without `attach()`).
 
 #### `<CacheBufferBar>` — rendering the cached-range bar
 
@@ -5099,6 +5350,12 @@ cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
 ```typescript
 // React Native — via the streaming component (downloadMode is a streaming concept)
 <StreamingVideo source={{ key: "k", url, downloadMode: "progressive" }} />
+```
+
+```typescript
+// Web — per-stream option on cache.stream()
+cache.stream(url, { downloadMode: "full" })         // whole file in the background
+cache.stream(url, { downloadMode: "progressive" })  // sliding window ahead of playhead
 ```
 
 ### Progressive Window Sizing
@@ -8942,8 +9199,8 @@ The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end a
 | Concept | What it does | JS config | Native config |
 |---|---|---|---|
 | **Precache arbitrary files** | Background-download full files at low priority. Not video-specific — goes through the strategy engine, so TTL/eviction/plugins all apply. | `cache.prefetch([url])` | C++ `MediaCache::prefetch()` |
-| **Prefetch first N of a video before playback** | Fetch the first N bytes (or seconds resolved via moov duration) before driving `"prefetching"` → `"prefetchReady"`. | `VideoSessionConfig.prefetchSeconds` / `prefetchBytes` (per-session) with fallback to `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Precedence: session bytes → session seconds → cache bytes → cache seconds. | `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Per-session prefetch is a post-create call: `mc_session_prefetch_seconds(session, seconds)` — resolves via moov, calls `requestRange(0, bytes)` internally. |
-| **Download mode during/after prefetch** | `"progressive"` (default): fetch chunks within `bufferAheadMs` of the playhead, idle when buffer is sufficient, resume when playhead advances. `"full"`: start streaming immediately AND continue downloading the entire file in the background; does **not** block playback. | `VideoSessionConfig.downloadMode` (per-session) / `MediaCacheConfig.videoPrefetch.downloadMode` (cache default). | C API session-creation `download_mode: MC_DOWNLOAD_MODE_PROGRESSIVE \| MC_DOWNLOAD_MODE_FULL \| MC_DOWNLOAD_MODE_DEFAULT`, plus cache-level `mc_config_t.default_download_mode`. |
+| **Prefetch first N of a video before playback** | Fetch the first N bytes (or seconds resolved via moov duration) before driving `"prefetching"` → `"prefetchReady"`. | `StreamOptions.prefetchSeconds` / `prefetchBytes` on `cache.stream()` (per-stream; internally `VideoSessionConfig`) with fallback to `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Precedence: stream bytes → stream seconds → cache bytes → cache seconds. | `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Per-session prefetch is a post-create call: `mc_session_prefetch_seconds(session, seconds)` — resolves via moov, calls `requestRange(0, bytes)` internally. |
+| **Download mode during/after prefetch** | `"progressive"` (default): fetch chunks within `bufferAheadMs` of the playhead, idle when buffer is sufficient, resume when playhead advances. `"full"`: start streaming immediately AND continue downloading the entire file in the background; does **not** block playback. | `StreamOptions.downloadMode` on `cache.stream()` (per-stream; internally `VideoSessionConfig`) / `MediaCacheConfig.videoPrefetch.downloadMode` (cache default). | C API session-creation `download_mode: MC_DOWNLOAD_MODE_PROGRESSIVE \| MC_DOWNLOAD_MODE_FULL \| MC_DOWNLOAD_MODE_DEFAULT`, plus cache-level `mc_config_t.default_download_mode`. |
 | **Playback buffer size (fetch-ahead window)** | How far ahead of the playhead to keep cached during active streaming. | Per-session `StreamingSessionOptions.fetchAheadSeconds` (seconds; web `StreamOptions.fetchAheadSeconds`), falling back to `MediaCacheConfig.videoPrefetch.fetchAheadSeconds` (seconds). Wired to MSE's `StreamingCacheConfig.prefetchWindowMs` (converted seconds→ms at the entry point). | Per-session `fetchAheadSeconds` (seconds) → C-API `mc_get_options_t.fetch_ahead_seconds` → C++ `StreamingConfig.prefetchWindowMs` (×1000), falling back to the cache-level `mc_config_t.fetch_ahead_seconds`. Android `CacheDataSource` window derives from `fetchAheadSeconds`; iOS maps it to `AVPlayerItem.preferredForwardBufferDuration`. **Default unified to 10s** across web/C++/Android. |
 
 **Resolved (Jun 2026):**
@@ -8968,10 +9225,9 @@ const cache = createMediaCache({
   },
 });
 
-// Per-session override (JS)
-const session = cache.createVideoSession({
-  url: "https://cdn.example.com/hero.mp4",
-  prefetchSeconds: 10,       // this session wants 10s, not 5s
+// Per-stream override (web)
+const handle = cache.stream("https://cdn.example.com/hero.mp4", {
+  prefetchSeconds: 10,       // this stream wants 10s, not 5s
   downloadMode: "full",      // and download the rest in the background
 });
 

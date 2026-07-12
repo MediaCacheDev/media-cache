@@ -108,8 +108,7 @@ const categories: AdapterCategory[] = [
     icon: "🎬",
     options: [
       { id: "none", label: "None", icon: "➖", isDefault: true },
-      { id: "mse", label: "MSE", icon: "🎬", importPath: "media-cache/video", importName: "createVideoSession" },
-      { id: "streaming", label: "Streaming", icon: "📡", importPath: "media-cache/video", importName: "createStreamingSession" },
+      { id: "streaming", label: "Streaming", icon: "📡" },
       { id: "hls", label: "HLS", icon: "📺", importPath: "media-cache/hls", importName: "hlsPlugin" },
       { id: "dash", label: "DASH", icon: "📺", importPath: "media-cache/dash", importName: "dashPlugin" },
     ],
@@ -191,6 +190,20 @@ function generateInitCode(
     }
   }
 
+  const vid = categories.find((c) => c.id === "video");
+  if (vid) {
+    const opt = vid.options[selections["video"]];
+    if (opt?.id === "streaming") {
+      extras.push(
+        "",
+        "// Stream-while-cache (auto-selects MSE feed or SW serve-and-fill):",
+        "// const stream = cache.stream(videoUrl, { prefetchSeconds: 3 });",
+        "// await stream.ready;",
+        "// videoElement.src = stream.src;",
+      );
+    }
+  }
+
   const lines = [...imports, "", "const cache = createMediaCache({", `  defaultStrategy: "${strategy}",`, ...configEntries, "});", ...extras];
 
   if (interfaces.length > 0) {
@@ -269,11 +282,18 @@ function HeroImage() {
 }`;
 
     default:
-      return `cache.get("https://cdn.example.com/hero.jpg")
-  .then(result => {
-    document.getElementById("hero").src = result.src;
-    console.log(result.fromCache ? "From cache" : "Downloaded");
-  });`;
+      return `const handle = cache.get("https://cdn.example.com/hero.jpg");
+const result = await handle;
+
+// Without a Service Worker, src is a blob: URL that pins
+// the bytes in memory; with a SW it's the original URL.
+document.getElementById("hero").src = handle.src;
+console.log(result.fromCache ? "From cache" : "Downloaded");
+
+// When the element no longer needs the src, release it —
+// revokes the blob: URL (safe no-op in SW mode).
+// Framework hooks do this automatically on unmount.
+handle.release();`;
   }
 }
 

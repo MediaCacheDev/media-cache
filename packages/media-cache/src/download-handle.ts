@@ -180,6 +180,60 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     entry: null,
   };
 
+  // ─── Blob URL ownership (non-SW web mode) ─────────────────────────────
+  //
+  // Every blob URL that becomes this handle's `src` — whether created here
+  // in `resolveSrc()` / `monitorRevalidation()` or built inline by the
+  // ranged-get / manifest paths and flowing in via `result.src` — is
+  // registered so `release()` can revoke it. Unrevoked blob URLs pin their
+  // full payload in the browser's blob store for the lifetime of the page.
+  let released = false;
+  const ownedBlobUrls = new Set<string>();
+
+  function isBlobUrl(u: string | null | undefined): u is string {
+    return typeof u === "string" && u.startsWith("blob:");
+  }
+
+  // try/catch: React Native's `URL.revokeObjectURL` throws ("not
+  // implemented") and some server runtimes lack it — release must stay a
+  // safe no-op anywhere the JS core runs.
+  function safeRevoke(u: string): void {
+    try {
+      URL.revokeObjectURL(u);
+    } catch {
+      /* non-browser runtime — nothing to free */
+    }
+  }
+
+  /**
+   * Register a blob URL this handle owns. When the handle has already been
+   * released (component unmounted while resolution / SWR revalidation was
+   * still in flight) the URL is revoked immediately instead of stored.
+   */
+  function adoptBlobUrl(u: string): void {
+    if (released) {
+      safeRevoke(u);
+      return;
+    }
+    ownedBlobUrls.add(u);
+  }
+
+  /** Revoke every owned blob URL except `keep` (the just-swapped-in src). */
+  function revokeOwnedExcept(keep: string | null): void {
+    for (const u of ownedBlobUrls) {
+      if (u !== keep) {
+        safeRevoke(u);
+        ownedBlobUrls.delete(u);
+      }
+    }
+  }
+
+  function release(): void {
+    if (released) return;
+    released = true;
+    revokeOwnedExcept(null);
+  }
+
   function notify(): void {
     const snapshot = { ...state };
     for (const fn of listeners) fn(snapshot);
@@ -204,6 +258,9 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         // Fall back to the cache key if blob creation fails
       }
     }
+    // Own whatever blob URL ends up as `src` — created above, or built
+    // inline by the ranged-get / manifest paths (arrives via `result.src`).
+    if (isBlobUrl(resolvedSrc)) adoptBlobUrl(resolvedSrc);
     return resolvedSrc;
   }
 
@@ -232,14 +289,15 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         }
       }
 
-      // Compare against the un-stamped `state.entry.src` (not `state.src`
-      // which now carries `#v=<old>` from initial cached state). Without
-      // this, the revoke heuristic would never match for SW-mode blob URLs
-      // because the stamp differs even when the underlying blob is the same.
-      const oldRawSrc = state.entry?.src ?? state.src;
-      if (oldRawSrc && oldRawSrc.startsWith("blob:") && newSrc !== oldRawSrc) {
-        URL.revokeObjectURL(oldRawSrc);
-      }
+      // Swap ownership: adopt the fresh blob (revoked immediately if the
+      // handle was released mid-revalidation) and revoke every previously
+      // owned blob URL — the stale bytes have been replaced. This replaces
+      // the old `state.entry.src` string comparison, which never matched on
+      // the storage-backed path (`entry.src` is the cache key, the blob URL
+      // only ever lived in `state.src`).
+      if (isBlobUrl(newSrc)) adoptBlobUrl(newSrc);
+      revokeOwnedExcept(released ? null : newSrc);
+      if (released) return;
 
       const newVersion = deriveVersion(freshResult.metadata);
 
@@ -330,6 +388,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     error:   { get() { return state.error; },   configurable: true },
     entry:   { get() { return state.entry; },   configurable: true },
     cancel:  { value: init.cancel, writable: false, configurable: true },
+    release: { value: release, writable: false, configurable: true },
     setPriority: { value: init.setPriority, writable: false, configurable: true },
     key: { value: init.key ?? "", writable: false, configurable: true, enumerable: true },
     onChange: {

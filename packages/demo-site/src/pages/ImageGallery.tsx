@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { cache, storage } from "../cache.ts";
+import { cache } from "../cache.ts";
 
 const IMAGES = Array.from({ length: 10 }, (_, i) => ({
   key: `nietzsche-${i + 1}`,
@@ -38,39 +38,20 @@ function GalleryImage({ url, label }: { url: string; label: string }) {
     const handle = cache.get(url, { priority: "normal" });
 
     handle
-      .then(async (result) => {
+      .then((result) => {
         const elapsed = Math.round(performance.now() - start);
 
-        if (swControlling) {
-          setState({
-            status: "cached",
-            src: url,
-            isBlob: false,
-            fromCache: result.fromCache,
-            servedBy: "sw",
-            loadTimeMs: elapsed,
-            error: null,
-          });
-          return;
-        }
-
-        let blobUrl: string | null = null;
-        try {
-          const data = await storage.read(result.metadata.key);
-          if (data) {
-            const blob = new Blob([data], {
-              type: result.metadata.contentType || "image/jpeg",
-            });
-            blobUrl = URL.createObjectURL(blob);
-          }
-        } catch {}
+        // handle.src is the original URL when a SW is controlling,
+        // or a blob: URL created (and owned) by the handle otherwise.
+        const src = handle.src ?? url;
+        const isBlob = src.startsWith("blob:");
 
         setState({
           status: "cached",
-          src: blobUrl,
-          isBlob: true,
+          src,
+          isBlob,
           fromCache: result.fromCache,
-          servedBy: "blob",
+          servedBy: isBlob ? "blob" : "sw",
           loadTimeMs: elapsed,
           error: null,
         });
@@ -90,14 +71,11 @@ function GalleryImage({ url, label }: { url: string; label: string }) {
 
     return () => {
       handle.cancel();
+      // Vanilla release() usage: revokes the handle's blob: URL so the
+      // browser can free the bytes (safe no-op in SW mode).
+      handle.release();
     };
   }, [url]);
-
-  useEffect(() => {
-    return () => {
-      if (state.isBlob && state.src) URL.revokeObjectURL(state.src);
-    };
-  }, [state.src, state.isBlob]);
 
   return (
     <div className="gallery-item">

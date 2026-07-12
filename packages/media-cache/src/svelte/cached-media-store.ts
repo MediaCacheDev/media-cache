@@ -119,12 +119,17 @@ export function createCachedMediaStore(
         if (subscribers.size === 0) {
           unsubHandle?.();
           handle.cancel();
+          // Last subscriber gone — revoke the handle's blob URL (non-SW
+          // web mode) so the bytes can be freed. No-op otherwise.
+          handle.release();
         }
       };
     },
     refresh(): void {
       unsubHandle?.();
       handle.cancel();
+      // Revoke the previous handle's blob URL before it is replaced.
+      handle.release();
       handle = cache.get(url, options);
       attach();
       notify();

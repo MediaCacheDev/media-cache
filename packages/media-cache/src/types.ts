@@ -1209,6 +1209,29 @@ export interface DownloadHandle extends Promise<CachedMedia> {
   setPriority(priority: Priority): void;
 
   /**
+   * Release resources owned by this handle. In non-SW web mode the handle
+   * materialises cached bytes into a blob URL (`src`); that URL pins the
+   * full payload in the browser's blob store until revoked. `release()`
+   * revokes every blob URL the handle created so the bytes can be freed.
+   *
+   * - Idempotent — safe to call more than once.
+   * - No-op when `src` is not a blob URL (SW mode, file paths, cache keys,
+   *   React Native), so it is safe to call unconditionally on any platform.
+   * - Blob URLs created *after* release (late resolution, in-flight SWR
+   *   revalidation) are revoked immediately.
+   * - Does **not** cancel an in-flight download — pair with `cancel()` for
+   *   full teardown (the framework bindings do both on unmount).
+   *
+   * Call it when the consuming element is done with `src` (e.g. component
+   * unmount). Do not call while a `<video>` element is still attached to a
+   * blob `src` — revocation can break subsequent seeks. After release,
+   * `src` must not be assigned to new elements; re-issue `cache.get()`
+   * instead. The framework hooks (React/Preact/Vue/Solid/Svelte/Angular)
+   * call this automatically on unmount/unsubscribe.
+   */
+  release(): void;
+
+  /**
    * Immediately usable URL. With SW: original URL. Without SW: null, then
    * blob URL. After resolution, carries a `#v=<version>` cache-bust fragment
    * so `<img>` decode caches re-decode on SWR revalidation. See

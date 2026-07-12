@@ -81,6 +81,10 @@ export function useCachedVideo(
 
     return () => {
       h.cancel();
+      // Safe to revoke here: the <video> consuming this src unmounts with
+      // the hook (revoking while an element is still attached would break
+      // subsequent seeks). No-op when src is not a blob URL.
+      h.release();
       cancelRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

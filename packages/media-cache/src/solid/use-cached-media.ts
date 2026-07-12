@@ -70,6 +70,7 @@ export function createCachedMedia(
 
   let unsubFn: (() => void) | null = null;
   let cancelFn: (() => void) | null = null;
+  let releaseFn: (() => void) | null = null;
 
   createEffect(() => {
     const currentUrl = url();
@@ -77,8 +78,12 @@ export function createCachedMedia(
 
     unsubFn?.();
     cancelFn?.();
+    // Revoke the previous handle's blob URL (non-SW web mode) before it is
+    // replaced. No-op when src is not a blob URL.
+    releaseFn?.();
     unsubFn = null;
     cancelFn = null;
+    releaseFn = null;
 
     if (!currentUrl || isServer) {
       setState({
@@ -94,6 +99,7 @@ export function createCachedMedia(
 
     const handle = cache.get(currentUrl, options);
     cancelFn = () => handle.cancel();
+    releaseFn = () => handle.release();
 
     setState({
       src: handle.src,
@@ -119,6 +125,7 @@ export function createCachedMedia(
   onCleanup(() => {
     unsubFn?.();
     cancelFn?.();
+    releaseFn?.();
   });
 
   const accessor = (() => state()) as CachedMediaAccessor;

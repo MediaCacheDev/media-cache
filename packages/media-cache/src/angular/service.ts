@@ -61,7 +61,9 @@ export class MediaCacheService {
           observer.error?.(err instanceof Error ? err : new Error(String(err)));
         });
 
-      return { unsubscribe: () => handle.cancel() };
+      // release(): revoke the handle's blob URL (non-SW web mode) on
+      // unsubscribe. No-op when src is not a blob URL.
+      return { unsubscribe: () => { handle.cancel(); handle.release(); } };
     });
   }
 
@@ -94,7 +96,7 @@ export class MediaCacheService {
         if (!state.loading) observer.complete?.();
       });
 
-      return { unsubscribe: () => { unsub(); handle.cancel(); } };
+      return { unsubscribe: () => { unsub(); handle.cancel(); handle.release(); } };
     });
   }
 
@@ -139,7 +141,7 @@ export class MediaCacheService {
         // refresh, and consumers want to keep receiving those updates.
       });
 
-      return { unsubscribe: () => { unsub(); handle.cancel(); } };
+      return { unsubscribe: () => { unsub(); handle.cancel(); handle.release(); } };
     });
   }
 

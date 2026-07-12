@@ -56,6 +56,7 @@ export function useCachedMedia(
   const entry = defaultRef<CachedMedia | null>(null);
 
   let cancelFn: (() => void) | null = null;
+  let releaseFn: (() => void) | null = null;
   let unsubFn: (() => void) | null = null;
   let lastUrl = resolvedUrl;
 
@@ -65,9 +66,13 @@ export function useCachedMedia(
 
     unsubFn?.();
     cancelFn?.();
+    // Revoke the previous handle's blob URL (non-SW web mode) before it is
+    // replaced. No-op when src is not a blob URL.
+    releaseFn?.();
 
     const handle = cache.get(targetUrl, options);
     cancelFn = () => handle.cancel();
+    releaseFn = () => handle.release();
 
     src.value = handle.src;
     version.value = handle.version;
@@ -87,9 +92,11 @@ export function useCachedMedia(
 
   doFetch(resolvedUrl);
 
-  if (vue && typeof url !== "string") {
-    vue.watch(url, () => doFetch(url.value));
-    vue.onUnmounted(() => { unsubFn?.(); cancelFn?.(); });
+  if (vue) {
+    if (typeof url !== "string") {
+      vue.watch(url, () => doFetch(url.value));
+    }
+    vue.onUnmounted(() => { unsubFn?.(); cancelFn?.(); releaseFn?.(); });
   }
 
   return {

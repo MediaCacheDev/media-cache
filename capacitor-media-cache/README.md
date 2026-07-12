@@ -195,6 +195,15 @@ await MediaCache.destroyPlayer({ playerId });
 ### Cache Operations
 - `get(cacheId, url, options?)` → `CachedMedia`
 - `has(cacheId, key)` → `{ value: boolean }`
+- `release(cacheId, key)` — free the resources backing a resolved `src`.
+  **Web-only effect**: in a PWA without a Service Worker, `get()` returns a
+  `blob:` URL that pins the payload in memory until revoked; `release()`
+  revokes every blob URL minted for the key. On iOS/Android (`file://` src)
+  and in SW mode it's a no-op, so call it unconditionally when the consuming
+  element is done (the `watchMedia` watcher calls it from `destroy()`).
+  Caveat: the scope is per `(cacheId, key)` — releasing revokes blob URLs for
+  *all* live consumers of that key (already-decoded `<img>`s keep displaying;
+  new loads need a fresh `get()`). `destroy(cacheId)` sweeps all of them.
 - `invalidate(cacheId, key)`
 - `invalidateByTag(cacheId, tag)` → `{ count }`
 - `clear(cacheId)`

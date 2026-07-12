@@ -19,13 +19,18 @@ export function cachedSrc(
 ): { destroy: () => void; update?: (params: any) => void } {
   let unsubFn: (() => void) | null = null;
   let cancelFn: (() => void) | null = null;
+  let releaseFn: (() => void) | null = null;
 
   function load(url: string) {
     unsubFn?.();
     cancelFn?.();
+    // Revoke the previous handle's blob URL (non-SW web mode) before it is
+    // replaced. No-op when src is not a blob URL.
+    releaseFn?.();
 
     const handle = params.cache.get(url, params.options);
     cancelFn = () => handle.cancel();
+    releaseFn = () => handle.release();
 
     if (handle.src) {
       node.src = handle.src;
@@ -48,6 +53,7 @@ export function cachedSrc(
     destroy() {
       unsubFn?.();
       cancelFn?.();
+      releaseFn?.();
     },
   };
 }

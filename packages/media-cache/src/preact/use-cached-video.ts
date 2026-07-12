@@ -62,7 +62,9 @@ export function useCachedVideo(
       });
     });
 
-    return () => { h.cancel(); cancelRef.current = null; };
+    // release(): revoke the handle's blob URL (non-SW web mode) — the
+    // consuming element unmounts with the hook. No-op otherwise.
+    return () => { h.cancel(); h.release(); cancelRef.current = null; };
   }, [url, cache]);
 
   return { ...state, cancel, handle };

@@ -1120,6 +1120,25 @@ export interface MediaCachePlugin {
   cancelAllDownloads(options: { cacheId: string }): Promise<void>;
 
   /**
+   * Release the local resources backing `key`'s resolved `src`.
+   *
+   * **Web-only effect.** In a browser without a Service Worker, `get()`
+   * materialises cached bytes into a `blob:` URL that pins the payload in
+   * memory until revoked; `release()` revokes every blob URL minted for
+   * this key so the browser can free the bytes. With a SW (src is the
+   * original URL) and on iOS/Android (src is a `file://` path) this is a
+   * no-op — safe to call unconditionally from cross-platform code.
+   *
+   * Call it when no element uses the resolved `src` anymore (the
+   * `watchMedia` watcher calls it from `destroy()`). Caveat: the release
+   * scope is per `(cacheId, key)` — if two live consumers resolved the
+   * same key in a PWA, releasing one revokes the other's blob URL too
+   * (an already-loaded `<img>` keeps displaying; new loads need a fresh
+   * `get()`).
+   */
+  release(options: { cacheId: string; key: string }): Promise<void>;
+
+  /**
    * Reprioritise an in-flight download. `priority` uses the same
    * 0=high / 1=normal / 2=low / 3=background mapping as the rest of
    * the cross-platform bindings. No-op when the key has no in-flight

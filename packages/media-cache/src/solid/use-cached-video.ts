@@ -40,12 +40,17 @@ export function createCachedVideo(
   const [state, setState] = createSignal<CachedVideoState>(initial);
 
   let cancelFn: (() => void) | null = null;
+  let releaseFn: (() => void) | null = null;
 
   createEffect(() => {
     const currentUrl = url();
 
     cancelFn?.();
+    // Revoke the previous handle's blob URL (non-SW web mode) before it is
+    // replaced. No-op when src is not a blob URL.
+    releaseFn?.();
     cancelFn = null;
+    releaseFn = null;
 
     if (!currentUrl || isServer) {
       setState({ src: currentUrl ?? null, loading: false, error: null, handle: null });
@@ -56,6 +61,7 @@ export function createCachedVideo(
 
     const handle = cache.get(currentUrl, options);
     cancelFn = handle.cancel;
+    releaseFn = handle.release;
     setState((s) => ({ ...s, handle }));
 
     handle
@@ -75,7 +81,9 @@ export function createCachedVideo(
 
   onCleanup(() => {
     cancelFn?.();
+    releaseFn?.();
     cancelFn = null;
+    releaseFn = null;
   });
 
   return state;

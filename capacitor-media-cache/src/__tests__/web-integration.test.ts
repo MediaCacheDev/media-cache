@@ -105,6 +105,69 @@ describe("MediaCacheWeb — real integration", () => {
     });
   });
 
+  // ── release / blob URL lifecycle (non-SW web mode) ─────────
+
+  describe("release / blob URL lifecycle", () => {
+    let createSpy: ReturnType<typeof vi.fn>;
+    let revokeSpy: ReturnType<typeof vi.fn>;
+    let counter = 0;
+
+    beforeEach(() => {
+      // Node has no createObjectURL — install one so the JS core's non-SW
+      // blob path runs and the plugin's tracking kicks in.
+      counter = 0;
+      createSpy = vi.fn(() => `blob:nodedata:cap-${++counter}`);
+      revokeSpy = vi.fn();
+      (URL as any).createObjectURL = createSpy;
+      (URL as any).revokeObjectURL = revokeSpy;
+    });
+
+    afterEach(() => {
+      delete (URL as any).createObjectURL;
+      delete (URL as any).revokeObjectURL;
+    });
+
+    it("get() returns the blob src and release() revokes it", async () => {
+      const result = await plugin.get({ cacheId, url: URL_A });
+      expect(result!.src).toMatch(/^blob:nodedata:cap-/);
+      expect(revokeSpy.mock.calls.flat()).not.toContain(result!.src);
+
+      await plugin.release({ cacheId, key: result!.key });
+      expect(revokeSpy.mock.calls.flat()).toContain(result!.src);
+    });
+
+    it("release() is idempotent and a no-op for unknown keys", async () => {
+      const result = await plugin.get({ cacheId, url: URL_A });
+      await plugin.release({ cacheId, key: result!.key });
+      const callsAfterFirst = revokeSpy.mock.calls.length;
+
+      await plugin.release({ cacheId, key: result!.key });
+      await plugin.release({ cacheId, key: "nonexistent" });
+      expect(revokeSpy.mock.calls.length).toBe(callsAfterFirst);
+    });
+
+    it("repeated get()s for one key are all revoked by a single release()", async () => {
+      const r1 = await plugin.get({ cacheId, url: URL_A });
+      const r2 = await plugin.get({ cacheId, url: URL_A });
+      expect(r1!.key).toBe(r2!.key);
+
+      await plugin.release({ cacheId, key: r1!.key });
+      const revoked = revokeSpy.mock.calls.flat();
+      expect(revoked).toContain(r1!.src);
+      expect(revoked).toContain(r2!.src);
+    });
+
+    it("destroy() sweeps every tracked blob URL for the cache", async () => {
+      const rA = await plugin.get({ cacheId, url: URL_A });
+      const rB = await plugin.get({ cacheId, url: URL_B });
+
+      await plugin.destroy({ cacheId });
+      const revoked = revokeSpy.mock.calls.flat();
+      expect(revoked).toContain(rA!.src);
+      expect(revoked).toContain(rB!.src);
+    });
+  });
+
   // ── invalidate / clear ─────────────────────────────────────
 
   describe("invalidate / clear", () => {

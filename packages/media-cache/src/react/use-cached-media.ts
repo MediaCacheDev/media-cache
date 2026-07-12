@@ -166,6 +166,10 @@ export function useCachedMedia(
     return () => {
       unsub();
       h.cancel();
+      // Revoke the handle's blob URL (non-SW web mode) so the bytes can be
+      // freed — the consuming element is unmounting with us. No-op when
+      // `src` is not a blob URL. See DownloadHandle.release().
+      h.release();
       setHandle(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

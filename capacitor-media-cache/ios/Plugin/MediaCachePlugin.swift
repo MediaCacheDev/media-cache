@@ -30,6 +30,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "enqueueDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelAllDownloads", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "release", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setPriority", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setProgressCadence", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearProgressCadence", returnType: CAPPluginReturnPromise),
@@ -824,6 +825,15 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         cache.cancelAllDownloads()
+        call.resolve()
+    }
+
+    /// Release the resources backing a resolved `src` — a web-only effect
+    /// (revokes blob URLs minted by the web shim's `get()`). On iOS the
+    /// resolved src is a `file://` path owned by the cache index, so there
+    /// is nothing to free: resolve as a no-op so cross-platform code can
+    /// call `release()` unconditionally.
+    @objc func release(_ call: CAPPluginCall) {
         call.resolve()
     }
 

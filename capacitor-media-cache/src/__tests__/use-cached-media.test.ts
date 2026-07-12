@@ -582,6 +582,40 @@ describe('watchMedia', () => {
     expect(pluginListenerRemove).toHaveBeenCalledTimes(1);
   });
 
+  it('destroy() releases the observed key (blob URL revocation on web)', async () => {
+    const { plugin } = makeHarness({});
+    const release = vi.fn().mockResolvedValue(undefined);
+    (plugin as unknown as { release: typeof release }).release = release;
+
+    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    await flush();
+    await flush();
+
+    await w.destroy();
+    expect(release).toHaveBeenCalledWith({ cacheId: CACHE_ID, key: KEY });
+  });
+
+  it('destroy() skips release when the plugin build lacks it (older native)', async () => {
+    const { plugin } = makeHarness({});
+    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    await flush();
+    await flush();
+
+    // The harness plugin has no `release` — destroy must not throw.
+    await expect(w.destroy()).resolves.toBeUndefined();
+  });
+
+  it('destroy() before resolution has no observed key — release not called', async () => {
+    const { plugin } = makeHarness({});
+    const release = vi.fn().mockResolvedValue(undefined);
+    (plugin as unknown as { release: typeof release }).release = release;
+
+    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    await w.destroy(); // no flush — get() has not resolved yet
+
+    expect(release).not.toHaveBeenCalled();
+  });
+
   it('continues to work even if plugin.on() is not supported (best-effort)', async () => {
     const { plugin, emitNativeEvent } = makeHarness({
       registerListenerThrows: true,

@@ -1123,6 +1123,18 @@ class MediaCachePlugin : Plugin() {
     }
 
     /**
+     * Release the resources backing a resolved `src` — a web-only effect
+     * (revokes blob URLs minted by the web shim's `get()`). On Android the
+     * resolved src is a `file://` path owned by the cache index, so there
+     * is nothing to free: resolve as a no-op so cross-platform code can
+     * call `release()` unconditionally.
+     */
+    @PluginMethod
+    fun release(call: PluginCall) {
+        call.resolve()
+    }
+
+    /**
      * Reprioritise an in-flight download. Args: cacheId, key,
      * priority (0=high, 1=normal, 2=low, 3=background — same int
      * mapping the rest of the cross-platform bindings use).

@@ -175,6 +175,16 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
    */
   private liveHandles = new Map<string, Map<string, DownloadHandleLike>>();
   /**
+   * Blob URLs minted by `get()` in non-SW mode, indexed by
+   * `cacheId → key → Set<blobUrl>`. The JS core's `DownloadHandle` is
+   * awaited and dropped inside `get()` (only a plain wire object crosses
+   * the plugin bridge), so its `release()` can never be reached by the
+   * consumer — the plugin must own revocation instead. A set per key
+   * because repeated `get()`s for one key can mint several blob URLs.
+   * Swept by `release({cacheId, key})` and by `destroy({cacheId})`.
+   */
+  private blobSrcs = new Map<string, Map<string, Set<string>>>();
+  /**
    * Active producer-cadence registrations on the JS core, indexed by
    * `cacheId → "${kind}:${key}" → disposer`. The Capacitor JS proxy's
    * `NativeProgressCadence` aggregator pushes one *resolved* interval per
@@ -362,6 +372,21 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     for (const [storeId, entry] of this.videoStores) {
       if (entry.cacheId === options.cacheId) this.videoStores.delete(storeId);
     }
+    // Sweep every blob URL minted by this cache's get() calls — the cache
+    // is going away, nothing can legitimately use them anymore.
+    const blobByKey = this.blobSrcs.get(options.cacheId);
+    if (blobByKey) {
+      for (const urls of blobByKey.values()) {
+        for (const url of urls) {
+          try {
+            URL.revokeObjectURL(url);
+          } catch {
+            /* best effort */
+          }
+        }
+      }
+      this.blobSrcs.delete(options.cacheId);
+    }
     if (cache.destroy) cache.destroy();
     this.caches.delete(options.cacheId);
     this.cacheStorages.delete(options.cacheId);
@@ -399,21 +424,74 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     this.trackHandle(options.cacheId, handle as DownloadHandleLike);
     const result = await handle;
     if (result == null) return null;
+    // In non-SW mode the JS core materialises the cached bytes into a blob
+    // URL on `handle.src` (the entry's own `src` is the cache key). Prefer
+    // it for the wire result — it's the value an `<img>`/`<video>` can
+    // consume directly — and track it so `release()` / `destroy()` can
+    // revoke it (the handle itself never crosses the bridge).
+    const handleSrc = (handle as unknown as { src?: string | null }).src;
+    const unstampedHandleSrc =
+      typeof handleSrc === 'string' && handleSrc.startsWith('blob:')
+        ? handleSrc.split('#')[0]
+        : null;
+    const wireSrc =
+      unstampedHandleSrc ??
+      (result as { src?: string }).src ??
+      (result as { uri?: string }).uri ??
+      '';
+    const wireKey =
+      (result as { key?: string }).key ??
+      (result as { metadata?: { key?: string } }).metadata?.key ??
+      '';
+    if (unstampedHandleSrc && wireKey) {
+      this.trackBlobSrc(options.cacheId, wireKey, unstampedHandleSrc);
+    }
     return {
       // The web `MediaCacheCore.get()` resolves to a JS-core `CachedMedia`
       // whose path field is `src`; older drafts used `uri`. Read both and
       // normalise so the wire format stays stable.
-      src: (result as { src?: string }).src ?? (result as { uri?: string }).uri ?? '',
+      src: wireSrc,
       fromCache: result.fromCache ?? false,
       sizeBytes:
         (result as { sizeBytes?: number }).sizeBytes ??
         (result as { metadata?: { cachedBytes?: number } }).metadata?.cachedBytes ??
         0,
-      key:
-        (result as { key?: string }).key ??
-        (result as { metadata?: { key?: string } }).metadata?.key ??
-        '',
+      key: wireKey,
     };
+  }
+
+  /**
+   * Revoke every blob URL minted by `get()` for `key` (web-only effect —
+   * see the interface doc in definitions.ts). No-op when nothing is
+   * tracked, so cross-platform code can call it unconditionally.
+   */
+  async release(options: { cacheId: string; key: string }): Promise<void> {
+    const byKey = this.blobSrcs.get(options.cacheId);
+    const urls = byKey?.get(options.key);
+    if (!urls) return;
+    for (const url of urls) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        /* best effort */
+      }
+    }
+    byKey!.delete(options.key);
+    if (byKey!.size === 0) this.blobSrcs.delete(options.cacheId);
+  }
+
+  private trackBlobSrc(cacheId: string, key: string, blobUrl: string): void {
+    let byKey = this.blobSrcs.get(cacheId);
+    if (!byKey) {
+      byKey = new Map();
+      this.blobSrcs.set(cacheId, byKey);
+    }
+    let urls = byKey.get(key);
+    if (!urls) {
+      urls = new Set();
+      byKey.set(key, urls);
+    }
+    urls.add(blobUrl);
   }
 
   async has(options: { cacheId: string; key: string }): Promise<{ value: boolean }> {
