@@ -33,6 +33,12 @@ interface Choice {
   nativeCode?: string;
   /** If true, the configEntry is dynamic and built from numbers state */
   dynamicConfig?: boolean;
+  /** Hide this pill entirely when the predicate fails (stack-dependent choices). */
+  showWhen?: (ctx: ConfigContext) => boolean;
+  /** Render the pill greyed-out (non-clickable) when the predicate matches. */
+  disabledWhen?: (ctx: ConfigContext) => boolean;
+  /** Tooltip explaining why the pill is disabled. */
+  disabledMessage?: string;
 }
 
 interface FeatureSection {
@@ -133,6 +139,63 @@ function isWebOnly(ctx: ConfigContext): boolean {
   return false;
 }
 
+const WEB_FRAMEWORKS = ["react", "vue", "angular", "svelte", "solid", "preact", "vanilla"];
+
+/** Stack has a browser-hosted JS core (web framework, or a hybrid build targeting web). */
+function usesWebJsCore(ctx: ConfigContext): boolean {
+  return (
+    WEB_FRAMEWORKS.includes(ctx.platform) ||
+    (["react-native", "ionic"].includes(ctx.platform) && ctx.targetPlatforms.includes("web"))
+  );
+}
+
+/**
+ * React Native running the JS engine on a mobile target (C++ core excluded
+ * for iOS and/or Android). The native-FS adapters (RNFS / Expo FS /
+ * Blob Util) implement the optional `StorageAdapter.downloadToStorage()`
+ * fast path: the engine hands the URL to the adapter, which downloads
+ * straight to disk in native code (RNFS.downloadFile / Expo downloadAsync /
+ * blob-util .config({path}).fetch) — the bytes never enter the JS heap or
+ * cross the bridge. Skipping these adapters, or configuring a custom
+ * fetcher (`request:` — axios etc.), forces the standard fetch path where
+ * every downloaded byte crosses the bridge into JS and back out to storage.
+ */
+function rnJsOnMobile(ctx: ConfigContext): boolean {
+  if (ctx.platform !== "react-native") return false;
+  return (
+    (ctx.targetPlatforms.includes("ios") && ctx.singleSelections.iosBackend === "js") ||
+    (ctx.targetPlatforms.includes("android") && ctx.singleSelections.androidBackend === "js")
+  );
+}
+
+// ─── Per-platform storage pickers (hybrid stacks) ───────────────────────────
+//
+// On a hybrid stack each selected target runs its own backend, so the
+// storage adapter is chosen per target: web adapters for the web build,
+// native-FS adapters for RN's JS engine on iOS/Android. Selection keys:
+// `storageWeb`, `storageIos`, `storageAndroid` (plain web frameworks keep
+// the single `storage` key).
+
+const WEB_STORAGE_IDS = ["cache-api", "indexeddb", "opfs", "memory", "custom-storage"];
+/** Capacitor's `web.storageType` is a fixed enum - no memory / custom adapters. */
+const IONIC_WEB_STORAGE_IDS = ["cache-api", "indexeddb", "opfs"];
+const RN_MOBILE_STORAGE_IDS = ["rnfs", "expo-fs", "blob-util", "custom-storage"];
+
+/** Derive a target-scoped picker section from the base storage section. */
+function storageSubsection(label: string, description: string, ids: string[]): FeatureSection {
+  const base = JS_FEATURES.find((s) => s.id === "storage")!;
+  return {
+    ...base,
+    label,
+    description,
+    // Fixed id list per target - the per-choice showWhen gates (which are
+    // platform-global) are replaced by this explicit filter.
+    choices: base.choices
+      .filter((c) => ids.includes(c.id))
+      .map((c) => ({ ...c, showWhen: undefined })),
+  };
+}
+
 /** Hybrid targets that are valid for the current platform. */
 function allowedHybridTargets(platform: string): { id: string; label: string; icon: string }[] {
   // Flutter only ships to iOS + Android in this cache (no Flutter Web).
@@ -202,14 +265,24 @@ const JS_FEATURES: FeatureSection[] = [
     label: "Storage Adapter",
     icon: "\uD83D\uDCBE",
     mode: "one",
-    description: "Where cached data is persisted",
+    description: "Where cached data is persisted - the available adapters depend on your stack",
     choices: [
-      { id: "cache-api", label: "Cache API", icon: "\uD83D\uDCBE", isDefault: true, importLine: 'import { CacheApiStorageAdapter } from "media-cache/web";', configEntry: "storage: new CacheApiStorageAdapter()", description: "Default on the web - HTTP-style cache, SW-friendly" },
-      { id: "indexeddb", label: "IndexedDB", icon: "\uD83D\uDDC4\uFE0F", importLine: 'import { IndexedDBStorageAdapter } from "media-cache/web";', configEntry: 'storage: new IndexedDBStorageAdapter({ dbName: "my-cache" })', description: "Browser IndexedDB - large capacity, async" },
-      { id: "memory", label: "Memory", icon: "\uD83E\uDDE0", importLine: 'import { MemoryStorageAdapter } from "media-cache";', configEntry: "storage: new MemoryStorageAdapter()", description: "In-memory only - fast, lost on refresh" },
-      { id: "rnfs", label: "RNFS", icon: "\uD83D\uDCC1", packages: ["react-native-fs"], importLine: 'import { RNFSStorageAdapter } from "media-cache/react-native/adapters";', configEntry: 'storage: new RNFSStorageAdapter({ basePath: RNFS.CachesDirectoryPath + "/mediacache" })', description: "React Native FS" },
-      { id: "expo-fs", label: "Expo FS", icon: "\uD83D\uDCC1", packages: ["expo-file-system"], importLine: 'import { ExpoFSStorageAdapter } from "media-cache/react-native/adapters";', configEntry: "storage: new ExpoFSStorageAdapter()", description: "Expo FileSystem" },
-      { id: "node-fs", label: "Node FS", icon: "\uD83D\uDCC2", importLine: 'import { FileSystemStorageAdapter } from "media-cache/node";', configEntry: 'storage: new FileSystemStorageAdapter({ directory: "/tmp/cache" })', description: "Node.js filesystem" },
+      { id: "cache-api", label: "Cache API", icon: "\uD83D\uDCBE", isDefault: true, showWhen: usesWebJsCore, importLine: 'import { CacheApiStorageAdapter } from "media-cache/web";', configEntry: "storage: new CacheApiStorageAdapter()", description: "Default on the web - HTTP-style cache, SW-friendly" },
+      { id: "indexeddb", label: "IndexedDB", icon: "\uD83D\uDDC4\uFE0F", showWhen: usesWebJsCore, importLine: 'import { IndexedDBStorageAdapter } from "media-cache/web";', configEntry: 'storage: new IndexedDBStorageAdapter({ dbName: "my-cache" })', description: "Browser IndexedDB - large capacity, async" },
+      { id: "opfs", label: "OPFS", icon: "\uD83D\uDCC1", showWhen: usesWebJsCore, importLine: 'import { OPFSStorageAdapter } from "media-cache/web";', configEntry: "storage: new OPFSStorageAdapter()", description: "Origin Private File System - real files, random-access writes (keeps video 'sparse' mode)" },
+      {
+        id: "memory", label: "Memory", icon: "\uD83E\uDDE0",
+        // WebStorageType on the Capacitor bridge has no "memory" option, so
+        // hide it for Ionic builds.
+        showWhen: (ctx) => usesWebJsCore(ctx) && ctx.platform !== "ionic",
+        disabledWhen: (ctx) => ctx.toggles.serviceWorker === true,
+        disabledMessage: "Not available with a Service Worker - the SW runs in its own realm and can't read page memory; pick a persistent adapter",
+        importLine: 'import { MemoryStorageAdapter } from "media-cache";', configEntry: "storage: new MemoryStorageAdapter()", description: "In-memory only - fastest reads, lost on refresh (non-SW only)",
+      },
+      { id: "rnfs", label: "RNFS", icon: "\uD83D\uDCC1", showWhen: (ctx) => ctx.platform === "react-native", packages: ["react-native-fs"], importLine: 'import { RNFSStorageAdapter } from "media-cache/react-native";\nimport RNFS from "react-native-fs";', configEntry: "storage: new RNFSStorageAdapter({ fs: RNFS })", description: "react-native-fs - native download-to-storage (downloadFile streams to disk, zero bridge crossing), src is a file:// path" },
+      { id: "expo-fs", label: "Expo FS", icon: "\uD83D\uDCC1", showWhen: (ctx) => ctx.platform === "react-native", packages: ["expo-file-system"], importLine: 'import { ExpoStorageAdapter } from "media-cache/react-native";\nimport * as FileSystem from "expo-file-system";', configEntry: "storage: new ExpoStorageAdapter({ fs: FileSystem })", description: "expo-file-system - for Expo apps; native download-to-storage via downloadAsync (zero bridge crossing), file:// src" },
+      { id: "blob-util", label: "Blob Util", icon: "\uD83D\uDCC1", showWhen: (ctx) => ctx.platform === "react-native", packages: ["react-native-blob-util"], importLine: 'import { BlobUtilStorageAdapter } from "media-cache/react-native";\nimport ReactNativeBlobUtil from "react-native-blob-util";', configEntry: "storage: new BlobUtilStorageAdapter({ blobUtil: ReactNativeBlobUtil })", description: "react-native-blob-util - native download-to-storage with byte progress + abort (zero bridge crossing), file:// src" },
+      { id: "node-fs", label: "Node FS", icon: "\uD83D\uDCC2", showWhen: (ctx) => ctx.platform === "vanilla", importLine: 'import { FileSystemStorageAdapter } from "media-cache/node";', configEntry: 'storage: new FileSystemStorageAdapter({ directory: "/tmp/cache" })', description: "Node.js filesystem - for SSR / CLI / server-side caching" },
       {
         id: "custom-storage", label: "Custom", icon: "\uD83D\uDD27", configEntry: "storage: new MyStorageAdapter()",
         description: "Implement your own StorageAdapter interface",
@@ -231,6 +304,61 @@ class MyStorageAdapter implements StorageAdapter {
   async getSize(key: string) { return null; }
   async listKeys() { return []; }
   async getTotalSize() { return 0; }
+}`,
+      },
+    ],
+  },
+  {
+    id: "index",
+    label: "Index Storage",
+    icon: "\uD83D\uDDC2\uFE0F",
+    mode: "one",
+    description:
+      "Where entry metadata lives (JS core). Default: a companion index on the same backend as your storage adapter, in a separate bucket/db/dir",
+    // The Capacitor web plugin exposes no indexStorage passthrough - Ionic's
+    // native index is picked in the C++ core section instead.
+    showWhen: (ctx) => ctx.platform !== "ionic",
+    choices: [
+      {
+        id: "same-as-storage",
+        label: "Same as storage",
+        icon: "\uD83E\uDE9E",
+        isDefault: true,
+        description:
+          "Default - the data adapter's companion granular index on the same backend family (separate bucket/db/dir); backends without one fall back to a blob record on the data store",
+      },
+      { id: "cache-api-index", label: "Cache API", icon: "\uD83D\uDCBE", showWhen: usesWebJsCore, importLine: 'import { CacheApiIndexAdapter } from "media-cache/web";', configEntry: 'indexStorage: new CacheApiIndexAdapter({ cacheName: "my-cache-index" })', description: "Granular index on the Cache API - one record per entry in its own bucket" },
+      { id: "indexeddb-index", label: "IndexedDB", icon: "\uD83D\uDDC4\uFE0F", showWhen: usesWebJsCore, importLine: 'import { IndexedDBIndexAdapter } from "media-cache/web";', configEntry: 'indexStorage: new IndexedDBIndexAdapter({ dbName: "my-cache-index" })', description: "Granular index in its own IndexedDB database - indexed per-entry rows" },
+      { id: "opfs-index", label: "OPFS", icon: "\uD83D\uDCC1", showWhen: usesWebJsCore, importLine: 'import { OPFSIndexAdapter } from "media-cache/web";', configEntry: "indexStorage: new OPFSIndexAdapter({ directoryName: \"my-cache-index\" })", description: "Granular index in its own OPFS directory - real files, append-friendly" },
+      { id: "memory-index", label: "Memory", icon: "\uD83E\uDDE0", importLine: 'import { MemoryIndexAdapter } from "media-cache";', configEntry: "indexStorage: new MemoryIndexAdapter()", description: "Ephemeral in-RAM index - for tests / fully in-memory caches (metadata is lost on reload)" },
+      {
+        id: "custom-index",
+        label: "Custom",
+        icon: "\uD83D\uDD27",
+        configEntry: "indexStorage: new MyIndexAdapter()",
+        description: "Implement the tiered IndexAdapter interface (SQLite via WASM, MMKV, AsyncStorage, ...) - the core never assumes more than the tiers you declare",
+        interfaceCode: `import type { IndexAdapter, IndexCapabilities, CacheEntry } from "media-cache";
+
+class MyIndexAdapter implements IndexAdapter {
+  // Declare which tiers you implement - the core never assumes more.
+  readonly capabilities: IndexCapabilities = {
+    granularEntries: true,  // tier 1: one record per cache key
+    granularChunks: false,  // tier 2: one row per video segment
+    query: false,           // tier 3: eviction ranking pushed to the backend
+    append: false,
+    atomic: false,
+  };
+
+  // Tier 0 (mandatory) - opaque string blobs; any KV store satisfies it.
+  async getBlob(key: string) { return null; }
+  async setBlob(key: string, value: string) {}
+  async deleteBlob(key: string) {}
+
+  // Tier 1 (iff granularEntries) - per-entry records.
+  async getEntry(key: string) { return null; }
+  async putEntry(entry: CacheEntry) {}
+  async deleteEntry(key: string) {}
+  async *iterate(): AsyncIterable<CacheEntry> {}
 }`,
       },
     ],
@@ -326,35 +454,21 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
   },
   {
     id: "video",
-    label: "Video & Streaming",
+    label: "Video & Streaming Add-ons",
     icon: "\uD83C\uDFAC",
     mode: "many",
-    description: "Video playback and adaptive streaming integrations",
+    description: "Progressive stream-while-cache is built in (cache.stream() — see the Usage snippet). Pick add-ons only for adaptive (HLS/DASH) sources; cache.stream() is format-aware and drives the peer lib for you.",
     choices: [
-      { id: "mse", label: "MSE Sessions", icon: "\uD83C\uDFAC", importLine: 'import { createVideoSession } from "media-cache/video";', description: "MediaSource Extensions for progressive video" },
-      { id: "streaming", label: "Streaming Cache", icon: "\uD83D\uDCE1", importLine: 'import { createStreamingSession } from "media-cache/video";', description: "Low-level streaming session API" },
-      { id: "hls", label: "HLS", icon: "\uD83D\uDCFA", importLine: 'import { createHlsCacheLoader } from "media-cache/hls";', packages: ["hls.js"], description: "HLS.js cache integration" },
-      { id: "dash", label: "DASH", icon: "\uD83D\uDCFA", importLine: 'import { createDashCacheHandler } from "media-cache/dash";', packages: ["dashjs"], description: "dash.js cache integration" },
-      { id: "shaka", label: "Shaka Player", icon: "\u25B6\uFE0F", importLine: 'import { createShakaCachePlugin } from "media-cache/shaka";', packages: ["shaka-player"], description: "Shaka Player cache plugin" },
+      { id: "hls", label: "HLS (hls.js)", icon: "\uD83D\uDCFA", importLine: 'import Hls from "hls.js";', packages: ["hls.js"], setupCode: '// HLS through the cache: cache.stream() sniffs .m3u8 and drives hls.js.\n// Manifest + segments land in ONE composite cache entry.\nconst hls = cache.stream("https://cdn.example.com/movie/master.m3u8", {\n  hlsLib: Hls,          // peer lib - the cache wires it to the <video>\n  bitrate: "2500k",     // caps ABR + warms the \u22642.5 Mbps rendition\n});', description: "hls.js peer integration - .m3u8 handled by cache.stream({ hlsLib })" },
+      { id: "dash", label: "DASH (dash.js)", icon: "\uD83D\uDCFA", importLine: 'import dashjs from "dashjs";', packages: ["dashjs"], setupCode: '// DASH through the cache: cache.stream() sniffs .mpd and drives dash.js.\nconst dash = cache.stream("https://cdn.example.com/movie/manifest.mpd", {\n  dashLib: dashjs,      // peer lib - the cache wires it to the <video>\n});', description: "dash.js peer integration - .mpd handled by cache.stream({ dashLib })" },
+      { id: "shaka", label: "Shaka Player", icon: "\u25B6\uFE0F", importLine: 'import { attachShakaCacheFilter } from "media-cache/shaka";', packages: ["shaka-player"], setupCode: '// Bring your own Shaka instance - the filter routes every manifest,\n// segment and key request through the cache.\nconst detach = attachShakaCacheFilter(player, cache);\nawait player.load(manifestUrl);', description: "Shaka Player network-filter integration (bring your own player)" },
     ],
   },
-  {
-    id: "logger",
-    label: "Logging",
-    icon: "\uD83D\uDCCB",
-    mode: "one",
-    description: "Debug and diagnostic logging",
-    choices: [
-      { id: "off", label: "Off", icon: "\uD83D\uDEAB", isDefault: true, description: "No logging" },
-      { id: "debug", label: "Debug", icon: "\uD83D\uDC1B", configEntry: "debug: true", description: "Console debug output" },
-      { id: "custom-logger", label: "Custom Logger", icon: "\uD83D\uDD27", configEntry: "logger: myLogger", description: "Provide your own logger", interfaceCode: `const myLogger = {
-  debug: (...args: any[]) => { /* ... */ },
-  info: (...args: any[]) => { /* ... */ },
-  warn: (...args: any[]) => { /* ... */ },
-  error: (...args: any[]) => { /* ... */ },
-};` },
-    ],
-  },
+  // NOTE(logger): a "Logging" section with a "Custom Logger" pill used to
+  // live here, generating `logger: myLogger` - an option that does NOT
+  // exist in the core (only the boolean `debug` flag does, covered by the
+  // standalone Debug-logging toggle). Removed until `CacheConfig.logger`
+  // (pluggable sink) is actually implemented.
 ];
 
 // ─── Hook Catalog (per framework) ───────────────────────────────────────────
@@ -834,6 +948,108 @@ function hooksFor(platform: string): HookDef[] {
 
 const NATIVE_FEATURES: FeatureSection[] = [
   {
+    id: "native-storage",
+    label: "Storage (C++ core)",
+    icon: "\uD83D\uDCBE",
+    mode: "one",
+    description:
+      "Where the native core persists cached bytes. Default is the built-in filesystem store; both the data store and the index store are swappable by name - register your own adapter (SQLite, Redis, encrypted FS, ...) from your app's C++",
+    choices: [
+      {
+        id: "fs",
+        label: "File System",
+        icon: "\uD83D\uDCC1",
+        isDefault: true,
+        description:
+          "Default - real files with mmap/zero-copy reads and install-in-place fast paths; location is tuned via basePath / location",
+      },
+      {
+        id: "custom-native-storage",
+        label: "Custom (C++)",
+        icon: "\uD83D\uDD27",
+        description:
+          "Implement IStorageAdapter in your app's C++ (SQLite, Redis, encrypted FS, ...), self-register a factory, then select it by name via storageAdapterType",
+        interfaceCode: `// my_store.cpp — compiled into your app's native target
+#include <mediacache/storage_adapter.h>
+
+class MyStore final : public mediacache::IStorageAdapter {
+public:
+  void    writeAt(std::string_view key, int64_t off, const uint8_t* d, size_t n) override { /* SQLite / Redis / encrypted FS ... */ }
+  int64_t readAt (std::string_view key, int64_t off, int64_t len, uint8_t* dst) override { return -1; }
+  int64_t size   (std::string_view key) override { return -1; }
+  void    remove (std::string_view key) override {}
+  int64_t totalBytes() override { return 0; }
+};
+
+// Self-registers at library load; select it with storageAdapterType: "my-store".
+// (An IIndexAdapter + registerIndexAdapterFactory() pair works the same way
+// for the metadata index — see the bundled SQLite example for both halves.)
+__attribute__((constructor)) static void registerMyStore() {
+  mediacache::registerStorageAdapterFactory("my-store",
+    [](const mediacache::ScalarConfig& cfg) {
+      return std::make_shared<MyStore>();
+    });
+}`,
+      },
+    ],
+  },
+  {
+    id: "native-index",
+    label: "Index (C++ core)",
+    icon: "\uD83D\uDDC2\uFE0F",
+    mode: "one",
+    description:
+      "Where the native core keeps entry metadata. Default: a flat-file index next to the data. Swappable by name, exactly like the data store - the bundled SQLite example or your own IIndexAdapter",
+    choices: [
+      {
+        id: "same",
+        label: "Same as storage",
+        icon: "\uD83E\uDE9E",
+        isDefault: true,
+        description: "Default - flat-file index on the filesystem store, rewritten as a whole on flush; fine for small/medium caches",
+      },
+      {
+        id: "sqlite-index",
+        label: "SQLite (example)",
+        icon: "\uD83D\uDDC4\uFE0F",
+        description:
+          "One indexed row per entry (O(log n) lookups) + per-chunk rows for segmented video - scales far better for large caches. Compile the bundled sqlite_adapters_example.cpp into your app and select it by name",
+      },
+      {
+        id: "custom-native-index",
+        label: "Custom (C++)",
+        icon: "\uD83D\uDD27",
+        description:
+          "Implement IIndexAdapter in your app's C++ (any row/KV store), self-register a factory, then select it by name via indexAdapterType",
+        interfaceCode: `// my_index.cpp — compiled into your app's native target
+#include <mediacache/index_adapter.h>
+
+class MyIndex final : public mediacache::IIndexAdapter {
+public:
+  // The core owns serialization — your adapter just moves opaque records.
+  std::optional<std::string> getEntry(std::string_view key) override { return std::nullopt; }
+  void putEntry(std::string_view key, std::string_view recordJson) override {}
+  void removeEntry(std::string_view key) override {}
+  void iterate(const std::function<void(std::string_view key,
+                                        std::string_view recordJson)>& fn) override {}
+  std::optional<std::string> getMeta() override { return std::nullopt; }
+  void putMeta(std::string_view json) override {}
+  // Optional tier 2: putChunk / removeChunk / removeChunks / iterateChunks +
+  // caps().granularChunks — one row per video segment, O(changed) flushes
+  // (see the bundled SQLite example for a full implementation).
+};
+
+// Self-registers at library load; select it with indexAdapterType: "my-index".
+__attribute__((constructor)) static void registerMyIndex() {
+  mediacache::registerIndexAdapterFactory("my-index",
+    [](const mediacache::ScalarConfig& cfg) {
+      return std::make_shared<MyIndex>();
+    });
+}`,
+      },
+    ],
+  },
+  {
     id: "native-eviction",
     label: "Eviction Policy",
     icon: "\uD83E\uDDF9",
@@ -1101,9 +1317,26 @@ const TOGGLE_FEATURES: ToggleOption[] = [
     label: "Video Chunking",
     icon: "\uD83E\uDE93",
     enabled: false,
-    description: "Store video in chunks for granular eviction",
+    description: "Store video in chunks for granular (chunk-level) eviction",
+    // Implemented in the C++ core (iOS / Android / desktop + hybrid native
+    // backends). The JS core accepts the config key but chunk-level
+    // eviction is not wired into its EvictionManager yet.
+    disabledWhen: (ctx) => isWebOnly(ctx),
+    disabledMessage: "C++ core only for now - JS-core chunk-level eviction is planned",
     children: [
       { id: "chunkSize", label: "Chunk Size (MB)", icon: "\uD83D\uDCCF", value: 2, min: 0.5, max: 20, step: 0.5, unit: "MB" },
+    ],
+  },
+  {
+    id: "memoryReadCache",
+    label: "In-Memory Read Cache",
+    icon: "\uD83E\uDDE0",
+    enabled: false,
+    description: "RAM LRU over the storage adapter - repeat whole-blob reads (images, short clips) skip the storage round-trip. Most useful without a Service Worker.",
+    disabledWhen: (ctx) => !isJsCore(ctx) || ctx.platform === "ionic",
+    disabledMessage: "JS core (media-cache npm) only - the C++ core reads straight from the filesystem, and the Capacitor bridge doesn't expose it",
+    children: [
+      { id: "memoryReadCacheMB", label: "Memory Budget (MB)", icon: "\uD83D\uDCBE", value: 50, min: 5, max: 500, step: 5, unit: "MB" },
     ],
   },
 ];
@@ -1137,21 +1370,26 @@ function deriveTtlMode(ctx: ConfigContext): TtlMode {
   return "server-driven";
 }
 
-// ─── Retry & Reconnect (two-lane) ───────────────────────────────────────────
+// ─── Retry (two independent lanes) ──────────────────────────────────────────
 //
-// The cache exposes one `RetryConfig` with two independent lane objects
-// (see packages/media-cache/src/retry.ts):
+// The cache exposes one `RetryConfig` with two fully independent lane
+// objects (packages/media-cache/src/retry.ts), each with its own `enabled`
+// switch and its own backoff curve:
 //
-//   • `transport` lane - failures with no HTTP status (offline, DNS, TCP
-//     reset). ENABLED by default. `waitForReconnect: true`,
-//     `reconnectWaitMs: -1` (wait forever for the network), `maxRetries: 3`.
+//   • `http` (HttpRetryConfig) - the request COMPLETED with a retryable
+//     error status (408 / 429 / 5xx by default; per-code overrides via
+//     `perStatusCode`). DISABLED by default.
+//     Fields: enabled, maxRetries, backoff, backoffDelayMs,
+//     maxBackoffDelayMs, backoffJitter, perStatusCode.
 //
-//   • `http` lane - failures with a status code (4xx / 5xx).
-//     DISABLED by default. Set `enabled: true` to opt in.
+//   • `transport` (TransportRetryConfig) - the request NEVER completed
+//     (offline, DNS, TCP reset, timeout). ENABLED by default.
+//     Fields: enabled, maxRetries (-1 = unbounded), waitForReconnect,
+//     reconnectWaitMs (-1 = wait forever), backoff, backoffDelayMs,
+//     maxBackoffDelayMs, backoffJitter.
 //
-// Each lane carries its own backoff curve (`backoff` / `backoffDelayMs`
-// / `maxBackoffDelayMs` / `backoffJitter`); the configurator applies the
-// backoff knobs to both lanes.
+// Defaults below mirror DEFAULT_HTTP_RETRY / DEFAULT_TRANSPORT_RETRY in the
+// core (and the C++ RetryPolicy defaults).
 
 const RETRY_BACKOFF_CHOICES: Choice[] = [
   { id: "exponential", label: "Exponential", icon: "\uD83D\uDCC8", isDefault: true, description: "delay * 2^attempt - capped by maxBackoffDelay" },
@@ -1159,17 +1397,33 @@ const RETRY_BACKOFF_CHOICES: Choice[] = [
   { id: "fixed", label: "Fixed", icon: "\uD83D\uDFF0", description: "always delay ms" },
 ];
 
-const RETRY_DEFAULTS = {
-  enabled: true,
-  retryOnReconnect: true,
-  reconnectWaitSec: -1,        // -1 = forever
-  maxReconnectRetries: 3,      // -1 = unlimited
-  maxRetriesHttp: 0,           // 0 = HTTP lane disabled
-  backoff: "exponential" as const,
+type RetryBackoffKind = "fixed" | "exponential" | "linear";
+
+const HTTP_RETRY_DEFAULTS = {
+  enabled: false,
+  maxRetries: 3,
+  backoff: "exponential" as RetryBackoffKind,
   backoffDelayMs: 1000,
   maxBackoffDelayMs: 60_000,
   backoffJitter: 0.2,
 } as const;
+
+const TRANSPORT_RETRY_DEFAULTS = {
+  enabled: true,
+  maxRetries: 3,               // -1 = unbounded
+  waitForReconnect: true,
+  reconnectWaitSec: -1,        // -1 = forever (emitted as reconnectWaitMs)
+  backoff: "exponential" as RetryBackoffKind,
+  backoffDelayMs: 1000,
+  maxBackoffDelayMs: 60_000,
+  backoffJitter: 0.2,
+} as const;
+
+/** Example `perStatusCode` map emitted when the user flips the example on. */
+const PER_STATUS_EXAMPLE: Array<{ code: number; fields: Array<[string, string | number | boolean]>; comment: string }> = [
+  { code: 429, fields: [["maxRetries", 5], ["backoffMs", 5000]], comment: "rate-limited - be patient" },
+  { code: 404, fields: [["retry", false]], comment: "missing is missing - give up immediately" },
+];
 
 // ─── Storage Layout & Naming (cache-level) ──────────────────────────────────
 
@@ -1402,55 +1656,84 @@ function renderJsHeaders(headers: Array<[string, string]>, indent = "    "): str
   );
 }
 
-/** Resolve the user's retry inputs against `RETRY_DEFAULTS`. */
-interface RetryResolved {
+/** Resolved HTTP lane (all fields concrete). */
+interface HttpLaneResolved {
   enabled: boolean;
-  retryOnReconnect: boolean;
-  reconnectWaitSec: number;     // -1 = forever
-  maxReconnectRetries: number;  // -1 = unbounded
-  maxRetriesHttp: number;
-  backoff: "fixed" | "exponential" | "linear";
+  maxRetries: number;
+  backoff: RetryBackoffKind;
   backoffDelayMs: number;
   maxBackoffDelayMs: number;
   backoffJitter: number;
-  /** True if every effective field equals the default. */
+  /** Emit the illustrative `perStatusCode` map. */
+  perStatusExample: boolean;
+}
+
+/** Resolved transport lane (all fields concrete). */
+interface TransportLaneResolved {
+  enabled: boolean;
+  maxRetries: number;          // -1 = unbounded
+  waitForReconnect: boolean;
+  reconnectWaitSec: number;    // -1 = forever
+  backoff: RetryBackoffKind;
+  backoffDelayMs: number;
+  maxBackoffDelayMs: number;
+  backoffJitter: number;
+}
+
+/** Resolve the user's retry inputs against the per-lane canonical defaults. */
+interface RetryResolved {
+  http: HttpLaneResolved;
+  transport: TransportLaneResolved;
+  /** True if every effective field on both lanes equals its default. */
   allDefault: boolean;
-  /** True if the user disabled the master switch. */
-  fullyDisabled: boolean;
 }
 
 function resolveRetry(ctx: ConfigContext): RetryResolved {
-  const enabled = ctx.toggles.retryEnabled ?? RETRY_DEFAULTS.enabled;
-  const retryOnReconnect = ctx.toggles.retryOnReconnect ?? RETRY_DEFAULTS.retryOnReconnect;
-  const reconnectWaitSec = ctx.numbers.reconnectWaitSec ?? RETRY_DEFAULTS.reconnectWaitSec;
-  const maxReconnectRetries = ctx.numbers.maxReconnectRetries ?? RETRY_DEFAULTS.maxReconnectRetries;
-  const maxRetriesHttp = ctx.numbers.maxRetriesHttp ?? RETRY_DEFAULTS.maxRetriesHttp;
-  const backoff = (ctx.singleSelections.backoff ?? RETRY_DEFAULTS.backoff) as RetryResolved["backoff"];
-  const backoffDelayMs = ctx.numbers.backoffDelayMs ?? RETRY_DEFAULTS.backoffDelayMs;
-  const maxBackoffDelayMs = ctx.numbers.maxBackoffDelayMs ?? RETRY_DEFAULTS.maxBackoffDelayMs;
-  const backoffJitter = ctx.numbers.backoffJitter ?? RETRY_DEFAULTS.backoffJitter;
-
-  const allDefault =
-    enabled === RETRY_DEFAULTS.enabled &&
-    retryOnReconnect === RETRY_DEFAULTS.retryOnReconnect &&
-    reconnectWaitSec === RETRY_DEFAULTS.reconnectWaitSec &&
-    maxReconnectRetries === RETRY_DEFAULTS.maxReconnectRetries &&
-    maxRetriesHttp === RETRY_DEFAULTS.maxRetriesHttp &&
-    backoff === RETRY_DEFAULTS.backoff &&
-    backoffDelayMs === RETRY_DEFAULTS.backoffDelayMs &&
-    maxBackoffDelayMs === RETRY_DEFAULTS.maxBackoffDelayMs &&
-    backoffJitter === RETRY_DEFAULTS.backoffJitter;
-
-  return {
-    enabled, retryOnReconnect, reconnectWaitSec, maxReconnectRetries,
-    maxRetriesHttp, backoff, backoffDelayMs, maxBackoffDelayMs, backoffJitter,
-    allDefault, fullyDisabled: !enabled,
+  const { toggles: t, numbers: n, singleSelections: s } = ctx;
+  const http: HttpLaneResolved = {
+    enabled: t.httpRetryEnabled ?? HTTP_RETRY_DEFAULTS.enabled,
+    maxRetries: n.httpMaxRetries ?? HTTP_RETRY_DEFAULTS.maxRetries,
+    backoff: (s.httpBackoff ?? HTTP_RETRY_DEFAULTS.backoff) as RetryBackoffKind,
+    backoffDelayMs: n.httpBackoffDelayMs ?? HTTP_RETRY_DEFAULTS.backoffDelayMs,
+    maxBackoffDelayMs: n.httpMaxBackoffDelayMs ?? HTTP_RETRY_DEFAULTS.maxBackoffDelayMs,
+    backoffJitter: n.httpBackoffJitter ?? HTTP_RETRY_DEFAULTS.backoffJitter,
+    perStatusExample: t.httpPerStatusExample ?? false,
   };
+  const transport: TransportLaneResolved = {
+    enabled: t.transportRetryEnabled ?? TRANSPORT_RETRY_DEFAULTS.enabled,
+    maxRetries: n.transportMaxRetries ?? TRANSPORT_RETRY_DEFAULTS.maxRetries,
+    waitForReconnect: t.transportWaitForReconnect ?? TRANSPORT_RETRY_DEFAULTS.waitForReconnect,
+    reconnectWaitSec: n.transportReconnectWaitSec ?? TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec,
+    backoff: (s.transportBackoff ?? TRANSPORT_RETRY_DEFAULTS.backoff) as RetryBackoffKind,
+    backoffDelayMs: n.transportBackoffDelayMs ?? TRANSPORT_RETRY_DEFAULTS.backoffDelayMs,
+    maxBackoffDelayMs: n.transportMaxBackoffDelayMs ?? TRANSPORT_RETRY_DEFAULTS.maxBackoffDelayMs,
+    backoffJitter: n.transportBackoffJitter ?? TRANSPORT_RETRY_DEFAULTS.backoffJitter,
+  };
+
+  const httpDefault =
+    http.enabled === HTTP_RETRY_DEFAULTS.enabled &&
+    http.maxRetries === HTTP_RETRY_DEFAULTS.maxRetries &&
+    http.backoff === HTTP_RETRY_DEFAULTS.backoff &&
+    http.backoffDelayMs === HTTP_RETRY_DEFAULTS.backoffDelayMs &&
+    http.maxBackoffDelayMs === HTTP_RETRY_DEFAULTS.maxBackoffDelayMs &&
+    http.backoffJitter === HTTP_RETRY_DEFAULTS.backoffJitter &&
+    !http.perStatusExample;
+  const transportDefault =
+    transport.enabled === TRANSPORT_RETRY_DEFAULTS.enabled &&
+    transport.maxRetries === TRANSPORT_RETRY_DEFAULTS.maxRetries &&
+    transport.waitForReconnect === TRANSPORT_RETRY_DEFAULTS.waitForReconnect &&
+    transport.reconnectWaitSec === TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec &&
+    transport.backoff === TRANSPORT_RETRY_DEFAULTS.backoff &&
+    transport.backoffDelayMs === TRANSPORT_RETRY_DEFAULTS.backoffDelayMs &&
+    transport.maxBackoffDelayMs === TRANSPORT_RETRY_DEFAULTS.maxBackoffDelayMs &&
+    transport.backoffJitter === TRANSPORT_RETRY_DEFAULTS.backoffJitter;
+
+  return { http, transport, allDefault: httpDefault && transportDefault };
 }
 
 /** Convert reconnectWaitSec → reconnectWaitMs, preserving -1 as "forever". */
-function reconnectMs(r: RetryResolved): number {
-  return r.reconnectWaitSec < 0 ? -1 : r.reconnectWaitSec * 1000;
+function reconnectMs(sec: number): number {
+  return sec < 0 ? -1 : sec * 1000;
 }
 
 /**
@@ -1466,8 +1749,12 @@ interface RetryLaneField {
 
 /**
  * Resolve the configurator knobs into per-lane field lists, emitting only
- * fields that diverge from the canonical defaults (or, in verbose mode,
- * every field with a `// default` comment on the untouched ones).
+ * fields that diverge from that lane's canonical defaults (or, in verbose
+ * mode, every field with a `// default` comment on the untouched ones).
+ *
+ * The two lanes are fully independent: each has its own `enabled` switch
+ * and its own backoff curve. `perStatusCode` is emitted as a marker field
+ * (`key: "perStatusCode"`) that `buildRetryEntry` expands per language.
  */
 function buildRetryLanes(r: RetryResolved, verbose: boolean): {
   http: RetryLaneField[];
@@ -1475,53 +1762,88 @@ function buildRetryLanes(r: RetryResolved, verbose: boolean): {
 } {
   const http: RetryLaneField[] = [];
   const transport: RetryLaneField[] = [];
-  const httpOn = r.maxRetriesHttp > 0;
 
-  // Lane switches. The master toggle maps to `enabled: false` on both
-  // lanes; the HTTP lane additionally opts in when maxRetriesHttp > 0.
-  if (!r.enabled) {
-    http.push({ key: "enabled", value: false });
-    transport.push({ key: "enabled", value: false });
-  } else {
-    if (httpOn) http.push({ key: "enabled", value: true });
-    else if (verbose) http.push({ key: "enabled", value: false, comment: "default - HTTP-status retries off" });
-    if (verbose) transport.push({ key: "enabled", value: true, comment: "default" });
+  const push = (
+    lane: RetryLaneField[],
+    key: string,
+    value: string | number | boolean,
+    def: string | number | boolean,
+    comment?: string,
+    defaultComment?: string,
+  ) => {
+    if (value !== def) lane.push({ key, value, comment });
+    else if (verbose) lane.push({ key, value: def, comment: defaultComment ?? "default" });
+  };
+
+  // ── HTTP lane (default: disabled) ──
+  push(http, "enabled", r.http.enabled, HTTP_RETRY_DEFAULTS.enabled,
+    r.http.enabled ? "opt in to retrying 408/429/5xx" : undefined,
+    "default - HTTP error statuses are not retried");
+  if (r.http.enabled || verbose) {
+    push(http, "maxRetries", r.http.maxRetries, HTTP_RETRY_DEFAULTS.maxRetries);
+    push(http, "backoff", r.http.backoff, HTTP_RETRY_DEFAULTS.backoff);
+    push(http, "backoffDelayMs", r.http.backoffDelayMs, HTTP_RETRY_DEFAULTS.backoffDelayMs);
+    push(http, "maxBackoffDelayMs", r.http.maxBackoffDelayMs, HTTP_RETRY_DEFAULTS.maxBackoffDelayMs);
+    push(http, "backoffJitter", r.http.backoffJitter, HTTP_RETRY_DEFAULTS.backoffJitter);
+    if (r.http.perStatusExample) http.push({ key: "perStatusCode", value: "example" });
   }
 
-  if (r.enabled && httpOn) http.push({ key: "maxRetries", value: r.maxRetriesHttp });
-
-  // Backoff knobs apply to both lanes (each lane owns its own curve).
-  const backoffFields = (lane: RetryLaneField[]) => {
-    if (r.backoff !== RETRY_DEFAULTS.backoff) lane.push({ key: "backoff", value: r.backoff });
-    else if (verbose) lane.push({ key: "backoff", value: RETRY_DEFAULTS.backoff, comment: "default" });
-    if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lane.push({ key: "backoffDelayMs", value: r.backoffDelayMs });
-    else if (verbose) lane.push({ key: "backoffDelayMs", value: RETRY_DEFAULTS.backoffDelayMs, comment: "default" });
-    if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lane.push({ key: "maxBackoffDelayMs", value: r.maxBackoffDelayMs });
-    else if (verbose) lane.push({ key: "maxBackoffDelayMs", value: RETRY_DEFAULTS.maxBackoffDelayMs, comment: "default" });
-    if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lane.push({ key: "backoffJitter", value: r.backoffJitter });
-    else if (verbose) lane.push({ key: "backoffJitter", value: RETRY_DEFAULTS.backoffJitter, comment: "default" });
-  };
-  backoffFields(http);
-
-  // Transport-lane knobs.
-  if (r.enabled) {
-    if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) {
-      transport.push({ key: "maxRetries", value: r.maxReconnectRetries, comment: r.maxReconnectRetries < 0 ? "unbounded" : undefined });
-    } else if (verbose) {
-      transport.push({ key: "maxRetries", value: RETRY_DEFAULTS.maxReconnectRetries, comment: "default" });
-    }
-    if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) transport.push({ key: "waitForReconnect", value: r.retryOnReconnect });
-    else if (verbose) transport.push({ key: "waitForReconnect", value: RETRY_DEFAULTS.retryOnReconnect, comment: "default" });
-    if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) {
-      const ms = reconnectMs(r);
-      transport.push({ key: "reconnectWaitMs", value: ms, comment: ms < 0 ? "wait forever for the network" : `${r.reconnectWaitSec}s` });
+  // ── Transport lane (default: enabled) ──
+  push(transport, "enabled", r.transport.enabled, TRANSPORT_RETRY_DEFAULTS.enabled,
+    r.transport.enabled ? undefined : "give up immediately on connectivity failures",
+    "default - connectivity failures are retried");
+  if (r.transport.enabled || verbose) {
+    push(transport, "maxRetries", r.transport.maxRetries, TRANSPORT_RETRY_DEFAULTS.maxRetries,
+      r.transport.maxRetries < 0 ? "unbounded" : undefined);
+    push(transport, "waitForReconnect", r.transport.waitForReconnect, TRANSPORT_RETRY_DEFAULTS.waitForReconnect,
+      undefined, "default - park on the `online` event while offline");
+    if (r.transport.reconnectWaitSec !== TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec) {
+      const ms = reconnectMs(r.transport.reconnectWaitSec);
+      transport.push({ key: "reconnectWaitMs", value: ms, comment: ms < 0 ? "wait forever for the network" : `${r.transport.reconnectWaitSec}s` });
     } else if (verbose) {
       transport.push({ key: "reconnectWaitMs", value: -1, comment: "default - wait forever for the network" });
     }
+    push(transport, "backoff", r.transport.backoff, TRANSPORT_RETRY_DEFAULTS.backoff);
+    push(transport, "backoffDelayMs", r.transport.backoffDelayMs, TRANSPORT_RETRY_DEFAULTS.backoffDelayMs);
+    push(transport, "maxBackoffDelayMs", r.transport.maxBackoffDelayMs, TRANSPORT_RETRY_DEFAULTS.maxBackoffDelayMs);
+    push(transport, "backoffJitter", r.transport.backoffJitter, TRANSPORT_RETRY_DEFAULTS.backoffJitter);
   }
-  backoffFields(transport);
 
   return { http, transport };
+}
+
+/**
+ * Render the illustrative `perStatusCode` map for a target language.
+ * Returns the full lines (already indented to `inner2`).
+ */
+function renderPerStatusExample(
+  target: "js" | "swift" | "kotlin" | "dart",
+  inner2: string,
+): string[] {
+  const inner3 = inner2 + "  ";
+  switch (target) {
+    case "js": {
+      const rows = PER_STATUS_EXAMPLE.map(({ code, fields, comment }) =>
+        `${inner3}${code}: { ${fields.map(([k, v]) => `${k}: ${v}`).join(", ")} }, // ${comment}`);
+      return [`${inner2}perStatusCode: {`, ...rows, `${inner2}},`];
+    }
+    case "swift": {
+      // No trailing comma on the last element - Swift collection literals.
+      const rows = PER_STATUS_EXAMPLE.map(({ code, fields }, i) =>
+        `${inner3}${code}: StatusCodeRetryConfig(${fields.map(([k, v]) => `${k}: ${v}`).join(", ")})${i < PER_STATUS_EXAMPLE.length - 1 ? "," : ""}`);
+      return [`${inner2}perStatusCode: [`, ...rows, `${inner2}]`];
+    }
+    case "kotlin": {
+      const rows = PER_STATUS_EXAMPLE.map(({ code, fields }) =>
+        `${inner3}${code} to StatusCodeRetryConfig(${fields.map(([k, v]) => `${k} = ${v}${k === "backoffMs" ? "L" : ""}`).join(", ")}),`);
+      return [`${inner2}perStatusCode = mapOf(`, ...rows, `${inner2})`];
+    }
+    case "dart": {
+      const rows = PER_STATUS_EXAMPLE.map(({ code, fields }) =>
+        `${inner3}${code}: StatusCodeRetryConfig(${fields.map(([k, v]) => `${k}: ${v}`).join(", ")}),`);
+      return [`${inner2}perStatusCode: {`, ...rows, `${inner2}},`];
+    }
+  }
 }
 
 /**
@@ -1529,6 +1851,178 @@ function buildRetryLanes(r: RetryResolved, verbose: boolean): {
  * chosen target language, or `null` when every field equals its default
  * (we omit the line entirely to keep generated code free of noise).
  */
+// ─── Index Persistence & Coherence (both cores) ─────────────────────────────
+//
+// `indexPersistence` (write cadence: auto ⇒ coalesced | coalesced | through)
+// and `indexCoherence` (cross-realm sharing: shared / readThrough / staleMs)
+// exist with identical shapes on the JS core (MediaCacheConfig), the C++ core
+// (IndexPersistConfig / IndexCoherenceConfig via the C ABI's
+// `index_tuning_json`), and every SDK (Swift, Kotlin, Capacitor, Flutter, RN).
+// `flushOnHidden` is web-only (pagehide / visibility-hidden flush).
+
+const INDEX_TUNING_DEFAULTS = {
+  mode: "auto" as string,
+  debounceMs: 100,
+  maxDelayMs: 1000,
+  maxBatch: 256,
+  flushOnHidden: true,
+  shared: false,
+  readThrough: false,
+  staleMs: 0,
+};
+
+interface ResolvedIndexTuning {
+  mode: string;
+  debounceMs: number;
+  maxDelayMs: number;
+  maxBatch: number;
+  flushOnHidden: boolean;
+  shared: boolean;
+  readThrough: boolean;
+  staleMs: number;
+}
+
+function resolveIndexTuning(ctx: ConfigContext): ResolvedIndexTuning {
+  const d = INDEX_TUNING_DEFAULTS;
+  return {
+    mode: ctx.singleSelections.indexPersistenceMode ?? d.mode,
+    debounceMs: ctx.numbers.indexDebounceMs ?? d.debounceMs,
+    maxDelayMs: ctx.numbers.indexMaxDelayMs ?? d.maxDelayMs,
+    maxBatch: ctx.numbers.indexMaxBatch ?? d.maxBatch,
+    flushOnHidden: ctx.toggles.indexFlushOnHidden ?? d.flushOnHidden,
+    shared: ctx.toggles.indexShared ?? d.shared,
+    readThrough: ctx.toggles.indexReadThrough ?? d.readThrough,
+    staleMs: ctx.numbers.indexStaleMs ?? d.staleMs,
+  };
+}
+
+/** One `indexPersistence` / `indexCoherence` field, diffed against its default. */
+interface IndexTuningField {
+  key: string;
+  value: string | number | boolean;
+  isDefault: boolean;
+  comment?: string;
+}
+
+/**
+ * Config entries for `indexPersistence` / `indexCoherence`, formatted per
+ * target language. Emission is diff-based, mirroring the retry section:
+ * minimal mode emits only the fields that diverge from the canonical core
+ * defaults (whole block omitted when nothing diverges); verbose JS renders
+ * every field with `// default` comments on the untouched ones. Entries end
+ * with a trailing comma (the Swift generator strips the final one).
+ */
+function buildIndexTuningEntry(
+  ctx: ConfigContext,
+  target: "js" | "swift" | "kotlin" | "cpp" | "dart",
+  indentSpaces = 2,
+  genOpts: GenOpts = DEFAULT_GEN_OPTS,
+): string[] {
+  const t = resolveIndexTuning(ctx);
+  const d = INDEX_TUNING_DEFAULTS;
+  const indent = " ".repeat(indentSpaces);
+  const verbose = genOpts.verbose && target === "js";
+
+  // `through` writes every mutation immediately - the coalescing knobs
+  // don't apply, so they're omitted from the emitted config.
+  const coalesced = t.mode !== "through";
+
+  const persist: IndexTuningField[] = [
+    { key: "mode", value: t.mode, isDefault: t.mode === d.mode, comment: t.mode === d.mode ? "default - resolves to coalesced write-back" : undefined },
+    ...(coalesced
+      ? [
+          { key: "debounceMs", value: t.debounceMs, isDefault: t.debounceMs === d.debounceMs },
+          { key: "maxDelayMs", value: t.maxDelayMs, isDefault: t.maxDelayMs === d.maxDelayMs },
+          { key: "maxBatch", value: t.maxBatch, isDefault: t.maxBatch === d.maxBatch },
+        ]
+      : []),
+    // flushOnHidden only exists on the web JS core.
+    ...(target === "js"
+      ? [{ key: "flushOnHidden", value: t.flushOnHidden, isDefault: t.flushOnHidden === d.flushOnHidden, comment: t.flushOnHidden === d.flushOnHidden ? "default - flush on pagehide / tab hidden (web only)" : undefined }]
+      : []),
+  ];
+  const coherence: IndexTuningField[] = [
+    { key: "shared", value: t.shared, isDefault: t.shared === d.shared, comment: t.shared === d.shared ? "default - this realm owns eviction" : "secondary realm - implies readThrough, disables local sweeps" },
+    { key: "readThrough", value: t.readThrough, isDefault: t.readThrough === d.readThrough, comment: t.readThrough === d.readThrough ? "default" : "consult the backing index on public reads" },
+    { key: "staleMs", value: t.staleMs, isDefault: t.staleMs === d.staleMs, comment: t.staleMs === d.staleMs ? "default - re-check on every read" : undefined },
+  ];
+
+  // Minimal mode keeps only the fields the user actually changed.
+  const persistOut = verbose ? persist : persist.filter((f) => !f.isDefault);
+  const coherenceOut = verbose ? coherence : coherence.filter((f) => !f.isDefault);
+
+  const lines: string[] = [];
+
+  if (target === "js") {
+    const inner = " ".repeat(indentSpaces + 2);
+    const renderBlock = (name: string, fields: IndexTuningField[], trailer?: string) => {
+      if (fields.length === 0) return;
+      if (verbose) {
+        lines.push(`${indent}${name}: {`);
+        for (const f of fields) {
+          lines.push(`${inner}${f.key}: ${JSON.stringify(f.value)},${f.comment ? ` // ${f.comment}` : f.isDefault ? " // default" : ""}`);
+        }
+        lines.push(`${indent}},${trailer ? ` // ${trailer}` : ""}`);
+      } else {
+        const body = fields.map((f) => `${f.key}: ${JSON.stringify(f.value)}`).join(", ");
+        lines.push(`${indent}${name}: { ${body} },${trailer ? ` // ${trailer}` : ""}`);
+      }
+    };
+    renderBlock("indexPersistence", persistOut);
+    renderBlock("indexCoherence", coherenceOut, coherenceOut.some((f) => !f.isDefault) ? "requires a granular index backend" : undefined);
+    return lines;
+  }
+
+  if (target === "dart") {
+    if (persistOut.length) {
+      const body = persistOut.map((f) => `${f.key}: ${typeof f.value === "string" ? `'${f.value}'` : f.value}`).join(", ");
+      lines.push(`${indent}indexPersistence: IndexPersistenceConfig(${body}),`);
+    }
+    if (coherenceOut.length) {
+      const body = coherenceOut.map((f) => `${f.key}: ${f.value}`).join(", ");
+      lines.push(`${indent}indexCoherence: IndexCoherenceConfig(${body}), // requires a granular index backend`);
+    }
+    return lines;
+  }
+
+  if (target === "swift") {
+    if (persistOut.length) {
+      const body = persistOut.map((f) => `${f.key}: ${typeof f.value === "string" ? `"${f.value}"` : f.value}`).join(", ");
+      lines.push(`${indent}indexPersistence: IndexPersistenceConfig(${body}),`);
+    }
+    if (coherenceOut.length) {
+      const body = coherenceOut.map((f) => `${f.key}: ${f.value}`).join(", ");
+      lines.push(`${indent}indexCoherence: IndexCoherenceConfig(${body}),`);
+    }
+    return lines;
+  }
+
+  if (target === "kotlin") {
+    const ktVal = (f: IndexTuningField) => {
+      if (typeof f.value === "string") return `"${f.value}"`;
+      const suffix = (f.key === "debounceMs" || f.key === "maxDelayMs" || f.key === "staleMs") ? "L" : "";
+      return `${f.value}${suffix}`;
+    };
+    if (persistOut.length) {
+      lines.push(`${indent}indexPersistence = IndexPersistenceConfig(${persistOut.map((f) => `${f.key} = ${ktVal(f)}`).join(", ")}),`);
+    }
+    if (coherenceOut.length) {
+      lines.push(`${indent}indexCoherence = IndexCoherenceConfig(${coherenceOut.map((f) => `${f.key} = ${ktVal(f)}`).join(", ")}),`);
+    }
+    return lines;
+  }
+
+  // cpp - one JSON doc on the C ABI, same convention as retry_config_json.
+  // flushOnHidden is web-only, so it never appears here.
+  if (persistOut.length === 0 && coherenceOut.length === 0) return [];
+  const jsonBody = (fields: IndexTuningField[]) =>
+    `{${fields.map((f) => `"${f.key}":${JSON.stringify(f.value)}`).join(",")}}`;
+  const parts: string[] = [];
+  if (persistOut.length) parts.push(`"indexPersistence":${jsonBody(persistOut)}`);
+  if (coherenceOut.length) parts.push(`"indexCoherence":${jsonBody(coherenceOut)}`);
+  return [`${indent}config.index_tuning_json = R"({${parts.join(",")}})";`];
+}
+
 function buildRetryEntry(
   ctx: ConfigContext,
   target: "js" | "swift" | "kotlin" | "cpp" | "dart",
@@ -1547,6 +2041,7 @@ function buildRetryEntry(
   const inner = " ".repeat(indentSpaces + 2);
   const inner2 = " ".repeat(indentSpaces + 4);
   const { http, transport } = buildRetryLanes(r, genOpts.verbose && target === "js");
+  if (http.length === 0 && transport.length === 0) return null;
 
   // Per-target value renderers (backoff enum spelling differs).
   const renderValue = (f: RetryLaneField): string => {
@@ -1556,30 +2051,64 @@ function buildRetryEntry(
       case "js": return `"${b}"`;
       case "swift": return `.${b}`;
       case "kotlin": return `RetryBackoff.${b.toUpperCase()}`;
-      case "cpp": return `mc::Backoff::${b.charAt(0).toUpperCase() + b.slice(1)}`;
+      case "cpp": return `"${b}"`;
       case "dart": return `RetryBackoff.${b}`;
     }
   };
 
-  const renderLane = (
-    fields: RetryLaneField[],
-    fmt: (f: RetryLaneField) => string,
-  ): string[] => fields.map(fmt);
+  const scalars = (fields: RetryLaneField[]) => fields.filter((f) => f.key !== "perStatusCode");
+  const hasPerStatus = (fields: RetryLaneField[]) => fields.some((f) => f.key === "perStatusCode");
+
+  if (target === "cpp") {
+    // The C ABI takes retry config as a JSON string (mc_config_t.retry_config_json).
+    const jsonLane = (fields: RetryLaneField[]): string[] => {
+      const rows = scalars(fields).map(
+        (f) => `${inner2}"${f.key}": ${typeof f.value === "string" ? `"${f.value}"` : f.value},`,
+      );
+      if (hasPerStatus(fields)) {
+        const inner3 = inner2 + "  ";
+        const psRows = PER_STATUS_EXAMPLE.map(({ code, fields: fs }, i) =>
+          `${inner3}"${code}": { ${fs.map(([k, v]) => `"${k}": ${v}`).join(", ")} }${i < PER_STATUS_EXAMPLE.length - 1 ? "," : ""}`);
+        rows.push(`${inner2}"perStatusCode": {`, ...psRows, `${inner2}},`);
+      }
+      if (rows.length) rows[rows.length - 1] = rows[rows.length - 1].replace(/,$/, "");
+      return rows;
+    };
+    const blocks: string[] = [];
+    if (http.length) blocks.push(`${inner}"http": {\n${jsonLane(http).join("\n")}\n${inner}}`);
+    if (transport.length) blocks.push(`${inner}"transport": {\n${jsonLane(transport).join("\n")}\n${inner}}`);
+    return `${indent}config.retry_config_json = R"({\n${blocks.join(",\n")}\n${indent}})";`;
+  }
 
   if (target === "js") {
     const fmt = (f: RetryLaneField) =>
       `${inner2}${f.key}: ${renderValue(f)},${f.comment ? ` // ${f.comment}` : ""}`;
+    const laneBody = (fields: RetryLaneField[]): string[] => {
+      const rows = scalars(fields).map(fmt);
+      if (hasPerStatus(fields)) rows.push(...renderPerStatusExample("js", inner2));
+      return rows;
+    };
     const blocks: string[] = [];
-    if (http.length) blocks.push(`${inner}http: {\n${renderLane(http, fmt).join("\n")}\n${inner}},`);
-    if (transport.length) blocks.push(`${inner}transport: {\n${renderLane(transport, fmt).join("\n")}\n${inner}},`);
+    if (http.length) blocks.push(`${inner}http: {\n${laneBody(http).join("\n")}\n${inner}},`);
+    if (transport.length) blocks.push(`${inner}transport: {\n${laneBody(transport).join("\n")}\n${inner}},`);
     return `${indent}retry: {\n${blocks.join("\n")}\n${indent}},`;
   }
+
+  // Constructor-style targets: swift / kotlin / dart.
+  const ctorLane = (fields: RetryLaneField[], fmt: (f: RetryLaneField) => string): string => {
+    const rows = scalars(fields).map(fmt);
+    if (hasPerStatus(fields)) {
+      const psLines = renderPerStatusExample(target, inner2);
+      rows.push(psLines.join("\n"));
+    }
+    return rows.join(",\n");
+  };
 
   if (target === "swift") {
     const fmt = (f: RetryLaneField) => `${inner2}${f.key}: ${renderValue(f)}`;
     const blocks: string[] = [];
-    if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${renderLane(http, fmt).join(",\n")}\n${inner})`);
-    if (transport.length) blocks.push(`${inner}transport: TransportRetryConfig(\n${renderLane(transport, fmt).join(",\n")}\n${inner})`);
+    if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
+    if (transport.length) blocks.push(`${inner}transport: TransportRetryConfig(\n${ctorLane(transport, fmt)}\n${inner})`);
     return `${indent}retry: RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
   }
 
@@ -1589,25 +2118,16 @@ function buildRetryEntry(
       return `${inner2}${f.key} = ${renderValue(f)}${suffix}`;
     };
     const blocks: string[] = [];
-    if (http.length) blocks.push(`${inner}http = HttpRetryConfig(\n${renderLane(http, fmt).join(",\n")}\n${inner})`);
-    if (transport.length) blocks.push(`${inner}transport = TransportRetryConfig(\n${renderLane(transport, fmt).join(",\n")}\n${inner})`);
+    if (http.length) blocks.push(`${inner}http = HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
+    if (transport.length) blocks.push(`${inner}transport = TransportRetryConfig(\n${ctorLane(transport, fmt)}\n${inner})`);
     return `${indent}retry = RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
-  }
-
-  if (target === "cpp") {
-    const snake = (k: string) => k.replace(/([A-Z])/g, "_$1").toLowerCase();
-    const fmt = (f: RetryLaneField) => `${inner2}.${snake(f.key)} = ${renderValue(f)},`;
-    const blocks: string[] = [];
-    if (http.length) blocks.push(`${inner}.http = {\n${renderLane(http, fmt).join("\n")}\n${inner}},`);
-    if (transport.length) blocks.push(`${inner}.transport = {\n${renderLane(transport, fmt).join("\n")}\n${inner}},`);
-    return `${indent}.retry = mc::RetryConfig{\n${blocks.join("\n")}\n${indent}}`;
   }
 
   // dart
   const fmt = (f: RetryLaneField) => `${inner2}${f.key}: ${renderValue(f)}`;
   const blocks: string[] = [];
-  if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${renderLane(http, fmt).join(",\n")}\n${inner})`);
-  if (transport.length) blocks.push(`${inner}transport: TransportRetryConfig(\n${renderLane(transport, fmt).join(",\n")}\n${inner})`);
+  if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
+  if (transport.length) blocks.push(`${inner}transport: TransportRetryConfig(\n${ctorLane(transport, fmt)}\n${inner})`);
   return `${indent}retry: RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
 }
 
@@ -1694,7 +2214,23 @@ function emitOpt<T>(
   }
 }
 
-function generateCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): GeneratedCode {
+/**
+ * Selected C++-core index adapter, or null for the default flat-file index.
+ * `"sqlite"` refers to the bundled example adapter; a custom one is whatever
+ * name the app registered via `registerIndexAdapterFactory()`.
+ */
+function resolveNativeIndexType(ctx: ConfigContext): { type: string; comment: string } | null {
+  const sel = ctx.singleSelections["native-index"] ?? "same";
+  if (sel === "sqlite-index") {
+    return { type: "sqlite", comment: "bundled example - compile sqlite_adapters_example.cpp into your app" };
+  }
+  if (sel === "custom-native-index") {
+    return { type: "my-index", comment: "registered via registerIndexAdapterFactory() in your app's C++" };
+  }
+  return null;
+}
+
+export function generateCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): GeneratedCode {
   const p = ctx.platform;
 
   if (["ios", "android", "desktop-cpp"].includes(p)) {
@@ -1721,6 +2257,11 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
       const sel = ctx.singleSelections[section.id];
       const choice = section.choices.find((c) => c.id === sel);
       if (!choice) continue;
+      // A choice hidden or disabled for this stack (e.g. an RN adapter on a
+      // web build, or Memory with the SW on) must never reach the generated
+      // code - fall back to the runtime default by emitting nothing.
+      if (choice.showWhen && !choice.showWhen(ctx)) continue;
+      if (choice.disabledWhen && choice.disabledWhen(ctx)) continue;
       const isDefault = !!choice.isDefault;
       const isDynamicDecayAtDefault = choice.dynamicConfig && choice.id === "decay" && isDecayAtDefault(ctx);
       // In minimal mode the default choice is silent: the runtime picks
@@ -1870,21 +2411,21 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   const retryEntry = buildRetryEntry(ctx, "js", 2, opts);
   if (retryEntry) configLines.push(retryEntry);
 
-  if (ctx.toggles.proactiveSweep && !isWebOnly(ctx)) {
-    const target = ctx.numbers.sweepTarget ?? 50;
-    const interval = ctx.numbers.sweepInterval ?? 24;
-    configLines.push(`  proactiveSweep: { enabled: true, targetPercent: ${target}, intervalHours: ${interval} },`);
-  }
+  configLines.push(...buildIndexTuningEntry(ctx, "js", 2, opts));
 
-  if (ctx.toggles.idleDecay && !isWebOnly(ctx)) {
-    const halfLife = ctx.numbers.idleHalfLife ?? 7;
-    const minBudget = (ctx.numbers.idleMinBudget ?? 50) * 1024 * 1024;
-    configLines.push(`  idleCacheDecay: { enabled: true, halfLifeDays: ${halfLife}, minBudgetBytes: ${minBudget} },`);
-  }
+  // proactiveSweep / idleCacheDecay / videoChunking are C++-core-only
+  // (background scheduling / chunk eviction). This generator only serves
+  // web-only stacks, where those toggles are disabled - nothing to emit.
 
-  if (ctx.toggles.videoChunking) {
-    const chunkMb = ctx.numbers.chunkSize ?? 2;
-    configLines.push(`  videoChunking: { enabled: true, chunkSizeBytes: ${chunkMb} * 1024 * 1024 },`);
+  if (ctx.toggles.memoryReadCache) {
+    const memMb = ctx.numbers.memoryReadCacheMB ?? 50;
+    configLines.push(
+      memMb === 50
+        ? `  memoryReadCache: true, // RAM LRU over the storage adapter (default budget 50 MB)`
+        : `  memoryReadCache: { maxBytes: ${memMb} * 1024 * 1024 },`,
+    );
+  } else if (opts.verbose) {
+    configLines.push(`  memoryReadCache: false, // default - true | { maxBytes } opts into a RAM LRU over storage`);
   }
 
   const install = `npm install ${[...pkgs].join(" ")}`;
@@ -1926,6 +2467,180 @@ self.addEventListener("fetch", (e) => handler.handleFetch(e));`;
   return { install, init, usage, perItem, sw };
 }
 
+/**
+ * Imperative image/file usage via the Handle API. Reflects the Service
+ * Worker toggle: without a SW, `result.src` is a blob URL the caller must
+ * `release()`; with a SW it's the original URL and there is nothing to free.
+ */
+function jsImageUsage(ctx: ConfigContext, verbose: boolean): string {
+  const sw = ctx.toggles.serviceWorker === true;
+  const lines = [
+    `// Image / file \u2014 get() returns a Handle (thenable + live state).`,
+    `const handle = cache.get("https://cdn.example.com/hero.jpg");`,
+    `const result = await handle;      // \u2190 Handle is thenable`,
+    `imgEl.src = result.src;           // ${sw ? "original URL - the SW serves it from cache" : "blob URL (no Service Worker)"}`,
+    `console.log(result.fromCache);    // true on subsequent calls`,
+  ];
+  if (verbose) {
+    lines.push(
+      ``,
+      `// Live state on the handle (drives all the framework hooks):`,
+      `// handle.status ("idle" | "loading" | "ready" | "error"), handle.loading,`,
+      `// handle.error, handle.entry (size/mime/ttl metadata), handle.src`,
+      `handle.on("downloadProgress", (e) => {`,
+      `  console.log(\`\${e.percent}% - \${e.bytesReceived}/\${e.totalBytes} bytes\`);`,
+      `}, { everyMs: 100 });`,
+    );
+  }
+  if (sw) {
+    lines.push(
+      ``,
+      `// A Service Worker controls the page: src is the original URL`,
+      `// (intercepted + served from cache) - no blob URLs, nothing to release.`,
+    );
+  } else {
+    lines.push(
+      ``,
+      `// No Service Worker: the blob URL pins the cached bytes in memory.`,
+      `// Release it once the element no longer needs the src:`,
+      `handle.release();`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** StreamOptions block shared by the video usage snippets. */
+function jsStreamOptions(verbose: boolean, indent = "  "): string {
+  if (!verbose) {
+    return [
+      `${indent}mimeType: 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"', // required for MSE`,
+      `${indent}prefetchSeconds: 3,             // warm the head`,
+    ].join("\n");
+  }
+  return [
+    `${indent}mimeType: 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"', // required for MSE (ignored under SW)`,
+    `${indent}prefetchSeconds: 3,             // one-shot head warm, in seconds`,
+    `${indent}// prefetchBytes: 2 * 1024 * 1024, // byte-based head warm - wins over prefetchSeconds`,
+    `${indent}fetchAheadSeconds: 10,          // default - sliding window ahead of the playhead`,
+    `${indent}downloadMode: "progressive",    // default - "full" downloads everything up front`,
+    `${indent}// bitrate: "2500k",            // HLS/DASH only - caps ABR + picks the warmed rendition`,
+    `${indent}// format: "hls",               // HLS/DASH only - sniffed from .m3u8/.mpd otherwise`,
+  ].join("\n");
+}
+
+/**
+ * Framework-specific video streaming usage, appended to every JS usage
+ * snippet: streaming (wraps cache.stream()) first, then the
+ * download-then-play alternative.
+ */
+function jsVideoUsage(ctx: ConfigContext, verbose: boolean): string {
+  const fw = ctx.platform;
+  const streamOpts = jsStreamOptions(verbose);
+
+  const vanilla = [
+    `// Video, stream-while-cache \u2014 playback starts immediately while the cache`,
+    `// fills behind the playhead. Auto-selects MSE feed or SW serve-and-fill.`,
+    `const stream = cache.stream("https://cdn.example.com/movie.mp4", {`,
+    streamOpts,
+    `});`,
+    `await stream.ready;            // probed + registered \u2192 serveable`,
+    `videoEl.src = stream.src;      // or: await stream.attach(videoEl) for the MSE feed`,
+    ...(verbose
+      ? [
+          `// stream.play() \u00b7 await stream.prefetched \u00b7 stream.cancel() \u00b7 stream.destroy()`,
+          ``,
+          `// Video, download-then-play \u2014 whole file via cache.get(), best for short clips:`,
+          `const clip = await cache.get("https://cdn.example.com/clip.mp4");`,
+          `clipEl.src = clip.src;`,
+        ]
+      : []),
+  ].join("\n");
+
+  const componentImport: Record<string, string> = {
+    react: "media-cache/react",
+    preact: "media-cache/preact",
+    solid: "media-cache/solid",
+    vue: "media-cache/vue",
+  };
+
+  if (fw === "react" || fw === "preact" || fw === "solid") {
+    return [
+      `// Video, stream-while-cache \u2014 <StreamingVideo> wraps cache.stream():`,
+      `// import { StreamingVideo, CachedVideo } from "${componentImport[fw]}";`,
+      `<StreamingVideo`,
+      `  source={{ uri: "https://cdn.example.com/movie.mp4" }}`,
+      `  options={{`,
+      jsStreamOptions(verbose, "    "),
+      `  }}`,
+      `  controls`,
+      `/>`,
+      ``,
+      `// Video, download-then-play \u2014 whole file via cache.get(), best for short clips:`,
+      `<CachedVideo source={{ uri: "https://cdn.example.com/clip.mp4" }} controls />`,
+    ].join("\n");
+  }
+
+  if (fw === "vue") {
+    return [
+      `<!-- Video, stream-while-cache \u2014 <StreamingVideo> wraps cache.stream():`,
+      `     import { StreamingVideo, CachedVideo } from "${componentImport.vue}" -->`,
+      `<StreamingVideo`,
+      `  :source="{ uri: 'https://cdn.example.com/movie.mp4' }"`,
+      `  :options="streamOptions"`,
+      `  controls`,
+      `/>`,
+      ``,
+      `<!-- Video, download-then-play (whole file via cache.get, best for short clips) -->`,
+      `<CachedVideo :source="{ uri: 'https://cdn.example.com/clip.mp4' }" controls />`,
+      ``,
+      `<script setup>`,
+      `const streamOptions = {`,
+      jsStreamOptions(verbose),
+      `};`,
+      `</script>`,
+    ].join("\n");
+  }
+
+  if (fw === "svelte") {
+    return [
+      `// Video, stream-while-cache \u2014 the store wraps cache.stream():`,
+      `// import { createVideoStreamStore } from "media-cache/svelte";`,
+      `const stream = createVideoStreamStore(cache, "https://cdn.example.com/movie.mp4", {`,
+      streamOpts,
+      `});`,
+      `onMount(() => stream.attachTo(playerEl)); // <video bind:this={playerEl} controls />`,
+      ``,
+      `// Video, download-then-play \u2014 whole file via cache.get(), best for short clips:`,
+      `// const clip = createCachedVideoStore(cache, "https://cdn.example.com/clip.mp4");`,
+    ].join("\n");
+  }
+
+  if (fw === "angular") {
+    return [
+      `// Video, stream-while-cache \u2014 videoStream() wraps cache.stream():`,
+      `@Component({ selector: "app-player", template: \`<video #player controls></video>\` })`,
+      `export class PlayerComponent {`,
+      `  @ViewChild("player") player!: ElementRef<HTMLVideoElement>;`,
+      `  private stream?: VideoStreamHandle;`,
+      ``,
+      `  constructor(private cacheService: MediaCacheService) {}`,
+      ``,
+      `  ngAfterViewInit() {`,
+      `    this.stream = this.cacheService.videoStream("https://cdn.example.com/movie.mp4", {`,
+      jsStreamOptions(verbose, "      "),
+      `    });`,
+      `    this.stream.attachTo(this.player.nativeElement);`,
+      `  }`,
+      ``,
+      `  ngOnDestroy() { this.stream?.destroy(); }`,
+      `}`,
+    ].join("\n");
+  }
+
+  // Vanilla / anything else: the imperative stream() API.
+  return vanilla;
+}
+
 function generateJsUsageCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): string {
   // Hook-driven path: the user opted into the Hooks section and picked
   // a specific reactive primitive. We render the example block defined
@@ -1934,16 +2649,13 @@ function generateJsUsageCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPT
   const list = hooksFor(ctx.platform);
   const chosen = list.find((h) => h.id === ctx.singleSelections.hook);
 
-  if (hooksOn && chosen) {
-    return chosen.render(opts.verbose);
-  }
+  const media = hooksOn && chosen
+    ? chosen.render(opts.verbose)
+    : jsImageUsage(ctx, opts.verbose);
 
-  // No-hooks fallback: every framework collapses to the imperative
-  // `cache.get(url)` Handle API, which works in any environment.
-  return `const handle = cache.get("https://cdn.example.com/hero.jpg");
-const result = await handle;          // \u2190 Handle is thenable
-console.log(result.src);              // local / blob URL
-console.log(result.fromCache);        // true on subsequent calls`;
+  // Every stack gets the video streaming block - streaming first is the
+  // recommended path; download-then-play is the alternative shown inside.
+  return `${media}\n\n${jsVideoUsage(ctx, opts.verbose)}`;
 }
 
 /** Per-item options resolved from `ctx`, in a platform-agnostic shape. */
@@ -2326,6 +3038,12 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
   const strategyAtDefault = strategy === "cache-first";
   const mobileLocation = ctx.singleSelections.mobileLocation ?? "cache";
   const mobileLocationAtDefault = mobileLocation === "cache";
+  // Data store for the C++ core: default filesystem, or a custom adapter
+  // registered from the app's own C++ (registerStorageAdapterFactory).
+  const customNativeStorage = (ctx.singleSelections["native-storage"] ?? "fs") === "custom-native-storage";
+  // Index store for the C++ core: default flat-file, "sqlite" (bundled
+  // example), or a custom adapter (registerIndexAdapterFactory).
+  const nativeIndexType = resolveNativeIndexType(ctx);
 
   const evictionMap: Record<string, string> = {
     lru: "MC_EVICTION_LRU", lfu: "MC_EVICTION_LFU", decay: "MC_EVICTION_DECAY",
@@ -2360,6 +3078,16 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     const swiftDir = swiftDirEnum[mobileLocation] ?? ".cachesDirectory";
     swiftLines.push(`    basePath: FileManager.default.urls(for: ${swiftDir}, in: .userDomainMask)[0]
         .appendingPathComponent(${JSON.stringify(userBasePath ?? "mediacache")}).path,${mobileLocationAtDefault && opts.verbose ? " // default location - .cachesDirectory" : ""}`);
+    if (customNativeStorage) {
+      swiftLines.push(`    storageAdapterType: "my-store", // registered via registerStorageAdapterFactory() in your app's C++`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    storageAdapterType: nil, // default - built-in filesystem store`);
+    }
+    if (nativeIndexType) {
+      swiftLines.push(`    indexAdapterType: "${nativeIndexType.type}", // ${nativeIndexType.comment}`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    indexAdapterType: nil, // default - flat-file index next to the data`);
+    }
     if (!maxSizeAtDefault) {
       swiftLines.push(`    maxSizeBytes: ${maxSize} * 1024 * 1024,`);
     } else if (opts.verbose) {
@@ -2387,12 +3115,33 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       swiftLines.push(`    cleanupIntervalMs: 60 * 60_000, // default - 1 hour`);
     }
     if (debug) swiftLines.push(`    debug: true,`);
+    if (ctx.toggles.proactiveSweep) {
+      swiftLines.push(`    proactiveSweep: ProactiveSweepConfig(enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24}),`);
+    }
+    if (ctx.toggles.idleDecay) {
+      swiftLines.push(`    idleCacheDecay: IdleCacheDecayConfig(enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024),`);
+    }
+    if (ctx.toggles.videoChunking) {
+      const chunkMb = ctx.numbers.chunkSize ?? 2;
+      swiftLines.push(`    videoChunking: VideoChunkingConfig(enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)}), // ${chunkMb} MB chunks`);
+    }
+    swiftLines.push(...buildIndexTuningEntry(ctx, "swift", 4));
     const retryLine = buildRetryEntry(ctx, "swift", 4);
     if (retryLine) swiftLines.push(retryLine + ",");
-    // Drop the trailing comma on the final entry for valid Swift.
+    // Drop the trailing comma on the final entry for valid Swift (also when
+    // the entry carries a `// comment` suffix after the comma).
     if (swiftLines.length > 0) {
-      swiftLines[swiftLines.length - 1] = swiftLines[swiftLines.length - 1].replace(/,$/, "");
+      swiftLines[swiftLines.length - 1] = swiftLines[swiftLines.length - 1]
+        .replace(/,(\s*\/\/[^\n]*)?$/, (_m, comment: string | undefined) => comment ?? "");
     }
+    const swiftStreamOpts = opts.verbose
+      ? `,
+    downloadMode: .progressive,    // default - stream-while-cache (.full = download everything)
+    options: StreamingSessionOptions(
+        prefetchSeconds: 3,        // one-shot head warm
+        fetchAheadSeconds: 10      // sliding window ahead of the playhead (default)
+    )`
+      : "";
     return {
       install: "// Add MediaCacheKit via Swift Package Manager\n// .package(url: \"https://github.com/.../MediaCacheKit\", from: \"1.0.0\")",
       init: `import MediaCacheKit
@@ -2401,14 +3150,18 @@ let config = CacheConfig(
 ${swiftLines.join("\n")}
 )
 let cache = MediaCache(config: config)`,
-      usage: `// cache.get returns a Handle: awaitable + observable.
+      usage: `// Image / file - cache.get returns a Handle: awaitable + observable.
 let handle = cache.get("https://cdn.example.com/image.jpg")
 let result = try await handle.value
 print(result.src)  // file:///...
 
-// AVPlayer integration
-let playerItem = cache.playerItem(for: "https://cdn.example.com/video.mp4")
-let player = AVPlayer(playerItem: playerItem)`,
+// Video, stream-while-cache - AVPlayer plays through the cache while it
+// fills behind the playhead. playerItem(for:) wraps the streaming session.
+let item = cache.playerItem(
+    for: URL(string: "https://cdn.example.com/movie.mp4")!${swiftStreamOpts}
+)
+let player = AVPlayer(playerItem: item)
+player.play()`,
       perItem: generatePerItemCode(ctx, opts),
     };
   }
@@ -2430,6 +3183,16 @@ let player = AVPlayer(playerItem: playerItem)`,
     };
     const ktDirExpr = ktDir[mobileLocation] ?? "context.cacheDir";
     ktLines.push(`    basePath = ${ktDirExpr}.absolutePath + "/${userBasePath ?? "mediacache"}",${mobileLocationAtDefault && opts.verbose ? " // default location - context.cacheDir" : ""}`);
+    if (customNativeStorage) {
+      ktLines.push(`    storageAdapterType = "my-store", // registered via registerStorageAdapterFactory() in your app's C++`);
+    } else if (opts.verbose) {
+      ktLines.push(`    storageAdapterType = null, // default - built-in filesystem store`);
+    }
+    if (nativeIndexType) {
+      ktLines.push(`    indexAdapterType = "${nativeIndexType.type}", // ${nativeIndexType.comment}`);
+    } else if (opts.verbose) {
+      ktLines.push(`    indexAdapterType = null, // default - flat-file index next to the data`);
+    }
     if (!maxSizeAtDefault) {
       ktLines.push(`    maxSizeBytes = ${maxSize}L * 1024 * 1024,`);
     } else if (opts.verbose) {
@@ -2457,11 +3220,31 @@ let player = AVPlayer(playerItem: playerItem)`,
       ktLines.push(`    cleanupIntervalMs = 60L * 60_000, // default - 1 hour`);
     }
     if (debug) ktLines.push(`    debug = true,`);
+    if (ctx.toggles.proactiveSweep) {
+      ktLines.push(`    proactiveSweep = ProactiveSweepConfig(enabled = true, targetPercent = ${(ctx.numbers.sweepTarget ?? 50).toFixed(1)}, intervalHours = ${(ctx.numbers.sweepInterval ?? 24).toFixed(1)}),`);
+    }
+    if (ctx.toggles.idleDecay) {
+      ktLines.push(`    idleCacheDecay = IdleCacheDecayConfig(enabled = true, halfLifeDays = ${(ctx.numbers.idleHalfLife ?? 7).toFixed(1)}, minBudgetBytes = ${(ctx.numbers.idleMinBudget ?? 50)}L * 1024 * 1024),`);
+    }
+    if (ctx.toggles.videoChunking) {
+      const chunkMb = ctx.numbers.chunkSize ?? 2;
+      ktLines.push(`    videoChunking = VideoChunkingConfig(enabled = true, chunkSizeBytes = ${Math.round(chunkMb * 1024 * 1024)}L), // ${chunkMb} MB chunks`);
+    }
+    ktLines.push(...buildIndexTuningEntry(ctx, "kotlin", 4));
     const ktRetry = buildRetryEntry(ctx, "kotlin", 4);
     if (ktRetry) ktLines.push(ktRetry + ",");
     if (ktLines.length > 0) {
       ktLines[ktLines.length - 1] = ktLines[ktLines.length - 1].replace(/,$/, "");
     }
+    const ktStreamOpts = opts.verbose
+      ? `
+        downloadMode = VideoDownloadMode.PROGRESSIVE, // default - stream-while-cache (FULL = download everything)
+        options = StreamingSessionOptions(
+            prefetchSeconds = 3,       // one-shot head warm
+            fetchAheadSeconds = 10,    // sliding window ahead of the playhead (default)
+        ),
+    `
+      : "downloadMode = VideoDownloadMode.PROGRESSIVE";
     return {
       install: '// Add to build.gradle.kts:\nimplementation("com.mediacache:mediacache-android:1.0.0")',
       init: `import com.mediacache.MediaCache
@@ -2474,15 +3257,21 @@ val config = CacheConfig(
 ${ktLines.join("\n")}
 )
 val cache = MediaCache(config)`,
-      usage: `// cache.get returns a Handle: awaitable + observable.
+      usage: `// Image / file - cache.get returns a Handle: awaitable + observable.
 val handle = cache.get("https://cdn.example.com/image.jpg")
 val result = handle.await()
 println(result.src)
 
-// ExoPlayer integration
-val dataSourceFactory = cache.createCacheDataSourceFactory()
-val mediaItem = MediaItem.fromUri("https://cdn.example.com/video.mp4")
-player.setMediaItem(mediaItem)`,
+// Video, stream-while-cache - ExoPlayer reads through the cache while it
+// fills behind the playhead. dataSourceFactory() wraps the streaming session.
+val player = ExoPlayer.Builder(context)
+    .setMediaSourceFactory(
+        DefaultMediaSourceFactory(cache.dataSourceFactory(${ktStreamOpts}))
+    )
+    .build()
+player.setMediaItem(MediaItem.fromUri("https://cdn.example.com/movie.mp4"))
+player.prepare()
+player.play()`,
       perItem: generatePerItemCode(ctx, opts),
     };
   }
@@ -2501,15 +3290,37 @@ player.setMediaItem(mediaItem)`,
     cppExtras.push(`config.cleanup_interval_ms = 60LL * 60000; // default - 1 hour`);
   }
   if (debug) cppExtras.push("config.debug = true;");
-  const cppRetry = buildRetryEntry(ctx, "cpp", 0);
-  if (cppRetry) {
-    // Strip the leading ".retry = " object-syntax for free-style assignment.
-    const retryBody = cppRetry.replace(/^\.retry = mc::RetryConfig\{\n/, "").replace(/\n\}$/, "").replace(/^  /gm, "    ");
-    cppExtras.push(`config.retry = mc::RetryConfig{\n${retryBody}\n};`);
+  if (ctx.toggles.proactiveSweep) {
+    cppExtras.push(`config.proactive_sweep_enabled = 1;`);
+    cppExtras.push(`config.proactive_sweep_target_pct = ${ctx.numbers.sweepTarget ?? 50};`);
+    cppExtras.push(`config.proactive_sweep_interval_hours = ${ctx.numbers.sweepInterval ?? 24};`);
   }
+  if (ctx.toggles.idleDecay) {
+    cppExtras.push(`config.idle_decay_enabled = 1;`);
+    cppExtras.push(`config.idle_decay_half_life_days = ${ctx.numbers.idleHalfLife ?? 7};`);
+    cppExtras.push(`config.idle_decay_min_budget_bytes = ${(ctx.numbers.idleMinBudget ?? 50)}LL * 1024 * 1024;`);
+  }
+  if (ctx.toggles.videoChunking) {
+    const chunkMb = ctx.numbers.chunkSize ?? 2;
+    cppExtras.push(`config.video_chunking_enabled = 1;`);
+    cppExtras.push(`config.video_chunk_size_bytes = ${Math.round(chunkMb * 1024 * 1024)}; // ${chunkMb} MB chunks`);
+  }
+  cppExtras.push(...buildIndexTuningEntry(ctx, "cpp", 0));
+  const cppRetry = buildRetryEntry(ctx, "cpp", 0);
+  if (cppRetry) cppExtras.push(cppRetry);
   const cppCore: string[] = [
     `config.base_path = ${JSON.stringify(userBasePath ?? "/tmp/mediacache")};`,
   ];
+  if (customNativeStorage) {
+    cppCore.push(`config.storage_adapter_type = "my-store"; // registered via registerStorageAdapterFactory()`);
+  } else if (opts.verbose) {
+    cppCore.push(`// config.storage_adapter_type - default (NULL) - built-in filesystem store`);
+  }
+  if (nativeIndexType) {
+    cppCore.push(`config.index_adapter_type = "${nativeIndexType.type}"; // ${nativeIndexType.comment}`);
+  } else if (opts.verbose) {
+    cppCore.push(`// config.index_adapter_type - default (NULL) - flat-file index next to the data`);
+  }
   if (!maxSizeAtDefault) {
     cppCore.push(`config.max_size_bytes = ${maxSize}LL * 1024 * 1024;`);
   } else if (opts.verbose) {
@@ -2536,11 +3347,22 @@ mc_config_t config{};
 ${cppCoreBlock}${cppExtrasBlock}
 
 mc_cache_t cache = mc_create(&config);`,
-    usage: `mc_get_options_t opts{};
+    usage: `// Image / file
+mc_get_options_t opts{};
 opts.strategy = ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"};
 
 mc_get_result_t result = mc_get(cache, "https://cdn.example.com/image.jpg", &opts);
 printf("URI: %s, from cache: %d\\n", result.uri, result.from_cache);
+
+// Video, stream-while-cache - the session fills the cache while your
+// player reads ranges through it (this is what AVPlayer / ExoPlayer
+// integrations use under the hood).
+mc_session_t session = mc_create_session(
+    cache, "movie", "https://cdn.example.com/movie.mp4",
+    MC_DOWNLOAD_MODE_PROGRESSIVE, ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"});
+mc_request_range(session, 0, 2 * 1024 * 1024);  // warm the head
+// ... feed your player via mc_read_blocking(cache, "movie", start, end, buf, len)
+mc_destroy_session(session);
 
 mc_destroy(cache);`,
     perItem: generatePerItemCode(ctx, opts),
@@ -2557,6 +3379,11 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
   const maxSizeAtDefault = maxSize === DEFAULT_MAX_CACHE_SIZE_MB;
   const evictionAtDefault = eviction === "decay";
   const strategyAtDefault = strategy === "cache-first";
+  // Data store for C++-core backends: default filesystem, or a custom
+  // adapter registered from the app's own C++ (registerStorageAdapterFactory).
+  const customNativeStorage = (ctx.singleSelections["native-storage"] ?? "fs") === "custom-native-storage";
+  // Index store for C++-core backends: flat-file default, sqlite example, or custom.
+  const nativeIndexType = resolveNativeIndexType(ctx);
 
   if (p === "react-native") {
     const pkgs = new Set(["media-cache"]);
@@ -2619,6 +3446,8 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       if (debug) lines.push(`${indent}debug: true,`);
       const retryLine = buildRetryEntry(ctx, "js", indent.length);
       if (retryLine) lines.push(retryLine);
+      // Same shape on the JS core and the C++ core (native backends).
+      lines.push(...buildIndexTuningEntry(ctx, "js", indent.length, opts));
       return lines;
     };
 
@@ -2628,6 +3457,28 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         lines.push(`${indent}location: "${rnLocation}", // files | documents`);
       } else if (opts.verbose) {
         lines.push(`${indent}location: "cache", // default - OS-evictable cache directory`);
+      }
+      if (customNativeStorage) {
+        lines.push(`${indent}storageAdapterType: "my-store", // registered via registerStorageAdapterFactory() in your app's C++`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}// storageAdapterType: default - built-in filesystem store`);
+      }
+      if (nativeIndexType) {
+        lines.push(`${indent}indexAdapterType: "${nativeIndexType.type}", // ${nativeIndexType.comment}`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}// indexAdapterType: default - flat-file index next to the data`);
+      }
+      // C++-core-only features - emit them only on native backends (the JS
+      // core either ignores them or doesn't have background scheduling).
+      if (ctx.toggles.proactiveSweep) {
+        lines.push(`${indent}proactiveSweep: { enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24} },`);
+      }
+      if (ctx.toggles.idleDecay) {
+        lines.push(`${indent}idleCacheDecay: { enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024 },`);
+      }
+      if (ctx.toggles.videoChunking) {
+        const chunkMb = ctx.numbers.chunkSize ?? 2;
+        lines.push(`${indent}videoChunking: { enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)} }, // ${chunkMb} MB chunks`);
       }
       return lines;
     };
@@ -2652,8 +3503,97 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       return lines;
     };
 
+    // Storage for JS-engine backends. On a mobile target the native-FS
+    // adapters (RNFS / Expo FS / Blob Util) implement downloadToStorage():
+    // downloads stream straight to disk in native code, so bytes never
+    // cross the JS bridge, and `src` is a plain file:// path.
+    const RN_FS_ADAPTERS: Record<string, { pkg: string; symbol: string; peerImport: string; entry: string }> = {
+      rnfs: { pkg: "react-native-fs", symbol: "RNFSStorageAdapter", peerImport: 'import RNFS from "react-native-fs";', entry: "new RNFSStorageAdapter({ fs: RNFS })" },
+      "expo-fs": { pkg: "expo-file-system", symbol: "ExpoStorageAdapter", peerImport: 'import * as FileSystem from "expo-file-system";', entry: "new ExpoStorageAdapter({ fs: FileSystem })" },
+      "blob-util": { pkg: "react-native-blob-util", symbol: "BlobUtilStorageAdapter", peerImport: 'import ReactNativeBlobUtil from "react-native-blob-util";', entry: "new BlobUtilStorageAdapter({ blobUtil: ReactNativeBlobUtil })" },
+    };
+    const WEB_ADAPTERS: Record<string, { importLine: string; entry: string }> = {
+      indexeddb: { importLine: 'import { IndexedDBStorageAdapter } from "media-cache/web";', entry: 'new IndexedDBStorageAdapter({ dbName: "my-cache" })' },
+      opfs: { importLine: 'import { OPFSStorageAdapter } from "media-cache/web";', entry: "new OPFSStorageAdapter()" },
+      memory: { importLine: 'import { MemoryStorageAdapter } from "media-cache";', entry: "new MemoryStorageAdapter()" },
+    };
+    // Storage is chosen per target platform: `storageWeb` for the browser
+    // build, `storageIos` / `storageAndroid` for the JS engine on mobile.
+    const webSel = ctx.singleSelections.storageWeb ?? "cache-api";
+    const mobileSelFor = (platform: string): string =>
+      (platform === "ios" ? ctx.singleSelections.storageIos : ctx.singleSelections.storageAndroid) ?? "rnfs";
+    const mobileJsTargets = [
+      ...(iosActive && ctx.singleSelections.iosBackend === "js" ? ["ios"] : []),
+      ...(androidActive && ctx.singleSelections.androidBackend === "js" ? ["android"] : []),
+    ];
+    const importedAdapters = new Set<string>();
+    for (const target of mobileJsTargets) {
+      const adapter = RN_FS_ADAPTERS[mobileSelFor(target)];
+      if (!adapter || importedAdapters.has(adapter.symbol)) continue;
+      importedAdapters.add(adapter.symbol);
+      pkgs.add(adapter.pkg);
+      coreImports.push(`import { ${adapter.symbol} } from "media-cache/react-native";`, adapter.peerImport);
+    }
+    const webAdapter = webSel === "custom-storage" ? undefined : WEB_ADAPTERS[webSel];
+    if (webActive && webAdapter) {
+      coreImports.push(webAdapter.importLine);
+    }
+
+    // Metadata index for JS-engine backends (`indexStorage`). The web index
+    // adapters only exist in the browser; on mobile JS only Memory / Custom
+    // apply (anything else falls back to the companion-index default).
+    const JS_INDEX_ADAPTERS: Record<string, { importLine?: string; entry: string; webOnly: boolean }> = {
+      "cache-api-index": { importLine: 'import { CacheApiIndexAdapter } from "media-cache/web";', entry: 'new CacheApiIndexAdapter({ cacheName: "my-cache-index" })', webOnly: true },
+      "indexeddb-index": { importLine: 'import { IndexedDBIndexAdapter } from "media-cache/web";', entry: 'new IndexedDBIndexAdapter({ dbName: "my-cache-index" })', webOnly: true },
+      "opfs-index": { importLine: 'import { OPFSIndexAdapter } from "media-cache/web";', entry: 'new OPFSIndexAdapter({ directoryName: "my-cache-index" })', webOnly: true },
+      "memory-index": { importLine: 'import { MemoryIndexAdapter } from "media-cache";', entry: "new MemoryIndexAdapter()", webOnly: false },
+      "custom-index": { entry: "new MyIndexAdapter()", webOnly: false },
+    };
+    const jsIndexSel = ctx.singleSelections.index ?? "same-as-storage";
+    const jsIndexAdapter = JS_INDEX_ADAPTERS[jsIndexSel];
+    const jsIndexUsed =
+      !!jsIndexAdapter &&
+      (webActive || (!jsIndexAdapter.webOnly && mobileJsTargets.length > 0));
+    if (jsIndexUsed && jsIndexAdapter.importLine) {
+      coreImports.push(jsIndexAdapter.importLine);
+    }
+
     function jsBackendBlock(platform: string): string {
-      const inner = [...coreInner("      "), ...sharedExtras("      ")];
+      const inner: string[] = [];
+      if (platform === "web") {
+        if (webSel === "custom-storage") {
+          inner.push(`      storage: new MyStorageAdapter(),`);
+        } else if (webAdapter) {
+          inner.push(`      storage: ${webAdapter.entry},`);
+        } else if (opts.verbose) {
+          inner.push(`      // storage: default - CacheApiStorageAdapter`);
+        }
+      } else {
+        // iOS / Android with the JS engine: native-FS adapter with the
+        // downloadToStorage fast path (network -> disk without the bridge).
+        const adapter = RN_FS_ADAPTERS[mobileSelFor(platform)];
+        inner.push(
+          adapter
+            ? `      storage: ${adapter.entry}, // native download-to-storage: bytes never cross the JS bridge`
+            : `      storage: new MyStorageAdapter(), // custom - implement downloadToStorage() to keep downloads off the bridge`,
+        );
+      }
+      // Metadata index: web-only adapters never leak into mobile blocks.
+      if (jsIndexAdapter && (platform === "web" || !jsIndexAdapter.webOnly)) {
+        inner.push(`      indexStorage: ${jsIndexAdapter.entry},`);
+      } else if (opts.verbose) {
+        inner.push(`      // indexStorage: default - companion index on the storage backend`);
+      }
+      inner.push(...coreInner("      "), ...sharedExtras("      "));
+      // JS-core-only extras (RAM read cache) - never emitted on native backends.
+      if (ctx.toggles.memoryReadCache) {
+        const memMb = ctx.numbers.memoryReadCacheMB ?? 50;
+        inner.push(
+          memMb === 50
+            ? `      memoryReadCache: true, // RAM LRU over storage (default 50 MB)`
+            : `      memoryReadCache: { maxBytes: ${memMb} * 1024 * 1024 },`,
+        );
+      }
       const innerBlock = inner.length > 0 ? "\n" + inner.join("\n") : "";
       return `    ${platform}: () => createJSBackend({${innerBlock}\n    }),`;
     }
@@ -2680,14 +3620,45 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       "});",
     ].join("\n");
 
+    const rnSourceExtras = opts.verbose
+      ? `
+    downloadMode: "progressive",   // default - "full" downloads everything up front
+    options: { prefetchSeconds: 3, fetchAheadSeconds: 10 },`
+      : "";
     return {
       install: `npm install ${[...pkgs].join(" ")}`,
       init: initCode,
       usage: `// Wrap your app with CacheProvider:
 // <CacheProvider value={cache}><App /></CacheProvider>
 
+// Image / file
 const result = await cache.get("https://cdn.example.com/image.jpg");
-console.log(result.fromCache);`,
+console.log(result.src);          // file:// (native) or blob URL (web)
+
+// Video, stream-while-cache \u2014 <StreamingVideo> drives ExoPlayer / AVPlayer
+// (native) or MSE (web) through the cache while it fills behind the playhead:
+import { StreamingVideo } from "media-cache-react-native";
+
+<StreamingVideo
+  source={{
+    key: "movie",
+    url: "https://cdn.example.com/movie.mp4",${rnSourceExtras}
+  }}
+  controls
+/>
+${opts.verbose ? `
+// Headless warm (no player yet) - a later <StreamingVideo> / session for the
+// same key resumes from the cached head:
+await cache.prefetchStream("movie", "https://cdn.example.com/movie.mp4", { prefetchSeconds: 3 });
+` : ""}
+// Video, download-then-play \u2014 useCachedVideo caches the whole file, then
+// plays from the local src. Best for short clips:
+import { useCachedVideo, useCacheBackend } from "media-cache/react-native";
+function Player({ url }) {
+  const cache = useCacheBackend();     // from the nearest CacheProvider
+  const { src, loading } = useCachedVideo(cache, url);
+  return loading ? <Spinner /> : <Video source={{ uri: src }} controls />;
+}`,
       perItem: generatePerItemCode(ctx, opts),
     };
   }
@@ -2714,6 +3685,16 @@ console.log(result.fromCache);`,
         documents: "getApplicationDocumentsDirectory()",
       };
       flutterLines.push(`    basePath: '\${(await ${dartDirCall[mobileLocation]}).path}/${userBasePath ?? "mediacache"}',`);
+    }
+    if (customNativeStorage) {
+      flutterLines.push(`    storageAdapterType: 'my-store', // registered via registerStorageAdapterFactory() in your app's C++`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    // storageAdapterType: default - built-in filesystem store`);
+    }
+    if (nativeIndexType) {
+      flutterLines.push(`    indexAdapterType: '${nativeIndexType.type}', // ${nativeIndexType.comment}`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    // indexAdapterType: default - flat-file index next to the data`);
     }
     if (!maxSizeAtDefault) {
       flutterLines.push(`    maxSizeBytes: ${maxSize} * 1024 * 1024,`);
@@ -2742,6 +3723,17 @@ console.log(result.fromCache);`,
     if (ctx.toggles.ignoreServerHeaders) flutterLines.push(`    ignoreServerHeaders: true,`);
     if (!ctx.toggles.includeQueryString) flutterLines.push(`    includeQueryString: false,`);
     if (ctx.toggles.debug) flutterLines.push(`    debug: true,`);
+    if (ctx.toggles.proactiveSweep) {
+      flutterLines.push(`    proactiveSweep: const ProactiveSweepConfig(enabled: true, targetPercent: ${(ctx.numbers.sweepTarget ?? 50).toFixed(1)}, intervalHours: ${(ctx.numbers.sweepInterval ?? 24).toFixed(1)}),`);
+    }
+    if (ctx.toggles.idleDecay) {
+      flutterLines.push(`    idleCacheDecay: const IdleCacheDecayConfig(enabled: true, halfLifeDays: ${(ctx.numbers.idleHalfLife ?? 7).toFixed(1)}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50) * 1024 * 1024}),`);
+    }
+    if (ctx.toggles.videoChunking) {
+      const chunkMb = ctx.numbers.chunkSize ?? 2;
+      flutterLines.push(`    videoChunking: const VideoChunkingConfig(enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)}), // ${chunkMb} MB chunks`);
+    }
+    flutterLines.push(...buildIndexTuningEntry(ctx, "dart", 4, opts));
     const dartRetry = buildRetryEntry(ctx, "dart", 4);
     if (dartRetry) flutterLines.push(dartRetry + ",");
     const flutterImports = ["import 'package:flutter_media_cache/flutter_media_cache.dart';"];
@@ -2749,6 +3741,7 @@ console.log(result.fromCache);`,
       flutterImports.push("import 'package:path_provider/path_provider.dart';");
     }
     const flutterDeps = ["  flutter_media_cache: ^1.0.0"];
+    flutterDeps.push("  flutter_cached_video_player: ^1.0.0  # cache-backed video playback");
     if (!mobileLocationAtDefault) flutterDeps.push("  path_provider: ^2.1.0");
     return {
       install: `# pubspec.yaml
@@ -2762,9 +3755,24 @@ final cache = await MediaCache.create(
 ${flutterLines.join("\n")}
   ),
 );`,
-      usage: `final result = await cache.get('https://cdn.example.com/image.jpg');
-print(result.fromCache);
-print(result.src);`,
+      usage: `// Image / file
+final result = await cache.get('https://cdn.example.com/image.jpg');
+print(result?.fromCache);
+print(result?.src);
+
+// Video, stream-while-cache \u2014 all bytes flow through libmediacache.
+// Add flutter_cached_video_player to pubspec.yaml.
+final controller = CachedVideoPlayerController(
+  cache,
+  'https://cdn.example.com/movie.mp4',${opts.verbose ? `
+  // downloadMode: VideoDownloadMode.progressive, // default - .full downloads up front
+  // options: StreamingSessionOptions(prefetchSeconds: 3),` : ""}
+);
+await controller.initialize();
+// CachedVideoPlayer(controller: controller)
+
+// Video, download-then-play \u2014 whole file first, best for short clips:
+// final clip = CachedVideoPlayerController.download(cache, url);`,
       perItem: generatePerItemCode(ctx, opts),
     };
   }
@@ -2781,6 +3789,16 @@ print(result.src);`,
     const ionicLines: string[] = [];
     if (cacheName) ionicLines.push(`  name: ${JSON.stringify(cacheName)},`);
     if (userBasePath) ionicLines.push(`  basePath: ${JSON.stringify(userBasePath)},`);
+    if (customNativeStorage) {
+      ionicLines.push(`  storageAdapterType: 'my-store', // native only - registered via registerStorageAdapterFactory() in your app's C++`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  // storageAdapterType: default - built-in filesystem store (native only)`);
+    }
+    if (nativeIndexType) {
+      ionicLines.push(`  indexAdapterType: '${nativeIndexType.type}', // native only - ${nativeIndexType.comment}`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  // indexAdapterType: default - flat-file index next to the data (native only)`);
+    }
     if (!maxSizeAtDefault) {
       ionicLines.push(`  maxSizeBytes: ${maxSize} * 1024 * 1024,`);
     } else if (opts.verbose) {
@@ -2808,8 +3826,19 @@ print(result.src);`,
     if (ctx.toggles.ignoreServerHeaders) ionicLines.push(`  ignoreServerHeaders: true,`);
     if (!ctx.toggles.includeQueryString) ionicLines.push(`  includeQueryString: false,`);
     if (ctx.toggles.debug) ionicLines.push(`  debug: true,`);
+    if (ctx.toggles.proactiveSweep) {
+      ionicLines.push(`  proactiveSweep: { enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24} }, // native only`);
+    }
+    if (ctx.toggles.idleDecay) {
+      ionicLines.push(`  idleCacheDecay: { enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024 }, // native only`);
+    }
+    if (ctx.toggles.videoChunking) {
+      const chunkMb = ctx.numbers.chunkSize ?? 2;
+      ionicLines.push(`  videoChunking: { enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)} }, // ${chunkMb} MB chunks (native only)`);
+    }
     const ionicRetry = buildRetryEntry(ctx, "js", 2);
     if (ionicRetry) ionicLines.push(ionicRetry);
+    ionicLines.push(...buildIndexTuningEntry(ctx, "js", 2, opts));
     return {
       install: "npm install capacitor-media-cache",
       // The Capacitor binding follows the plugin convention: every
@@ -2828,7 +3857,7 @@ ${ionicLines.join("\n")}
     // route through the native SDKs and pick storage from the
     // CacheConfig basePath instead.
     web: {
-      storageType: 'indexeddb',
+      storageType: '${["cache-api", "indexeddb", "opfs"].includes(ctx.singleSelections.storageWeb ?? "") ? ctx.singleSelections.storageWeb : "indexeddb"}',
       cacheName: ${JSON.stringify(cacheName ?? "ionic-cache")},
     },
   },
@@ -2836,7 +3865,7 @@ ${ionicLines.join("\n")}
       // Two flavours: plain `get()` (Promise - idiomatic Capacitor) for
       // one-shot reads, and `getLive()` (returns a Handle) for live
       // progress, cancel, setPriority, and per-item events.
-      usage: `// One-shot: same Promise shape every other Capacitor plugin uses.
+      usage: `// Image / file, one-shot: same Promise shape every other Capacitor plugin uses.
 const result = await MediaCache.get({
   cacheId,
   url: 'https://cdn.example.com/image.jpg',
@@ -2852,7 +3881,26 @@ const off = handle.on('downloadProgress', (e) => {
   console.log(\`\${e.percent}% - \${e.bytesReceived}/\${e.totalBytes} bytes\`);
 }, { everyMs: 100 });
 const entry = await handle;  // Handle is awaitable
-off();`,
+off();
+
+// Video, stream-while-cache \u2014 native AVPlayer / ExoPlayer plays behind the
+// WebView while the cache fills (on web this falls back to the JS core):
+const { playerId } = await MediaCache.createPlayer({
+  cacheId,
+  url: 'https://cdn.example.com/movie.mp4',${opts.verbose ? `
+  playbackMode: 'stream',        // default - 'download' plays a finished local file
+  playerPosition: 'overlay',     // default - or 'behind' (hole-punch layout)
+  options: { prefetchSeconds: 3, fetchAheadSeconds: 10 },` : ""}
+});
+await MediaCache.playerPlay({ playerId });
+// ...or drop in the web component and let it manage the player:
+// <media-cache-player url="https://cdn.example.com/movie.mp4" cache-id="my-cache" />
+
+// Feed warm without keeping a session open (native cache.stream() analogue):
+await MediaCache.prefetchStream({
+  cacheId, key: 'movie', url: 'https://cdn.example.com/movie.mp4',
+  options: { prefetchSeconds: 3 },
+});`,
       perItem: generatePerItemCode(ctx, opts),
     };
   }
@@ -2867,14 +3915,21 @@ function PillPicker({
   selected,
   onSelect,
   multi,
+  ctx,
 }: {
   section: FeatureSection;
   selected: string | string[];
   onSelect: (id: string) => void;
   multi?: boolean;
+  /** Needed only when the section carries per-choice showWhen/disabledWhen gates. */
+  ctx?: ConfigContext;
 }) {
   const isSel = (id: string) =>
     multi ? (selected as string[]).includes(id) : selected === id;
+
+  const visible = ctx
+    ? section.choices.filter((c) => !c.showWhen || c.showWhen(ctx))
+    : section.choices;
 
   return (
     <div className="cfg-section">
@@ -2889,19 +3944,24 @@ function PillPicker({
         <span className="cfg-section-mode">{multi ? "pick many" : "pick one"}</span>
       </div>
       <div className="cfg-pills">
-        {section.choices.map((c) => (
-          <button
-            key={c.id}
-            className={`cfg-pill${isSel(c.id) ? " selected" : ""}`}
-            onClick={() => onSelect(c.id)}
-            title={c.description}
-          >
-            {c.icon && <span className="cfg-pill-icon">{c.icon}</span>}
-            <span>{c.label}</span>
-          </button>
-        ))}
+        {visible.map((c) => {
+          const disabled = !!ctx && !!c.disabledWhen && c.disabledWhen(ctx);
+          return (
+            <button
+              key={c.id}
+              className={`cfg-pill${isSel(c.id) ? " selected" : ""}${disabled ? " disabled" : ""}`}
+              onClick={() => { if (!disabled) onSelect(c.id); }}
+              disabled={disabled}
+              style={disabled ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
+              title={disabled && c.disabledMessage ? c.disabledMessage : c.description}
+            >
+              {c.icon && <span className="cfg-pill-icon">{c.icon}</span>}
+              <span>{c.label}</span>
+            </button>
+          );
+        })}
       </div>
-      {section.choices
+      {visible
         .filter((c) => isSel(c.id) && c.interfaceCode)
         .map((c) => (
           <div key={c.id} className="cfg-interface-block">
@@ -3063,145 +4123,330 @@ function RetrySection({
   onNumberChange: (id: string, v: number) => void;
   onSelect: (sectionId: string, choiceId: string) => void;
 }) {
-  const enabled = toggles.retryEnabled ?? RETRY_DEFAULTS.enabled;
-  const onReconnect = toggles.retryOnReconnect ?? RETRY_DEFAULTS.retryOnReconnect;
-  const maxReconnect = numbers.maxReconnectRetries ?? RETRY_DEFAULTS.maxReconnectRetries;
-  const reconnectSec = numbers.reconnectWaitSec ?? RETRY_DEFAULTS.reconnectWaitSec;
-  const maxHttp = numbers.maxRetriesHttp ?? RETRY_DEFAULTS.maxRetriesHttp;
-  const backoff = singleSelections.backoff ?? RETRY_DEFAULTS.backoff;
+  const httpEnabled = toggles.httpRetryEnabled ?? HTTP_RETRY_DEFAULTS.enabled;
+  const httpMaxRetries = numbers.httpMaxRetries ?? HTTP_RETRY_DEFAULTS.maxRetries;
+  const httpPerStatus = toggles.httpPerStatusExample ?? false;
+
+  const transportEnabled = toggles.transportRetryEnabled ?? TRANSPORT_RETRY_DEFAULTS.enabled;
+  const transportMaxRetries = numbers.transportMaxRetries ?? TRANSPORT_RETRY_DEFAULTS.maxRetries;
+  const waitForReconnect = toggles.transportWaitForReconnect ?? TRANSPORT_RETRY_DEFAULTS.waitForReconnect;
+  const reconnectWaitSec = numbers.transportReconnectWaitSec ?? TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec;
+
+  // Per-lane backoff curve editor. Both lanes expose the same four knobs
+  // (backoff / backoffDelayMs / maxBackoffDelayMs / backoffJitter) but each
+  // lane persists them under its own ids - the lanes are fully independent.
+  const backoffEditor = (lane: "http" | "transport") => {
+    const selectId = `${lane}Backoff`;
+    const delayId = `${lane}BackoffDelayMs`;
+    const maxDelayId = `${lane}MaxBackoffDelayMs`;
+    const jitterId = `${lane}BackoffJitter`;
+    const defaults = lane === "http" ? HTTP_RETRY_DEFAULTS : TRANSPORT_RETRY_DEFAULTS;
+    const backoff = singleSelections[selectId] ?? defaults.backoff;
+    const jitter = numbers[jitterId] ?? defaults.backoffJitter;
+    return (
+      <>
+        <p className="cfg-text-helper" style={{ marginTop: 8 }}>
+          Backoff curve for this lane. <code>backoffJitter</code> adds &plusmn;{Math.round(jitter * 100)}% randomness to avoid thundering herds.
+        </p>
+        <div className="cfg-pills">
+          {RETRY_BACKOFF_CHOICES.map((c) => (
+            <button
+              key={c.id}
+              className={`cfg-pill${backoff === c.id ? " selected" : ""}`}
+              onClick={() => onSelect(selectId, c.id)}
+              title={c.description}
+            >
+              {c.icon && <span className="cfg-pill-icon">{c.icon}</span>}
+              <span>{c.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="cfg-numbers-grid">
+          <NumberStepper
+            opt={{ id: delayId, label: "backoffDelayMs - base delay", icon: "\u23F1\uFE0F", value: defaults.backoffDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
+            value={numbers[delayId] ?? defaults.backoffDelayMs}
+            onChange={(v) => onNumberChange(delayId, v)}
+          />
+          <NumberStepper
+            opt={{ id: maxDelayId, label: "maxBackoffDelayMs - delay ceiling", icon: "\uD83C\uDF21\uFE0F", value: defaults.maxBackoffDelayMs, min: 1000, max: 600_000, step: 1000, unit: "ms" }}
+            value={numbers[maxDelayId] ?? defaults.maxBackoffDelayMs}
+            onChange={(v) => onNumberChange(maxDelayId, v)}
+          />
+          <NumberStepper
+            opt={{ id: jitterId, label: "backoffJitter (0\u20131)", icon: "\uD83C\uDFB2", value: defaults.backoffJitter, min: 0, max: 1, step: 0.05 }}
+            value={jitter}
+            onChange={(v) => onNumberChange(jitterId, v)}
+          />
+        </div>
+      </>
+    );
+  };
 
   return (
     <div className="cfg-section cfg-retry">
       <div className="cfg-section-header">
         <span className="cfg-section-icon">{"\uD83D\uDD01"}</span>
         <div>
-          <h3 className="cfg-section-title">Retry &amp; Reconnect</h3>
+          <h3 className="cfg-section-title">Retry</h3>
           <p className="cfg-section-desc">
-            Two independent lanes, each with its own switch and backoff. <strong>Transport lane</strong> (offline / DNS / TCP reset) is
-            <em> on by default</em>; <strong>HTTP lane</strong> (4xx / 5xx) is <em>off by default</em>.
+            Two fully independent retry objects, each with its own <code>enabled</code> switch and its own backoff
+            curve. <strong>HTTP</strong> (<code>retry.http</code>) covers requests that completed with a retryable
+            error status - <em>off by default</em>. <strong>Transport</strong> (<code>retry.transport</code>) covers
+            requests that never completed (offline / DNS / TCP reset) - <em>on by default</em>. Per-item retry
+            settings merge per-lane, per-field onto these cache-level values.
           </p>
         </div>
       </div>
 
-      <div className="cfg-toggle-inline" onClick={() => onToggle("retryEnabled")}>
-        <div className={`cfg-switch small${enabled ? " on" : ""}`}>
-          <div className="cfg-switch-thumb" />
+      <div className="cfg-retry-lanes">
+        {/* ── HTTP lane (retry.http) ─────────────────── */}
+        <div className="cfg-retry-lane">
+          <div className="cfg-retry-lane-header">
+            <span className="cfg-retry-lane-tag tag-http">retry.http</span>
+            <span className="cfg-retry-lane-default">off by default</span>
+          </div>
+          <p className="cfg-retry-lane-desc">
+            The request <em>completed</em> but returned a retryable error status. When enabled,
+            <code> 408 / 429 / 5xx</code> are retried; other 4xx are not (override per code
+            via <code>perStatusCode</code>).
+          </p>
+
+          <div className="cfg-toggle-inline" onClick={() => onToggle("httpRetryEnabled")}>
+            <div className={`cfg-switch small${httpEnabled ? " on" : ""}`}>
+              <div className="cfg-switch-thumb" />
+            </div>
+            <div>
+              <span><code>enabled</code> - retry HTTP error statuses</span>
+              <p className="cfg-toggle-desc">Off (default): 4xx / 5xx surface immediately on the first attempt.</p>
+            </div>
+          </div>
+
+          {httpEnabled && (
+            <>
+              <div className="cfg-numbers-grid">
+                <NumberStepper
+                  opt={{ id: "httpMaxRetries", label: "maxRetries - budget once enabled", icon: "#", value: HTTP_RETRY_DEFAULTS.maxRetries, min: 0, max: 20, step: 1 }}
+                  value={httpMaxRetries}
+                  onChange={(v) => onNumberChange("httpMaxRetries", v)}
+                />
+              </div>
+              {backoffEditor("http")}
+              <div className="cfg-toggle-inline" onClick={() => onToggle("httpPerStatusExample")}>
+                <div className={`cfg-switch small${httpPerStatus ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span><code>perStatusCode</code> - include an example map</span>
+                  <p className="cfg-toggle-desc">
+                    Per-status overrides: each code takes <code>{"{ retry?, backoffMs?, maxRetries? }"}</code>.
+                    Adds an illustrative <code>429</code> / <code>404</code> entry to the generated config.
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
         </div>
+
+        {/* ── Transport lane (retry.transport) ───────── */}
+        <div className="cfg-retry-lane">
+          <div className="cfg-retry-lane-header">
+            <span className="cfg-retry-lane-tag tag-transport">retry.transport</span>
+            <span className="cfg-retry-lane-default">on by default</span>
+          </div>
+          <p className="cfg-retry-lane-desc">
+            The request <em>never completed</em> - offline, DNS failure, TCP reset, timeout. Enabled by default so a
+            download resumes automatically the moment the network comes back.
+          </p>
+
+          <div className="cfg-toggle-inline" onClick={() => onToggle("transportRetryEnabled")}>
+            <div className={`cfg-switch small${transportEnabled ? " on" : ""}`}>
+              <div className="cfg-switch-thumb" />
+            </div>
+            <div>
+              <span><code>enabled</code> - retry connectivity failures</span>
+              <p className="cfg-toggle-desc">When off, transport failures surface immediately - no reconnect handling.</p>
+            </div>
+          </div>
+
+          {transportEnabled && (
+            <>
+              <div className="cfg-toggle-inline" onClick={() => onToggle("transportWaitForReconnect")}>
+                <div className={`cfg-switch small${waitForReconnect ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span><code>waitForReconnect</code> - park on the <code>online</code> event</span>
+                  <p className="cfg-toggle-desc">When off, retries skip the online-wait and just sleep the backoff curve.</p>
+                </div>
+              </div>
+
+              <div className="cfg-numbers-grid">
+                <NumberStepper
+                  opt={{ id: "transportMaxRetries", label: "maxRetries (\u22121 = unbounded)", icon: "#", value: TRANSPORT_RETRY_DEFAULTS.maxRetries, min: -1, max: 20, step: 1 }}
+                  value={transportMaxRetries}
+                  onChange={(v) => onNumberChange("transportMaxRetries", v)}
+                />
+                <NumberStepper
+                  opt={{ id: "transportReconnectWaitSec", label: "reconnectWaitMs (s here, \u22121 = forever)", icon: "\u23F1\uFE0F", value: TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec, min: -1, max: 600, step: 5, unit: "s" }}
+                  value={reconnectWaitSec}
+                  onChange={(v) => onNumberChange("transportReconnectWaitSec", v)}
+                />
+              </div>
+              <p className="cfg-text-helper">
+                {transportMaxRetries < 0 ? "Unbounded retries" : `Up to ${transportMaxRetries} retry attempt${transportMaxRetries === 1 ? "" : "s"}`}
+                {" \u00B7 "}
+                {waitForReconnect
+                  ? (reconnectWaitSec < 0 ? "wait forever for connectivity" : `wait at most ${reconnectWaitSec}s per reconnect cycle`)
+                  : "no online-wait - backoff sleeps only"}.
+              </p>
+              {backoffEditor("transport")}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const INDEX_MODE_CHOICES = [
+  { id: "auto", label: "Auto", icon: "\uD83E\uDD16", description: "Default - resolves to coalesced write-back" },
+  { id: "coalesced", label: "Coalesced", icon: "\uD83E\uDDFA", description: "Debounced write-back: mutations batch in memory, flush on the debounce timer / batch cap" },
+  { id: "through", label: "Write-through", icon: "\u270D\uFE0F", description: "Every mutation's record written immediately - needs a granular index backend (O(1) per key)" },
+];
+
+/**
+ * Index persistence & coherence tuning - applies to BOTH cores: the JS core's
+ * `indexPersistence` / `indexCoherence` config groups and the C++ core's
+ * identical groups (one `index_tuning_json` doc on the C ABI).
+ */
+function IndexTuningSection({
+  ctx,
+  toggles,
+  numbers,
+  singleSelections,
+  onToggle,
+  onNumberChange,
+  onSelect,
+}: {
+  ctx: ConfigContext;
+  toggles: Record<string, boolean>;
+  numbers: Record<string, number>;
+  singleSelections: Record<string, string>;
+  onToggle: (id: string) => void;
+  onNumberChange: (id: string, v: number) => void;
+  onSelect: (sectionId: string, choiceId: string) => void;
+}) {
+  const mode = singleSelections.indexPersistenceMode ?? INDEX_TUNING_DEFAULTS.mode;
+  const coalesced = mode !== "through";
+  const shared = toggles.indexShared ?? INDEX_TUNING_DEFAULTS.shared;
+  const readThrough = toggles.indexReadThrough ?? INDEX_TUNING_DEFAULTS.readThrough;
+
+  return (
+    <div className="cfg-section">
+      <div className="cfg-section-header">
+        <span className="cfg-section-icon">{"\uD83D\uDCDD"}</span>
         <div>
-          <span>Retry master switch</span>
-          <p className="cfg-toggle-desc">When off, the engine performs a single attempt and surfaces the original error.</p>
+          <h3 className="cfg-section-title">Index Persistence &amp; Coherence</h3>
+          <p className="cfg-section-desc">
+            When in-memory index mutations reach the backing store, and whether the
+            index is shared across realms (tab + Service Worker, app + extension).
+            Same knobs on the JS and C++ cores. Defaults are pre-selected; the
+            generated config only includes what you change.
+          </p>
         </div>
       </div>
 
-      {enabled && (
-        <div className="cfg-retry-lanes">
-          {/* ── Transport lane ─────────────────────────── */}
-          <div className="cfg-retry-lane">
-            <div className="cfg-retry-lane-header">
-              <span className="cfg-retry-lane-tag tag-transport">Transport lane</span>
-              <span className="cfg-retry-lane-default">on by default</span>
-            </div>
-            <p className="cfg-retry-lane-desc">
-              Failures with no HTTP status (offline, DNS, TCP reset). On reconnect, the engine waits for the runtime to
-              come back online before each attempt.
-            </p>
+      {/* ── Write cadence (indexPersistence) ──────────── */}
+      <div className="cfg-pills" style={{ marginTop: 12 }}>
+        {INDEX_MODE_CHOICES.map((c) => (
+          <button
+            key={c.id}
+            className={`cfg-pill${mode === c.id ? " selected" : ""}`}
+            onClick={() => onSelect("indexPersistenceMode", c.id)}
+            title={c.description}
+          >
+            <span className="cfg-pill-icon">{c.icon}</span>
+            <span>{c.label}</span>
+          </button>
+        ))}
+      </div>
+      <p className="cfg-text-helper">
+        {INDEX_MODE_CHOICES.find((c) => c.id === mode)?.description}
+      </p>
 
-            <div className="cfg-toggle-inline" onClick={() => onToggle("retryOnReconnect")}>
-              <div className={`cfg-switch small${onReconnect ? " on" : ""}`}>
-                <div className="cfg-switch-thumb" />
-              </div>
-              <div>
-                <span>Wait for <code>online</code> event between attempts</span>
-                <p className="cfg-toggle-desc">When off, transport retries fire immediately (only respect the backoff curve).</p>
-              </div>
-            </div>
+      {coalesced && (
+        <div className="cfg-numbers-grid">
+          <NumberStepper
+            opt={{ id: "indexDebounceMs", label: "Debounce (ms)", icon: "\u23F1\uFE0F", value: INDEX_TUNING_DEFAULTS.debounceMs, min: 0, max: 5000, step: 50, unit: "ms" }}
+            value={numbers.indexDebounceMs ?? INDEX_TUNING_DEFAULTS.debounceMs}
+            onChange={(v) => onNumberChange("indexDebounceMs", v)}
+          />
+          <NumberStepper
+            opt={{ id: "indexMaxDelayMs", label: "Max delay (ms)", icon: "\uD83C\uDF21\uFE0F", value: INDEX_TUNING_DEFAULTS.maxDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
+            value={numbers.indexMaxDelayMs ?? INDEX_TUNING_DEFAULTS.maxDelayMs}
+            onChange={(v) => onNumberChange("indexMaxDelayMs", v)}
+          />
+          <NumberStepper
+            opt={{ id: "indexMaxBatch", label: "Max batch (changes)", icon: "#", value: INDEX_TUNING_DEFAULTS.maxBatch, min: 1, max: 10_000, step: 32 }}
+            value={numbers.indexMaxBatch ?? INDEX_TUNING_DEFAULTS.maxBatch}
+            onChange={(v) => onNumberChange("indexMaxBatch", v)}
+          />
+        </div>
+      )}
 
-            <div className="cfg-numbers-grid">
-              <NumberStepper
-                opt={{ id: "maxReconnectRetries", label: "Max reconnect retries (\u22121 = unlimited)", icon: "#", value: RETRY_DEFAULTS.maxReconnectRetries, min: -1, max: 20, step: 1 }}
-                value={maxReconnect}
-                onChange={(v) => onNumberChange("maxReconnectRetries", v)}
-              />
-              <NumberStepper
-                opt={{ id: "reconnectWaitSec", label: "Max wait per attempt (s, \u22121 = forever)", icon: "\u23F1\uFE0F", value: RETRY_DEFAULTS.reconnectWaitSec, min: -1, max: 600, step: 5, unit: "s" }}
-                value={reconnectSec}
-                onChange={(v) => onNumberChange("reconnectWaitSec", v)}
-              />
-            </div>
-            <p className="cfg-text-helper">
-              {maxReconnect < 0 ? "Unbounded retries" : `Up to ${maxReconnect} reconnect attempt${maxReconnect === 1 ? "" : "s"}`}
-              {" \u00B7 "}
-              {reconnectSec < 0 ? "wait forever for connectivity" : `wait at most ${reconnectSec}s per attempt`}.
-            </p>
+      {usesWebJsCore(ctx) && (
+        <div className="cfg-toggle-inline" onClick={() => onToggle("indexFlushOnHidden")}>
+          <div className={`cfg-switch small${(toggles.indexFlushOnHidden ?? true) ? " on" : ""}`}>
+            <div className="cfg-switch-thumb" />
           </div>
-
-          {/* ── HTTP lane ──────────────────────────────── */}
-          <div className="cfg-retry-lane">
-            <div className="cfg-retry-lane-header">
-              <span className="cfg-retry-lane-tag tag-http">HTTP lane</span>
-              <span className="cfg-retry-lane-default">off by default</span>
-            </div>
-            <p className="cfg-retry-lane-desc">
-              Failures with an HTTP status. Disabled by default - 4xx / 5xx surface immediately. Bump to opt
-              in. <code>408 / 429 / 5xx</code> are retried; other 4xx are not (use <code>perStatusCode</code> to override).
+          <div>
+            <span><code>flushOnHidden</code> <em>(web only)</em></span>
+            <p className="cfg-toggle-desc">
+              Also flush pending index writes on <code>pagehide</code> / tab hidden / destroy. On by default.
             </p>
-
-            <div className="cfg-numbers-grid">
-              <NumberStepper
-                opt={{ id: "maxRetriesHttp", label: "Max HTTP retries (0 = disabled)", icon: "#", value: RETRY_DEFAULTS.maxRetriesHttp, min: 0, max: 10, step: 1 }}
-                value={maxHttp}
-                onChange={(v) => onNumberChange("maxRetriesHttp", v)}
-              />
-            </div>
-            <p className="cfg-text-helper">
-              {maxHttp === 0 ? "HTTP retries disabled - errors propagate on first attempt." : `Up to ${maxHttp} retry attempt${maxHttp === 1 ? "" : "s"} on retryable HTTP errors.`}
-            </p>
-          </div>
-
-          {/* ── Backoff (shared) ───────────────────────── */}
-          <div className="cfg-retry-lane cfg-retry-lane-shared">
-            <div className="cfg-retry-lane-header">
-              <span className="cfg-retry-lane-tag tag-shared">Backoff curve</span>
-              <span className="cfg-retry-lane-default">applied to both lanes</span>
-            </div>
-            <p className="cfg-retry-lane-desc">
-              Each lane owns its backoff curve; the configurator applies these values to both. <code>jitter</code> adds &plusmn;{Math.round((numbers.backoffJitter ?? RETRY_DEFAULTS.backoffJitter) * 100)}% randomness to avoid thundering herds.
-            </p>
-
-            <div className="cfg-pills">
-              {RETRY_BACKOFF_CHOICES.map((c) => (
-                <button
-                  key={c.id}
-                  className={`cfg-pill${backoff === c.id ? " selected" : ""}`}
-                  onClick={() => onSelect("backoff", c.id)}
-                  title={c.description}
-                >
-                  {c.icon && <span className="cfg-pill-icon">{c.icon}</span>}
-                  <span>{c.label}</span>
-                </button>
-              ))}
-            </div>
-
-            <div className="cfg-numbers-grid">
-              <NumberStepper
-                opt={{ id: "backoffDelayMs", label: "Base delay (ms)", icon: "\u23F1\uFE0F", value: RETRY_DEFAULTS.backoffDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
-                value={numbers.backoffDelayMs ?? RETRY_DEFAULTS.backoffDelayMs}
-                onChange={(v) => onNumberChange("backoffDelayMs", v)}
-              />
-              <NumberStepper
-                opt={{ id: "maxBackoffDelayMs", label: "Max delay (ms)", icon: "\uD83C\uDF21\uFE0F", value: RETRY_DEFAULTS.maxBackoffDelayMs, min: 1000, max: 600_000, step: 1000, unit: "ms" }}
-                value={numbers.maxBackoffDelayMs ?? RETRY_DEFAULTS.maxBackoffDelayMs}
-                onChange={(v) => onNumberChange("maxBackoffDelayMs", v)}
-              />
-              <NumberStepper
-                opt={{ id: "backoffJitter", label: "Jitter (0\u20131)", icon: "\uD83C\uDFB2", value: RETRY_DEFAULTS.backoffJitter, min: 0, max: 1, step: 0.05 }}
-                value={numbers.backoffJitter ?? RETRY_DEFAULTS.backoffJitter}
-                onChange={(v) => onNumberChange("backoffJitter", v)}
-              />
-            </div>
           </div>
         </div>
       )}
+
+      {/* ── Cross-realm coherence (indexCoherence) ────── */}
+      <div className="cfg-section cfg-optin-section" style={{ marginTop: 12 }}>
+        <p className="cfg-section-desc" style={{ margin: "0 0 8px" }}>
+          <strong>Cross-realm coherence</strong> — share one backing index across
+          realms. Requires a <em>granular</em> index backend (IndexedDB / OPFS /
+          Cache API index on web, SQLite on native); both off by default.
+        </p>
+        <div className="cfg-toggle-inline" onClick={() => onToggle("indexReadThrough")}>
+          <div className={`cfg-switch small${readThrough ? " on" : ""}`}>
+            <div className="cfg-switch-thumb" />
+          </div>
+          <div>
+            <span><code>readThrough</code></span>
+            <p className="cfg-toggle-desc">
+              Consult the backing index on public reads so cross-realm creates / updates /
+              deletes are visible. The designated eviction owner uses this <em>without</em> "shared".
+            </p>
+          </div>
+        </div>
+        <div className="cfg-toggle-inline" onClick={() => onToggle("indexShared")}>
+          <div className={`cfg-switch small${shared ? " on" : ""}`}>
+            <div className="cfg-switch-thumb" />
+          </div>
+          <div>
+            <span><code>shared</code> (secondary realm)</span>
+            <p className="cfg-toggle-desc">
+              Marks this holder as a secondary realm: implies read-through and turns local
+              periodic sweeps off - exactly one realm should own eviction.
+            </p>
+          </div>
+        </div>
+        <div className="cfg-numbers-grid">
+          <NumberStepper
+            opt={{ id: "indexStaleMs", label: "staleMs (0 = re-check every read)", icon: "\u23F3", value: INDEX_TUNING_DEFAULTS.staleMs, min: 0, max: 60_000, step: 100, unit: "ms" }}
+            value={numbers.indexStaleMs ?? INDEX_TUNING_DEFAULTS.staleMs}
+            onChange={(v) => onNumberChange("indexStaleMs", v)}
+          />
+        </div>
+      </div>
     </div>
   );
 }
@@ -3554,7 +4799,13 @@ export function ConfiguratorPage() {
     }
     defaults.iosBackend = "native";
     defaults.androidBackend = "native";
-    defaults.backoff = RETRY_DEFAULTS.backoff;
+    // Hybrid stacks pick storage per target platform (web / iOS / Android).
+    defaults.storageWeb = "cache-api";
+    defaults.storageIos = "rnfs";
+    defaults.storageAndroid = "rnfs";
+    defaults.httpBackoff = HTTP_RETRY_DEFAULTS.backoff;
+    defaults.transportBackoff = TRANSPORT_RETRY_DEFAULTS.backoff;
+    defaults.indexPersistenceMode = INDEX_TUNING_DEFAULTS.mode;
     // Default hook - only visible once `hooksEnabled` is on.
     defaults.hook = "useCachedMedia";
     return defaults;
@@ -3574,8 +4825,16 @@ export function ConfiguratorPage() {
     t.includeQueryString = true;
     t.debug = false;
     t.serviceWorker = false;
-    t.retryEnabled = RETRY_DEFAULTS.enabled;
-    t.retryOnReconnect = RETRY_DEFAULTS.retryOnReconnect;
+    // Two independent retry lanes - defaults mirror the core.
+    t.httpRetryEnabled = HTTP_RETRY_DEFAULTS.enabled;
+    t.httpPerStatusExample = false;
+    t.transportRetryEnabled = TRANSPORT_RETRY_DEFAULTS.enabled;
+    t.transportWaitForReconnect = TRANSPORT_RETRY_DEFAULTS.waitForReconnect;
+    // Index persistence & coherence - defaults mirror the core; emission
+    // is diff-based so untouched values never reach the generated config.
+    t.indexFlushOnHidden = INDEX_TUNING_DEFAULTS.flushOnHidden;
+    t.indexShared = INDEX_TUNING_DEFAULTS.shared;
+    t.indexReadThrough = INDEX_TUNING_DEFAULTS.readThrough;
     // Opt-in section gates - both off by default.
     // - hooksEnabled drives the framework Hooks picker + the Usage snippet
     // - stateEnabled drives the State Management picker
@@ -3595,12 +4854,19 @@ export function ConfiguratorPage() {
     n[DECAY_HALFLIFE_OPTION.id] = DECAY_HALFLIFE_OPTION.value;
     for (const d of DECAY_WEIGHT_OPTIONS) n[d.id] = d.value;
     n.perItemTtl = 0;
-    n.maxRetriesHttp = RETRY_DEFAULTS.maxRetriesHttp;
-    n.maxReconnectRetries = RETRY_DEFAULTS.maxReconnectRetries;
-    n.reconnectWaitSec = RETRY_DEFAULTS.reconnectWaitSec;
-    n.backoffDelayMs = RETRY_DEFAULTS.backoffDelayMs;
-    n.maxBackoffDelayMs = RETRY_DEFAULTS.maxBackoffDelayMs;
-    n.backoffJitter = RETRY_DEFAULTS.backoffJitter;
+    n.httpMaxRetries = HTTP_RETRY_DEFAULTS.maxRetries;
+    n.httpBackoffDelayMs = HTTP_RETRY_DEFAULTS.backoffDelayMs;
+    n.httpMaxBackoffDelayMs = HTTP_RETRY_DEFAULTS.maxBackoffDelayMs;
+    n.httpBackoffJitter = HTTP_RETRY_DEFAULTS.backoffJitter;
+    n.transportMaxRetries = TRANSPORT_RETRY_DEFAULTS.maxRetries;
+    n.transportReconnectWaitSec = TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec;
+    n.transportBackoffDelayMs = TRANSPORT_RETRY_DEFAULTS.backoffDelayMs;
+    n.transportMaxBackoffDelayMs = TRANSPORT_RETRY_DEFAULTS.maxBackoffDelayMs;
+    n.transportBackoffJitter = TRANSPORT_RETRY_DEFAULTS.backoffJitter;
+    n.indexDebounceMs = INDEX_TUNING_DEFAULTS.debounceMs;
+    n.indexMaxDelayMs = INDEX_TUNING_DEFAULTS.maxDelayMs;
+    n.indexMaxBatch = INDEX_TUNING_DEFAULTS.maxBatch;
+    n.indexStaleMs = INDEX_TUNING_DEFAULTS.staleMs;
     return n;
   });
 
@@ -3613,6 +4879,35 @@ export function ConfiguratorPage() {
   const nativeActive = isCppCore(ctx);
   const hybridActive = isHybrid(ctx);
   const isDecaySelected = ctx.singleSelections.eviction === "decay";
+
+  // Storage adapters are stack-dependent (web adapters vs RN adapters vs
+  // Node FS). When the current selection becomes hidden or disabled - a
+  // platform switch, backend flip, or the SW toggle knocking out Memory -
+  // snap back to the first visible default so the UI and the generated
+  // code never reference an adapter that doesn't exist on this stack.
+  useEffect(() => {
+    // Hybrid stacks use the per-target keys (storageWeb / storageIos /
+    // storageAndroid) whose choice lists are fixed per target - the only
+    // invalid state is Memory on the web build after the SW toggles on.
+    if (isHybrid(ctx)) {
+      if (ctx.toggles.serviceWorker && ctx.singleSelections.storageWeb === "memory") {
+        setSingleSelections((prev) => ({ ...prev, storageWeb: "cache-api" }));
+      }
+      return;
+    }
+    const storageSection = JS_FEATURES.find((s) => s.id === "storage");
+    if (!storageSection) return;
+    const isUsable = (c: Choice) =>
+      (!c.showWhen || c.showWhen(ctx)) && !(c.disabledWhen && c.disabledWhen(ctx));
+    const sel = storageSection.choices.find((c) => c.id === ctx.singleSelections.storage);
+    if (sel && isUsable(sel)) return;
+    const fallback =
+      storageSection.choices.find((c) => c.isDefault && isUsable(c)) ??
+      storageSection.choices.find(isUsable);
+    if (fallback && fallback.id !== ctx.singleSelections.storage) {
+      setSingleSelections((prev) => ({ ...prev, storage: fallback.id }));
+    }
+  }, [ctx]);
 
   // Tracks the most recently modified configuration value so we can scroll
   // the relevant code block into view + flash the matching line. The
@@ -3665,6 +4960,20 @@ export function ConfiguratorPage() {
         strategy: "(defaultStrategy|default_strategy|MC_STRATEGY_)",
         "native-strategy": "(defaultStrategy|default_strategy|MC_STRATEGY_)",
         storage: "(StorageAdapter|storage[: =])",
+        storageWeb: "(StorageAdapter|storage[: =]|storageType)",
+        storageIos: "(StorageAdapter|storage[: =])",
+        storageAndroid: "(StorageAdapter|storage[: =])",
+        "native-storage": "(storageAdapterType|storage_adapter_type)",
+        index: "(indexStorage|IndexAdapter)",
+        "native-index": "(indexAdapterType|index_adapter_type)",
+        indexPersistenceMode: "(indexPersistence|index_tuning)",
+        indexDebounceMs: "(debounceMs|index_tuning)",
+        indexMaxDelayMs: "(maxDelayMs|index_tuning)",
+        indexMaxBatch: "(maxBatch|index_tuning)",
+        indexFlushOnHidden: "(flushOnHidden|indexPersistence)",
+        indexShared: "(indexCoherence|index_tuning)",
+        indexReadThrough: "(indexCoherence|index_tuning)",
+        indexStaleMs: "(staleMs|index_tuning)",
         http: "(request[: =]|axios|ky|got)",
         logger: "(debug|logger)",
         state: "(createCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer)",
@@ -3690,15 +4999,23 @@ export function ConfiguratorPage() {
         idleMinBudget: "(minBudgetBytes|min_budget_bytes)",
         videoChunking: "(videoChunking|video_chunking)",
         chunkSize: "(chunkSizeBytes|chunk_size_bytes)",
-        retryEnabled: "(retry[: =])",
-        retryOnReconnect: "(waitForReconnect|wait_for_reconnect)",
-        reconnectWaitSec: "(reconnectWaitMs|reconnect_wait_ms)",
-        maxReconnectRetries: "(maxRetries[: =]|max_retries)",
-        maxRetriesHttp: "(maxRetries[: =]|max_retries)",
-        backoff: "(backoff[: =])",
-        backoffDelayMs: "(backoffDelayMs|backoff_delay_ms)",
-        maxBackoffDelayMs: "(maxBackoffDelayMs|max_backoff_delay_ms)",
-        backoffJitter: "(backoffJitter|backoff_jitter)",
+        memoryReadCache: "(memoryReadCache)",
+        memoryReadCacheMB: "(memoryReadCache)",
+        httpRetryEnabled: "(http[: =]|\"http\")",
+        httpMaxRetries: "(maxRetries|max_retries)",
+        httpBackoff: "(backoff[: =\"])",
+        httpBackoffDelayMs: "(backoffDelayMs)",
+        httpMaxBackoffDelayMs: "(maxBackoffDelayMs)",
+        httpBackoffJitter: "(backoffJitter)",
+        httpPerStatusExample: "(perStatusCode)",
+        transportRetryEnabled: "(transport[: =]|\"transport\")",
+        transportMaxRetries: "(maxRetries|max_retries)",
+        transportWaitForReconnect: "(waitForReconnect)",
+        transportReconnectWaitSec: "(reconnectWaitMs)",
+        transportBackoff: "(backoff[: =\"])",
+        transportBackoffDelayMs: "(backoffDelayMs)",
+        transportMaxBackoffDelayMs: "(maxBackoffDelayMs)",
+        transportBackoffJitter: "(backoffJitter)",
         serviceWorker: "(registerServiceWorker)",
       };
       return { panel: "init", linePattern: initPatterns[fieldId] };
@@ -4078,6 +5395,107 @@ export function ConfiguratorPage() {
                 );
               }
 
+              // Hybrid stacks choose storage per selected target platform:
+              // each target runs its own backend with its own adapter
+              // universe (web adapters vs RN native-FS adapters).
+              if (section.id === "storage" && hybridActive) {
+                const webTarget = targetPlatforms.includes("web");
+                const iosJs = platform === "react-native" && targetPlatforms.includes("ios") && singleSelections.iosBackend === "js";
+                const androidJs = platform === "react-native" && targetPlatforms.includes("android") && singleSelections.androidBackend === "js";
+                const nativeTargets = HYBRID_TARGETS.filter(
+                  (t) =>
+                    t.id !== "web" &&
+                    targetPlatforms.includes(t.id) &&
+                    !(platform === "react-native" && singleSelections[`${t.id}Backend`] === "js"),
+                );
+                const webIds = platform === "ionic" ? IONIC_WEB_STORAGE_IDS : WEB_STORAGE_IDS;
+                if (!webTarget && !iosJs && !androidJs && nativeTargets.length === 0) return null;
+                return (
+                  // Match the parent .cfg-pickers rhythm (flex column, 16px gap)
+                  // so per-target pickers + cards don't collapse together.
+                  <div key={section.id} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                    {webTarget && (
+                      <PillPicker
+                        section={storageSubsection(
+                          "Storage \u2014 Web",
+                          platform === "ionic"
+                            ? "Adapter for the browser build - maps to the plugin's web.storageType"
+                            : "Adapter for the browser build (JS core)",
+                          webIds,
+                        )}
+                        selected={singleSelections.storageWeb ?? "cache-api"}
+                        onSelect={(id) => handleSingleSelect("storageWeb", id)}
+                        ctx={ctx}
+                      />
+                    )}
+                    {iosJs && (
+                      <PillPicker
+                        section={storageSubsection(
+                          "Storage \u2014 iOS (JS engine)",
+                          "Native-FS adapter for the JS core on iOS",
+                          RN_MOBILE_STORAGE_IDS,
+                        )}
+                        selected={singleSelections.storageIos ?? "rnfs"}
+                        onSelect={(id) => handleSingleSelect("storageIos", id)}
+                        ctx={ctx}
+                      />
+                    )}
+                    {androidJs && (
+                      <PillPicker
+                        section={storageSubsection(
+                          "Storage \u2014 Android (JS engine)",
+                          "Native-FS adapter for the JS core on Android",
+                          RN_MOBILE_STORAGE_IDS,
+                        )}
+                        selected={singleSelections.storageAndroid ?? "rnfs"}
+                        onSelect={(id) => handleSingleSelect("storageAndroid", id)}
+                        ctx={ctx}
+                      />
+                    )}
+                    {/* RN with the JS engine on a mobile target: the native-FS
+                        adapters implement downloadToStorage(), a native
+                        fetch-to-disk fast path that keeps downloaded bytes off
+                        the JS bridge entirely. */}
+                    {(iosJs || androidJs) && (
+                      <div className="cfg-section cfg-optin-section" style={{ borderLeft: "3px solid #e6a23c" }}>
+                        <p className="cfg-section-desc" style={{ margin: 0 }}>
+                          {"\u26A1"} <strong>JS engine on iOS/Android — use a native-FS adapter:</strong>{" "}
+                          <strong>RNFS</strong>, <strong>Expo FS</strong>, and{" "}
+                          <strong>Blob Util</strong> implement a native <em>download-to-storage</em>{" "}
+                          fast path: the download streams straight to the device filesystem in
+                          native code (<code>RNFS.downloadFile</code> /{" "}
+                          <code>FileSystem.downloadAsync</code> / blob-util's{" "}
+                          <code>.config({"{ path }"}).fetch</code>), so the bytes never enter the
+                          JS heap or cross the bridge — and reads stay native too, since{" "}
+                          <code>src</code> is a plain <code>file://</code> path. With any other
+                          adapter every downloaded byte is ferried across the bridge into JS and
+                          back out to storage.
+                        </p>
+                        <p className="cfg-section-desc" style={{ margin: "8px 0 0" }}>
+                          {"\u26A0\uFE0F"} The fast path is only taken with the default{" "}
+                          <strong>fetch</strong> HTTP adapter. Configuring a custom fetcher
+                          (Axios, ky, custom <code>request:</code>) — or a{" "}
+                          <code>cacheWillWrite</code> plugin that transforms bytes in JS — forces
+                          the standard fetch path and reintroduces the bridge crossing.
+                        </p>
+                      </div>
+                    )}
+                    {nativeTargets.length > 0 && (
+                      <div className="cfg-section cfg-optin-section">
+                        <p className="cfg-section-desc" style={{ margin: 0 }}>
+                          {"\u2139\uFE0F"} <strong>{nativeTargets.map((t) => t.label).join(" & ")}:</strong>{" "}
+                          the C++ core defaults to its built-in filesystem store
+                          (tuned via <code>basePath</code> / <code>location</code>) —
+                          or bring your own adapter (SQLite, Redis, encrypted FS, ...).
+                          Pick in <strong>Storage (C++ core)</strong> further down, in the
+                          C++ core options.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
               if (section.showWhen && !section.showWhen(ctx)) return null;
               const node = section.mode === "many" ? (
                 <PillPicker
@@ -4086,6 +5504,7 @@ export function ConfiguratorPage() {
                   selected={multiSelections[section.id] ?? []}
                   onSelect={(id) => handleMultiSelect(section.id, id)}
                   multi
+                  ctx={ctx}
                 />
               ) : (
                 <PillPicker
@@ -4093,12 +5512,31 @@ export function ConfiguratorPage() {
                   section={section}
                   selected={singleSelections[section.id] ?? ""}
                   onSelect={(id) => handleSingleSelect(section.id, id)}
+                  ctx={ctx}
                 />
               );
 
               return (
                 <div key={section.id}>
                   {node}
+                  {/* RN JS engine + non-default fetcher: the native download
+                      fast path is disabled (engine only routes through
+                      downloadToStorage with the default transport). */}
+                  {section.id === "http" && rnJsOnMobile(ctx) &&
+                    (singleSelections.http ?? "fetch") !== "fetch" && (
+                    <div className="cfg-section cfg-optin-section" style={{ borderLeft: "3px solid #e6a23c", marginTop: 8 }}>
+                      <p className="cfg-section-desc" style={{ margin: 0 }}>
+                        {"\u26A0\uFE0F"} <strong>Custom fetcher disables native downloads:</strong>{" "}
+                        with the JS engine on iOS/Android, a custom <code>request:</code> fetcher
+                        bypasses the storage adapter's native <em>download-to-storage</em> fast
+                        path — the engine can't hand the URL to native code because your fetcher
+                        owns the transport. Every downloaded byte then crosses the JS bridge.
+                        Keep the default <strong>fetch</strong> adapter (put auth headers in{" "}
+                        <code>options.headers</code> instead) unless you truly need a custom
+                        transport.
+                      </p>
+                    </div>
+                  )}
                   {section.id === "eviction" && (
                     <div className="cfg-eviction-explainer">
                       <div className="cfg-explainer-grid">
@@ -4340,6 +5778,17 @@ export function ConfiguratorPage() {
             onSelect={handleSingleSelect}
           />
 
+          {/* Index persistence & coherence - same knobs on both cores */}
+          <IndexTuningSection
+            ctx={ctx}
+            toggles={toggles}
+            numbers={numbers}
+            singleSelections={singleSelections}
+            onToggle={handleToggle}
+            onNumberChange={handleNumberChange}
+            onSelect={handleSingleSelect}
+          />
+
           {jsActive && (
             <div className="cfg-section">
               <div className="cfg-section-header">
@@ -4493,8 +5942,8 @@ export function ConfiguratorPage() {
             </div>
             <CodePanel code={code.install} label="Install" panelKey="install" change={lastChange} />
             <CodePanel code={code.init} label="Initialize" panelKey="init" change={lastChange} />
-            <CodePanel code={code.usage} label="Usage" panelKey="usage" change={lastChange} />
             <CodePanel code={code.perItem} label="Per-Item" panelKey="perItem" change={lastChange} />
+            <CodePanel code={code.usage} label="Usage" panelKey="usage" change={lastChange} />
             {code.sw && <CodePanel code={code.sw} label="Service Worker (sw.js)" panelKey="sw" change={lastChange} />}
           </div>
         </div>
