@@ -14,23 +14,33 @@ typedef void* mc_session_t;
 /*
  * Retry configuration is expressed as a JSON string and applied identically at
  * the cache level (mc_config_t.retry_config_json) and per-request level
- * (mc_get_options_t.retry_config_json). Hosts perform any shallow-merging
+ * (mc_get_options_t.retry_config_json). Hosts perform any per-lane merging
  * (cache ← item) before building the JSON payload.
  *
- * Schema (all fields optional; defaults match those in retry_policy.h):
+ * Two independent lane objects, each with its own `enabled` switch and
+ * backoff curve. Schema (all fields optional; defaults match retry_policy.h):
  *   {
- *     "enabled": true,
- *     "maxRetries": 0,                  // HTTP-error retry budget
- *     "backoff": "exponential",        // "fixed" | "exponential" | "linear"
- *     "backoffDelay": 1000,             // ms
- *     "maxBackoffDelay": 60000,         // ms; 0 = no clamp
- *     "backoffJitter": 0.2,             // ±fraction; 0 = deterministic
- *     "retryOnReconnect": true,
- *     "reconnectWaitMs": -1,            // -1 = unbounded, 0 = fail fast, >0 = ms
- *     "maxReconnectRetries": -1,        // -1 = unbounded, 0 = off, >0 = cap
- *     "perStatusCode": {                // optional HTTP-status overrides
- *       "429": { "retry": true, "backoffMs": 5000, "maxRetries": 10 },
- *       "500": { "retry": false }
+ *     "http": {                          // completed request, retryable status
+ *       "enabled": false,                // default OFF — opt in explicitly
+ *       "maxRetries": 3,                 // budget once enabled
+ *       "backoff": "exponential",        // "fixed" | "exponential" | "linear"
+ *       "backoffDelayMs": 1000,          // ms
+ *       "maxBackoffDelayMs": 60000,      // ms; 0 = no clamp
+ *       "backoffJitter": 0.2,            // ±fraction; 0 = deterministic
+ *       "perStatusCode": {               // optional HTTP-status overrides
+ *         "429": { "retry": true, "backoffMs": 5000, "maxRetries": 10 },
+ *         "500": { "retry": false }
+ *       }
+ *     },
+ *     "transport": {                     // request never completed (offline/DNS/reset)
+ *       "enabled": true,                 // default ON
+ *       "maxRetries": 3,                 // -1 = unbounded, 0 = off, >0 = cap
+ *       "waitForReconnect": true,        // park on `online` before retrying
+ *       "reconnectWaitMs": -1,           // -1 = unbounded, 0 = fail fast, >0 = ms
+ *       "backoff": "exponential",
+ *       "backoffDelayMs": 1000,
+ *       "maxBackoffDelayMs": 60000,
+ *       "backoffJitter": 0.2
  *     }
  *   }
  *

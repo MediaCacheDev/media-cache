@@ -360,14 +360,14 @@ TEST_F(MediaCacheTest, GetReusedSignedUrl403FailsFastEvenWhenPolicyRetries403) {
     const std::string urlB = "https://cdn.example.com/asset2.mp4?sig=B";
 
     RetryPolicy policy;
-    policy.enabled = true;
-    policy.maxRetries = 3;
-    policy.backoff = BackoffStrategy::Fixed;
-    policy.backoffDelayMs = 1;
-    policy.backoffJitter = 0.0;
+    policy.http.enabled = true;
+    policy.http.maxRetries = 3;
+    policy.http.backoff = BackoffStrategy::Fixed;
+    policy.http.backoffDelayMs = 1;
+    policy.http.backoffJitter = 0.0;
     StatusCodeRetryPolicy p403;
     p403.retry = true;  // app explicitly opts 403 into the retry budget
-    policy.perStatusCode[403] = p403;
+    policy.http.perStatusCode[403] = p403;
 
     int calls = 0;
     GetOptions opts;
@@ -436,14 +436,14 @@ TEST_F(MediaCacheTest, GetFreshSignedUrl403ObeysPerStatusRetryReusingFreshUrl) {
     const std::string urlA = "https://cdn.example.com/asset4.mp4?sig=A";
 
     RetryPolicy policy;
-    policy.enabled = true;
-    policy.maxRetries = 2;
-    policy.backoff = BackoffStrategy::Fixed;
-    policy.backoffDelayMs = 1;
-    policy.backoffJitter = 0.0;
+    policy.http.enabled = true;
+    policy.http.maxRetries = 2;
+    policy.http.backoff = BackoffStrategy::Fixed;
+    policy.http.backoffDelayMs = 1;
+    policy.http.backoffJitter = 0.0;
     StatusCodeRetryPolicy p403;
     p403.retry = true;
-    policy.perStatusCode[403] = p403;
+    policy.http.perStatusCode[403] = p403;
 
     int calls = 0;
     GetOptions opts;

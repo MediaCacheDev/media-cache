@@ -12,8 +12,8 @@ export type VideoDownloadMode = 'progressive' | 'full';
 export type RetryBackoff = 'fixed' | 'exponential' | 'linear';
 
 /**
- * Per-status-code retry override. Values shallow-merge onto the top-level
- * [RetryConfig]. Keyed by HTTP status code (e.g. `429`, `503`).
+ * Per-status-code retry override. Values sparse-merge onto the parent
+ * [HttpRetryConfig]. Keyed by HTTP status code (e.g. `429`, `503`).
  */
 export interface StatusCodeRetryConfig {
   /** Whether to retry on this status code. When `false`, fail immediately. */
@@ -25,25 +25,72 @@ export interface StatusCodeRetryConfig {
 }
 
 /**
- * Unified retry policy, identical shape at the cache level ([CacheConfig.retry])
- * and per-request ([GetOptions.retry]). See README §Retry for the full
- * two-lane design. Omitted fields inherit from the cache-level default via
- * shallow-merge in the native layer.
+ * HTTP-lane retry policy — retries for requests that **completed** but came
+ * back with a retryable HTTP error status (5xx / 408 / 429 by default,
+ * per-code overrides via `perStatusCode`).
+ *
+ * **Disabled by default** — opt in with `enabled: true`.
  */
-export interface RetryConfig {
-  // HTTP lane (status > 0). Default: disabled (`maxRetries: 0`).
+export interface HttpRetryConfig {
+  /** Lane switch. Default `false`. */
   enabled?: boolean;
+  /** Max retries once the lane is enabled. Default `3`. */
   maxRetries?: number;
+  /** Backoff curve. Default `'exponential'`. */
   backoff?: RetryBackoff;
-  backoffDelay?: number;
-  maxBackoffDelay?: number;
+  /** Base backoff in ms. Default `1000`. */
+  backoffDelayMs?: number;
+  /** Upper bound on any single backoff delay, in ms. Default `60000`. */
+  maxBackoffDelayMs?: number;
   /** Random ±jitter as fraction of the computed delay (0..1). Default: 0.2. */
   backoffJitter?: number;
-  // Transport lane (status == 0 / connectivity). Default: on, unbounded wait.
-  retryOnReconnect?: boolean;
-  reconnectWaitMs?: number;
-  maxReconnectRetries?: number;
+  /** Per-status overrides (only consulted when the lane is enabled). */
   perStatusCode?: Record<number, StatusCodeRetryConfig>;
+}
+
+/**
+ * Transport-lane retry policy — retries for requests that **never completed**
+ * (offline, DNS, TCP reset, timeout).
+ *
+ * **Enabled by default** with `waitForReconnect: true` and `maxRetries: 3`.
+ */
+export interface TransportRetryConfig {
+  /** Lane switch. Default `true`. */
+  enabled?: boolean;
+  /** Total cap on transport-lane retries. `-1` = unlimited; `0` = none. Default `3`. */
+  maxRetries?: number;
+  /**
+   * When `true` (default), transport failures wait for an `online` event
+   * between retries (bounded by `reconnectWaitMs`). When `false`, retries
+   * just sleep the backoff curve.
+   */
+  waitForReconnect?: boolean;
+  /** Milliseconds to wait for one `online` event. `-1` = unbounded (default). */
+  reconnectWaitMs?: number;
+  /** Backoff curve. Default `'exponential'`. */
+  backoff?: RetryBackoff;
+  /** Base backoff in ms. Default `1000`. */
+  backoffDelayMs?: number;
+  /** Upper bound on any single backoff delay, in ms. Default `60000`. */
+  maxBackoffDelayMs?: number;
+  /** Random ±jitter as fraction of the computed delay (0..1). Default: 0.2. */
+  backoffJitter?: number;
+}
+
+/**
+ * Two-lane retry policy, identical shape at the cache level
+ * ([CacheConfig.retry]) and per-request ([GetOptions.retry]). See README
+ * §Retry for the full design. The lanes are fully independent:
+ * - `http` — retryable HTTP error statuses. **Off by default.**
+ * - `transport` — connectivity failures with optional wait-for-online.
+ *   **On by default.**
+ *
+ * Omitted fields inherit from the cache-level default via per-lane sparse
+ * merge in the native layer.
+ */
+export interface RetryConfig {
+  http?: HttpRetryConfig;
+  transport?: TransportRetryConfig;
 }
 
 export type EvictionPolicyType = 'lru' | 'lfu' | 'decay' | (string & {});
@@ -235,8 +282,8 @@ export interface CacheConfigBase {
   debug?: boolean;
   /**
    * Retry policy. Omit to use native defaults:
-   * HTTP lane off (`maxRetries: 0` — server errors are not blindly retried),
-   * transport lane on (`retryOnReconnect: true`, unbounded wait).
+   * HTTP lane off (server errors are not blindly retried),
+   * transport lane on (`waitForReconnect: true`, `maxRetries: 3`).
    */
   retry?: RetryConfig;
 

@@ -1,4 +1,9 @@
-import type { RetryConfig, StatusCodeRetryConfig } from "./types.js";
+import type {
+  RetryConfig,
+  HttpRetryConfig,
+  TransportRetryConfig,
+  StatusCodeRetryConfig,
+} from "./types.js";
 import { createNamespacedLogger } from "./log.js";
 import {
   NetworkTimeoutError,
@@ -9,26 +14,42 @@ import {
 
 const log = createNamespacedLogger("retry");
 
-/**
- * Fully-resolved retry options (all fields populated with concrete defaults).
- * Shape mirrors the C++ `RetryPolicy` struct so per-field semantics are
- * identical across JS and native. Internal — consumers use `RetryConfig`.
- */
-export interface RetryOptions {
+type BackoffKind = "fixed" | "exponential" | "linear";
+
+/** Fully-resolved HTTP-lane options (all fields concrete). */
+export interface HttpRetryOptions {
   enabled: boolean;
-  // HTTP lane
   maxRetries: number;
-  backoff: "fixed" | "exponential" | "linear";
-  backoffDelay: number;
-  maxBackoffDelay: number;
+  backoff: BackoffKind;
+  backoffDelayMs: number;
+  maxBackoffDelayMs: number;
   backoffJitter: number;
-  // Transport / reconnect lane
-  retryOnReconnect: boolean;
+  perStatusCode?: Record<number, StatusCodeRetryConfig>;
+}
+
+/** Fully-resolved transport-lane options (all fields concrete). */
+export interface TransportRetryOptions {
+  enabled: boolean;
+  /** Total cap on transport-lane retries. -1 = unbounded; 0 = none. */
+  maxRetries: number;
+  waitForReconnect: boolean;
   /** ms. -1 = wait indefinitely for connectivity. */
   reconnectWaitMs: number;
-  /** Total cap on transport-lane retries. -1 = unbounded; 0 = no transport retries. */
-  maxReconnectRetries: number;
-  perStatusCode?: Record<number, StatusCodeRetryConfig>;
+  backoff: BackoffKind;
+  backoffDelayMs: number;
+  maxBackoffDelayMs: number;
+  backoffJitter: number;
+}
+
+/**
+ * Fully-resolved retry options (all fields populated with concrete defaults).
+ * Two independent lanes — shape mirrors the C++ `RetryPolicy` struct so
+ * per-field semantics are identical across JS and native. Internal —
+ * consumers use `RetryConfig`.
+ */
+export interface RetryOptions {
+  http: HttpRetryOptions;
+  transport: TransportRetryOptions;
 }
 
 /** Retry lifecycle events. Mirrors C++ `RetryEventKind`. */
@@ -55,87 +76,132 @@ export type RetryEventCallback = (event: RetryEvent) => void;
 
 /**
  * Canonical defaults. Matches the C++ `RetryPolicy` defaults:
- *   - HTTP lane off (`maxRetries: 0`) — no blind retries on 4xx/5xx.
- *   - Transport lane on (`retryOnReconnect: true`) with a bounded retry cap
- *     (`maxReconnectRetries: 3`) and unbounded patience for the `online`
- *     event itself (`reconnectWaitMs: -1`).
+ *   - HTTP lane **off** (`http.enabled: false`) — no blind retries on
+ *     4xx/5xx. Once enabled, `maxRetries` defaults to 3.
+ *   - Transport lane **on** (`transport.enabled: true`) with a bounded retry
+ *     cap (`maxRetries: 3`), wait-for-reconnect, and unbounded patience for
+ *     the `online` event itself (`reconnectWaitMs: -1`).
  */
-const DEFAULT_RETRY: RetryOptions = {
-  enabled: true,
-  maxRetries: 0,
+export const DEFAULT_HTTP_RETRY: HttpRetryOptions = {
+  enabled: false,
+  maxRetries: 3,
   backoff: "exponential",
-  backoffDelay: 1000,
-  maxBackoffDelay: 60_000,
+  backoffDelayMs: 1000,
+  maxBackoffDelayMs: 60_000,
   backoffJitter: 0.2,
-  retryOnReconnect: true,
-  reconnectWaitMs: -1,
-  maxReconnectRetries: 3,
 };
 
-/**
- * Merge a partial `RetryConfig` onto an existing `RetryOptions` without
- * copying `undefined` fields. Fields left `undefined` on the overlay
- * inherit from `base`.
- */
-function applyOverlay(base: RetryOptions, overlay: RetryConfig | undefined): RetryOptions {
-  if (!overlay) return base;
-  const merged: RetryOptions = { ...base };
-  if (overlay.enabled !== undefined) merged.enabled = overlay.enabled;
-  if (overlay.maxRetries !== undefined) merged.maxRetries = overlay.maxRetries;
-  if (overlay.backoff !== undefined) merged.backoff = overlay.backoff;
-  if (overlay.backoffDelay !== undefined) merged.backoffDelay = overlay.backoffDelay;
-  if (overlay.maxBackoffDelay !== undefined) merged.maxBackoffDelay = overlay.maxBackoffDelay;
-  if (overlay.backoffJitter !== undefined) merged.backoffJitter = overlay.backoffJitter;
-  if (overlay.retryOnReconnect !== undefined) merged.retryOnReconnect = overlay.retryOnReconnect;
-  if (overlay.reconnectWaitMs !== undefined) merged.reconnectWaitMs = overlay.reconnectWaitMs;
-  if (overlay.maxReconnectRetries !== undefined) merged.maxReconnectRetries = overlay.maxReconnectRetries;
-  if (overlay.perStatusCode !== undefined) {
-    merged.perStatusCode = { ...(base.perStatusCode ?? {}), ...overlay.perStatusCode };
+export const DEFAULT_TRANSPORT_RETRY: TransportRetryOptions = {
+  enabled: true,
+  maxRetries: 3,
+  waitForReconnect: true,
+  reconnectWaitMs: -1,
+  backoff: "exponential",
+  backoffDelayMs: 1000,
+  maxBackoffDelayMs: 60_000,
+  backoffJitter: 0.2,
+};
+
+function overlayHttp(base: HttpRetryOptions, o: HttpRetryConfig | undefined): HttpRetryOptions {
+  if (!o) return base;
+  const merged: HttpRetryOptions = { ...base };
+  if (o.enabled !== undefined) merged.enabled = o.enabled;
+  if (o.maxRetries !== undefined) merged.maxRetries = o.maxRetries;
+  if (o.backoff !== undefined) merged.backoff = o.backoff;
+  if (o.backoffDelayMs !== undefined) merged.backoffDelayMs = o.backoffDelayMs;
+  if (o.maxBackoffDelayMs !== undefined) merged.maxBackoffDelayMs = o.maxBackoffDelayMs;
+  if (o.backoffJitter !== undefined) merged.backoffJitter = o.backoffJitter;
+  if (o.perStatusCode !== undefined) {
+    merged.perStatusCode = { ...(base.perStatusCode ?? {}), ...o.perStatusCode };
   }
   return merged;
 }
 
+function overlayTransport(
+  base: TransportRetryOptions,
+  o: TransportRetryConfig | undefined
+): TransportRetryOptions {
+  if (!o) return base;
+  const merged: TransportRetryOptions = { ...base };
+  if (o.enabled !== undefined) merged.enabled = o.enabled;
+  if (o.maxRetries !== undefined) merged.maxRetries = o.maxRetries;
+  if (o.waitForReconnect !== undefined) merged.waitForReconnect = o.waitForReconnect;
+  if (o.reconnectWaitMs !== undefined) merged.reconnectWaitMs = o.reconnectWaitMs;
+  if (o.backoff !== undefined) merged.backoff = o.backoff;
+  if (o.backoffDelayMs !== undefined) merged.backoffDelayMs = o.backoffDelayMs;
+  if (o.maxBackoffDelayMs !== undefined) merged.maxBackoffDelayMs = o.maxBackoffDelayMs;
+  if (o.backoffJitter !== undefined) merged.backoffJitter = o.backoffJitter;
+  return merged;
+}
+
+/**
+ * Merge a partial `RetryConfig` onto an existing `RetryOptions` without
+ * copying `undefined` fields — per-lane, per-field. Fields left `undefined`
+ * on the overlay inherit from `base`.
+ */
+function applyOverlay(base: RetryOptions, overlay: RetryConfig | undefined): RetryOptions {
+  if (!overlay) return base;
+  return {
+    http: overlayHttp(base.http, overlay.http),
+    transport: overlayTransport(base.transport, overlay.transport),
+  };
+}
+
 /**
  * Resolve per-request + cache-level retry configs into a fully populated
- * `RetryOptions` object. Returns `null` only when retries are fully disabled
- * (`enabled: false`) — otherwise returns a valid options object even when
- * `maxRetries: 0`, because the transport lane can still fire on reconnect.
+ * `RetryOptions` object. Returns `null` only when **both lanes** are
+ * disabled — otherwise returns a valid options object; each lane's branch
+ * inside `withRetry` checks its own `enabled` flag.
  */
 export function resolveRetryOptions(
   perRequest: RetryConfig | undefined,
   globalConfig: RetryConfig | undefined
 ): RetryOptions | null {
-  const withGlobal = applyOverlay(DEFAULT_RETRY, globalConfig);
+  const defaults: RetryOptions = {
+    http: DEFAULT_HTTP_RETRY,
+    transport: DEFAULT_TRANSPORT_RETRY,
+  };
+  const withGlobal = applyOverlay(defaults, globalConfig);
   const resolved = applyOverlay(withGlobal, perRequest);
-  if (resolved.enabled === false) return null;
+  if (!resolved.http.enabled && !resolved.transport.enabled) return null;
   return resolved;
 }
 
-function rawBackoff(attempt: number, options: RetryOptions, statusCode?: number): number {
-  if (statusCode && options.perStatusCode?.[statusCode]?.backoffMs != null) {
-    return options.perStatusCode[statusCode].backoffMs!;
+/** The backoff-curve subset both lane option shapes share. */
+export interface BackoffParams {
+  backoff: BackoffKind;
+  backoffDelayMs: number;
+  maxBackoffDelayMs: number;
+  backoffJitter: number;
+  perStatusCode?: Record<number, StatusCodeRetryConfig>;
+}
+
+function rawBackoff(attempt: number, lane: BackoffParams, statusCode?: number): number {
+  if (statusCode && lane.perStatusCode?.[statusCode]?.backoffMs != null) {
+    return lane.perStatusCode[statusCode].backoffMs!;
   }
-  switch (options.backoff) {
+  switch (lane.backoff) {
     case "fixed":
-      return options.backoffDelay;
+      return lane.backoffDelayMs;
     case "linear":
-      return options.backoffDelay * (attempt + 1);
+      return lane.backoffDelayMs * (attempt + 1);
     case "exponential":
-      return options.backoffDelay * Math.pow(2, attempt);
+      return lane.backoffDelayMs * Math.pow(2, attempt);
   }
 }
 
 /**
- * Compute the final backoff delay for `attempt`, applying the `maxBackoffDelay`
- * clamp and ±`backoffJitter`. Deterministic when `backoffJitter === 0`.
+ * Compute the final backoff delay for `attempt` on one lane, applying the
+ * `maxBackoffDelayMs` clamp and ±`backoffJitter`. Deterministic when
+ * `backoffJitter === 0`.
  */
-export function computeDelay(attempt: number, options: RetryOptions, statusCode?: number): number {
-  let delay = rawBackoff(attempt, options, statusCode);
-  if (options.maxBackoffDelay > 0 && delay > options.maxBackoffDelay) {
-    delay = options.maxBackoffDelay;
+export function computeDelay(attempt: number, lane: BackoffParams, statusCode?: number): number {
+  let delay = rawBackoff(attempt, lane, statusCode);
+  if (lane.maxBackoffDelayMs > 0 && delay > lane.maxBackoffDelayMs) {
+    delay = lane.maxBackoffDelayMs;
   }
-  if (options.backoffJitter > 0 && delay > 0) {
-    const j = Math.max(0, Math.min(1, options.backoffJitter));
+  if (lane.backoffJitter > 0 && delay > 0) {
+    const j = Math.max(0, Math.min(1, lane.backoffJitter));
     const factor = 1 + (Math.random() * 2 - 1) * j;
     delay = Math.max(0, Math.round(delay * factor));
   }
@@ -189,10 +255,10 @@ const TRANSPORT_ERRNO = new Set([
  * application-level rejection that happens to lack a status code.
  *
  * Conservative on purpose: anything we can't positively identify as
- * transport falls through to the HTTP lane. With the default
- * `maxRetries: 0`, that means unknown rejections fail fast — which matches
- * how almost every consumer expects `cache.get()` to behave when the user
- * has opted out of HTTP retries.
+ * transport falls through to the HTTP lane. With the HTTP lane disabled by
+ * default, that means unknown rejections fail fast — which matches how
+ * almost every consumer expects `cache.get()` to behave when the user has
+ * not opted in to HTTP retries.
  *
  * Recognises:
  *   - `NetworkTimeoutError` / `OfflineError` (our own markers).
@@ -256,8 +322,8 @@ export function isTransportLike(error: unknown): boolean {
  *   - other 4xx       → not retryable
  *   - overridden by `perStatusCode[code].retry`
  */
-function isRetryableStatus(code: number, options: RetryOptions): boolean {
-  const perStatus = options.perStatusCode?.[code];
+function isRetryableStatus(code: number, http: HttpRetryOptions): boolean {
+  const perStatus = http.perStatusCode?.[code];
   if (perStatus?.retry !== undefined) return perStatus.retry;
   if (code === 408 || code === 429 || code >= 500) return true;
   if (code >= 400 && code < 500) return false;
@@ -276,9 +342,10 @@ function classify(error: unknown): { lane: Lane; status?: number } {
   if (status) return { lane: "http", status };
   // No status — only park on the transport lane if we can positively
   // identify a connectivity failure. Otherwise fall through to the HTTP
-  // lane with `status: undefined`; under the default `maxRetries: 0` the
-  // loop exits on first attempt and the error propagates immediately,
-  // which is what consumers expect for application-level rejections.
+  // lane with `status: undefined`; with the HTTP lane disabled (the
+  // default) the loop exits on first attempt and the error propagates
+  // immediately, which is what consumers expect for application-level
+  // rejections.
   if (isTransportLike(error)) return { lane: "transport" };
   return { lane: "http" };
 }
@@ -378,17 +445,21 @@ function mergeAbortSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal | unde
 }
 
 /**
- * Core retry loop. Implements the two-lane model:
+ * Core retry loop. Implements the two-lane model with fully independent
+ * per-lane configuration:
  *
- *   - HTTP lane   (error with a status code): capped by `maxRetries` and
- *                 `perStatusCode[code].maxRetries`, backoff + jitter applied.
- *   - Transport lane (no status, e.g. offline/DNS): capped by
- *                 `maxReconnectRetries` (-1 = unbounded). When
- *                 `retryOnReconnect: true` and the runtime reports offline,
- *                 we additionally park on the `"online"` event up to
- *                 `reconnectWaitMs` (-1 = forever) before each retry.
- *                 In every case we sleep the backoff curve before re-running
- *                 the operation — so a misbehaving fetch can't spin a tight
+ *   - HTTP lane   (error with a status code): gated by `http.enabled`,
+ *                 capped by `http.maxRetries` and
+ *                 `http.perStatusCode[code].maxRetries`, with the HTTP
+ *                 lane's own backoff + jitter curve.
+ *   - Transport lane (no status, e.g. offline/DNS): gated by
+ *                 `transport.enabled`, capped by `transport.maxRetries`
+ *                 (-1 = unbounded). When `transport.waitForReconnect: true`
+ *                 and the runtime reports offline, we additionally park on
+ *                 the `"online"` event up to `transport.reconnectWaitMs`
+ *                 (-1 = forever) before each retry. In every case we sleep
+ *                 the transport lane's backoff curve before re-running the
+ *                 operation — so a misbehaving fetch can't spin a tight
  *                 zero-delay loop, and reconnect storms don't thunder-herd.
  *
  * `AbortedError` / `AbortError` short-circuits every lane. Both `signal` and
@@ -417,18 +488,19 @@ export async function withRetry<T>(
       if (lane === "abort") throw lastError;
 
       if (lane === "http") {
-        if (!options.enabled) throw lastError;
+        const http = options.http;
+        if (!http.enabled) throw lastError;
         const code = status!;
-        if (!isRetryableStatus(code, options)) throw lastError;
+        if (!isRetryableStatus(code, http)) throw lastError;
 
-        const perStatusMax = options.perStatusCode?.[code]?.maxRetries;
-        const maxForThis = perStatusMax !== undefined ? perStatusMax : options.maxRetries;
+        const perStatusMax = http.perStatusCode?.[code]?.maxRetries;
+        const maxForThis = perStatusMax !== undefined ? perStatusMax : http.maxRetries;
         if (httpAttempt >= maxForThis) {
           extras.onEvent?.({ kind: "exhausted", attempt: httpAttempt, delayMs: 0, statusCode: code, error: lastError });
           throw lastError;
         }
 
-        const delayMs = computeDelay(httpAttempt, options, code);
+        const delayMs = computeDelay(httpAttempt, http, code);
         extras.onEvent?.({
           kind: "scheduled",
           attempt: httpAttempt,
@@ -442,25 +514,23 @@ export async function withRetry<T>(
       }
 
       // lane === "transport"
-      if (!options.enabled) {
-        extras.onEvent?.({ kind: "exhausted", attempt: reconnectAttempt, delayMs: 0, error: lastError });
-        throw lastError;
-      }
-      // `maxReconnectRetries` is the single bound for transport-lane retries.
+      const transport = options.transport;
+      if (!transport.enabled) throw lastError;
+      // `transport.maxRetries` is the single bound for transport-lane retries.
       // 0 = no transport retries; -1 = unbounded; positive = exact cap.
-      if (options.maxReconnectRetries === 0) {
+      if (transport.maxRetries === 0) {
         extras.onEvent?.({ kind: "exhausted", attempt: reconnectAttempt, delayMs: 0, error: lastError });
         throw lastError;
       }
-      if (options.maxReconnectRetries > 0 && reconnectAttempt >= options.maxReconnectRetries) {
+      if (transport.maxRetries > 0 && reconnectAttempt >= transport.maxRetries) {
         extras.onEvent?.({ kind: "exhausted", attempt: reconnectAttempt, delayMs: 0, error: lastError });
         throw lastError;
       }
 
       // Optional wait-for-online phase. Only fires when the user opted in
       // *and* the runtime reports offline. When we're already online — or
-      // `retryOnReconnect: false` — we skip straight to the backoff sleep.
-      if (options.retryOnReconnect && !isOnline()) {
+      // `waitForReconnect: false` — we skip straight to the backoff sleep.
+      if (transport.waitForReconnect && !isOnline()) {
         extras.onEvent?.({
           kind: "reconnectWaiting",
           attempt: reconnectAttempt,
@@ -468,7 +538,7 @@ export async function withRetry<T>(
           error: lastError,
         });
         try {
-          await waitForOnline(combinedSignal, options.reconnectWaitMs);
+          await waitForOnline(combinedSignal, transport.reconnectWaitMs);
         } catch (waitError) {
           if (waitError instanceof AbortedError) throw waitError;
           extras.onEvent?.({
@@ -490,7 +560,7 @@ export async function withRetry<T>(
       // we don't stampede the server, and serves as the only delay between
       // retries when there's no online-wait phase. Uses the transport-attempt
       // curve — independent of the HTTP-lane attempt counter.
-      const delayMs = computeDelay(reconnectAttempt, options);
+      const delayMs = computeDelay(reconnectAttempt, transport);
       extras.onEvent?.({
         kind: "scheduled",
         attempt: reconnectAttempt,

@@ -575,31 +575,35 @@ void main() {
       await cache.init(CacheConfig(
         basePath: '/tmp',
         retry: const RetryConfig(
-          maxRetries: 2,
-          backoff: RetryBackoff.linear,
-          backoffDelayMs: 500,
-          maxBackoffDelayMs: 10000,
-          backoffJitter: 0.3,
-          retryOnReconnect: false,
-          perStatusCode: {
-            503: StatusCodeRetryConfig(
-              retry: true,
-              maxRetries: 5,
-              backoffMs: 2000,
-            ),
-          },
+          http: HttpRetryConfig(
+            maxRetries: 2,
+            backoff: RetryBackoff.linear,
+            backoffDelayMs: 500,
+            maxBackoffDelayMs: 10000,
+            backoffJitter: 0.3,
+            perStatusCode: {
+              503: StatusCodeRetryConfig(
+                retry: true,
+                maxRetries: 5,
+                backoffMs: 2000,
+              ),
+            },
+          ),
+          transport: TransportRetryConfig(waitForReconnect: false),
         ),
       ));
 
       final arg = log[0].arguments['retryConfigJson'] as String;
       final decoded = jsonDecode(arg) as Map<String, dynamic>;
-      expect(decoded['maxRetries'], 2);
-      expect(decoded['backoff'], 'linear');
-      expect(decoded['backoffDelay'], 500);
-      expect(decoded['maxBackoffDelay'], 10000);
-      expect(decoded['backoffJitter'], 0.3);
-      expect(decoded['retryOnReconnect'], false);
-      expect((decoded['perStatusCode'] as Map)['503'], {
+      final http = decoded['http'] as Map<String, dynamic>;
+      expect(http['maxRetries'], 2);
+      expect(http['backoff'], 'linear');
+      expect(http['backoffDelayMs'], 500);
+      expect(http['maxBackoffDelayMs'], 10000);
+      expect(http['backoffJitter'], 0.3);
+      final transport = decoded['transport'] as Map<String, dynamic>;
+      expect(transport['waitForReconnect'], false);
+      expect((http['perStatusCode'] as Map)['503'], {
         'retry': true,
         'backoffMs': 2000,
         'maxRetries': 5,
@@ -612,12 +616,13 @@ void main() {
         'src': '', 'fromCache': false, 'sizeBytes': 0,
       });
       await cache.get('https://x', const GetOptions(
-        retry: RetryConfig(maxRetries: 7, enabled: true),
+        retry: RetryConfig(http: HttpRetryConfig(maxRetries: 7, enabled: true)),
       ));
       final arg = log[0].arguments['retryConfigJson'] as String;
       final decoded = jsonDecode(arg) as Map<String, dynamic>;
-      expect(decoded['maxRetries'], 7);
-      expect(decoded['enabled'], true);
+      final http = decoded['http'] as Map<String, dynamic>;
+      expect(http['maxRetries'], 7);
+      expect(http['enabled'], true);
     });
 
     test('CacheConfig.retry null omits retryConfigJson', () async {
@@ -743,9 +748,11 @@ void main() {
         Uint8List.fromList([1]),
         const PutOptions(
           retry: RetryConfig(
-            maxRetries: 4,
-            backoff: RetryBackoff.exponential,
-            backoffDelayMs: 250,
+            http: HttpRetryConfig(
+              maxRetries: 4,
+              backoff: RetryBackoff.exponential,
+              backoffDelayMs: 250,
+            ),
           ),
         ),
       );
@@ -753,9 +760,10 @@ void main() {
       final call = log.firstWhere((c) => c.method == 'put');
       final json = call.arguments['retryConfigJson'] as String;
       final decoded = jsonDecode(json) as Map<String, dynamic>;
-      expect(decoded['maxRetries'], 4);
-      expect(decoded['backoff'], 'exponential');
-      expect(decoded['backoffDelay'], 250);
+      final http = decoded['http'] as Map<String, dynamic>;
+      expect(http['maxRetries'], 4);
+      expect(http['backoff'], 'exponential');
+      expect(http['backoffDelayMs'], 250);
     });
 
     test('put throws StateError when native returns null', () async {

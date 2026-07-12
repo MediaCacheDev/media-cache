@@ -647,11 +647,16 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
         val retryConfigJson = call.argument<String>("retryConfigJson")
         // Preserve the existing Flutter-Android policy: allocate a connectivity
-        // observer only when a retry config is present and doesn't explicitly
-        // disable reconnect waiting.
-        val wantsReconnectObserver = retryConfigJson == null ||
-            !retryConfigJson.contains("\"retryOnReconnect\":false")
-        val connectivityPtr = if (retryConfigJson != null && wantsReconnectObserver) {
+        // observer only when a retry config is present and its transport lane
+        // doesn't explicitly disable reconnect waiting (both default to on).
+        val wantsReconnectObserver = retryConfigJson != null && run {
+            val transport = try {
+                org.json.JSONObject(retryConfigJson).optJSONObject("transport")
+            } catch (_: Exception) { null }
+            (transport?.optBoolean("enabled", true) ?: true) &&
+                (transport?.optBoolean("waitForReconnect", true) ?: true)
+        }
+        val connectivityPtr = if (wantsReconnectObserver) {
             NativeBridge.createConnectivityObserver()
         } else 0L
 

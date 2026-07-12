@@ -450,19 +450,28 @@ const cache = createMediaCache({
   cacheProgressIntervalMs: 100,                        // min ms between cacheProgress (streamed-write) emits per key
   cacheProgressMinBytes: 0,                            // min byte advance between cacheProgress emits (0 = disabled)
 
-  // ── Retry policy (two-lane: HTTP + transport) ───────────────────────
+  // ── Retry policy (two independent lanes: HTTP + transport) ──────────
   retry: {
-    enabled: true,                                     // master switch
-    maxRetries: 0,                                     // HTTP lane — explicit opt-in (server errors are NOT blindly retried)
-    backoff: "exponential",                            // "fixed" | "exponential" | "linear"
-    backoffDelay: 1000,                                // ms — base delay
-    maxBackoffDelay: 60_000,                           // ms — ceiling per retry
-    backoffJitter: 0.2,                                // 0..1 — ±fraction added on top of backoff
-    retryOnReconnect: true,                            // transport lane — wait for online before retrying
-    reconnectWaitMs: -1,                               // ms; -1 = unbounded patience
-    maxReconnectRetries: 3,                            // bound on transport-lane retries; -1 = unbounded
-    perStatusCode: {
-      // 429: { retry: true, backoffMs: 5000, maxRetries: 10 },  // example — opt 429 into the retry lane
+    http: {                                            // HTTP-error lane (5xx / 408 / 429) — OFF by default
+      enabled: false,                                  // explicit opt-in (server errors are NOT blindly retried)
+      maxRetries: 3,                                   // cap once enabled
+      backoff: "exponential",                          // "fixed" | "exponential" | "linear"
+      backoffDelayMs: 1000,                            // ms — base delay
+      maxBackoffDelayMs: 60_000,                       // ms — ceiling per retry
+      backoffJitter: 0.2,                              // 0..1 — ±fraction added on top of backoff
+      perStatusCode: {
+        // 429: { retry: true, backoffMs: 5000, maxRetries: 10 },  // example — opt 429 into the retry lane
+      },
+    },
+    transport: {                                       // connectivity lane (offline / DNS / timeout) — ON by default
+      enabled: true,
+      maxRetries: 3,                                   // bound on transport-lane retries; -1 = unbounded, 0 = off
+      waitForReconnect: true,                          // wait for online before retrying
+      reconnectWaitMs: -1,                             // ms; -1 = unbounded patience
+      backoff: "exponential",                          // its own backoff curve, independent of http.*
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60_000,
+      backoffJitter: 0.2,
     },
   },
 
@@ -522,9 +531,9 @@ const cache = createMediaCache({
 
 ### Per-request options (Vanilla JS / TypeScript)
 
-Every field is optional and falls back to the cache-level default. The
-`retry` block shallow-merges onto `MediaCacheConfig.retry` (omitted fields
-inherit).
+Every field is optional and falls back to the cache-level default. Each lane
+of the `retry` block sparse-merges onto the matching lane of
+`MediaCacheConfig.retry` (omitted fields inherit).
 
 ```typescript
 const result = await cache.get("https://cdn.example.com/hero.jpg", {
@@ -558,10 +567,13 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   // "Per-handle events" below. This avoids paying for progress when nobody
   // listens, and supports throttling (every / deltaPercent / deltaBytes).
 
-  // ── Retry override (shallow-merged onto cache.retry) ──────────────
+  // ── Retry override (sparse-merged per lane onto cache.retry) ──────
   retry: {
-    maxRetries: 2,
-    perStatusCode: { 429: { retry: true, backoffMs: 5000 } },
+    http: {
+      enabled: true,
+      maxRetries: 2,
+      perStatusCode: { 429: { retry: true, backoffMs: 5000 } },
+    },
   },
 })
 ```
@@ -795,7 +807,7 @@ function Clip() {
       source={{ key: "my-clip", url: "https://cdn.example.com/clip.mp4" }}
       // Full get() passthrough: retry / strategy / ttl / tags / priority /
       // pinned / headers / resolveSignedUrl / …
-      options={{ strategy: "cache-first", retry: { maxRetries: 3 } }}
+      options={{ strategy: "cache-first", retry: { http: { enabled: true, maxRetries: 3 } } }}
       controls
     />
   );
@@ -1104,22 +1116,31 @@ const backend = createNativeBackend({
   cacheProgressIntervalMs: 100,                        // min ms between cacheProgress (streamed-write) emits per key
   cacheProgressMinBytes: 0,                            // min byte advance between cacheProgress emits (0 = disabled)
 
-  // ── Retry policy (two-lane: HTTP + transport) ─────────────────────
+  // ── Retry policy (two independent lanes: HTTP + transport) ────────
   retry: {
-    enabled: true,
-    maxRetries: 0,                                     // HTTP lane — explicit opt-in
-    backoff: "exponential",                            // "fixed" | "exponential" | "linear"
-    backoffDelay: 1000,
-    maxBackoffDelay: 60_000,
-    backoffJitter: 0.2,
-    retryOnReconnect: true,                            // wait for online before retrying transport failures
-    reconnectWaitMs: -1,                               // -1 = unbounded
-    maxReconnectRetries: 3,                            // -1 = unbounded
-    perStatusCode: {
-      // "429": { retry: true, backoffMs: 5000, maxRetries: 10 },
-      //         (3-field `StatusCodeRetryConfig` shape, identical across every
-      //         binding — the C++ engine only consumes `retry`/`backoffMs`/
-      //         `maxRetries` per-status; transport-lane fields don't apply.)
+    http: {                                            // OFF by default — explicit opt-in
+      enabled: false,
+      maxRetries: 3,
+      backoff: "exponential",                          // "fixed" | "exponential" | "linear"
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60_000,
+      backoffJitter: 0.2,
+      perStatusCode: {
+        // "429": { retry: true, backoffMs: 5000, maxRetries: 10 },
+        //         (3-field `StatusCodeRetryConfig` shape, identical across every
+        //         binding — the C++ engine only consumes `retry`/`backoffMs`/
+        //         `maxRetries` per-status.)
+      },
+    },
+    transport: {                                       // ON by default
+      enabled: true,
+      maxRetries: 3,                                   // -1 = unbounded, 0 = off
+      waitForReconnect: true,                          // wait for online before retrying transport failures
+      reconnectWaitMs: -1,                             // -1 = unbounded
+      backoff: "exponential",
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60_000,
+      backoffJitter: 0.2,
     },
   },
 
@@ -1158,8 +1179,8 @@ const backend = createNativeBackend({
 
 ### Per-request options (React Native)
 
-Every field optional. Item-level `retry` shallow-merges onto cache-level
-`retry`.
+Every field optional. Item-level `retry` sparse-merges per lane onto
+cache-level `retry`.
 
 ```typescript
 const result = await cache.get("https://cdn.example.com/hero.jpg", {
@@ -1173,7 +1194,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   headers: {},
   priority: "normal",                                  // "high" | "normal" | "low" | "background"
   resolveSignedUrl: undefined,
-  retry: { maxRetries: 2 },                            // shallow-merge onto cache.retry
+  retry: { http: { enabled: true, maxRetries: 2 } },   // sparse-merge per lane onto cache.retry
 })
 ```
 
@@ -1314,18 +1335,27 @@ final cache = MediaCache(
     cacheProgressIntervalMs: 100,                     // min ms between cacheProgress (streamed-write) emits per key
     cacheProgressMinBytes: 0,                         // min byte advance between cacheProgress emits (0 = disabled)
 
-    // ── Retry policy (two-lane: HTTP + transport) ───────────────────
+    // ── Retry policy (two independent lanes: HTTP + transport) ──────
     retry: const RetryConfig(
-      enabled: true,
-      maxRetries: 0,                                  // HTTP lane — explicit opt-in
-      backoff: RetryBackoff.exponential,              // fixed | exponential | linear
-      backoffDelayMs: 1000,
-      maxBackoffDelayMs: 60000,
-      backoffJitter: 0.2,
-      retryOnReconnect: true,                         // wait for online before retrying transport failures
-      reconnectWaitMs: -1,                            // -1 = unbounded
-      maxReconnectRetries: 3,                         // -1 = unbounded
-      // perStatusCode: { 429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10) },
+      http: HttpRetryConfig(                          // OFF by default — explicit opt-in
+        enabled: false,
+        maxRetries: 3,
+        backoff: RetryBackoff.exponential,            // fixed | exponential | linear
+        backoffDelayMs: 1000,
+        maxBackoffDelayMs: 60000,
+        backoffJitter: 0.2,
+        // perStatusCode: { 429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10) },
+      ),
+      transport: TransportRetryConfig(                // ON by default
+        enabled: true,
+        maxRetries: 3,                                // -1 = unbounded, 0 = off
+        waitForReconnect: true,                       // wait for online before retrying transport failures
+        reconnectWaitMs: -1,                          // -1 = unbounded
+        backoff: RetryBackoff.exponential,
+        backoffDelayMs: 1000,
+        maxBackoffDelayMs: 60000,
+        backoffJitter: 0.2,
+      ),
     ),
 
     // ── Eviction ────────────────────────────────────────────────────
@@ -1367,8 +1397,8 @@ final cache = MediaCache(
 
 ### Per-request options (Flutter)
 
-Every field optional. Item-level `retry` shallow-merges onto cache-level
-`retry`.
+Every field optional. Item-level `retry` sparse-merges per lane onto
+cache-level `retry`.
 
 ```dart
 final result = await cache.get(url, options: GetOptions(
@@ -1380,7 +1410,7 @@ final result = await cache.get(url, options: GetOptions(
   tags: const [],
   headers: const {},
   resolveSignedUrl: null,
-  retry: null,                                        // RetryConfig — shallow-merge onto cache.retry
+  retry: null,                                        // RetryConfig — sparse-merge per lane onto cache.retry
   pinned: false,                                      // survive eviction
   priority: DownloadPriority.normal,                  // high | normal | low | background
 ));
@@ -2043,18 +2073,27 @@ const { cacheId } = await MediaCache.create({
     cacheProgressIntervalMs: 100,                        // min ms between cacheProgress (streamed-write) emits per key
     cacheProgressMinBytes: 0,                            // min byte advance between cacheProgress emits (0 = disabled)
 
-    // ── Retry policy (two-lane: HTTP + transport) ─────────────────────
+    // ── Retry policy (two independent lanes: HTTP + transport) ────────
     retry: {
-      enabled: true,
-      maxRetries: 0,                                     // HTTP lane — explicit opt-in
-      backoff: 'exponential',                            // 'fixed' | 'exponential' | 'linear'
-      backoffDelay: 1000,
-      maxBackoffDelay: 60_000,
-      backoffJitter: 0.2,
-      retryOnReconnect: true,                            // wait for online before retrying transport failures
-      reconnectWaitMs: -1,                               // -1 = unbounded
-      maxReconnectRetries: 3,                            // -1 = unbounded
-      // perStatusCode: { 429: { retry: true, backoffMs: 5000, maxRetries: 10 } },
+      http: {                                            // OFF by default — explicit opt-in
+        enabled: false,
+        maxRetries: 3,
+        backoff: 'exponential',                          // 'fixed' | 'exponential' | 'linear'
+        backoffDelayMs: 1000,
+        maxBackoffDelayMs: 60_000,
+        backoffJitter: 0.2,
+        // perStatusCode: { 429: { retry: true, backoffMs: 5000, maxRetries: 10 } },
+      },
+      transport: {                                       // ON by default
+        enabled: true,
+        maxRetries: 3,                                   // -1 = unbounded, 0 = off
+        waitForReconnect: true,                          // wait for online before retrying transport failures
+        reconnectWaitMs: -1,                             // -1 = unbounded
+        backoff: 'exponential',
+        backoffDelayMs: 1000,
+        maxBackoffDelayMs: 60_000,
+        backoffJitter: 0.2,
+      },
     },
 
     // ── Eviction ──────────────────────────────────────────────────────
@@ -2107,8 +2146,8 @@ const { cacheId } = await MediaCache.create({
 
 ### Per-request options (Ionic / Capacitor)
 
-Every field optional. Item-level `retry` shallow-merges onto cache-level
-`retry`.
+Every field optional. Item-level `retry` sparse-merges per lane onto
+cache-level `retry`.
 
 ```typescript
 const result = await MediaCache.get({
@@ -2124,7 +2163,7 @@ const result = await MediaCache.get({
     tags: [],
     headers: {},
     resolveSignedUrl: undefined,                         // per-request signed-URL resolver
-    retry: { maxRetries: 2 },                            // shallow-merge onto cache.retry
+    retry: { http: { enabled: true, maxRetries: 2 } },   // sparse-merge per lane onto cache.retry
   },
 })
 ```
@@ -2146,7 +2185,7 @@ const result = await MediaCache.get({
 | `decayHalfLifeMs` | `number` | `604800000` | All | Decay half-life (7 days) |
 | `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
 | `ageWeight` | `number` | `0` | All | Age influence on decay scoring |
-| `retry` | `RetryConfig` | see §Retry | All | Unified retry policy (HTTP + transport lanes, per-status-code overrides, backoff jitter, reconnect waits). See [Retry & Network Reconnect](#retry--network-reconnect). |
+| `retry` | `RetryConfig` | see §Retry | All | Two-lane retry policy (`http` + `transport` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](#retry--network-reconnect). |
 | `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
 | `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
 | `web.evictionPolicy` | `string \| WebEvictionPolicy` | — | Web | Object-style eviction (web only) |
@@ -2643,18 +2682,27 @@ let cache = MediaCache(config: CacheConfig(
     cacheProgressIntervalMs: 100,                       // min ms between cacheProgress (streamed-write) emits per key
     cacheProgressMinBytes: 0,                           // min byte advance between cacheProgress emits (0 = disabled)
 
-    // ── Retry policy (two-lane: HTTP + transport) ───────────────────
+    // ── Retry policy (two independent lanes: HTTP + transport) ──────
     retry: RetryConfig(
-        enabled: true,
-        maxRetries: 0,                                  // HTTP lane — explicit opt-in
-        backoff: .exponential,                          // .fixed | .exponential | .linear
-        backoffDelay: 1000,
-        maxBackoffDelay: 60_000,
-        backoffJitter: 0.2,
-        retryOnReconnect: true,                         // wait for online before retrying transport failures
-        reconnectWaitMs: -1,                            // -1 = unbounded
-        maxReconnectRetries: 3                          // -1 = unbounded
-        // perStatusCode: [429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10)]
+        http: HttpRetryConfig(                          // OFF by default — explicit opt-in
+            enabled: false,
+            maxRetries: 3,
+            backoff: .exponential,                      // .fixed | .exponential | .linear
+            backoffDelayMs: 1000,
+            maxBackoffDelayMs: 60_000,
+            backoffJitter: 0.2
+            // perStatusCode: [429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10)]
+        ),
+        transport: TransportRetryConfig(                // ON by default
+            enabled: true,
+            maxRetries: 3,                              // -1 = unbounded, 0 = off
+            waitForReconnect: true,                     // wait for online before retrying transport failures
+            reconnectWaitMs: -1,                        // -1 = unbounded
+            backoff: .exponential,
+            backoffDelayMs: 1000,
+            maxBackoffDelayMs: 60_000,
+            backoffJitter: 0.2
+        )
     ),
 
     // ── Eviction ────────────────────────────────────────────────────
@@ -2680,7 +2728,7 @@ let cache = MediaCache(config: CacheConfig(
 
 ### Per-request options (iOS / Swift)
 
-Every field has a default; item-level `retry` shallow-merges onto
+Every field has a default; item-level `retry` sparse-merges per lane onto
 cache-level `retry`.
 
 ```swift
@@ -2694,7 +2742,7 @@ let result = try cache.get(url, options: GetOptions(
     resolveSignedUrl: nil,
     pinned: false,                                      // survive eviction
     includeQueryString: nil,
-    retry: nil,                                         // RetryConfig — shallow-merge onto cache.retry
+    retry: nil,                                         // RetryConfig — sparse-merge per lane onto cache.retry
     priority: .normal                                   // .high | .normal | .low | .background
 ))
 ```
@@ -2790,18 +2838,27 @@ val cache = MediaCache(CacheConfig(
     cacheProgressIntervalMs = 100,                      // min ms between cacheProgress (streamed-write) emits per key
     cacheProgressMinBytes = 0L,                         // min byte advance between cacheProgress emits (0 = disabled)
 
-    // ── Retry policy (two-lane: HTTP + transport) ───────────────────
+    // ── Retry policy (two independent lanes: HTTP + transport) ──────
     retry = RetryConfig(
-        enabled = true,
-        maxRetries = 0,                                 // HTTP lane — explicit opt-in
-        backoff = RetryBackoff.EXPONENTIAL,             // FIXED | EXPONENTIAL | LINEAR
-        backoffDelay = 1000,
-        maxBackoffDelay = 60_000,
-        backoffJitter = 0.2,
-        retryOnReconnect = true,                        // wait for online before retrying transport failures
-        reconnectWaitMs = -1,                           // -1 = unbounded
-        maxReconnectRetries = 3,                        // -1 = unbounded
-        // perStatusCode = mapOf(429 to StatusCodeRetryConfig(retry = true, backoffMs = 5000, maxRetries = 10))
+        http = HttpRetryConfig(                         // OFF by default — explicit opt-in
+            enabled = false,
+            maxRetries = 3,
+            backoff = RetryBackoff.EXPONENTIAL,         // FIXED | EXPONENTIAL | LINEAR
+            backoffDelayMs = 1000,
+            maxBackoffDelayMs = 60_000,
+            backoffJitter = 0.2,
+            // perStatusCode = mapOf(429 to StatusCodeRetryConfig(retry = true, backoffMs = 5000, maxRetries = 10))
+        ),
+        transport = TransportRetryConfig(               // ON by default
+            enabled = true,
+            maxRetries = 3,                             // -1 = unbounded, 0 = off
+            waitForReconnect = true,                    // wait for online before retrying transport failures
+            reconnectWaitMs = -1,                       // -1 = unbounded
+            backoff = RetryBackoff.EXPONENTIAL,
+            backoffDelayMs = 1000,
+            maxBackoffDelayMs = 60_000,
+            backoffJitter = 0.2,
+        ),
     ),
 
     // ── Eviction ────────────────────────────────────────────────────
@@ -2826,7 +2883,7 @@ val cache = MediaCache(CacheConfig(
 
 ### Per-request options (Android / Kotlin)
 
-Every field has a default; item-level `retry` shallow-merges onto
+Every field has a default; item-level `retry` sparse-merges per lane onto
 cache-level `retry`.
 
 ```kotlin
@@ -2840,7 +2897,7 @@ val result = cache.get(url, GetOptions(
     resolveSignedUrl = null,
     pinned = false,                                     // survive eviction
     includeQueryString = null,
-    retry = null,                                       // RetryConfig — shallow-merge onto cache.retry
+    retry = null,                                       // RetryConfig — sparse-merge per lane onto cache.retry
     priority = DownloadPriority.NORMAL,                 // HIGH | NORMAL | LOW | BACKGROUND
 ))
 ```
@@ -4284,7 +4341,7 @@ the `handle`:
 ```tsx
 const stream = useVideoStream(url, {
   mimeType: 'video/webm; codecs="vp9"',
-  retry: { maxRetries: 3 },            // full CacheRequestOptions passthrough
+  retry: { http: { enabled: true, maxRetries: 3 } },  // full CacheRequestOptions passthrough
   onProgress: (e) =>
     setPct(e.totalSize > 0 ? e.cachedBytes / e.totalSize : 0),
 })
@@ -7523,35 +7580,38 @@ println("Bandwidth saved: ${m.bandwidthSaved}")
 
 ## Retry & Network Reconnect
 
-One unified `RetryConfig` at the cache level (`CacheConfig.retry`) or per request
-(`GetOptions.retry`). Item-level fields shallow-merge onto the cache-level policy,
-so anything you leave `null` / `undefined` inherits the cache default.
+One `RetryConfig` at the cache level (`CacheConfig.retry`) or per request
+(`GetOptions.retry`), composed of two independent lane objects: `http` and
+`transport`. Item-level fields sparse-merge **per lane** onto the cache-level
+policy, so anything you leave `null` / `undefined` inherits the cache default
+for that lane.
 
 ### Two-lane model
 
-Retry is split into two independent lanes so you never confuse "server returned an
-error" with "phone has no signal":
+Retry is split into two fully independent lanes so you never confuse "server
+returned an error" with "phone has no signal". Each lane has its own `enabled`
+switch, its own retry budget, and its own backoff curve:
 
-- **HTTP lane** — status code `> 0` (e.g. `500`, `429`). Default is
-  `maxRetries: 0`: server errors are **not** blindly retried. Opt in explicitly via
-  `enabled` / `maxRetries` / `perStatusCode` when the API you're talking to has
-  well-known transient failure codes.
-- **Transport lane** — status code `== 0` (DNS, TCP reset, timeout, offline).
-  Default is `retryOnReconnect: true` with `reconnectWaitMs: -1` (unbounded
-  patience for an `online` event) and `maxReconnectRetries: 3` (bounded total
+- **`http` lane** — status code `> 0` (e.g. `500`, `429`). **Disabled by
+  default**: server errors are **not** blindly retried. Opt in explicitly via
+  `http.enabled: true` (with `http.maxRetries`, default `3` once enabled) or
+  open individual codes via `http.perStatusCode`.
+- **`transport` lane** — status code `== 0` (DNS, TCP reset, timeout, offline).
+  **Enabled by default** with `waitForReconnect: true`, `reconnectWaitMs: -1`
+  (unbounded patience for an `online` event) and `maxRetries: 3` (bounded total
   retry attempts). Downloads pause while offline and resume the instant the
   network comes back, but a persistently failing transport (e.g. CORS refused,
   dead host) can't spin an unbounded retry loop.
 
-Both lanes share the same backoff controls (`backoff`, `backoffDelay`,
-`maxBackoffDelay`, `backoffJitter`). Backoff sleeps and reconnect waits are fully
+Each lane carries its own backoff controls (`backoff`, `backoffDelayMs`,
+`maxBackoffDelayMs`, `backoffJitter`). Backoff sleeps and reconnect waits are fully
 interruptible — cancelling or destroying the cache unblocks every worker immediately.
 
 ### How it works
 
 1. **`DownloadManager::executeDownload`** drives the HTTP lane: counts attempts,
-   consults `perStatusCode`, computes delay via
-   `RetryPolicy::computeBackoffDelay(attempt, maxBackoffDelay, jitter)`, then sleeps
+   consults `http.perStatusCode`, computes delay via
+   `RetryPolicy::computeBackoffDelay(policy.http, attempt, statusCode)`, then sleeps
    on a shared condition variable so `cancel()` / `stop()` wakes it up.
 2. **`ConnectivityObserver`** drives the transport lane: on a status-zero failure
    the worker optionally waits for an `online` event (`waitForOnline(timeoutMs,
@@ -7564,38 +7624,51 @@ interruptible — cancelling or destroying the cache unblocks every worker immed
 
 #### Transport-lane decision matrix
 
-`maxReconnectRetries` is the **single bound** for transport-lane retries.
-`retryOnReconnect` only controls whether the engine waits for an `online`
-event between retries; it never disables retries on its own. To disable the
-transport lane entirely, set `enabled: false` or `maxReconnectRetries: 0`.
+`transport.maxRetries` is the **single bound** for transport-lane retries.
+`transport.waitForReconnect` only controls whether the engine waits for an
+`online` event between retries; it never disables retries on its own. To
+disable the transport lane entirely, set `transport.enabled: false` or
+`transport.maxRetries: 0`.
 
-| `retryOnReconnect` | observer wired? | runtime online? | behaviour                                         |
+| `waitForReconnect` | observer wired? | runtime online? | behaviour                                         |
 |--------------------|-----------------|-----------------|---------------------------------------------------|
 | `true` (default)   | yes             | no (offline)    | wait for `online` (up to `reconnectWaitMs`) → backoff → retry |
 | `true`             | yes             | yes             | backoff → retry                                   |
 | `true`             | no              | n/a             | backoff → retry (no online-wait fallback)         |
 | `false`            | n/a             | n/a             | backoff → retry (skip online-wait)                |
 
-In every case the loop is bounded by `maxReconnectRetries` (default `3`,
-`-1` for unbounded). The backoff sleep between retries uses the shared
-`backoff*` curve and prevents thundering on reconnect storms.
+In every case the loop is bounded by `transport.maxRetries` (default `3`,
+`-1` for unbounded). The backoff sleep between retries uses the transport
+lane's own `backoff*` curve and prevents thundering on reconnect storms.
 
 ### Configuration shape
 
 All platforms use the same field names (TypeScript style):
 
-| Field                 | Type                                   | Default                    | Lane      |
-|-----------------------|----------------------------------------|----------------------------|-----------|
-| `enabled`             | `boolean`                              | `true`                     | HTTP      |
-| `maxRetries`          | `number`                               | `0` (no blind retry)       | HTTP      |
-| `backoff`             | `'fixed' \| 'exponential' \| 'linear'` | `'exponential'`            | Both      |
-| `backoffDelay`        | `number` (ms)                          | `1000`                     | Both      |
-| `maxBackoffDelay`     | `number` (ms)                          | `60_000`                   | Both      |
-| `backoffJitter`       | `number` (0..1)                        | `0.2`                      | Both      |
-| `retryOnReconnect`    | `boolean`                              | `true`                     | Transport |
-| `reconnectWaitMs`     | `number` (ms, `-1` = unbounded)        | `-1`                       | Transport |
-| `maxReconnectRetries` | `number` (`-1` = unbounded, `0` = off) | `3`                        | Transport |
-| `perStatusCode`       | `Record<number, StatusCodeRetryConfig>`| `{}`                       | HTTP      |
+**`retry.http`** — HTTP-error lane:
+
+| Field               | Type                                    | Default             |
+|---------------------|-----------------------------------------|---------------------|
+| `enabled`           | `boolean`                               | `false` (opt-in)    |
+| `maxRetries`        | `number`                                | `3` (once enabled)  |
+| `backoff`           | `'fixed' \| 'exponential' \| 'linear'`  | `'exponential'`     |
+| `backoffDelayMs`    | `number` (ms)                           | `1000`              |
+| `maxBackoffDelayMs` | `number` (ms)                           | `60_000`            |
+| `backoffJitter`     | `number` (0..1)                         | `0.2`               |
+| `perStatusCode`     | `Record<number, StatusCodeRetryConfig>` | `{}`                |
+
+**`retry.transport`** — connectivity lane:
+
+| Field               | Type                                    | Default             |
+|---------------------|-----------------------------------------|---------------------|
+| `enabled`           | `boolean`                               | `true`              |
+| `maxRetries`        | `number` (`-1` = unbounded, `0` = off)  | `3`                 |
+| `waitForReconnect`  | `boolean`                               | `true`              |
+| `reconnectWaitMs`   | `number` (ms, `-1` = unbounded)         | `-1`                |
+| `backoff`           | `'fixed' \| 'exponential' \| 'linear'`  | `'exponential'`     |
+| `backoffDelayMs`    | `number` (ms)                           | `1000`              |
+| `maxBackoffDelayMs` | `number` (ms)                           | `60_000`            |
+| `backoffJitter`     | `number` (0..1)                         | `0.2`               |
 
 ### Examples
 
@@ -7604,24 +7677,29 @@ All platforms use the same field names (TypeScript style):
 ```swift
 let config = CacheConfig(
     retry: RetryConfig(
-        maxRetries: 5,
-        backoff: .exponential,
-        backoffDelay: 1000,
-        backoffJitter: 0.2,
-        retryOnReconnect: true,
-        reconnectWaitMs: -1,
-        perStatusCode: [
-            429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10),
-            403: StatusCodeRetryConfig(retry: true),
-            500: StatusCodeRetryConfig(retry: false),
-        ]
+        http: HttpRetryConfig(
+            enabled: true,
+            maxRetries: 5,
+            backoff: .exponential,
+            backoffDelayMs: 1000,
+            backoffJitter: 0.2,
+            perStatusCode: [
+                429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10),
+                403: StatusCodeRetryConfig(retry: true),
+                500: StatusCodeRetryConfig(retry: false),
+            ]
+        ),
+        transport: TransportRetryConfig(
+            waitForReconnect: true,
+            reconnectWaitMs: -1
+        )
     )
 )
 let cache = MediaCache(config: config)
 
-// Per-request override (shallow-merged onto the cache default)
+// Per-request override (sparse-merged per lane onto the cache default)
 try cache.get(url, options: GetOptions(
-    retry: RetryConfig(maxRetries: 2)
+    retry: RetryConfig(http: HttpRetryConfig(maxRetries: 2))
 ))
 ```
 
@@ -7631,20 +7709,25 @@ try cache.get(url, options: GetOptions(
 val config = CacheConfig(
     basePath = basePath,
     retry = RetryConfig(
-        maxRetries = 5,
-        backoff = RetryBackoff.EXPONENTIAL,
-        backoffDelay = 1000,
-        backoffJitter = 0.2,
-        retryOnReconnect = true,
-        reconnectWaitMs = -1,
-        perStatusCode = mapOf(
-            429 to StatusCodeRetryConfig(retry = true, backoffMs = 5000, maxRetries = 10),
-            500 to StatusCodeRetryConfig(retry = false),
+        http = HttpRetryConfig(
+            enabled = true,
+            maxRetries = 5,
+            backoff = RetryBackoff.EXPONENTIAL,
+            backoffDelayMs = 1000,
+            backoffJitter = 0.2,
+            perStatusCode = mapOf(
+                429 to StatusCodeRetryConfig(retry = true, backoffMs = 5000, maxRetries = 10),
+                500 to StatusCodeRetryConfig(retry = false),
+            ),
+        ),
+        transport = TransportRetryConfig(
+            waitForReconnect = true,
+            reconnectWaitMs = -1,
         ),
     ),
 )
 val cache = MediaCache(config)
-cache.get(url, GetOptions(retry = RetryConfig(maxRetries = 2)))
+cache.get(url, GetOptions(retry = RetryConfig(http = HttpRetryConfig(maxRetries = 2))))
 ```
 
 **TypeScript (JS / Web / Capacitor)**
@@ -7652,46 +7735,56 @@ cache.get(url, GetOptions(retry = RetryConfig(maxRetries = 2)))
 ```ts
 const cache = createMediaCache({
   retry: {
-    maxRetries: 5,
-    backoff: 'exponential',
-    backoffDelay: 1000,
-    backoffJitter: 0.2,
-    retryOnReconnect: true,
-    reconnectWaitMs: -1,
-    perStatusCode: {
-      429: { retry: true, backoffMs: 5000, maxRetries: 10 },
-      403: { retry: true },
-      500: { retry: false },
+    http: {
+      enabled: true,
+      maxRetries: 5,
+      backoff: 'exponential',
+      backoffDelayMs: 1000,
+      backoffJitter: 0.2,
+      perStatusCode: {
+        429: { retry: true, backoffMs: 5000, maxRetries: 10 },
+        403: { retry: true },
+        500: { retry: false },
+      },
+    },
+    transport: {
+      waitForReconnect: true,
+      reconnectWaitMs: -1,
     },
   },
 });
 
-await cache.get(url, { retry: { maxRetries: 2 } });
+await cache.get(url, { retry: { http: { maxRetries: 2 } } });
 ```
 
 **TypeScript (React Native — `media-cache-react-native`)**
 
-The outer `RetryConfig` matches the web shape and `StatusCodeRetryConfig` is
+The `RetryConfig` matches the web shape and `StatusCodeRetryConfig` is
 the same 3-field override (`retry` / `backoffMs` / `maxRetries`) used by every
 other binding — the C++ core only consumes those three keys per-status, so
-fields like `backoff`, `backoffJitter`, or `retryOnReconnect` only make sense
-on the parent `RetryConfig`.
+fields like `backoff` or `backoffJitter` only make sense on the parent
+`HttpRetryConfig`.
 
 ```ts
 import { createNativeBackend } from "media-cache-react-native";
 
 createNativeBackend({
   retry: {
-    maxRetries: 5,
-    backoff: 'exponential',
-    backoffDelay: 1000,
-    backoffJitter: 0.2,
-    retryOnReconnect: true,
-    reconnectWaitMs: -1,
-    perStatusCode: {
-      "429": { retry: true, backoffMs: 5000, maxRetries: 10 },
-      "403": { retry: true },
-      "500": { retry: false },
+    http: {
+      enabled: true,
+      maxRetries: 5,
+      backoff: 'exponential',
+      backoffDelayMs: 1000,
+      backoffJitter: 0.2,
+      perStatusCode: {
+        "429": { retry: true, backoffMs: 5000, maxRetries: 10 },
+        "403": { retry: true },
+        "500": { retry: false },
+      },
+    },
+    transport: {
+      waitForReconnect: true,
+      reconnectWaitMs: -1,
     },
   },
 });
@@ -7699,10 +7792,6 @@ createNativeBackend({
 
 **Dart (Flutter)**
 
-Flutter's retry-config field names use a `Ms` suffix for time fields on the
-parent `RetryConfig` (`backoffDelayMs`, `maxBackoffDelayMs`) so the unit is
-unambiguous; the JSON sent to the native core uses the unsuffixed names
-(`backoffDelay`, etc.) for parity with every other binding.
 `StatusCodeRetryConfig` is the same 3-field override used by every other
 binding (`retry`, `backoffMs`, `maxRetries`).
 
@@ -7710,16 +7799,21 @@ binding (`retry`, `backoffMs`, `maxRetries`).
 final cache = await MediaCache.init(CacheConfig(
   basePath: path,
   retry: RetryConfig(
-    maxRetries: 5,
-    backoff: RetryBackoff.exponential,
-    backoffDelayMs: 1000,
-    backoffJitter: 0.2,
-    retryOnReconnect: true,
-    reconnectWaitMs: -1,
-    perStatusCode: const {
-      429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10),
-      500: StatusCodeRetryConfig(retry: false),
-    },
+    http: HttpRetryConfig(
+      enabled: true,
+      maxRetries: 5,
+      backoff: RetryBackoff.exponential,
+      backoffDelayMs: 1000,
+      backoffJitter: 0.2,
+      perStatusCode: const {
+        429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10),
+        500: StatusCodeRetryConfig(retry: false),
+      },
+    ),
+    transport: TransportRetryConfig(
+      waitForReconnect: true,
+      reconnectWaitMs: -1,
+    ),
   ),
 ));
 ```
@@ -7731,14 +7825,14 @@ Subscribe to structured lifecycle events for UI feedback:
 ```ts
 await cache.get(url, {
   retry: {
-    maxRetries: 3,
+    http: { enabled: true, maxRetries: 3 },
     onEvent: (ev) => {
       switch (ev.kind) {
         case 'scheduled':          /* "Retrying in 4 s…" */ break;
         case 'reconnectWaiting':   /* "Waiting for network…" */ break;
         case 'reconnectResumed':   /* clear the banner */ break;
         case 'reconnectTimeout':   /* `reconnectWaitMs` elapsed without an online event */ break;
-        case 'exhausted':          /* final failure (HTTP cap or `maxReconnectRetries` reached) */ break;
+        case 'exhausted':          /* final failure (HTTP cap or `transport.maxRetries` reached) */ break;
       }
     },
   },
@@ -8106,7 +8200,7 @@ void mc_remove_event(mc_cache_t cache, int listener_id);
 ### Connectivity / Retry
 
 ```c
-// mc_config_t includes mc_retry_config_t retry and void* connectivity.
+// mc_config_t includes const char* retry_config_json and void* connectivity.
 void* mc_create_connectivity_observer(void);
 void mc_destroy_connectivity_observer(void* observer);
 void mc_set_online(void* observer, int online);

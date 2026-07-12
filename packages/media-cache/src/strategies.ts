@@ -521,7 +521,7 @@ async function networkOnly(
           if (ev.kind === "scheduled" && ev.error) {
             ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
             log.debug(
-              `RETRY ${url} attempt ${ev.attempt + 1}/${retryOptions.maxRetries} in ${ev.delayMs}ms (${ev.error.message})`
+              `RETRY ${url} attempt ${ev.attempt + 1}/${retryOptions.http.maxRetries} in ${ev.delayMs}ms (${ev.error.message})`
             );
           }
         },
@@ -796,7 +796,7 @@ async function doFetchAndStoreLeader(
               url,
             });
             log.debug(
-              `RETRY ${url} attempt ${ev.attempt + 1}/${retryOptions.maxRetries} in ${ev.delayMs}ms (${ev.error.message})`
+              `RETRY ${url} attempt ${ev.attempt + 1}/${retryOptions.http.maxRetries} in ${ev.delayMs}ms (${ev.error.message})`
             );
           }
         },
@@ -1138,13 +1138,34 @@ export function resolveFetchContext(
   };
 }
 
+const HTTP_RETRY_SCALAR_KEYS = [
+  "enabled",
+  "maxRetries",
+  "backoff",
+  "backoffDelayMs",
+  "maxBackoffDelayMs",
+  "backoffJitter",
+] as const;
+
+const TRANSPORT_RETRY_SCALAR_KEYS = [
+  "enabled",
+  "maxRetries",
+  "waitForReconnect",
+  "reconnectWaitMs",
+  "backoff",
+  "backoffDelayMs",
+  "maxBackoffDelayMs",
+  "backoffJitter",
+] as const;
+
 /**
- * 3-tier deep RetryConfig merge: config → entry → call. Fields use first-
- * non-undefined-wins from the call backwards; nested `perStatusCode` map
- * deep-merges per-status entry-by-entry in the same order.
+ * 3-tier deep RetryConfig merge: config → entry → call — per-lane,
+ * per-field. Scalars use first-non-undefined-wins from the call backwards;
+ * the nested `http.perStatusCode` map deep-merges per-status entry-by-entry
+ * in the same order.
  *
  * Returns `undefined` only when all three layers are absent — this preserves
- * the existing `resolveRetryOptions(undefined, undefined) → DEFAULT_RETRY`
+ * the existing `resolveRetryOptions(undefined, undefined) → defaults`
  * fast-path on the consuming side.
  */
 function mergeRetryConfig3(
@@ -1154,40 +1175,56 @@ function mergeRetryConfig3(
 ): import("./types.js").RetryConfig | undefined {
   if (!fromConfig && !fromEntry && !fromCall) return undefined;
 
-  const layers = [fromConfig, fromEntry, fromCall];
   const merged: import("./types.js").RetryConfig = {};
 
-  // Scalar fields — first-non-undefined-wins walking call backwards.
-  const scalarKeys = [
-    "enabled",
-    "maxRetries",
-    "backoff",
-    "backoffDelay",
-    "maxBackoffDelay",
-    "backoffJitter",
-    "retryOnReconnect",
-    "reconnectWaitMs",
-    "maxReconnectRetries",
-  ] as const;
-  for (const k of scalarKeys) {
-    for (let i = layers.length - 1; i >= 0; i--) {
-      const layer = layers[i];
-      if (layer && layer[k] !== undefined) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (merged as any)[k] = layer[k];
-        break;
+  // HTTP lane
+  {
+    const layers = [fromConfig?.http, fromEntry?.http, fromCall?.http];
+    const lane: import("./types.js").HttpRetryConfig = {};
+    let any = false;
+    for (const k of HTTP_RETRY_SCALAR_KEYS) {
+      for (let i = layers.length - 1; i >= 0; i--) {
+        const layer = layers[i];
+        if (layer && layer[k] !== undefined) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (lane as any)[k] = layer[k];
+          any = true;
+          break;
+        }
       }
     }
+    // perStatusCode — deep-merge config → entry → call.
+    let psc: Record<number, import("./types.js").StatusCodeRetryConfig> | undefined;
+    for (const layer of layers) {
+      if (layer?.perStatusCode) {
+        psc = { ...(psc ?? {}), ...layer.perStatusCode };
+      }
+    }
+    if (psc) {
+      lane.perStatusCode = psc;
+      any = true;
+    }
+    if (any) merged.http = lane;
   }
 
-  // perStatusCode — deep-merge config → entry → call.
-  let psc: Record<number, import("./types.js").StatusCodeRetryConfig> | undefined;
-  for (const layer of layers) {
-    if (layer?.perStatusCode) {
-      psc = { ...(psc ?? {}), ...layer.perStatusCode };
+  // Transport lane
+  {
+    const layers = [fromConfig?.transport, fromEntry?.transport, fromCall?.transport];
+    const lane: import("./types.js").TransportRetryConfig = {};
+    let any = false;
+    for (const k of TRANSPORT_RETRY_SCALAR_KEYS) {
+      for (let i = layers.length - 1; i >= 0; i--) {
+        const layer = layers[i];
+        if (layer && layer[k] !== undefined) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (lane as any)[k] = layer[k];
+          any = true;
+          break;
+        }
+      }
     }
+    if (any) merged.transport = lane;
   }
-  if (psc) merged.perStatusCode = psc;
 
   return merged;
 }
@@ -1341,7 +1378,7 @@ function emitMiss(ctx: StrategyContext, key: string, url: string): void {
  * considered transient.
  */
 function isRetryableStatus(status: number, retry?: RetryOptions | null): boolean {
-  const perStatus = retry?.perStatusCode?.[status];
+  const perStatus = retry?.http.perStatusCode?.[status];
   if (perStatus?.retry !== undefined) return perStatus.retry;
   return status === 408 || status === 429 || status >= 500;
 }

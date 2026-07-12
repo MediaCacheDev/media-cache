@@ -1,8 +1,9 @@
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
 
 /**
- * End-to-end tests for the **transport lane** of the unified `RetryConfig`:
- * `retryOnReconnect`, `reconnectWaitMs`, and `maxReconnectRetries`.
+ * End-to-end tests for the **transport lane** of the two-lane `RetryConfig`:
+ * `transport.waitForReconnect`, `transport.reconnectWaitMs`, and
+ * `transport.maxRetries`.
  *
  * We use Playwright's `context.setOffline(true/false)` to drive the runtime's
  * connectivity state. While offline:
@@ -17,8 +18,8 @@ import { test, expect, type Page, type BrowserContext } from "@playwright/test";
  *      "unbounded wait" default).
  *   2. `reconnectWaitMs` bounded: never come back online → rejects with a
  *      timeout-style error.
- *   3. `retryOnReconnect: false` short-circuits the transport lane —
- *      a transport failure throws immediately, no waiting.
+ *   3. `waitForReconnect: false` skips the wait-for-online phase —
+ *      transport retries still happen, bounded by `transport.maxRetries`.
  *   4. `AbortSignal` cancels a pending reconnect wait.
  *   5. Events: `cache.on('downloadFailed', …)` fires at least once for the
  *      transport failure; the final resolution is a success.
@@ -106,14 +107,15 @@ test.describe("Retry (transport lane — reconnect)", () => {
         .get(location.origin + u, {
           strategy: "network-first",
           retry: {
-            enabled: true,
-            // HTTP lane stays strict — we're testing the transport lane.
-            maxRetries: 0,
-            retryOnReconnect: true,
-            reconnectWaitMs: -1, // unbounded wait — the default
-            maxReconnectRetries: -1, // unbounded retries — the default
-            backoff: "fixed",
-            backoffDelay: 5,
+            // HTTP lane stays off (the default) — we're testing transport.
+            transport: {
+              enabled: true,
+              waitForReconnect: true,
+              reconnectWaitMs: -1, // unbounded wait — the default
+              maxRetries: -1, // unbounded retries
+              backoff: "fixed",
+              backoffDelayMs: 5,
+            },
           },
         })
         .then((r: any) => {
@@ -166,13 +168,14 @@ test.describe("Retry (transport lane — reconnect)", () => {
         await cache.get(location.origin + u, {
           strategy: "network-first",
           retry: {
-            enabled: true,
-            maxRetries: 0,
-            retryOnReconnect: true,
-            reconnectWaitMs: 200, // bounded wait
-            maxReconnectRetries: -1,
-            backoff: "fixed",
-            backoffDelay: 5,
+            transport: {
+              enabled: true,
+              waitForReconnect: true,
+              reconnectWaitMs: 200, // bounded wait
+              maxRetries: -1,
+              backoff: "fixed",
+              backoffDelayMs: 5,
+            },
           },
         });
         return { ok: true };
@@ -201,12 +204,12 @@ test.describe("Retry (transport lane — reconnect)", () => {
     expect(hits.length).toBe(0);
   });
 
-  test("maxReconnectRetries: 0 fails fast on transport error", async ({
+  test("transport.maxRetries: 0 fails fast on transport error", async ({
     page,
     context,
   }) => {
-    // `maxReconnectRetries: 0` is the explicit "no transport retries" knob.
-    // Even with `retryOnReconnect: true` the engine must abort after the
+    // `transport.maxRetries: 0` is the explicit "no transport retries" knob.
+    // Even with `waitForReconnect: true` the engine must abort after the
     // initial attempt rather than parking on the `online` event.
     const url = flakyUrl("no-reconnect", { failUntil: 0 });
     await context.setOffline(true);
@@ -220,12 +223,13 @@ test.describe("Retry (transport lane — reconnect)", () => {
         await cache.get(location.origin + u, {
           strategy: "network-first",
           retry: {
-            enabled: true,
-            maxRetries: 0,
-            retryOnReconnect: true,
-            maxReconnectRetries: 0, // no transport retries at all
-            backoff: "fixed",
-            backoffDelay: 5,
+            transport: {
+              enabled: true,
+              waitForReconnect: true,
+              maxRetries: 0, // no transport retries at all
+              backoff: "fixed",
+              backoffDelayMs: 5,
+            },
           },
         });
         return { ok: true };
@@ -248,12 +252,12 @@ test.describe("Retry (transport lane — reconnect)", () => {
     expect(log.filter((r) => r.url.includes("no-reconnect")).length).toBe(0);
   });
 
-  test("retryOnReconnect: false skips wait-for-online (with bounded backoff)", async ({
+  test("waitForReconnect: false skips wait-for-online (with bounded backoff)", async ({
     page,
     context,
   }) => {
-    // `retryOnReconnect: false` only disables the wait-for-online phase —
-    // transport retries still happen, bounded by `maxReconnectRetries`.
+    // `waitForReconnect: false` only disables the wait-for-online phase —
+    // transport retries still happen, bounded by `transport.maxRetries`.
     // Verifies the engine doesn't stall while the page is offline.
     const url = flakyUrl("no-online-wait", { failUntil: 0 });
     await context.setOffline(true);
@@ -267,12 +271,13 @@ test.describe("Retry (transport lane — reconnect)", () => {
         await cache.get(location.origin + u, {
           strategy: "network-first",
           retry: {
-            enabled: true,
-            maxRetries: 0,
-            retryOnReconnect: false, // opt out of the wait-for-online step
-            maxReconnectRetries: 2, // 2 backoff retries, bounded total time
-            backoff: "fixed",
-            backoffDelay: 5,
+            transport: {
+              enabled: true,
+              waitForReconnect: false, // opt out of the wait-for-online step
+              maxRetries: 2, // 2 backoff retries, bounded total time
+              backoff: "fixed",
+              backoffDelayMs: 5,
+            },
           },
         });
         return { ok: true };
@@ -315,13 +320,14 @@ test.describe("Retry (transport lane — reconnect)", () => {
           strategy: "network-first",
           signal: ac.signal,
           retry: {
-            enabled: true,
-            maxRetries: 0,
-            retryOnReconnect: true,
-            reconnectWaitMs: -1, // would wait forever if not aborted
-            maxReconnectRetries: -1,
-            backoff: "fixed",
-            backoffDelay: 5,
+            transport: {
+              enabled: true,
+              waitForReconnect: true,
+              reconnectWaitMs: -1, // would wait forever if not aborted
+              maxRetries: -1,
+              backoff: "fixed",
+              backoffDelayMs: 5,
+            },
           },
         })
         .then(() => ({ ok: true as const }))

@@ -184,40 +184,31 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
 
     it('forwards the full RetryConfig shape (both lanes + perStatusCode)', async () => {
       stubCreate('cache-create');
-      await MediaCache.create({
-        config: {
-          name: 'cache-create',
-          retry: {
-            enabled: true,
-            maxRetries: 5,
-            backoff: 'exponential',
-            backoffDelay: 500,
-            maxBackoffDelay: 30_000,
-            backoffJitter: 0.25,
-            retryOnReconnect: true,
-            reconnectWaitMs: -1,
-            perStatusCode: {
-              429: { retry: true, backoffMs: 1000, maxRetries: 3 },
-              500: { retry: false },
-            },
+      const retry = {
+        http: {
+          enabled: true,
+          maxRetries: 5,
+          backoff: 'exponential' as const,
+          backoffDelayMs: 500,
+          maxBackoffDelayMs: 30_000,
+          backoffJitter: 0.25,
+          perStatusCode: {
+            429: { retry: true, backoffMs: 1000, maxRetries: 3 },
+            500: { retry: false },
           },
         },
+        transport: {
+          enabled: true,
+          maxRetries: 2,
+          waitForReconnect: true,
+          reconnectWaitMs: -1,
+        },
+      };
+      await MediaCache.create({
+        config: { name: 'cache-create', retry },
       });
       const forwarded = mockNative.create.mock.calls[0][0].config;
-      expect(forwarded.retry).toEqual({
-        enabled: true,
-        maxRetries: 5,
-        backoff: 'exponential',
-        backoffDelay: 500,
-        maxBackoffDelay: 30_000,
-        backoffJitter: 0.25,
-        retryOnReconnect: true,
-        reconnectWaitMs: -1,
-        perStatusCode: {
-          429: { retry: true, backoffMs: 1000, maxRetries: 3 },
-          500: { retry: false },
-        },
-      });
+      expect(forwarded.retry).toEqual(retry);
     });
   });
 
@@ -374,10 +365,12 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
         url: 'https://cdn.test/a',
         options: {
           retry: {
-            enabled: true,
-            maxRetries: 2,
-            backoff: 'fixed',
-            backoffDelay: 250,
+            http: {
+              enabled: true,
+              maxRetries: 2,
+              backoff: 'fixed',
+              backoffDelayMs: 250,
+            },
           },
         },
       });
@@ -387,10 +380,12 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
         url: 'https://cdn.test/a',
         options: {
           retry: {
-            enabled: true,
-            maxRetries: 2,
-            backoff: 'fixed',
-            backoffDelay: 250,
+            http: {
+              enabled: true,
+              maxRetries: 2,
+              backoff: 'fixed',
+              backoffDelayMs: 250,
+            },
           },
         },
       });

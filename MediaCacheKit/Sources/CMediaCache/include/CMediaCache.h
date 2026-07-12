@@ -23,23 +23,32 @@ typedef void* mc_session_t;
 /*
  * Retry configuration is expressed as a JSON string and applied identically at
  * the cache level (mc_config_t.retry_config_json) and per-request level
- * (mc_get_options_t.retry_config_json). The C API shallow-merges the two so
- * partial per-request overrides fall back to cache-level values.
+ * (mc_get_options_t.retry_config_json). The C API sparse-merges the two per
+ * lane so partial per-request overrides fall back to cache-level values.
  *
- * Schema (all fields optional; defaults match those in retry_policy.h):
+ * Two independent lanes (all fields optional; defaults match retry_policy.h):
  *   {
- *     "enabled": true,
- *     "maxRetries": 0,
- *     "backoff": "exponential",        // "fixed" | "exponential" | "linear"
- *     "backoffDelay": 1000,
- *     "maxBackoffDelay": 60000,
- *     "backoffJitter": 0.2,
- *     "retryOnReconnect": true,
- *     "reconnectWaitMs": -1,            // -1 = unbounded
- *     "maxReconnectRetries": -1,
- *     "perStatusCode": {
- *       "429": { "retry": true, "backoffMs": 5000, "maxRetries": 10 },
- *       "500": { "retry": false }
+ *     "http": {                          // completed responses with a
+ *       "enabled": false,                // retryable error status. OFF by default.
+ *       "maxRetries": 3,
+ *       "backoff": "exponential",        // "fixed" | "exponential" | "linear"
+ *       "backoffDelayMs": 1000,
+ *       "maxBackoffDelayMs": 60000,
+ *       "backoffJitter": 0.2,
+ *       "perStatusCode": {
+ *         "429": { "retry": true, "backoffMs": 5000, "maxRetries": 10 },
+ *         "500": { "retry": false }
+ *       }
+ *     },
+ *     "transport": {                     // requests that never completed
+ *       "enabled": true,                 // (offline/DNS/timeout). ON by default.
+ *       "maxRetries": 3,                 // -1 = unbounded, 0 = none
+ *       "waitForReconnect": true,        // park on `online` event between retries
+ *       "reconnectWaitMs": -1,           // -1 = unbounded
+ *       "backoff": "exponential",
+ *       "backoffDelayMs": 1000,
+ *       "maxBackoffDelayMs": 60000,
+ *       "backoffJitter": 0.2
  *     }
  *   }
  *

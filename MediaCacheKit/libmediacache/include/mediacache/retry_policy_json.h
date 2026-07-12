@@ -11,24 +11,35 @@
 // include path — the implementation lives inside libmediacache /
 // CMediaCache.framework and is linked in.
 //
-// Schema (all fields optional, sensible defaults applied on missing keys):
+// Schema — two independent lane objects, all fields optional (missing keys
+// leave the corresponding `out` field untouched, so callers get a sparse
+// per-field merge onto whatever defaults `out` already carries):
 // {
-//   "enabled":             bool,   // master switch, default true
-//   "maxRetries":          int,    // HTTP-lane retries, default 0
-//   "backoff":             string, // "fixed" | "exponential" | "linear"
-//   "backoffDelay":        int,    // base backoff in ms
-//   "maxBackoffDelay":     int,    // clamp ceiling in ms
-//   "backoffJitter":       float,  // 0..1 (+/- fraction)
-//   "retryOnReconnect":    bool,
-//   "reconnectWaitMs":     int,    // -1 = unbounded
-//   "maxReconnectRetries": int,    // -1 = unbounded
-//   "perStatusCode": {
-//     "<code>": { "retry": bool, "backoffMs": int, "maxRetries": int }
+//   "http": {
+//     "enabled":           bool,   // lane switch, default false
+//     "maxRetries":        int,    // retries once enabled, default 3
+//     "backoff":           string, // "fixed" | "exponential" | "linear"
+//     "backoffDelayMs":    int,    // base backoff in ms
+//     "maxBackoffDelayMs": int,    // clamp ceiling in ms
+//     "backoffJitter":     float,  // 0..1 (+/- fraction)
+//     "perStatusCode": {
+//       "<code>": { "retry": bool, "backoffMs": int, "maxRetries": int }
+//     }
+//   },
+//   "transport": {
+//     "enabled":           bool,   // lane switch, default true
+//     "maxRetries":        int,    // -1 = unbounded, 0 = none, default 3
+//     "waitForReconnect":  bool,   // wait for `online` before retrying
+//     "reconnectWaitMs":   int,    // -1 = unbounded
+//     "backoff":           string,
+//     "backoffDelayMs":    int,
+//     "maxBackoffDelayMs": int,
+//     "backoffJitter":     float
 //   }
 // }
 //
 // Callers should populate `out` with the cache-level defaults first and then
-// pass it through this function to "shallow-merge" an item-level override.
+// pass it through this function to sparse-merge an item-level override.
 
 #include "retry_policy.h"
 #include <string_view>

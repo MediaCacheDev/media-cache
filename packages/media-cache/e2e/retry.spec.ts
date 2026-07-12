@@ -1,16 +1,16 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * End-to-end tests for the unified `RetryConfig` in a real browser against
- * a real (Vite-plugin) HTTP origin.
+ * End-to-end tests for the two-lane `RetryConfig` (`retry.http`) in a real
+ * browser against a real (Vite-plugin) HTTP origin.
  *
  * What's exercised:
- *   1. HTTP lane — `maxRetries`, `backoff`, `backoffDelay`, final success
- *      after N server failures.
- *   2. HTTP-lane default (`maxRetries: 0`) — a 503 fails fast, no retries.
- *   3. `perStatusCode` override — cache-level `maxRetries: 0`, per-status
- *      override for 503 unlocks retries.
- *   4. Per-request `retry` overrides cache-level `retry` (shallow merge).
+ *   1. HTTP lane — `http.maxRetries`, `http.backoff`, `http.backoffDelayMs`,
+ *      final success after N server failures.
+ *   2. HTTP-lane default (`http.enabled: false`) — a 503 fails fast, no retries.
+ *   3. `perStatusCode` override — lane enabled with `maxRetries: 0`,
+ *      per-status override for 429 unlocks retries.
+ *   4. Per-request `retry` overrides cache-level `retry` (per-lane merge).
  *   5. `exhausted` — retries run out, final status surfaces as an error.
  *   6. Retry events observable on the public `cache.on('downloadFailed', …)`
  *      emitter (one emission per scheduled retry).
@@ -81,10 +81,12 @@ test.describe("Retry (HTTP lane)", () => {
       const r = await cache.get(location.origin + u, {
         strategy: "network-first",
         retry: {
-          enabled: true,
-          maxRetries: 3,
-          backoff: "fixed",
-          backoffDelay: 20,
+          http: {
+            enabled: true,
+            maxRetries: 3,
+            backoff: "fixed",
+            backoffDelayMs: 20,
+          },
         },
       });
       return {
@@ -105,14 +107,14 @@ test.describe("Retry (HTTP lane)", () => {
     expect(hits).toHaveLength(3);
   });
 
-  test("default (maxRetries: 0) does NOT retry on 503", async ({ page }) => {
+  test("default (http lane disabled) does NOT retry on 503", async ({ page }) => {
     const url = flakyUrl("http-default", { failUntil: 5, status: 503 });
 
     const result = await page.evaluate(async (u) => {
       const cache = (window as any).createMediaCache({
         name: "retry-http-default",
       });
-      // No `retry` at cache level → engine default kicks in (maxRetries: 0).
+      // No `retry` at cache level → engine default kicks in (http.enabled: false).
       try {
         await cache.get(location.origin + u, { strategy: "network-first" });
         return { ok: true };
@@ -138,13 +140,16 @@ test.describe("Retry (HTTP lane)", () => {
       const cache = (window as any).createMediaCache({
         name: "retry-ps-429",
         retry: {
-          // HTTP-lane cap stays 0 (the cautious default)…
-          maxRetries: 0,
-          backoff: "fixed",
-          backoffDelay: 10,
-          // …but 429 specifically opts in.
-          perStatusCode: {
-            429: { retry: true, maxRetries: 3, backoffMs: 10 },
+          http: {
+            // Lane enabled, but the blanket cap stays 0…
+            enabled: true,
+            maxRetries: 0,
+            backoff: "fixed",
+            backoffDelayMs: 10,
+            // …so only 429 specifically opts in.
+            perStatusCode: {
+              429: { retry: true, maxRetries: 3, backoffMs: 10 },
+            },
           },
         },
       });
@@ -167,13 +172,13 @@ test.describe("Retry (HTTP lane)", () => {
     const result = await page.evaluate(async (u) => {
       const cache = (window as any).createMediaCache({
         name: "retry-override",
-        // Cache default: don't retry anything.
-        retry: { enabled: true, maxRetries: 0, backoff: "fixed", backoffDelay: 10 },
+        // Cache default: lane on but zero blanket retries.
+        retry: { http: { enabled: true, maxRetries: 0, backoff: "fixed", backoffDelayMs: 10 } },
       });
-      // Per-request override re-enables retry for THIS call.
+      // Per-request override raises the budget for THIS call.
       const r = await cache.get(location.origin + u, {
         strategy: "network-first",
-        retry: { maxRetries: 2, backoff: "fixed", backoffDelay: 10 },
+        retry: { http: { maxRetries: 2, backoff: "fixed", backoffDelayMs: 10 } },
       });
       return { src: r.src };
     }, url);
@@ -199,10 +204,12 @@ test.describe("Retry (HTTP lane)", () => {
         await cache.get(location.origin + u, {
           strategy: "network-first",
           retry: {
-            enabled: true,
-            maxRetries: 2,
-            backoff: "fixed",
-            backoffDelay: 5,
+            http: {
+              enabled: true,
+              maxRetries: 2,
+              backoff: "fixed",
+              backoffDelayMs: 5,
+            },
           },
         });
         return { ok: true, events };
@@ -231,10 +238,10 @@ test.describe("Retry (fast-fail sanity)", () => {
     await resetLog(page);
   });
 
-  // Sanity: `enabled: false` disables the HTTP lane entirely regardless of
-  // per-status config. Protects against a regression where `perStatusCode`
-  // could slip past the master switch.
-  test("enabled: false disables retries even with perStatusCode", async ({
+  // Sanity: `http.enabled: false` disables the HTTP lane entirely regardless
+  // of per-status config. Protects against a regression where `perStatusCode`
+  // could slip past the lane switch.
+  test("http.enabled: false disables retries even with perStatusCode", async ({
     page,
   }) => {
     const url = flakyUrl("disabled-master", { failUntil: 3, status: 429 });
@@ -247,10 +254,12 @@ test.describe("Retry (fast-fail sanity)", () => {
         await cache.get(location.origin + u, {
           strategy: "network-first",
           retry: {
-            enabled: false,
-            maxRetries: 10,
-            perStatusCode: {
-              429: { retry: true, maxRetries: 10, backoffMs: 10 },
+            http: {
+              enabled: false,
+              maxRetries: 10,
+              perStatusCode: {
+                429: { retry: true, maxRetries: 10, backoffMs: 10 },
+              },
             },
           },
         });

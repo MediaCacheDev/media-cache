@@ -1012,7 +1012,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     // Connectivity observer — returned to Dart so it can call setOnline(...).
     // Created only when the resolved retry policy waits for reconnect.
     mediacache::ConnectivityObserver* connectivityPtr = nullptr;
-    if (cfg.retryPolicy.retryOnReconnect) {
+    if (cfg.retryPolicy.transport.enabled && cfg.retryPolicy.transport.waitForReconnect) {
         connectivityPtr = new mediacache::ConnectivityObserver();
         cfg.connectivity = std::shared_ptr<mediacache::ConnectivityObserver>(connectivityPtr, [](mediacache::ConnectivityObserver*){});
     }

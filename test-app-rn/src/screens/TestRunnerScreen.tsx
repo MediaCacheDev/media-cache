@@ -2085,10 +2085,12 @@ export function TestRunnerScreen() {
         const mc = await MediaCache.create({
           name: `retry_recovers_${Date.now()}`,
           retry: {
-            enabled: true,
-            maxRetries: 2,
-            backoff: 'fixed',
-            backoffDelay: 20,
+            http: {
+              enabled: true,
+              maxRetries: 2,
+              backoff: 'fixed',
+              backoffDelayMs: 20,
+            },
           },
         });
         try {
@@ -2105,11 +2107,11 @@ export function TestRunnerScreen() {
     },
     {
       id: 'retry-default-no-retry',
-      label: 'Retry: default policy (maxRetries=0) does NOT retry on 503',
+      label: 'Retry: default policy (HTTP lane off) does NOT retry on 503',
       fn: async () => {
         const id = 'rn-default';
         await fetch(`${TEST_SERVER}/retry/reset?id=${id}`, { method: 'POST' });
-        // No retry config → engine default `maxRetries: 0`. A single 503
+        // No retry config → engine default (HTTP lane disabled). A single 503
         // must surface as a fetch failure (no successful cache write).
         const mc = await MediaCache.create({ name: `retry_default_${Date.now()}` });
         try {
@@ -2131,26 +2133,30 @@ export function TestRunnerScreen() {
     },
     {
       id: 'retry-per-request-override',
-      label: 'Retry: per-request retry overrides cache-level (shallow merge)',
+      label: 'Retry: per-request retry overrides cache-level (sparse merge)',
       fn: async () => {
         const id = 'rn-override';
         await fetch(`${TEST_SERVER}/retry/reset?id=${id}`, { method: 'POST' });
         const mc = await MediaCache.create({
           name: `retry_override_${Date.now()}`,
           retry: {
-            enabled: true,
-            maxRetries: 0, // cache-level: retries off
-            backoff: 'fixed',
-            backoffDelay: 5,
+            http: {
+              enabled: true,
+              maxRetries: 0, // cache-level: retries off
+              backoff: 'fixed',
+              backoffDelayMs: 5,
+            },
           },
         });
         try {
           const url = `${TEST_SERVER}/retry/flaky?fail=1&id=${id}&t=${Date.now()}`;
           const r = await mc.get(url, {
             retry: {
-              maxRetries: 2,
-              backoff: 'fixed',
-              backoffDelay: 5,
+              http: {
+                maxRetries: 2,
+                backoff: 'fixed',
+                backoffDelayMs: 5,
+              },
             },
           });
           return {
@@ -2169,10 +2175,12 @@ export function TestRunnerScreen() {
         const mc = await MediaCache.create({
           name: `retry_exhausted_${Date.now()}`,
           retry: {
-            enabled: true,
-            maxRetries: 1,
-            backoff: 'fixed',
-            backoffDelay: 5,
+            http: {
+              enabled: true,
+              maxRetries: 1,
+              backoff: 'fixed',
+              backoffDelayMs: 5,
+            },
           },
         });
         try {

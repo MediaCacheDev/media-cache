@@ -218,7 +218,10 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     // cache, the invariant is the same: the cached file must NOT be deleted or
     // clobbered by the 403 body.
     await cache
-      .get(URL_A, { strategy: "network-first", retry: { enabled: false } })
+      .get(URL_A, {
+        strategy: "network-first",
+        retry: { http: { enabled: false }, transport: { enabled: false } },
+      })
       .catch(() => {});
 
     expect(storage.store.has(NK)).toBe(true);

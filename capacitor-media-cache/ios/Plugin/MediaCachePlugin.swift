@@ -2006,45 +2006,65 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         )
     }
 
-    /// Parse a Capacitor-serialised retry dict (mirrors `RetryConfig` in the JS
-    /// definitions) into a strongly-typed ``RetryConfig``. `nil` fields are
-    /// preserved so the native layer can shallow-merge onto cache defaults.
+    /// Parse a Capacitor-serialised retry dict (mirrors the two-lane
+    /// `RetryConfig` in the JS definitions) into a strongly-typed
+    /// ``RetryConfig``. `nil` fields are preserved so the native layer can
+    /// sparse-merge each lane onto cache defaults.
     private func parseRetryConfig(_ raw: Any?) -> MediaCacheKit.RetryConfig? {
         guard let obj = raw as? [String: Any] else { return nil }
-        let backoff: MediaCacheKit.RetryBackoff? = {
-            guard let s = obj["backoff"] as? String else { return nil }
+
+        func parseBackoff(_ lane: [String: Any]) -> MediaCacheKit.RetryBackoff? {
+            guard let s = lane["backoff"] as? String else { return nil }
             switch s {
             case "fixed": return .fixed
             case "linear": return .linear
             case "exponential": return .exponential
             default: return nil
             }
-        }()
-        let perStatus: [Int: StatusCodeRetryConfig]? = {
-            guard let raw = obj["perStatusCode"] as? [String: Any] else { return nil }
-            var out: [Int: StatusCodeRetryConfig] = [:]
-            for (k, v) in raw {
-                guard let code = Int(k), let entry = v as? [String: Any] else { continue }
-                out[code] = StatusCodeRetryConfig(
-                    retry: entry["retry"] as? Bool,
-                    backoffMs: (entry["backoffMs"] as? NSNumber)?.int64Value,
-                    maxRetries: entry["maxRetries"] as? Int
-                )
-            }
-            return out.isEmpty ? nil : out
-        }()
-        return RetryConfig(
-            enabled: obj["enabled"] as? Bool,
-            maxRetries: obj["maxRetries"] as? Int,
-            backoff: backoff,
-            backoffDelay: (obj["backoffDelay"] as? NSNumber)?.int64Value,
-            maxBackoffDelay: (obj["maxBackoffDelay"] as? NSNumber)?.int64Value,
-            backoffJitter: obj["backoffJitter"] as? Double,
-            retryOnReconnect: obj["retryOnReconnect"] as? Bool,
-            reconnectWaitMs: (obj["reconnectWaitMs"] as? NSNumber)?.int64Value,
-            maxReconnectRetries: obj["maxReconnectRetries"] as? Int,
-            perStatusCode: perStatus
-        )
+        }
+
+        var http: MediaCacheKit.HttpRetryConfig?
+        if let lane = obj["http"] as? [String: Any] {
+            let perStatus: [Int: StatusCodeRetryConfig]? = {
+                guard let raw = lane["perStatusCode"] as? [String: Any] else { return nil }
+                var out: [Int: StatusCodeRetryConfig] = [:]
+                for (k, v) in raw {
+                    guard let code = Int(k), let entry = v as? [String: Any] else { continue }
+                    out[code] = StatusCodeRetryConfig(
+                        retry: entry["retry"] as? Bool,
+                        backoffMs: (entry["backoffMs"] as? NSNumber)?.int64Value,
+                        maxRetries: entry["maxRetries"] as? Int
+                    )
+                }
+                return out.isEmpty ? nil : out
+            }()
+            http = HttpRetryConfig(
+                enabled: lane["enabled"] as? Bool,
+                maxRetries: lane["maxRetries"] as? Int,
+                backoff: parseBackoff(lane),
+                backoffDelayMs: (lane["backoffDelayMs"] as? NSNumber)?.int64Value,
+                maxBackoffDelayMs: (lane["maxBackoffDelayMs"] as? NSNumber)?.int64Value,
+                backoffJitter: lane["backoffJitter"] as? Double,
+                perStatusCode: perStatus
+            )
+        }
+
+        var transport: MediaCacheKit.TransportRetryConfig?
+        if let lane = obj["transport"] as? [String: Any] {
+            transport = TransportRetryConfig(
+                enabled: lane["enabled"] as? Bool,
+                maxRetries: lane["maxRetries"] as? Int,
+                waitForReconnect: lane["waitForReconnect"] as? Bool,
+                reconnectWaitMs: (lane["reconnectWaitMs"] as? NSNumber)?.int64Value,
+                backoff: parseBackoff(lane),
+                backoffDelayMs: (lane["backoffDelayMs"] as? NSNumber)?.int64Value,
+                maxBackoffDelayMs: (lane["maxBackoffDelayMs"] as? NSNumber)?.int64Value,
+                backoffJitter: lane["backoffJitter"] as? Double
+            )
+        }
+
+        if http == nil && transport == nil { return nil }
+        return RetryConfig(http: http, transport: transport)
     }
 
     private func mapPriority(_ s: String) -> MediaCacheKit.DownloadPriority {

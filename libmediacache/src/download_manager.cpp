@@ -213,23 +213,22 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             return;
         }
 
-        if (!policy.enabled) {
-            if (entry.onComplete) entry.onComplete(dr);
-            return;
-        }
-
         // ── HTTP-error lane ──────────────────────────────────────
         if (dr.httpStatus > 0) {
-            if (!isRetryableStatus(dr.httpStatus, policy)) {
+            if (!policy.http.enabled) {
+                if (entry.onComplete) entry.onComplete(dr);
+                return;
+            }
+            if (!isRetryableStatus(dr.httpStatus, policy.http)) {
                 emitRetryEvent({entry.request.key, entry.request.url,
                                 RetryEventKind::Exhausted, httpAttempt,
-                                maxRetriesForStatus(dr.httpStatus, policy),
+                                maxRetriesForStatus(dr.httpStatus, policy.http),
                                 0, dr.httpStatus, dr.errorMessage, "http"});
                 if (entry.onComplete) entry.onComplete(dr);
                 return;
             }
 
-            int maxForStatus = maxRetriesForStatus(dr.httpStatus, policy);
+            int maxForStatus = maxRetriesForStatus(dr.httpStatus, policy.http);
             if (httpAttempt >= maxForStatus) {
                 emitRetryEvent({entry.request.key, entry.request.url,
                                 RetryEventKind::Exhausted, httpAttempt,
@@ -239,7 +238,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                 return;
             }
 
-            int64_t delayMs = computeBackoffDelay(httpAttempt, policy, dr.httpStatus);
+            int64_t delayMs = computeBackoffDelay(httpAttempt, policy.http, dr.httpStatus);
 
             emitRetryEvent({entry.request.key, entry.request.url,
                             RetryEventKind::Scheduled, httpAttempt + 1,
@@ -272,45 +271,51 @@ void DownloadManager::executeDownload(QueueEntry entry) {
 
         // ── Transport / reconnect lane (httpStatus == 0) ─────────
         //
-        // Always bounded by `maxReconnectRetries` (default 3). The flag
-        // `retryOnReconnect` + a wired `ConnectivityObserver` additionally
-        // insert a wait-for-online step before each retry when the device
-        // is offline. Without those, we just sleep the backoff curve and
-        // try again — bounded by the same cap.
+        // Gated by `transport.enabled`, always bounded by
+        // `transport.maxRetries` (default 3). The flag
+        // `transport.waitForReconnect` + a wired `ConnectivityObserver`
+        // additionally insert a wait-for-online step before each retry when
+        // the device is offline. Without those, we just sleep the backoff
+        // curve and try again — bounded by the same cap.
         //
-        // Semantics matrix (transportAttempt < maxReconnectRetries assumed):
-        //   retryOnReconnect=true  + observer + offline → wait-for-online + backoff + retry
-        //   retryOnReconnect=true  + observer + online  → backoff + retry
-        //   retryOnReconnect=true  + no observer        → backoff + retry
-        //   retryOnReconnect=false                       → backoff + retry (no online-wait)
-        //   maxReconnectRetries = 0                      → fail fast, single attempt
-        //   maxReconnectRetries = -1                     → unbounded transport retries
-        if (policy.maxReconnectRetries == 0) {
+        // Semantics matrix (transportAttempt < transport.maxRetries assumed):
+        //   waitForReconnect=true  + observer + offline → wait-for-online + backoff + retry
+        //   waitForReconnect=true  + observer + online  → backoff + retry
+        //   waitForReconnect=true  + no observer        → backoff + retry
+        //   waitForReconnect=false                      → backoff + retry (no online-wait)
+        //   transport.enabled = false                   → fail fast, single attempt
+        //   transport.maxRetries = 0                    → fail fast, single attempt
+        //   transport.maxRetries = -1                   → unbounded transport retries
+        if (!policy.transport.enabled) {
+            if (entry.onComplete) entry.onComplete(dr);
+            return;
+        }
+        if (policy.transport.maxRetries == 0) {
             emitRetryEvent({entry.request.key, entry.request.url,
                             RetryEventKind::Exhausted, transportAttempt,
                             0, 0, 0, dr.errorMessage, "transport"});
             if (entry.onComplete) entry.onComplete(dr);
             return;
         }
-        if (policy.maxReconnectRetries > 0 &&
-            transportAttempt >= policy.maxReconnectRetries) {
+        if (policy.transport.maxRetries > 0 &&
+            transportAttempt >= policy.transport.maxRetries) {
             emitRetryEvent({entry.request.key, entry.request.url,
                             RetryEventKind::Exhausted, transportAttempt,
-                            policy.maxReconnectRetries, 0, 0,
+                            policy.transport.maxRetries, 0, 0,
                             dr.errorMessage, "transport"});
             if (entry.onComplete) entry.onComplete(dr);
             return;
         }
 
         // Optional wait-for-online phase. We park here only when the user
-        // opted in (`retryOnReconnect`), an observer is wired, and the
+        // opted in (`waitForReconnect`), an observer is wired, and the
         // device reports offline. Otherwise this is a no-op and we fall
         // through to the backoff sleep below.
-        if (policy.retryOnReconnect && connectivity_ &&
+        if (policy.transport.waitForReconnect && connectivity_ &&
             !connectivity_->isOnline()) {
             emitRetryEvent({entry.request.key, entry.request.url,
                             RetryEventKind::ReconnectWaiting, transportAttempt + 1,
-                            policy.maxReconnectRetries, policy.reconnectWaitMs,
+                            policy.transport.maxRetries, policy.transport.reconnectWaitMs,
                             0, dr.errorMessage, "transport"});
 
             // Cancel-aware predicate. Also wakes when the observer is
@@ -321,7 +326,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             };
 
             auto waitResult = connectivity_->waitForOnline(
-                policy.reconnectWaitMs, shouldAbort);
+                policy.transport.reconnectWaitMs, shouldAbort);
 
             if (waitResult == ConnectivityObserver::WaitResult::Aborted) {
                 if (!running_.load()) return;
@@ -335,7 +340,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             if (waitResult == ConnectivityObserver::WaitResult::Timeout) {
                 emitRetryEvent({entry.request.key, entry.request.url,
                                 RetryEventKind::ReconnectTimeout, transportAttempt,
-                                policy.maxReconnectRetries, policy.reconnectWaitMs,
+                                policy.transport.maxRetries, policy.transport.reconnectWaitMs,
                                 0, dr.errorMessage, "transport"});
                 if (entry.onComplete) entry.onComplete(dr);
                 return;
@@ -343,18 +348,18 @@ void DownloadManager::executeDownload(QueueEntry entry) {
 
             emitRetryEvent({entry.request.key, entry.request.url,
                             RetryEventKind::ReconnectResumed, transportAttempt + 1,
-                            policy.maxReconnectRetries, 0, 0,
+                            policy.transport.maxRetries, 0, 0,
                             dr.errorMessage, "transport"});
         }
 
         // Backoff sleep. Applied even after a reconnect to avoid thundering,
         // and serves as the only delay between retries when there is no
-        // online-wait phase. Uses the transport-attempt curve.
-        int64_t delayMs = computeBackoffDelay(transportAttempt, policy, 0);
+        // online-wait phase. Uses the transport lane's own curve + counter.
+        int64_t delayMs = computeBackoffDelay(transportAttempt, policy.transport);
         if (delayMs > 0) {
             emitRetryEvent({entry.request.key, entry.request.url,
                             RetryEventKind::Scheduled, transportAttempt + 1,
-                            policy.maxReconnectRetries, delayMs, 0,
+                            policy.transport.maxRetries, delayMs, 0,
                             dr.errorMessage, "transport"});
         }
         {

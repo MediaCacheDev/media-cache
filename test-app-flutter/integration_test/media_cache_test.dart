@@ -1086,7 +1086,7 @@ void main() {
   //   • per-request retry overrides cache-level         → /retry/flaky?fail=1
   //   • maxRetries=1 exhausted on always-503            → /retry/always-fail
   //
-  // The transport-lane (status-0 + retryOnReconnect) is covered by Swift &
+  // The transport-lane (status-0 + waitForReconnect) is covered by Swift &
   // Kotlin instrumented suites that can drive ConnectivityObserver state
   // directly — Flutter's public surface intentionally does not expose that
   // hook, so we keep coverage scoped to the HTTP lane here.
@@ -1113,10 +1113,12 @@ void main() {
           basePath: '$basePath/retry_recovers',
           maxSizeBytes: 10 * 1024 * 1024,
           retry: const RetryConfig(
-            enabled: true,
-            maxRetries: 2,
-            backoff: RetryBackoff.fixed,
-            backoffDelayMs: 20,
+            http: HttpRetryConfig(
+              enabled: true,
+              maxRetries: 2,
+              backoff: RetryBackoff.fixed,
+              backoffDelayMs: 20,
+            ),
           ),
         ),
       );
@@ -1169,10 +1171,12 @@ void main() {
           basePath: '$basePath/retry_override',
           maxSizeBytes: 10 * 1024 * 1024,
           retry: const RetryConfig(
-            enabled: true,
-            maxRetries: 0, // cache-level: retries off
-            backoff: RetryBackoff.fixed,
-            backoffDelayMs: 5,
+            http: HttpRetryConfig(
+              enabled: true,
+              maxRetries: 0, // cache-level: retries off
+              backoff: RetryBackoff.fixed,
+              backoffDelayMs: 5,
+            ),
           ),
         ),
       );
@@ -1183,9 +1187,11 @@ void main() {
           url,
           options: const GetOptions(
             retry: RetryConfig(
-              maxRetries: 2,
-              backoff: RetryBackoff.fixed,
-              backoffDelayMs: 5,
+              http: HttpRetryConfig(
+                maxRetries: 2,
+                backoff: RetryBackoff.fixed,
+                backoffDelayMs: 5,
+              ),
             ),
           ),
         );
@@ -1205,10 +1211,12 @@ void main() {
           basePath: '$basePath/retry_exhausted',
           maxSizeBytes: 10 * 1024 * 1024,
           retry: const RetryConfig(
-            enabled: true,
-            maxRetries: 1,
-            backoff: RetryBackoff.fixed,
-            backoffDelayMs: 5,
+            http: HttpRetryConfig(
+              enabled: true,
+              maxRetries: 1,
+              backoff: RetryBackoff.fixed,
+              backoffDelayMs: 5,
+            ),
           ),
         ),
       );

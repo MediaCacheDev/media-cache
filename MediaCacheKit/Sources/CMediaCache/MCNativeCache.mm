@@ -164,22 +164,47 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
             // Re-use the JSON serializer that lives in cache_index.cpp by way
             // of a minimal local emit — keeps this file independent of
             // nlohmann/json (the C++ library publishes retryToJson as static).
-            // Schema must stay in sync with `mc_entry_t.retry_config_json`.
+            // Schema must stay in sync with `mc_entry_t.retry_config_json`:
+            // two lane objects, `http` and `transport`.
             const auto& r = *e.retry;
+            auto backoffStr = [](mediacache::BackoffStrategy b) -> const char* {
+                switch (b) {
+                    case mediacache::BackoffStrategy::Fixed:  return "fixed";
+                    case mediacache::BackoffStrategy::Linear: return "linear";
+                    default:                                   return "exponential";
+                }
+            };
             NSMutableString *s = [NSMutableString stringWithString:@"{"];
-            [s appendFormat:@"\"enabled\":%@,", r.enabled ? @"true" : @"false"];
-            [s appendFormat:@"\"maxRetries\":%d,", r.maxRetries];
-            const char* backoff = "exponential";
-            if (r.backoff == mediacache::BackoffStrategy::Fixed) backoff = "fixed";
-            else if (r.backoff == mediacache::BackoffStrategy::Linear) backoff = "linear";
-            [s appendFormat:@"\"backoff\":\"%s\",", backoff];
-            [s appendFormat:@"\"backoffDelay\":%lld,", (long long)r.backoffDelayMs];
-            [s appendFormat:@"\"maxBackoffDelay\":%lld,", (long long)r.maxBackoffDelayMs];
-            [s appendFormat:@"\"backoffJitter\":%g,", r.backoffJitter];
-            [s appendFormat:@"\"retryOnReconnect\":%@,", r.retryOnReconnect ? @"true" : @"false"];
-            [s appendFormat:@"\"reconnectWaitMs\":%lld,", (long long)r.reconnectWaitMs];
-            [s appendFormat:@"\"maxReconnectRetries\":%d", r.maxReconnectRetries];
-            [s appendString:@"}"];
+            [s appendString:@"\"http\":{"];
+            [s appendFormat:@"\"enabled\":%@,", r.http.enabled ? @"true" : @"false"];
+            [s appendFormat:@"\"maxRetries\":%d,", r.http.maxRetries];
+            [s appendFormat:@"\"backoff\":\"%s\",", backoffStr(r.http.backoff)];
+            [s appendFormat:@"\"backoffDelayMs\":%lld,", (long long)r.http.backoffDelayMs];
+            [s appendFormat:@"\"maxBackoffDelayMs\":%lld,", (long long)r.http.maxBackoffDelayMs];
+            [s appendFormat:@"\"backoffJitter\":%g", r.http.backoffJitter];
+            if (!r.http.perStatusCode.empty()) {
+                [s appendString:@",\"perStatusCode\":{"];
+                BOOL first = YES;
+                for (const auto& [code, sp] : r.http.perStatusCode) {
+                    if (!first) [s appendString:@","];
+                    first = NO;
+                    [s appendFormat:@"\"%d\":{\"retry\":%@,\"backoffMs\":%lld,\"maxRetries\":%d}",
+                        code, sp.retry ? @"true" : @"false",
+                        (long long)sp.backoffMs, sp.maxRetries];
+                }
+                [s appendString:@"}"];
+            }
+            [s appendString:@"},"];
+            [s appendString:@"\"transport\":{"];
+            [s appendFormat:@"\"enabled\":%@,", r.transport.enabled ? @"true" : @"false"];
+            [s appendFormat:@"\"maxRetries\":%d,", r.transport.maxRetries];
+            [s appendFormat:@"\"waitForReconnect\":%@,", r.transport.waitForReconnect ? @"true" : @"false"];
+            [s appendFormat:@"\"reconnectWaitMs\":%lld,", (long long)r.transport.reconnectWaitMs];
+            [s appendFormat:@"\"backoff\":\"%s\",", backoffStr(r.transport.backoff)];
+            [s appendFormat:@"\"backoffDelayMs\":%lld,", (long long)r.transport.backoffDelayMs];
+            [s appendFormat:@"\"maxBackoffDelayMs\":%lld,", (long long)r.transport.maxBackoffDelayMs];
+            [s appendFormat:@"\"backoffJitter\":%g", r.transport.backoffJitter];
+            [s appendString:@"}}"];
             _retryConfigJson = [s copy];
         }
         if (!e.requestHeaders.empty()) {
@@ -522,10 +547,10 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
         parseRetryPolicyJsonNS(retryConfigJson, cfg.retryPolicy);
     }
 
-    // The C++ engine treats reconnect-retries as "on" by default, so always
+    // The C++ engine treats the transport lane as "on" by default, so always
     // seed a ConnectivityObserver when the resolved policy wants it. This
     // lets UI layers call setOnline(...) to integrate with platform monitors.
-    if (cfg.retryPolicy.enabled && cfg.retryPolicy.retryOnReconnect) {
+    if (cfg.retryPolicy.transport.enabled && cfg.retryPolicy.transport.waitForReconnect) {
         _connectivity = std::make_shared<mediacache::ConnectivityObserver>();
         cfg.connectivity = _connectivity;
     }
@@ -650,7 +675,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
 
     // Platform-owned concerns the shared parser deliberately leaves unset.
     cfg.http = mediacache::createURLSessionHttp();
-    if (cfg.retryPolicy.enabled && cfg.retryPolicy.retryOnReconnect) {
+    if (cfg.retryPolicy.transport.enabled && cfg.retryPolicy.transport.waitForReconnect) {
         _connectivity = std::make_shared<mediacache::ConnectivityObserver>();
         cfg.connectivity = _connectivity;
     }

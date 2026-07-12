@@ -332,9 +332,26 @@ TEST(ConfigJson, UnknownPluginSkipped) {
 TEST(ConfigJson, RetryConfigJsonMerged) {
     MediaCacheConfig cfg;
     ASSERT_TRUE(parseMediaCacheConfigJson(
-        R"({"retryConfigJson":"{\"maxRetries\":7,\"retryOnReconnect\":false}"})", cfg, nullptr));
-    EXPECT_EQ(cfg.retryPolicy.maxRetries, 7);
-    EXPECT_FALSE(cfg.retryPolicy.retryOnReconnect);
+        R"({"retryConfigJson":"{\"http\":{\"enabled\":true,\"maxRetries\":7},\"transport\":{\"waitForReconnect\":false}}"})",
+        cfg, nullptr));
+    EXPECT_TRUE(cfg.retryPolicy.http.enabled);
+    EXPECT_EQ(cfg.retryPolicy.http.maxRetries, 7);
+    EXPECT_FALSE(cfg.retryPolicy.transport.waitForReconnect);
+    // Untouched lane fields keep their defaults (sparse merge).
+    EXPECT_TRUE(cfg.retryPolicy.transport.enabled);
+    EXPECT_EQ(cfg.retryPolicy.transport.maxRetries, 3);
+}
+
+TEST(ConfigJson, RetryConfigJsonLegacyFlatShapeIgnored) {
+    // Clean break: the pre-split flat schema is not recognised — parsing
+    // succeeds but every field stays at its default.
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"retryConfigJson":"{\"enabled\":true,\"maxRetries\":7,\"retryOnReconnect\":false}"})",
+        cfg, nullptr));
+    EXPECT_FALSE(cfg.retryPolicy.http.enabled);
+    EXPECT_EQ(cfg.retryPolicy.http.maxRetries, 3);
+    EXPECT_TRUE(cfg.retryPolicy.transport.waitForReconnect);
 }
 
 // ── Unknown keys ignored ────────────────────────────────────────────────────

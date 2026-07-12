@@ -1139,18 +1139,19 @@ function deriveTtlMode(ctx: ConfigContext): TtlMode {
 
 // ─── Retry & Reconnect (two-lane) ───────────────────────────────────────────
 //
-// The cache exposes one `RetryConfig` that drives two independent lanes
+// The cache exposes one `RetryConfig` with two independent lane objects
 // (see packages/media-cache/src/retry.ts):
 //
-//   • Transport lane - failures with no HTTP status (offline, DNS, TCP reset).
-//     ENABLED by default. `retryOnReconnect: true`, `reconnectWaitMs: -1`
-//     (wait forever for the network), `maxReconnectRetries: 3`.
+//   • `transport` lane - failures with no HTTP status (offline, DNS, TCP
+//     reset). ENABLED by default. `waitForReconnect: true`,
+//     `reconnectWaitMs: -1` (wait forever for the network), `maxRetries: 3`.
 //
-//   • HTTP lane - failures with a status code (4xx / 5xx).
-//     DISABLED by default (`maxRetries: 0`). Set `maxRetries > 0` to opt in.
+//   • `http` lane - failures with a status code (4xx / 5xx).
+//     DISABLED by default. Set `enabled: true` to opt in.
 //
-// Both lanes share the same backoff curve (`backoff` / `backoffDelay`
-// / `maxBackoffDelay` / `backoffJitter`).
+// Each lane carries its own backoff curve (`backoff` / `backoffDelayMs`
+// / `maxBackoffDelayMs` / `backoffJitter`); the configurator applies the
+// backoff knobs to both lanes.
 
 const RETRY_BACKOFF_CHOICES: Choice[] = [
   { id: "exponential", label: "Exponential", icon: "\uD83D\uDCC8", isDefault: true, description: "delay * 2^attempt - capped by maxBackoffDelay" },
@@ -1453,9 +1454,80 @@ function reconnectMs(r: RetryResolved): number {
 }
 
 /**
- * Render a `retry: { ... }` config entry for the chosen target language,
- * or `null` when every field equals its default (we omit the line entirely
- * to keep generated code free of noise).
+ * Abstract per-lane field list for the two-lane retry shape. Each entry is
+ * `[fieldName, rendered value, optional trailing comment]` — the target
+ * formatters below turn these into language-specific syntax.
+ */
+interface RetryLaneField {
+  key: string;
+  value: string | number | boolean;
+  comment?: string;
+}
+
+/**
+ * Resolve the configurator knobs into per-lane field lists, emitting only
+ * fields that diverge from the canonical defaults (or, in verbose mode,
+ * every field with a `// default` comment on the untouched ones).
+ */
+function buildRetryLanes(r: RetryResolved, verbose: boolean): {
+  http: RetryLaneField[];
+  transport: RetryLaneField[];
+} {
+  const http: RetryLaneField[] = [];
+  const transport: RetryLaneField[] = [];
+  const httpOn = r.maxRetriesHttp > 0;
+
+  // Lane switches. The master toggle maps to `enabled: false` on both
+  // lanes; the HTTP lane additionally opts in when maxRetriesHttp > 0.
+  if (!r.enabled) {
+    http.push({ key: "enabled", value: false });
+    transport.push({ key: "enabled", value: false });
+  } else {
+    if (httpOn) http.push({ key: "enabled", value: true });
+    else if (verbose) http.push({ key: "enabled", value: false, comment: "default - HTTP-status retries off" });
+    if (verbose) transport.push({ key: "enabled", value: true, comment: "default" });
+  }
+
+  if (r.enabled && httpOn) http.push({ key: "maxRetries", value: r.maxRetriesHttp });
+
+  // Backoff knobs apply to both lanes (each lane owns its own curve).
+  const backoffFields = (lane: RetryLaneField[]) => {
+    if (r.backoff !== RETRY_DEFAULTS.backoff) lane.push({ key: "backoff", value: r.backoff });
+    else if (verbose) lane.push({ key: "backoff", value: RETRY_DEFAULTS.backoff, comment: "default" });
+    if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lane.push({ key: "backoffDelayMs", value: r.backoffDelayMs });
+    else if (verbose) lane.push({ key: "backoffDelayMs", value: RETRY_DEFAULTS.backoffDelayMs, comment: "default" });
+    if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lane.push({ key: "maxBackoffDelayMs", value: r.maxBackoffDelayMs });
+    else if (verbose) lane.push({ key: "maxBackoffDelayMs", value: RETRY_DEFAULTS.maxBackoffDelayMs, comment: "default" });
+    if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lane.push({ key: "backoffJitter", value: r.backoffJitter });
+    else if (verbose) lane.push({ key: "backoffJitter", value: RETRY_DEFAULTS.backoffJitter, comment: "default" });
+  };
+  backoffFields(http);
+
+  // Transport-lane knobs.
+  if (r.enabled) {
+    if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) {
+      transport.push({ key: "maxRetries", value: r.maxReconnectRetries, comment: r.maxReconnectRetries < 0 ? "unbounded" : undefined });
+    } else if (verbose) {
+      transport.push({ key: "maxRetries", value: RETRY_DEFAULTS.maxReconnectRetries, comment: "default" });
+    }
+    if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) transport.push({ key: "waitForReconnect", value: r.retryOnReconnect });
+    else if (verbose) transport.push({ key: "waitForReconnect", value: RETRY_DEFAULTS.retryOnReconnect, comment: "default" });
+    if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) {
+      const ms = reconnectMs(r);
+      transport.push({ key: "reconnectWaitMs", value: ms, comment: ms < 0 ? "wait forever for the network" : `${r.reconnectWaitSec}s` });
+    } else if (verbose) {
+      transport.push({ key: "reconnectWaitMs", value: -1, comment: "default - wait forever for the network" });
+    }
+  }
+  backoffFields(transport);
+
+  return { http, transport };
+}
+
+/**
+ * Render a `retry: { http: {…}, transport: {…} }` config entry for the
+ * chosen target language, or `null` when every field equals its default
+ * (we omit the line entirely to keep generated code free of noise).
  */
 function buildRetryEntry(
   ctx: ConfigContext,
@@ -1473,100 +1545,70 @@ function buildRetryEntry(
 
   const indent = " ".repeat(indentSpaces);
   const inner = " ".repeat(indentSpaces + 2);
-  const v = genOpts.verbose;
-  const tag = " // default";
+  const inner2 = " ".repeat(indentSpaces + 4);
+  const { http, transport } = buildRetryLanes(r, genOpts.verbose && target === "js");
 
-  // For each target, only emit fields that differ from the canonical defaults.
+  // Per-target value renderers (backoff enum spelling differs).
+  const renderValue = (f: RetryLaneField): string => {
+    if (f.key !== "backoff") return String(f.value);
+    const b = String(f.value);
+    switch (target) {
+      case "js": return `"${b}"`;
+      case "swift": return `.${b}`;
+      case "kotlin": return `RetryBackoff.${b.toUpperCase()}`;
+      case "cpp": return `mc::Backoff::${b.charAt(0).toUpperCase() + b.slice(1)}`;
+      case "dart": return `RetryBackoff.${b}`;
+    }
+  };
+
+  const renderLane = (
+    fields: RetryLaneField[],
+    fmt: (f: RetryLaneField) => string,
+  ): string[] => fields.map(fmt);
+
   if (target === "js") {
-    const lines: string[] = [];
-    if (!r.enabled) lines.push(`${inner}enabled: false,`);
-    else if (v) lines.push(`${inner}enabled: true,${tag}`);
-    if (r.maxRetriesHttp !== RETRY_DEFAULTS.maxRetriesHttp) lines.push(`${inner}maxRetries: ${r.maxRetriesHttp},`);
-    else if (v) lines.push(`${inner}maxRetries: ${RETRY_DEFAULTS.maxRetriesHttp},${tag} - HTTP-status retries off`);
-    if (r.backoff !== RETRY_DEFAULTS.backoff) lines.push(`${inner}backoff: "${r.backoff}",`);
-    else if (v) lines.push(`${inner}backoff: "${RETRY_DEFAULTS.backoff}",${tag}`);
-    if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lines.push(`${inner}backoffDelay: ${r.backoffDelayMs},`);
-    else if (v) lines.push(`${inner}backoffDelay: ${RETRY_DEFAULTS.backoffDelayMs},${tag}`);
-    if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lines.push(`${inner}maxBackoffDelay: ${r.maxBackoffDelayMs},`);
-    else if (v) lines.push(`${inner}maxBackoffDelay: ${RETRY_DEFAULTS.maxBackoffDelayMs},${tag}`);
-    if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lines.push(`${inner}backoffJitter: ${r.backoffJitter},`);
-    else if (v) lines.push(`${inner}backoffJitter: ${RETRY_DEFAULTS.backoffJitter},${tag}`);
-    if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) lines.push(`${inner}retryOnReconnect: ${r.retryOnReconnect},`);
-    else if (v) lines.push(`${inner}retryOnReconnect: ${RETRY_DEFAULTS.retryOnReconnect},${tag}`);
-    if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) {
-      const ms = reconnectMs(r);
-      lines.push(`${inner}reconnectWaitMs: ${ms}, // ${ms < 0 ? "wait forever for the network" : `${r.reconnectWaitSec}s`}`);
-    } else if (v) {
-      lines.push(`${inner}reconnectWaitMs: -1,${tag} - wait forever for the network`);
-    }
-    if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) {
-      lines.push(`${inner}maxReconnectRetries: ${r.maxReconnectRetries},${r.maxReconnectRetries < 0 ? " // unbounded" : ""}`);
-    } else if (v) {
-      lines.push(`${inner}maxReconnectRetries: ${RETRY_DEFAULTS.maxReconnectRetries},${tag}`);
-    }
-    return `${indent}retry: {\n${lines.join("\n")}\n${indent}},`;
+    const fmt = (f: RetryLaneField) =>
+      `${inner2}${f.key}: ${renderValue(f)},${f.comment ? ` // ${f.comment}` : ""}`;
+    const blocks: string[] = [];
+    if (http.length) blocks.push(`${inner}http: {\n${renderLane(http, fmt).join("\n")}\n${inner}},`);
+    if (transport.length) blocks.push(`${inner}transport: {\n${renderLane(transport, fmt).join("\n")}\n${inner}},`);
+    return `${indent}retry: {\n${blocks.join("\n")}\n${indent}},`;
   }
 
   if (target === "swift") {
-    const lines: string[] = [];
-    if (!r.enabled) lines.push(`${inner}enabled: false`);
-    if (r.maxRetriesHttp !== RETRY_DEFAULTS.maxRetriesHttp) lines.push(`${inner}maxRetries: ${r.maxRetriesHttp}`);
-    if (r.backoff !== RETRY_DEFAULTS.backoff) lines.push(`${inner}backoff: .${r.backoff}`);
-    if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lines.push(`${inner}backoffDelay: ${r.backoffDelayMs}`);
-    if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lines.push(`${inner}maxBackoffDelay: ${r.maxBackoffDelayMs}`);
-    if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lines.push(`${inner}backoffJitter: ${r.backoffJitter}`);
-    if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) lines.push(`${inner}retryOnReconnect: ${r.retryOnReconnect}`);
-    if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) lines.push(`${inner}reconnectWaitMs: ${reconnectMs(r)}`);
-    if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) lines.push(`${inner}maxReconnectRetries: ${r.maxReconnectRetries}`);
-    return `${indent}retry: RetryConfig(\n${lines.join(",\n")}\n${indent})`;
+    const fmt = (f: RetryLaneField) => `${inner2}${f.key}: ${renderValue(f)}`;
+    const blocks: string[] = [];
+    if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${renderLane(http, fmt).join(",\n")}\n${inner})`);
+    if (transport.length) blocks.push(`${inner}transport: TransportRetryConfig(\n${renderLane(transport, fmt).join(",\n")}\n${inner})`);
+    return `${indent}retry: RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
   }
 
   if (target === "kotlin") {
-    const lines: string[] = [];
-    if (!r.enabled) lines.push(`${inner}enabled = false`);
-    if (r.maxRetriesHttp !== RETRY_DEFAULTS.maxRetriesHttp) lines.push(`${inner}maxRetries = ${r.maxRetriesHttp}`);
-    if (r.backoff !== RETRY_DEFAULTS.backoff) lines.push(`${inner}backoff = RetryBackoff.${r.backoff.toUpperCase()}`);
-    if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lines.push(`${inner}backoffDelay = ${r.backoffDelayMs}L`);
-    if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lines.push(`${inner}maxBackoffDelay = ${r.maxBackoffDelayMs}L`);
-    if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lines.push(`${inner}backoffJitter = ${r.backoffJitter}`);
-    if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) lines.push(`${inner}retryOnReconnect = ${r.retryOnReconnect}`);
-    if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) lines.push(`${inner}reconnectWaitMs = ${reconnectMs(r)}L`);
-    if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) lines.push(`${inner}maxReconnectRetries = ${r.maxReconnectRetries}`);
-    return `${indent}retry = RetryConfig(\n${lines.join(",\n")}\n${indent})`;
+    const fmt = (f: RetryLaneField) => {
+      const suffix = (f.key === "backoffDelayMs" || f.key === "maxBackoffDelayMs" || f.key === "reconnectWaitMs") ? "L" : "";
+      return `${inner2}${f.key} = ${renderValue(f)}${suffix}`;
+    };
+    const blocks: string[] = [];
+    if (http.length) blocks.push(`${inner}http = HttpRetryConfig(\n${renderLane(http, fmt).join(",\n")}\n${inner})`);
+    if (transport.length) blocks.push(`${inner}transport = TransportRetryConfig(\n${renderLane(transport, fmt).join(",\n")}\n${inner})`);
+    return `${indent}retry = RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
   }
 
   if (target === "cpp") {
-    const lines: string[] = [];
-    if (!r.enabled) lines.push(`${inner}.enabled = false,`);
-    if (r.maxRetriesHttp !== RETRY_DEFAULTS.maxRetriesHttp) lines.push(`${inner}.max_retries = ${r.maxRetriesHttp},`);
-    if (r.backoff !== RETRY_DEFAULTS.backoff) {
-      const cppEnum = r.backoff.charAt(0).toUpperCase() + r.backoff.slice(1);
-      lines.push(`${inner}.backoff = mc::Backoff::${cppEnum},`);
-    }
-    if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lines.push(`${inner}.backoff_delay_ms = ${r.backoffDelayMs},`);
-    if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lines.push(`${inner}.max_backoff_delay_ms = ${r.maxBackoffDelayMs},`);
-    if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lines.push(`${inner}.backoff_jitter = ${r.backoffJitter},`);
-    if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) lines.push(`${inner}.retry_on_reconnect = ${r.retryOnReconnect ? "true" : "false"},`);
-    if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) lines.push(`${inner}.reconnect_wait_ms = ${reconnectMs(r)},`);
-    if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) lines.push(`${inner}.max_reconnect_retries = ${r.maxReconnectRetries},`);
-    return `${indent}.retry = mc::RetryConfig{\n${lines.join("\n")}\n${indent}}`;
+    const snake = (k: string) => k.replace(/([A-Z])/g, "_$1").toLowerCase();
+    const fmt = (f: RetryLaneField) => `${inner2}.${snake(f.key)} = ${renderValue(f)},`;
+    const blocks: string[] = [];
+    if (http.length) blocks.push(`${inner}.http = {\n${renderLane(http, fmt).join("\n")}\n${inner}},`);
+    if (transport.length) blocks.push(`${inner}.transport = {\n${renderLane(transport, fmt).join("\n")}\n${inner}},`);
+    return `${indent}.retry = mc::RetryConfig{\n${blocks.join("\n")}\n${indent}}`;
   }
 
   // dart
-  const lines: string[] = [];
-  if (!r.enabled) lines.push(`${inner}enabled: false`);
-  if (r.maxRetriesHttp !== RETRY_DEFAULTS.maxRetriesHttp) lines.push(`${inner}maxRetries: ${r.maxRetriesHttp}`);
-  if (r.backoff !== RETRY_DEFAULTS.backoff) lines.push(`${inner}backoff: RetryBackoff.${r.backoff}`);
-  if (r.backoffDelayMs !== RETRY_DEFAULTS.backoffDelayMs) lines.push(`${inner}backoffDelay: const Duration(milliseconds: ${r.backoffDelayMs})`);
-  if (r.maxBackoffDelayMs !== RETRY_DEFAULTS.maxBackoffDelayMs) lines.push(`${inner}maxBackoffDelay: const Duration(milliseconds: ${r.maxBackoffDelayMs})`);
-  if (r.backoffJitter !== RETRY_DEFAULTS.backoffJitter) lines.push(`${inner}backoffJitter: ${r.backoffJitter}`);
-  if (r.retryOnReconnect !== RETRY_DEFAULTS.retryOnReconnect) lines.push(`${inner}retryOnReconnect: ${r.retryOnReconnect}`);
-  if (r.reconnectWaitSec !== RETRY_DEFAULTS.reconnectWaitSec) {
-    const ms = reconnectMs(r);
-    lines.push(`${inner}reconnectWait: ${ms < 0 ? "null" : `const Duration(milliseconds: ${ms})`}`);
-  }
-  if (r.maxReconnectRetries !== RETRY_DEFAULTS.maxReconnectRetries) lines.push(`${inner}maxReconnectRetries: ${r.maxReconnectRetries}`);
-  return `${indent}retry: RetryConfig(\n${lines.join(",\n")}\n${indent})`;
+  const fmt = (f: RetryLaneField) => `${inner2}${f.key}: ${renderValue(f)}`;
+  const blocks: string[] = [];
+  if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${renderLane(http, fmt).join(",\n")}\n${inner})`);
+  if (transport.length) blocks.push(`${inner}transport: TransportRetryConfig(\n${renderLane(transport, fmt).join(",\n")}\n${inner})`);
+  return `${indent}retry: RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
 }
 
 /**
@@ -3035,7 +3077,7 @@ function RetrySection({
         <div>
           <h3 className="cfg-section-title">Retry &amp; Reconnect</h3>
           <p className="cfg-section-desc">
-            Two independent lanes share one config. <strong>Transport lane</strong> (offline / DNS / TCP reset) is
+            Two independent lanes, each with its own switch and backoff. <strong>Transport lane</strong> (offline / DNS / TCP reset) is
             <em> on by default</em>; <strong>HTTP lane</strong> (4xx / 5xx) is <em>off by default</em>.
           </p>
         </div>
@@ -3100,7 +3142,7 @@ function RetrySection({
               <span className="cfg-retry-lane-default">off by default</span>
             </div>
             <p className="cfg-retry-lane-desc">
-              Failures with an HTTP status. Default is <code>0</code> retries - 4xx / 5xx surface immediately. Bump to opt
+              Failures with an HTTP status. Disabled by default - 4xx / 5xx surface immediately. Bump to opt
               in. <code>408 / 429 / 5xx</code> are retried; other 4xx are not (use <code>perStatusCode</code> to override).
             </p>
 
@@ -3120,10 +3162,10 @@ function RetrySection({
           <div className="cfg-retry-lane cfg-retry-lane-shared">
             <div className="cfg-retry-lane-header">
               <span className="cfg-retry-lane-tag tag-shared">Backoff curve</span>
-              <span className="cfg-retry-lane-default">shared by both lanes</span>
+              <span className="cfg-retry-lane-default">applied to both lanes</span>
             </div>
             <p className="cfg-retry-lane-desc">
-              Both lanes use the same backoff formula. <code>jitter</code> adds &plusmn;{Math.round((numbers.backoffJitter ?? RETRY_DEFAULTS.backoffJitter) * 100)}% randomness to avoid thundering herds.
+              Each lane owns its backoff curve; the configurator applies these values to both. <code>jitter</code> adds &plusmn;{Math.round((numbers.backoffJitter ?? RETRY_DEFAULTS.backoffJitter) * 100)}% randomness to avoid thundering herds.
             </p>
 
             <div className="cfg-pills">
@@ -3649,13 +3691,13 @@ export function ConfiguratorPage() {
         videoChunking: "(videoChunking|video_chunking)",
         chunkSize: "(chunkSizeBytes|chunk_size_bytes)",
         retryEnabled: "(retry[: =])",
-        retryOnReconnect: "(retryOnReconnect|retry_on_reconnect)",
+        retryOnReconnect: "(waitForReconnect|wait_for_reconnect)",
         reconnectWaitSec: "(reconnectWaitMs|reconnect_wait_ms)",
-        maxReconnectRetries: "(maxReconnectRetries|max_reconnect_retries)",
+        maxReconnectRetries: "(maxRetries[: =]|max_retries)",
         maxRetriesHttp: "(maxRetries[: =]|max_retries)",
         backoff: "(backoff[: =])",
-        backoffDelayMs: "(backoffDelay|backoff_delay)",
-        maxBackoffDelayMs: "(maxBackoffDelay|max_backoff_delay)",
+        backoffDelayMs: "(backoffDelayMs|backoff_delay_ms)",
+        maxBackoffDelayMs: "(maxBackoffDelayMs|max_backoff_delay_ms)",
         backoffJitter: "(backoffJitter|backoff_jitter)",
         serviceWorker: "(registerServiceWorker)",
       };

@@ -53,17 +53,14 @@ enum RetryBackoff {
   const RetryBackoff(this.jsonValue);
 }
 
-/// Per-HTTP-status-code retry override (e.g. treat `503` differently from `500`).
-///
-/// All fields are optional — only the ones you set override the parent
 /// Per-HTTP-status-code retry override (HTTP lane only). Used via
-/// [RetryConfig.perStatusCode].
+/// [HttpRetryConfig.perStatusCode].
 ///
 /// Sparse override that lets you change the **retry decision**, the
 /// **base backoff delay**, and the **retry cap** for a specific HTTP
 /// status code (e.g. opt `429` into the retry lane while keeping the
 /// cache-level `maxRetries: 0` default for everything else). Anything
-/// left `null` inherits from the parent [RetryConfig].
+/// left `null` inherits from the parent [HttpRetryConfig].
 ///
 /// Only HTTP-lane fields exist here — the transport lane fires when
 /// `httpStatus == 0` so per-status-code overrides for transport
@@ -99,48 +96,43 @@ class StatusCodeRetryConfig {
   }
 }
 
-/// Unified retry policy (two-lane model).
+/// HTTP-lane retry policy — retries for requests that **completed** but
+/// came back with a retryable HTTP error status (5xx / 408 / 429 by
+/// default, per-code overrides via [perStatusCode]).
 ///
-/// Covers both HTTP-error retries (status code > 0) and transport-failure
-/// retries (status code == 0 — DNS, network down, offline, …). Defaults:
-///
-/// * HTTP lane — `enabled=true`, `maxRetries=0` (no blind HTTP retries),
-///   `backoff=exponential`, `backoffDelayMs=1000`, `maxBackoffDelayMs=60000`,
-///   `backoffJitter=0.2`.
-/// * Transport lane — `retryOnReconnect=true`, `reconnectWaitMs=-1` (wait
-///   indefinitely for the `online` event), `maxReconnectRetries=3` (bounded
-///   total transport retries — set to `-1` for unlimited).
-///
-/// Serialised to JSON and forwarded to the C++ core unchanged. Omitted
-/// fields keep their native defaults (or, for per-request overrides, the
-/// cache-level value).
-class RetryConfig {
+/// **Disabled by default** — the engine never blindly retries HTTP error
+/// codes unless you opt in with `enabled: true`.
+class HttpRetryConfig {
+  /// Lane switch. Default `false`.
   final bool? enabled;
+
+  /// Max retries once the lane is enabled. Default `3`.
   final int? maxRetries;
+
+  /// Backoff curve. Default [RetryBackoff.exponential].
   final RetryBackoff? backoff;
+
+  /// Base backoff in ms. Default `1000`.
   final int? backoffDelayMs;
+
+  /// Upper bound on any single backoff delay, in ms. Default `60000`.
   final int? maxBackoffDelayMs;
+
+  /// ±jitter fraction applied on top of backoff (0 = off, 1 = ±100%).
+  /// Default `0.2`.
   final double? backoffJitter;
-  final bool? retryOnReconnect;
-  /// Milliseconds to wait for an `online` event before giving up on one
-  /// reconnect cycle. `-1` (default) means wait indefinitely.
-  final int? reconnectWaitMs;
-  /// Total cap on transport-lane retry attempts. Default `3`; `-1` =
-  /// unlimited; `0` = no transport retries.
-  final int? maxReconnectRetries;
+
   /// Per-HTTP-status-code overrides keyed by status code (e.g. `503`).
+  /// Only consulted when the lane is enabled.
   final Map<int, StatusCodeRetryConfig>? perStatusCode;
 
-  const RetryConfig({
+  const HttpRetryConfig({
     this.enabled,
     this.maxRetries,
     this.backoff,
     this.backoffDelayMs,
     this.maxBackoffDelayMs,
     this.backoffJitter,
-    this.retryOnReconnect,
-    this.reconnectWaitMs,
-    this.maxReconnectRetries,
     this.perStatusCode,
   });
 
@@ -149,19 +141,104 @@ class RetryConfig {
     if (enabled != null) m['enabled'] = enabled;
     if (maxRetries != null) m['maxRetries'] = maxRetries;
     if (backoff != null) m['backoff'] = backoff!.jsonValue;
-    if (backoffDelayMs != null) m['backoffDelay'] = backoffDelayMs;
-    if (maxBackoffDelayMs != null) m['maxBackoffDelay'] = maxBackoffDelayMs;
+    if (backoffDelayMs != null) m['backoffDelayMs'] = backoffDelayMs;
+    if (maxBackoffDelayMs != null) m['maxBackoffDelayMs'] = maxBackoffDelayMs;
     if (backoffJitter != null) m['backoffJitter'] = backoffJitter;
-    if (retryOnReconnect != null) m['retryOnReconnect'] = retryOnReconnect;
-    if (reconnectWaitMs != null) m['reconnectWaitMs'] = reconnectWaitMs;
-    if (maxReconnectRetries != null) {
-      m['maxReconnectRetries'] = maxReconnectRetries;
-    }
     if (perStatusCode != null && perStatusCode!.isNotEmpty) {
       m['perStatusCode'] = perStatusCode!.map(
         (code, cfg) => MapEntry(code.toString(), cfg.toJson()),
       );
     }
+    return m;
+  }
+}
+
+/// Transport-lane retry policy — retries for requests that **never
+/// completed** (offline, DNS, TCP reset, timeout).
+///
+/// **Enabled by default** with `waitForReconnect: true`, so a download
+/// automatically resumes when connectivity returns, while `maxRetries: 3`
+/// keeps a persistently failing transport from spinning forever.
+class TransportRetryConfig {
+  /// Lane switch. Default `true`.
+  final bool? enabled;
+
+  /// Total cap on transport-lane retry attempts. Default `3`; `-1` =
+  /// unlimited; `0` = no transport retries.
+  final int? maxRetries;
+
+  /// When `true` (default), transport failures wait for an `online` event
+  /// between retries (bounded by [reconnectWaitMs]). When `false`, retries
+  /// just sleep the backoff curve.
+  final bool? waitForReconnect;
+
+  /// Milliseconds to wait for an `online` event before giving up on one
+  /// reconnect cycle. `-1` (default) means wait indefinitely.
+  final int? reconnectWaitMs;
+
+  /// Backoff curve. Default [RetryBackoff.exponential].
+  final RetryBackoff? backoff;
+
+  /// Base backoff in ms. Default `1000`.
+  final int? backoffDelayMs;
+
+  /// Upper bound on any single backoff delay, in ms. Default `60000`.
+  final int? maxBackoffDelayMs;
+
+  /// ±jitter fraction applied on top of backoff (0 = off, 1 = ±100%).
+  /// Default `0.2`.
+  final double? backoffJitter;
+
+  const TransportRetryConfig({
+    this.enabled,
+    this.maxRetries,
+    this.waitForReconnect,
+    this.reconnectWaitMs,
+    this.backoff,
+    this.backoffDelayMs,
+    this.maxBackoffDelayMs,
+    this.backoffJitter,
+  });
+
+  Map<String, dynamic> toJson() {
+    final m = <String, dynamic>{};
+    if (enabled != null) m['enabled'] = enabled;
+    if (maxRetries != null) m['maxRetries'] = maxRetries;
+    if (waitForReconnect != null) m['waitForReconnect'] = waitForReconnect;
+    if (reconnectWaitMs != null) m['reconnectWaitMs'] = reconnectWaitMs;
+    if (backoff != null) m['backoff'] = backoff!.jsonValue;
+    if (backoffDelayMs != null) m['backoffDelayMs'] = backoffDelayMs;
+    if (maxBackoffDelayMs != null) m['maxBackoffDelayMs'] = maxBackoffDelayMs;
+    if (backoffJitter != null) m['backoffJitter'] = backoffJitter;
+    return m;
+  }
+}
+
+/// Two-lane retry policy.
+///
+/// The lanes are fully independent — each has its own `enabled` switch,
+/// retry cap, and backoff curve:
+///
+/// * [http] — retryable HTTP error statuses (5xx / 408 / 429).
+///   **Off by default.**
+/// * [transport] — connectivity failures (offline / DNS / timeout) with
+///   optional wait-for-online. **On by default.**
+///
+/// Serialised to JSON and forwarded to the C++ core unchanged. Omitted
+/// fields keep their native defaults (or, for per-request overrides, the
+/// cache-level value — merges are sparse and per-lane).
+class RetryConfig {
+  final HttpRetryConfig? http;
+  final TransportRetryConfig? transport;
+
+  const RetryConfig({this.http, this.transport});
+
+  Map<String, dynamic> toJson() {
+    final m = <String, dynamic>{};
+    final h = http?.toJson();
+    if (h != null && h.isNotEmpty) m['http'] = h;
+    final t = transport?.toJson();
+    if (t != null && t.isNotEmpty) m['transport'] = t;
     return m;
   }
 }

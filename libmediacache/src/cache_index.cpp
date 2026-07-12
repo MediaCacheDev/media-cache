@@ -32,7 +32,7 @@ static BackoffStrategy backoffFromString(const std::string& s) {
 
 static nlohmann::json retryToJson(const RetryPolicy& r) {
     nlohmann::json psc = nlohmann::json::object();
-    for (const auto& [code, sp] : r.perStatusCode) {
+    for (const auto& [code, sp] : r.http.perStatusCode) {
         psc[std::to_string(code)] = {
             {"retry", sp.retry},
             {"backoffMs", sp.backoffMs},
@@ -40,41 +40,61 @@ static nlohmann::json retryToJson(const RetryPolicy& r) {
         };
     }
     return {
-        {"enabled", r.enabled},
-        {"maxRetries", r.maxRetries},
-        {"backoff", backoffToString(r.backoff)},
-        {"backoffDelay", r.backoffDelayMs},
-        {"maxBackoffDelay", r.maxBackoffDelayMs},
-        {"backoffJitter", r.backoffJitter},
-        {"retryOnReconnect", r.retryOnReconnect},
-        {"reconnectWaitMs", r.reconnectWaitMs},
-        {"maxReconnectRetries", r.maxReconnectRetries},
-        {"perStatusCode", psc},
+        {"http", {
+            {"enabled", r.http.enabled},
+            {"maxRetries", r.http.maxRetries},
+            {"backoff", backoffToString(r.http.backoff)},
+            {"backoffDelayMs", r.http.backoffDelayMs},
+            {"maxBackoffDelayMs", r.http.maxBackoffDelayMs},
+            {"backoffJitter", r.http.backoffJitter},
+            {"perStatusCode", psc},
+        }},
+        {"transport", {
+            {"enabled", r.transport.enabled},
+            {"maxRetries", r.transport.maxRetries},
+            {"waitForReconnect", r.transport.waitForReconnect},
+            {"reconnectWaitMs", r.transport.reconnectWaitMs},
+            {"backoff", backoffToString(r.transport.backoff)},
+            {"backoffDelayMs", r.transport.backoffDelayMs},
+            {"maxBackoffDelayMs", r.transport.maxBackoffDelayMs},
+            {"backoffJitter", r.transport.backoffJitter},
+        }},
     };
 }
 
 static RetryPolicy retryFromJson(const nlohmann::json& j) {
     RetryPolicy r;
-    if (j.contains("enabled") && j["enabled"].is_boolean()) r.enabled = j["enabled"].get<bool>();
-    if (j.contains("maxRetries") && j["maxRetries"].is_number_integer()) r.maxRetries = j["maxRetries"].get<int>();
-    if (j.contains("backoff") && j["backoff"].is_string()) r.backoff = backoffFromString(j["backoff"].get<std::string>());
-    if (j.contains("backoffDelay") && j["backoffDelay"].is_number()) r.backoffDelayMs = j["backoffDelay"].get<int64_t>();
-    if (j.contains("maxBackoffDelay") && j["maxBackoffDelay"].is_number()) r.maxBackoffDelayMs = j["maxBackoffDelay"].get<int64_t>();
-    if (j.contains("backoffJitter") && j["backoffJitter"].is_number()) r.backoffJitter = j["backoffJitter"].get<double>();
-    if (j.contains("retryOnReconnect") && j["retryOnReconnect"].is_boolean()) r.retryOnReconnect = j["retryOnReconnect"].get<bool>();
-    if (j.contains("reconnectWaitMs") && j["reconnectWaitMs"].is_number()) r.reconnectWaitMs = j["reconnectWaitMs"].get<int64_t>();
-    if (j.contains("maxReconnectRetries") && j["maxReconnectRetries"].is_number_integer()) r.maxReconnectRetries = j["maxReconnectRetries"].get<int>();
-    if (j.contains("perStatusCode") && j["perStatusCode"].is_object()) {
-        for (auto it = j["perStatusCode"].begin(); it != j["perStatusCode"].end(); ++it) {
-            int code = 0;
-            try { code = std::stoi(it.key()); } catch (...) { continue; }
-            if (!it.value().is_object()) continue;
-            StatusCodeRetryPolicy sp;
-            if (it.value().contains("retry") && it.value()["retry"].is_boolean()) sp.retry = it.value()["retry"].get<bool>();
-            if (it.value().contains("backoffMs") && it.value()["backoffMs"].is_number()) sp.backoffMs = it.value()["backoffMs"].get<int64_t>();
-            if (it.value().contains("maxRetries") && it.value()["maxRetries"].is_number_integer()) sp.maxRetries = it.value()["maxRetries"].get<int>();
-            r.perStatusCode[code] = sp;
+    if (j.contains("http") && j["http"].is_object()) {
+        const auto& h = j["http"];
+        if (h.contains("enabled") && h["enabled"].is_boolean()) r.http.enabled = h["enabled"].get<bool>();
+        if (h.contains("maxRetries") && h["maxRetries"].is_number_integer()) r.http.maxRetries = h["maxRetries"].get<int>();
+        if (h.contains("backoff") && h["backoff"].is_string()) r.http.backoff = backoffFromString(h["backoff"].get<std::string>());
+        if (h.contains("backoffDelayMs") && h["backoffDelayMs"].is_number()) r.http.backoffDelayMs = h["backoffDelayMs"].get<int64_t>();
+        if (h.contains("maxBackoffDelayMs") && h["maxBackoffDelayMs"].is_number()) r.http.maxBackoffDelayMs = h["maxBackoffDelayMs"].get<int64_t>();
+        if (h.contains("backoffJitter") && h["backoffJitter"].is_number()) r.http.backoffJitter = h["backoffJitter"].get<double>();
+        if (h.contains("perStatusCode") && h["perStatusCode"].is_object()) {
+            for (auto it = h["perStatusCode"].begin(); it != h["perStatusCode"].end(); ++it) {
+                int code = 0;
+                try { code = std::stoi(it.key()); } catch (...) { continue; }
+                if (!it.value().is_object()) continue;
+                StatusCodeRetryPolicy sp;
+                if (it.value().contains("retry") && it.value()["retry"].is_boolean()) sp.retry = it.value()["retry"].get<bool>();
+                if (it.value().contains("backoffMs") && it.value()["backoffMs"].is_number()) sp.backoffMs = it.value()["backoffMs"].get<int64_t>();
+                if (it.value().contains("maxRetries") && it.value()["maxRetries"].is_number_integer()) sp.maxRetries = it.value()["maxRetries"].get<int>();
+                r.http.perStatusCode[code] = sp;
+            }
         }
+    }
+    if (j.contains("transport") && j["transport"].is_object()) {
+        const auto& t = j["transport"];
+        if (t.contains("enabled") && t["enabled"].is_boolean()) r.transport.enabled = t["enabled"].get<bool>();
+        if (t.contains("maxRetries") && t["maxRetries"].is_number_integer()) r.transport.maxRetries = t["maxRetries"].get<int>();
+        if (t.contains("waitForReconnect") && t["waitForReconnect"].is_boolean()) r.transport.waitForReconnect = t["waitForReconnect"].get<bool>();
+        if (t.contains("reconnectWaitMs") && t["reconnectWaitMs"].is_number()) r.transport.reconnectWaitMs = t["reconnectWaitMs"].get<int64_t>();
+        if (t.contains("backoff") && t["backoff"].is_string()) r.transport.backoff = backoffFromString(t["backoff"].get<std::string>());
+        if (t.contains("backoffDelayMs") && t["backoffDelayMs"].is_number()) r.transport.backoffDelayMs = t["backoffDelayMs"].get<int64_t>();
+        if (t.contains("maxBackoffDelayMs") && t["maxBackoffDelayMs"].is_number()) r.transport.maxBackoffDelayMs = t["maxBackoffDelayMs"].get<int64_t>();
+        if (t.contains("backoffJitter") && t["backoffJitter"].is_number()) r.transport.backoffJitter = t["backoffJitter"].get<double>();
     }
     return r;
 }

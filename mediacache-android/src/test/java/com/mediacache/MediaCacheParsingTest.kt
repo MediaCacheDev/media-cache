@@ -248,50 +248,71 @@ class MediaCacheParsingTest {
     @Test
     fun `RetryConfig serialises only set fields`() {
         val full = RetryConfig(
-            enabled = true,
-            maxRetries = 5,
-            backoff = RetryBackoff.LINEAR,
-            backoffDelay = 500,
-            maxBackoffDelay = 30_000,
-            backoffJitter = 0.25,
-            retryOnReconnect = false,
-            reconnectWaitMs = -1,
-            maxReconnectRetries = 10,
-            perStatusCode = mapOf(
-                503 to StatusCodeRetryConfig(retry = true, backoffMs = 250, maxRetries = 3),
-                404 to StatusCodeRetryConfig(retry = false),
+            http = HttpRetryConfig(
+                enabled = true,
+                maxRetries = 5,
+                backoff = RetryBackoff.LINEAR,
+                backoffDelayMs = 500,
+                maxBackoffDelayMs = 30_000,
+                backoffJitter = 0.25,
+                perStatusCode = mapOf(
+                    503 to StatusCodeRetryConfig(retry = true, backoffMs = 250, maxRetries = 3),
+                    404 to StatusCodeRetryConfig(retry = false),
+                ),
+            ),
+            transport = TransportRetryConfig(
+                enabled = false,
+                maxRetries = 10,
+                waitForReconnect = false,
+                reconnectWaitMs = -1,
             ),
         )
         val json = full.toJsonString()
         assertNotNull(json)
-        assertTrue(json!!.contains("\"maxRetries\":5"))
+        assertTrue(json!!.contains("\"http\""))
+        assertTrue(json.contains("\"transport\""))
+        assertTrue(json.contains("\"maxRetries\":5"))
         assertTrue(json.contains("\"backoff\":\"linear\""))
         assertTrue(json.contains("\"perStatusCode\""))
         assertTrue(json.contains("\"503\""))
+        assertTrue(json.contains("\"waitForReconnect\":false"))
 
         val empty = RetryConfig().toJsonString()
         assertNull(empty)
 
-        val partial = RetryConfig(maxRetries = 2).toJsonString()
+        // Empty lane objects serialise to nothing either.
+        assertNull(RetryConfig(http = HttpRetryConfig(), transport = TransportRetryConfig()).toJsonString())
+
+        val partial = RetryConfig(http = HttpRetryConfig(maxRetries = 2)).toJsonString()
         assertNotNull(partial)
         assertFalse(partial!!.contains("backoff"))
+        assertFalse(partial.contains("transport"))
     }
 
     @Test
     fun `RetryConfig fromJsonString round-trip preserves every field`() {
         val original = RetryConfig(
-            enabled = true,
-            maxRetries = 4,
-            backoff = RetryBackoff.EXPONENTIAL,
-            backoffDelay = 750,
-            maxBackoffDelay = 60_000,
-            backoffJitter = 0.3,
-            retryOnReconnect = true,
-            reconnectWaitMs = -1,
-            maxReconnectRetries = 2,
-            perStatusCode = mapOf(
-                429 to StatusCodeRetryConfig(retry = true, backoffMs = 500, maxRetries = 3),
-                500 to StatusCodeRetryConfig(retry = false),
+            http = HttpRetryConfig(
+                enabled = true,
+                maxRetries = 4,
+                backoff = RetryBackoff.EXPONENTIAL,
+                backoffDelayMs = 750,
+                maxBackoffDelayMs = 60_000,
+                backoffJitter = 0.3,
+                perStatusCode = mapOf(
+                    429 to StatusCodeRetryConfig(retry = true, backoffMs = 500, maxRetries = 3),
+                    500 to StatusCodeRetryConfig(retry = false),
+                ),
+            ),
+            transport = TransportRetryConfig(
+                enabled = true,
+                maxRetries = 2,
+                waitForReconnect = true,
+                reconnectWaitMs = -1,
+                backoff = RetryBackoff.LINEAR,
+                backoffDelayMs = 250,
+                maxBackoffDelayMs = 10_000,
+                backoffJitter = 0.1,
             ),
         )
         val json = original.toJsonString()
@@ -305,16 +326,19 @@ class MediaCacheParsingTest {
         assertNull(RetryConfig.fromJsonString(null))
         assertNull(RetryConfig.fromJsonString(""))
         assertNull(RetryConfig.fromJsonString("{not json"))
+        // No lane objects → nothing to inherit.
+        assertNull(RetryConfig.fromJsonString("{}"))
     }
 
     @Test
     fun `RetryConfig fromJsonString ignores unknown fields`() {
-        val json = "{\"maxRetries\":3,\"unknownField\":42,\"backoff\":\"linear\"}"
+        val json = "{\"http\":{\"maxRetries\":3,\"unknownField\":42,\"backoff\":\"linear\"},\"legacyTopLevel\":1}"
         val cfg = RetryConfig.fromJsonString(json)
         assertNotNull(cfg)
-        assertEquals(3, cfg!!.maxRetries)
-        assertEquals(RetryBackoff.LINEAR, cfg.backoff)
-        assertNull(cfg.enabled)
+        assertEquals(3, cfg!!.http!!.maxRetries)
+        assertEquals(RetryBackoff.LINEAR, cfg.http!!.backoff)
+        assertNull(cfg.http!!.enabled)
+        assertNull(cfg.transport)
     }
 
     @Test

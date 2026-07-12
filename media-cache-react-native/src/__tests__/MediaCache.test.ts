@@ -31,38 +31,50 @@ describe("serializeConfig", () => {
     expect(serializeConfig({ name: "t", defaultStrategy: "network-only" }).defaultStrategy).toBe(4);
   });
 
-  it("serialises the unified RetryConfig as a JSON string", () => {
+  it("serialises the two-lane RetryConfig as a JSON string", () => {
     const result = serializeConfig({
       name: "t",
       retry: {
-        enabled: true,
-        maxRetries: 4,
-        backoff: "exponential",
-        backoffDelay: 500,
-        maxBackoffDelay: 30_000,
-        backoffJitter: 0.2,
-        retryOnReconnect: true,
-        reconnectWaitMs: -1,
-        perStatusCode: {
-          429: { retry: true, backoffMs: 1000, maxRetries: 3 },
-          500: { retry: false },
+        http: {
+          enabled: true,
+          maxRetries: 4,
+          backoff: "exponential",
+          backoffDelayMs: 500,
+          maxBackoffDelayMs: 30_000,
+          backoffJitter: 0.2,
+          perStatusCode: {
+            429: { retry: true, backoffMs: 1000, maxRetries: 3 },
+            500: { retry: false },
+          },
+        },
+        transport: {
+          enabled: true,
+          maxRetries: 2,
+          waitForReconnect: true,
+          reconnectWaitMs: -1,
         },
       },
     });
     expect(result.retryConfigJson).toBeTypeOf("string");
     const parsed = JSON.parse(result.retryConfigJson!);
     expect(parsed).toEqual({
-      enabled: true,
-      maxRetries: 4,
-      backoff: "exponential",
-      backoffDelay: 500,
-      maxBackoffDelay: 30_000,
-      backoffJitter: 0.2,
-      retryOnReconnect: true,
-      reconnectWaitMs: -1,
-      perStatusCode: {
-        429: { retry: true, backoffMs: 1000, maxRetries: 3 },
-        500: { retry: false },
+      http: {
+        enabled: true,
+        maxRetries: 4,
+        backoff: "exponential",
+        backoffDelayMs: 500,
+        maxBackoffDelayMs: 30_000,
+        backoffJitter: 0.2,
+        perStatusCode: {
+          429: { retry: true, backoffMs: 1000, maxRetries: 3 },
+          500: { retry: false },
+        },
+      },
+      transport: {
+        enabled: true,
+        maxRetries: 2,
+        waitForReconnect: true,
+        reconnectWaitMs: -1,
       },
     });
   });

@@ -587,10 +587,13 @@ describe("createMediaCache", () => {
         request: fetcher,
         resolveSignedUrl: resolver,
         retry: {
-          maxRetries: 2,
-          backoff: "fixed",
-          backoffDelay: 1,
-          perStatusCode: { 403: { retry: true } },
+          http: {
+            enabled: true,
+            maxRetries: 2,
+            backoff: "fixed",
+            backoffDelayMs: 1,
+            perStatusCode: { 403: { retry: true } },
+          },
         },
       });
 
@@ -653,7 +656,7 @@ describe("createMediaCache", () => {
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         resolveSignedUrl: resolver,
-        retry: { enabled: false },
+        retry: { http: { enabled: false }, transport: { enabled: false } },
       });
 
       await c.get("https://cdn.example.com/h.mp4"); // seed token=1
@@ -674,10 +677,13 @@ describe("createMediaCache", () => {
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         retry: {
-          maxRetries: 2,
-          backoff: "fixed",
-          backoffDelay: 1,
-          perStatusCode: { 403: { retry: true } },
+          http: {
+            enabled: true,
+            maxRetries: 2,
+            backoff: "fixed",
+            backoffDelayMs: 1,
+            perStatusCode: { 403: { retry: true } },
+          },
         },
       });
 
@@ -966,7 +972,7 @@ describe("createMediaCache", () => {
         strategy: "stale-while-revalidate",
         headers: { Authorization: "Bearer secret" },
         credentials: "include",
-        retry: { maxRetries: 3 },
+        retry: { http: { enabled: true, maxRetries: 3 } },
         ignoreServerHeaders: true,
         priority: "high",
         includeQueryString: false,
@@ -978,7 +984,7 @@ describe("createMediaCache", () => {
       expect(entry!.strategy).toBe("stale-while-revalidate");
       expect(entry!.headers["Authorization"]).toBe("Bearer secret");
       expect(entry!.credentials).toBe("include");
-      expect(entry!.retry).toEqual({ maxRetries: 3 });
+      expect(entry!.retry).toEqual({ http: { enabled: true, maxRetries: 3 } });
       expect(entry!.ignoreServerHeaders).toBe(true);
       expect(entry!.priority).toBe("high");
       expect(entry!.includeQueryString).toBe(false);

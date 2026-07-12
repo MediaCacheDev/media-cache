@@ -20,7 +20,7 @@ namespace mediacache {
  * JSON or are platform/host concerns — the caller injects these AFTER this
  * returns, exactly as the bridges do today:
  *   - `http`               (platform HTTP impl: URLSession / OkHttp)
- *   - `connectivity`       (created when `retryPolicy.retryOnReconnect`)
+ *   - `connectivity`       (created when `retryPolicy.transport.enabled && .waitForReconnect`)
  *   - `resolveSignedUrl`   (host callback that round-trips to JS/Dart/Kotlin)
  *   - in-process object overrides: `evictionPolicy` (raw object), extra
  *     `plugins`, `storageAdapter` / `indexAdapter` object form.

@@ -93,11 +93,11 @@ class MediaCache {
     }
     configPtr.ref.retryConfigJson = retryJsonPtr;
 
-    // Wire a ConnectivityObserver when retry may wait for reconnect. We can't
-    // cheaply introspect the full merged policy here, so create the observer
-    // whenever any retry policy is set — the native core wakes it on destroy.
+    // Wire a ConnectivityObserver when the transport lane may wait for
+    // reconnect (both default to true). The native core wakes it on destroy.
     if (config.retry != null &&
-        (config.retry!.retryOnReconnect ?? true)) {
+        (config.retry!.transport?.enabled ?? true) &&
+        (config.retry!.transport?.waitForReconnect ?? true)) {
       _connectivityObserver = b.createConnectivityObserver();
       configPtr.ref.connectivity = _connectivityObserver;
     } else {

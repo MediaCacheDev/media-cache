@@ -37,7 +37,16 @@ export {
   fnv1a64Hex,
 } from "./cache-key.js";
 export { withRetry, computeDelay, resolveRetryOptions } from "./retry.js";
-export type { RetryOptions, RetryEvent, RetryEventKind, RetryEventCallback, WithRetryExtras } from "./retry.js";
+export type {
+  RetryOptions,
+  HttpRetryOptions,
+  TransportRetryOptions,
+  BackoffParams,
+  RetryEvent,
+  RetryEventKind,
+  RetryEventCallback,
+  WithRetryExtras,
+} from "./retry.js";
 export type { StatusCodeRetryConfig as RetryStatusCodeConfig } from "./types.js";
 export { createLogger } from "./logger.js";
 export type { CacheLogger } from "./logger.js";
@@ -140,6 +149,8 @@ export type {
   CacheEntry,
   MediaCacheConfig,
   RetryConfig,
+  HttpRetryConfig,
+  TransportRetryConfig,
   StatusCodeRetryConfig,
   CacheRequestOptions,
   CachedMedia,

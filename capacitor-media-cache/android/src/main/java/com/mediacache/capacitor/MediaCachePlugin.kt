@@ -2039,9 +2039,9 @@ class MediaCachePlugin : Plugin() {
 
     /**
      * Parse a Capacitor-serialised retry object (`JSONObject`, mirrors the
-     * `RetryConfig` TS interface) into a [RetryConfig]. Returns `null` when
-     * the object is empty or null — letting the native layer inherit cache
-     * defaults via shallow-merge.
+     * two-lane `RetryConfig` TS interface) into a [RetryConfig]. Returns
+     * `null` when the object is empty or null — letting the native layer
+     * inherit cache defaults via per-lane sparse merge.
      */
     private fun parseRetryConfig(obj: org.json.JSONObject?): RetryConfig? {
         if (obj == null || obj.length() == 0) return null

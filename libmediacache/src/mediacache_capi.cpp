@@ -167,7 +167,7 @@ nlohmann::json retryToJsonLocal(const RetryPolicy& r) {
         return "exponential";
     };
     nlohmann::json psc = nlohmann::json::object();
-    for (const auto& [code, sp] : r.perStatusCode) {
+    for (const auto& [code, sp] : r.http.perStatusCode) {
         psc[std::to_string(code)] = {
             {"retry", sp.retry},
             {"backoffMs", sp.backoffMs},
@@ -175,16 +175,25 @@ nlohmann::json retryToJsonLocal(const RetryPolicy& r) {
         };
     }
     return {
-        {"enabled", r.enabled},
-        {"maxRetries", r.maxRetries},
-        {"backoff", backoffStr(r.backoff)},
-        {"backoffDelay", r.backoffDelayMs},
-        {"maxBackoffDelay", r.maxBackoffDelayMs},
-        {"backoffJitter", r.backoffJitter},
-        {"retryOnReconnect", r.retryOnReconnect},
-        {"reconnectWaitMs", r.reconnectWaitMs},
-        {"maxReconnectRetries", r.maxReconnectRetries},
-        {"perStatusCode", psc},
+        {"http", {
+            {"enabled", r.http.enabled},
+            {"maxRetries", r.http.maxRetries},
+            {"backoff", backoffStr(r.http.backoff)},
+            {"backoffDelayMs", r.http.backoffDelayMs},
+            {"maxBackoffDelayMs", r.http.maxBackoffDelayMs},
+            {"backoffJitter", r.http.backoffJitter},
+            {"perStatusCode", psc},
+        }},
+        {"transport", {
+            {"enabled", r.transport.enabled},
+            {"maxRetries", r.transport.maxRetries},
+            {"waitForReconnect", r.transport.waitForReconnect},
+            {"reconnectWaitMs", r.transport.reconnectWaitMs},
+            {"backoff", backoffStr(r.transport.backoff)},
+            {"backoffDelayMs", r.transport.backoffDelayMs},
+            {"maxBackoffDelayMs", r.transport.maxBackoffDelayMs},
+            {"backoffJitter", r.transport.backoffJitter},
+        }},
     };
 }
 

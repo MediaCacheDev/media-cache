@@ -807,7 +807,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         RetryPolicy firstAttempt = effectivePolicy;
         StatusCodeRetryPolicy noRetry403;
         noRetry403.retry = false;
-        firstAttempt.perStatusCode[403] = noRetry403;
+        firstAttempt.http.perStatusCode[403] = noRetry403;
         req.retryOverride = firstAttempt;
     }
 
@@ -1124,7 +1124,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
     RetryPolicy firstPolicy = effectivePolicy;
     if (signedUrl.wasReused) {
         StatusCodeRetryPolicy noRetry403; noRetry403.retry = false;
-        firstPolicy.perStatusCode[403] = noRetry403;
+        firstPolicy.http.perStatusCode[403] = noRetry403;
     }
     DownloadResult dr = fill(resolvedUrl, firstPolicy);
 
@@ -1440,6 +1440,8 @@ void StrategyEngine::setPluginRegistry(CachePluginRegistry* plugins) {
 
 // ─── 3-tier resolveFetchContext + applyRequestDefaultsToEntry ──────────
 
+void applyRetryOverlay(RetryPolicy& base, const RetryPolicy& overlay);
+
 ResolvedFetchContext resolveFetchContext(
     const GetOptions& opts,
     const CacheEntry* entry,
@@ -1506,42 +1508,57 @@ ResolvedFetchContext resolveFetchContext(
         rfc.includeQueryString = defaults.includeQueryString;
     }
 
-    // Retry: deep merge defaults → entry → opts.
+    // Retry: per-lane deep merge defaults → entry → opts.
     rfc.retry = defaults.retry;
-    auto applyRetryOverlay = [](RetryPolicy& base, const RetryPolicy& overlay) {
-        // We can't tell which scalar fields the overlay "explicitly set" since
-        // RetryPolicy has no per-field tristate. Match the JS behaviour: the
-        // overlay is fully-populated by the caller (host SDKs do shallow-merge
-        // before handing the engine an overlay). Treat the overlay as a full
-        // replacement of scalars; deep-merge perStatusCode key-by-key.
-        bool overlayIsDefault = (overlay.enabled == true
-            && overlay.maxRetries == 0
-            && overlay.backoff == BackoffStrategy::Exponential
-            && overlay.backoffDelayMs == 1000
-            && overlay.maxBackoffDelayMs == 60000
-            && overlay.backoffJitter == 0.2
-            && overlay.retryOnReconnect == true
-            && overlay.reconnectWaitMs == -1
-            && overlay.maxReconnectRetries == 3
-            && overlay.perStatusCode.empty());
-        if (overlayIsDefault) return;
-        base.enabled = overlay.enabled;
-        base.maxRetries = overlay.maxRetries;
-        base.backoff = overlay.backoff;
-        base.backoffDelayMs = overlay.backoffDelayMs;
-        base.maxBackoffDelayMs = overlay.maxBackoffDelayMs;
-        base.backoffJitter = overlay.backoffJitter;
-        base.retryOnReconnect = overlay.retryOnReconnect;
-        base.reconnectWaitMs = overlay.reconnectWaitMs;
-        base.maxReconnectRetries = overlay.maxReconnectRetries;
-        for (const auto& [code, sp] : overlay.perStatusCode) {
-            base.perStatusCode[code] = sp;
-        }
-    };
     if (entry && entry->retry.has_value()) applyRetryOverlay(rfc.retry, *entry->retry);
     if (opts.retry.has_value()) applyRetryOverlay(rfc.retry, *opts.retry);
 
     return rfc;
+}
+
+// ── Retry overlay helpers ───────────────────────────────────────────────
+//
+// We can't tell which scalar fields an overlay "explicitly set" since the
+// lane structs have no per-field tristate. Match the JS behaviour at lane
+// granularity: an overlay lane that is byte-identical to the defaults is
+// treated as "not set" and skipped; otherwise it replaces the base lane's
+// scalars (host SDKs sparse-merge via JSON before handing the engine an
+// overlay, so a touched lane arrives fully populated). `perStatusCode`
+// deep-merges key-by-key.
+
+static bool httpLaneIsDefault(const HttpRetryPolicy& h) {
+    return h.enabled == false
+        && h.maxRetries == 3
+        && h.backoff == BackoffStrategy::Exponential
+        && h.backoffDelayMs == 1000
+        && h.maxBackoffDelayMs == 60000
+        && h.backoffJitter == 0.2
+        && h.perStatusCode.empty();
+}
+
+static bool transportLaneIsDefault(const TransportRetryPolicy& t) {
+    return t.enabled == true
+        && t.maxRetries == 3
+        && t.waitForReconnect == true
+        && t.reconnectWaitMs == -1
+        && t.backoff == BackoffStrategy::Exponential
+        && t.backoffDelayMs == 1000
+        && t.maxBackoffDelayMs == 60000
+        && t.backoffJitter == 0.2;
+}
+
+void applyRetryOverlay(RetryPolicy& base, const RetryPolicy& overlay) {
+    if (!httpLaneIsDefault(overlay.http)) {
+        auto mergedPsc = base.http.perStatusCode;
+        for (const auto& [code, sp] : overlay.http.perStatusCode) {
+            mergedPsc[code] = sp;
+        }
+        base.http = overlay.http;
+        base.http.perStatusCode = std::move(mergedPsc);
+    }
+    if (!transportLaneIsDefault(overlay.transport)) {
+        base.transport = overlay.transport;
+    }
 }
 
 void applyRequestDefaultsToEntry(CacheEntry& entry, const GetOptions& opts) {
@@ -1563,20 +1580,9 @@ void applyRequestDefaultsToEntry(CacheEntry& entry, const GetOptions& opts) {
         if (!entry.retry.has_value()) {
             entry.retry = *opts.retry;
         } else {
-            // Same overlay rule as resolveFetchContext: opts replace base scalars,
-            // perStatusCode deep-merges key-by-key.
-            entry.retry->enabled = opts.retry->enabled;
-            entry.retry->maxRetries = opts.retry->maxRetries;
-            entry.retry->backoff = opts.retry->backoff;
-            entry.retry->backoffDelayMs = opts.retry->backoffDelayMs;
-            entry.retry->maxBackoffDelayMs = opts.retry->maxBackoffDelayMs;
-            entry.retry->backoffJitter = opts.retry->backoffJitter;
-            entry.retry->retryOnReconnect = opts.retry->retryOnReconnect;
-            entry.retry->reconnectWaitMs = opts.retry->reconnectWaitMs;
-            entry.retry->maxReconnectRetries = opts.retry->maxReconnectRetries;
-            for (const auto& [code, sp] : opts.retry->perStatusCode) {
-                entry.retry->perStatusCode[code] = sp;
-            }
+            // Same overlay rule as resolveFetchContext: per-lane replacement
+            // of scalars, perStatusCode deep-merges key-by-key.
+            applyRetryOverlay(*entry.retry, *opts.retry);
         }
     }
 }

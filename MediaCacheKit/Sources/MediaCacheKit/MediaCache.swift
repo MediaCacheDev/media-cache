@@ -37,13 +37,13 @@ public enum RetryBackoff: String, Sendable, Codable {
 
 // MARK: - Retry Configuration
 
-/// Per–status-code override within a ``RetryConfig``.
+/// Per–status-code override within an ``HttpRetryConfig``.
 public struct StatusCodeRetryConfig: Sendable, Codable, Equatable {
     /// When `false`, the engine gives up on this status code immediately.
     public var retry: Bool?
-    /// Base backoff in milliseconds for this status. Overrides the global backoff.
+    /// Base backoff in milliseconds for this status. Overrides the lane backoff.
     public var backoffMs: Int64?
-    /// Max retries for this status. Overrides ``RetryConfig/maxRetries``.
+    /// Max retries for this status. Overrides ``HttpRetryConfig/maxRetries``.
     public var maxRetries: Int?
 
     public init(retry: Bool? = nil, backoffMs: Int64? = nil, maxRetries: Int? = nil) {
@@ -53,91 +53,154 @@ public struct StatusCodeRetryConfig: Sendable, Codable, Equatable {
     }
 }
 
-/// Unified retry policy for both cache-level and per-request configuration.
+/// HTTP-lane retry policy — retries for requests that **completed** but came
+/// back with a retryable HTTP error status (5xx / 408 / 429 by default,
+/// per-code overrides via ``perStatusCode``).
 ///
-/// The policy is split into two independent "lanes":
-/// - **HTTP lane** (`enabled`, `maxRetries`, backoff fields, `perStatusCode`) —
-///   controls retries for responses with a non-zero status code (e.g. 5xx).
-///   Default is `maxRetries: 0` (no blind retries on server errors — explicit
-///   opt-in required).
-/// - **Transport lane** (`retryOnReconnect`, `reconnectWaitMs`,
-///   `maxReconnectRetries`) — controls retries for transport failures
-///   (DNS/timeout/offline). Default is `retryOnReconnect: true` with
-///   `maxReconnectRetries: 3` and an unbounded wait for the `online` event
-///   itself (`reconnectWaitMs: -1`), so a download automatically resumes when
-///   the network comes back, but a persistently failing transport (e.g. CORS
-///   refused, dead host) can't spin an unbounded retry loop.
-///
-/// Item-level overrides are shallow-merged on top of the cache-level policy:
-/// any field you leave `nil` inherits from the cache default.
-public struct RetryConfig: Sendable, Codable, Equatable {
-    // HTTP lane
+/// **Disabled by default** — the engine never blindly retries HTTP error codes
+/// unless you opt in with `enabled: true`.
+public struct HttpRetryConfig: Sendable, Codable, Equatable {
+    /// Lane switch. Default `false`.
     public var enabled: Bool?
+    /// Max retries once the lane is enabled. Default `3`.
     public var maxRetries: Int?
     public var backoff: RetryBackoff?
-    public var backoffDelay: Int64?
-    public var maxBackoffDelay: Int64?
+    /// Base backoff in milliseconds. Default `1000`.
+    public var backoffDelayMs: Int64?
+    /// Upper bound on any single backoff delay, in ms. Default `60000`.
+    public var maxBackoffDelayMs: Int64?
+    /// ±jitter fraction applied on top of backoff (0 = off, 1 = ±100%). Default `0.2`.
     public var backoffJitter: Double?
-
-    // Transport lane
-    public var retryOnReconnect: Bool?
-    /// Reconnect wait in milliseconds. `-1` (or `nil` treated as default) = unbounded.
-    public var reconnectWaitMs: Int64?
-    /// Total cap on transport-lane retries. `nil` defers to the engine default
-    /// (`3`); `-1` = unbounded; `0` = no transport retries.
-    public var maxReconnectRetries: Int?
-
+    /// Per-status overrides (only consulted when the lane is enabled).
     public var perStatusCode: [Int: StatusCodeRetryConfig]?
 
     public init(
         enabled: Bool? = nil,
         maxRetries: Int? = nil,
         backoff: RetryBackoff? = nil,
-        backoffDelay: Int64? = nil,
-        maxBackoffDelay: Int64? = nil,
+        backoffDelayMs: Int64? = nil,
+        maxBackoffDelayMs: Int64? = nil,
         backoffJitter: Double? = nil,
-        retryOnReconnect: Bool? = nil,
-        reconnectWaitMs: Int64? = nil,
-        maxReconnectRetries: Int? = nil,
         perStatusCode: [Int: StatusCodeRetryConfig]? = nil
     ) {
         self.enabled = enabled
         self.maxRetries = maxRetries
         self.backoff = backoff
-        self.backoffDelay = backoffDelay
-        self.maxBackoffDelay = maxBackoffDelay
+        self.backoffDelayMs = backoffDelayMs
+        self.maxBackoffDelayMs = maxBackoffDelayMs
         self.backoffJitter = backoffJitter
-        self.retryOnReconnect = retryOnReconnect
-        self.reconnectWaitMs = reconnectWaitMs
-        self.maxReconnectRetries = maxReconnectRetries
         self.perStatusCode = perStatusCode
+    }
+}
+
+/// Transport-lane retry policy — retries for requests that **never completed**
+/// (offline, DNS, TCP reset, timeout).
+///
+/// **Enabled by default** with `waitForReconnect: true`, so a download
+/// automatically resumes when connectivity returns, while `maxRetries: 3`
+/// keeps a persistently failing transport (CORS refused, dead host) from
+/// spinning forever.
+public struct TransportRetryConfig: Sendable, Codable, Equatable {
+    /// Lane switch. Default `true`.
+    public var enabled: Bool?
+    /// Total cap on transport-lane retries. `-1` = unbounded; `0` = none. Default `3`.
+    public var maxRetries: Int?
+    /// When `true` (default) and a connectivity observer is wired, transport
+    /// failures wait for an `online` event between retries (bounded by
+    /// ``reconnectWaitMs``). When `false`, retries just sleep the backoff curve.
+    public var waitForReconnect: Bool?
+    /// Max wait for one reconnect cycle, in ms. `-1` = unbounded. Default `-1`.
+    public var reconnectWaitMs: Int64?
+    public var backoff: RetryBackoff?
+    /// Base backoff in milliseconds. Default `1000`.
+    public var backoffDelayMs: Int64?
+    /// Upper bound on any single backoff delay, in ms. Default `60000`.
+    public var maxBackoffDelayMs: Int64?
+    /// ±jitter fraction applied on top of backoff (0 = off, 1 = ±100%). Default `0.2`.
+    public var backoffJitter: Double?
+
+    public init(
+        enabled: Bool? = nil,
+        maxRetries: Int? = nil,
+        waitForReconnect: Bool? = nil,
+        reconnectWaitMs: Int64? = nil,
+        backoff: RetryBackoff? = nil,
+        backoffDelayMs: Int64? = nil,
+        maxBackoffDelayMs: Int64? = nil,
+        backoffJitter: Double? = nil
+    ) {
+        self.enabled = enabled
+        self.maxRetries = maxRetries
+        self.waitForReconnect = waitForReconnect
+        self.reconnectWaitMs = reconnectWaitMs
+        self.backoff = backoff
+        self.backoffDelayMs = backoffDelayMs
+        self.maxBackoffDelayMs = maxBackoffDelayMs
+        self.backoffJitter = backoffJitter
+    }
+}
+
+/// Two-lane retry policy, used both at the cache level and per-request.
+///
+/// The lanes are fully independent — each has its own `enabled` switch,
+/// retry cap, and backoff curve:
+/// - ``http`` — retryable HTTP error statuses (5xx / 408 / 429).
+///   **Off by default.**
+/// - ``transport`` — connectivity failures (offline / DNS / timeout) with
+///   optional wait-for-online. **On by default.**
+///
+/// Item-level overrides are sparse-merged per lane on top of the cache-level
+/// policy: any field you leave `nil` inherits from the cache default.
+public struct RetryConfig: Sendable, Codable, Equatable {
+    public var http: HttpRetryConfig?
+    public var transport: TransportRetryConfig?
+
+    public init(http: HttpRetryConfig? = nil, transport: TransportRetryConfig? = nil) {
+        self.http = http
+        self.transport = transport
     }
 
     /// Serialises the retry config to the JSON shape expected by the C core.
-    /// Keys with `nil` values are omitted so the C side can shallow-merge them
+    /// Keys with `nil` values are omitted so the C side can sparse-merge them
     /// on top of the cache-level defaults.
     internal func toJsonString() -> String? {
         var obj: [String: Any] = [:]
-        if let v = enabled { obj["enabled"] = v }
-        if let v = maxRetries { obj["maxRetries"] = v }
-        if let v = backoff { obj["backoff"] = v.rawValue }
-        if let v = backoffDelay { obj["backoffDelay"] = v }
-        if let v = maxBackoffDelay { obj["maxBackoffDelay"] = v }
-        if let v = backoffJitter { obj["backoffJitter"] = v }
-        if let v = retryOnReconnect { obj["retryOnReconnect"] = v }
-        if let v = reconnectWaitMs { obj["reconnectWaitMs"] = v }
-        if let v = maxReconnectRetries { obj["maxReconnectRetries"] = v }
-        if let perStatus = perStatusCode, !perStatus.isEmpty {
-            var dict: [String: [String: Any]] = [:]
-            for (code, cfg) in perStatus {
-                var entry: [String: Any] = [:]
-                if let r = cfg.retry { entry["retry"] = r }
-                if let b = cfg.backoffMs { entry["backoffMs"] = b }
-                if let m = cfg.maxRetries { entry["maxRetries"] = m }
-                dict[String(code)] = entry
+
+        if let http {
+            var lane: [String: Any] = [:]
+            if let v = http.enabled { lane["enabled"] = v }
+            if let v = http.maxRetries { lane["maxRetries"] = v }
+            if let v = http.backoff { lane["backoff"] = v.rawValue }
+            if let v = http.backoffDelayMs { lane["backoffDelayMs"] = v }
+            if let v = http.maxBackoffDelayMs { lane["maxBackoffDelayMs"] = v }
+            if let v = http.backoffJitter { lane["backoffJitter"] = v }
+            if let perStatus = http.perStatusCode, !perStatus.isEmpty {
+                var dict: [String: [String: Any]] = [:]
+                for (code, cfg) in perStatus {
+                    var entry: [String: Any] = [:]
+                    if let r = cfg.retry { entry["retry"] = r }
+                    if let b = cfg.backoffMs { entry["backoffMs"] = b }
+                    if let m = cfg.maxRetries { entry["maxRetries"] = m }
+                    dict[String(code)] = entry
+                }
+                lane["perStatusCode"] = dict
             }
-            obj["perStatusCode"] = dict
+            if !lane.isEmpty { obj["http"] = lane }
         }
+
+        if let transport {
+            var lane: [String: Any] = [:]
+            if let v = transport.enabled { lane["enabled"] = v }
+            if let v = transport.maxRetries { lane["maxRetries"] = v }
+            if let v = transport.waitForReconnect { lane["waitForReconnect"] = v }
+            if let v = transport.reconnectWaitMs { lane["reconnectWaitMs"] = v }
+            if let v = transport.backoff { lane["backoff"] = v.rawValue }
+            if let v = transport.backoffDelayMs { lane["backoffDelayMs"] = v }
+            if let v = transport.maxBackoffDelayMs { lane["maxBackoffDelayMs"] = v }
+            if let v = transport.backoffJitter { lane["backoffJitter"] = v }
+            if !lane.isEmpty { obj["transport"] = lane }
+        }
+
         guard !obj.isEmpty else { return nil }
         guard let data = try? JSONSerialization.data(withJSONObject: obj, options: []) else { return nil }
         return String(data: data, encoding: .utf8)
@@ -283,8 +346,8 @@ public struct CacheConfig: @unchecked Sendable {
     public let cacheProgressMinBytes: Int64
     public let debug: Bool
     /// Retry policy for this cache. See ``RetryConfig`` for details.
-    /// `nil` means "use native defaults": HTTP lane off (`maxRetries: 0`),
-    /// transport lane on (`retryOnReconnect: true`, unbounded wait).
+    /// `nil` means "use native defaults": HTTP lane off, transport lane on
+    /// (`waitForReconnect: true`, `maxRetries: 3`).
     public let retry: RetryConfig?
     public let evictionPolicy: EvictionPolicyProtocol
     public let proactiveSweep: ProactiveSweepConfig
@@ -657,8 +720,8 @@ public struct GetOptions: Sendable {
     public let pinned: Bool
     public let includeQueryString: Bool?
     /// Per-request retry override. Any field left `nil` inherits from the
-    /// cache-level ``CacheConfig/retry`` (shallow merge performed in the native
-    /// layer).
+    /// cache-level ``CacheConfig/retry`` (per-lane sparse merge performed in
+    /// the native layer).
     public let retry: RetryConfig?
     /// Download priority for this request. Mirrors the cross-platform
     /// `DownloadPriority` enum used by every other binding's `GetOptions`

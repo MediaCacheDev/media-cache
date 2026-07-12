@@ -64,7 +64,7 @@ enum class RetryBackoff(val jsonValue: String) {
 }
 
 /**
- * Per–status-code override within a [RetryConfig].
+ * Per–status-code override within an [HttpRetryConfig].
  */
 data class StatusCodeRetryConfig(
     val retry: Boolean? = null,
@@ -73,26 +73,75 @@ data class StatusCodeRetryConfig(
 )
 
 /**
- * Unified retry policy, identical shape at the cache level ([CacheConfig.retry])
- * and per-request ([GetOptions.retry]). See the Swift / JS / README docs for the
- * full two-lane design. `null` fields inherit from the cache-level default via
- * shallow-merge in the native layer.
+ * HTTP-lane retry policy — retries for requests that **completed** but came
+ * back with a retryable HTTP error status (5xx / 408 / 429 by default,
+ * per-code overrides via [perStatusCode]).
+ *
+ * **Disabled by default** — the engine never blindly retries HTTP error codes
+ * unless you opt in with `enabled = true`.
  */
-data class RetryConfig(
-    // HTTP lane
+data class HttpRetryConfig(
+    /** Lane switch. Default `false`. */
     val enabled: Boolean? = null,
+    /** Max retries once the lane is enabled. Default `3`. */
     val maxRetries: Int? = null,
     val backoff: RetryBackoff? = null,
-    val backoffDelay: Long? = null,
-    val maxBackoffDelay: Long? = null,
+    /** Base backoff in ms. Default `1000`. */
+    val backoffDelayMs: Long? = null,
+    /** Upper bound on any single backoff delay, in ms. Default `60000`. */
+    val maxBackoffDelayMs: Long? = null,
+    /** ±jitter fraction applied on top of backoff (0 = off, 1 = ±100%). Default `0.2`. */
     val backoffJitter: Double? = null,
-    // Transport lane
-    val retryOnReconnect: Boolean? = null,
-    /** Reconnect wait in ms. `null` = engine default; `-1` = unbounded. */
-    val reconnectWaitMs: Long? = null,
-    /** Total cap on transport-lane retries. `null` = engine default (3); `-1` = unbounded; `0` = no transport retries. */
-    val maxReconnectRetries: Int? = null,
+    /** Per-status overrides (only consulted when the lane is enabled). */
     val perStatusCode: Map<Int, StatusCodeRetryConfig>? = null,
+)
+
+/**
+ * Transport-lane retry policy — retries for requests that **never completed**
+ * (offline, DNS, TCP reset, timeout).
+ *
+ * **Enabled by default** with `waitForReconnect = true`, so a download
+ * automatically resumes when connectivity returns, while `maxRetries = 3`
+ * keeps a persistently failing transport from spinning forever.
+ */
+data class TransportRetryConfig(
+    /** Lane switch. Default `true`. */
+    val enabled: Boolean? = null,
+    /** Total cap on transport-lane retries. `-1` = unbounded; `0` = none. Default `3`. */
+    val maxRetries: Int? = null,
+    /**
+     * When `true` (default) and a connectivity monitor is wired, transport
+     * failures wait for an `online` event between retries (bounded by
+     * [reconnectWaitMs]). When `false`, retries just sleep the backoff curve.
+     */
+    val waitForReconnect: Boolean? = null,
+    /** Max wait for one reconnect cycle, in ms. `-1` = unbounded. Default `-1`. */
+    val reconnectWaitMs: Long? = null,
+    val backoff: RetryBackoff? = null,
+    /** Base backoff in ms. Default `1000`. */
+    val backoffDelayMs: Long? = null,
+    /** Upper bound on any single backoff delay, in ms. Default `60000`. */
+    val maxBackoffDelayMs: Long? = null,
+    /** ±jitter fraction applied on top of backoff (0 = off, 1 = ±100%). Default `0.2`. */
+    val backoffJitter: Double? = null,
+)
+
+/**
+ * Two-lane retry policy, identical shape at the cache level ([CacheConfig.retry])
+ * and per-request ([GetOptions.retry]).
+ *
+ * The lanes are fully independent — each has its own `enabled` switch, retry
+ * cap, and backoff curve:
+ * - [http] — retryable HTTP error statuses (5xx / 408 / 429). **Off by default.**
+ * - [transport] — connectivity failures (offline / DNS / timeout) with optional
+ *   wait-for-online. **On by default.**
+ *
+ * `null` fields inherit from the cache-level default via per-lane sparse merge
+ * in the native layer.
+ */
+data class RetryConfig(
+    val http: HttpRetryConfig? = null,
+    val transport: TransportRetryConfig? = null,
 ) {
     /**
      * Serialises this config to the JSON shape expected by the native layer.
@@ -100,25 +149,38 @@ data class RetryConfig(
      */
     internal fun toJsonString(): String? {
         val obj = JSONObject()
-        enabled?.let { obj.put("enabled", it) }
-        maxRetries?.let { obj.put("maxRetries", it) }
-        backoff?.let { obj.put("backoff", it.jsonValue) }
-        backoffDelay?.let { obj.put("backoffDelay", it) }
-        maxBackoffDelay?.let { obj.put("maxBackoffDelay", it) }
-        backoffJitter?.let { obj.put("backoffJitter", it) }
-        retryOnReconnect?.let { obj.put("retryOnReconnect", it) }
-        reconnectWaitMs?.let { obj.put("reconnectWaitMs", it) }
-        maxReconnectRetries?.let { obj.put("maxReconnectRetries", it) }
-        perStatusCode?.takeIf { it.isNotEmpty() }?.let { map ->
-            val nested = JSONObject()
-            for ((code, cfg) in map) {
-                val entry = JSONObject()
-                cfg.retry?.let { entry.put("retry", it) }
-                cfg.backoffMs?.let { entry.put("backoffMs", it) }
-                cfg.maxRetries?.let { entry.put("maxRetries", it) }
-                nested.put(code.toString(), entry)
+        http?.let { h ->
+            val lane = JSONObject()
+            h.enabled?.let { lane.put("enabled", it) }
+            h.maxRetries?.let { lane.put("maxRetries", it) }
+            h.backoff?.let { lane.put("backoff", it.jsonValue) }
+            h.backoffDelayMs?.let { lane.put("backoffDelayMs", it) }
+            h.maxBackoffDelayMs?.let { lane.put("maxBackoffDelayMs", it) }
+            h.backoffJitter?.let { lane.put("backoffJitter", it) }
+            h.perStatusCode?.takeIf { it.isNotEmpty() }?.let { map ->
+                val nested = JSONObject()
+                for ((code, cfg) in map) {
+                    val entry = JSONObject()
+                    cfg.retry?.let { entry.put("retry", it) }
+                    cfg.backoffMs?.let { entry.put("backoffMs", it) }
+                    cfg.maxRetries?.let { entry.put("maxRetries", it) }
+                    nested.put(code.toString(), entry)
+                }
+                lane.put("perStatusCode", nested)
             }
-            obj.put("perStatusCode", nested)
+            if (lane.length() > 0) obj.put("http", lane)
+        }
+        transport?.let { t ->
+            val lane = JSONObject()
+            t.enabled?.let { lane.put("enabled", it) }
+            t.maxRetries?.let { lane.put("maxRetries", it) }
+            t.waitForReconnect?.let { lane.put("waitForReconnect", it) }
+            t.reconnectWaitMs?.let { lane.put("reconnectWaitMs", it) }
+            t.backoff?.let { lane.put("backoff", it.jsonValue) }
+            t.backoffDelayMs?.let { lane.put("backoffDelayMs", it) }
+            t.maxBackoffDelayMs?.let { lane.put("maxBackoffDelayMs", it) }
+            t.backoffJitter?.let { lane.put("backoffJitter", it) }
+            if (lane.length() > 0) obj.put("transport", lane)
         }
         return if (obj.length() == 0) null else obj.toString()
     }
@@ -133,50 +195,68 @@ data class RetryConfig(
             if (json.isNullOrBlank()) return null
             val obj = try { JSONObject(json) } catch (_: Exception) { return null }
 
-            fun optLong(key: String): Long? =
-                if (obj.has(key) && !obj.isNull(key)) obj.getLong(key) else null
-            fun optInt(key: String): Int? =
-                if (obj.has(key) && !obj.isNull(key)) obj.getInt(key) else null
-            fun optBool(key: String): Boolean? =
-                if (obj.has(key) && !obj.isNull(key)) obj.getBoolean(key) else null
-            fun optDouble(key: String): Double? =
-                if (obj.has(key) && !obj.isNull(key)) obj.getDouble(key) else null
-            fun optBackoff(key: String): RetryBackoff? {
-                if (!obj.has(key) || obj.isNull(key)) return null
-                val s = obj.optString(key)
+            fun JSONObject.optLongOrNull(key: String): Long? =
+                if (has(key) && !isNull(key)) getLong(key) else null
+            fun JSONObject.optIntOrNull(key: String): Int? =
+                if (has(key) && !isNull(key)) getInt(key) else null
+            fun JSONObject.optBoolOrNull(key: String): Boolean? =
+                if (has(key) && !isNull(key)) getBoolean(key) else null
+            fun JSONObject.optDoubleOrNull(key: String): Double? =
+                if (has(key) && !isNull(key)) getDouble(key) else null
+            fun JSONObject.optBackoffOrNull(key: String): RetryBackoff? {
+                if (!has(key) || isNull(key)) return null
+                val s = optString(key)
                 return RetryBackoff.values().firstOrNull { it.jsonValue == s }
             }
 
-            val perStatus: Map<Int, StatusCodeRetryConfig>? =
-                if (obj.has("perStatusCode") && !obj.isNull("perStatusCode")) {
-                    val nested = obj.getJSONObject("perStatusCode")
-                    val out = mutableMapOf<Int, StatusCodeRetryConfig>()
-                    val keys = nested.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        val code = k.toIntOrNull() ?: continue
-                        val entry = nested.getJSONObject(k)
-                        out[code] = StatusCodeRetryConfig(
-                            retry = if (entry.has("retry")) entry.getBoolean("retry") else null,
-                            backoffMs = if (entry.has("backoffMs")) entry.getLong("backoffMs") else null,
-                            maxRetries = if (entry.has("maxRetries")) entry.getInt("maxRetries") else null,
-                        )
-                    }
-                    out.takeIf { it.isNotEmpty() }
+            val http: HttpRetryConfig? =
+                if (obj.has("http") && !obj.isNull("http")) {
+                    val lane = obj.getJSONObject("http")
+                    val perStatus: Map<Int, StatusCodeRetryConfig>? =
+                        if (lane.has("perStatusCode") && !lane.isNull("perStatusCode")) {
+                            val nested = lane.getJSONObject("perStatusCode")
+                            val out = mutableMapOf<Int, StatusCodeRetryConfig>()
+                            val keys = nested.keys()
+                            while (keys.hasNext()) {
+                                val k = keys.next()
+                                val code = k.toIntOrNull() ?: continue
+                                val entry = nested.getJSONObject(k)
+                                out[code] = StatusCodeRetryConfig(
+                                    retry = if (entry.has("retry")) entry.getBoolean("retry") else null,
+                                    backoffMs = if (entry.has("backoffMs")) entry.getLong("backoffMs") else null,
+                                    maxRetries = if (entry.has("maxRetries")) entry.getInt("maxRetries") else null,
+                                )
+                            }
+                            out.takeIf { it.isNotEmpty() }
+                        } else null
+                    HttpRetryConfig(
+                        enabled = lane.optBoolOrNull("enabled"),
+                        maxRetries = lane.optIntOrNull("maxRetries"),
+                        backoff = lane.optBackoffOrNull("backoff"),
+                        backoffDelayMs = lane.optLongOrNull("backoffDelayMs"),
+                        maxBackoffDelayMs = lane.optLongOrNull("maxBackoffDelayMs"),
+                        backoffJitter = lane.optDoubleOrNull("backoffJitter"),
+                        perStatusCode = perStatus,
+                    )
                 } else null
 
-            return RetryConfig(
-                enabled = optBool("enabled"),
-                maxRetries = optInt("maxRetries"),
-                backoff = optBackoff("backoff"),
-                backoffDelay = optLong("backoffDelay"),
-                maxBackoffDelay = optLong("maxBackoffDelay"),
-                backoffJitter = optDouble("backoffJitter"),
-                retryOnReconnect = optBool("retryOnReconnect"),
-                reconnectWaitMs = optLong("reconnectWaitMs"),
-                maxReconnectRetries = optInt("maxReconnectRetries"),
-                perStatusCode = perStatus,
-            )
+            val transport: TransportRetryConfig? =
+                if (obj.has("transport") && !obj.isNull("transport")) {
+                    val lane = obj.getJSONObject("transport")
+                    TransportRetryConfig(
+                        enabled = lane.optBoolOrNull("enabled"),
+                        maxRetries = lane.optIntOrNull("maxRetries"),
+                        waitForReconnect = lane.optBoolOrNull("waitForReconnect"),
+                        reconnectWaitMs = lane.optLongOrNull("reconnectWaitMs"),
+                        backoff = lane.optBackoffOrNull("backoff"),
+                        backoffDelayMs = lane.optLongOrNull("backoffDelayMs"),
+                        maxBackoffDelayMs = lane.optLongOrNull("maxBackoffDelayMs"),
+                        backoffJitter = lane.optDoubleOrNull("backoffJitter"),
+                    )
+                } else null
+
+            if (http == null && transport == null) return null
+            return RetryConfig(http = http, transport = transport)
         }
     }
 }
@@ -337,8 +417,8 @@ data class CacheConfig(
     val ignoreServerHeaders: Boolean = false,
     /**
      * Retry policy for this cache. `null` = use native defaults:
-     * HTTP lane off (`maxRetries: 0`), transport lane on (`retryOnReconnect: true`,
-     * unbounded wait).
+     * HTTP lane off, transport lane on (`waitForReconnect: true`,
+     * `maxRetries: 3`).
      */
     val retry: RetryConfig? = null,
     val evictionPolicy: EvictionPolicy = DecayEvictionPolicy(),
@@ -2140,13 +2220,13 @@ class MediaCache private constructor(nativePtr: Long) {
         private val pendingData = java.util.concurrent.ConcurrentHashMap<Long, Pair<Long, Int>>()
 
         private fun initNative(config: CacheConfig): Long {
-            // The native RetryPolicy defaults to `retryOnReconnect = true` even
-            // when `config.retry` is null, so we seed a ConnectivityObserver
-            // unless the caller explicitly opts out.
-            val retryConfig = config.retry
-            val reconnectEnabled = retryConfig?.retryOnReconnect ?: true
-            val retryEnabledLane = retryConfig?.enabled ?: true
-            val connPtr = if (retryEnabledLane && reconnectEnabled)
+            // The native transport lane defaults to enabled with
+            // `waitForReconnect = true` even when `config.retry` is null, so we
+            // seed a ConnectivityObserver unless the caller explicitly opts out.
+            val transport = config.retry?.transport
+            val transportEnabled = transport?.enabled ?: true
+            val waitForReconnect = transport?.waitForReconnect ?: true
+            val connPtr = if (transportEnabled && waitForReconnect)
                 NativeBridge.createConnectivityObserver() else 0L
             val policy = config.evictionPolicy
             val nativeCustom = policy as? NativeCustomEvictionPolicy
@@ -2183,7 +2263,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 put("includeQueryString", config.includeQueryString)
                 put("layout", config.layout.lowercase())
                 put("defaultNaming", config.defaultNaming)
-                retryConfig?.toJsonString()?.let { put("retryConfigJson", it) }
+                config.retry?.toJsonString()?.let { put("retryConfigJson", it) }
                 if (builtIn != null) {
                     put("evictionPolicy", builtIn.type)
                     put("decayHalfLifeMs", builtIn.decayHalfLifeMs)

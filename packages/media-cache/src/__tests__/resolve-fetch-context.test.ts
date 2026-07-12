@@ -176,40 +176,62 @@ describe("resolveFetchContext (3-tier fetch context resolver)", () => {
     });
   });
 
-  describe("retry (deep per-field merge with nested perStatusCode)", () => {
+  describe("retry (per-lane, per-field merge with nested perStatusCode)", () => {
     it("config retry survives when entry+call are absent", () => {
-      const cfg = makeConfig({ retry: { maxRetries: 3, backoff: "linear" } });
+      const cfg = makeConfig({ retry: { http: { enabled: true, maxRetries: 3, backoff: "linear" } } });
       const out = resolveFetchContext({}, null, cfg);
-      expect(out.retry).toEqual({ maxRetries: 3, backoff: "linear" });
+      expect(out.retry).toEqual({ http: { enabled: true, maxRetries: 3, backoff: "linear" } });
     });
 
-    it("entry retry overrides config per field", () => {
-      const cfg = makeConfig({ retry: { maxRetries: 3, backoff: "linear", backoffDelay: 100 } });
-      const entry = makeEntry({ retry: { maxRetries: 5 } });
+    it("entry retry overrides config per field within a lane", () => {
+      const cfg = makeConfig({
+        retry: { http: { maxRetries: 3, backoff: "linear", backoffDelayMs: 100 } },
+      });
+      const entry = makeEntry({ retry: { http: { maxRetries: 5 } } });
       const out = resolveFetchContext({}, entry, cfg);
-      expect(out.retry).toEqual({ maxRetries: 5, backoff: "linear", backoffDelay: 100 });
+      expect(out.retry).toEqual({
+        http: { maxRetries: 5, backoff: "linear", backoffDelayMs: 100 },
+      });
     });
 
-    it("call retry overrides entry+config per field", () => {
-      const cfg = makeConfig({ retry: { maxRetries: 1, backoffDelay: 100 } });
-      const entry = makeEntry({ retry: { maxRetries: 5, backoff: "linear" } });
-      const out = resolveFetchContext({ retry: { maxRetries: 10 } }, entry, cfg);
-      expect(out.retry).toEqual({ maxRetries: 10, backoff: "linear", backoffDelay: 100 });
+    it("call retry overrides entry+config per field within a lane", () => {
+      const cfg = makeConfig({ retry: { http: { maxRetries: 1, backoffDelayMs: 100 } } });
+      const entry = makeEntry({ retry: { http: { maxRetries: 5, backoff: "linear" } } });
+      const out = resolveFetchContext({ retry: { http: { maxRetries: 10 } } }, entry, cfg);
+      expect(out.retry).toEqual({
+        http: { maxRetries: 10, backoff: "linear", backoffDelayMs: 100 },
+      });
+    });
+
+    it("lanes merge independently — one layer's http never touches another's transport", () => {
+      const cfg = makeConfig({
+        retry: { transport: { maxRetries: 7, waitForReconnect: false } },
+      });
+      const entry = makeEntry({ retry: { http: { enabled: true, maxRetries: 2 } } });
+      const out = resolveFetchContext(
+        { retry: { transport: { maxRetries: 9 } } },
+        entry,
+        cfg,
+      );
+      expect(out.retry).toEqual({
+        http: { enabled: true, maxRetries: 2 },
+        transport: { maxRetries: 9, waitForReconnect: false },
+      });
     });
 
     it("perStatusCode merges across all 3 layers per status entry", () => {
       const cfg = makeConfig({
-        retry: { perStatusCode: { 503: { retry: true, maxRetries: 1 } } },
+        retry: { http: { perStatusCode: { 503: { retry: true, maxRetries: 1 } } } },
       });
       const entry = makeEntry({
-        retry: { perStatusCode: { 429: { retry: true, backoffMs: 250 } } },
+        retry: { http: { perStatusCode: { 429: { retry: true, backoffMs: 250 } } } },
       });
       const out = resolveFetchContext(
-        { retry: { perStatusCode: { 500: { retry: true, maxRetries: 3 } } } },
+        { retry: { http: { perStatusCode: { 500: { retry: true, maxRetries: 3 } } } } },
         entry,
         cfg,
       );
-      expect(out.retry?.perStatusCode).toEqual({
+      expect(out.retry?.http?.perStatusCode).toEqual({
         503: { retry: true, maxRetries: 1 },
         429: { retry: true, backoffMs: 250 },
         500: { retry: true, maxRetries: 3 },
@@ -227,16 +249,16 @@ describe("resolveFetchContext (3-tier fetch context resolver)", () => {
       const cfg = makeConfig({
         headers: { "X-A": "cfg", "X-B": "cfg" },
         defaultStrategy: "network-first",
-        retry: { maxRetries: 1 },
+        retry: { http: { maxRetries: 1 } },
       });
       const out = resolveFetchContext(
-        { headers: { "X-B": "call" }, retry: { backoffDelay: 50 } },
+        { headers: { "X-B": "call" }, retry: { http: { backoffDelayMs: 50 } } },
         null,
         cfg,
       );
       expect(out.headers).toEqual({ "X-A": "cfg", "X-B": "call" });
       expect(out.strategy).toBe("network-first");
-      expect(out.retry).toEqual({ maxRetries: 1, backoffDelay: 50 });
+      expect(out.retry).toEqual({ http: { maxRetries: 1, backoffDelayMs: 50 } });
     });
   });
 });

@@ -50,7 +50,7 @@ class PutOptionsParsingTest {
             pinned = true,
             includeQueryString = false,
             priority = DownloadPriority.HIGH,
-            retry = RetryConfig(maxRetries = 3),
+            retry = RetryConfig(http = HttpRetryConfig(maxRetries = 3)),
             credentials = "include",
             naming = "uuid",
             filename = "user.png",

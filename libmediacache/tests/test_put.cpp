@@ -125,7 +125,8 @@ TEST_F(PutTest, PutPersistsRequestDefaults_StrategyHeadersCredentialsRetry) {
     opts.priority = DownloadPriority::High;
     opts.prioritySet = true;
     RetryPolicy r;
-    r.maxRetries = 3;
+    r.http.enabled = true;
+    r.http.maxRetries = 5;
     opts.retry = r;
     opts.ignoreServerHeadersTri = 1;
     opts.includeQueryString = 0;
@@ -143,7 +144,8 @@ TEST_F(PutTest, PutPersistsRequestDefaults_StrategyHeadersCredentialsRetry) {
     EXPECT_EQ(entry->naming, "uuid");
     EXPECT_EQ(entry->requestHeaders["Authorization"], "Bearer secret");
     ASSERT_TRUE(entry->retry.has_value());
-    EXPECT_EQ(entry->retry->maxRetries, 3);
+    EXPECT_TRUE(entry->retry->http.enabled);
+    EXPECT_EQ(entry->retry->http.maxRetries, 5);
 }
 
 TEST_F(PutTest, RequestDefaults_RoundTripThroughIndexJson) {
@@ -441,23 +443,50 @@ TEST_F(PutFromPathTest, ReplacePreviousPayload) {
 
 TEST_F(ResolveFetchContextTest, RetryPerStatusCodeMergeAcrossLayers) {
     FetchContextDefaults defaults;
-    defaults.retry.perStatusCode[503] = StatusCodeRetryPolicy{true, 100, 1};
+    defaults.retry.http.perStatusCode[503] = StatusCodeRetryPolicy{true, 100, 1};
 
     CacheEntry entry;
     RetryPolicy entryRetry;
-    entryRetry.perStatusCode[429] = StatusCodeRetryPolicy{true, 250, 2};
+    entryRetry.http.perStatusCode[429] = StatusCodeRetryPolicy{true, 250, 2};
     entry.retry = entryRetry;
 
     GetOptions opts;
     RetryPolicy callRetry;
-    callRetry.perStatusCode[500] = StatusCodeRetryPolicy{true, 500, 3};
+    callRetry.http.perStatusCode[500] = StatusCodeRetryPolicy{true, 500, 3};
     opts.retry = callRetry;
 
     auto rfc = resolveFetchContext(opts, &entry, defaults);
-    EXPECT_EQ(rfc.retry.perStatusCode.count(503), 1);
-    EXPECT_EQ(rfc.retry.perStatusCode.count(429), 1);
-    EXPECT_EQ(rfc.retry.perStatusCode.count(500), 1);
-    EXPECT_EQ(rfc.retry.perStatusCode[500].backoffMs, 500);
+    EXPECT_EQ(rfc.retry.http.perStatusCode.count(503), 1);
+    EXPECT_EQ(rfc.retry.http.perStatusCode.count(429), 1);
+    EXPECT_EQ(rfc.retry.http.perStatusCode.count(500), 1);
+    EXPECT_EQ(rfc.retry.http.perStatusCode[500].backoffMs, 500);
+}
+
+TEST_F(ResolveFetchContextTest, RetryLanesMergeIndependently) {
+    // Entry touches only the http lane; the call touches only the transport
+    // lane. Each override lands without clobbering the other lane.
+    FetchContextDefaults defaults;  // engine defaults
+
+    CacheEntry entry;
+    RetryPolicy entryRetry;
+    entryRetry.http.enabled = true;
+    entryRetry.http.maxRetries = 7;
+    entry.retry = entryRetry;
+
+    GetOptions opts;
+    RetryPolicy callRetry;
+    callRetry.transport.maxRetries = 9;
+    callRetry.transport.waitForReconnect = false;
+    opts.retry = callRetry;
+
+    auto rfc = resolveFetchContext(opts, &entry, defaults);
+    EXPECT_TRUE(rfc.retry.http.enabled);
+    EXPECT_EQ(rfc.retry.http.maxRetries, 7);
+    EXPECT_EQ(rfc.retry.transport.maxRetries, 9);
+    EXPECT_FALSE(rfc.retry.transport.waitForReconnect);
+    // Untouched fields keep engine defaults.
+    EXPECT_TRUE(rfc.retry.transport.enabled);
+    EXPECT_EQ(rfc.retry.http.backoffDelayMs, 1000);
 }
 
 TEST_F(ResolveFetchContextTest, NullEntryFallsBackToDefaultsCleanly) {

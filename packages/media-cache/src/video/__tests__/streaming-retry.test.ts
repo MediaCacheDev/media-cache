@@ -75,7 +75,10 @@ function makeSession(
 
 // Fast retry policy so the test doesn't sleep on real backoff curves.
 const FAST_RETRY = resolveRetryOptions(
-  { enabled: true, maxRetries: 3, backoff: "fixed", backoffDelay: 1, backoffJitter: 0 },
+  {
+    http: { enabled: true, maxRetries: 3, backoff: "fixed", backoffDelayMs: 1, backoffJitter: 0 },
+    transport: { backoff: "fixed", backoffDelayMs: 1, backoffJitter: 0 },
+  },
   undefined,
 )!;
 

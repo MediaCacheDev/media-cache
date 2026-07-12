@@ -2007,7 +2007,7 @@ const TestRunnerPage: React.FC = () => {
     // Mirrors the Playwright (web), Detox (RN) and Flutter integration
     // suites. Exercises the `retry: RetryConfig` field end-to-end through
     // the Capacitor plugin → native MediaCacheKit / mediacache-android →
-    // C++ libmediacache. The transport lane (status==0 + retryOnReconnect)
+    // C++ libmediacache. The transport lane (status==0 + waitForReconnect)
     // is covered by Swift / Kotlin instrumented suites that can drive
     // ConnectivityObserver state directly.
     {
@@ -2024,10 +2024,12 @@ const TestRunnerPage: React.FC = () => {
             name: `retry_recovers_${Date.now()}`,
             maxSizeBytes: 10 * 1024 * 1024,
             retry: {
-              enabled: true,
-              maxRetries: 2,
-              backoff: 'fixed',
-              backoffDelay: 20,
+              http: {
+                enabled: true,
+                maxRetries: 2,
+                backoff: 'fixed',
+                backoffDelayMs: 20,
+              },
             },
           },
         });
@@ -2045,14 +2047,14 @@ const TestRunnerPage: React.FC = () => {
     },
     {
       id: 'retry-default-no-retry',
-      label: 'Retry: default policy (maxRetries=0) does NOT retry on 503',
+      label: 'Retry: default policy (HTTP lane off) does NOT retry on 503',
       fn: async (): Promise<Result> => {
         const id = 'ionic-default';
         await CapacitorHttp.request({
           url: `${TEST_SERVER}/retry/reset?id=${id}`,
           method: 'POST',
         });
-        // No retry config → engine default `maxRetries: 0`. A single 503
+        // No retry config → engine default (HTTP lane disabled). A single 503
         // must surface as a fetch failure (no successful cache write).
         const { cacheId: smallId } = await MediaCache.create({
           config: { name: `retry_default_${Date.now()}` },
@@ -2088,10 +2090,12 @@ const TestRunnerPage: React.FC = () => {
           config: {
             name: `retry_override_${Date.now()}`,
             retry: {
-              enabled: true,
-              maxRetries: 0, // cache-level: retries off
-              backoff: 'fixed',
-              backoffDelay: 5,
+              http: {
+                enabled: true,
+                maxRetries: 0, // cache-level: retries off
+                backoff: 'fixed',
+                backoffDelayMs: 5,
+              },
             },
           },
         });
@@ -2102,9 +2106,11 @@ const TestRunnerPage: React.FC = () => {
             url,
             options: {
               retry: {
-                maxRetries: 2,
-                backoff: 'fixed',
-                backoffDelay: 5,
+                http: {
+                  maxRetries: 2,
+                  backoff: 'fixed',
+                  backoffDelayMs: 5,
+                },
               },
             },
           });
@@ -2125,10 +2131,12 @@ const TestRunnerPage: React.FC = () => {
           config: {
             name: `retry_exhausted_${Date.now()}`,
             retry: {
-              enabled: true,
-              maxRetries: 1,
-              backoff: 'fixed',
-              backoffDelay: 5,
+              http: {
+                enabled: true,
+                maxRetries: 1,
+                backoff: 'fixed',
+                backoffDelayMs: 5,
+              },
             },
           },
         });

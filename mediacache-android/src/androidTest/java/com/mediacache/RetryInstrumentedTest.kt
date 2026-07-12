@@ -69,12 +69,12 @@ class RetryInstrumentedTest {
         server.enqueue(MockResponse().setResponseCode(503).setBody("fail-2"))
         server.enqueue(MockResponse().setResponseCode(200).setBody("success"))
 
-        val cache = makeCache(RetryConfig(
+        val cache = makeCache(RetryConfig(http = HttpRetryConfig(
             enabled = true,
             maxRetries = 2,
             backoff = RetryBackoff.FIXED,
-            backoffDelay = 20,
-        ))
+            backoffDelayMs = 20,
+        )))
         try {
             val result = cache.getBlocking(url("/flaky.bin"),
                 GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
@@ -85,7 +85,7 @@ class RetryInstrumentedTest {
         }
     }
 
-    // Default policy (`maxRetries: 0`) MUST NOT retry retriable HTTP errors.
+    // Default policy (HTTP lane disabled) MUST NOT retry retriable HTTP errors.
     @Test
     fun defaultPolicyDoesNotRetryHttpErrors() {
         server.enqueue(MockResponse().setResponseCode(503).setBody("fail"))
@@ -106,12 +106,12 @@ class RetryInstrumentedTest {
     fun exhaustedRetriesSurfaceAsFailure() {
         repeat(10) { server.enqueue(MockResponse().setResponseCode(503).setBody("fail")) }
 
-        val cache = makeCache(RetryConfig(
+        val cache = makeCache(RetryConfig(http = HttpRetryConfig(
             enabled = true,
             maxRetries = 2,
             backoff = RetryBackoff.FIXED,
-            backoffDelay = 5,
-        ))
+            backoffDelayMs = 5,
+        )))
         try {
             val result = cache.getBlocking(url("/always-fail.bin"),
                 GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
@@ -130,15 +130,15 @@ class RetryInstrumentedTest {
         server.enqueue(MockResponse().setResponseCode(429).setBody("rate-limited"))
         server.enqueue(MockResponse().setResponseCode(200).setBody("recovered"))
 
-        val cache = makeCache(RetryConfig(
+        val cache = makeCache(RetryConfig(http = HttpRetryConfig(
             enabled = true,
             maxRetries = 0, // global HTTP retries off
             backoff = RetryBackoff.FIXED,
-            backoffDelay = 5,
+            backoffDelayMs = 5,
             perStatusCode = mapOf(
                 429 to StatusCodeRetryConfig(retry = true, backoffMs = 5, maxRetries = 3),
             ),
-        ))
+        )))
         try {
             val result = cache.getBlocking(url("/rate-limited.bin"),
                 GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
@@ -149,24 +149,24 @@ class RetryInstrumentedTest {
         }
     }
 
-    // Per-request retry overrides cache-level retry (shallow merge).
+    // Per-request retry overrides cache-level retry (per-lane sparse merge).
     @Test
     fun perRequestRetryOverridesCacheLevel() {
         server.enqueue(MockResponse().setResponseCode(503).setBody("fail"))
         server.enqueue(MockResponse().setResponseCode(200).setBody("recovered"))
 
-        val cache = makeCache(RetryConfig(
+        val cache = makeCache(RetryConfig(http = HttpRetryConfig(
             enabled = true,
             maxRetries = 0,
             backoff = RetryBackoff.FIXED,
-            backoffDelay = 5,
-        ))
+            backoffDelayMs = 5,
+        )))
         try {
-            val perRequest = RetryConfig(
+            val perRequest = RetryConfig(http = HttpRetryConfig(
                 maxRetries = 2,
                 backoff = RetryBackoff.FIXED,
-                backoffDelay = 5,
-            )
+                backoffDelayMs = 5,
+            ))
             val result = cache.getBlocking(url("/override.bin"),
                 GetOptions(
                     strategy = CacheStrategy.NETWORK_FIRST,
@@ -179,21 +179,21 @@ class RetryInstrumentedTest {
         }
     }
 
-    // `enabled: false` at the per-request level disables retries even if
-    // the cache-level policy would allow them.
+    // `http.enabled: false` at the per-request level disables retries even
+    // if the cache-level policy would allow them.
     @Test
     fun perRequestEnabledFalseDisablesRetries() {
         server.enqueue(MockResponse().setResponseCode(503).setBody("fail"))
         server.enqueue(MockResponse().setResponseCode(503).setBody("fail"))
 
-        val cache = makeCache(RetryConfig(
+        val cache = makeCache(RetryConfig(http = HttpRetryConfig(
             enabled = true,
             maxRetries = 5,
             backoff = RetryBackoff.FIXED,
-            backoffDelay = 5,
-        ))
+            backoffDelayMs = 5,
+        )))
         try {
-            val perRequest = RetryConfig(enabled = false)
+            val perRequest = RetryConfig(http = HttpRetryConfig(enabled = false))
             val result = cache.getBlocking(url("/no-retry.bin"),
                 GetOptions(
                     strategy = CacheStrategy.NETWORK_FIRST,
@@ -212,12 +212,12 @@ class RetryInstrumentedTest {
     fun nonRetriable4xxDoesNotRetry() {
         server.enqueue(MockResponse().setResponseCode(404).setBody("nope"))
 
-        val cache = makeCache(RetryConfig(
+        val cache = makeCache(RetryConfig(http = HttpRetryConfig(
             enabled = true,
             maxRetries = 5,
             backoff = RetryBackoff.FIXED,
-            backoffDelay = 5,
-        ))
+            backoffDelayMs = 5,
+        )))
         try {
             val result = cache.getBlocking(url("/notfound.bin"),
                 GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
@@ -246,7 +246,7 @@ class RetryInstrumentedTest {
     // is inflated relative to the cache engine's per-attempt count.
     // We use range assertions for that reason — the meaningful invariants
     // are (a) the engine made *at least* the expected attempts, and
-    // (b) it didn't exceed `maxReconnectRetries` by orders of magnitude.
+    // (b) it didn't exceed `transport.maxRetries` by orders of magnitude.
 
     @Test
     fun maxReconnectRetriesZeroFailsFastOnTransportError() {
@@ -255,19 +255,18 @@ class RetryInstrumentedTest {
         // would be very visible in test runtime.
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
 
-        val cache = makeCache(RetryConfig(
+        val cache = makeCache(RetryConfig(transport = TransportRetryConfig(
             enabled = true,
             maxRetries = 0,
-            retryOnReconnect = true,
-            maxReconnectRetries = 0,
-        ))
+            waitForReconnect = true,
+        )))
         try {
             val start = System.nanoTime()
             val result = cache.getBlocking(url("/no-reconnect.bin"),
                 GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
             val elapsedMs = (System.nanoTime() - start) / 1_000_000
 
-            assertNull("maxReconnectRetries:0 must not retry transport failures",
+            assertNull("transport.maxRetries:0 must not retry transport failures",
                 result)
             assertTrue("fail-fast should complete promptly (got ${elapsedMs}ms)",
                 elapsedMs < 1_000)
@@ -291,16 +290,15 @@ class RetryInstrumentedTest {
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
         }
 
-        val cache = makeCache(RetryConfig(
+        val cache = makeCache(RetryConfig(transport = TransportRetryConfig(
             enabled = true,
-            maxRetries = 0,
+            maxRetries = 2,              // 2 backoff retries
+            waitForReconnect = false,    // skip online-wait
             backoff = RetryBackoff.FIXED,
-            backoffDelay = 10,
-            retryOnReconnect = false,    // skip online-wait
-            maxReconnectRetries = 2,     // 2 backoff retries
-        ))
+            backoffDelayMs = 10,
+        )))
         try {
-            // With retryOnReconnect=true this would park indefinitely —
+            // With waitForReconnect=true this would park indefinitely —
             // but we set false, so the engine ignores the offline state
             // and just runs the bounded backoff loop.
             cache.setOnline(false)
@@ -311,13 +309,13 @@ class RetryInstrumentedTest {
             val elapsedMs = (System.nanoTime() - start) / 1_000_000
 
             assertNull("all attempts must fail with the connection drop", result)
-            assertTrue("must not wait for online when retryOnReconnect:false " +
+            assertTrue("must not wait for online when waitForReconnect:false " +
                        "(elapsed=${elapsedMs}ms)",
                 elapsedMs < 2_000)
             assertTrue("should make at least 3 engine attempts (1 initial + 2 retries) " +
                        "(requestCount=${server.requestCount})",
                 server.requestCount >= 3)
-            assertTrue("must not exceed maxReconnectRetries by an order of magnitude " +
+            assertTrue("must not exceed transport.maxRetries by an order of magnitude " +
                        "(requestCount=${server.requestCount})",
                 server.requestCount <= 15)
         } finally {
@@ -332,15 +330,14 @@ class RetryInstrumentedTest {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
         server.enqueue(MockResponse().setResponseCode(200).setBody("reconnect-payload"))
 
-        val cache = makeCache(RetryConfig(
+        val cache = makeCache(RetryConfig(transport = TransportRetryConfig(
             enabled = true,
-            maxRetries = 0,           // HTTP lane off — this test is about transport
-            backoff = RetryBackoff.FIXED,
-            backoffDelay = 20,
-            retryOnReconnect = true,
+            maxRetries = 2,
+            waitForReconnect = true,
             reconnectWaitMs = -1,     // unbounded — gated on setOnline()
-            maxReconnectRetries = 2,
-        ))
+            backoff = RetryBackoff.FIXED,
+            backoffDelayMs = 20,
+        )))
         try {
             cache.setOnline(false)
 
