@@ -652,10 +652,19 @@ export interface MediaCacheConfig {
    */
   decayPolicy?: DecayPolicyConfig;
   /**
-   * Enable an in-memory LRU cache for whole-blob segments.
-   * `true` uses defaults (50 MB). Pass an object to configure.
+   * Opt-in in-memory LRU read cache layered over the storage adapter.
+   * Whole-blob entries are kept in RAM after write/read so repeat reads
+   * skip the IndexedDB / OPFS / Cache API round-trip. `true` uses defaults
+   * (50 MB); pass `{ maxBytes }` to configure the budget.
+   *
+   * Not to be confused with the streaming `TeeBuffer` (always-on per-key
+   * sliding window near the playback position) — this caches *whole* blobs
+   * for all reads. Only accelerates main-thread reads; in SW mode media is
+   * served inside the Service Worker and never hits this layer. If you want
+   * the entire cache in RAM instead of a hot layer, use
+   * `MemoryStorageAdapter` as the storage itself.
    */
-  segmentTee?: boolean | import("./segment-tee.js").SegmentTeeConfig;
+  memoryReadCache?: boolean | import("./memory-read-cache.js").MemoryReadCacheConfig;
   /** Proactive sweep — periodically evict low-priority items to a target size. */
   proactiveSweep?: ProactiveSweepConfig;
   /** Idle cache decay — shrink cache budget exponentially during inactivity. */

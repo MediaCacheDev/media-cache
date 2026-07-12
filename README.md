@@ -56,6 +56,7 @@ Cache images, video, audio, and any file — with stream-while-caching, byte-ran
 - [Offline Mobile Apps](#offline-mobile-apps)
 - [C++ Core Internals](#c-core-libmediacache)
 - [Zero-Copy Mapped Reads](#zero-copy-mapped-reads)
+- [In-Memory Read Cache (Web / JS)](#in-memory-read-cache-web--js)
 - [Cache Strategies](#cache-strategies)
 - [TTL & Cache Headers](#ttl--cache-headers)
 - [Inline Video Player (Capacitor / Ionic)](#inline-video-player-capacitor--ionic)
@@ -639,7 +640,7 @@ const cache = createMediaCache({
     fetchAheadSeconds: 10,                             // streaming window kept ahead of the playhead (seconds)
     downloadMode: "progressive",                       // "progressive" | "full"
   },
-  segmentTee: false,                                   // true | { capacity? } — in-memory LRU for whole-blob segments
+  memoryReadCache: false,                              // true | { maxBytes? } — opt-in RAM LRU over the storage adapter for whole-blob re-reads (default budget 50 MB). See §"In-Memory Read Cache"
 
   // ── Service Worker ──────────────────────────────────────────────────
   serviceWorkerControlled: undefined,                  // auto-detected via navigator.serviceWorker?.controller; set explicitly to override
@@ -4164,6 +4165,94 @@ The mapping is read-only (`PROT_READ | MAP_PRIVATE`). Multiple callers can hold 
 
 ---
 
+## In-Memory Read Cache (Web / JS)
+
+`memoryReadCache` is an **opt-in RAM layer over the storage adapter** in the
+JS core. When enabled, every whole-blob entry written to (or read from)
+storage is also kept in a bounded in-memory LRU, so repeat reads of the same
+asset skip the IndexedDB / OPFS / Cache API round-trip entirely and resolve
+synchronously from RAM.
+
+```ts
+const cache = createMediaCache({
+  storage: new IndexedDBStorageAdapter({ dbName: "media" }),
+  memoryReadCache: true,                      // defaults: 50 MB budget
+  // or configure the budget:
+  memoryReadCache: { maxBytes: 20 * 1024 * 1024 },
+})
+```
+
+**The use case** is hot re-reads: the same thumbnails re-rendered as the user
+scrolls back up a feed, HLS/DASH segments a player re-requests, any asset
+read more than once per session. Storage adapters are fast, but each read is
+still an async round-trip through IndexedDB/OPFS; the read cache turns the
+second and later reads into a synchronous memory hit. It is a *read
+accelerator*, not a storage tier — evicting an entry from the LRU loses
+nothing, the bytes are still in persistent storage.
+
+### Not the TeeBuffer
+
+Despite both being in-memory layers, this is a different mechanism from the
+streaming [TeeBuffer](#teebuffer--zero-copy-streaming), and neither controls
+the other:
+
+| | `memoryReadCache` | TeeBuffer |
+|---|---|---|
+| Caches | **whole-blob** entries | **byte ranges** near the playback position (sliding window) |
+| Scope | every storage read/write on the cache | streaming sessions only (`cache.stream()` / MSE) |
+| Enabled | opt-in, off by default | always on for streaming (per-session, ~2 MB, bitrate-sized) |
+| Budget | one LRU per cache (default 50 MB) | per key/session window |
+| Platforms | JS core only | JS core **and** C++ core |
+
+They are complementary by design: the read-cache decorator deliberately
+passes range keys (`:range:` / `:rangemap`) through to storage untouched,
+because streamed byte-range data is the TeeBuffer's job.
+
+### Only effective without a Service Worker
+
+The read cache lives on the **main thread**, in front of the storage adapter
+the JS core reads from. With a controlling Service Worker, media requests are
+served *inside the SW* (directly from the Cache API bucket) and never touch
+this layer — so in SW mode the option buys you nothing for media elements.
+(It still accelerates main-thread body reads like `.data()`/`.json()`.)
+
+An SW-side equivalent is deliberately not offered: `caches.match()` already
+streams the `Response` to the decoder zero-copy, browsers layer their own
+HTTP/memory caches in front of repeated same-URL loads, and Service Workers
+are aggressively terminated when idle — an in-SW RAM cache would be flushed
+every few dozen seconds while competing for the same memory. SW mode *is*
+the "skip the round-trip" path.
+
+### Mind the memory budget (non-SW mode)
+
+Non-SW web mode is already the more memory-hungry path — every displayed
+asset is materialised as a blob URL that pins its bytes until
+[`handle.release()`](#blob-url-lifecycle--release-without-a-sw). The read
+cache adds up to `maxBytes` on top of that, and its LRU copies are *separate*
+from the blob-store copies. If you enable it in non-SW mode, size it
+deliberately (e.g. 10–20 MB for a thumbnail-heavy feed) rather than defaulting
+to 50 MB, or consider registering the Service Worker instead — it removes
+both the blob URLs *and* the round-trips.
+
+### Alternative: `MemoryStorageAdapter`
+
+If what you actually want is **maximum read performance with RAM as the
+primary store** — no browser storage APIs at all — skip the hybrid and use
+the memory adapter as the storage itself:
+
+```ts
+const cache = createMediaCache({
+  storage: new MemoryStorageAdapter(),   // everything in RAM, nothing persisted
+  maxSizeBytes: 100 * 1024 * 1024,
+})
+```
+
+The trade-off is persistence: a `MemoryStorageAdapter` cache is empty on
+every page load. `memoryReadCache` is the middle ground — persistent storage
+underneath, a bounded hot set in RAM on top.
+
+---
+
 ## Cache Strategies
 
 | Strategy | Behaviour |
@@ -4489,6 +4578,12 @@ Player reads:
 **Multiple concurrent downloads**: When a streaming session has multiple active downloads (e.g., full-mode with a seek creating two download fronts), only the download serving the current playback position uses the TeeBuffer. The other download writes only to disk, keeping memory usage constant regardless of how many downloads are active.
 
 This optimization is implemented in the shared C++ core, so all platforms (iOS, Android, React Native, desktop) benefit automatically with zero platform-specific code. On JS/Web, an equivalent in-memory buffer is used in the MSE session to avoid IndexedDB round-trips for freshly fetched data.
+
+> Not to be confused with the opt-in
+> [`memoryReadCache`](#in-memory-read-cache-web--js) config option, which is a
+> **whole-blob** LRU over the storage adapter for repeat reads. The TeeBuffer
+> is always on for streaming and needs no configuration; `memoryReadCache` is
+> off by default and covers the non-streaming read path.
 
 ### Platform Video Integration
 

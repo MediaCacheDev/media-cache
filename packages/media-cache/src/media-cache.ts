@@ -45,7 +45,7 @@ import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.j
 import { resolveCacheKey } from "./cache-key.js";
 import { createLogger } from "./logger.js";
 import { ConfigError } from "./errors.js";
-import { SegmentTee, createTeeStorageAdapter } from "./segment-tee.js";
+import { MemoryReadCache, createMemoryReadCacheAdapter } from "./memory-read-cache.js";
 import {
   createNamespacedStorageAdapter,
   createNamespacedIndexAdapter,
@@ -189,10 +189,10 @@ function contiguousFrom(coverage: ByteRange[], start: number): number {
 export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   const storageInitial: StorageAdapter = configIn.storage ?? resolveDefaultStorage();
   let config: MediaCacheConfig & { storage: StorageAdapter } = { ...configIn, storage: storageInitial };
-  if (config.segmentTee) {
-    const teeConfig = config.segmentTee === true ? {} : config.segmentTee;
-    const segTee = new SegmentTee(teeConfig);
-    config = { ...config, storage: createTeeStorageAdapter(config.storage, segTee) };
+  if (config.memoryReadCache) {
+    const memCacheConfig = config.memoryReadCache === true ? {} : config.memoryReadCache;
+    const memCache = new MemoryReadCache(memCacheConfig);
+    config = { ...config, storage: createMemoryReadCacheAdapter(config.storage, memCache) };
   }
 
   // Multi-cache namespacing (design §9.2): resolve `name ?? 'default'` and wrap

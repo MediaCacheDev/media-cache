@@ -1,30 +1,34 @@
 import type { StorageAdapter, StorageWriteOptions } from "./types.js";
 import { createNamespacedLogger } from "./log.js";
 
-const log = createNamespacedLogger("segment-tee");
+const log = createNamespacedLogger("memory-read-cache");
 
-const DEFAULT_MAX_MEMORY = 50 * 1024 * 1024; // 50 MB
+const DEFAULT_MAX_BYTES = 50 * 1024 * 1024; // 50 MB
 
-export interface SegmentTeeConfig {
-  /** Maximum in-memory bytes for the segment LRU cache. Default: 50 MB. */
-  maxMemoryBytes?: number;
+export interface MemoryReadCacheConfig {
+  /** Maximum in-memory bytes for the LRU read cache. Default: 50 MB. */
+  maxBytes?: number;
 }
 
 /**
- * In-memory LRU cache for whole-blob entries (segments).
+ * In-memory LRU read cache for whole-blob entries.
  *
- * Avoids IndexedDB / filesystem round-trips for recently fetched data.
+ * Sits in front of the storage adapter so repeat reads of recently
+ * written/read assets skip the IndexedDB / OPFS / Cache API round-trip.
+ * Distinct from the streaming `TeeBuffer` (a per-key sliding window near
+ * the playback position): this caches *whole* blobs across all reads.
+ *
  * Uses `Map` insertion order: on read-hit, the key is deleted and
  * re-inserted to move it to the "most recent" end. On write, if over
  * budget, the oldest entries are evicted from the front of the map.
  */
-export class SegmentTee {
+export class MemoryReadCache {
   private cache = new Map<string, ArrayBuffer>();
   private currentSize = 0;
   private maxSize: number;
 
-  constructor(config: SegmentTeeConfig = {}) {
-    this.maxSize = config.maxMemoryBytes ?? DEFAULT_MAX_MEMORY;
+  constructor(config: MemoryReadCacheConfig = {}) {
+    this.maxSize = config.maxBytes ?? DEFAULT_MAX_BYTES;
   }
 
   read(key: string): ArrayBuffer | null {
@@ -77,7 +81,7 @@ export class SegmentTee {
       const data = this.cache.get(oldest)!;
       this.cache.delete(oldest);
       this.currentSize -= data.byteLength;
-      log.debug(`segment-tee evicted: ${oldest} (${data.byteLength} bytes)`);
+      log.debug(`memory-read-cache evicted: ${oldest} (${data.byteLength} bytes)`);
     }
   }
 }
@@ -85,15 +89,17 @@ export class SegmentTee {
 const RANGE_KEY_PATTERN = /:range:|:rangemap$/;
 
 /**
- * StorageAdapter decorator that wraps any inner adapter with a SegmentTee.
+ * StorageAdapter decorator that wraps any inner adapter with a
+ * {@link MemoryReadCache}.
  *
  * Whole-blob keys (those NOT containing `:range:` or ending in `:rangemap`)
  * are cached in-memory for fast re-reads. Range keys pass through to the
- * inner adapter only, since byte-range data is handled by the TeeBuffer.
+ * inner adapter only, since byte-range streaming data is handled by the
+ * `TeeBuffer`.
  */
-export function createTeeStorageAdapter(
+export function createMemoryReadCacheAdapter(
   inner: StorageAdapter,
-  segmentTee: SegmentTee,
+  memCache: MemoryReadCache,
 ): StorageAdapter {
   function isRangeKey(key: string): boolean {
     return RANGE_KEY_PATTERN.test(key);
@@ -102,7 +108,7 @@ export function createTeeStorageAdapter(
   return {
     async read(key: string): Promise<ArrayBuffer | null> {
       if (!isRangeKey(key)) {
-        const cached = segmentTee.read(key);
+        const cached = memCache.read(key);
         if (cached) return cached;
       }
       return inner.read(key);
@@ -111,13 +117,13 @@ export function createTeeStorageAdapter(
     async write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
       await inner.write(key, data, options);
       if (!isRangeKey(key)) {
-        segmentTee.write(key, data);
+        memCache.write(key, data);
       }
     },
 
     async delete(key: string): Promise<void> {
       await inner.delete(key);
-      segmentTee.delete(key);
+      memCache.delete(key);
     },
 
     exists(key: string): Promise<boolean> {

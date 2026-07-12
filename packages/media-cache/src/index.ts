@@ -71,8 +71,8 @@ export { RangeMap } from "./range-map.js";
 export { RangeStore } from "./range-store.js";
 export { TeeBuffer, computeTeeCapacity } from "./tee-buffer.js";
 export type { TeeBufferConfig } from "./tee-buffer.js";
-export { SegmentTee, createTeeStorageAdapter } from "./segment-tee.js";
-export type { SegmentTeeConfig } from "./segment-tee.js";
+export { MemoryReadCache, createMemoryReadCacheAdapter } from "./memory-read-cache.js";
+export type { MemoryReadCacheConfig } from "./memory-read-cache.js";
 export { fetchRange, fetchRanges, probeRangeSupport } from "./range-fetch.js";
 export type { RangeFetchResult } from "./range-fetch.js";
 
