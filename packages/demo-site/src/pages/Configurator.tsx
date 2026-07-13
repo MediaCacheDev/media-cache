@@ -1360,6 +1360,34 @@ const NUMBER_OPTIONS: NumberOption[] = [
   { id: "cleanupInterval", label: "Cleanup Sweep Interval (min)", icon: "\uD83E\uDDF9", value: DEFAULT_CLEANUP_INTERVAL_MIN, min: 5, max: 1440, step: 5, unit: "min" },
 ];
 
+// ─── Video streaming session defaults ───────────────────────────────────────
+//
+// Every binding exposes the same two session knobs on its streaming verb
+// (StreamOptions in JS, StreamingSessionOptions on Swift / Kotlin / RN /
+// Flutter / Capacitor). The pickers below feed the Usage snippets - they
+// are per-session values shown in the example code, not cache-level config.
+const DEFAULT_VIDEO_PREFETCH_SECONDS = 3;
+const DEFAULT_VIDEO_FETCH_AHEAD_SECONDS = 10;
+
+const VIDEO_NUMBER_OPTIONS: NumberOption[] = [
+  { id: "videoPrefetchSeconds", label: "Prefetch / head warm (seconds)", icon: "\u26A1", value: DEFAULT_VIDEO_PREFETCH_SECONDS, min: 0, max: 60, step: 1, unit: "s" },
+  { id: "videoFetchAheadSeconds", label: "Fetch-ahead window (seconds)", icon: "\uD83C\uDFC3", value: DEFAULT_VIDEO_FETCH_AHEAD_SECONDS, min: 1, max: 120, step: 1, unit: "s" },
+];
+
+/** Resolved streaming numbers + whether each diverges from the runtime default. */
+function resolveVideoNumbers(ctx: ConfigContext) {
+  const prefetch = ctx.numbers.videoPrefetchSeconds ?? DEFAULT_VIDEO_PREFETCH_SECONDS;
+  const fetchAhead = ctx.numbers.videoFetchAheadSeconds ?? DEFAULT_VIDEO_FETCH_AHEAD_SECONDS;
+  return {
+    prefetch,
+    fetchAhead,
+    fetchAheadAtDefault: fetchAhead === DEFAULT_VIDEO_FETCH_AHEAD_SECONDS,
+    anyChanged:
+      prefetch !== DEFAULT_VIDEO_PREFETCH_SECONDS ||
+      fetchAhead !== DEFAULT_VIDEO_FETCH_AHEAD_SECONDS,
+  };
+}
+
 // ─── TTL Mode ────────────────────────────────────────────────────────────────
 
 type TtlMode = "server-driven" | "explicit" | "cache-everything";
@@ -1499,6 +1527,70 @@ const MOBILE_LOCATION: FeatureSection = {
     },
   ],
 };
+
+// ─── URL source (direct vs signed-URL resolver) ─────────────────────────────
+//
+// Supported on every binding, at both levels:
+//   - cache level: `MediaCacheConfig.resolveSignedUrl` handles every get()/
+//     stream() call - requests pass a stable cache key instead of a URL.
+//   - per-request: `GetOptions.resolveSignedUrl` wins over the config-level
+//     resolver for that one call.
+// The resolver returns `{ url, expiresAt? }`; the cache re-resolves on
+// expiry or 403 - never once per byte range.
+
+const URL_SOURCE: FeatureSection = {
+  id: "urlSource",
+  label: "URL Source & Signed URLs",
+  icon: "\uD83D\uDD10",
+  mode: "one",
+  description:
+    "How the cache obtains the download URL. Direct: you pass a fetchable URL and it doubles as the cache key. Resolver: you pass a stable cache key and a resolveSignedUrl(key) callback that asks your backend for a short-lived signed URL (S3 / CloudFront / GCS).",
+  choices: [
+    {
+      id: "direct", label: "Direct URL", icon: "\uD83D\uDD17", isDefault: true,
+      description: "cache.get(url) - the URL is fetchable as-is. The default everywhere.",
+    },
+    {
+      id: "resolver", label: "Signed-URL Resolver", icon: "\uD83D\uDD10",
+      description:
+        "cache.get(key) - the config-level resolveSignedUrl(key) calls your backend for a fresh signed URL. The key stays stable while URLs rotate; resolved once, re-resolved only on expiry or 403.",
+    },
+  ],
+};
+
+const PER_ITEM_URL_SOURCE: FeatureSection = {
+  id: "perItemUrlSource",
+  label: "Per-Item URL Source",
+  icon: "\uD83D\uDD17",
+  mode: "one",
+  description: "Override how this one request obtains its download URL",
+  choices: [
+    { id: "inherit", label: "Inherit Default", isDefault: true, description: "Use the cache-level URL source" },
+    { id: "url", label: "Direct URL", description: "Pass a fetchable URL as the first argument - works even when a config-level resolver is set" },
+    {
+      id: "resolver", label: "Signed-URL Resolver",
+      description: "Stable cacheKey + per-request resolveSignedUrl in the options - wins over the config-level resolver for this call",
+    },
+  ],
+};
+
+/** Cache-level URL source: true when the config-level resolver is on. */
+function cacheResolverOn(ctx: ConfigContext): boolean {
+  return (ctx.singleSelections.urlSource ?? "direct") === "resolver";
+}
+
+/**
+ * Effective URL source for the per-item example: the per-item pick, or the
+ * cache-level source when set to "inherit".
+ */
+function perItemUrlSource(ctx: ConfigContext): "url" | "resolver" {
+  const pick = ctx.singleSelections.perItemUrlSource ?? "inherit";
+  if (pick === "inherit") return cacheResolverOn(ctx) ? "resolver" : "url";
+  return pick as "url" | "resolver";
+}
+
+/** Example stable cache key used across the signed-URL snippets. */
+const SIGNED_KEY_EXAMPLE = "user-avatars/alice";
 
 // ─── Cache-level text inputs ────────────────────────────────────────────────
 
@@ -2408,6 +2500,20 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
     `  debug: ${ctx.toggles.debug ?? false},`,
   );
 
+  if (cacheResolverOn(ctx)) {
+    configLines.push(
+      `  // Signed URLs: get()/stream() take a STABLE CACHE KEY - the resolver`,
+      `  // asks your backend for a short-lived download URL. Resolved once per`,
+      `  // key, re-resolved only on expiry or 403 - never once per byte range.`,
+      `  resolveSignedUrl: async (key) => {`,
+      `    const res = await fetch("/api/signed-url?key=" + encodeURIComponent(key));`,
+      `    return await res.json(); // { url, expiresAt? }`,
+      `  },`,
+    );
+  } else if (opts.verbose) {
+    configLines.push(`  // resolveSignedUrl: async (key) => ({ url, expiresAt }), // default off - for content behind signed URLs (S3 / CloudFront / GCS)`);
+  }
+
   const retryEntry = buildRetryEntry(ctx, "js", 2, opts);
   if (retryEntry) configLines.push(retryEntry);
 
@@ -2474,9 +2580,12 @@ self.addEventListener("fetch", (e) => handler.handleFetch(e));`;
  */
 function jsImageUsage(ctx: ConfigContext, verbose: boolean): string {
   const sw = ctx.toggles.serviceWorker === true;
+  const resolver = cacheResolverOn(ctx);
   const lines = [
     `// Image / file \u2014 get() returns a Handle (thenable + live state).`,
-    `const handle = cache.get("https://cdn.example.com/hero.jpg");`,
+    resolver
+      ? `const handle = cache.get("${SIGNED_KEY_EXAMPLE}"); // stable cache key - resolveSignedUrl mints the URL`
+      : `const handle = cache.get("https://cdn.example.com/hero.jpg");`,
     `const result = await handle;      // \u2190 Handle is thenable`,
     `imgEl.src = result.src;           // ${sw ? "original URL - the SW serves it from cache" : "blob URL (no Service Worker)"}`,
     `console.log(result.fromCache);    // true on subsequent calls`,
@@ -2510,18 +2619,23 @@ function jsImageUsage(ctx: ConfigContext, verbose: boolean): string {
 }
 
 /** StreamOptions block shared by the video usage snippets. */
-function jsStreamOptions(verbose: boolean, indent = "  "): string {
+function jsStreamOptions(ctx: ConfigContext, verbose: boolean, indent = "  "): string {
+  const v = resolveVideoNumbers(ctx);
   if (!verbose) {
-    return [
+    const lines = [
       `${indent}mimeType: 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"', // required for MSE`,
-      `${indent}prefetchSeconds: 3,             // warm the head`,
-    ].join("\n");
+      `${indent}prefetchSeconds: ${v.prefetch},             // warm the head`,
+    ];
+    if (!v.fetchAheadAtDefault) {
+      lines.push(`${indent}fetchAheadSeconds: ${v.fetchAhead},          // sliding window ahead of the playhead`);
+    }
+    return lines.join("\n");
   }
   return [
     `${indent}mimeType: 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"', // required for MSE (ignored under SW)`,
-    `${indent}prefetchSeconds: 3,             // one-shot head warm, in seconds`,
+    `${indent}prefetchSeconds: ${v.prefetch},             // one-shot head warm, in seconds`,
     `${indent}// prefetchBytes: 2 * 1024 * 1024, // byte-based head warm - wins over prefetchSeconds`,
-    `${indent}fetchAheadSeconds: 10,          // default - sliding window ahead of the playhead`,
+    `${indent}fetchAheadSeconds: ${v.fetchAhead},          // ${v.fetchAheadAtDefault ? "default - " : ""}sliding window ahead of the playhead`,
     `${indent}downloadMode: "progressive",    // default - "full" downloads everything up front`,
     `${indent}// bitrate: "2500k",            // HLS/DASH only - caps ABR + picks the warmed rendition`,
     `${indent}// format: "hls",               // HLS/DASH only - sniffed from .m3u8/.mpd otherwise`,
@@ -2535,7 +2649,7 @@ function jsStreamOptions(verbose: boolean, indent = "  "): string {
  */
 function jsVideoUsage(ctx: ConfigContext, verbose: boolean): string {
   const fw = ctx.platform;
-  const streamOpts = jsStreamOptions(verbose);
+  const streamOpts = jsStreamOptions(ctx, verbose);
 
   const vanilla = [
     `// Video, stream-while-cache \u2014 playback starts immediately while the cache`,
@@ -2570,7 +2684,7 @@ function jsVideoUsage(ctx: ConfigContext, verbose: boolean): string {
       `<StreamingVideo`,
       `  source={{ uri: "https://cdn.example.com/movie.mp4" }}`,
       `  options={{`,
-      jsStreamOptions(verbose, "    "),
+      jsStreamOptions(ctx, verbose, "    "),
       `  }}`,
       `  controls`,
       `/>`,
@@ -2595,7 +2709,7 @@ function jsVideoUsage(ctx: ConfigContext, verbose: boolean): string {
       ``,
       `<script setup>`,
       `const streamOptions = {`,
-      jsStreamOptions(verbose),
+      jsStreamOptions(ctx, verbose),
       `};`,
       `</script>`,
     ].join("\n");
@@ -2627,7 +2741,7 @@ function jsVideoUsage(ctx: ConfigContext, verbose: boolean): string {
       ``,
       `  ngAfterViewInit() {`,
       `    this.stream = this.cacheService.videoStream("https://cdn.example.com/movie.mp4", {`,
-      jsStreamOptions(verbose, "      "),
+      jsStreamOptions(ctx, verbose, "      "),
       `    });`,
       `    this.stream.attachTo(this.player.nativeElement);`,
       `  }`,
@@ -2710,6 +2824,15 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
   const p = ctx.platform;
   const verbose = genOpts.verbose;
 
+  // URL source for this example request: "url" = a fetchable URL as the
+  // first argument; "resolver" = a stable cache key whose real URL is
+  // minted by resolveSignedUrl. `perReqResolver` = the user picked a
+  // per-request resolver override (emitted into the options); otherwise a
+  // "resolver" source inherits the config-level resolver.
+  const urlSrc = perItemUrlSource(ctx);
+  const perReqResolver = (ctx.singleSelections.perItemUrlSource ?? "inherit") === "resolver";
+  const keyArg = v.cacheKey || SIGNED_KEY_EXAMPLE;
+
   // In verbose mode we surface every per-item field, even those left at
   // their default. Defaults are emitted as *commented-out hints* so the
   // generated snippet stays valid: a hint line shows the field name plus
@@ -2725,7 +2848,15 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
       opts.push(`    strategy: .${swiftStrategy},`);
     }
     if (v.ttlDays) opts.push(`    ttl: ${v.ttlDays * 86_400}, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}`);
-    if (v.cacheKey) opts.push(`    cacheKey: ${JSON.stringify(v.cacheKey)},`);
+    if (v.cacheKey && urlSrc !== "resolver") opts.push(`    cacheKey: ${JSON.stringify(v.cacheKey)},`);
+    if (perReqResolver) {
+      opts.push(
+        `    // Per-request signed-URL resolver - wins over the config-level one:`,
+        `    resolveSignedUrl: { key in`,
+        `        try await api.signedUrl(for: key) // -> SignedUrlResult(url:expiresAt:)`,
+        `    },`,
+      );
+    }
     if (v.filename) opts.push(`    filename: ${JSON.stringify(v.filename)},`);
     if (v.version) opts.push(`    version: ${JSON.stringify(v.version)},`);
     if (v.naming) opts.push(`    naming: .${v.naming},`);
@@ -2746,7 +2877,8 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
       // Append commented-out defaults for every field the user didn't set.
       if (!v.strategy) opts.push(hint(`strategy: .cacheFirst,            // default - inherits cache.defaultStrategy`));
       if (!v.ttlDays) opts.push(hint(`ttl: 0,                            // default - follow cache config / server headers`));
-      if (!v.cacheKey) opts.push(hint(`cacheKey: "assets/photo.jpg",     // default - the URL is the key`));
+      if (!v.cacheKey && urlSrc !== "resolver") opts.push(hint(`cacheKey: "assets/photo.jpg",     // default - the URL is the key`));
+      if (!perReqResolver) opts.push(hint(`resolveSignedUrl: nil,             // default - inherits the config-level resolver (if any)`));
       if (!v.filename) opts.push(hint(`filename: "photo.jpg",            // default - derived from URL basename`));
       if (!v.version) opts.push(hint(`version: "v1",                    // default - no cache-buster`));
       if (!v.naming) opts.push(hint(`naming: .original,                  // default - inherits cache.defaultNaming`));
@@ -2766,7 +2898,7 @@ ${opts.join("\n")}
 
 // cache.get(...) returns a Handle: awaitable + observable (.on, .onChange,
 // .cancel, .setPriority, live .state). \`.value\` resolves to CachedMedia.
-let handle = cache.get("https://cdn.example.com/photo.jpg", options: options)
+let handle = cache.get(${urlSrc === "resolver" ? `${JSON.stringify(keyArg)}, options: options) // stable cache key - the resolver mints the URL` : `"https://cdn.example.com/photo.jpg", options: options)`}
 let result = try await handle.value
 print(result.fromCache)
 
@@ -2784,7 +2916,15 @@ handle.on(.downloadProgress, options: SubscribeOptions(everyMs: 100)) { event in
       opts.push(`    strategy = CacheStrategy.${ktStrategy},`);
     }
     if (v.ttlDays) opts.push(`    ttl = ${v.ttlDays * 86_400}L, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}`);
-    if (v.cacheKey) opts.push(`    cacheKey = ${JSON.stringify(v.cacheKey)},`);
+    if (v.cacheKey && urlSrc !== "resolver") opts.push(`    cacheKey = ${JSON.stringify(v.cacheKey)},`);
+    if (perReqResolver) {
+      opts.push(
+        `    // Per-request signed-URL resolver - wins over the config-level one:`,
+        `    resolveSignedUrl = { key ->`,
+        `        api.getSignedUrl(key) // -> SignedUrlResult(url, expiresAt)`,
+        `    },`,
+      );
+    }
     if (v.filename) opts.push(`    filename = ${JSON.stringify(v.filename)},`);
     if (v.version) opts.push(`    version = ${JSON.stringify(v.version)},`);
     if (v.naming) opts.push(`    naming = NamingStrategy.${v.naming.toUpperCase()},`);
@@ -2801,7 +2941,8 @@ handle.on(.downloadProgress, options: SubscribeOptions(everyMs: 100)) { event in
     if (verbose) {
       if (!v.strategy) opts.push(hint(`strategy = CacheStrategy.CACHE_FIRST,        // default - inherits cache.defaultStrategy`));
       if (!v.ttlDays) opts.push(hint(`ttl = 0L,                                    // default - follow cache config / server headers`));
-      if (!v.cacheKey) opts.push(hint(`cacheKey = "assets/photo.jpg",               // default - the URL is the key`));
+      if (!v.cacheKey && urlSrc !== "resolver") opts.push(hint(`cacheKey = "assets/photo.jpg",               // default - the URL is the key`));
+      if (!perReqResolver) opts.push(hint(`resolveSignedUrl = null,                     // default - inherits the config-level resolver (if any)`));
       if (!v.filename) opts.push(hint(`filename = "photo.jpg",                      // default - derived from URL basename`));
       if (!v.version) opts.push(hint(`version = "v1",                              // default - no cache-buster`));
       if (!v.naming) opts.push(hint(`naming = NamingStrategy.ORIGINAL,            // default - inherits cache.defaultNaming`));
@@ -2821,7 +2962,7 @@ ${opts.join("\n")}
 
 // cache.get(...) returns a Handle: awaitable + observable (.on, .onChange,
 // .cancel, .setPriority, .state as StateFlow). .await() resolves to CachedMedia.
-val handle = cache.get("https://cdn.example.com/photo.jpg", options)
+val handle = cache.get(${urlSrc === "resolver" ? `${JSON.stringify(keyArg)}, options) // stable cache key - the resolver mints the URL` : `"https://cdn.example.com/photo.jpg", options)`}
 val result = handle.await()
 println(result.fromCache)
 
@@ -2841,7 +2982,13 @@ handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(everyMs = 100)) { event 
     const opts: string[] = [];
     if (v.strategy) opts.push(`  .strategy = mc::CacheStrategy::${cppStratMap[v.strategy] ?? "CacheFirst"},`);
     if (v.ttlDays) opts.push(`  .ttl = ${v.ttlDays * 86_400}, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}`);
-    if (v.cacheKey) opts.push(`  .cache_key = ${JSON.stringify(v.cacheKey)},`);
+    if (v.cacheKey && urlSrc !== "resolver") opts.push(`  .cache_key = ${JSON.stringify(v.cacheKey)},`);
+    if (perReqResolver) {
+      opts.push(
+        `  // Per-request signed-URL resolver - wins over the config-level one:`,
+        `  .resolve_signed_url = my_signed_url_resolver, // int64_t (*)(const char* key, char* url_out, int size, void* ctx)`,
+      );
+    }
     if (v.filename) opts.push(`  .filename = ${JSON.stringify(v.filename)},`);
     if (v.version) opts.push(`  .version = ${JSON.stringify(v.version)},`);
     if (v.naming) opts.push(`  .naming = mc::NamingStrategy::${v.naming.charAt(0).toUpperCase() + v.naming.slice(1)},`);
@@ -2862,7 +3009,8 @@ handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(everyMs = 100)) { event 
       const cppHint = (line: string): string => `  // ${line}`;
       if (!v.strategy) opts.push(cppHint(`.strategy = mc::CacheStrategy::CacheFirst,    // default - inherits cache.default_strategy`));
       if (!v.ttlDays) opts.push(cppHint(`.ttl = 0,                                    // default - follow cache config / server headers`));
-      if (!v.cacheKey) opts.push(cppHint(`.cache_key = "assets/photo.jpg",             // default - the URL is the key`));
+      if (!v.cacheKey && urlSrc !== "resolver") opts.push(cppHint(`.cache_key = "assets/photo.jpg",             // default - the URL is the key`));
+      if (!perReqResolver) opts.push(cppHint(`.resolve_signed_url = nullptr,               // default - inherits the config-level resolver (if any)`));
       if (!v.filename) opts.push(cppHint(`.filename = "photo.jpg",                     // default - derived from URL basename`));
       if (!v.version) opts.push(cppHint(`.version = "v1",                             // default - no cache-buster`));
       if (!v.naming) opts.push(cppHint(`.naming = mc::NamingStrategy::Original,       // default - inherits cache.default_naming`));
@@ -2875,7 +3023,7 @@ handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(everyMs = 100)) { event 
       if (v.headers.length === 0) opts.push(cppHint(`.headers = {{"Authorization", "..."}},       // default - no extra headers`));
     }
     if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
-    return `auto result = cache.get("https://cdn.example.com/photo.jpg", mc::GetOptions{
+    return `auto result = cache.get(${urlSrc === "resolver" ? `${JSON.stringify(keyArg)} /* stable cache key - the resolver mints the URL */` : `"https://cdn.example.com/photo.jpg"`}, mc::GetOptions{
 ${opts.join("\n")}
 });
 printf("from cache: %d\\n", result.fromCache);`;
@@ -2886,7 +3034,16 @@ printf("from cache: %d\\n", result.fromCache);`;
     const opts: string[] = [];
     if (v.strategy) opts.push(`  strategy: CacheStrategy.${v.strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
     if (v.ttlDays) opts.push(`  ttl: Duration(days: ${v.ttlDays}),`);
-    if (v.cacheKey) opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
+    if (v.cacheKey && urlSrc !== "resolver") opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
+    if (perReqResolver) {
+      opts.push(
+        `  // Per-request signed-URL resolver - wins over the config-level one:`,
+        `  resolveSignedUrl: (key) async {`,
+        `    final res = await myApi.getSignedUrl(key);`,
+        `    return SignedUrlResult(url: res.url, expiresAt: res.expiresAt);`,
+        `  },`,
+      );
+    }
     if (v.filename) opts.push(`  filename: ${JSON.stringify(v.filename)},`);
     if (v.version) opts.push(`  version: ${JSON.stringify(v.version)},`);
     if (v.naming) opts.push(`  naming: NamingStrategy.${v.naming},`);
@@ -2904,7 +3061,8 @@ printf("from cache: %d\\n", result.fromCache);`;
       const dartHint = (line: string): string => `  // ${line}`;
       if (!v.strategy) opts.push(dartHint(`strategy: CacheStrategy.cacheFirst,        // default - inherits cache.defaultStrategy`));
       if (!v.ttlDays) opts.push(dartHint(`ttl: Duration.zero,                        // default - follow cache config / server headers`));
-      if (!v.cacheKey) opts.push(dartHint(`cacheKey: 'assets/photo.jpg',              // default - the URL is the key`));
+      if (!v.cacheKey && urlSrc !== "resolver") opts.push(dartHint(`cacheKey: 'assets/photo.jpg',              // default - the URL is the key`));
+      if (!perReqResolver) opts.push(dartHint(`resolveSignedUrl: null,                    // default - inherits the config-level resolver (if any)`));
       if (!v.filename) opts.push(dartHint(`filename: 'photo.jpg',                     // default - derived from URL basename`));
       if (!v.version) opts.push(dartHint(`version: 'v1',                             // default - no cache-buster`));
       if (!v.naming) opts.push(dartHint(`naming: NamingStrategy.original,           // default - inherits cache.defaultNaming`));
@@ -2917,9 +3075,12 @@ printf("from cache: %d\\n", result.fromCache);`;
       if (v.headers.length === 0) opts.push(dartHint(`headers: const {'Authorization': '...'},   // default - no extra headers`));
     }
     if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
+    const dartFirstArg = urlSrc === "resolver"
+      ? `'${keyArg}', // stable cache key - the resolver mints the URL`
+      : `'https://cdn.example.com/photo.jpg',`;
     return `// cache.get(...) keeps the simple Future shape - perfect for one-shot reads:
 final result = await cache.get(
-  'https://cdn.example.com/photo.jpg',
+  ${dartFirstArg}
   options: GetOptions(
 ${opts.join("\n").replace(/^/gm, "  ")}
   ),
@@ -2928,7 +3089,7 @@ print(result?.fromCache);
 
 // cache.getLive(...) returns a DownloadHandle with full live state +
 // per-item events (on / once / onChange / cancel / setPriority / state):
-final handle = cache.getLive('https://cdn.example.com/photo.jpg');
+final handle = cache.getLive(${urlSrc === "resolver" ? `'${keyArg}'` : `'https://cdn.example.com/photo.jpg'`});
 handle.on(EventType.downloadProgress, (event) {
   print('\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes');
 }, options: const SubscribeOptions(everyMs: 100));
@@ -2940,7 +3101,16 @@ print(entry?.src);`;
   const opts: string[] = [];
   if (v.strategy) opts.push(`  strategy: "${v.strategy}",`);
   if (v.ttlDays) opts.push(`  ttl: ${v.ttlDays} * 86_400, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""} in seconds`);
-  if (v.cacheKey) opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
+  if (v.cacheKey && urlSrc !== "resolver") opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
+  if (perReqResolver && p === "ionic") {
+    opts.push(
+      `  // Per-request signed-URL resolver - wins over the config-level one:`,
+      `  resolveSignedUrl: async (key) => {`,
+      `    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(key));`,
+      `    return await res.json(); // { url, expiresAt? }`,
+      `  },`,
+    );
+  }
   if (v.filename) opts.push(`  filename: ${JSON.stringify(v.filename)},`);
   if (v.version) opts.push(`  version: ${JSON.stringify(v.version)},`);
   if (v.naming) opts.push(`  naming: "${v.naming}",`);
@@ -2958,7 +3128,8 @@ print(entry?.src);`;
     const jsHint = (line: string): string => `  // ${line}`;
     if (!v.strategy) opts.push(jsHint(`strategy: "cache-first",            // default - inherits cache.defaultStrategy`));
     if (!v.ttlDays) opts.push(jsHint(`ttl: 0,                             // default - follow cache config / server headers`));
-    if (!v.cacheKey) opts.push(jsHint(`cacheKey: "assets/photo.jpg",       // default - the URL is the key`));
+    if (!v.cacheKey && urlSrc !== "resolver") opts.push(jsHint(`cacheKey: "assets/photo.jpg",       // default - the URL is the key`));
+    if (!perReqResolver) opts.push(jsHint(`resolveSignedUrl: undefined,        // default - inherits the config-level resolver (if any)`));
     if (!v.filename) opts.push(jsHint(`filename: "photo.jpg",              // default - derived from URL basename`));
     if (!v.version) opts.push(jsHint(`version: "v1",                      // default - no cache-buster`));
     if (!v.naming) opts.push(jsHint(`naming: "original",                 // default - inherits cache.defaultNaming`));
@@ -2983,10 +3154,13 @@ print(entry?.src);`;
     // Indent two extra spaces so the `options:` block is correctly
     // nested inside the `MediaCache.get({...})` call.
     const optsIndented = opts.map((l) => "  " + l).join("\n");
+    const ionicUrlLine = urlSrc === "resolver"
+      ? `  url: ${JSON.stringify(keyArg)}, // stable cache key - the resolver mints the URL`
+      : `  url: "https://cdn.example.com/photo.jpg",`;
     return `// One-shot: same Promise shape as every other Capacitor method.
 const result = await MediaCache.get({
   cacheId,
-  url: "https://cdn.example.com/photo.jpg",
+${ionicUrlLine}
   options: {
 ${optsIndented}
   },
@@ -2999,7 +3173,7 @@ console.log(result?.fromCache);
 // Handle, so no key comparison runs in your code:
 const handle = MediaCache.getLive({
   cacheId,
-  url: "https://cdn.example.com/photo.jpg",
+${ionicUrlLine}
   options: {
 ${optsIndented}
   },
@@ -3014,9 +3188,32 @@ console.log(entry?.src);
 off();`;
   }
 
-  return `const handle = cache.get("https://cdn.example.com/photo.jpg", {
+  let getCall: string;
+  if (perReqResolver) {
+    // Options-only overload: no URL anywhere - `cacheKey` names the entry
+    // and the per-request resolver mints the real download URL. The
+    // "defaults inherited" placeholder is dropped - this object already
+    // carries real entries.
+    const rest = opts.filter((l) => !l.includes("(defaults inherited from cache config)"));
+    getCall = `const handle = cache.get({
+  cacheKey: ${JSON.stringify(keyArg)}, // stable key - no URL needed
+  // Per-request signed-URL resolver - wins over the config-level one:
+  resolveSignedUrl: async (key) => {
+    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(key));
+    return await res.json(); // { url, expiresAt? }
+  },${rest.length > 0 ? "\n" + rest.join("\n") : ""}
+});`;
+  } else if (urlSrc === "resolver") {
+    getCall = `const handle = cache.get(${JSON.stringify(keyArg)}, { // stable cache key - the config-level resolver mints the URL
 ${opts.join("\n")}
-});
+});`;
+  } else {
+    getCall = `const handle = cache.get("https://cdn.example.com/photo.jpg", {
+${opts.join("\n")}
+});`;
+  }
+
+  return `${getCall}
 
 const result = await handle;             // \u2190 Handle is thenable
 console.log(result.fromCache);           // boolean
@@ -3125,6 +3322,19 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       const chunkMb = ctx.numbers.chunkSize ?? 2;
       swiftLines.push(`    videoChunking: VideoChunkingConfig(enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)}), // ${chunkMb} MB chunks`);
     }
+    if (cacheResolverOn(ctx)) {
+      swiftLines.push(
+        `    // Signed URLs: cache.get(key) takes a STABLE CACHE KEY - the resolver`,
+        `    // asks your backend for a short-lived URL. Re-resolved on expiry / 403.`,
+        `    resolveSignedUrl: { key in`,
+        `        let endpoint = URL(string: "https://api.example.com/signed-url?key=\\(key)")!`,
+        `        let (data, _) = try await URLSession.shared.data(from: endpoint)`,
+        `        return try JSONDecoder().decode(SignedUrlResult.self, from: data) // { url, expiresAt? }`,
+        `    },`,
+      );
+    } else if (opts.verbose) {
+      swiftLines.push(`    // resolveSignedUrl: nil, // default - @Sendable (String) async throws -> SignedUrlResult, for content behind signed URLs`);
+    }
     swiftLines.push(...buildIndexTuningEntry(ctx, "swift", 4));
     const retryLine = buildRetryEntry(ctx, "swift", 4);
     if (retryLine) swiftLines.push(retryLine + ",");
@@ -3134,14 +3344,18 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       swiftLines[swiftLines.length - 1] = swiftLines[swiftLines.length - 1]
         .replace(/,(\s*\/\/[^\n]*)?$/, (_m, comment: string | undefined) => comment ?? "");
     }
+    const vnum = resolveVideoNumbers(ctx);
     const swiftStreamOpts = opts.verbose
       ? `,
     downloadMode: .progressive,    // default - stream-while-cache (.full = download everything)
     options: StreamingSessionOptions(
-        prefetchSeconds: 3,        // one-shot head warm
-        fetchAheadSeconds: 10      // sliding window ahead of the playhead (default)
+        prefetchSeconds: ${vnum.prefetch},        // one-shot head warm
+        fetchAheadSeconds: ${vnum.fetchAhead}      // sliding window ahead of the playhead${vnum.fetchAheadAtDefault ? " (default)" : ""}
     )`
-      : "";
+      : vnum.anyChanged
+        ? `,
+    options: StreamingSessionOptions(prefetchSeconds: ${vnum.prefetch}, fetchAheadSeconds: ${vnum.fetchAhead})`
+        : "";
     return {
       install: "// Add MediaCacheKit via Swift Package Manager\n// .package(url: \"https://github.com/.../MediaCacheKit\", from: \"1.0.0\")",
       init: `import MediaCacheKit
@@ -3151,7 +3365,7 @@ ${swiftLines.join("\n")}
 )
 let cache = MediaCache(config: config)`,
       usage: `// Image / file - cache.get returns a Handle: awaitable + observable.
-let handle = cache.get("https://cdn.example.com/image.jpg")
+let handle = cache.get(${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}") // stable cache key - resolveSignedUrl mints the URL` : `"https://cdn.example.com/image.jpg")`}
 let result = try await handle.value
 print(result.src)  // file:///...
 
@@ -3230,21 +3444,39 @@ player.play()`,
       const chunkMb = ctx.numbers.chunkSize ?? 2;
       ktLines.push(`    videoChunking = VideoChunkingConfig(enabled = true, chunkSizeBytes = ${Math.round(chunkMb * 1024 * 1024)}L), // ${chunkMb} MB chunks`);
     }
+    if (cacheResolverOn(ctx)) {
+      ktLines.push(
+        `    // Signed URLs: cache.get(key) takes a STABLE CACHE KEY - the resolver`,
+        `    // asks your backend for a short-lived URL. Re-resolved on expiry / 403.`,
+        `    resolveSignedUrl = { key ->`,
+        `        val res = api.getSignedUrl(key) // your backend call`,
+        `        SignedUrlResult(url = res.url, expiresAt = res.expiresAt)`,
+        `    },`,
+      );
+    } else if (opts.verbose) {
+      ktLines.push(`    // resolveSignedUrl = null, // default - (String) -> SignedUrlResult, for content behind signed URLs`);
+    }
     ktLines.push(...buildIndexTuningEntry(ctx, "kotlin", 4));
     const ktRetry = buildRetryEntry(ctx, "kotlin", 4);
     if (ktRetry) ktLines.push(ktRetry + ",");
     if (ktLines.length > 0) {
       ktLines[ktLines.length - 1] = ktLines[ktLines.length - 1].replace(/,$/, "");
     }
+    const ktVnum = resolveVideoNumbers(ctx);
     const ktStreamOpts = opts.verbose
       ? `
         downloadMode = VideoDownloadMode.PROGRESSIVE, // default - stream-while-cache (FULL = download everything)
         options = StreamingSessionOptions(
-            prefetchSeconds = 3,       // one-shot head warm
-            fetchAheadSeconds = 10,    // sliding window ahead of the playhead (default)
+            prefetchSeconds = ${ktVnum.prefetch},       // one-shot head warm
+            fetchAheadSeconds = ${ktVnum.fetchAhead},    // sliding window ahead of the playhead${ktVnum.fetchAheadAtDefault ? " (default)" : ""}
         ),
     `
-      : "downloadMode = VideoDownloadMode.PROGRESSIVE";
+      : ktVnum.anyChanged
+        ? `
+        downloadMode = VideoDownloadMode.PROGRESSIVE,
+        options = StreamingSessionOptions(prefetchSeconds = ${ktVnum.prefetch}, fetchAheadSeconds = ${ktVnum.fetchAhead}),
+    `
+        : "downloadMode = VideoDownloadMode.PROGRESSIVE";
     return {
       install: '// Add to build.gradle.kts:\nimplementation("com.mediacache:mediacache-android:1.0.0")',
       init: `import com.mediacache.MediaCache
@@ -3258,7 +3490,7 @@ ${ktLines.join("\n")}
 )
 val cache = MediaCache(config)`,
       usage: `// Image / file - cache.get returns a Handle: awaitable + observable.
-val handle = cache.get("https://cdn.example.com/image.jpg")
+val handle = cache.get(${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}") // stable cache key - resolveSignedUrl mints the URL` : `"https://cdn.example.com/image.jpg")`}
 val result = handle.await()
 println(result.src)
 
@@ -3304,6 +3536,21 @@ player.play()`,
     const chunkMb = ctx.numbers.chunkSize ?? 2;
     cppExtras.push(`config.video_chunking_enabled = 1;`);
     cppExtras.push(`config.video_chunk_size_bytes = ${Math.round(chunkMb * 1024 * 1024)}; // ${chunkMb} MB chunks`);
+  }
+  if (cacheResolverOn(ctx)) {
+    cppExtras.push(
+      `// Signed URLs: mc_get(cache, key, ...) takes a STABLE CACHE KEY - the`,
+      `// resolver writes a short-lived URL into url_out and returns its expiry`,
+      `// (epoch ms, 0 = auto-parse from the URL). Re-resolved on expiry / 403.`,
+      `config.resolve_signed_url = [](const char* key, char* url_out, int url_out_size, void* ctx) -> int64_t {`,
+      `    // Ask your backend for a signed URL for this key.`,
+      `    snprintf(url_out, url_out_size, "https://cdn.example.com/%s?X-Amz-Signature=...", key);`,
+      `    return 0;`,
+      `};`,
+      `config.resolve_signed_url_ctx = nullptr;`,
+    );
+  } else if (opts.verbose) {
+    cppExtras.push(`// config.resolve_signed_url - default (NULL) - signed-URL resolver callback for content behind signed URLs`);
   }
   cppExtras.push(...buildIndexTuningEntry(ctx, "cpp", 0));
   const cppRetry = buildRetryEntry(ctx, "cpp", 0);
@@ -3351,7 +3598,7 @@ mc_cache_t cache = mc_create(&config);`,
 mc_get_options_t opts{};
 opts.strategy = ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"};
 
-mc_get_result_t result = mc_get(cache, "https://cdn.example.com/image.jpg", &opts);
+mc_get_result_t result = mc_get(cache, ${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}" /* stable cache key - resolve_signed_url mints the URL */` : `"https://cdn.example.com/image.jpg"`}, &opts);
 printf("URI: %s, from cache: %d\\n", result.uri, result.from_cache);
 
 // Video, stream-while-cache - the session fills the cache while your
@@ -3444,6 +3691,19 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       if (ctx.toggles.ignoreServerHeaders) lines.push(`${indent}ignoreServerHeaders: true,`);
       if (!includeQS) lines.push(`${indent}includeQueryString: false,`);
       if (debug) lines.push(`${indent}debug: true,`);
+      if (cacheResolverOn(ctx)) {
+        lines.push(
+          `${indent}// Signed URLs: cache.get(key) takes a STABLE CACHE KEY - the resolver`,
+          `${indent}// (always runs in JS; the native backends call back over the bridge)`,
+          `${indent}// asks your backend for a short-lived URL. Re-resolved on expiry / 403.`,
+          `${indent}resolveSignedUrl: async (key) => {`,
+          `${indent}  const res = await fetch("/api/signed-url?key=" + encodeURIComponent(key));`,
+          `${indent}  return await res.json(); // { url, expiresAt? }`,
+          `${indent}},`,
+        );
+      } else if (opts.verbose) {
+        lines.push(`${indent}// resolveSignedUrl: async (key) => ({ url, expiresAt }), // default off - for content behind signed URLs`);
+      }
       const retryLine = buildRetryEntry(ctx, "js", indent.length);
       if (retryLine) lines.push(retryLine);
       // Same shape on the JS core and the C++ core (native backends).
@@ -3620,11 +3880,15 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       "});",
     ].join("\n");
 
+    const rnVnum = resolveVideoNumbers(ctx);
     const rnSourceExtras = opts.verbose
       ? `
     downloadMode: "progressive",   // default - "full" downloads everything up front
-    options: { prefetchSeconds: 3, fetchAheadSeconds: 10 },`
-      : "";
+    options: { prefetchSeconds: ${rnVnum.prefetch}, fetchAheadSeconds: ${rnVnum.fetchAhead} },`
+      : rnVnum.anyChanged
+        ? `
+    options: { prefetchSeconds: ${rnVnum.prefetch}, fetchAheadSeconds: ${rnVnum.fetchAhead} },`
+        : "";
     return {
       install: `npm install ${[...pkgs].join(" ")}`,
       init: initCode,
@@ -3632,7 +3896,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
 // <CacheProvider value={cache}><App /></CacheProvider>
 
 // Image / file
-const result = await cache.get("https://cdn.example.com/image.jpg");
+const result = await cache.get(${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}"); // stable cache key - resolveSignedUrl mints the URL` : `"https://cdn.example.com/image.jpg");`}
 console.log(result.src);          // file:// (native) or blob URL (web)
 
 // Video, stream-while-cache \u2014 <StreamingVideo> drives ExoPlayer / AVPlayer
@@ -3649,7 +3913,7 @@ import { StreamingVideo } from "media-cache-react-native";
 ${opts.verbose ? `
 // Headless warm (no player yet) - a later <StreamingVideo> / session for the
 // same key resumes from the cached head:
-await cache.prefetchStream("movie", "https://cdn.example.com/movie.mp4", { prefetchSeconds: 3 });
+await cache.prefetchStream("movie", "https://cdn.example.com/movie.mp4", { prefetchSeconds: ${rnVnum.prefetch} });
 ` : ""}
 // Video, download-then-play \u2014 useCachedVideo caches the whole file, then
 // plays from the local src. Best for short clips:
@@ -3664,6 +3928,7 @@ function Player({ url }) {
   }
 
   if (p === "flutter") {
+    const flVnum = resolveVideoNumbers(ctx);
     const cacheName = getText(ctx, "name");
     const userBasePath = getText(ctx, "basePath");
     const layout = ctx.singleSelections.layout ?? "mirror";
@@ -3733,6 +3998,18 @@ function Player({ url }) {
       const chunkMb = ctx.numbers.chunkSize ?? 2;
       flutterLines.push(`    videoChunking: const VideoChunkingConfig(enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)}), // ${chunkMb} MB chunks`);
     }
+    if (cacheResolverOn(ctx)) {
+      flutterLines.push(
+        `    // Signed URLs: cache.get(key) takes a STABLE CACHE KEY - the resolver`,
+        `    // asks your backend for a short-lived URL. Re-resolved on expiry / 403.`,
+        `    resolveSignedUrl: (key) async {`,
+        `      final res = await myApi.getSignedUrl(key); // your backend call`,
+        `      return SignedUrlResult(url: res.url, expiresAt: res.expiresAt);`,
+        `    },`,
+      );
+    } else if (opts.verbose) {
+      flutterLines.push(`    // resolveSignedUrl: null, // default - Future<SignedUrlResult> Function(String key), for content behind signed URLs`);
+    }
     flutterLines.push(...buildIndexTuningEntry(ctx, "dart", 4, opts));
     const dartRetry = buildRetryEntry(ctx, "dart", 4);
     if (dartRetry) flutterLines.push(dartRetry + ",");
@@ -3756,7 +4033,7 @@ ${flutterLines.join("\n")}
   ),
 );`,
       usage: `// Image / file
-final result = await cache.get('https://cdn.example.com/image.jpg');
+final result = await cache.get(${cacheResolverOn(ctx) ? `'${SIGNED_KEY_EXAMPLE}'); // stable cache key - resolveSignedUrl mints the URL` : `'https://cdn.example.com/image.jpg');`}
 print(result?.fromCache);
 print(result?.src);
 
@@ -3766,7 +4043,8 @@ final controller = CachedVideoPlayerController(
   cache,
   'https://cdn.example.com/movie.mp4',${opts.verbose ? `
   // downloadMode: VideoDownloadMode.progressive, // default - .full downloads up front
-  // options: StreamingSessionOptions(prefetchSeconds: 3),` : ""}
+  ${flVnum.anyChanged ? "" : "// "}options: StreamingSessionOptions(prefetchSeconds: ${flVnum.prefetch}, fetchAheadSeconds: ${flVnum.fetchAhead}),` : flVnum.anyChanged ? `
+  options: StreamingSessionOptions(prefetchSeconds: ${flVnum.prefetch}, fetchAheadSeconds: ${flVnum.fetchAhead}),` : ""}
 );
 await controller.initialize();
 // CachedVideoPlayer(controller: controller)
@@ -3778,6 +4056,7 @@ await controller.initialize();
   }
 
   if (p === "ionic") {
+    const ionVnum = resolveVideoNumbers(ctx);
     const cacheName = getText(ctx, "name");
     const userBasePath = getText(ctx, "basePath");
     const layout = ctx.singleSelections.layout ?? "mirror";
@@ -3838,6 +4117,19 @@ await controller.initialize();
     }
     const ionicRetry = buildRetryEntry(ctx, "js", 2);
     if (ionicRetry) ionicLines.push(ionicRetry);
+    if (cacheResolverOn(ctx)) {
+      ionicLines.push(
+        `  // Signed URLs: requests pass a STABLE CACHE KEY as \`url\` - the resolver`,
+        `  // (runs in JS, invoked from native too) asks your backend for a short-lived`,
+        `  // URL. Re-resolved on expiry / 403.`,
+        `  resolveSignedUrl: async (key) => {`,
+        `    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(key));`,
+        `    return await res.json(); // { url, expiresAt? }`,
+        `  },`,
+      );
+    } else if (opts.verbose) {
+      ionicLines.push(`  // resolveSignedUrl: async (key) => ({ url, expiresAt }), // default off - for content behind signed URLs`);
+    }
     ionicLines.push(...buildIndexTuningEntry(ctx, "js", 2, opts));
     return {
       install: "npm install capacitor-media-cache",
@@ -3868,14 +4160,14 @@ ${ionicLines.join("\n")}
       usage: `// Image / file, one-shot: same Promise shape every other Capacitor plugin uses.
 const result = await MediaCache.get({
   cacheId,
-  url: 'https://cdn.example.com/image.jpg',
+  url: ${cacheResolverOn(ctx) ? `'${SIGNED_KEY_EXAMPLE}', // stable cache key - resolveSignedUrl mints the URL` : `'https://cdn.example.com/image.jpg',`}
 });
 console.log(result?.fromCache);
 
 // Live + observable: same Handle shape exposed on Swift / Kotlin / RN / JS.
 const handle = MediaCache.getLive({
   cacheId,
-  url: 'https://cdn.example.com/image.jpg',
+  url: ${cacheResolverOn(ctx) ? `'${SIGNED_KEY_EXAMPLE}',` : `'https://cdn.example.com/image.jpg',`}
 });
 const off = handle.on('downloadProgress', (e) => {
   console.log(\`\${e.percent}% - \${e.bytesReceived}/\${e.totalBytes} bytes\`);
@@ -3890,7 +4182,8 @@ const { playerId } = await MediaCache.createPlayer({
   url: 'https://cdn.example.com/movie.mp4',${opts.verbose ? `
   playbackMode: 'stream',        // default - 'download' plays a finished local file
   playerPosition: 'overlay',     // default - or 'behind' (hole-punch layout)
-  options: { prefetchSeconds: 3, fetchAheadSeconds: 10 },` : ""}
+  options: { prefetchSeconds: ${ionVnum.prefetch}, fetchAheadSeconds: ${ionVnum.fetchAhead} },` : ionVnum.anyChanged ? `
+  options: { prefetchSeconds: ${ionVnum.prefetch}, fetchAheadSeconds: ${ionVnum.fetchAhead} },` : ""}
 });
 await MediaCache.playerPlay({ playerId });
 // ...or drop in the web component and let it manage the player:
@@ -3899,7 +4192,7 @@ await MediaCache.playerPlay({ playerId });
 // Feed warm without keeping a session open (native cache.stream() analogue):
 await MediaCache.prefetchStream({
   cacheId, key: 'movie', url: 'https://cdn.example.com/movie.mp4',
-  options: { prefetchSeconds: 3 },
+  options: { prefetchSeconds: ${ionVnum.prefetch} },
 });`,
       perItem: generatePerItemCode(ctx, opts),
     };
@@ -4460,7 +4753,7 @@ function StickyHeader({
   icon: string;
   title: string;
   subtitle?: string;
-  variant: "platform" | "cache" | "item";
+  variant: "templates" | "platform" | "cache" | "item";
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   // Publish this wrapper's measured height to `--cfg-sticky-<variant>-h`
@@ -4531,15 +4824,17 @@ function StickyHeader({
       >
         <span className="cfg-sticky-icon">{icon}</span>
         <div className="cfg-sticky-text">
-          <div className="cfg-sticky-title">{title}</div>
-          {subtitle && <div className="cfg-sticky-subtitle">{subtitle}</div>}
+          <span className="cfg-sticky-title">{title}</span>
+          {subtitle && <span className="cfg-sticky-subtitle"> - {subtitle}</span>}
         </div>
         <span className={`cfg-sticky-tag tag-${variant}`}>
-          {variant === "platform"
-            ? "Stack"
-            : variant === "cache"
-              ? "MediaCacheConfig"
-              : "GetOptions / PutOptions"}
+          {variant === "templates"
+            ? "Presets"
+            : variant === "platform"
+              ? "Stack"
+              : variant === "cache"
+                ? "MediaCacheConfig"
+                : "GetOptions / PutOptions"}
         </span>
       </button>
     </div>
@@ -4777,98 +5072,267 @@ function EvictionSimulation({ policy, halfLifeDays, sizeWeight, ageWeight, maxSi
 
 // ─── Main Page ──────────────────────────────────────────────────────────────
 
-export function ConfiguratorPage() {
-  const [platform, setPlatform] = useState("react");
-  const [targetPlatforms, setTargetPlatforms] = useState<string[]>(["web", "ios", "android"]);
+// ─── Default state builders ─────────────────────────────────────────────────
+//
+// Shared by the useState initializers AND the template applier - applying
+// a template means "reset every knob to these defaults, then overlay the
+// template's overrides", so both paths must agree on what "default" means.
 
-  const [singleSelections, setSingleSelections] = useState<Record<string, string>>(() => {
-    const defaults: Record<string, string> = {};
-    for (const s of [
-      ...JS_FEATURES,
-      ...NATIVE_FEATURES,
-      PER_ITEM_STRATEGIES,
-      STORAGE_LAYOUT,
-      DEFAULT_NAMING,
-      MOBILE_LOCATION,
-      PER_ITEM_NAMING,
-      PER_ITEM_PRIORITY,
-      PER_ITEM_CREDENTIALS,
-    ]) {
-      const def = s.choices.find((c) => c.isDefault);
-      defaults[s.id] = def?.id ?? s.choices[0]?.id ?? "";
-    }
-    defaults.iosBackend = "native";
-    defaults.androidBackend = "native";
-    // Hybrid stacks pick storage per target platform (web / iOS / Android).
-    defaults.storageWeb = "cache-api";
-    defaults.storageIos = "rnfs";
-    defaults.storageAndroid = "rnfs";
-    defaults.httpBackoff = HTTP_RETRY_DEFAULTS.backoff;
-    defaults.transportBackoff = TRANSPORT_RETRY_DEFAULTS.backoff;
-    defaults.indexPersistenceMode = INDEX_TUNING_DEFAULTS.mode;
-    // Default hook - only visible once `hooksEnabled` is on.
-    defaults.hook = "useCachedMedia";
-    return defaults;
-  });
+export const DEFAULT_PLATFORM = "react";
+export const DEFAULT_TARGET_PLATFORMS = ["web", "ios", "android"];
+
+export function buildDefaultSingleSelections(): Record<string, string> {
+  const defaults: Record<string, string> = {};
+  for (const s of [
+    ...JS_FEATURES,
+    ...NATIVE_FEATURES,
+    PER_ITEM_STRATEGIES,
+    STORAGE_LAYOUT,
+    DEFAULT_NAMING,
+    MOBILE_LOCATION,
+    URL_SOURCE,
+    PER_ITEM_URL_SOURCE,
+    PER_ITEM_NAMING,
+    PER_ITEM_PRIORITY,
+    PER_ITEM_CREDENTIALS,
+  ]) {
+    const def = s.choices.find((c) => c.isDefault);
+    defaults[s.id] = def?.id ?? s.choices[0]?.id ?? "";
+  }
+  defaults.iosBackend = "native";
+  defaults.androidBackend = "native";
+  // Hybrid stacks pick storage per target platform (web / iOS / Android).
+  defaults.storageWeb = "cache-api";
+  defaults.storageIos = "rnfs";
+  defaults.storageAndroid = "rnfs";
+  defaults.httpBackoff = HTTP_RETRY_DEFAULTS.backoff;
+  defaults.transportBackoff = TRANSPORT_RETRY_DEFAULTS.backoff;
+  defaults.indexPersistenceMode = INDEX_TUNING_DEFAULTS.mode;
+  // Default hook - only visible once `hooksEnabled` is on.
+  defaults.hook = "useCachedMedia";
+  return defaults;
+}
+
+export function buildDefaultToggles(): Record<string, boolean> {
+  const t: Record<string, boolean> = {};
+  for (const f of TOGGLE_FEATURES) t[f.id] = f.enabled;
+  t.perItemPinned = false;
+  t.perItemIgnoreHeaders = false;
+  t.perItemIncludeQueryString = true;
+  t.ignoreServerHeaders = false;
+  t.includeQueryString = true;
+  t.debug = false;
+  t.serviceWorker = false;
+  // Two independent retry lanes - defaults mirror the core.
+  t.httpRetryEnabled = HTTP_RETRY_DEFAULTS.enabled;
+  t.httpPerStatusExample = false;
+  t.transportRetryEnabled = TRANSPORT_RETRY_DEFAULTS.enabled;
+  t.transportWaitForReconnect = TRANSPORT_RETRY_DEFAULTS.waitForReconnect;
+  // Index persistence & coherence - defaults mirror the core; emission
+  // is diff-based so untouched values never reach the generated config.
+  t.indexFlushOnHidden = INDEX_TUNING_DEFAULTS.flushOnHidden;
+  t.indexShared = INDEX_TUNING_DEFAULTS.shared;
+  t.indexReadThrough = INDEX_TUNING_DEFAULTS.readThrough;
+  // Opt-in section gates - both off by default.
+  // - hooksEnabled drives the framework Hooks picker + the Usage snippet
+  // - stateEnabled drives the State Management picker
+  t.hooksEnabled = false;
+  t.stateEnabled = false;
+  return t;
+}
+
+export function buildDefaultNumbers(): Record<string, number> {
+  const n: Record<string, number> = {};
+  for (const o of NUMBER_OPTIONS) n[o.id] = o.value;
+  for (const o of VIDEO_NUMBER_OPTIONS) n[o.id] = o.value;
+  for (const t of TOGGLE_FEATURES) {
+    for (const c of t.children ?? []) n[c.id] = c.value;
+  }
+  n[DECAY_HALFLIFE_OPTION.id] = DECAY_HALFLIFE_OPTION.value;
+  for (const d of DECAY_WEIGHT_OPTIONS) n[d.id] = d.value;
+  n.perItemTtl = 0;
+  n.httpMaxRetries = HTTP_RETRY_DEFAULTS.maxRetries;
+  n.httpBackoffDelayMs = HTTP_RETRY_DEFAULTS.backoffDelayMs;
+  n.httpMaxBackoffDelayMs = HTTP_RETRY_DEFAULTS.maxBackoffDelayMs;
+  n.httpBackoffJitter = HTTP_RETRY_DEFAULTS.backoffJitter;
+  n.transportMaxRetries = TRANSPORT_RETRY_DEFAULTS.maxRetries;
+  n.transportReconnectWaitSec = TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec;
+  n.transportBackoffDelayMs = TRANSPORT_RETRY_DEFAULTS.backoffDelayMs;
+  n.transportMaxBackoffDelayMs = TRANSPORT_RETRY_DEFAULTS.maxBackoffDelayMs;
+  n.transportBackoffJitter = TRANSPORT_RETRY_DEFAULTS.backoffJitter;
+  n.indexDebounceMs = INDEX_TUNING_DEFAULTS.debounceMs;
+  n.indexMaxDelayMs = INDEX_TUNING_DEFAULTS.maxDelayMs;
+  n.indexMaxBatch = INDEX_TUNING_DEFAULTS.maxBatch;
+  n.indexStaleMs = INDEX_TUNING_DEFAULTS.staleMs;
+  return n;
+}
+
+// ─── Templates ──────────────────────────────────────────────────────────────
+//
+// A template is a named bundle of overrides applied on top of a full
+// default reset: pick one and every picker below snaps to the template's
+// stack + settings, which in turn regenerates the copy-pasteable code.
+// Everything stays editable afterwards - touching any control detaches
+// the template badge (the settings themselves are kept).
+
+export interface ConfigTemplate {
+  id: string;
+  icon: string;
+  label: string;
+  /** One-liner shown on the card. */
+  tagline: string;
+  /** Human-readable list of what the template dials in. */
+  chips: string[];
+  platform?: string;
+  targetPlatforms?: string[];
+  singleSelections?: Record<string, string>;
+  multiSelections?: Record<string, string[]>;
+  toggles?: Record<string, boolean>;
+  numbers?: Record<string, number>;
+  texts?: Record<string, string>;
+}
+
+export const TEMPLATES: ConfigTemplate[] = [
+  {
+    id: "cross-platform-mobile",
+    icon: "\uD83D\uDCF1",
+    label: "Cross-Platform Mobile App",
+    tagline:
+      "React Native on iOS + Android (C++ core) - offline-friendly media with short-lived, auth-protected content.",
+    chips: [
+      "Stale-while-revalidate",
+      "Write-through index (precise accounting)",
+      "Periodic proactive sweep",
+      "OS cache dir (evictable under storage pressure)",
+      "1-day TTL (short-lived content)",
+      "Pinned entries for offline",
+      "Video: 10s prefetch / 5s ahead",
+      "Signed URLs via resolveSignedUrl(key)",
+      "Auth headers per request",
+    ],
+    platform: "react-native",
+    targetPlatforms: ["ios", "android"],
+    singleSelections: {
+      strategy: "stale-while-revalidate",
+      indexPersistenceMode: "through",
+      mobileLocation: "cache",
+      urlSource: "resolver",
+    },
+    toggles: {
+      proactiveSweep: true,
+      perItemPinned: true,
+    },
+    numbers: {
+      defaultTTL: 1,
+      videoPrefetchSeconds: 10,
+      videoFetchAheadSeconds: 5,
+    },
+    texts: {
+      perItemHeaders: "Authorization: Bearer <token>",
+    },
+  },
+  {
+    id: "offline-first-pwa",
+    icon: "\uD83C\uDF10",
+    label: "Offline-First Web App (PWA)",
+    tagline:
+      "React + Service Worker - cached media served zero-copy at the original URLs, app usable offline.",
+    chips: [
+      "Service Worker (no blob URLs, nothing to release)",
+      "Cache API storage",
+      "Cache-first strategy",
+      "React hooks for components",
+      "1 GB cache budget",
+    ],
+    platform: "react",
+    singleSelections: { storage: "cache-api" },
+    toggles: { serviceWorker: true, hooksEnabled: true },
+    numbers: { maxSize: 1000 },
+  },
+  {
+    id: "video-streaming-web",
+    icon: "\uD83C\uDFAC",
+    label: "Video Streaming Site (Web)",
+    tagline:
+      "Stream-while-cache playback with HLS support - big budget, LRU eviction, parallel downloads capped.",
+    chips: [
+      "Service Worker serve-and-fill",
+      "HLS via hls.js peer integration",
+      "2 GB budget, LRU eviction",
+      "4 concurrent downloads",
+      "Video: 5s prefetch / 15s ahead",
+    ],
+    platform: "react",
+    singleSelections: { eviction: "lru" },
+    multiSelections: { video: ["hls"] },
+    toggles: { serviceWorker: true },
+    numbers: {
+      maxSize: 2000,
+      maxConcurrent: 4,
+      videoPrefetchSeconds: 5,
+      videoFetchAheadSeconds: 15,
+    },
+  },
+  {
+    id: "native-video-feed",
+    icon: "\uD83C\uDF4F",
+    label: "Short-Video Feed (iOS)",
+    tagline:
+      "Swift + AVPlayer feed - chunked video storage so half-watched clips free space at chunk granularity.",
+    chips: [
+      "Video chunking (chunk-level eviction)",
+      "Decay eviction (recency + frequency + size)",
+      "Proactive sweep",
+      "1 GB budget",
+      "Quick 3s head warm",
+    ],
+    platform: "ios",
+    toggles: { videoChunking: true, proactiveSweep: true },
+    numbers: { maxSize: 1000, chunkSize: 2 },
+  },
+  {
+    id: "vanilla-image-cache",
+    icon: "\uD83D\uDDBC\uFE0F",
+    label: "Lightweight Image Cache (Vanilla JS)",
+    tagline:
+      "No framework, no Service Worker - blob URLs with explicit release(), RAM read cache for snappy repeats.",
+    chips: [
+      "No Service Worker (release() shown in Usage)",
+      "In-memory read cache (50 MB)",
+      "200 MB cache budget",
+      "Cache-first strategy",
+    ],
+    platform: "vanilla",
+    toggles: { memoryReadCache: true },
+    numbers: { maxSize: 200, memoryReadCacheMB: 50 },
+  },
+];
+
+export function ConfiguratorPage() {
+  const [platform, setPlatform] = useState(DEFAULT_PLATFORM);
+  const [targetPlatforms, setTargetPlatforms] = useState<string[]>([...DEFAULT_TARGET_PLATFORMS]);
+
+  const [singleSelections, setSingleSelections] = useState<Record<string, string>>(buildDefaultSingleSelections);
 
   const [multiSelections, setMultiSelections] = useState<Record<string, string[]>>({
     video: [],
   });
 
-  const [toggles, setToggles] = useState<Record<string, boolean>>(() => {
-    const t: Record<string, boolean> = {};
-    for (const f of TOGGLE_FEATURES) t[f.id] = f.enabled;
-    t.perItemPinned = false;
-    t.perItemIgnoreHeaders = false;
-    t.perItemIncludeQueryString = true;
-    t.ignoreServerHeaders = false;
-    t.includeQueryString = true;
-    t.debug = false;
-    t.serviceWorker = false;
-    // Two independent retry lanes - defaults mirror the core.
-    t.httpRetryEnabled = HTTP_RETRY_DEFAULTS.enabled;
-    t.httpPerStatusExample = false;
-    t.transportRetryEnabled = TRANSPORT_RETRY_DEFAULTS.enabled;
-    t.transportWaitForReconnect = TRANSPORT_RETRY_DEFAULTS.waitForReconnect;
-    // Index persistence & coherence - defaults mirror the core; emission
-    // is diff-based so untouched values never reach the generated config.
-    t.indexFlushOnHidden = INDEX_TUNING_DEFAULTS.flushOnHidden;
-    t.indexShared = INDEX_TUNING_DEFAULTS.shared;
-    t.indexReadThrough = INDEX_TUNING_DEFAULTS.readThrough;
-    // Opt-in section gates - both off by default.
-    // - hooksEnabled drives the framework Hooks picker + the Usage snippet
-    // - stateEnabled drives the State Management picker
-    t.hooksEnabled = false;
-    t.stateEnabled = false;
-    return t;
-  });
+  const [toggles, setToggles] = useState<Record<string, boolean>>(buildDefaultToggles);
 
   const [texts, setTexts] = useState<Record<string, string>>({});
 
-  const [numbers, setNumbers] = useState<Record<string, number>>(() => {
-    const n: Record<string, number> = {};
-    for (const o of NUMBER_OPTIONS) n[o.id] = o.value;
-    for (const t of TOGGLE_FEATURES) {
-      for (const c of t.children ?? []) n[c.id] = c.value;
-    }
-    n[DECAY_HALFLIFE_OPTION.id] = DECAY_HALFLIFE_OPTION.value;
-    for (const d of DECAY_WEIGHT_OPTIONS) n[d.id] = d.value;
-    n.perItemTtl = 0;
-    n.httpMaxRetries = HTTP_RETRY_DEFAULTS.maxRetries;
-    n.httpBackoffDelayMs = HTTP_RETRY_DEFAULTS.backoffDelayMs;
-    n.httpMaxBackoffDelayMs = HTTP_RETRY_DEFAULTS.maxBackoffDelayMs;
-    n.httpBackoffJitter = HTTP_RETRY_DEFAULTS.backoffJitter;
-    n.transportMaxRetries = TRANSPORT_RETRY_DEFAULTS.maxRetries;
-    n.transportReconnectWaitSec = TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec;
-    n.transportBackoffDelayMs = TRANSPORT_RETRY_DEFAULTS.backoffDelayMs;
-    n.transportMaxBackoffDelayMs = TRANSPORT_RETRY_DEFAULTS.maxBackoffDelayMs;
-    n.transportBackoffJitter = TRANSPORT_RETRY_DEFAULTS.backoffJitter;
-    n.indexDebounceMs = INDEX_TUNING_DEFAULTS.debounceMs;
-    n.indexMaxDelayMs = INDEX_TUNING_DEFAULTS.maxDelayMs;
-    n.indexMaxBatch = INDEX_TUNING_DEFAULTS.maxBatch;
-    n.indexStaleMs = INDEX_TUNING_DEFAULTS.staleMs;
-    return n;
-  });
+  const [numbers, setNumbers] = useState<Record<string, number>>(buildDefaultNumbers);
+
+  // Active template badge - null means custom / hand-rolled settings.
+  // Applying a template resets everything to defaults, then overlays the
+  // template's overrides; manually touching any control afterwards
+  // detaches the badge (the settings themselves are kept).
+  const [activeTemplate, setActiveTemplate] = useState<string | null>(null);
+  const [templatesOpen, setTemplatesOpen] = useState(true);
+  // Which template's pills show in the detail pane: hover/focus preview
+  // wins, then the applied one, then the first in the catalog.
+  const [previewTemplate, setPreviewTemplate] = useState<string | null>(null);
 
   const ctx: ConfigContext = useMemo(
     () => ({ platform, targetPlatforms, singleSelections, multiSelections, toggles, numbers, texts }),
@@ -4931,6 +5395,7 @@ export function ConfiguratorPage() {
       // Per-item options live in the Per-Item panel.
       if (fieldId.startsWith("perItem")) {
         const map: Record<string, string> = {
+          perItemUrlSource: "(resolveSignedUrl|resolve_signed_url|cacheKey|cache_key)",
           perItemStrategy: "(strategy[: =])",
           perItemNaming: "(naming[: =])",
           perItemPriority: "(priority[: =])",
@@ -4951,8 +5416,16 @@ export function ConfiguratorPage() {
       if (fieldId === "hook" || fieldId === "hooksEnabled") {
         return { panel: "usage" };
       }
+      // Streaming session knobs surface in the Usage snippet.
+      if (fieldId === "videoPrefetchSeconds") {
+        return { panel: "usage", linePattern: "(prefetchSeconds|prefetch_seconds)" };
+      }
+      if (fieldId === "videoFetchAheadSeconds") {
+        return { panel: "usage", linePattern: "(fetchAheadSeconds|fetch_ahead_seconds)" };
+      }
       // Everything else lives in the Initialize block.
       const initPatterns: Record<string, string> = {
+        urlSource: "(resolveSignedUrl|resolve_signed_url)",
         layout: "^\\s*layout[: =]",
         defaultNaming: "(defaultNaming|default_naming)",
         eviction: "(EvictionPolicy|eviction_policy|MC_EVICTION_)",
@@ -5025,6 +5498,7 @@ export function ConfiguratorPage() {
 
   const handleSingleSelect = useCallback((sectionId: string, choiceId: string) => {
     setSingleSelections((prev) => ({ ...prev, [sectionId]: choiceId }));
+    setActiveTemplate(null);
     const { panel, linePattern } = panelForField(sectionId);
     markChange(panel, linePattern);
   }, [markChange, panelForField]);
@@ -5037,24 +5511,28 @@ export function ConfiguratorPage() {
         : [...current, choiceId];
       return { ...prev, [sectionId]: next };
     });
+    setActiveTemplate(null);
     const { panel, linePattern } = panelForField(sectionId);
     markChange(panel, linePattern);
   }, [markChange, panelForField]);
 
   const handleToggle = useCallback((id: string) => {
     setToggles((prev) => ({ ...prev, [id]: !prev[id] }));
+    setActiveTemplate(null);
     const { panel, linePattern } = panelForField(id);
     markChange(panel, linePattern);
   }, [markChange, panelForField]);
 
   const handleNumberChange = useCallback((id: string, value: number) => {
     setNumbers((prev) => ({ ...prev, [id]: value }));
+    setActiveTemplate(null);
     const { panel, linePattern } = panelForField(id);
     markChange(panel, linePattern);
   }, [markChange, panelForField]);
 
   const handleTextChange = useCallback((id: string, value: string) => {
     setTexts((prev) => ({ ...prev, [id]: value }));
+    setActiveTemplate(null);
     const { panel, linePattern } = panelForField(id);
     markChange(panel, linePattern);
   }, [markChange, panelForField]);
@@ -5063,10 +5541,12 @@ export function ConfiguratorPage() {
     setTargetPlatforms((prev) =>
       prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id],
     );
+    setActiveTemplate(null);
   }, []);
 
   const handlePlatformSwitch = useCallback((id: string) => {
     setPlatform(id);
+    setActiveTemplate(null);
     // Flutter has no Web target - drop it from the active target set
     // so the user never sees an invalid combination.
     if (id === "flutter") {
@@ -5077,7 +5557,23 @@ export function ConfiguratorPage() {
     }
   }, []);
 
+  // Full reset to defaults, then overlay the template's overrides. Every
+  // state atom is replaced (not merged with the current values) so two
+  // template applications in a row always land on the same result.
+  const applyTemplate = useCallback((t: ConfigTemplate) => {
+    setPlatform(t.platform ?? DEFAULT_PLATFORM);
+    setTargetPlatforms(t.targetPlatforms ? [...t.targetPlatforms] : [...DEFAULT_TARGET_PLATFORMS]);
+    setSingleSelections({ ...buildDefaultSingleSelections(), ...t.singleSelections });
+    setMultiSelections({ video: [], ...t.multiSelections });
+    setToggles({ ...buildDefaultToggles(), ...t.toggles });
+    setNumbers({ ...buildDefaultNumbers(), ...t.numbers });
+    setTexts({ ...t.texts });
+    setActiveTemplate(t.id);
+    markChange("init");
+  }, [markChange]);
+
   const setTtlMode = useCallback((mode: TtlMode) => {
+    setActiveTemplate(null);
     if (mode === "server-driven") {
       setNumbers((prev) => ({ ...prev, defaultTTL: 0 }));
       setToggles((prev) => ({ ...prev, ignoreServerHeaders: false }));
@@ -5108,6 +5604,77 @@ export function ConfiguratorPage() {
       <div className="cfg-layout">
         {/* Left: Pickers */}
         <div className="cfg-pickers">
+
+          {/* Templates - preconfigured starting points */}
+          <StickyHeader
+            icon={"\u2728"}
+            title="Templates"
+            subtitle="Preconfigured starting points"
+            variant="templates"
+          />
+
+          <div className="cfg-section cfg-templates">
+            <div
+              className="cfg-templates-header"
+              onClick={() => setTemplatesOpen((o) => !o)}
+            >
+              <p className="cfg-section-desc" style={{ margin: 0 }}>
+                One click applies the template's stack and settings to every picker below - and with it
+                the copy-pasteable code on the right. Everything stays editable afterwards.
+              </p>
+              <span className="cfg-templates-toggle">{templatesOpen ? "hide \u25B4" : "show \u25BE"}</span>
+            </div>
+            {templatesOpen && (() => {
+              const shown =
+                TEMPLATES.find((t) => t.id === (previewTemplate ?? activeTemplate)) ??
+                TEMPLATES[0];
+              return (
+                <>
+                  <div className="cfg-template-split">
+                    <div
+                      className="cfg-template-list"
+                      onMouseLeave={() => setPreviewTemplate(null)}
+                    >
+                      {TEMPLATES.map((t) => (
+                        <button
+                          key={t.id}
+                          className={`cfg-template-row${activeTemplate === t.id ? " active" : ""}${shown.id === t.id ? " previewed" : ""}`}
+                          onMouseEnter={() => setPreviewTemplate(t.id)}
+                          onFocus={() => setPreviewTemplate(t.id)}
+                          onClick={() => applyTemplate(t)}
+                        >
+                          <span className="cfg-template-icon">{t.icon}</span>
+                          <span className="cfg-template-label">{t.label}</span>
+                          {activeTemplate === t.id && (
+                            <span className="cfg-template-badge">applied</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="cfg-template-detail">
+                      <div className="cfg-template-head">
+                        <span className="cfg-template-icon">{shown.icon}</span>
+                        <span className="cfg-template-label">{shown.label}</span>
+                        {activeTemplate === shown.id && (
+                          <span className="cfg-template-badge">applied</span>
+                        )}
+                      </div>
+                      <p className="cfg-template-tagline">{shown.tagline}</p>
+                      <div className="cfg-template-chips">
+                        {shown.chips.map((c) => (
+                          <span key={c} className="cfg-template-chip">{c}</span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="cfg-template-footnote">
+                    Applying a template first resets every option to its default, then applies the
+                    template's settings - so templates are repeatable, never additive.
+                  </p>
+                </>
+              );
+            })()}
+          </div>
 
           <StickyHeader
             icon={"\uD83D\uDCE6"}
@@ -5215,7 +5782,7 @@ export function ConfiguratorPage() {
           <StickyHeader
             icon={"\u2699\uFE0F"}
             title="Cache Init Options"
-            subtitle="Set once when you create the cache - applies to every entry by default"
+            subtitle="set once, applies to every entry"
             variant="cache"
           />
 
@@ -5248,6 +5815,13 @@ export function ConfiguratorPage() {
               </div>
             )}
           </div>
+
+          {/* URL source: direct URLs vs signed-URL resolver */}
+          <PillPicker
+            section={URL_SOURCE}
+            selected={singleSelections.urlSource ?? "direct"}
+            onSelect={(id) => handleSingleSelect("urlSource", id)}
+          />
 
           {/* Storage Layout & Default Naming */}
           <PillPicker
@@ -5344,6 +5918,32 @@ export function ConfiguratorPage() {
                 </ol>
                 <p className="cfg-ttl-cascade-note">Your explicit settings always win. Server headers are a fallback, never a co-pilot.</p>
               </div>
+            </div>
+          </div>
+
+          {/* Video streaming session defaults - same knobs on every binding */}
+          <div className="cfg-section">
+            <div className="cfg-section-header">
+              <span className="cfg-section-icon">{"\uD83C\uDFAC"}</span>
+              <div>
+                <h3 className="cfg-section-title">Video Streaming Defaults</h3>
+                <p className="cfg-section-desc">
+                  Per-session streaming knobs shown in the Usage snippet - the one-shot head warm
+                  before playback and the sliding fetch-ahead window kept buffered ahead of the
+                  playhead. Same names on every binding (<code>StreamOptions</code> /{" "}
+                  <code>StreamingSessionOptions</code>).
+                </p>
+              </div>
+            </div>
+            <div className="cfg-numbers-grid">
+              {VIDEO_NUMBER_OPTIONS.map((opt) => (
+                <NumberStepper
+                  key={opt.id}
+                  opt={opt}
+                  value={numbers[opt.id] ?? opt.value}
+                  onChange={(v) => handleNumberChange(opt.id, v)}
+                />
+              ))}
             </div>
           </div>
 
@@ -5820,7 +6420,7 @@ export function ConfiguratorPage() {
           <StickyHeader
             icon={"\uD83C\uDFAF"}
             title="Per-Item Options"
-            subtitle="Override defaults for a single cache.get() / cache.put() call"
+            subtitle="override per get() / put() call"
             variant="item"
           />
 
@@ -5846,6 +6446,13 @@ export function ConfiguratorPage() {
             section={PER_ITEM_CREDENTIALS}
             selected={singleSelections.perItemCredentials ?? "default"}
             onSelect={(id) => handleSingleSelect("perItemCredentials", id)}
+          />
+
+          {/* Per-item URL source (direct vs per-request signed-URL resolver) */}
+          <PillPicker
+            section={PER_ITEM_URL_SOURCE}
+            selected={singleSelections.perItemUrlSource ?? "inherit"}
+            onSelect={(id) => handleSingleSelect("perItemUrlSource", id)}
           />
 
           {/* Per-item identity & overrides */}

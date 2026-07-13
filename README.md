@@ -705,7 +705,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
 `cache.get()` returns a `DownloadHandle` — a Promise you can also poll
 synchronously via `handle.src` / `handle.status` / `handle.loading`,
 subscribe to via `handle.onChange()`, or bind directly to a DOM element via
-`handle.bind(imgEl)`. See the [DownloadHandle](#downloadhandle) section
+`handle.bind(imgEl)`. See the [DownloadHandle](#handle--cacheget-cross-platform-surface) section
 below for the full surface.
 
 ### Reading cached data directly
@@ -3566,7 +3566,7 @@ if (isServiceWorkerControlling()) {
 
 - **HTTPS required**: Service Workers only work on secure origins (and `localhost` for development).
 - **Scope**: The SW only intercepts requests within its scope (default: directory of the SW script). Place the SW at the root (`/`) to cover all requests.
-- **Video/MSE**: Cache API SW serving does not help video played via MSE (which needs `appendBuffer`, not a `Response`). For MSE-based playback, continue using `OPFSStorageAdapter`. For progressive video (`<video src>`), see [SW Range Video Serving](#sw-range-video-serving-opfs) below.
+- **Video/MSE**: Cache API SW serving does not help video played via MSE (which needs `appendBuffer`, not a `Response`). For MSE-based playback, continue using `OPFSStorageAdapter`. For progressive video (`<video src>`), see [SW Range Video Serving](#sw-range-video-serving-serve-and-fill) below.
 - **Storage quota**: Cache API shares quota with other browser storage. Call `requestPersistentStorage()` to reduce the risk of silent eviction.
 
 ### Performance comparison

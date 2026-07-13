@@ -1218,13 +1218,14 @@ body {
    zoom, or text wrapping. Defaults are conservative no-op fallbacks
    in case JS hasn't measured yet. */
 .cfg-pickers {
+  --cfg-sticky-templates-h: 0px;
   --cfg-sticky-platform-h: 0px;
   --cfg-sticky-cache-h: 0px;
   --cfg-sticky-item-h: 0px;
   /* Visual gap between stacked sticky headers (top *and* bottom).
      The wrapper's own padding paints in `var(--bg)`, so the gap is
      opaque page background — no content can peek through. */
-  --cfg-sticky-gap: 6px;
+  --cfg-sticky-gap: 4px;
 }
 
 /* Sticky wrapper — opaque, square-edged backplate that fully covers
@@ -1241,34 +1242,44 @@ body {
   padding: calc(var(--cfg-sticky-gap) / 2) 0;
 }
 
-/* Three-level stack — all three headers are always visible at all
+/* Four-level stack — all four headers are always visible at all
    scroll positions, either at the top or stacked at the bottom.
 
-   - Platform pins at the top.
-   - Cache is dual-sticky: when its content is in view it pins below
-     platform; when its content is far below the viewport it pins to
-     the bottom *just above* per-item (its `bottom` inset equals the
-     per-item height).
+   - Templates pins at the very top (its content is first, so it never
+     needs a bottom teaser).
+   - The middle headers (platform, cache) are dual-sticky: when their
+     content is in view they pin below the headers above them; when
+     their content is far below the viewport they pin to the bottom
+     *just above* the headers below them (each `bottom` inset equals
+     the sum of the heights of the headers that come after it).
    - Per-item is dual-sticky: pinned to the very bottom as a teaser,
      then transitions up to pin below cache once you scroll into it.
 
-   The wrappers never visually overlap: cache's in-flow path moves
-   smoothly between its bottom-pinned position (just above per-item)
-   and its top-pinned position (just below platform). Same for
-   per-item between bottom-pin and below-cache. */
-.cfg-sticky-wrap-platform {
+   The wrappers never visually overlap: each one's in-flow path moves
+   smoothly between its bottom-pinned position and its top-pinned
+   position. */
+.cfg-sticky-wrap-templates {
   top: 0;
+  z-index: 8;
+}
+
+.cfg-sticky-wrap-platform {
+  top: var(--cfg-sticky-templates-h);
+  bottom: calc(var(--cfg-sticky-cache-h) + var(--cfg-sticky-item-h));
   z-index: 7;
 }
 
 .cfg-sticky-wrap-cache {
-  top: var(--cfg-sticky-platform-h);
+  top: calc(var(--cfg-sticky-templates-h) + var(--cfg-sticky-platform-h));
   bottom: var(--cfg-sticky-item-h);
   z-index: 6;
 }
 
 .cfg-sticky-wrap-item {
-  top: calc(var(--cfg-sticky-platform-h) + var(--cfg-sticky-cache-h));
+  top: calc(
+    var(--cfg-sticky-templates-h) + var(--cfg-sticky-platform-h) +
+      var(--cfg-sticky-cache-h)
+  );
   bottom: 0;
   z-index: 5;
 }
@@ -1276,8 +1287,8 @@ body {
 .cfg-sticky-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
+  gap: 10px;
+  padding: 6px 12px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1304,6 +1315,11 @@ body {
 
 /* Each header's full border tinted to its accent. The thicker left
    edge stays for emphasis. */
+.cfg-sticky-templates {
+  border-color: #a855f7;
+  border-left: 4px solid #a855f7;
+}
+
 .cfg-sticky-platform {
   border-color: #10b981;
   border-left: 4px solid #10b981;
@@ -1323,6 +1339,11 @@ body {
    (`.cfg-engine`) to match the sticky header they sit under. Same-
    specificity rules in source order — later wins, so item beats
    cache beats platform when an element follows multiple headers. */
+.cfg-sticky-wrap-templates ~ .cfg-section,
+.cfg-sticky-wrap-templates ~ .cfg-engines .cfg-engine {
+  border-color: #a855f7;
+}
+
 .cfg-sticky-wrap-platform ~ .cfg-section,
 .cfg-sticky-wrap-platform ~ .cfg-engines .cfg-engine {
   border-color: #10b981;
@@ -1339,18 +1360,21 @@ body {
 }
 
 .cfg-sticky-icon {
-  font-size: 22px;
+  font-size: 15px;
   line-height: 1;
 }
 
+/* Single-line header: title + inline description, ellipsized when the
+   bar runs out of room so the tag on the right never wraps. */
 .cfg-sticky-text {
-  display: flex;
-  flex-direction: column;
   min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cfg-sticky-title {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
@@ -1358,17 +1382,22 @@ body {
 .cfg-sticky-subtitle {
   font-size: 12px;
   color: var(--text-secondary);
-  margin-top: 1px;
 }
 
 .cfg-sticky-tag {
   margin-left: auto;
+  flex-shrink: 0;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
-  padding: 4px 10px;
+  padding: 2px 8px;
   border-radius: 12px;
   white-space: nowrap;
+}
+
+.cfg-sticky-tag.tag-templates {
+  background: rgba(168, 85, 247, 0.15);
+  color: #a855f7;
 }
 
 .cfg-sticky-tag.tag-platform {
@@ -2087,6 +2116,150 @@ body {
 }
 
 /* ── Responsive ──────────────────────────────────────────────────── */
+/* ── Templates ───────────────────────────────────────────────────── */
+.cfg-templates-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+  user-select: none;
+  margin-bottom: 0;
+}
+
+.cfg-templates:has(.cfg-template-split) .cfg-templates-header {
+  margin-bottom: 12px;
+}
+
+.cfg-templates-toggle {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #a855f7;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* Split layout: compact template list on the left, detail pane with
+   the changed-from-default pills on the right. */
+.cfg-template-split {
+  display: grid;
+  grid-template-columns: minmax(200px, 260px) 1fr;
+  gap: 10px;
+  align-items: stretch;
+}
+
+@media (max-width: 640px) {
+  .cfg-template-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cfg-template-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cfg-template-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 7px 10px;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.cfg-template-row:hover,
+.cfg-template-row.previewed {
+  border-color: var(--accent);
+}
+
+.cfg-template-row.active {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.cfg-template-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+
+.cfg-template-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cfg-template-icon {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.cfg-template-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cfg-template-badge {
+  margin-left: auto;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #fff;
+  background: var(--accent);
+  padding: 2px 7px;
+  border-radius: 10px;
+}
+
+.cfg-template-tagline {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin: 0;
+  line-height: 1.45;
+}
+
+.cfg-template-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.cfg-template-chip {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+
+.cfg-template-footnote {
+  font-size: 11px;
+  color: var(--text-secondary);
+  opacity: 0.75;
+  margin: 10px 0 0;
+}
+
 @media (max-width: 1100px) {
   .cfg-page {
     height: auto;
