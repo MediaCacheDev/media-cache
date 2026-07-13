@@ -845,13 +845,47 @@ body {
 /* ── Two-column layout ────────────────────────────────────────── */
 .cfg-layout {
   display: grid;
-  grid-template-columns: 1fr 420px;
-  gap: 32px;
+  /* The code column width is user-resizable via the divider between the
+     columns (`--cfg-code-w` is set inline from React state). The 12px gap
+     on either side of the 9px divider adds up to roughly the old 32px
+     gutter. */
+  grid-template-columns: 1fr auto var(--cfg-code-w, 420px);
+  gap: 12px;
   /* Grid fills the configurator page (which already accounts for the
      `.main-content` padding). Each column gets its own internal scroll
      container so no outer page scroll is needed. */
   height: 100%;
   min-height: 400px;
+}
+
+/* Draggable divider between the pickers and the code panel. The visible
+   line is thinner than the 9px hit target; it widens and takes the accent
+   colour on hover / while dragging. */
+.cfg-resizer {
+  width: 9px;
+  align-self: stretch;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.cfg-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--border);
+  transition: width 120ms ease, background 120ms ease;
+}
+
+.cfg-resizer:hover::before,
+.cfg-resizer.dragging::before {
+  width: 3px;
+  background: var(--accent);
 }
 
 .cfg-pickers {
@@ -2267,6 +2301,9 @@ body {
   .cfg-layout {
     grid-template-columns: 1fr;
     height: auto;
+  }
+  .cfg-resizer {
+    display: none;
   }
   .cfg-pickers {
     overflow-y: visible;

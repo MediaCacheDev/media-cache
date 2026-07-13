@@ -15,6 +15,20 @@ import {
   SiCplusplus,
 } from "react-icons/si";
 
+// ─── Resizable code column ──────────────────────────────────────────────────
+//
+// The two-column layout's right (code) column is user-resizable via a
+// draggable divider. Width is persisted; the mobile single-column media
+// query overrides the grid template, so these only apply on wide screens.
+
+const CODE_PANEL_WIDTH_KEY = "cfg-code-panel-w";
+const CODE_PANEL_DEFAULT_W = 420;
+const CODE_PANEL_MIN_W = 300;
+/** Minimum width left for the pickers column while dragging. */
+const PICKERS_MIN_W = 480;
+/** Gap between the divider centre and the code column's left edge. */
+const CODE_PANEL_GUTTER = 12;
+
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 type SelectionMode = "one" | "many";
@@ -1701,6 +1715,79 @@ const PER_ITEM_TEXT_OPTIONS: TextOption[] = [
   },
 ];
 
+/** Request-body input, shown when the per-item method is POST / PUT / PATCH. */
+const PER_ITEM_BODY_OPTION: TextOption = {
+  id: "perItemBody", label: "request body", icon: "\uD83D\uDCE6",
+  placeholder: '{"query": "{ hero { name } }"}',
+  monospace: true,
+  helper: "Sent as the request body. The response body is what gets cached.",
+};
+
+/**
+ * Which per-item (GetOptions) fields exist on the selected stack's public
+ * binding. Everything not listed here (strategy, ttl, priority, tags,
+ * cacheKey, headers, pinned, includeQueryString, ignoreServerHeaders,
+ * resolveSignedUrl, retry, range) is supported on every binding.
+ *
+ * - Web JS core (`CacheRequestOptions`): the full surface.
+ * - C ABI (`mc_get_options_t`): identity bucket (credentials / naming /
+ *   filename / version) exists; method/body/onCancel do not.
+ * - Swift / Kotlin / RN / Flutter / Capacitor `GetOptions`: neither bucket.
+ */
+function perItemCaps(platform: string): { identity: boolean; methodBody: boolean; onCancel: boolean } {
+  const webJs = ["react", "vue", "angular", "svelte", "solid", "preact", "vanilla"].includes(platform);
+  if (webJs) return { identity: true, methodBody: true, onCancel: true };
+  if (platform === "desktop-cpp") return { identity: true, methodBody: false, onCancel: false };
+  return { identity: false, methodBody: false, onCancel: false };
+}
+
+const PER_ITEM_METHOD: FeatureSection = {
+  id: "perItemMethod",
+  label: "HTTP Method & Body",
+  icon: "\uD83D\uDCE1",
+  mode: "one",
+  description: "Fetch-time request shape (JS core only) - the response body is what gets cached. POST / PUT / PATCH show a request-body input.",
+  choices: [
+    { id: "default", label: "GET", isDefault: true, description: "Default - plain GET request." },
+    { id: "post", label: "POST", description: "POST with an optional body - e.g. GraphQL or a signed fetch endpoint." },
+    { id: "put", label: "PUT", description: "PUT with an optional body." },
+    { id: "patch", label: "PATCH", description: "PATCH with an optional body." },
+    { id: "head", label: "HEAD", description: "Headers only - useful for existence / revalidation probes." },
+  ],
+};
+
+const PER_ITEM_ONCANCEL: FeatureSection = {
+  id: "perItemOnCancel",
+  label: "On Cancel",
+  icon: "\uD83E\uDDF9",
+  mode: "one",
+  description: "What happens to partially-downloaded bytes when this request is cancelled (JS core only)",
+  choices: [
+    { id: "inherit", label: "Inherit Default", isDefault: true, description: "Use the runtime default (discard)." },
+    { id: "discard", label: "Discard", description: "Throw away partial bytes on cancel (explicit default)." },
+    { id: "keep", label: "Keep", description: "Keep partial bytes - a later request resumes from what's cached." },
+  ],
+};
+
+const PER_ITEM_RANGE: FeatureSection = {
+  id: "perItemRange",
+  label: "Range (partial fetch)",
+  icon: "\u2702\uFE0F",
+  mode: "one",
+  description:
+    "Fetch-time window: serve the slice from cached bytes and gap-fill only what's missing over a ranged HTTP request (persisted under the same key). Bytes work for any 206-capable asset; seconds resolve against a progressive MP4's moov (soft-miss elsewhere).",
+  choices: [
+    { id: "none", label: "Whole Resource", isDefault: true, description: "Default - no range, fetch/serve the full asset." },
+    { id: "bytes", label: "Byte Range", description: "Half-open [from, to) byte window." },
+    { id: "seconds", label: "Seconds Range", description: "Half-open [from, to) seconds window (progressive MP4)." },
+  ],
+};
+
+const PER_ITEM_RETRY_MODE_CHOICES: Choice[] = [
+  { id: "inherit", label: "Inherit", isDefault: true, description: "No per-item override - the cache-level lane applies as-is." },
+  { id: "override", label: "Override", description: "Emit per-item fields for this lane - they merge field-by-field onto the cache-level lane." },
+];
+
 // ─── Code Generation ────────────────────────────────────────────────────────
 
 /** Trim a text value; return undefined if blank. */
@@ -1837,6 +1924,13 @@ interface RetryLaneField {
   key: string;
   value: string | number | boolean;
   comment?: string;
+  /**
+   * Verbose-only row rendered as a commented-out line. Used by the
+   * per-item override where emitting a default-valued field as real code
+   * would change semantics (it would pin the value instead of inheriting
+   * the cache-level one). Skipped on the C ABI (JSON must stay valid).
+   */
+  commentedOut?: boolean;
 }
 
 /**
@@ -2000,9 +2094,10 @@ interface IndexTuningField {
  * Config entries for `indexPersistence` / `indexCoherence`, formatted per
  * target language. Emission is diff-based, mirroring the retry section:
  * minimal mode emits only the fields that diverge from the canonical core
- * defaults (whole block omitted when nothing diverges); verbose JS renders
- * every field with `// default` comments on the untouched ones. Entries end
- * with a trailing comma (the Swift generator strips the final one).
+ * defaults (whole block omitted when nothing diverges); verbose renders
+ * every field on every target (JS additionally gets per-line `// default`
+ * comments). Entries end with a trailing comma (the Swift generator strips
+ * the final one).
  */
 function buildIndexTuningEntry(
   ctx: ConfigContext,
@@ -2013,7 +2108,7 @@ function buildIndexTuningEntry(
   const t = resolveIndexTuning(ctx);
   const d = INDEX_TUNING_DEFAULTS;
   const indent = " ".repeat(indentSpaces);
-  const verbose = genOpts.verbose && target === "js";
+  const verbose = genOpts.verbose;
 
   // `through` writes every mutation immediately - the coalescing knobs
   // don't apply, so they're omitted from the emitted config.
@@ -2124,15 +2219,34 @@ function buildRetryEntry(
   const r = resolveRetry(ctx);
   // In minimal mode we collapse the entire entry when nothing diverges
   // from the canonical defaults. In verbose mode we always render the
-  // full block so users can see the entire retry surface area, but
-  // only the JS target currently has per-line verbose support - native
-  // targets fall back to "all default \u2192 omit".
-  if (r.allDefault && !(genOpts.verbose && target === "js")) return null;
+  // full block - every lane field, `// default`-annotated where the value
+  // is untouched - so users can see the entire retry surface area on
+  // every target (the C-ABI JSON doc stays comment-free to remain valid
+  // JSON, but still lists every field).
+  if (r.allDefault && !genOpts.verbose) return null;
 
+  const { http, transport } = buildRetryLanes(r, genOpts.verbose);
+  return renderRetryEntryFromLanes(http, transport, target, indentSpaces, "config");
+}
+
+/**
+ * Render a two-lane `retry` config entry from prepared lane field lists.
+ * Shared by the cache-level entry (`buildRetryEntry`) and the per-item
+ * override (`buildPerItemRetryEntry`) - the shape is identical at both
+ * levels on every binding. `cppReceiver` names the C-ABI struct variable
+ * the `retry_config_json` doc is assigned to (`config` at the cache level,
+ * `opts` per request).
+ */
+function renderRetryEntryFromLanes(
+  http: RetryLaneField[],
+  transport: RetryLaneField[],
+  target: "js" | "swift" | "kotlin" | "cpp" | "dart",
+  indentSpaces = 2,
+  cppReceiver = "config",
+): string | null {
   const indent = " ".repeat(indentSpaces);
   const inner = " ".repeat(indentSpaces + 2);
   const inner2 = " ".repeat(indentSpaces + 4);
-  const { http, transport } = buildRetryLanes(r, genOpts.verbose && target === "js");
   if (http.length === 0 && transport.length === 0) return null;
 
   // Per-target value renderers (backoff enum spelling differs).
@@ -2153,8 +2267,9 @@ function buildRetryEntry(
 
   if (target === "cpp") {
     // The C ABI takes retry config as a JSON string (mc_config_t.retry_config_json).
+    // Commented-out rows are dropped - the raw string must stay valid JSON.
     const jsonLane = (fields: RetryLaneField[]): string[] => {
-      const rows = scalars(fields).map(
+      const rows = scalars(fields).filter((f) => !f.commentedOut).map(
         (f) => `${inner2}"${f.key}": ${typeof f.value === "string" ? `"${f.value}"` : f.value},`,
       );
       if (hasPerStatus(fields)) {
@@ -2169,12 +2284,12 @@ function buildRetryEntry(
     const blocks: string[] = [];
     if (http.length) blocks.push(`${inner}"http": {\n${jsonLane(http).join("\n")}\n${inner}}`);
     if (transport.length) blocks.push(`${inner}"transport": {\n${jsonLane(transport).join("\n")}\n${inner}}`);
-    return `${indent}config.retry_config_json = R"({\n${blocks.join(",\n")}\n${indent}})";`;
+    return `${indent}${cppReceiver}.retry_config_json = R"({\n${blocks.join(",\n")}\n${indent}})";`;
   }
 
   if (target === "js") {
     const fmt = (f: RetryLaneField) =>
-      `${inner2}${f.key}: ${renderValue(f)},${f.comment ? ` // ${f.comment}` : ""}`;
+      `${inner2}${f.commentedOut ? "// " : ""}${f.key}: ${renderValue(f)},${f.comment ? ` // ${f.comment}` : ""}`;
     const laneBody = (fields: RetryLaneField[]): string[] => {
       const rows = scalars(fields).map(fmt);
       if (hasPerStatus(fields)) rows.push(...renderPerStatusExample("js", inner2));
@@ -2186,14 +2301,25 @@ function buildRetryEntry(
     return `${indent}retry: {\n${blocks.join("\n")}\n${indent}},`;
   }
 
-  // Constructor-style targets: swift / kotlin / dart.
+  // Constructor-style targets: swift / kotlin / dart. Commas are placed
+  // before any trailing `// comment` so annotated verbose lines stay valid,
+  // and only real (non-commented-out) rows participate in comma placement.
   const ctorLane = (fields: RetryLaneField[], fmt: (f: RetryLaneField) => string): string => {
-    const rows = scalars(fields).map(fmt);
-    if (hasPerStatus(fields)) {
+    const sc = scalars(fields);
+    const withPs = hasPerStatus(fields);
+    const lastRealIdx = sc.reduce((acc, f, i) => (f.commentedOut ? acc : i), -1);
+    const rows = sc.map((f, i) => {
+      if (f.commentedOut) {
+        return `${inner2}// ${fmt(f).trimStart()},${f.comment ? ` // ${f.comment}` : ""}`;
+      }
+      const comma = i < lastRealIdx || withPs ? "," : "";
+      return `${fmt(f)}${comma}${f.comment ? ` // ${f.comment}` : ""}`;
+    });
+    if (withPs) {
       const psLines = renderPerStatusExample(target, inner2);
       rows.push(psLines.join("\n"));
     }
-    return rows.join(",\n");
+    return rows.join("\n");
   };
 
   if (target === "swift") {
@@ -2221,6 +2347,136 @@ function buildRetryEntry(
   if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
   if (transport.length) blocks.push(`${inner}transport: TransportRetryConfig(\n${ctorLane(transport, fmt)}\n${inner})`);
   return `${indent}retry: RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
+}
+
+// ─── Per-item retry override ─────────────────────────────────────────────────
+//
+// Every binding's GetOptions carries a `retry` of the same two-lane shape as
+// the cache level. Fields merge per-lane, per-field onto the cache-level
+// values, so the configurator models each lane as inherit (default - emit
+// nothing) or override (emit `enabled` plus whatever fields the user moved
+// off the canonical defaults).
+
+interface PerItemRetryResolved {
+  httpOverride: boolean;
+  transportOverride: boolean;
+  http: HttpLaneResolved;
+  transport: TransportLaneResolved;
+}
+
+function resolvePerItemRetry(ctx: ConfigContext): PerItemRetryResolved {
+  const { toggles: t, numbers: n, singleSelections: s } = ctx;
+  return {
+    httpOverride: (s.perItemHttpRetryMode ?? "inherit") === "override",
+    transportOverride: (s.perItemTransportRetryMode ?? "inherit") === "override",
+    http: {
+      enabled: t.perItemHttpRetryEnabled ?? HTTP_RETRY_DEFAULTS.enabled,
+      maxRetries: n.perItemHttpMaxRetries ?? HTTP_RETRY_DEFAULTS.maxRetries,
+      backoff: (s.perItemHttpBackoff ?? HTTP_RETRY_DEFAULTS.backoff) as RetryBackoffKind,
+      backoffDelayMs: n.perItemHttpBackoffDelayMs ?? HTTP_RETRY_DEFAULTS.backoffDelayMs,
+      maxBackoffDelayMs: n.perItemHttpMaxBackoffDelayMs ?? HTTP_RETRY_DEFAULTS.maxBackoffDelayMs,
+      backoffJitter: n.perItemHttpBackoffJitter ?? HTTP_RETRY_DEFAULTS.backoffJitter,
+      perStatusExample: t.perItemHttpPerStatusExample ?? false,
+    },
+    transport: {
+      enabled: t.perItemTransportRetryEnabled ?? TRANSPORT_RETRY_DEFAULTS.enabled,
+      maxRetries: n.perItemTransportMaxRetries ?? TRANSPORT_RETRY_DEFAULTS.maxRetries,
+      waitForReconnect: t.perItemTransportWaitForReconnect ?? TRANSPORT_RETRY_DEFAULTS.waitForReconnect,
+      reconnectWaitSec: n.perItemTransportReconnectWaitSec ?? TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec,
+      backoff: (s.perItemTransportBackoff ?? TRANSPORT_RETRY_DEFAULTS.backoff) as RetryBackoffKind,
+      backoffDelayMs: n.perItemTransportBackoffDelayMs ?? TRANSPORT_RETRY_DEFAULTS.backoffDelayMs,
+      maxBackoffDelayMs: n.perItemTransportMaxBackoffDelayMs ?? TRANSPORT_RETRY_DEFAULTS.maxBackoffDelayMs,
+      backoffJitter: n.perItemTransportBackoffJitter ?? TRANSPORT_RETRY_DEFAULTS.backoffJitter,
+    },
+  };
+}
+
+/**
+ * Per-item lane fields: an overridden lane always emits `enabled` (it is
+ * the lane's identity switch - e.g. "disable HTTP retries for just this
+ * request" needs an explicit `enabled: false` even though that matches the
+ * canonical default), plus every other field the user moved off the
+ * canonical defaults. Inherited lanes emit nothing.
+ *
+ * In verbose mode, untouched fields of an overridden lane surface as
+ * commented-out rows: emitting them as real code would pin the value on
+ * this request instead of inheriting the cache-level one per-field.
+ */
+function buildPerItemRetryLanes(r: PerItemRetryResolved, verbose = false): {
+  http: RetryLaneField[];
+  transport: RetryLaneField[];
+} {
+  const http: RetryLaneField[] = [];
+  const transport: RetryLaneField[] = [];
+
+  const pushDiff = (
+    lane: RetryLaneField[],
+    key: string,
+    value: string | number | boolean,
+    def: string | number | boolean,
+    comment?: string,
+  ) => {
+    if (value !== def) lane.push({ key, value, comment });
+    else if (verbose) lane.push({ key, value: def, commentedOut: true, comment: "default - inherits the cache-level value unless set" });
+  };
+
+  if (r.httpOverride) {
+    http.push({
+      key: "enabled",
+      value: r.http.enabled,
+      comment: r.http.enabled ? "this request retries 408/429/5xx" : "no HTTP retries for this request",
+    });
+    if (r.http.enabled) {
+      pushDiff(http, "maxRetries", r.http.maxRetries, HTTP_RETRY_DEFAULTS.maxRetries);
+      pushDiff(http, "backoff", r.http.backoff, HTTP_RETRY_DEFAULTS.backoff);
+      pushDiff(http, "backoffDelayMs", r.http.backoffDelayMs, HTTP_RETRY_DEFAULTS.backoffDelayMs);
+      pushDiff(http, "maxBackoffDelayMs", r.http.maxBackoffDelayMs, HTTP_RETRY_DEFAULTS.maxBackoffDelayMs);
+      pushDiff(http, "backoffJitter", r.http.backoffJitter, HTTP_RETRY_DEFAULTS.backoffJitter);
+      if (r.http.perStatusExample) http.push({ key: "perStatusCode", value: "example" });
+    }
+  }
+
+  if (r.transportOverride) {
+    transport.push({
+      key: "enabled",
+      value: r.transport.enabled,
+      comment: r.transport.enabled ? undefined : "give up immediately on connectivity failures",
+    });
+    if (r.transport.enabled) {
+      pushDiff(transport, "maxRetries", r.transport.maxRetries, TRANSPORT_RETRY_DEFAULTS.maxRetries,
+        r.transport.maxRetries < 0 ? "unbounded" : undefined);
+      pushDiff(transport, "waitForReconnect", r.transport.waitForReconnect, TRANSPORT_RETRY_DEFAULTS.waitForReconnect);
+      if (r.transport.reconnectWaitSec !== TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec) {
+        const ms = reconnectMs(r.transport.reconnectWaitSec);
+        transport.push({ key: "reconnectWaitMs", value: ms, comment: ms < 0 ? "wait forever for the network" : `${r.transport.reconnectWaitSec}s` });
+      } else if (verbose) {
+        transport.push({ key: "reconnectWaitMs", value: -1, commentedOut: true, comment: "default - inherits the cache-level value unless set" });
+      }
+      pushDiff(transport, "backoff", r.transport.backoff, TRANSPORT_RETRY_DEFAULTS.backoff);
+      pushDiff(transport, "backoffDelayMs", r.transport.backoffDelayMs, TRANSPORT_RETRY_DEFAULTS.backoffDelayMs);
+      pushDiff(transport, "maxBackoffDelayMs", r.transport.maxBackoffDelayMs, TRANSPORT_RETRY_DEFAULTS.maxBackoffDelayMs);
+      pushDiff(transport, "backoffJitter", r.transport.backoffJitter, TRANSPORT_RETRY_DEFAULTS.backoffJitter);
+    }
+  }
+
+  return { http, transport };
+}
+
+/**
+ * The per-item `retry` entry for the chosen target language, or `null`
+ * when both lanes inherit. Same rendering as the cache-level entry; on
+ * the C ABI the JSON doc is assigned to `opts.retry_config_json`.
+ */
+function buildPerItemRetryEntry(
+  ctx: ConfigContext,
+  target: "js" | "swift" | "kotlin" | "cpp" | "dart",
+  indentSpaces = 2,
+  verbose = false,
+): string | null {
+  const r = resolvePerItemRetry(ctx);
+  if (!r.httpOverride && !r.transportOverride) return null;
+  const { http, transport } = buildPerItemRetryLanes(r, verbose);
+  return renderRetryEntryFromLanes(http, transport, target, indentSpaces, "opts");
 }
 
 /**
@@ -2788,6 +3044,14 @@ interface PerItemValues {
   pinned: boolean;
   tags: string[];
   headers: Array<[string, string]>;
+  /** HTTP method override (JS core only). undefined = GET. */
+  method?: string;
+  /** Request body for POST/PUT/PATCH (JS core only). */
+  body?: string;
+  /** Cancel behaviour override (JS core only). undefined = inherit. */
+  onCancel?: string;
+  /** Partial-fetch window. kind "none" = whole resource. */
+  range: { kind: "none" | "bytes" | "seconds"; from: number; to: number };
 }
 
 function resolvePerItem(ctx: ConfigContext): PerItemValues {
@@ -2816,13 +3080,38 @@ function resolvePerItem(ctx: ConfigContext): PerItemValues {
     pinned: ctx.toggles.perItemPinned ?? false,
     tags: parseTags(getText(ctx, "perItemTags")),
     headers: parseHeaders(getText(ctx, "perItemHeaders")),
+    method: (() => {
+      const m = ctx.singleSelections.perItemMethod;
+      return m && m !== "default" ? m.toUpperCase() : undefined;
+    })(),
+    body: getText(ctx, "perItemBody"),
+    onCancel: (() => {
+      const c = ctx.singleSelections.perItemOnCancel;
+      return c && c !== "inherit" ? c : undefined;
+    })(),
+    range: (() => {
+      const kind = (ctx.singleSelections.perItemRange ?? "none") as "none" | "bytes" | "seconds";
+      if (kind === "bytes") {
+        return { kind, from: ctx.numbers.perItemRangeFromByte ?? 0, to: ctx.numbers.perItemRangeToByte ?? 1_048_576 };
+      }
+      if (kind === "seconds") {
+        return { kind, from: ctx.numbers.perItemRangeFromSec ?? 0, to: ctx.numbers.perItemRangeToSec ?? 30 };
+      }
+      return { kind: "none" as const, from: 0, to: 0 };
+    })(),
   };
+}
+
+/** Format a seconds value as an explicit double literal (Swift/Kotlin). */
+function fmtSec(v: number): string {
+  return Number.isInteger(v) ? `${v}.0` : String(v);
 }
 
 function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_OPTS): string {
   const v = resolvePerItem(ctx);
   const p = ctx.platform;
   const verbose = genOpts.verbose;
+  const caps = perItemCaps(p);
 
   // URL source for this example request: "url" = a fetchable URL as the
   // first argument; "resolver" = a stable cache key whose real URL is
@@ -2857,14 +3146,7 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
         `    },`,
       );
     }
-    if (v.filename) opts.push(`    filename: ${JSON.stringify(v.filename)},`);
-    if (v.version) opts.push(`    version: ${JSON.stringify(v.version)},`);
-    if (v.naming) opts.push(`    naming: .${v.naming},`);
     if (v.priority) opts.push(`    priority: .${v.priority},`);
-    if (v.credentials) {
-      const swiftCred = v.credentials.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
-      opts.push(`    credentials: .${swiftCred},`);
-    }
     if (v.ignoreHeaders) opts.push(`    ignoreServerHeaders: true,`);
     if (v.includeQS !== undefined) opts.push(`    includeQueryString: ${v.includeQS},`);
     if (v.pinned) opts.push(`    pinned: true,`);
@@ -2873,22 +3155,33 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
       const items = v.headers.map(([k, val]) => `${JSON.stringify(k)}: ${JSON.stringify(val)}`).join(", ");
       opts.push(`    headers: [${items}],`);
     }
+    if (v.range.kind === "bytes") opts.push(`    range: ${v.range.from}..<${v.range.to}, // half-open byte window - gap-fills only what's missing`);
+    if (v.range.kind === "seconds") opts.push(`    rangeSeconds: ${fmtSec(v.range.from)}..<${fmtSec(v.range.to)}, // progressive MP4 - resolved via the moov`);
+    const swiftRetry = buildPerItemRetryEntry(ctx, "swift", 4, verbose);
+    if (swiftRetry) {
+      opts.push(`    // Per-request retry - merges per-lane, per-field onto the cache-level policy:`);
+      opts.push(swiftRetry + ",");
+    }
     if (verbose) {
       // Append commented-out defaults for every field the user didn't set.
       if (!v.strategy) opts.push(hint(`strategy: .cacheFirst,            // default - inherits cache.defaultStrategy`));
       if (!v.ttlDays) opts.push(hint(`ttl: 0,                            // default - follow cache config / server headers`));
       if (!v.cacheKey && urlSrc !== "resolver") opts.push(hint(`cacheKey: "assets/photo.jpg",     // default - the URL is the key`));
       if (!perReqResolver) opts.push(hint(`resolveSignedUrl: nil,             // default - inherits the config-level resolver (if any)`));
-      if (!v.filename) opts.push(hint(`filename: "photo.jpg",            // default - derived from URL basename`));
-      if (!v.version) opts.push(hint(`version: "v1",                    // default - no cache-buster`));
-      if (!v.naming) opts.push(hint(`naming: .original,                  // default - inherits cache.defaultNaming`));
       if (!v.priority) opts.push(hint(`priority: .normal,                  // default - scheduler decides`));
-      if (!v.credentials) opts.push(hint(`credentials: .sameOrigin,           // default - platform default`));
       if (!v.ignoreHeaders) opts.push(hint(`ignoreServerHeaders: false,         // default`));
       if (v.includeQS === undefined) opts.push(hint(`includeQueryString: true,           // default`));
       if (!v.pinned) opts.push(hint(`pinned: false,                      // default - evictable`));
       if (v.tags.length === 0) opts.push(hint(`tags: ["hero", "user-content"],     // default - no tags`));
       if (v.headers.length === 0) opts.push(hint(`headers: ["Authorization": "..."],  // default - no extra headers`));
+      if (v.range.kind === "none") opts.push(hint(`range: 0..<1_048_576,               // default nil - whole-resource get (rangeSeconds: for MP4 windows)`));
+      if (!swiftRetry) {
+        opts.push(hint(`retry: RetryConfig(...),            // default nil - inherit both cache-level lanes`));
+      } else {
+        const pr = resolvePerItemRetry(ctx);
+        if (!pr.httpOverride) opts.push(hint(`retry.http - inherited - the cache-level HTTP lane applies to this request`));
+        if (!pr.transportOverride) opts.push(hint(`retry.transport - inherited - the cache-level transport lane applies to this request`));
+      }
     }
     if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
     if (opts.length > 0) opts[opts.length - 1] = opts[opts.length - 1].replace(/,$/, "");
@@ -2925,11 +3218,7 @@ handle.on(.downloadProgress, options: SubscribeOptions(everyMs: 100)) { event in
         `    },`,
       );
     }
-    if (v.filename) opts.push(`    filename = ${JSON.stringify(v.filename)},`);
-    if (v.version) opts.push(`    version = ${JSON.stringify(v.version)},`);
-    if (v.naming) opts.push(`    naming = NamingStrategy.${v.naming.toUpperCase()},`);
-    if (v.priority) opts.push(`    priority = RequestPriority.${v.priority.toUpperCase()},`);
-    if (v.credentials) opts.push(`    credentials = Credentials.${v.credentials.replace(/-/g, "_").toUpperCase()},`);
+    if (v.priority) opts.push(`    priority = DownloadPriority.${v.priority.toUpperCase()},`);
     if (v.ignoreHeaders) opts.push(`    ignoreServerHeaders = true,`);
     if (v.includeQS !== undefined) opts.push(`    includeQueryString = ${v.includeQS},`);
     if (v.pinned) opts.push(`    pinned = true,`);
@@ -2938,21 +3227,32 @@ handle.on(.downloadProgress, options: SubscribeOptions(everyMs: 100)) { event in
       const items = v.headers.map(([k, val]) => `${JSON.stringify(k)} to ${JSON.stringify(val)}`).join(", ");
       opts.push(`    headers = mapOf(${items}),`);
     }
+    if (v.range.kind === "bytes") opts.push(`    range = ByteRange(${v.range.from}L, ${v.range.to}L), // half-open byte window - gap-fills only what's missing`);
+    if (v.range.kind === "seconds") opts.push(`    rangeSeconds = SecondsRange(${fmtSec(v.range.from)}, ${fmtSec(v.range.to)}), // progressive MP4 - resolved via the moov`);
+    const ktRetry = buildPerItemRetryEntry(ctx, "kotlin", 4, verbose);
+    if (ktRetry) {
+      opts.push(`    // Per-request retry - merges per-lane, per-field onto the cache-level policy:`);
+      opts.push(ktRetry + ",");
+    }
     if (verbose) {
       if (!v.strategy) opts.push(hint(`strategy = CacheStrategy.CACHE_FIRST,        // default - inherits cache.defaultStrategy`));
       if (!v.ttlDays) opts.push(hint(`ttl = 0L,                                    // default - follow cache config / server headers`));
       if (!v.cacheKey && urlSrc !== "resolver") opts.push(hint(`cacheKey = "assets/photo.jpg",               // default - the URL is the key`));
       if (!perReqResolver) opts.push(hint(`resolveSignedUrl = null,                     // default - inherits the config-level resolver (if any)`));
-      if (!v.filename) opts.push(hint(`filename = "photo.jpg",                      // default - derived from URL basename`));
-      if (!v.version) opts.push(hint(`version = "v1",                              // default - no cache-buster`));
-      if (!v.naming) opts.push(hint(`naming = NamingStrategy.ORIGINAL,            // default - inherits cache.defaultNaming`));
-      if (!v.priority) opts.push(hint(`priority = RequestPriority.NORMAL,           // default - scheduler decides`));
-      if (!v.credentials) opts.push(hint(`credentials = Credentials.SAME_ORIGIN,       // default - platform default`));
+      if (!v.priority) opts.push(hint(`priority = DownloadPriority.NORMAL,          // default - scheduler decides`));
       if (!v.ignoreHeaders) opts.push(hint(`ignoreServerHeaders = false,                 // default`));
       if (v.includeQS === undefined) opts.push(hint(`includeQueryString = true,                   // default`));
       if (!v.pinned) opts.push(hint(`pinned = false,                              // default - evictable`));
       if (v.tags.length === 0) opts.push(hint(`tags = listOf("hero"),                       // default - no tags`));
       if (v.headers.length === 0) opts.push(hint(`headers = mapOf("Authorization" to "..."),   // default - no extra headers`));
+      if (v.range.kind === "none") opts.push(hint(`range = ByteRange(0L, 1_048_576L),           // default null - whole-resource get (rangeSeconds = for MP4 windows)`));
+      if (!ktRetry) {
+        opts.push(hint(`retry = RetryConfig(...),                    // default null - inherit both cache-level lanes`));
+      } else {
+        const pr = resolvePerItemRetry(ctx);
+        if (!pr.httpOverride) opts.push(hint(`retry.http - inherited - the cache-level HTTP lane applies to this request`));
+        if (!pr.transportOverride) opts.push(hint(`retry.transport - inherited - the cache-level transport lane applies to this request`));
+      }
     }
     if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
     if (opts.length > 0) opts[opts.length - 1] = opts[opts.length - 1].replace(/,$/, "");
@@ -2972,68 +3272,118 @@ handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(everyMs = 100)) { event 
 }`;
   }
 
-  // Desktop C++
+  // Desktop C++ - the C ABI (mc_get_options_t + mc_get). Zero-init is a
+  // footgun for some fields (0 = High priority, 0 = expire-immediately TTL,
+  // 0 = byte 0 of a range), so the sentinel lines are always emitted.
   if (p === "desktop-cpp") {
-    const cppStratMap: Record<string, string> = {
-      "cache-first": "CacheFirst", "network-first": "NetworkFirst",
-      "stale-while-revalidate": "StaleWhileRevalidate",
-      "cache-only": "CacheOnly", "network-only": "NetworkOnly",
+    const cppStrategyIdMap: Record<string, string> = {
+      "cache-first": "MC_STRATEGY_CACHE_FIRST", "network-first": "MC_STRATEGY_NETWORK_FIRST",
+      "stale-while-revalidate": "MC_STRATEGY_SWR", "cache-only": "MC_STRATEGY_CACHE_ONLY",
+      "network-only": "MC_STRATEGY_NETWORK_ONLY",
     };
-    const opts: string[] = [];
-    if (v.strategy) opts.push(`  .strategy = mc::CacheStrategy::${cppStratMap[v.strategy] ?? "CacheFirst"},`);
-    if (v.ttlDays) opts.push(`  .ttl = ${v.ttlDays * 86_400}, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}`);
-    if (v.cacheKey && urlSrc !== "resolver") opts.push(`  .cache_key = ${JSON.stringify(v.cacheKey)},`);
-    if (perReqResolver) {
-      opts.push(
-        `  // Per-request signed-URL resolver - wins over the config-level one:`,
-        `  .resolve_signed_url = my_signed_url_resolver, // int64_t (*)(const char* key, char* url_out, int size, void* ctx)`,
+    const cppPriority: Record<string, number> = { high: 0, normal: 1, low: 2, background: 3 };
+    const cppHint = (line: string): string => `// ${line}`;
+    const pre: string[] = [];
+    if (v.tags.length > 0) {
+      pre.push(`const char* tags[] = {${v.tags.map((t) => JSON.stringify(t)).join(", ")}};`);
+    }
+    if (v.headers.length > 0) {
+      pre.push(
+        `const char* header_keys[]   = {${v.headers.map(([k]) => JSON.stringify(k)).join(", ")}};`,
+        `const char* header_values[] = {${v.headers.map(([, val]) => JSON.stringify(val)).join(", ")}};`,
       );
     }
-    if (v.filename) opts.push(`  .filename = ${JSON.stringify(v.filename)},`);
-    if (v.version) opts.push(`  .version = ${JSON.stringify(v.version)},`);
-    if (v.naming) opts.push(`  .naming = mc::NamingStrategy::${v.naming.charAt(0).toUpperCase() + v.naming.slice(1)},`);
-    if (v.priority) opts.push(`  .priority = mc::RequestPriority::${v.priority.charAt(0).toUpperCase() + v.priority.slice(1)},`);
-    if (v.credentials) {
-      const cppCred = v.credentials.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()).replace(/^./, (c) => c.toUpperCase());
-      opts.push(`  .credentials = mc::Credentials::${cppCred},`);
+    const lines: string[] = [`mc_get_options_t opts{};`];
+    lines.push(
+      `// Sentinels first - for these fields 0 is a real value, not "unset":`,
+      `opts.ttl = ${v.ttlDays ? `${v.ttlDays * 86_400}; // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}` : `MC_TTL_UNSET;                  // -1 - cache default / server headers`}`,
+      `opts.priority = ${v.priority ? `${cppPriority[v.priority]};                        // ${v.priority}` : `1;                        // Normal (zero-init would mean High!)`}`,
+      `opts.include_query_string = ${v.includeQS !== undefined ? `${v.includeQS ? 1 : 0};` : `-1;           // inherit the cache default`}`,
+    );
+    if (v.range.kind !== "bytes") lines.push(`opts.range_start = opts.range_end = -1;`);
+    if (v.range.kind !== "seconds") lines.push(`opts.range_from_sec = opts.range_to_sec = -1;`);
+    if (v.strategy) {
+      lines.push(
+        `opts.strategy = ${cppStrategyIdMap[v.strategy] ?? "MC_STRATEGY_CACHE_FIRST"};`,
+        `opts.strategy_set = 1; // explicit - overrides the entry-stored strategy`,
+      );
+    } else if (verbose) {
+      lines.push(cppHint(`opts.strategy + opts.strategy_set = 1 - default: inherit entry / cache strategy`));
     }
-    if (v.ignoreHeaders) opts.push(`  .ignore_server_headers = true,`);
-    if (v.includeQS !== undefined) opts.push(`  .include_query_string = ${v.includeQS},`);
-    if (v.pinned) opts.push(`  .pinned = true,`);
-    if (v.tags.length > 0) opts.push(`  .tags = {${v.tags.map((t) => JSON.stringify(t)).join(", ")}},`);
+    if (v.cacheKey && urlSrc !== "resolver") lines.push(`opts.cache_key = ${JSON.stringify(v.cacheKey)};`);
+    else if (verbose && urlSrc !== "resolver") lines.push(cppHint(`opts.cache_key = "assets/photo.jpg"; - default NULL - the URL is the key`));
+    if (perReqResolver) {
+      lines.push(
+        `// Per-request signed-URL resolver - wins over the config-level one:`,
+        `opts.resolve_signed_url = my_signed_url_resolver; // int64_t (*)(const char* key, char* url_out, int size, void* ctx)`,
+        `opts.resolve_signed_url_ctx = my_api_ctx;`,
+      );
+    } else if (verbose) {
+      lines.push(cppHint(`opts.resolve_signed_url - default NULL - inherits the config-level resolver (if any)`));
+    }
+    if (v.credentials) lines.push(`opts.credentials = ${JSON.stringify(v.credentials)}; // "include" | "omit" | "same-origin"`);
+    else if (verbose) lines.push(cppHint(`opts.credentials = "same-origin"; - default NULL - unset`));
+    if (v.naming) lines.push(`opts.naming = ${JSON.stringify(v.naming)}; // "original" | "uuid" | "custom"`);
+    else if (verbose) lines.push(cppHint(`opts.naming = "original"; - default NULL - inherits config default_naming`));
+    if (v.filename) lines.push(`opts.filename = ${JSON.stringify(v.filename)};`);
+    else if (verbose) lines.push(cppHint(`opts.filename = "photo.jpg"; - default NULL - derived from URL basename`));
+    if (v.version) lines.push(`opts.version = ${JSON.stringify(v.version)};`);
+    else if (verbose) lines.push(cppHint(`opts.version = "v1"; - default NULL - no cache-buster`));
+    if (v.ignoreHeaders) lines.push(`opts.ignore_server_headers = 1;`);
+    else if (verbose) lines.push(cppHint(`opts.ignore_server_headers = 0; - default`));
+    if (v.pinned) lines.push(`opts.pinned = 1; // survives eviction & sweeps`);
+    else if (verbose) lines.push(cppHint(`opts.pinned = 0; - default - evictable`));
+    if (v.tags.length > 0) {
+      lines.push(`opts.tags = tags;`, `opts.tag_count = ${v.tags.length};`);
+    } else if (verbose) {
+      lines.push(cppHint(`opts.tags / opts.tag_count - default NULL / 0 - no tags`));
+    }
     if (v.headers.length > 0) {
-      const items = v.headers.map(([k, val]) => `{${JSON.stringify(k)}, ${JSON.stringify(val)}}`).join(", ");
-      opts.push(`  .headers = {${items}},`);
+      lines.push(`opts.header_keys = header_keys;`, `opts.header_values = header_values;`, `opts.header_count = ${v.headers.length};`);
+    } else if (verbose) {
+      lines.push(cppHint(`opts.header_keys / header_values / header_count - default NULL - no extra headers`));
     }
-    if (verbose) {
-      const cppHint = (line: string): string => `  // ${line}`;
-      if (!v.strategy) opts.push(cppHint(`.strategy = mc::CacheStrategy::CacheFirst,    // default - inherits cache.default_strategy`));
-      if (!v.ttlDays) opts.push(cppHint(`.ttl = 0,                                    // default - follow cache config / server headers`));
-      if (!v.cacheKey && urlSrc !== "resolver") opts.push(cppHint(`.cache_key = "assets/photo.jpg",             // default - the URL is the key`));
-      if (!perReqResolver) opts.push(cppHint(`.resolve_signed_url = nullptr,               // default - inherits the config-level resolver (if any)`));
-      if (!v.filename) opts.push(cppHint(`.filename = "photo.jpg",                     // default - derived from URL basename`));
-      if (!v.version) opts.push(cppHint(`.version = "v1",                             // default - no cache-buster`));
-      if (!v.naming) opts.push(cppHint(`.naming = mc::NamingStrategy::Original,       // default - inherits cache.default_naming`));
-      if (!v.priority) opts.push(cppHint(`.priority = mc::RequestPriority::Normal,      // default - scheduler decides`));
-      if (!v.credentials) opts.push(cppHint(`.credentials = mc::Credentials::SameOrigin,  // default - platform default`));
-      if (!v.ignoreHeaders) opts.push(cppHint(`.ignore_server_headers = false,              // default`));
-      if (v.includeQS === undefined) opts.push(cppHint(`.include_query_string = true,                // default`));
-      if (!v.pinned) opts.push(cppHint(`.pinned = false,                             // default - evictable`));
-      if (v.tags.length === 0) opts.push(cppHint(`.tags = {"hero"},                            // default - no tags`));
-      if (v.headers.length === 0) opts.push(cppHint(`.headers = {{"Authorization", "..."}},       // default - no extra headers`));
+    if (v.range.kind === "bytes") {
+      lines.push(
+        `// Half-open byte window - the slice is served from cached bytes and only`,
+        `// the missing sub-ranges are gap-filled (read back via mc_read_blocking):`,
+        `opts.range_start = ${v.range.from};`,
+        `opts.range_end = ${v.range.to};`,
+      );
+    } else if (v.range.kind === "seconds") {
+      lines.push(
+        `// Seconds window for a progressive MP4 - resolved to bytes via the moov:`,
+        `opts.range_from_sec = ${v.range.from};`,
+        `opts.range_to_sec = ${v.range.to};`,
+      );
+    } else if (verbose) {
+      lines.push(cppHint(`opts.range_start/range_end, opts.range_from_sec/range_to_sec - default -1 - whole-resource get`));
     }
-    if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
-    return `auto result = cache.get(${urlSrc === "resolver" ? `${JSON.stringify(keyArg)} /* stable cache key - the resolver mints the URL */` : `"https://cdn.example.com/photo.jpg"`}, mc::GetOptions{
-${opts.join("\n")}
-});
-printf("from cache: %d\\n", result.fromCache);`;
+    // C ABI: no verbose flag - the retry JSON doc must stay valid JSON, so
+    // untouched fields are described via hints below instead.
+    const cppRetry = buildPerItemRetryEntry(ctx, "cpp", 0);
+    if (cppRetry) {
+      lines.push(`// Per-request retry override - same JSON schema as the cache-level policy:`, cppRetry);
+      if (verbose) {
+        const pr = resolvePerItemRetry(ctx);
+        if (!pr.httpOverride) lines.push(cppHint(`"http" lane - inherited - the cache-level lane applies to this request`));
+        if (!pr.transportOverride) lines.push(cppHint(`"transport" lane - inherited - the cache-level lane applies to this request`));
+        lines.push(cppHint(`fields left out of the JSON doc inherit the cache-level value per-field`));
+      }
+    } else if (verbose) {
+      lines.push(cppHint(`opts.retry_config_json - default NULL - inherit the cache-level policy`));
+    }
+    return `${pre.length > 0 ? pre.join("\n") + "\n\n" : ""}${lines.join("\n")}
+
+mc_get_result_t result = mc_get(cache, ${urlSrc === "resolver" ? `${JSON.stringify(keyArg)} /* stable cache key - the resolver mints the URL */` : `"https://cdn.example.com/photo.jpg"`}, &opts);
+printf("URI: %s, from cache: %d\\n", result.uri, result.from_cache);`;
   }
 
   // Flutter (Dart)
   if (p === "flutter") {
     const opts: string[] = [];
     if (v.strategy) opts.push(`  strategy: CacheStrategy.${v.strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
-    if (v.ttlDays) opts.push(`  ttl: Duration(days: ${v.ttlDays}),`);
+    if (v.ttlDays) opts.push(`  ttl: ${v.ttlDays * 86_400}, // seconds - ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}`);
     if (v.cacheKey && urlSrc !== "resolver") opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
     if (perReqResolver) {
       opts.push(
@@ -3044,11 +3394,7 @@ printf("from cache: %d\\n", result.fromCache);`;
         `  },`,
       );
     }
-    if (v.filename) opts.push(`  filename: ${JSON.stringify(v.filename)},`);
-    if (v.version) opts.push(`  version: ${JSON.stringify(v.version)},`);
-    if (v.naming) opts.push(`  naming: NamingStrategy.${v.naming},`);
-    if (v.priority) opts.push(`  priority: RequestPriority.${v.priority},`);
-    if (v.credentials) opts.push(`  credentials: Credentials.${v.credentials.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
+    if (v.priority) opts.push(`  priority: DownloadPriority.${v.priority},`);
     if (v.ignoreHeaders) opts.push(`  ignoreServerHeaders: true,`);
     if (v.includeQS !== undefined) opts.push(`  includeQueryString: ${v.includeQS},`);
     if (v.pinned) opts.push(`  pinned: true,`);
@@ -3057,22 +3403,33 @@ printf("from cache: %d\\n", result.fromCache);`;
       const items = v.headers.map(([k, val]) => `'${k}': '${val}'`).join(", ");
       opts.push(`  headers: const {${items}},`);
     }
+    if (v.range.kind === "bytes") opts.push(`  range: const ByteRange(start: ${v.range.from}, end: ${v.range.to}), // half-open byte window`);
+    if (v.range.kind === "seconds") opts.push(`  rangeSeconds: const SecondsRange(fromSec: ${v.range.from}, toSec: ${v.range.to}), // progressive MP4`);
+    const dartRetry = buildPerItemRetryEntry(ctx, "dart", 2, verbose);
+    if (dartRetry) {
+      opts.push(`  // Per-request retry - merges per-lane, per-field onto the cache-level policy:`);
+      opts.push(dartRetry + ",");
+    }
     if (verbose) {
       const dartHint = (line: string): string => `  // ${line}`;
       if (!v.strategy) opts.push(dartHint(`strategy: CacheStrategy.cacheFirst,        // default - inherits cache.defaultStrategy`));
-      if (!v.ttlDays) opts.push(dartHint(`ttl: Duration.zero,                        // default - follow cache config / server headers`));
+      if (!v.ttlDays) opts.push(dartHint(`ttl: null,                                 // default - follow cache config / server headers`));
       if (!v.cacheKey && urlSrc !== "resolver") opts.push(dartHint(`cacheKey: 'assets/photo.jpg',              // default - the URL is the key`));
       if (!perReqResolver) opts.push(dartHint(`resolveSignedUrl: null,                    // default - inherits the config-level resolver (if any)`));
-      if (!v.filename) opts.push(dartHint(`filename: 'photo.jpg',                     // default - derived from URL basename`));
-      if (!v.version) opts.push(dartHint(`version: 'v1',                             // default - no cache-buster`));
-      if (!v.naming) opts.push(dartHint(`naming: NamingStrategy.original,           // default - inherits cache.defaultNaming`));
-      if (!v.priority) opts.push(dartHint(`priority: RequestPriority.normal,          // default - scheduler decides`));
-      if (!v.credentials) opts.push(dartHint(`credentials: Credentials.sameOrigin,       // default - platform default`));
+      if (!v.priority) opts.push(dartHint(`priority: DownloadPriority.normal,         // default - scheduler decides`));
       if (!v.ignoreHeaders) opts.push(dartHint(`ignoreServerHeaders: false,                // default`));
       if (v.includeQS === undefined) opts.push(dartHint(`includeQueryString: true,                  // default`));
       if (!v.pinned) opts.push(dartHint(`pinned: false,                             // default - evictable`));
       if (v.tags.length === 0) opts.push(dartHint(`tags: const ['hero'],                      // default - no tags`));
       if (v.headers.length === 0) opts.push(dartHint(`headers: const {'Authorization': '...'},   // default - no extra headers`));
+      if (v.range.kind === "none") opts.push(dartHint(`range: ByteRange(start: 0, end: 1048576),  // default null - whole-resource get (rangeSeconds: for MP4)`));
+      if (!dartRetry) {
+        opts.push(dartHint(`retry: RetryConfig(...),                   // default null - inherit both cache-level lanes`));
+      } else {
+        const pr = resolvePerItemRetry(ctx);
+        if (!pr.httpOverride) opts.push(dartHint(`retry.http - inherited - the cache-level HTTP lane applies to this request`));
+        if (!pr.transportOverride) opts.push(dartHint(`retry.transport - inherited - the cache-level transport lane applies to this request`));
+      }
     }
     if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
     const dartFirstArg = urlSrc === "resolver"
@@ -3111,11 +3468,18 @@ print(entry?.src);`;
       `  },`,
     );
   }
-  if (v.filename) opts.push(`  filename: ${JSON.stringify(v.filename)},`);
-  if (v.version) opts.push(`  version: ${JSON.stringify(v.version)},`);
-  if (v.naming) opts.push(`  naming: "${v.naming}",`);
+  if (caps.identity && v.filename) opts.push(`  filename: ${JSON.stringify(v.filename)},`);
+  if (caps.identity && v.version) opts.push(`  version: ${JSON.stringify(v.version)},`);
+  if (caps.identity && v.naming) opts.push(`  naming: "${v.naming}",`);
   if (v.priority) opts.push(`  priority: "${v.priority}",`);
-  if (v.credentials) opts.push(`  credentials: "${v.credentials}",`);
+  if (caps.identity && v.credentials) opts.push(`  credentials: "${v.credentials}",`);
+  if (caps.methodBody && v.method) {
+    opts.push(`  method: "${v.method}", // the response body is what gets cached`);
+    if (v.body && v.method !== "HEAD") opts.push(`  body: ${JSON.stringify(v.body)},`);
+  }
+  if (caps.onCancel && v.onCancel) {
+    opts.push(`  onCancel: "${v.onCancel}", // ${v.onCancel === "keep" ? "keep partial bytes - a later request resumes from them" : "throw partial bytes away on cancel"}`);
+  }
   if (v.ignoreHeaders) opts.push(`  ignoreServerHeaders: true,`);
   if (v.includeQS !== undefined) opts.push(`  includeQueryString: ${v.includeQS},`);
   if (v.pinned) opts.push(`  pinned: true, // protect from eviction & proactive sweeps`);
@@ -3124,22 +3488,51 @@ print(entry?.src);`;
     const items = v.headers.map(([k, val]) => `${JSON.stringify(k)}: ${JSON.stringify(val)}`).join(", ");
     opts.push(`  headers: { ${items} },`);
   }
+  // Range request shape differs between the web JS core (fromByte/toByte)
+  // and the RN / Capacitor bindings (ByteRange { start, end }).
+  const jsByteRange = caps.methodBody
+    ? (from: number, to: number) => `{ fromByte: ${from}, toByte: ${to} }`
+    : (from: number, to: number) => `{ start: ${from}, end: ${to} }`;
+  if (v.range.kind === "bytes") {
+    opts.push(`  range: ${jsByteRange(v.range.from, v.range.to)}, // half-open byte window - gap-fills only what's missing`);
+  }
+  if (v.range.kind === "seconds") {
+    opts.push(`  range: { fromSec: ${v.range.from}, toSec: ${v.range.to} }, // progressive MP4 - resolved via the moov`);
+  }
+  const jsRetry = buildPerItemRetryEntry(ctx, "js", 2, verbose);
+  if (jsRetry) {
+    opts.push(`  // Per-request retry - merges per-lane, per-field onto the cache-level policy:`);
+    // Split into individual lines so downstream re-indentation (the Ionic
+    // options nesting) applies to every line, not just the first.
+    opts.push(...jsRetry.split("\n"));
+  }
   if (verbose) {
     const jsHint = (line: string): string => `  // ${line}`;
     if (!v.strategy) opts.push(jsHint(`strategy: "cache-first",            // default - inherits cache.defaultStrategy`));
     if (!v.ttlDays) opts.push(jsHint(`ttl: 0,                             // default - follow cache config / server headers`));
     if (!v.cacheKey && urlSrc !== "resolver") opts.push(jsHint(`cacheKey: "assets/photo.jpg",       // default - the URL is the key`));
     if (!perReqResolver) opts.push(jsHint(`resolveSignedUrl: undefined,        // default - inherits the config-level resolver (if any)`));
-    if (!v.filename) opts.push(jsHint(`filename: "photo.jpg",              // default - derived from URL basename`));
-    if (!v.version) opts.push(jsHint(`version: "v1",                      // default - no cache-buster`));
-    if (!v.naming) opts.push(jsHint(`naming: "original",                 // default - inherits cache.defaultNaming`));
+    if (caps.identity && !v.filename) opts.push(jsHint(`filename: "photo.jpg",              // default - derived from URL basename`));
+    if (caps.identity && !v.version) opts.push(jsHint(`version: "v1",                      // default - no cache-buster`));
+    if (caps.identity && !v.naming) opts.push(jsHint(`naming: "original",                 // default - inherits cache.defaultNaming`));
     if (!v.priority) opts.push(jsHint(`priority: "normal",                 // default - scheduler decides`));
-    if (!v.credentials) opts.push(jsHint(`credentials: "same-origin",         // default - platform default`));
+    if (caps.identity && !v.credentials) opts.push(jsHint(`credentials: "same-origin",         // default - platform default`));
+    if (caps.methodBody && !v.method) opts.push(jsHint(`method: "GET",                      // default (+ body: for POST/PUT/PATCH)`));
+    if (caps.onCancel && !v.onCancel) opts.push(jsHint(`onCancel: "discard",                // default - drop partial bytes on cancel ("keep" resumes)`));
     if (!v.ignoreHeaders) opts.push(jsHint(`ignoreServerHeaders: false,         // default`));
     if (v.includeQS === undefined) opts.push(jsHint(`includeQueryString: true,           // default`));
     if (!v.pinned) opts.push(jsHint(`pinned: false,                      // default - evictable`));
     if (v.tags.length === 0) opts.push(jsHint(`tags: ["hero"],                     // default - no tags`));
     if (v.headers.length === 0) opts.push(jsHint(`headers: { Authorization: "..." },  // default - no extra headers`));
+    if (v.range.kind === "none") opts.push(jsHint(`range: ${jsByteRange(0, 1_048_576)},  // default - whole-resource get ({ fromSec, toSec } for MP4 windows)`));
+    if (!jsRetry) {
+      opts.push(jsHint(`retry: { http: {...}, transport: {...} },  // default - inherit both cache-level lanes`));
+    } else {
+      const pr = resolvePerItemRetry(ctx);
+      if (!pr.httpOverride) opts.push(jsHint(`retry.http - inherited - the cache-level HTTP lane applies to this request`));
+      if (!pr.transportOverride) opts.push(jsHint(`retry.transport - inherited - the cache-level transport lane applies to this request`));
+    }
+    if (caps.methodBody) opts.push(jsHint(`signal: abortController.signal,     // optional - cancel via AbortController (or handle.cancel())`));
   }
   if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
 
@@ -3266,7 +3659,11 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     const swiftEviction: Record<string, string> = { lru: ".lru", lfu: ".lfu", decay: ".decay" };
     const swiftStrategy = strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
     const swiftLines: string[] = [];
-    if (cacheName) swiftLines.push(`    name: ${JSON.stringify(cacheName)},`);
+    if (cacheName) {
+      swiftLines.push(`    name: ${JSON.stringify(cacheName)},`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    // name: nil, // default - only needed when several caches share a base path`);
+    }
     const swiftDirEnum: Record<string, string> = {
       cache: ".cachesDirectory",
       files: ".applicationSupportDirectory",
@@ -3290,10 +3687,26 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     } else if (opts.verbose) {
       swiftLines.push(`    maxSizeBytes: ${DEFAULT_MAX_CACHE_SIZE_MB} * 1024 * 1024, // default - 500 MiB`);
     }
-    if (maxConcurrent > 0) swiftLines.push(`    maxConcurrentDownloads: ${maxConcurrent},`);
-    if (ttlDays > 0) swiftLines.push(`    defaultTTL: ${ttlDays * 86_400}, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
-    if (layout !== "mirror") swiftLines.push(`    layout: .${layout},`);
-    if (defaultNaming !== "original") swiftLines.push(`    defaultNaming: .${defaultNaming},`);
+    if (maxConcurrent > 0) {
+      swiftLines.push(`    maxConcurrentDownloads: ${maxConcurrent},`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    maxConcurrentDownloads: 0, // default - unlimited`);
+    }
+    if (ttlDays > 0) {
+      swiftLines.push(`    defaultTTL: ${ttlDays * 86_400}, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    // defaultTTL: nil, // default - follow Cache-Control / Expires headers`);
+    }
+    if (layout !== "mirror") {
+      swiftLines.push(`    layout: .${layout},`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    layout: .mirror, // default - on-disk tree mirrors URL paths`);
+    }
+    if (defaultNaming !== "original") {
+      swiftLines.push(`    defaultNaming: .${defaultNaming},`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    defaultNaming: .original, // default - keep server file names`);
+    }
     if (!evictionAtDefault) {
       swiftLines.push(`    evictionPolicy: ${eviction === "custom" ? "MyEvictionPolicy()" : `BuiltInEvictionPolicy(${swiftEviction[eviction] ?? ".decay"})`},`);
     } else if (opts.verbose) {
@@ -3304,23 +3717,41 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     } else if (opts.verbose) {
       swiftLines.push(`    defaultStrategy: .cacheFirst, // default`);
     }
-    if (ctx.toggles.ignoreServerHeaders) swiftLines.push(`    ignoreServerHeaders: true,`);
-    if (!includeQS) swiftLines.push(`    includeQueryString: false,`);
+    if (ctx.toggles.ignoreServerHeaders) {
+      swiftLines.push(`    ignoreServerHeaders: true,`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    ignoreServerHeaders: false, // default`);
+    }
+    if (!includeQS) {
+      swiftLines.push(`    includeQueryString: false,`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    includeQueryString: true, // default`);
+    }
     if (!cleanupAtDefault) {
       swiftLines.push(`    cleanupIntervalMs: ${cleanupMin} * 60_000,`);
     } else if (opts.verbose) {
       swiftLines.push(`    cleanupIntervalMs: 60 * 60_000, // default - 1 hour`);
     }
-    if (debug) swiftLines.push(`    debug: true,`);
+    if (debug) {
+      swiftLines.push(`    debug: true,`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    debug: false, // default`);
+    }
     if (ctx.toggles.proactiveSweep) {
       swiftLines.push(`    proactiveSweep: ProactiveSweepConfig(enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24}),`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    // proactiveSweep: off by default - background sweep towards a target fill`);
     }
     if (ctx.toggles.idleDecay) {
       swiftLines.push(`    idleCacheDecay: IdleCacheDecayConfig(enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024),`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
     }
     if (ctx.toggles.videoChunking) {
       const chunkMb = ctx.numbers.chunkSize ?? 2;
       swiftLines.push(`    videoChunking: VideoChunkingConfig(enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)}), // ${chunkMb} MB chunks`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    // videoChunking: off by default - chunked video entries with per-chunk eviction`);
     }
     if (cacheResolverOn(ctx)) {
       swiftLines.push(
@@ -3335,8 +3766,8 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     } else if (opts.verbose) {
       swiftLines.push(`    // resolveSignedUrl: nil, // default - @Sendable (String) async throws -> SignedUrlResult, for content behind signed URLs`);
     }
-    swiftLines.push(...buildIndexTuningEntry(ctx, "swift", 4));
-    const retryLine = buildRetryEntry(ctx, "swift", 4);
+    swiftLines.push(...buildIndexTuningEntry(ctx, "swift", 4, opts));
+    const retryLine = buildRetryEntry(ctx, "swift", 4, opts);
     if (retryLine) swiftLines.push(retryLine + ",");
     // Drop the trailing comma on the final entry for valid Swift (also when
     // the entry carries a `// comment` suffix after the comma).
@@ -3386,7 +3817,11 @@ player.play()`,
       decay: "DecayEvictionPolicy()", custom: "MyEvictionPolicy()",
     };
     const ktLines: string[] = [];
-    if (cacheName) ktLines.push(`    name = ${JSON.stringify(cacheName)},`);
+    if (cacheName) {
+      ktLines.push(`    name = ${JSON.stringify(cacheName)},`);
+    } else if (opts.verbose) {
+      ktLines.push(`    // name = null, // default - only needed when several caches share a base path`);
+    }
     // Android exposes only `cacheDir` and `filesDir` natively; we map
     // "documents" to `filesDir` (no user-visible Documents on Android,
     // so this matches the React Native module's behaviour).
@@ -3412,10 +3847,26 @@ player.play()`,
     } else if (opts.verbose) {
       ktLines.push(`    maxSizeBytes = ${DEFAULT_MAX_CACHE_SIZE_MB}L * 1024 * 1024, // default - 500 MiB`);
     }
-    if (maxConcurrent > 0) ktLines.push(`    maxConcurrentDownloads = ${maxConcurrent},`);
-    if (ttlDays > 0) ktLines.push(`    defaultTTL = ${ttlDays * 86_400}L, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
-    if (layout !== "mirror") ktLines.push(`    layout = StorageLayout.${layout.toUpperCase()},`);
-    if (defaultNaming !== "original") ktLines.push(`    defaultNaming = NamingStrategy.${defaultNaming.toUpperCase()},`);
+    if (maxConcurrent > 0) {
+      ktLines.push(`    maxConcurrentDownloads = ${maxConcurrent},`);
+    } else if (opts.verbose) {
+      ktLines.push(`    maxConcurrentDownloads = 0, // default - unlimited`);
+    }
+    if (ttlDays > 0) {
+      ktLines.push(`    defaultTTL = ${ttlDays * 86_400}L, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
+    } else if (opts.verbose) {
+      ktLines.push(`    // defaultTTL = null, // default - follow Cache-Control / Expires headers`);
+    }
+    if (layout !== "mirror") {
+      ktLines.push(`    layout = StorageLayout.${layout.toUpperCase()},`);
+    } else if (opts.verbose) {
+      ktLines.push(`    layout = StorageLayout.MIRROR, // default - on-disk tree mirrors URL paths`);
+    }
+    if (defaultNaming !== "original") {
+      ktLines.push(`    defaultNaming = NamingStrategy.${defaultNaming.toUpperCase()},`);
+    } else if (opts.verbose) {
+      ktLines.push(`    defaultNaming = NamingStrategy.ORIGINAL, // default - keep server file names`);
+    }
     if (!evictionAtDefault) {
       ktLines.push(`    evictionPolicy = ${ktEviction[eviction] ?? "DecayEvictionPolicy()"},`);
     } else if (opts.verbose) {
@@ -3426,23 +3877,41 @@ player.play()`,
     } else if (opts.verbose) {
       ktLines.push(`    defaultStrategy = CacheStrategy.CACHE_FIRST, // default`);
     }
-    if (ctx.toggles.ignoreServerHeaders) ktLines.push(`    ignoreServerHeaders = true,`);
-    if (!includeQS) ktLines.push(`    includeQueryString = false,`);
+    if (ctx.toggles.ignoreServerHeaders) {
+      ktLines.push(`    ignoreServerHeaders = true,`);
+    } else if (opts.verbose) {
+      ktLines.push(`    ignoreServerHeaders = false, // default`);
+    }
+    if (!includeQS) {
+      ktLines.push(`    includeQueryString = false,`);
+    } else if (opts.verbose) {
+      ktLines.push(`    includeQueryString = true, // default`);
+    }
     if (!cleanupAtDefault) {
       ktLines.push(`    cleanupIntervalMs = ${cleanupMin}L * 60_000,`);
     } else if (opts.verbose) {
       ktLines.push(`    cleanupIntervalMs = 60L * 60_000, // default - 1 hour`);
     }
-    if (debug) ktLines.push(`    debug = true,`);
+    if (debug) {
+      ktLines.push(`    debug = true,`);
+    } else if (opts.verbose) {
+      ktLines.push(`    debug = false, // default`);
+    }
     if (ctx.toggles.proactiveSweep) {
       ktLines.push(`    proactiveSweep = ProactiveSweepConfig(enabled = true, targetPercent = ${(ctx.numbers.sweepTarget ?? 50).toFixed(1)}, intervalHours = ${(ctx.numbers.sweepInterval ?? 24).toFixed(1)}),`);
+    } else if (opts.verbose) {
+      ktLines.push(`    // proactiveSweep: off by default - background sweep towards a target fill`);
     }
     if (ctx.toggles.idleDecay) {
       ktLines.push(`    idleCacheDecay = IdleCacheDecayConfig(enabled = true, halfLifeDays = ${(ctx.numbers.idleHalfLife ?? 7).toFixed(1)}, minBudgetBytes = ${(ctx.numbers.idleMinBudget ?? 50)}L * 1024 * 1024),`);
+    } else if (opts.verbose) {
+      ktLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
     }
     if (ctx.toggles.videoChunking) {
       const chunkMb = ctx.numbers.chunkSize ?? 2;
       ktLines.push(`    videoChunking = VideoChunkingConfig(enabled = true, chunkSizeBytes = ${Math.round(chunkMb * 1024 * 1024)}L), // ${chunkMb} MB chunks`);
+    } else if (opts.verbose) {
+      ktLines.push(`    // videoChunking: off by default - chunked video entries with per-chunk eviction`);
     }
     if (cacheResolverOn(ctx)) {
       ktLines.push(
@@ -3456,8 +3925,8 @@ player.play()`,
     } else if (opts.verbose) {
       ktLines.push(`    // resolveSignedUrl = null, // default - (String) -> SignedUrlResult, for content behind signed URLs`);
     }
-    ktLines.push(...buildIndexTuningEntry(ctx, "kotlin", 4));
-    const ktRetry = buildRetryEntry(ctx, "kotlin", 4);
+    ktLines.push(...buildIndexTuningEntry(ctx, "kotlin", 4, opts));
+    const ktRetry = buildRetryEntry(ctx, "kotlin", 4, opts);
     if (ktRetry) ktLines.push(ktRetry + ",");
     if (ktLines.length > 0) {
       ktLines[ktLines.length - 1] = ktLines[ktLines.length - 1].replace(/,$/, "");
@@ -3509,33 +3978,71 @@ player.play()`,
   }
 
   const cppExtras: string[] = [];
-  if (cacheName) cppExtras.push(`config.name = ${JSON.stringify(cacheName)};`);
-  if (maxConcurrent > 0) cppExtras.push(`config.max_concurrent_downloads = ${maxConcurrent};`);
-  if (ttlDays > 0) cppExtras.push(`config.default_ttl = ${ttlDays * 86_400}; // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
-  if (layout !== "mirror") cppExtras.push(`config.layout = MC_LAYOUT_${layout.toUpperCase()};`);
-  if (defaultNaming !== "original") cppExtras.push(`config.default_naming = MC_NAMING_${defaultNaming.toUpperCase()};`);
-  if (ctx.toggles.ignoreServerHeaders) cppExtras.push("config.ignore_server_headers = true;");
-  if (!includeQS) cppExtras.push("config.include_query_string = false;");
+  if (cacheName) {
+    cppExtras.push(`config.name = ${JSON.stringify(cacheName)};`);
+  } else if (opts.verbose) {
+    cppExtras.push(`// config.name - default (NULL) - only needed when several caches share a base path`);
+  }
+  if (maxConcurrent > 0) {
+    cppExtras.push(`config.max_concurrent_downloads = ${maxConcurrent};`);
+  } else if (opts.verbose) {
+    cppExtras.push(`config.max_concurrent_downloads = 0; // default - unlimited`);
+  }
+  if (ttlDays > 0) {
+    cppExtras.push(`config.default_ttl = ${ttlDays * 86_400}; // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
+  } else if (opts.verbose) {
+    cppExtras.push(`// config.default_ttl - default (0) - follow Cache-Control / Expires headers`);
+  }
+  if (layout !== "mirror") {
+    cppExtras.push(`config.layout = MC_LAYOUT_${layout.toUpperCase()};`);
+  } else if (opts.verbose) {
+    cppExtras.push(`config.layout = MC_LAYOUT_MIRROR; // default - on-disk tree mirrors URL paths`);
+  }
+  if (defaultNaming !== "original") {
+    cppExtras.push(`config.default_naming = MC_NAMING_${defaultNaming.toUpperCase()};`);
+  } else if (opts.verbose) {
+    cppExtras.push(`config.default_naming = MC_NAMING_ORIGINAL; // default - keep server file names`);
+  }
+  if (ctx.toggles.ignoreServerHeaders) {
+    cppExtras.push("config.ignore_server_headers = true;");
+  } else if (opts.verbose) {
+    cppExtras.push(`config.ignore_server_headers = false; // default`);
+  }
+  if (!includeQS) {
+    cppExtras.push("config.include_query_string = false;");
+  } else if (opts.verbose) {
+    cppExtras.push(`config.include_query_string = true; // default`);
+  }
   if (!cleanupAtDefault) {
     cppExtras.push(`config.cleanup_interval_ms = ${cleanupMin}LL * 60000;`);
   } else if (opts.verbose) {
     cppExtras.push(`config.cleanup_interval_ms = 60LL * 60000; // default - 1 hour`);
   }
-  if (debug) cppExtras.push("config.debug = true;");
+  if (debug) {
+    cppExtras.push("config.debug = true;");
+  } else if (opts.verbose) {
+    cppExtras.push(`config.debug = false; // default`);
+  }
   if (ctx.toggles.proactiveSweep) {
     cppExtras.push(`config.proactive_sweep_enabled = 1;`);
     cppExtras.push(`config.proactive_sweep_target_pct = ${ctx.numbers.sweepTarget ?? 50};`);
     cppExtras.push(`config.proactive_sweep_interval_hours = ${ctx.numbers.sweepInterval ?? 24};`);
+  } else if (opts.verbose) {
+    cppExtras.push(`// config.proactive_sweep_enabled - off by default - background sweep towards a target fill`);
   }
   if (ctx.toggles.idleDecay) {
     cppExtras.push(`config.idle_decay_enabled = 1;`);
     cppExtras.push(`config.idle_decay_half_life_days = ${ctx.numbers.idleHalfLife ?? 7};`);
     cppExtras.push(`config.idle_decay_min_budget_bytes = ${(ctx.numbers.idleMinBudget ?? 50)}LL * 1024 * 1024;`);
+  } else if (opts.verbose) {
+    cppExtras.push(`// config.idle_decay_enabled - off by default - shrink the budget while the app is idle`);
   }
   if (ctx.toggles.videoChunking) {
     const chunkMb = ctx.numbers.chunkSize ?? 2;
     cppExtras.push(`config.video_chunking_enabled = 1;`);
     cppExtras.push(`config.video_chunk_size_bytes = ${Math.round(chunkMb * 1024 * 1024)}; // ${chunkMb} MB chunks`);
+  } else if (opts.verbose) {
+    cppExtras.push(`// config.video_chunking_enabled - off by default - chunked video entries with per-chunk eviction`);
   }
   if (cacheResolverOn(ctx)) {
     cppExtras.push(
@@ -3552,8 +4059,8 @@ player.play()`,
   } else if (opts.verbose) {
     cppExtras.push(`// config.resolve_signed_url - default (NULL) - signed-URL resolver callback for content behind signed URLs`);
   }
-  cppExtras.push(...buildIndexTuningEntry(ctx, "cpp", 0));
-  const cppRetry = buildRetryEntry(ctx, "cpp", 0);
+  cppExtras.push(...buildIndexTuningEntry(ctx, "cpp", 0, opts));
+  const cppRetry = buildRetryEntry(ctx, "cpp", 0, opts);
   if (cppRetry) cppExtras.push(cppRetry);
   const cppCore: string[] = [
     `config.base_path = ${JSON.stringify(userBasePath ?? "/tmp/mediacache")};`,
@@ -3677,20 +4184,52 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
 
     const sharedExtras = (indent: string): string[] => {
       const lines: string[] = [];
-      if (cacheName) lines.push(`${indent}name: ${JSON.stringify(cacheName)},`);
+      if (cacheName) {
+        lines.push(`${indent}name: ${JSON.stringify(cacheName)},`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}// name: undefined, // default - only needed when several caches share storage`);
+      }
       if (userBasePath) lines.push(`${indent}basePath: ${JSON.stringify(userBasePath)},`);
-      if (layout !== "mirror") lines.push(`${indent}layout: "${layout}",`);
-      if (defaultNaming !== "original") lines.push(`${indent}defaultNaming: "${defaultNaming}",`);
-      if (ttlDays > 0) lines.push(`${indent}defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
-      if (maxConcurrent > 0) lines.push(`${indent}maxConcurrentDownloads: ${maxConcurrent},`);
+      if (layout !== "mirror") {
+        lines.push(`${indent}layout: "${layout}",`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}layout: "mirror", // default - on-disk tree mirrors URL paths`);
+      }
+      if (defaultNaming !== "original") {
+        lines.push(`${indent}defaultNaming: "${defaultNaming}",`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}defaultNaming: "original", // default - keep server file names`);
+      }
+      if (ttlDays > 0) {
+        lines.push(`${indent}defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}// defaultTTL: undefined, // default - follow Cache-Control / Expires headers`);
+      }
+      if (maxConcurrent > 0) {
+        lines.push(`${indent}maxConcurrentDownloads: ${maxConcurrent},`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}maxConcurrentDownloads: 0, // default - unlimited`);
+      }
       if (!cleanupAtDefault) {
         lines.push(`${indent}cleanupIntervalMs: ${cleanupMin} * 60_000,`);
       } else if (opts.verbose) {
         lines.push(`${indent}cleanupIntervalMs: 60 * 60_000, // default - 1 hour`);
       }
-      if (ctx.toggles.ignoreServerHeaders) lines.push(`${indent}ignoreServerHeaders: true,`);
-      if (!includeQS) lines.push(`${indent}includeQueryString: false,`);
-      if (debug) lines.push(`${indent}debug: true,`);
+      if (ctx.toggles.ignoreServerHeaders) {
+        lines.push(`${indent}ignoreServerHeaders: true,`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}ignoreServerHeaders: false, // default`);
+      }
+      if (!includeQS) {
+        lines.push(`${indent}includeQueryString: false,`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}includeQueryString: true, // default`);
+      }
+      if (debug) {
+        lines.push(`${indent}debug: true,`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}debug: false, // default`);
+      }
       if (cacheResolverOn(ctx)) {
         lines.push(
           `${indent}// Signed URLs: cache.get(key) takes a STABLE CACHE KEY - the resolver`,
@@ -3704,7 +4243,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       } else if (opts.verbose) {
         lines.push(`${indent}// resolveSignedUrl: async (key) => ({ url, expiresAt }), // default off - for content behind signed URLs`);
       }
-      const retryLine = buildRetryEntry(ctx, "js", indent.length);
+      const retryLine = buildRetryEntry(ctx, "js", indent.length, opts);
       if (retryLine) lines.push(retryLine);
       // Same shape on the JS core and the C++ core (native backends).
       lines.push(...buildIndexTuningEntry(ctx, "js", indent.length, opts));
@@ -3938,7 +4477,11 @@ function Player({ url }) {
     const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
     const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
     const flutterLines: string[] = [];
-    if (cacheName) flutterLines.push(`    name: ${JSON.stringify(cacheName)},`);
+    if (cacheName) {
+      flutterLines.push(`    name: ${JSON.stringify(cacheName)},`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    // name: null, // default - only needed when several caches share a base path`);
+    }
     if (mobileLocationAtDefault) {
       flutterLines.push(`    basePath: ${JSON.stringify(userBasePath ?? "mediacache")},${opts.verbose ? " // default location - getTemporaryDirectory()" : ""}`);
     } else {
@@ -3966,9 +4509,21 @@ function Player({ url }) {
     } else if (opts.verbose) {
       flutterLines.push(`    maxSizeBytes: ${DEFAULT_MAX_CACHE_SIZE_MB} * 1024 * 1024, // default - 500 MiB`);
     }
-    if (maxConcurrent > 0) flutterLines.push(`    maxConcurrentDownloads: ${maxConcurrent},`);
-    if (layout !== "mirror") flutterLines.push(`    layout: StorageLayout.${layout},`);
-    if (defaultNaming !== "original") flutterLines.push(`    defaultNaming: NamingStrategy.${defaultNaming},`);
+    if (maxConcurrent > 0) {
+      flutterLines.push(`    maxConcurrentDownloads: ${maxConcurrent},`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    maxConcurrentDownloads: 0, // default - unlimited`);
+    }
+    if (layout !== "mirror") {
+      flutterLines.push(`    layout: StorageLayout.${layout},`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    layout: StorageLayout.mirror, // default - on-disk tree mirrors URL paths`);
+    }
+    if (defaultNaming !== "original") {
+      flutterLines.push(`    defaultNaming: NamingStrategy.${defaultNaming},`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    defaultNaming: NamingStrategy.original, // default - keep server file names`);
+    }
     if (!evictionAtDefault) {
       flutterLines.push(`    evictionPolicy: EvictionPolicyType.${eviction},`);
     } else if (opts.verbose) {
@@ -3979,24 +4534,46 @@ function Player({ url }) {
     } else if (opts.verbose) {
       flutterLines.push(`    defaultStrategy: CacheStrategy.cacheFirst, // default`);
     }
-    if (ttlDays > 0) flutterLines.push(`    defaultTTL: const Duration(days: ${ttlDays}),`);
+    if (ttlDays > 0) {
+      flutterLines.push(`    defaultTTL: const Duration(days: ${ttlDays}),`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    // defaultTTL: null, // default - follow Cache-Control / Expires headers`);
+    }
     if (!cleanupAtDefault) {
       flutterLines.push(`    cleanupInterval: const Duration(minutes: ${cleanupMin}),`);
     } else if (opts.verbose) {
       flutterLines.push(`    cleanupInterval: const Duration(hours: 1), // default`);
     }
-    if (ctx.toggles.ignoreServerHeaders) flutterLines.push(`    ignoreServerHeaders: true,`);
-    if (!ctx.toggles.includeQueryString) flutterLines.push(`    includeQueryString: false,`);
-    if (ctx.toggles.debug) flutterLines.push(`    debug: true,`);
+    if (ctx.toggles.ignoreServerHeaders) {
+      flutterLines.push(`    ignoreServerHeaders: true,`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    ignoreServerHeaders: false, // default`);
+    }
+    if (!ctx.toggles.includeQueryString) {
+      flutterLines.push(`    includeQueryString: false,`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    includeQueryString: true, // default`);
+    }
+    if (ctx.toggles.debug) {
+      flutterLines.push(`    debug: true,`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    debug: false, // default`);
+    }
     if (ctx.toggles.proactiveSweep) {
       flutterLines.push(`    proactiveSweep: const ProactiveSweepConfig(enabled: true, targetPercent: ${(ctx.numbers.sweepTarget ?? 50).toFixed(1)}, intervalHours: ${(ctx.numbers.sweepInterval ?? 24).toFixed(1)}),`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    // proactiveSweep: off by default - background sweep towards a target fill`);
     }
     if (ctx.toggles.idleDecay) {
       flutterLines.push(`    idleCacheDecay: const IdleCacheDecayConfig(enabled: true, halfLifeDays: ${(ctx.numbers.idleHalfLife ?? 7).toFixed(1)}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50) * 1024 * 1024}),`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
     }
     if (ctx.toggles.videoChunking) {
       const chunkMb = ctx.numbers.chunkSize ?? 2;
       flutterLines.push(`    videoChunking: const VideoChunkingConfig(enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)}), // ${chunkMb} MB chunks`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    // videoChunking: off by default - chunked video entries with per-chunk eviction`);
     }
     if (cacheResolverOn(ctx)) {
       flutterLines.push(
@@ -4011,7 +4588,7 @@ function Player({ url }) {
       flutterLines.push(`    // resolveSignedUrl: null, // default - Future<SignedUrlResult> Function(String key), for content behind signed URLs`);
     }
     flutterLines.push(...buildIndexTuningEntry(ctx, "dart", 4, opts));
-    const dartRetry = buildRetryEntry(ctx, "dart", 4);
+    const dartRetry = buildRetryEntry(ctx, "dart", 4, opts);
     if (dartRetry) flutterLines.push(dartRetry + ",");
     const flutterImports = ["import 'package:flutter_media_cache/flutter_media_cache.dart';"];
     if (!mobileLocationAtDefault) {
@@ -4066,7 +4643,11 @@ await controller.initialize();
     const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
     const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
     const ionicLines: string[] = [];
-    if (cacheName) ionicLines.push(`  name: ${JSON.stringify(cacheName)},`);
+    if (cacheName) {
+      ionicLines.push(`  name: ${JSON.stringify(cacheName)},`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  // name: undefined, // default - only needed when several caches share storage`);
+    }
     if (userBasePath) ionicLines.push(`  basePath: ${JSON.stringify(userBasePath)},`);
     if (customNativeStorage) {
       ionicLines.push(`  storageAdapterType: 'my-store', // native only - registered via registerStorageAdapterFactory() in your app's C++`);
@@ -4083,9 +4664,21 @@ await controller.initialize();
     } else if (opts.verbose) {
       ionicLines.push(`  maxSizeBytes: ${DEFAULT_MAX_CACHE_SIZE_MB} * 1024 * 1024, // default - 500 MiB`);
     }
-    if (maxConcurrent > 0) ionicLines.push(`  maxConcurrentDownloads: ${maxConcurrent},`);
-    if (layout !== "mirror") ionicLines.push(`  layout: "${layout}",`);
-    if (defaultNaming !== "original") ionicLines.push(`  defaultNaming: "${defaultNaming}",`);
+    if (maxConcurrent > 0) {
+      ionicLines.push(`  maxConcurrentDownloads: ${maxConcurrent},`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  maxConcurrentDownloads: 0, // default - unlimited`);
+    }
+    if (layout !== "mirror") {
+      ionicLines.push(`  layout: "${layout}",`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  layout: "mirror", // default - on-disk tree mirrors URL paths`);
+    }
+    if (defaultNaming !== "original") {
+      ionicLines.push(`  defaultNaming: "${defaultNaming}",`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  defaultNaming: "original", // default - keep server file names`);
+    }
     if (!strategyAtDefault) {
       ionicLines.push(`  defaultStrategy: "${strategy}",`);
     } else if (opts.verbose) {
@@ -4096,26 +4689,48 @@ await controller.initialize();
     } else if (opts.verbose) {
       ionicLines.push(`  evictionPolicy: "decay", // default`);
     }
-    if (ttlDays > 0) ionicLines.push(`  defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+    if (ttlDays > 0) {
+      ionicLines.push(`  defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  // defaultTTL: undefined, // default - follow Cache-Control / Expires headers`);
+    }
     if (!cleanupAtDefault) {
       ionicLines.push(`  cleanupIntervalMs: ${cleanupMin} * 60_000,`);
     } else if (opts.verbose) {
       ionicLines.push(`  cleanupIntervalMs: 60 * 60_000, // default - 1 hour`);
     }
-    if (ctx.toggles.ignoreServerHeaders) ionicLines.push(`  ignoreServerHeaders: true,`);
-    if (!ctx.toggles.includeQueryString) ionicLines.push(`  includeQueryString: false,`);
-    if (ctx.toggles.debug) ionicLines.push(`  debug: true,`);
+    if (ctx.toggles.ignoreServerHeaders) {
+      ionicLines.push(`  ignoreServerHeaders: true,`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  ignoreServerHeaders: false, // default`);
+    }
+    if (!ctx.toggles.includeQueryString) {
+      ionicLines.push(`  includeQueryString: false,`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  includeQueryString: true, // default`);
+    }
+    if (ctx.toggles.debug) {
+      ionicLines.push(`  debug: true,`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  debug: false, // default`);
+    }
     if (ctx.toggles.proactiveSweep) {
       ionicLines.push(`  proactiveSweep: { enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24} }, // native only`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  // proactiveSweep: off by default - background sweep towards a target fill (native only)`);
     }
     if (ctx.toggles.idleDecay) {
       ionicLines.push(`  idleCacheDecay: { enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024 }, // native only`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  // idleCacheDecay: off by default - shrink the budget while the app is idle (native only)`);
     }
     if (ctx.toggles.videoChunking) {
       const chunkMb = ctx.numbers.chunkSize ?? 2;
       ionicLines.push(`  videoChunking: { enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)} }, // ${chunkMb} MB chunks (native only)`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  // videoChunking: off by default - chunked video entries with per-chunk eviction (native only)`);
     }
-    const ionicRetry = buildRetryEntry(ctx, "js", 2);
+    const ionicRetry = buildRetryEntry(ctx, "js", 2, opts);
     if (ionicRetry) ionicLines.push(ionicRetry);
     if (cacheResolverOn(ctx)) {
       ionicLines.push(
@@ -4593,6 +5208,208 @@ function RetrySection({
                   : "no online-wait - backoff sleeps only"}.
               </p>
               {backoffEditor("transport")}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Per-item retry override - the same two lanes as the cache-level Retry
+ * section, but each lane starts as "Inherit" (emit nothing; the cache-level
+ * lane applies as-is). Flipping a lane to "Override" reveals the full lane
+ * controls; the generated GetOptions then carries `enabled` plus every field
+ * moved off the canonical defaults, merged per-field onto the cache level.
+ */
+function PerItemRetrySection({
+  toggles,
+  numbers,
+  singleSelections,
+  onToggle,
+  onNumberChange,
+  onSelect,
+}: {
+  toggles: Record<string, boolean>;
+  numbers: Record<string, number>;
+  singleSelections: Record<string, string>;
+  onToggle: (id: string) => void;
+  onNumberChange: (id: string, v: number) => void;
+  onSelect: (sectionId: string, choiceId: string) => void;
+}) {
+  const httpMode = singleSelections.perItemHttpRetryMode ?? "inherit";
+  const transportMode = singleSelections.perItemTransportRetryMode ?? "inherit";
+  const httpEnabled = toggles.perItemHttpRetryEnabled ?? HTTP_RETRY_DEFAULTS.enabled;
+  const httpPerStatus = toggles.perItemHttpPerStatusExample ?? false;
+  const transportEnabled = toggles.perItemTransportRetryEnabled ?? TRANSPORT_RETRY_DEFAULTS.enabled;
+  const waitForReconnect = toggles.perItemTransportWaitForReconnect ?? TRANSPORT_RETRY_DEFAULTS.waitForReconnect;
+  const transportMaxRetries = numbers.perItemTransportMaxRetries ?? TRANSPORT_RETRY_DEFAULTS.maxRetries;
+  const reconnectWaitSec = numbers.perItemTransportReconnectWaitSec ?? TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec;
+
+  const modePills = (sectionId: string, current: string) => (
+    <div className="cfg-pills">
+      {PER_ITEM_RETRY_MODE_CHOICES.map((c) => (
+        <button
+          key={c.id}
+          className={`cfg-pill${current === c.id ? " selected" : ""}`}
+          onClick={() => onSelect(sectionId, c.id)}
+          title={c.description}
+        >
+          <span>{c.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+
+  // Same per-lane backoff editor as the cache-level section, persisted
+  // under the per-item lane ids (perItemHttp* / perItemTransport*).
+  const backoffEditor = (lane: "perItemHttp" | "perItemTransport") => {
+    const selectId = `${lane}Backoff`;
+    const delayId = `${lane}BackoffDelayMs`;
+    const maxDelayId = `${lane}MaxBackoffDelayMs`;
+    const jitterId = `${lane}BackoffJitter`;
+    const defaults = lane === "perItemHttp" ? HTTP_RETRY_DEFAULTS : TRANSPORT_RETRY_DEFAULTS;
+    const backoff = singleSelections[selectId] ?? defaults.backoff;
+    const jitter = numbers[jitterId] ?? defaults.backoffJitter;
+    return (
+      <>
+        <div className="cfg-pills">
+          {RETRY_BACKOFF_CHOICES.map((c) => (
+            <button
+              key={c.id}
+              className={`cfg-pill${backoff === c.id ? " selected" : ""}`}
+              onClick={() => onSelect(selectId, c.id)}
+              title={c.description}
+            >
+              {c.icon && <span className="cfg-pill-icon">{c.icon}</span>}
+              <span>{c.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="cfg-numbers-grid">
+          <NumberStepper
+            opt={{ id: delayId, label: "backoffDelayMs - base delay", icon: "\u23F1\uFE0F", value: defaults.backoffDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
+            value={numbers[delayId] ?? defaults.backoffDelayMs}
+            onChange={(v) => onNumberChange(delayId, v)}
+          />
+          <NumberStepper
+            opt={{ id: maxDelayId, label: "maxBackoffDelayMs - delay ceiling", icon: "\uD83C\uDF21\uFE0F", value: defaults.maxBackoffDelayMs, min: 1000, max: 600_000, step: 1000, unit: "ms" }}
+            value={numbers[maxDelayId] ?? defaults.maxBackoffDelayMs}
+            onChange={(v) => onNumberChange(maxDelayId, v)}
+          />
+          <NumberStepper
+            opt={{ id: jitterId, label: "backoffJitter (0\u20131)", icon: "\uD83C\uDFB2", value: defaults.backoffJitter, min: 0, max: 1, step: 0.05 }}
+            value={jitter}
+            onChange={(v) => onNumberChange(jitterId, v)}
+          />
+        </div>
+      </>
+    );
+  };
+
+  return (
+    <div className="cfg-section cfg-retry">
+      <div className="cfg-section-header">
+        <span className="cfg-section-icon">{"\uD83D\uDD01"}</span>
+        <div>
+          <h3 className="cfg-section-title">Per-Item Retry Override</h3>
+          <p className="cfg-section-desc">
+            <code>GetOptions.retry</code> has the same two-lane shape as the cache-level policy and merges
+            <strong> per-lane, per-field</strong> onto it - <code>{"{ http: { maxRetries: 5 } }"}</code> overrides only
+            that field and inherits everything else. Lanes left on <em>Inherit</em> emit nothing.
+          </p>
+        </div>
+      </div>
+
+      <div className="cfg-retry-lanes">
+        {/* ── HTTP lane (retry.http) ─────────────────── */}
+        <div className="cfg-retry-lane">
+          <div className="cfg-retry-lane-header">
+            <span className="cfg-retry-lane-tag tag-http">retry.http</span>
+            <span className="cfg-retry-lane-default">{httpMode === "inherit" ? "inherits the cache-level lane" : "overridden for this request"}</span>
+          </div>
+          {modePills("perItemHttpRetryMode", httpMode)}
+          {httpMode === "override" && (
+            <>
+              <div className="cfg-toggle-inline" onClick={() => onToggle("perItemHttpRetryEnabled")}>
+                <div className={`cfg-switch small${httpEnabled ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span><code>enabled</code> - retry HTTP error statuses for this request</span>
+                  <p className="cfg-toggle-desc">Always emitted when overriding - e.g. enable 408/429/5xx retries for just this call (or disable them when the cache has them on).</p>
+                </div>
+              </div>
+              {httpEnabled && (
+                <>
+                  <div className="cfg-numbers-grid">
+                    <NumberStepper
+                      opt={{ id: "perItemHttpMaxRetries", label: "maxRetries - budget once enabled", icon: "#", value: HTTP_RETRY_DEFAULTS.maxRetries, min: 0, max: 20, step: 1 }}
+                      value={numbers.perItemHttpMaxRetries ?? HTTP_RETRY_DEFAULTS.maxRetries}
+                      onChange={(v) => onNumberChange("perItemHttpMaxRetries", v)}
+                    />
+                  </div>
+                  {backoffEditor("perItemHttp")}
+                  <div className="cfg-toggle-inline" onClick={() => onToggle("perItemHttpPerStatusExample")}>
+                    <div className={`cfg-switch small${httpPerStatus ? " on" : ""}`}>
+                      <div className="cfg-switch-thumb" />
+                    </div>
+                    <div>
+                      <span><code>perStatusCode</code> - include an example map</span>
+                      <p className="cfg-toggle-desc">Adds the illustrative <code>429</code> / <code>404</code> per-status entries to this request's override.</p>
+                    </div>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* ── Transport lane (retry.transport) ───────── */}
+        <div className="cfg-retry-lane">
+          <div className="cfg-retry-lane-header">
+            <span className="cfg-retry-lane-tag tag-transport">retry.transport</span>
+            <span className="cfg-retry-lane-default">{transportMode === "inherit" ? "inherits the cache-level lane" : "overridden for this request"}</span>
+          </div>
+          {modePills("perItemTransportRetryMode", transportMode)}
+          {transportMode === "override" && (
+            <>
+              <div className="cfg-toggle-inline" onClick={() => onToggle("perItemTransportRetryEnabled")}>
+                <div className={`cfg-switch small${transportEnabled ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span><code>enabled</code> - retry connectivity failures for this request</span>
+                  <p className="cfg-toggle-desc">Always emitted when overriding - turn it off to make this one request fail fast while the cache keeps reconnect handling on.</p>
+                </div>
+              </div>
+              {transportEnabled && (
+                <>
+                  <div className="cfg-toggle-inline" onClick={() => onToggle("perItemTransportWaitForReconnect")}>
+                    <div className={`cfg-switch small${waitForReconnect ? " on" : ""}`}>
+                      <div className="cfg-switch-thumb" />
+                    </div>
+                    <div>
+                      <span><code>waitForReconnect</code> - park on the <code>online</code> event</span>
+                      <p className="cfg-toggle-desc">When off, retries skip the online-wait and just sleep the backoff curve.</p>
+                    </div>
+                  </div>
+                  <div className="cfg-numbers-grid">
+                    <NumberStepper
+                      opt={{ id: "perItemTransportMaxRetries", label: "maxRetries (\u22121 = unbounded)", icon: "#", value: TRANSPORT_RETRY_DEFAULTS.maxRetries, min: -1, max: 20, step: 1 }}
+                      value={transportMaxRetries}
+                      onChange={(v) => onNumberChange("perItemTransportMaxRetries", v)}
+                    />
+                    <NumberStepper
+                      opt={{ id: "perItemTransportReconnectWaitSec", label: "reconnectWaitMs (s here, \u22121 = forever)", icon: "\u23F1\uFE0F", value: TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec, min: -1, max: 600, step: 5, unit: "s" }}
+                      value={reconnectWaitSec}
+                      onChange={(v) => onNumberChange("perItemTransportReconnectWaitSec", v)}
+                    />
+                  </div>
+                  {backoffEditor("perItemTransport")}
+                </>
+              )}
             </>
           )}
         </div>
@@ -5095,10 +5912,19 @@ export function buildDefaultSingleSelections(): Record<string, string> {
     PER_ITEM_NAMING,
     PER_ITEM_PRIORITY,
     PER_ITEM_CREDENTIALS,
+    PER_ITEM_METHOD,
+    PER_ITEM_ONCANCEL,
+    PER_ITEM_RANGE,
   ]) {
     const def = s.choices.find((c) => c.isDefault);
     defaults[s.id] = def?.id ?? s.choices[0]?.id ?? "";
   }
+  // Per-item retry lanes: no override by default; lane fields mirror the
+  // canonical core defaults (same as the cache-level lanes).
+  defaults.perItemHttpRetryMode = "inherit";
+  defaults.perItemTransportRetryMode = "inherit";
+  defaults.perItemHttpBackoff = HTTP_RETRY_DEFAULTS.backoff;
+  defaults.perItemTransportBackoff = TRANSPORT_RETRY_DEFAULTS.backoff;
   defaults.iosBackend = "native";
   defaults.androidBackend = "native";
   // Hybrid stacks pick storage per target platform (web / iOS / Android).
@@ -5119,6 +5945,11 @@ export function buildDefaultToggles(): Record<string, boolean> {
   t.perItemPinned = false;
   t.perItemIgnoreHeaders = false;
   t.perItemIncludeQueryString = true;
+  // Per-item retry lane fields (only emitted when the lane is overridden).
+  t.perItemHttpRetryEnabled = HTTP_RETRY_DEFAULTS.enabled;
+  t.perItemHttpPerStatusExample = false;
+  t.perItemTransportRetryEnabled = TRANSPORT_RETRY_DEFAULTS.enabled;
+  t.perItemTransportWaitForReconnect = TRANSPORT_RETRY_DEFAULTS.waitForReconnect;
   t.ignoreServerHeaders = false;
   t.includeQueryString = true;
   t.debug = false;
@@ -5151,6 +5982,21 @@ export function buildDefaultNumbers(): Record<string, number> {
   n[DECAY_HALFLIFE_OPTION.id] = DECAY_HALFLIFE_OPTION.value;
   for (const d of DECAY_WEIGHT_OPTIONS) n[d.id] = d.value;
   n.perItemTtl = 0;
+  // Per-item range windows (used when perItemRange != "none").
+  n.perItemRangeFromByte = 0;
+  n.perItemRangeToByte = 1_048_576;
+  n.perItemRangeFromSec = 0;
+  n.perItemRangeToSec = 30;
+  // Per-item retry lane fields.
+  n.perItemHttpMaxRetries = HTTP_RETRY_DEFAULTS.maxRetries;
+  n.perItemHttpBackoffDelayMs = HTTP_RETRY_DEFAULTS.backoffDelayMs;
+  n.perItemHttpMaxBackoffDelayMs = HTTP_RETRY_DEFAULTS.maxBackoffDelayMs;
+  n.perItemHttpBackoffJitter = HTTP_RETRY_DEFAULTS.backoffJitter;
+  n.perItemTransportMaxRetries = TRANSPORT_RETRY_DEFAULTS.maxRetries;
+  n.perItemTransportReconnectWaitSec = TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec;
+  n.perItemTransportBackoffDelayMs = TRANSPORT_RETRY_DEFAULTS.backoffDelayMs;
+  n.perItemTransportMaxBackoffDelayMs = TRANSPORT_RETRY_DEFAULTS.maxBackoffDelayMs;
+  n.perItemTransportBackoffJitter = TRANSPORT_RETRY_DEFAULTS.backoffJitter;
   n.httpMaxRetries = HTTP_RETRY_DEFAULTS.maxRetries;
   n.httpBackoffDelayMs = HTTP_RETRY_DEFAULTS.backoffDelayMs;
   n.httpMaxBackoffDelayMs = HTTP_RETRY_DEFAULTS.maxBackoffDelayMs;
@@ -5409,6 +6255,31 @@ export function ConfiguratorPage() {
           perItemPinned: "(pinned[: =])",
           perItemIgnoreHeaders: "(ignoreServerHeaders|ignore_server_headers)",
           perItemIncludeQueryString: "(includeQueryString|include_query_string)",
+          perItemMethod: "(method[: =])",
+          perItemBody: "(body[: =])",
+          perItemOnCancel: "(onCancel)",
+          perItemRange: "(range[: =]|rangeSeconds|range_start|range_from_sec)",
+          perItemRangeFromByte: "(fromByte|range_start|ByteRange|range: )",
+          perItemRangeToByte: "(toByte|range_end|ByteRange|range: )",
+          perItemRangeFromSec: "(fromSec|range_from_sec|rangeSeconds)",
+          perItemRangeToSec: "(toSec|range_to_sec|rangeSeconds)",
+          perItemHttpRetryMode: "(http[: =]|\"http\")",
+          perItemHttpRetryEnabled: "(enabled[: =])",
+          perItemHttpMaxRetries: "(maxRetries|max_retries)",
+          perItemHttpBackoff: "(backoff[: =\"])",
+          perItemHttpBackoffDelayMs: "(backoffDelayMs)",
+          perItemHttpMaxBackoffDelayMs: "(maxBackoffDelayMs)",
+          perItemHttpBackoffJitter: "(backoffJitter)",
+          perItemHttpPerStatusExample: "(perStatusCode)",
+          perItemTransportRetryMode: "(transport[: =]|\"transport\")",
+          perItemTransportRetryEnabled: "(enabled[: =])",
+          perItemTransportMaxRetries: "(maxRetries|max_retries)",
+          perItemTransportWaitForReconnect: "(waitForReconnect)",
+          perItemTransportReconnectWaitSec: "(reconnectWaitMs)",
+          perItemTransportBackoff: "(backoff[: =\"])",
+          perItemTransportBackoffDelayMs: "(backoffDelayMs)",
+          perItemTransportMaxBackoffDelayMs: "(maxBackoffDelayMs)",
+          perItemTransportBackoffJitter: "(backoffJitter)",
         };
         return { panel: "perItem", linePattern: map[fieldId] };
       }
@@ -5594,14 +6465,66 @@ export function ConfiguratorPage() {
   // code generator.
   const [verboseCode, setVerboseCode] = useState(false);
 
+  // Draggable divider between the pickers and the code panel. The code
+  // column width feeds the grid via a CSS custom property (so the mobile
+  // single-column media query can still win) and persists across visits.
+  const [codePanelW, setCodePanelW] = useState<number>(() => {
+    const saved = Number(localStorage.getItem(CODE_PANEL_WIDTH_KEY));
+    return Number.isFinite(saved) && saved >= CODE_PANEL_MIN_W ? saved : CODE_PANEL_DEFAULT_W;
+  });
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const resizeDrag = useRef<{ pointerId: number } | null>(null);
+
+  const handleResizeStart = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    resizeDrag.current = { pointerId: e.pointerId };
+    e.currentTarget.classList.add("dragging");
+  }, []);
+
+  const handleResizeMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (!resizeDrag.current || resizeDrag.current.pointerId !== e.pointerId) return;
+    const layout = layoutRef.current;
+    if (!layout) return;
+    const rect = layout.getBoundingClientRect();
+    // Width measured from the pointer to the grid's right edge; clamp so
+    // both columns always stay usable.
+    const max = Math.max(CODE_PANEL_MIN_W, rect.width - PICKERS_MIN_W);
+    const w = Math.round(Math.min(max, Math.max(CODE_PANEL_MIN_W, rect.right - e.clientX - CODE_PANEL_GUTTER)));
+    setCodePanelW(w);
+  }, []);
+
+  const handleResizeEnd = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (!resizeDrag.current || resizeDrag.current.pointerId !== e.pointerId) return;
+    resizeDrag.current = null;
+    e.currentTarget.classList.remove("dragging");
+    setCodePanelW((w) => {
+      localStorage.setItem(CODE_PANEL_WIDTH_KEY, String(w));
+      return w;
+    });
+  }, []);
+
+  const handleResizeReset = useCallback(() => {
+    setCodePanelW(CODE_PANEL_DEFAULT_W);
+    localStorage.removeItem(CODE_PANEL_WIDTH_KEY);
+  }, []);
+
   const code = useMemo(
     () => generateCode(ctx, { verbose: verboseCode }),
     [ctx, verboseCode],
   );
 
+  // Per-item fields that only exist on some bindings (identity bucket,
+  // method/body, onCancel) gate their UI on the selected stack.
+  const itemCaps = perItemCaps(platform);
+
   return (
     <div className="cfg-page">
-      <div className="cfg-layout">
+      <div
+        ref={layoutRef}
+        className="cfg-layout"
+        style={{ "--cfg-code-w": `${codePanelW}px` } as React.CSSProperties}
+      >
         {/* Left: Pickers */}
         <div className="cfg-pickers">
 
@@ -6430,11 +7353,13 @@ export function ConfiguratorPage() {
             onSelect={(id) => handleSingleSelect("perItemStrategy", id)}
           />
 
-          <PillPicker
-            section={PER_ITEM_NAMING}
-            selected={singleSelections.perItemNaming ?? "inherit"}
-            onSelect={(id) => handleSingleSelect("perItemNaming", id)}
-          />
+          {itemCaps.identity && (
+            <PillPicker
+              section={PER_ITEM_NAMING}
+              selected={singleSelections.perItemNaming ?? "inherit"}
+              onSelect={(id) => handleSingleSelect("perItemNaming", id)}
+            />
+          )}
 
           <PillPicker
             section={PER_ITEM_PRIORITY}
@@ -6442,11 +7367,13 @@ export function ConfiguratorPage() {
             onSelect={(id) => handleSingleSelect("perItemPriority", id)}
           />
 
-          <PillPicker
-            section={PER_ITEM_CREDENTIALS}
-            selected={singleSelections.perItemCredentials ?? "default"}
-            onSelect={(id) => handleSingleSelect("perItemCredentials", id)}
-          />
+          {itemCaps.identity && (
+            <PillPicker
+              section={PER_ITEM_CREDENTIALS}
+              selected={singleSelections.perItemCredentials ?? "default"}
+              onSelect={(id) => handleSingleSelect("perItemCredentials", id)}
+            />
+          )}
 
           {/* Per-item URL source (direct vs per-request signed-URL resolver) */}
           <PillPicker
@@ -6455,24 +7382,106 @@ export function ConfiguratorPage() {
             onSelect={(id) => handleSingleSelect("perItemUrlSource", id)}
           />
 
+          {/* HTTP method + body - JS core only (fetch-time, not persisted) */}
+          {itemCaps.methodBody && (
+            <>
+              <PillPicker
+                section={PER_ITEM_METHOD}
+                selected={singleSelections.perItemMethod ?? "default"}
+                onSelect={(id) => handleSingleSelect("perItemMethod", id)}
+              />
+              {["post", "put", "patch"].includes(singleSelections.perItemMethod ?? "default") && (
+                <div className="cfg-section">
+                  <div className="cfg-text-grid">
+                    <TextInput
+                      opt={PER_ITEM_BODY_OPTION}
+                      value={texts.perItemBody ?? ""}
+                      onChange={(v) => handleTextChange("perItemBody", v)}
+                    />
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Cancel behaviour - JS core only */}
+          {itemCaps.onCancel && (
+            <PillPicker
+              section={PER_ITEM_ONCANCEL}
+              selected={singleSelections.perItemOnCancel ?? "inherit"}
+              onSelect={(id) => handleSingleSelect("perItemOnCancel", id)}
+            />
+          )}
+
+          {/* Range (partial fetch) - every binding */}
+          <PillPicker
+            section={PER_ITEM_RANGE}
+            selected={singleSelections.perItemRange ?? "none"}
+            onSelect={(id) => handleSingleSelect("perItemRange", id)}
+          />
+          {(singleSelections.perItemRange ?? "none") === "bytes" && (
+            <div className="cfg-section">
+              <div className="cfg-numbers-grid">
+                <NumberStepper
+                  opt={{ id: "perItemRangeFromByte", label: "fromByte (inclusive)", icon: "\u2702\uFE0F", value: 0, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
+                  value={numbers.perItemRangeFromByte ?? 0}
+                  onChange={(v) => handleNumberChange("perItemRangeFromByte", v)}
+                />
+                <NumberStepper
+                  opt={{ id: "perItemRangeToByte", label: "toByte (exclusive)", icon: "\u2702\uFE0F", value: 1_048_576, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
+                  value={numbers.perItemRangeToByte ?? 1_048_576}
+                  onChange={(v) => handleNumberChange("perItemRangeToByte", v)}
+                />
+              </div>
+            </div>
+          )}
+          {(singleSelections.perItemRange ?? "none") === "seconds" && (
+            <div className="cfg-section">
+              <div className="cfg-numbers-grid">
+                <NumberStepper
+                  opt={{ id: "perItemRangeFromSec", label: "fromSec (inclusive)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 36_000, step: 1, unit: "s" }}
+                  value={numbers.perItemRangeFromSec ?? 0}
+                  onChange={(v) => handleNumberChange("perItemRangeFromSec", v)}
+                />
+                <NumberStepper
+                  opt={{ id: "perItemRangeToSec", label: "toSec (exclusive)", icon: "\u23F1\uFE0F", value: 30, min: 0, max: 36_000, step: 1, unit: "s" }}
+                  value={numbers.perItemRangeToSec ?? 30}
+                  onChange={(v) => handleNumberChange("perItemRangeToSec", v)}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Per-item retry override - two independent lanes, inherit/override */}
+          <PerItemRetrySection
+            toggles={toggles}
+            numbers={numbers}
+            singleSelections={singleSelections}
+            onToggle={handleToggle}
+            onNumberChange={handleNumberChange}
+            onSelect={handleSingleSelect}
+          />
+
           {/* Per-item identity & overrides */}
           <div className="cfg-section">
             <div className="cfg-section-header">
               <span className="cfg-section-icon">{"\uD83D\uDD11"}</span>
               <div>
                 <h3 className="cfg-section-title">Identity Overrides &amp; Headers</h3>
-                <p className="cfg-section-desc">Custom cacheKey, filename, version cache-buster, tags and request headers - leave blank to skip.</p>
+                <p className="cfg-section-desc">Custom cacheKey{itemCaps.identity ? ", filename, version cache-buster" : ""}, tags and request headers - leave blank to skip.</p>
               </div>
             </div>
             <div className="cfg-text-grid">
-              {PER_ITEM_TEXT_OPTIONS.map((opt) => (
-                <TextInput
-                  key={opt.id}
-                  opt={opt}
-                  value={texts[opt.id] ?? ""}
-                  onChange={(v) => handleTextChange(opt.id, v)}
-                />
-              ))}
+              {PER_ITEM_TEXT_OPTIONS
+                .filter((opt) => itemCaps.identity || (opt.id !== "perItemFilename" && opt.id !== "perItemVersion"))
+                .map((opt) => (
+                  <TextInput
+                    key={opt.id}
+                    opt={opt}
+                    value={texts[opt.id] ?? ""}
+                    onChange={(v) => handleTextChange(opt.id, v)}
+                  />
+                ))}
             </div>
           </div>
 
@@ -6514,6 +7523,20 @@ export function ConfiguratorPage() {
             </div>
           </div>
         </div>
+
+        {/* Draggable divider - resizes the code column. Double-click resets. */}
+        <div
+          className="cfg-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize code panel"
+          title="Drag to resize - double-click to reset"
+          onPointerDown={handleResizeStart}
+          onPointerMove={handleResizeMove}
+          onPointerUp={handleResizeEnd}
+          onPointerCancel={handleResizeEnd}
+          onDoubleClick={handleResizeReset}
+        />
 
         {/* Right: Code Output */}
         <div className="cfg-code-panel">
