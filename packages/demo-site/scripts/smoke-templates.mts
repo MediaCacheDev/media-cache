@@ -46,14 +46,20 @@ const EXPECT: Record<string, { all: RegExp[]; verboseOnly?: RegExp[] }> = {
   "offline-first-pwa": {
     // Cache API is the default adapter, so minimal mode correctly omits
     // the storage line - only require it in verbose output.
-    all: [/registerServiceWorker|serviceWorker/i, /1000 \* 1024 \* 1024|maxSizeBytes: 1000/],
+    all: [/registerMediaCacheSW|serviceWorker/i, /1000 \* 1024 \* 1024|maxSizeBytes: 1000/],
     verboseOnly: [/CacheApiStorageAdapter/],
   },
   "video-streaming-web": {
     all: [/hls/i, /LRUEvictionPolicy/, /maxConcurrentDownloads: 4/, /prefetchSeconds[:= ]+5/, /fetchAheadSeconds[:= ]+15/],
   },
   "native-video-feed": {
-    all: [/videoChunking|VideoChunkingConfig/, /proactiveSweep|ProactiveSweepConfig/, /1000/],
+    all: [
+      /videoChunking|VideoChunkingConfig/,
+      /defaultEvictionGranularity: "chunk"/,
+      /defaultStorageMode: "segmented"/,
+      /proactiveSweep|ProactiveSweepConfig/,
+      /1000/,
+    ],
   },
   "vanilla-image-cache": {
     all: [/memoryReadCache/, /release\(\)/, /200/],
@@ -236,6 +242,162 @@ for (const platform of Object.keys(FULL_VIEW_RETRY)) {
     }
   }
   console.log(`✓ per-item full-view`);
+}
+
+// ─── State management bindings: real APIs, any framework ────────────────────
+//
+// Every adapter operates on the generic CacheStore, so the generated code
+// must (a) create a CacheStore first, (b) call the real binding entry points
+// (syncToRedux / slice-creator spread / syncToObservable), and (c) on RN use
+// createBackendCacheStore from media-cache/react-native. Vuex/Pinia are
+// Vue-only and must not leak to other platforms.
+
+{
+  const stateCtx = (platform: string, binding: string) => {
+    const ctx = defaultCtx(platform);
+    ctx.toggles.stateEnabled = true;
+    ctx.singleSelections.state = binding;
+    return ctx;
+  };
+  const STATE_EXPECT: Array<[string, string, RegExp[]]> = [
+    ["react", "cache-store", [/createCacheStore\(cache\)/, /cacheStore\.subscribe\(/, /getSnapshot\(\)/]],
+    ["react", "redux", [/createCacheStore\(cache\)/, /mediaCacheReducer/, /createReduxBinding\(cacheStore\)\.syncToRedux\(reduxStore\.dispatch\)/]],
+    ["svelte", "zustand", [/createCacheStore\(cache\)/, /\.\.\.createZustandSlice\(cacheStore\)\(set\)/]],
+    ["vanilla", "mobx", [/createMobxBinding\(cacheStore\)\.syncToObservable\(cacheState, runInAction\)/, /makeAutoObservable\(this\)/]],
+    ["vue", "vuex", [/createVuexPlugin.*"media-cache\/vue"/, /plugins: \[createVuexPlugin\(cache\)\]/]],
+    ["vue", "pinia", [/createPiniaCacheStore\(cache\)/, /defineStore\(cacheStoreDef\.id, cacheStoreDef\)/]],
+    ["react-native", "redux", [/createBackendCacheStore/, /media-cache\/react-native/, /createReduxBinding\(cacheStore\)\.syncToRedux\(reduxStore\.dispatch\)/]],
+    ["react-native", "zustand", [/createBackendCacheStore\(cache\)/, /\.\.\.createZustandSlice\(cacheStore\)\(set\)/]],
+  ];
+  for (const [platform, binding, patterns] of STATE_EXPECT) {
+    const code = generateCode(stateCtx(platform, binding) as never, { verbose: false });
+    for (const re of patterns) {
+      if (!re.test(code.init)) {
+        console.error(`✗ state ${platform}/${binding}: missing ${re}`);
+        failures++;
+      }
+    }
+    console.log(`✓ state ${platform}/${binding}`);
+  }
+  // Vue-only adapters must not leak into other platforms' output.
+  const leaked = generateCode(stateCtx("react", "vuex") as never, { verbose: false });
+  if (/createVuexPlugin/.test(leaked.init)) {
+    console.error(`✗ state: Vuex leaked into React output`);
+    failures++;
+  }
+  // Old, wrong call shapes must be gone.
+  const legacy = generateCode(stateCtx("react", "redux") as never, { verbose: false });
+  if (/createReduxBinding\(cache[,)]/.test(legacy.init)) {
+    console.error(`✗ state: legacy createReduxBinding(cache, ...) shape still emitted`);
+    failures++;
+  }
+  console.log(`✓ state gating + legacy shapes`);
+}
+
+// ─── Video chunking + chunk eviction: available on every core ───────────────
+//
+// With the toggle on (chunk granularity default, segmented storage selected),
+// every native generator must emit the full VideoChunkingConfig, and the web
+// JS generator must emit videoStorageMode (chunk eviction is built into the
+// web core; a "video" granularity override surfaces in the stream() options).
+
+{
+  const vcCtx = (platform: string) => {
+    const ctx = defaultCtx(platform);
+    ctx.toggles.videoChunking = true;
+    ctx.singleSelections.videoStorageMode = "segmented";
+    return ctx;
+  };
+  const VC_EXPECT: Record<string, RegExp[]> = {
+    ios: [/videoChunking: VideoChunkingConfig\(/, /defaultEvictionGranularity: "chunk"/, /defaultStorageMode: "segmented"/],
+    android: [/videoChunking = VideoChunkingConfig\(/, /defaultEvictionGranularity = "chunk"/, /defaultStorageMode = "segmented"/],
+    "desktop-cpp": [/video_chunking_enabled = 1/, /video_chunk_default_eviction_granularity = "chunk"/, /video_default_storage_mode = "segmented"/],
+    flutter: [/videoChunking: const VideoChunkingConfig\(/, /defaultEvictionGranularity: 'chunk'/, /defaultStorageMode: 'segmented'/],
+    "react-native": [/videoChunking: \{ enabled: true/, /defaultEvictionGranularity: "chunk"/, /defaultStorageMode: "segmented"/],
+    ionic: [/videoChunking: \{ enabled: true/, /defaultEvictionGranularity: 'chunk'/, /videoStorageMode: 'segmented'/],
+    vanilla: [/videoStorageMode: "segmented"/],
+    react: [/videoStorageMode: "segmented"/],
+  };
+  for (const [platform, patterns] of Object.entries(VC_EXPECT)) {
+    const code = generateCode(vcCtx(platform) as never, { verbose: false });
+    for (const re of patterns) {
+      if (!re.test(code.init)) {
+        console.error(`✗ video-chunking ${platform}: missing ${re}`);
+        failures++;
+      }
+    }
+    console.log(`✓ video-chunking ${platform}`);
+  }
+  // Web "video" granularity override lands in the per-stream options.
+  const webVideoCtx = defaultCtx("vanilla");
+  webVideoCtx.toggles.videoChunking = true;
+  webVideoCtx.singleSelections.videoEvictionGranularity = "video";
+  const webVideo = generateCode(webVideoCtx as never, { verbose: false });
+  if (!/evictionGranularity: "video"/.test(webVideo.usage)) {
+    console.error(`✗ video-chunking web: "video" granularity missing from stream() usage`);
+    failures++;
+  }
+  console.log(`✓ video-chunking web granularity override`);
+}
+
+// ─── Provider wrapping + hooks defaults ──────────────────────────────────────
+//
+// Frameworks with a provider always wrap the app in it (init panel), and
+// hook-capable frameworks default to hook-style Usage. Flipping hooks off
+// must fall back to the imperative cache.get() Handle API. The hooks picker
+// is multi-select: every selected hook renders its example.
+
+const PROVIDER_EXPECT: Record<string, { init: RegExp; usageHooksOn: RegExp }> = {
+  react: { init: /<CacheProvider value=\{cache\}>/, usageHooksOn: /useCachedMedia\(/ },
+  preact: { init: /<MediaCacheProvider value=\{cache\}>/, usageHooksOn: /useCachedMedia\(/ },
+  vue: { init: /app\.use\(createCachePlugin\(cache\)\)/, usageHooksOn: /useCachedMedia\(/ },
+  solid: { init: /<CacheProvider value=\{cache\}>/, usageHooksOn: /createCachedMedia\(/ },
+  svelte: { init: /export \{ cache \};/, usageHooksOn: /createCachedMediaStore\(/ },
+  angular: { init: /MEDIA_CACHE_TOKEN, useValue: cache/, usageHooksOn: /watchMedia\(/ },
+  "react-native": { init: /<CacheProvider value=\{cache\}>/, usageHooksOn: /useCachedMedia\(/ },
+};
+
+for (const [platform, spec] of Object.entries(PROVIDER_EXPECT)) {
+  const on = generateCode(defaultCtx(platform) as never, { verbose: false });
+  if (!spec.init.test(on.init)) {
+    console.error(`✗ provider ${platform}: init missing provider wiring ${spec.init}`);
+    failures++;
+  }
+  if (!spec.usageHooksOn.test(on.usage)) {
+    console.error(`✗ provider ${platform}: usage missing default hook style ${spec.usageHooksOn}`);
+    failures++;
+  }
+  const offCtx = defaultCtx(platform);
+  offCtx.toggles.hooksEnabled = false;
+  const off = generateCode(offCtx as never, { verbose: false });
+  if (!/cache\.get\(|MediaCacheService/.test(off.usage)) {
+    console.error(`✗ provider ${platform}: hooks-off usage missing the imperative API`);
+    failures++;
+  }
+  if (spec.usageHooksOn.test(off.usage) && platform !== "react-native") {
+    console.error(`✗ provider ${platform}: hooks-off usage still renders the hook example`);
+    failures++;
+  }
+  console.log(`✓ provider+hooks ${platform}`);
+}
+
+// Multi-select: two hooks selected -> both examples render.
+{
+  const ctx = defaultCtx("react");
+  (ctx.multiSelections as Record<string, string[]>).hooks = ["useCachedMedia", "useCacheDownload"];
+  const code = generateCode(ctx as never, { verbose: false });
+  for (const re of [/useCachedMedia\(/, /useCacheDownload\(/]) {
+    if (!re.test(code.usage)) {
+      console.error(`✗ multi-hooks: usage missing ${re}`);
+      failures++;
+    }
+  }
+  // Imports for both hooks merge into a single line.
+  if (!/import \{ [^}]*useCachedMedia[^}]*useCacheDownload[^}]* \} from "media-cache\/react";|import \{ [^}]*useCacheDownload[^}]*useCachedMedia[^}]* \} from "media-cache\/react";/.test(code.init)) {
+    console.error(`✗ multi-hooks: init missing merged hook imports`);
+    failures++;
+  }
+  console.log(`✓ multi-hooks react`);
 }
 
 if (failures > 0) {

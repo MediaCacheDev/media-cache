@@ -458,12 +458,125 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
     // The "none" pill is deliberately gone - not picking a binding is
     // the off state. The picker itself is hidden until the user flips
     // the `stateEnabled` toggle on (handled in the render path).
+    //
+    // Every adapter here operates on the generic `CacheStore` interface
+    // (subscribe / getSnapshot), so Redux / Zustand / MobX work with ANY
+    // view layer - React, Vue, Svelte, Solid, vanilla, and React Native
+    // (where `createBackendCacheStore` provides the same CacheStore over
+    // the native C++ backend). Vuex / Pinia are the Vue-native options.
     showWhen: (ctx) => ctx.toggles.stateEnabled === true,
     choices: [
-      { id: "cache-store", label: "CacheStore", icon: "\uD83D\uDCCA", isDefault: true, importLine: 'import { createCacheStore } from "media-cache";', setupCode: "const store = createCacheStore(cache);\nstore.subscribe(() => console.log(store.getSnapshot()));", description: "Built-in observable store - reactive snapshot of the cache index, drives all the framework hooks" },
-      { id: "redux", label: "Redux", icon: "\uD83D\uDFE3", packages: ["redux"], importLine: 'import { createReduxBinding, mediaCacheReducer } from "media-cache";', setupCode: "// Add mediaCacheReducer to your Redux store\n// createReduxBinding(cache, store);", description: "Redux store binding - dispatches MEDIA_CACHE/* actions on every cache event" },
-      { id: "zustand", label: "Zustand", icon: "\uD83D\uDC3B", packages: ["zustand"], importLine: 'import { createZustandSlice } from "media-cache";', setupCode: "const useCacheStore = createZustandSlice(cache);", description: "Zustand store slice" },
-      { id: "mobx", label: "MobX", icon: "\uD83E\uDDEA", packages: ["mobx"], importLine: 'import { createMobxBinding } from "media-cache";', setupCode: "const cacheStore = createMobxBinding(cache);", description: "MobX observable binding" },
+      {
+        id: "cache-store",
+        label: "CacheStore",
+        icon: "\uD83D\uDCCA",
+        isDefault: true,
+        importLine: 'import { createCacheStore } from "media-cache";',
+        setupCode: [
+          "// Framework-agnostic observable store - one immutable snapshot of the",
+          "// cache (entries / downloads / metrics / queue), updated per cache event.",
+          "// Compatible with useSyncExternalStore and any state library.",
+          "const cacheStore = createCacheStore(cache);",
+          "const unsubscribe = cacheStore.subscribe(() => {",
+          "  const snap = cacheStore.getSnapshot();",
+          "  console.log(snap.metrics.hitRate, snap.activeCount);",
+          "});",
+        ].join("\n"),
+        description: "Built-in observable store - reactive snapshot of the cache index, drives all the framework hooks. Works in any framework.",
+      },
+      {
+        id: "redux",
+        label: "Redux",
+        icon: "\uD83D\uDFE3",
+        packages: ["@reduxjs/toolkit"],
+        importLine: 'import { createCacheStore, createReduxBinding, mediaCacheReducer } from "media-cache";\nimport { configureStore } from "@reduxjs/toolkit";',
+        setupCode: [
+          "// Mount the reducer, then stream granular MEDIA_CACHE/* actions into it.",
+          "// Progress events only touch state.mediaCache.downloads - the rest of the",
+          "// slice stays referentially stable for memoized selectors.",
+          "const reduxStore = configureStore({",
+          "  reducer: { mediaCache: mediaCacheReducer /* , ...your reducers */ },",
+          "});",
+          "const cacheStore = createCacheStore(cache);",
+          "const unbind = createReduxBinding(cacheStore).syncToRedux(reduxStore.dispatch);",
+          "// select: state.mediaCache.downloads / .entries / .metrics / .queue",
+        ].join("\n"),
+        description: "Redux binding - dispatches granular MEDIA_CACHE/* actions per cache event into the bundled mediaCacheReducer. View-layer agnostic.",
+      },
+      {
+        id: "zustand",
+        label: "Zustand",
+        icon: "\uD83D\uDC3B",
+        packages: ["zustand"],
+        importLine: 'import { createCacheStore, createZustandSlice } from "media-cache";\nimport { create } from "zustand";',
+        setupCode: [
+          "// Spread the slice into your store - each event shallow-merges only the",
+          "// fields that changed (cacheDownloads, cacheMetrics, ...), keeping",
+          "// unrelated selectors referentially stable.",
+          "const cacheStore = createCacheStore(cache);",
+          "const useAppStore = create((set) => ({",
+          "  ...createZustandSlice(cacheStore)(set),",
+          "  // ...your other slices",
+          "}));",
+          "// const downloads = useAppStore((s) => s.cacheDownloads);",
+        ].join("\n"),
+        description: "Zustand slice - cacheMetrics / cacheDownloads / cacheEntries fields, shallow-merged per event. Zustand itself is framework-agnostic.",
+      },
+      {
+        id: "mobx",
+        label: "MobX",
+        icon: "\uD83E\uDDEA",
+        packages: ["mobx"],
+        importLine: 'import { createCacheStore, createMobxBinding } from "media-cache";\nimport { makeAutoObservable, runInAction } from "mobx";',
+        setupCode: [
+          "// Sync into an observable - only the properties that actually changed",
+          "// are written, so autorun(() => cacheState.cacheMetrics.hitRate) does",
+          "// NOT fire on every download-progress tick.",
+          "const cacheStore = createCacheStore(cache);",
+          "class CacheState {",
+          "  cacheState = cacheStore.getSnapshot();",
+          "  cacheMetrics = cacheStore.getSnapshot().metrics;",
+          "  cacheDownloads = cacheStore.getSnapshot().downloads;",
+          "  constructor() { makeAutoObservable(this); }",
+          "}",
+          "const cacheState = new CacheState();",
+          "const unbind = createMobxBinding(cacheStore).syncToObservable(cacheState, runInAction);",
+        ].join("\n"),
+        description: "MobX binding - syncs the snapshot into your observable class, updating only changed properties. View-layer agnostic.",
+      },
+      {
+        id: "vuex",
+        label: "Vuex",
+        icon: "\uD83D\uDC9A",
+        packages: ["vuex"],
+        showWhen: (ctx) => ctx.platform === "vue",
+        importLine: 'import { createVuexPlugin } from "media-cache/vue";\nimport { createStore } from "vuex";',
+        setupCode: [
+          '// Registers a namespaced "mediaCache" module and keeps it in sync via',
+          "// granular mutations (DOWNLOAD_PROGRESS only patches downloads[key]).",
+          "const store = createStore({",
+          "  plugins: [createVuexPlugin(cache)],",
+          "});",
+          "// store.state.mediaCache.metrics / .downloads / .entries",
+        ].join("\n"),
+        description: "Vuex 4 plugin - self-registering namespaced mediaCache module with granular MEDIA_CACHE/* mutations",
+      },
+      {
+        id: "pinia",
+        label: "Pinia",
+        icon: "\uD83C\uDF4D",
+        packages: ["pinia"],
+        showWhen: (ctx) => ctx.platform === "vue",
+        importLine: 'import { createPiniaCacheStore } from "media-cache/vue";\nimport { defineStore } from "pinia";',
+        setupCode: [
+          "// Store definition with state (metrics / downloads / entries) and",
+          "// getters (hitRate / totalFiles / activeDownloads) prewired.",
+          "const cacheStoreDef = createPiniaCacheStore(cache);",
+          "export const useCacheStore = defineStore(cacheStoreDef.id, cacheStoreDef);",
+          "// in components: const cacheState = useCacheStore();",
+        ].join("\n"),
+        description: "Pinia store definition - mediaCache state plus hitRate / totalFiles / activeDownloads getters",
+      },
     ],
   },
   {
@@ -510,17 +623,14 @@ const REACT_HOOKS: HookDef[] = [
   {
     id: "useCachedMedia",
     label: "useCachedMedia",
-    description: "Resolves to a render-ready { src, version, loading, error, status, entry } - the everyday choice.",
+    description: "Resolves to a render-ready { src, version, loading, error, status, entry, cancel(), refresh() } - the everyday choice.",
     importLine: 'import { CacheProvider, useCachedMedia } from "media-cache/react";',
     render: () => `function CachedImage({ url }) {
   const { src, loading, error } = useCachedMedia(url);
   if (loading) return <div>Loading\u2026</div>;
   if (error) return <div>Failed: {error.message}</div>;
   return <img src={src ?? undefined} alt="" />;
-}
-
-// Wrap your tree once at the root:
-// <CacheProvider value={cache}><App /></CacheProvider>`,
+}`,
   },
   {
     id: "useCachedSrc",
@@ -732,9 +842,7 @@ const RN_HOOKS: HookDef[] = [
   }
 }
 
-export default withCachedMedia((p) => p.url)(Photo);
-
-// At the root: <CacheProvider value={backend}>\u2026</CacheProvider>`,
+export default withCachedMedia((p) => p.url)(Photo);`,
   },
 ];
 
@@ -958,6 +1066,60 @@ function hooksFor(platform: string): HookDef[] {
   }
 }
 
+/**
+ * The hooks picker is multi-select with a minimum of one: raw selections are
+ * filtered against the current platform's hook list (ids differ per
+ * framework), and an empty result falls back to the first (recommended) hook.
+ * Order follows the hook list, not click order, so snippets render stably.
+ */
+function selectedHookIds(ctx: ConfigContext): string[] {
+  const list = hooksFor(ctx.platform);
+  if (list.length === 0) return [];
+  const raw = ctx.multiSelections.hooks ?? [];
+  const valid = list.filter((h) => raw.includes(h.id)).map((h) => h.id);
+  return valid.length > 0 ? valid : [list[0].id];
+}
+
+function selectedHooks(ctx: ConfigContext): HookDef[] {
+  const ids = selectedHookIds(ctx);
+  return hooksFor(ctx.platform).filter((h) => ids.includes(h.id));
+}
+
+/**
+ * Merges `import { A } from "m";` + `import { B } from "m";` into a single
+ * `import { A, B } from "m";` line (deduped, first-appearance order). Lines
+ * that aren't plain named imports (e.g. `import * as hooks from ...`) pass
+ * through untouched. Input lines may contain several imports separated by
+ * newlines (some HookDef importLines do).
+ */
+function mergeImportLines(lines: string[]): string[] {
+  const NAMED = /^import \{ ([^}]+) \} from ("[^"]+");$/;
+  const named = new Map<string, { order: number; names: string[] }>();
+  const passthrough: Array<{ order: number; line: string }> = [];
+  let order = 0;
+  for (const raw of lines) {
+    for (const line of raw.split("\n")) {
+      const m = line.match(NAMED);
+      if (!m) {
+        if (!passthrough.some((p) => p.line === line)) passthrough.push({ order: order++, line });
+        continue;
+      }
+      const [, namesStr, mod] = m;
+      const entry = named.get(mod) ?? { order: order++, names: [] };
+      for (const n of namesStr.split(",").map((s) => s.trim()).filter(Boolean)) {
+        if (!entry.names.includes(n)) entry.names.push(n);
+      }
+      named.set(mod, entry);
+    }
+  }
+  return [
+    ...[...named.entries()].map(([mod, e]) => ({ order: e.order, line: `import { ${e.names.join(", ")} } from ${mod};` })),
+    ...passthrough,
+  ]
+    .sort((a, b) => a.order - b.order)
+    .map((e) => e.line);
+}
+
 // ─── Feature Sections (C++ / Native Core) ───────────────────────────────────
 
 const NATIVE_FEATURES: FeatureSection[] = [
@@ -1097,28 +1259,6 @@ public:
       { id: "stale-while-revalidate", label: "Stale-While-Revalidate" },
       { id: "cache-only", label: "Cache Only" },
       { id: "network-only", label: "Network Only" },
-    ],
-  },
-  {
-    id: "native-http",
-    label: "HTTP Backend",
-    icon: "\uD83C\uDF10",
-    mode: "one",
-    description: "Network layer for the C++ core",
-    choices: [
-      { id: "auto", label: "Auto (platform default)", isDefault: true, description: "NSURLSession on Apple, OkHttp on Android" },
-      { id: "nsurlsession", label: "NSURLSession", description: "Apple platforms" },
-      { id: "okhttp", label: "OkHttp", description: "Android / JVM" },
-      { id: "custom-http", label: "Custom", description: "Implement PlatformHttp in C++", interfaceCode: `class PlatformHttp {
-public:
-  virtual ~PlatformHttp() = default;
-  virtual HttpResponse get(
-    const std::string& url,
-    const HttpHeaders& headers,
-    int64_t rangeStart = -1,
-    int64_t rangeEnd = -1
-  ) = 0;
-};` },
     ],
   },
   {
@@ -1328,15 +1468,13 @@ const TOGGLE_FEATURES: ToggleOption[] = [
   },
   {
     id: "videoChunking",
-    label: "Video Chunking",
+    label: "Video Chunking & Chunk Eviction",
     icon: "\uD83E\uDE93",
     enabled: false,
-    description: "Store video in chunks for granular (chunk-level) eviction",
-    // Implemented in the C++ core (iOS / Android / desktop + hybrid native
-    // backends). The JS core accepts the config key but chunk-level
-    // eviction is not wired into its EvictionManager yet.
-    disabledWhen: (ctx) => isWebOnly(ctx),
-    disabledMessage: "C++ core only for now - JS-core chunk-level eviction is planned",
+    description:
+      "Store streamed video in evictable chunks so half-watched videos free space chunk-by-chunk. " +
+      "Available on every core: the web JS core has it built in (on by default for streamed video); " +
+      "the C++ core (iOS / Android / desktop / hybrid native backends) opts in via videoChunking.",
     children: [
       { id: "chunkSize", label: "Chunk Size (MB)", icon: "\uD83D\uDCCF", value: 2, min: 0.5, max: 20, step: 0.5, unit: "MB" },
     ],
@@ -1354,6 +1492,78 @@ const TOGGLE_FEATURES: ToggleOption[] = [
     ],
   },
 ];
+
+// ─── Video Chunking sub-options ─────────────────────────────────────────────
+//
+// Shown under the Video Chunking toggle when it is on. Both knobs exist on
+// every surface: cache-level `videoChunking.defaultEvictionGranularity` /
+// `defaultStorageMode` on the C++ core + all native SDKs, and cache-level
+// `videoStorageMode` + per-stream `evictionGranularity` on the web JS core.
+
+const VIDEO_EVICTION_GRANULARITY: FeatureSection = {
+  id: "videoEvictionGranularity",
+  label: "Eviction Granularity",
+  icon: "\uD83E\uDDE9",
+  mode: "one",
+  description: "What unit the eviction policy reclaims for streamed video",
+  choices: [
+    {
+      id: "chunk",
+      label: "Chunk",
+      isDefault: true,
+      description: "Reclaim space chunk-by-chunk under pressure - a half-watched video shrinks instead of vanishing (web default for streamed video)",
+    },
+    {
+      id: "video",
+      label: "Whole video",
+      description: "Evict the entire video as one unit (native default)",
+    },
+  ],
+};
+
+const VIDEO_STORAGE_MODE: FeatureSection = {
+  id: "videoStorageMode",
+  label: "Video Storage Shape",
+  icon: "\uD83D\uDCD0",
+  mode: "one",
+  description: "Physical on-disk layout for streamed video - decides whether chunk eviction reclaims real disk",
+  choices: [
+    {
+      id: "auto",
+      label: "Core default",
+      isDefault: true,
+      description: "Web: \"chunked\" fragments (chunk eviction frees real space). Native: \"sparse\" single file (chunk eviction is index-only - pick Segmented for real reclaim)",
+    },
+    {
+      id: "segmented",
+      label: "Segmented",
+      description: "Fixed-size segment files - chunk eviction deletes whole segments, real disk reclaim on every core (recommended pairing with chunk granularity on native)",
+    },
+    {
+      id: "chunked",
+      label: "Chunked",
+      // Web-JS-core storage shape (one fragment blob per chunk). Native cores
+      // only ship sparse/segmented, so hide it whenever a C++ backend exists.
+      showWhen: (ctx) => isJsCore(ctx) && !isHybrid(ctx),
+      description: "One fragment blob per chunk (web default) - chunk eviction frees real space",
+    },
+    {
+      id: "sparse",
+      label: "Sparse",
+      description: "Single file - fastest playback I/O. Chunk eviction is index-only on native; on the web it needs OPFS and forces whole-video eviction",
+    },
+  ],
+};
+
+/** Resolved Video Chunking knobs, shared by every generator. */
+function resolveVideoChunking(ctx: ConfigContext) {
+  return {
+    on: ctx.toggles.videoChunking === true,
+    chunkMb: ctx.numbers.chunkSize ?? 2,
+    granularity: (ctx.singleSelections.videoEvictionGranularity ?? "chunk") as "chunk" | "video",
+    storageMode: (ctx.singleSelections.videoStorageMode ?? "auto") as "auto" | "segmented" | "chunked" | "sparse",
+  };
+}
 
 // ─── Number Config ──────────────────────────────────────────────────────────
 
@@ -2664,26 +2874,26 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   }
 
   const fw = ctx.platform;
-  // The framework import mirrors the chosen hook from the (opt-in) Hooks
-  // section. When the user hasn't enabled hooks, fall back to a sensible
-  // default import per framework so the generated Init still compiles.
+  // Provider import - frameworks with a provider always wrap the app in it,
+  // so the import is unconditional (hooks and components resolve the cache
+  // from context). Hook imports for the selected hooks are merged in below.
+  const providerImports: Record<string, string> = {
+    react: 'import { CacheProvider } from "media-cache/react";',
+    preact: 'import { MediaCacheProvider } from "media-cache/preact";',
+    vue: 'import { createCachePlugin } from "media-cache/vue";',
+    solid: 'import { CacheProvider } from "media-cache/solid";',
+    angular: 'import { MediaCacheService, MEDIA_CACHE_TOKEN } from "media-cache/angular";',
+  };
+  if (providerImports[fw]) imports.push(providerImports[fw]);
   const hooksOn = ctx.toggles.hooksEnabled === true;
-  const hookList = hooksFor(fw);
-  const chosenHookId = ctx.singleSelections.hook;
-  const chosenHook = hookList.find((h) => h.id === chosenHookId) ?? hookList[0];
-  if (hooksOn && chosenHook?.importLine) {
-    imports.push(chosenHook.importLine);
-  } else {
-    const fwMap: Record<string, string> = {
-      react: 'import { CacheProvider } from "media-cache/react";',
-      vue: 'import { createCachePlugin } from "media-cache/vue";',
-      angular: 'import { MediaCacheService } from "media-cache/angular";',
-      svelte: 'import { MediaCache } from "media-cache";',
-      solid: 'import { MediaCache } from "media-cache";',
-      preact: 'import { CacheProvider } from "media-cache/preact";',
-    };
-    if (fwMap[fw]) imports.push(fwMap[fw]);
+  if (hooksOn) {
+    for (const h of selectedHooks(ctx)) {
+      if (h.importLine) imports.push(h.importLine);
+    }
   }
+  const mergedImports = mergeImportLines(imports);
+  imports.length = 0;
+  imports.push(...mergedImports);
   if (fw === "preact") pkgs.add("preact");
 
   const name = getText(ctx, "name");
@@ -2775,9 +2985,28 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
 
   configLines.push(...buildIndexTuningEntry(ctx, "js", 2, opts));
 
-  // proactiveSweep / idleCacheDecay / videoChunking are C++-core-only
-  // (background scheduling / chunk eviction). This generator only serves
-  // web-only stacks, where those toggles are disabled - nothing to emit.
+  // proactiveSweep / idleCacheDecay are C++-core-only (background
+  // scheduling). This generator only serves web-only stacks, where those
+  // toggles are disabled - nothing to emit for them.
+
+  // Video chunking on the web core is built in: streamed video is stored as
+  // per-chunk fragments ("chunked") and evicted chunk-by-chunk by default.
+  // The knobs are `videoStorageMode` (cache-level, below) and the per-stream
+  // `evictionGranularity` (see the stream() options in Usage).
+  {
+    const vc = resolveVideoChunking(ctx);
+    if (vc.on) {
+      if (vc.storageMode === "segmented") {
+        configLines.push(`  videoStorageMode: "segmented", // fixed-size segment files - chunk eviction deletes whole segments`);
+      } else if (vc.storageMode === "sparse") {
+        configLines.push(`  videoStorageMode: "sparse", // single OPFS file - forces whole-video eviction (no per-range deletes)`);
+      } else {
+        configLines.push(`  videoStorageMode: "chunked", // default - one fragment per chunk, chunk eviction frees real space`);
+      }
+    } else if (opts.verbose) {
+      configLines.push(`  // videoStorageMode: "chunked", // default - streamed video is chunked with chunk-level eviction built in`);
+    }
+  }
 
   if (ctx.toggles.memoryReadCache) {
     const memMb = ctx.numbers.memoryReadCacheMB ?? 50;
@@ -2811,14 +3040,83 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   if (ctx.toggles.serviceWorker) {
     initLines.push(
       "",
-      '// Register the Service Worker',
-      'import { registerServiceWorker } from "media-cache/sw-register";',
-      'await registerServiceWorker("/sw.js", { scope: "/" });',
+      "// Register the Service Worker - cached bytes are then served straight to",
+      "// the browser's decoders at the ORIGINAL URL (no blob URLs, no memory pinning).",
+      'import { registerMediaCacheSW } from "media-cache/sw-register";',
+      'await registerMediaCacheSW("/media-cache-sw.js", { waitForControl: true });',
     );
-    sw = `import { createCacheHandler } from "media-cache/sw";
+    sw = `import { createMediaCacheSWHandler } from "media-cache/sw";
 
-const handler = createCacheHandler({ cacheName: "my-cache" });
-self.addEventListener("fetch", (e) => handler.handleFetch(e));`;
+const handler = createMediaCacheSWHandler({
+  cacheName: "media-cache", // must match the CacheApiStorageAdapter bucket
+});
+
+self.addEventListener("fetch", handler);
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`;
+  }
+
+  // Provider wiring - frameworks with a provider always wrap the app in it
+  // so hooks / components / services resolve the cache from context.
+  const providerBlocks: Record<string, string[]> = {
+    react: [
+      "// Wrap your app once at the root - hooks and components resolve the",
+      "// cache from the nearest <CacheProvider>.",
+      'createRoot(document.getElementById("root")).render(',
+      "  <CacheProvider value={cache}>",
+      "    <App />",
+      "  </CacheProvider>,",
+      ");",
+    ],
+    preact: [
+      "// Wrap your app once at the root - components and HOCs resolve the cache",
+      "// from the nearest <MediaCacheProvider>. (The bare hooks also accept the",
+      "// cache instance directly as their first argument.)",
+      "render(",
+      "  <MediaCacheProvider value={cache}>",
+      "    <App />",
+      "  </MediaCacheProvider>,",
+      '  document.getElementById("app"),',
+      ");",
+    ],
+    vue: [
+      "// Install the cache plugin once at the root - composables resolve it",
+      "// via useMediaCache() / the injected context.",
+      "const app = createApp(App);",
+      "app.use(createCachePlugin(cache));",
+      'app.mount("#app");',
+    ],
+    solid: [
+      "// Wrap your app once at the root - primitives resolve the cache from",
+      "// the nearest <CacheProvider>.",
+      "render(",
+      "  () => (",
+      "    <CacheProvider value={cache}>",
+      "      <App />",
+      "    </CacheProvider>",
+      "  ),",
+      '  document.getElementById("root"),',
+      ");",
+    ],
+    svelte: [
+      "// Svelte has no provider component - the store factories take the cache",
+      "// instance directly. Export it from this module and import it anywhere:",
+      "export { cache };",
+    ],
+    angular: [
+      "// Provide the SAME instance app-wide - components inject MediaCacheService",
+      "// (Observables) or the raw cache via MEDIA_CACHE_TOKEN:",
+      "bootstrapApplication(AppComponent, {",
+      "  providers: [",
+      "    { provide: MEDIA_CACHE_TOKEN, useValue: cache },",
+      "    { provide: MediaCacheService, useFactory: () => new MediaCacheService(cache) },",
+      "  ],",
+      "});",
+      "// (Or create + provide in one step: providers: [provideMediaCache({ ...config })])",
+    ],
+  };
+  if (providerBlocks[fw]) {
+    initLines.push("", ...providerBlocks[fw]);
   }
 
   const init = initLines.join("\n");
@@ -2877,6 +3175,15 @@ function jsImageUsage(ctx: ConfigContext, verbose: boolean): string {
 /** StreamOptions block shared by the video usage snippets. */
 function jsStreamOptions(ctx: ConfigContext, verbose: boolean, indent = "  "): string {
   const v = resolveVideoNumbers(ctx);
+  const vc = resolveVideoChunking(ctx);
+  // Per-stream eviction granularity (web core): "chunk" is the default for
+  // chunked/segmented storage; only a "video" override needs an explicit line.
+  const granularityLine =
+    vc.on && vc.granularity === "video"
+      ? `${indent}evictionGranularity: "video",   // evict this video as one unit (default: "chunk")`
+      : verbose
+        ? `${indent}// evictionGranularity: "chunk", // default - evicted chunk-by-chunk under pressure`
+        : undefined;
   if (!verbose) {
     const lines = [
       `${indent}mimeType: 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"', // required for MSE`,
@@ -2885,6 +3192,7 @@ function jsStreamOptions(ctx: ConfigContext, verbose: boolean, indent = "  "): s
     if (!v.fetchAheadAtDefault) {
       lines.push(`${indent}fetchAheadSeconds: ${v.fetchAhead},          // sliding window ahead of the playhead`);
     }
+    if (granularityLine) lines.push(granularityLine);
     return lines.join("\n");
   }
   return [
@@ -2893,6 +3201,7 @@ function jsStreamOptions(ctx: ConfigContext, verbose: boolean, indent = "  "): s
     `${indent}// prefetchBytes: 2 * 1024 * 1024, // byte-based head warm - wins over prefetchSeconds`,
     `${indent}fetchAheadSeconds: ${v.fetchAhead},          // ${v.fetchAheadAtDefault ? "default - " : ""}sliding window ahead of the playhead`,
     `${indent}downloadMode: "progressive",    // default - "full" downloads everything up front`,
+    ...(granularityLine ? [granularityLine] : []),
     `${indent}// bitrate: "2500k",            // HLS/DASH only - caps ABR + picks the warmed rendition`,
     `${indent}// format: "hls",               // HLS/DASH only - sniffed from .m3u8/.mpd otherwise`,
   ].join("\n");
@@ -3012,15 +3321,15 @@ function jsVideoUsage(ctx: ConfigContext, verbose: boolean): string {
 }
 
 function generateJsUsageCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): string {
-  // Hook-driven path: the user opted into the Hooks section and picked
-  // a specific reactive primitive. We render the example block defined
-  // by that hook so the snippet always matches the picker.
+  // Hook-driven path: hooks are on by default for frameworks that ship
+  // reactive primitives - every selected hook renders its example block so
+  // the snippet always matches the picker. With hooks off, the imperative
+  // cache.get() Handle API is shown instead.
   const hooksOn = ctx.toggles.hooksEnabled === true;
-  const list = hooksFor(ctx.platform);
-  const chosen = list.find((h) => h.id === ctx.singleSelections.hook);
+  const chosen = hooksOn ? selectedHooks(ctx) : [];
 
-  const media = hooksOn && chosen
-    ? chosen.render(opts.verbose)
+  const media = chosen.length > 0
+    ? chosen.map((h) => `// \u2500\u2500 ${h.label} \u2500\u2500\n${h.render(opts.verbose)}`).join("\n\n")
     : jsImageUsage(ctx, opts.verbose);
 
   // Every stack gets the video streaming block - streaming first is the
@@ -3747,11 +4056,31 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     } else if (opts.verbose) {
       swiftLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
     }
-    if (ctx.toggles.videoChunking) {
-      const chunkMb = ctx.numbers.chunkSize ?? 2;
-      swiftLines.push(`    videoChunking: VideoChunkingConfig(enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)}), // ${chunkMb} MB chunks`);
-    } else if (opts.verbose) {
-      swiftLines.push(`    // videoChunking: off by default - chunked video entries with per-chunk eviction`);
+    {
+      const vc = resolveVideoChunking(ctx);
+      if (vc.on) {
+        swiftLines.push(
+          `    videoChunking: VideoChunkingConfig(`,
+          `      enabled: true,`,
+          `      chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${vc.chunkMb} MB eviction unit`,
+          vc.granularity === "chunk"
+            ? `      defaultEvictionGranularity: "chunk", // reclaim chunk-by-chunk under pressure`
+            : `      defaultEvictionGranularity: "video", // default - evict whole videos`,
+        );
+        if (vc.storageMode === "segmented") {
+          swiftLines.push(`      defaultStorageMode: "segmented", // segment files - chunk eviction reclaims real disk`);
+        } else if (vc.storageMode === "sparse") {
+          swiftLines.push(`      defaultStorageMode: "sparse", // default - single file, chunk reclaim is index-only`);
+        } else if (opts.verbose) {
+          swiftLines.push(`      // defaultStorageMode: "sparse", // default - pick "segmented" for real disk reclaim per chunk`);
+        }
+        if (vc.granularity === "chunk" && vc.storageMode !== "segmented") {
+          swiftLines.push(`      // tip: pair chunk eviction with defaultStorageMode: "segmented" so evicted chunks free real disk`);
+        }
+        swiftLines.push(`    ),`);
+      } else if (opts.verbose) {
+        swiftLines.push(`    // videoChunking: off by default - store streamed video in chunks and evict chunk-by-chunk (chunkSizeBytes / defaultEvictionGranularity / defaultStorageMode)`);
+      }
     }
     if (cacheResolverOn(ctx)) {
       swiftLines.push(
@@ -3907,11 +4236,31 @@ player.play()`,
     } else if (opts.verbose) {
       ktLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
     }
-    if (ctx.toggles.videoChunking) {
-      const chunkMb = ctx.numbers.chunkSize ?? 2;
-      ktLines.push(`    videoChunking = VideoChunkingConfig(enabled = true, chunkSizeBytes = ${Math.round(chunkMb * 1024 * 1024)}L), // ${chunkMb} MB chunks`);
-    } else if (opts.verbose) {
-      ktLines.push(`    // videoChunking: off by default - chunked video entries with per-chunk eviction`);
+    {
+      const vc = resolveVideoChunking(ctx);
+      if (vc.on) {
+        ktLines.push(
+          `    videoChunking = VideoChunkingConfig(`,
+          `        enabled = true,`,
+          `        chunkSizeBytes = ${Math.round(vc.chunkMb * 1024 * 1024)}L, // ${vc.chunkMb} MB eviction unit`,
+          vc.granularity === "chunk"
+            ? `        defaultEvictionGranularity = "chunk", // reclaim chunk-by-chunk under pressure`
+            : `        defaultEvictionGranularity = "video", // default - evict whole videos`,
+        );
+        if (vc.storageMode === "segmented") {
+          ktLines.push(`        defaultStorageMode = "segmented", // segment files - chunk eviction reclaims real disk`);
+        } else if (vc.storageMode === "sparse") {
+          ktLines.push(`        defaultStorageMode = "sparse", // default - single file, chunk reclaim is index-only`);
+        } else if (opts.verbose) {
+          ktLines.push(`        // defaultStorageMode = "sparse", // default - pick "segmented" for real disk reclaim per chunk`);
+        }
+        if (vc.granularity === "chunk" && vc.storageMode !== "segmented") {
+          ktLines.push(`        // tip: pair chunk eviction with defaultStorageMode = "segmented" so evicted chunks free real disk`);
+        }
+        ktLines.push(`    ),`);
+      } else if (opts.verbose) {
+        ktLines.push(`    // videoChunking: off by default - store streamed video in chunks and evict chunk-by-chunk (chunkSizeBytes / defaultEvictionGranularity / defaultStorageMode)`);
+      }
     }
     if (cacheResolverOn(ctx)) {
       ktLines.push(
@@ -4037,12 +4386,29 @@ player.play()`,
   } else if (opts.verbose) {
     cppExtras.push(`// config.idle_decay_enabled - off by default - shrink the budget while the app is idle`);
   }
-  if (ctx.toggles.videoChunking) {
-    const chunkMb = ctx.numbers.chunkSize ?? 2;
-    cppExtras.push(`config.video_chunking_enabled = 1;`);
-    cppExtras.push(`config.video_chunk_size_bytes = ${Math.round(chunkMb * 1024 * 1024)}; // ${chunkMb} MB chunks`);
-  } else if (opts.verbose) {
-    cppExtras.push(`// config.video_chunking_enabled - off by default - chunked video entries with per-chunk eviction`);
+  {
+    const vc = resolveVideoChunking(ctx);
+    if (vc.on) {
+      cppExtras.push(`config.video_chunking_enabled = 1;`);
+      cppExtras.push(`config.video_chunk_size_bytes = ${Math.round(vc.chunkMb * 1024 * 1024)}; // ${vc.chunkMb} MB eviction unit`);
+      cppExtras.push(
+        vc.granularity === "chunk"
+          ? `config.video_chunk_default_eviction_granularity = "chunk"; // reclaim chunk-by-chunk under pressure`
+          : `config.video_chunk_default_eviction_granularity = "video"; // default - evict whole videos`,
+      );
+      if (vc.storageMode === "segmented") {
+        cppExtras.push(`config.video_default_storage_mode = "segmented"; // segment files - chunk eviction reclaims real disk`);
+      } else if (vc.storageMode === "sparse") {
+        cppExtras.push(`config.video_default_storage_mode = "sparse"; // default - single file, chunk reclaim is index-only`);
+      } else if (opts.verbose) {
+        cppExtras.push(`// config.video_default_storage_mode - default "sparse"; set "segmented" for real disk reclaim per chunk`);
+      }
+      if (vc.granularity === "chunk" && vc.storageMode !== "segmented") {
+        cppExtras.push(`// tip: pair chunk eviction with video_default_storage_mode = "segmented" so evicted chunks free real disk`);
+      }
+    } else if (opts.verbose) {
+      cppExtras.push(`// config.video_chunking_enabled - off by default - store streamed video in chunks and evict chunk-by-chunk`);
+    }
   }
   if (cacheResolverOn(ctx)) {
     cppExtras.push(
@@ -4275,9 +4641,27 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       if (ctx.toggles.idleDecay) {
         lines.push(`${indent}idleCacheDecay: { enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024 },`);
       }
-      if (ctx.toggles.videoChunking) {
-        const chunkMb = ctx.numbers.chunkSize ?? 2;
-        lines.push(`${indent}videoChunking: { enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)} }, // ${chunkMb} MB chunks`);
+      {
+        const vc = resolveVideoChunking(ctx);
+        if (vc.on) {
+          const fields = [
+            `enabled: true`,
+            `chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}`,
+            `defaultEvictionGranularity: "${vc.granularity}"`,
+          ];
+          if (vc.storageMode === "segmented" || vc.storageMode === "sparse") {
+            fields.push(`defaultStorageMode: "${vc.storageMode}"`);
+          }
+          const note =
+            vc.granularity === "chunk"
+              ? vc.storageMode === "segmented"
+                ? `${vc.chunkMb} MB chunks, evicted chunk-by-chunk (segment files free real disk)`
+                : `${vc.chunkMb} MB chunks, evicted chunk-by-chunk (pick defaultStorageMode: "segmented" for real disk reclaim)`
+              : `${vc.chunkMb} MB chunks, whole-video eviction`;
+          lines.push(`${indent}videoChunking: { ${fields.join(", ")} }, // ${note}`);
+        } else if (opts.verbose) {
+          lines.push(`${indent}// videoChunking: off by default - store streamed video in chunks and evict chunk-by-chunk`);
+        }
       }
       return lines;
     };
@@ -4407,6 +4791,93 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     if (iosActive) backendLines.push(ctx.singleSelections.iosBackend === "js" ? jsBackendBlock("ios") : nativeBackendBlock("ios"));
     if (androidActive) backendLines.push(ctx.singleSelections.androidBackend === "js" ? jsBackendBlock("android") : nativeBackendBlock("android"));
 
+    // Service Worker (web target only): serves cached bytes at the original
+    // URL - no blob URLs pinning payloads in memory. Native iOS / Android
+    // builds tree-shake the helper away.
+    const rnSw = webActive && ctx.toggles.serviceWorker;
+    let rnSwFile: string | undefined;
+    const rnSwLines: string[] = [];
+    if (rnSw) {
+      coreImports.push(
+        `import { Platform } from "react-native";`,
+        `import { setupWebServiceWorker } from "media-cache-react-native";`,
+      );
+      rnSwLines.push(
+        "",
+        "// Web target: register the media-cache Service Worker (recommended -",
+        "// eliminates blob URL memory overhead; everything works without it too).",
+        `if (Platform.OS === "web") {`,
+        `  await setupWebServiceWorker({ scriptUrl: "/media-cache-sw.js" });`,
+        `}`,
+      );
+      rnSwFile = `import { createMediaCacheSWHandler } from "media-cache/sw";
+
+const handler = createMediaCacheSWHandler({
+  cacheName: "media-cache", // must match the web storage bucket
+});
+
+self.addEventListener("fetch", handler);
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`;
+    }
+
+    // State binding (opt-in). `createBackendCacheStore` bridges backend
+    // events (JS or native C++) into the same generic CacheStore that all
+    // the state adapters consume - identical wiring on every backend.
+    const rnStateLines: string[] = [];
+    if (ctx.toggles.stateEnabled === true) {
+      const binding = ctx.singleSelections.state ?? "cache-store";
+      coreImports.push(`import { createBackendCacheStore${
+        binding === "redux" ? ", createReduxBinding, mediaCacheReducer"
+        : binding === "zustand" ? ", createZustandSlice"
+        : binding === "mobx" ? ", createMobxBinding"
+        : ""
+      } } from "media-cache/react-native";`);
+      rnStateLines.push("", "// State binding - native cache events land in the CacheStore snapshot");
+      rnStateLines.push("const cacheStore = createBackendCacheStore(cache);");
+      if (binding === "redux") {
+        pkgs.add("@reduxjs/toolkit");
+        coreImports.push(`import { configureStore } from "@reduxjs/toolkit";`);
+        rnStateLines.push(
+          "const reduxStore = configureStore({",
+          "  reducer: { mediaCache: mediaCacheReducer /* , ...your reducers */ },",
+          "});",
+          "const unbind = createReduxBinding(cacheStore).syncToRedux(reduxStore.dispatch);",
+          "// select: state.mediaCache.downloads / .entries / .metrics / .queue",
+        );
+      } else if (binding === "zustand") {
+        pkgs.add("zustand");
+        coreImports.push(`import { create } from "zustand";`);
+        rnStateLines.push(
+          "const useAppStore = create((set) => ({",
+          "  ...createZustandSlice(cacheStore)(set),",
+          "  // ...your other slices",
+          "}));",
+          "// const downloads = useAppStore((s) => s.cacheDownloads);",
+        );
+      } else if (binding === "mobx") {
+        pkgs.add("mobx");
+        coreImports.push(`import { makeAutoObservable, runInAction } from "mobx";`);
+        rnStateLines.push(
+          "class CacheState {",
+          "  cacheState = cacheStore.getSnapshot();",
+          "  cacheMetrics = cacheStore.getSnapshot().metrics;",
+          "  cacheDownloads = cacheStore.getSnapshot().downloads;",
+          "  constructor() { makeAutoObservable(this); }",
+          "}",
+          "const cacheState = new CacheState();",
+          "const unbind = createMobxBinding(cacheStore).syncToObservable(cacheState, runInAction);",
+        );
+      } else {
+        rnStateLines.push(
+          "const unsubscribe = cacheStore.subscribe(() => {",
+          "  const snap = cacheStore.getSnapshot();",
+          "  console.log(snap.metrics.hitRate, snap.activeCount);",
+          "});",
+        );
+      }
+    }
+
     const initCode = [
       ...coreImports,
       "",
@@ -4417,6 +4888,18 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       ...backendLines,
       "  },",
       "});",
+      ...rnSwLines,
+      ...rnStateLines,
+      "",
+      "// Wrap your app once at the root - hooks and components resolve the",
+      "// backend from the nearest <CacheProvider>.",
+      "export default function Root() {",
+      "  return (",
+      "    <CacheProvider value={cache}>",
+      "      <App />",
+      "    </CacheProvider>",
+      "  );",
+      "}",
     ].join("\n");
 
     const rnVnum = resolveVideoNumbers(ctx);
@@ -4431,12 +4914,23 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     return {
       install: `npm install ${[...pkgs].join(" ")}`,
       init: initCode,
-      usage: `// Wrap your app with CacheProvider:
-// <CacheProvider value={cache}><App /></CacheProvider>
-
-// Image / file
-const result = await cache.get(${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}"); // stable cache key - resolveSignedUrl mints the URL` : `"https://cdn.example.com/image.jpg");`}
-console.log(result.src);          // file:// (native) or blob URL (web)
+      usage: `${(() => {
+        // Hook style (default) vs bare backend get() - mirrors the Hooks picker.
+        if (ctx.toggles.hooksEnabled === true) {
+          return selectedHooks(ctx)
+            .map((h) => [
+              `// \u2500\u2500 ${h.label} \u2500\u2500`,
+              ...(h.importLine ? [h.importLine] : []),
+              h.render(opts.verbose),
+            ].join("\n"))
+            .join("\n\n");
+        }
+        return [
+          `// Image / file - imperative backend API (hooks disabled)`,
+          `const result = await cache.get(${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}"); // stable cache key - resolveSignedUrl mints the URL` : `"https://cdn.example.com/image.jpg");`}`,
+          `console.log(result.src);          // file:// (native) or blob URL (web)`,
+        ].join("\n");
+      })()}
 
 // Video, stream-while-cache \u2014 <StreamingVideo> drives ExoPlayer / AVPlayer
 // (native) or MSE (web) through the cache while it fills behind the playhead:
@@ -4463,6 +4957,7 @@ function Player({ url }) {
   return loading ? <Spinner /> : <Video source={{ uri: src }} controls />;
 }`,
       perItem: generatePerItemCode(ctx, opts),
+      sw: rnSwFile,
     };
   }
 
@@ -4569,11 +5064,31 @@ function Player({ url }) {
     } else if (opts.verbose) {
       flutterLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
     }
-    if (ctx.toggles.videoChunking) {
-      const chunkMb = ctx.numbers.chunkSize ?? 2;
-      flutterLines.push(`    videoChunking: const VideoChunkingConfig(enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)}), // ${chunkMb} MB chunks`);
-    } else if (opts.verbose) {
-      flutterLines.push(`    // videoChunking: off by default - chunked video entries with per-chunk eviction`);
+    {
+      const vc = resolveVideoChunking(ctx);
+      if (vc.on) {
+        flutterLines.push(
+          `    videoChunking: const VideoChunkingConfig(`,
+          `      enabled: true,`,
+          `      chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${vc.chunkMb} MB eviction unit`,
+          vc.granularity === "chunk"
+            ? `      defaultEvictionGranularity: 'chunk', // reclaim chunk-by-chunk under pressure`
+            : `      defaultEvictionGranularity: 'video', // default - evict whole videos`,
+        );
+        if (vc.storageMode === "segmented") {
+          flutterLines.push(`      defaultStorageMode: 'segmented', // segment files - chunk eviction reclaims real disk`);
+        } else if (vc.storageMode === "sparse") {
+          flutterLines.push(`      defaultStorageMode: 'sparse', // default - single file, chunk reclaim is index-only`);
+        } else if (opts.verbose) {
+          flutterLines.push(`      // defaultStorageMode: 'sparse', // default - pick 'segmented' for real disk reclaim per chunk`);
+        }
+        if (vc.granularity === "chunk" && vc.storageMode !== "segmented") {
+          flutterLines.push(`      // tip: pair chunk eviction with defaultStorageMode: 'segmented' so evicted chunks free real disk`);
+        }
+        flutterLines.push(`    ),`);
+      } else if (opts.verbose) {
+        flutterLines.push(`    // videoChunking: off by default - store streamed video in chunks and evict chunk-by-chunk (chunkSizeBytes / defaultEvictionGranularity / defaultStorageMode)`);
+      }
     }
     if (cacheResolverOn(ctx)) {
       flutterLines.push(
@@ -4724,11 +5239,28 @@ await controller.initialize();
     } else if (opts.verbose) {
       ionicLines.push(`  // idleCacheDecay: off by default - shrink the budget while the app is idle (native only)`);
     }
-    if (ctx.toggles.videoChunking) {
-      const chunkMb = ctx.numbers.chunkSize ?? 2;
-      ionicLines.push(`  videoChunking: { enabled: true, chunkSizeBytes: ${Math.round(chunkMb * 1024 * 1024)} }, // ${chunkMb} MB chunks (native only)`);
-    } else if (opts.verbose) {
-      ionicLines.push(`  // videoChunking: off by default - chunked video entries with per-chunk eviction (native only)`);
+    {
+      const vc = resolveVideoChunking(ctx);
+      if (vc.on) {
+        const fields = [
+          `enabled: true`,
+          `chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}`,
+          `defaultEvictionGranularity: '${vc.granularity}'`,
+        ];
+        // Capacitor names the storage-shape field `videoStorageMode` (not
+        // `defaultStorageMode` like the other SDKs).
+        if (vc.storageMode === "segmented" || vc.storageMode === "sparse") {
+          fields.push(`videoStorageMode: '${vc.storageMode}'`);
+        }
+        ionicLines.push(`  videoChunking: { ${fields.join(", ")} }, // ${vc.chunkMb} MB chunks${vc.granularity === "chunk" ? ", evicted chunk-by-chunk" : ""}`);
+        if (vc.granularity === "chunk" && vc.storageMode !== "segmented") {
+          ionicLines.push(`  // tip (native): pair chunk eviction with videoStorageMode: 'segmented' so evicted chunks free real disk`);
+        }
+        ionicLines.push(`  // web builds: chunked storage + chunk-level eviction are built into the JS core (on by default for streamed video)`);
+      } else if (opts.verbose) {
+        ionicLines.push(`  // videoChunking: native opt-in - store streamed video in chunks and evict chunk-by-chunk`);
+        ionicLines.push(`  // (web builds already chunk streamed video and evict chunk-by-chunk by default)`);
+      }
     }
     const ionicRetry = buildRetryEntry(ctx, "js", 2, opts);
     if (ionicRetry) ionicLines.push(ionicRetry);
@@ -4746,6 +5278,24 @@ await controller.initialize();
       ionicLines.push(`  // resolveSignedUrl: async (key) => ({ url, expiresAt }), // default off - for content behind signed URLs`);
     }
     ionicLines.push(...buildIndexTuningEntry(ctx, "js", 2, opts));
+    // Service Worker (web builds only): `MediaCache.create()` registers it
+    // when `web.serviceWorker` is set - cached bytes are then served at the
+    // original URL with no blob URL memory overhead. Native ignores it.
+    const ionicSw = ctx.targetPlatforms.includes("web") && ctx.toggles.serviceWorker;
+    const ionicSwEntry = ionicSw
+      ? `\n      // Recommended: the SW serves cached bytes at the original URL -\n      // no blob URLs pinning payloads in memory (everything works without it too).\n      serviceWorker: { scriptUrl: '/media-cache-sw.js', waitForControl: true },`
+      : "";
+    const ionicSwFile = ionicSw
+      ? `import { createMediaCacheSWHandler } from "media-cache/sw";
+
+const handler = createMediaCacheSWHandler({
+  cacheName: ${JSON.stringify(cacheName ?? "ionic-cache")}, // must match web.cacheName
+});
+
+self.addEventListener("fetch", handler);
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`
+      : undefined;
     return {
       install: "npm install capacitor-media-cache",
       // The Capacitor binding follows the plugin convention: every
@@ -4765,7 +5315,7 @@ ${ionicLines.join("\n")}
     // CacheConfig basePath instead.
     web: {
       storageType: '${["cache-api", "indexeddb", "opfs"].includes(ctx.singleSelections.storageWeb ?? "") ? ctx.singleSelections.storageWeb : "indexeddb"}',
-      cacheName: ${JSON.stringify(cacheName ?? "ionic-cache")},
+      cacheName: ${JSON.stringify(cacheName ?? "ionic-cache")},${ionicSwEntry}
     },
   },
 });`,
@@ -4810,6 +5360,7 @@ await MediaCache.prefetchStream({
   options: { prefetchSeconds: ${ionVnum.prefetch} },
 });`,
       perItem: generatePerItemCode(ctx, opts),
+      sw: ionicSwFile,
     };
   }
 
@@ -5934,8 +6485,10 @@ export function buildDefaultSingleSelections(): Record<string, string> {
   defaults.httpBackoff = HTTP_RETRY_DEFAULTS.backoff;
   defaults.transportBackoff = TRANSPORT_RETRY_DEFAULTS.backoff;
   defaults.indexPersistenceMode = INDEX_TUNING_DEFAULTS.mode;
-  // Default hook - only visible once `hooksEnabled` is on.
-  defaults.hook = "useCachedMedia";
+  // Video chunking sub-options (visible when the toggle is on). Chunk
+  // granularity is the point of enabling the feature, so it's the default.
+  defaults.videoEvictionGranularity = "chunk";
+  defaults.videoStorageMode = "auto";
   return defaults;
 }
 
@@ -5953,7 +6506,9 @@ export function buildDefaultToggles(): Record<string, boolean> {
   t.ignoreServerHeaders = false;
   t.includeQueryString = true;
   t.debug = false;
-  t.serviceWorker = false;
+  // Strongly recommended on the web: the SW serves cached bytes straight to
+  // the browser's decoders - no blob URLs pinning payloads in memory.
+  t.serviceWorker = true;
   // Two independent retry lanes - defaults mirror the core.
   t.httpRetryEnabled = HTTP_RETRY_DEFAULTS.enabled;
   t.httpPerStatusExample = false;
@@ -5964,10 +6519,13 @@ export function buildDefaultToggles(): Record<string, boolean> {
   t.indexFlushOnHidden = INDEX_TUNING_DEFAULTS.flushOnHidden;
   t.indexShared = INDEX_TUNING_DEFAULTS.shared;
   t.indexReadThrough = INDEX_TUNING_DEFAULTS.readThrough;
-  // Opt-in section gates - both off by default.
-  // - hooksEnabled drives the framework Hooks picker + the Usage snippet
-  // - stateEnabled drives the State Management picker
-  t.hooksEnabled = false;
+  // Section gates.
+  // - hooksEnabled drives the framework Hooks picker + the Usage snippet.
+  //   On by default: frameworks that ship reactive primitives should show
+  //   the idiomatic hook style; flip off for the bare cache.get() Handle API.
+  //   (Ignored by stacks without hooks - vanilla JS, native, Flutter, Ionic.)
+  // - stateEnabled drives the State Management picker - off by default.
+  t.hooksEnabled = true;
   t.stateEnabled = false;
   return t;
 }
@@ -6134,6 +6692,9 @@ export const TEMPLATES: ConfigTemplate[] = [
     ],
     platform: "ios",
     toggles: { videoChunking: true, proactiveSweep: true },
+    // Segmented storage so chunk eviction deletes whole segment files -
+    // real disk reclaim (sparse would only reclaim in the index).
+    singleSelections: { videoStorageMode: "segmented" },
     numbers: { maxSize: 1000, chunkSize: 2 },
   },
   {
@@ -6149,7 +6710,7 @@ export const TEMPLATES: ConfigTemplate[] = [
       "Cache-first strategy",
     ],
     platform: "vanilla",
-    toggles: { memoryReadCache: true },
+    toggles: { memoryReadCache: true, serviceWorker: false },
     numbers: { maxSize: 200, memoryReadCacheMB: 50 },
   },
 ];
@@ -6162,6 +6723,9 @@ export function ConfiguratorPage() {
 
   const [multiSelections, setMultiSelections] = useState<Record<string, string[]>>({
     video: [],
+    // Multi-select hooks picker (min 1). Ids are filtered per platform in
+    // selectedHookIds(); invalid ids fall back to the first hook in the list.
+    hooks: ["useCachedMedia"],
   });
 
   const [toggles, setToggles] = useState<Record<string, boolean>>(buildDefaultToggles);
@@ -6284,7 +6848,7 @@ export function ConfiguratorPage() {
         return { panel: "perItem", linePattern: map[fieldId] };
       }
       // Hook selection drives the Usage panel.
-      if (fieldId === "hook" || fieldId === "hooksEnabled") {
+      if (fieldId === "hooks" || fieldId === "hooksEnabled") {
         return { panel: "usage" };
       }
       // Streaming session knobs surface in the Usage snippet.
@@ -6320,8 +6884,8 @@ export function ConfiguratorPage() {
         indexStaleMs: "(staleMs|index_tuning)",
         http: "(request[: =]|axios|ky|got)",
         logger: "(debug|logger)",
-        state: "(createCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer)",
-        stateEnabled: "(createCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer)",
+        state: "(createCacheStore|createBackendCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer|createVuexPlugin|createPiniaCacheStore)",
+        stateEnabled: "(createCacheStore|createBackendCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer|createVuexPlugin|createPiniaCacheStore)",
         mobileLocation: "(basePath|base_path|cacheDir|CachesDirectory|filesDir|TemporaryDirectory|DocumentsDirectory|ApplicationSupportDirectory)",
         name: "^\\s*name[: =]",
         basePath: "(basePath|base_path)",
@@ -6341,8 +6905,10 @@ export function ConfiguratorPage() {
         idleDecay: "(idleCacheDecay|idle_cache_decay)",
         idleHalfLife: "(halfLifeDays|half_life_days)",
         idleMinBudget: "(minBudgetBytes|min_budget_bytes)",
-        videoChunking: "(videoChunking|video_chunking)",
+        videoChunking: "(videoChunking|video_chunking|videoStorageMode)",
         chunkSize: "(chunkSizeBytes|chunk_size_bytes)",
+        videoEvictionGranularity: "(EvictionGranularity|eviction_granularity)",
+        videoStorageMode: "(StorageMode|storage_mode)",
         memoryReadCache: "(memoryReadCache)",
         memoryReadCacheMB: "(memoryReadCache)",
         httpRetryEnabled: "(http[: =]|\"http\")",
@@ -6360,7 +6926,7 @@ export function ConfiguratorPage() {
         transportBackoffDelayMs: "(backoffDelayMs)",
         transportMaxBackoffDelayMs: "(maxBackoffDelayMs)",
         transportBackoffJitter: "(backoffJitter)",
-        serviceWorker: "(registerServiceWorker)",
+        serviceWorker: "(registerMediaCacheSW|setupWebServiceWorker|serviceWorker)",
       };
       return { panel: "init", linePattern: initPatterns[fieldId] };
     },
@@ -6435,7 +7001,7 @@ export function ConfiguratorPage() {
     setPlatform(t.platform ?? DEFAULT_PLATFORM);
     setTargetPlatforms(t.targetPlatforms ? [...t.targetPlatforms] : [...DEFAULT_TARGET_PLATFORMS]);
     setSingleSelections({ ...buildDefaultSingleSelections(), ...t.singleSelections });
-    setMultiSelections({ video: [], ...t.multiSelections });
+    setMultiSelections({ video: [], hooks: ["useCachedMedia"], ...t.multiSelections });
     setToggles({ ...buildDefaultToggles(), ...t.toggles });
     setNumbers({ ...buildDefaultNumbers(), ...t.numbers });
     setTexts({ ...t.texts });
@@ -6709,6 +7275,137 @@ export function ConfiguratorPage() {
             variant="cache"
           />
 
+          {/* Service Worker - first because it changes how every cached byte
+              is served on the web. Shown for any stack whose web build runs
+              the JS core (web frameworks, RN + web target, Ionic + web). */}
+          {usesWebJsCore(ctx) && (
+            <div className="cfg-section">
+              <div className="cfg-section-header">
+                <span className="cfg-section-icon">{"\u26A1"}</span>
+                <div>
+                  <h3 className="cfg-section-title">Service Worker</h3>
+                  <p className="cfg-section-desc">
+                    <strong>Strongly recommended</strong> for web builds - serves cached bytes at the
+                    original URL with no blob URL memory overhead
+                  </p>
+                </div>
+              </div>
+              <div className="cfg-toggle-inline" onClick={() => handleToggle("serviceWorker")}>
+                <div className={`cfg-switch small${toggles.serviceWorker ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <span>Service Worker enabled (recommended)</span>
+              </div>
+              <div className="cfg-sw-details">
+                {toggles.serviceWorker ? (
+                  <ul className="cfg-sw-explainer-list">
+                    <li>
+                      The SW intercepts the browser&apos;s fetch and streams cached bytes straight into
+                      the image / audio / video decoder - <strong>no blob URLs, no extra in-memory
+                      copies, nothing to clean up</strong>. <code>handle.src</code> is simply the
+                      original URL.
+                    </li>
+                    <li>
+                      <code>cache.get()</code> works identically either way - you can disable this and
+                      everything keeps working, just via blob URLs instead.
+                    </li>
+                  </ul>
+                ) : (
+                  <ul className="cfg-sw-explainer-list">
+                    <li>
+                      Everything still works without the SW - but <code>handle.src</code> becomes a{" "}
+                      <code>blob:</code> URL, which <strong>pins the full payload in memory until it is
+                      released</strong> (a couple of extra in-memory copies per displayed asset).
+                    </li>
+                    <li>
+                      Framework hooks call <code>handle.release()</code> automatically on unmount; in
+                      vanilla JS the cleanup is your call to make.
+                    </li>
+                    <li>
+                      Fine to skip for few / small assets, or where a SW isn&apos;t available (embedded
+                      WebViews, iframes, non-HTTPS dev servers).
+                    </li>
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Hooks - framework-specific reactive primitives. On by default for
+              frameworks that ship them; multi-select (min 1), every selected
+              hook renders its example in the Usage snippet. */}
+          {jsActive && hooksFor(ctx.platform).length > 0 && (() => {
+            const list = hooksFor(ctx.platform);
+            const on = toggles.hooksEnabled === true;
+            const chosen = selectedHookIds(ctx);
+            const toggleHook = (id: string) => {
+              const next = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id];
+              if (next.length === 0) return; // at least one hook stays selected
+              setMultiSelections((prev) => ({ ...prev, hooks: next }));
+              setActiveTemplate(null);
+              markChange("usage");
+            };
+            return (
+              <div className="cfg-section cfg-optin-section">
+                <div className="cfg-section-header">
+                  <span className="cfg-section-icon">{"\uD83E\uDE9D"}</span>
+                  <div>
+                    <h3 className="cfg-section-title">Hooks</h3>
+                    <p className="cfg-section-desc">
+                      Reactive primitives for {ctx.platform} - these power the Usage
+                      snippet on the right. Lazy emission + per-key fan-out under the hood
+                      keep them efficient even with hundreds of consumers.
+                    </p>
+                  </div>
+                </div>
+                <div
+                  className="cfg-toggle-inline"
+                  onClick={() => handleToggle("hooksEnabled")}
+                >
+                  <div className={`cfg-switch small${on ? " on" : ""}`}>
+                    <div className="cfg-switch-thumb" />
+                  </div>
+                  <div>
+                    <span>Use framework hooks (recommended)</span>
+                    <p className="cfg-toggle-desc">
+                      On by default - the Usage snippet shows the idiomatic reactive
+                      primitives. Flip off for the imperative <code>cache.get(url)</code>{" "}
+                      Handle API, which works in any environment.
+                    </p>
+                  </div>
+                </div>
+                {on && (
+                  <>
+                    <div className="cfg-pills">
+                      {list.map((h) => (
+                        <button
+                          key={h.id}
+                          className={`cfg-pill${chosen.includes(h.id) ? " selected" : ""}`}
+                          onClick={() => toggleHook(h.id)}
+                          title={h.description}
+                        >
+                          <span className="cfg-pill-icon">{"\u269B\uFE0F"}</span>
+                          <span>{h.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="cfg-section-desc" style={{ marginTop: 8 }}>
+                      Select any combination - at least one stays selected. Each selected
+                      hook renders its own example in the Usage snippet.
+                    </p>
+                    <ul className="cfg-sw-explainer-list" style={{ marginTop: 4 }}>
+                      {list.filter((h) => chosen.includes(h.id)).map((h) => (
+                        <li key={h.id}>
+                          <code>{h.label}</code> - {h.description}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Identity & path (name, basePath, location) */}
           <div className="cfg-section">
             <div className="cfg-section-header">
@@ -6871,8 +7568,12 @@ export function ConfiguratorPage() {
           </div>
 
           {/* JS Core features */}
-          {jsActive &&
+          {(jsActive || platform === "react-native") &&
             JS_FEATURES.map((section) => {
+              // On an all-native RN stack only the State Management section
+              // applies (createBackendCacheStore bridges the C++ backend into
+              // the same CacheStore the adapters consume) - skip the rest.
+              if (!jsActive && section.id !== "state") return null;
               // The State Management section is special: gated behind an
               // opt-in switch (toggles.stateEnabled). The switch always
               // renders; the picker only when on. We render the switch
@@ -6880,6 +7581,9 @@ export function ConfiguratorPage() {
               // hidden the picker, so the user still sees + can flip the
               // toggle even when no binding has been chosen.
               if (section.id === "state") {
+                // Capacitor has no CacheStore / state-adapter surface - the
+                // plugin exposes per-URL watchers only. Hide the section.
+                if (platform === "ionic") return null;
                 const on = toggles.stateEnabled === true;
                 return (
                   <div key={section.id} className="cfg-section cfg-optin-section">
@@ -6902,8 +7606,10 @@ export function ConfiguratorPage() {
                         <p className="cfg-toggle-desc">
                           Off by default - the cache works without one. Pick a
                           binding here only if your app already lives in Redux,
-                          Zustand, MobX, or you want the built-in observable
-                          <code> CacheStore</code>.
+                          Zustand, MobX (framework-agnostic), Vuex / Pinia (Vue),
+                          or you want the built-in observable
+                          <code> CacheStore</code>. On React Native the same
+                          bindings work over the native C++ backend.
                         </p>
                       </div>
                     </div>
@@ -6912,6 +7618,7 @@ export function ConfiguratorPage() {
                         section={{ ...section, label: "Pick a binding" }}
                         selected={singleSelections[section.id] ?? "cache-store"}
                         onSelect={(id) => handleSingleSelect(section.id, id)}
+                        ctx={ctx}
                       />
                     )}
                   </div>
@@ -7127,69 +7834,6 @@ export function ConfiguratorPage() {
               );
             })}
 
-          {/* Hooks (opt-in) - framework-specific reactive primitives. The
-              switch always renders so users can see + flip it; the picker
-              + hook description appears only when on. */}
-          {jsActive && hooksFor(ctx.platform).length > 0 && (() => {
-            const list = hooksFor(ctx.platform);
-            const on = toggles.hooksEnabled === true;
-            const selectedId = singleSelections.hook ?? list[0]?.id ?? "";
-            const selected = list.find((h) => h.id === selectedId) ?? list[0];
-            return (
-              <div className="cfg-section cfg-optin-section">
-                <div className="cfg-section-header">
-                  <span className="cfg-section-icon">{"\uD83E\uDE9D"}</span>
-                  <div>
-                    <h3 className="cfg-section-title">Hooks</h3>
-                    <p className="cfg-section-desc">
-                      Reactive primitives for {ctx.platform} - these power the Usage
-                      snippet on the right. Lazy emission + per-key fan-out under the hood
-                      keep them efficient even with hundreds of consumers.
-                    </p>
-                  </div>
-                </div>
-                <div
-                  className="cfg-toggle-inline"
-                  onClick={() => handleToggle("hooksEnabled")}
-                >
-                  <div className={`cfg-switch small${on ? " on" : ""}`}>
-                    <div className="cfg-switch-thumb" />
-                  </div>
-                  <div>
-                    <span>Use a framework hook</span>
-                    <p className="cfg-toggle-desc">
-                      Off by default - the imperative <code>cache.get(url)</code> Handle
-                      API works in any environment. Flip on to render the chosen hook in the
-                      Usage snippet and pull in its import.
-                    </p>
-                  </div>
-                </div>
-                {on && (
-                  <>
-                    <div className="cfg-pills">
-                      {list.map((h) => (
-                        <button
-                          key={h.id}
-                          className={`cfg-pill${singleSelections.hook === h.id ? " selected" : ""}`}
-                          onClick={() => handleSingleSelect("hook", h.id)}
-                          title={h.description}
-                        >
-                          <span className="cfg-pill-icon">{"\u269B\uFE0F"}</span>
-                          <span>{h.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                    {selected?.description && (
-                      <p className="cfg-section-desc" style={{ marginTop: 8 }}>
-                        {selected.description}
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
-            );
-          })()}
-
           {/* Native features */}
           {nativeActive &&
             NATIVE_FEATURES.map((section) => {
@@ -7277,7 +7921,7 @@ export function ConfiguratorPage() {
           {/* Toggle features */}
           {TOGGLE_FEATURES.map((opt) => {
             const isDisabled = opt.disabledWhen?.(ctx) ?? false;
-            return (
+            const toggle = (
               <ToggleSwitch
                 key={opt.id}
                 option={opt}
@@ -7289,6 +7933,28 @@ export function ConfiguratorPage() {
                 disabledMessage={isDisabled ? opt.disabledMessage : undefined}
               />
             );
+            // Video Chunking carries two extra pickers (eviction granularity +
+            // storage shape) that only make sense while the toggle is on.
+            if (opt.id === "videoChunking" && toggles.videoChunking) {
+              return (
+                <div key={opt.id}>
+                  {toggle}
+                  <PillPicker
+                    section={VIDEO_EVICTION_GRANULARITY}
+                    selected={singleSelections.videoEvictionGranularity ?? "chunk"}
+                    onSelect={(id) => handleSingleSelect("videoEvictionGranularity", id)}
+                    ctx={ctx}
+                  />
+                  <PillPicker
+                    section={VIDEO_STORAGE_MODE}
+                    selected={singleSelections.videoStorageMode ?? "auto"}
+                    onSelect={(id) => handleSingleSelect("videoStorageMode", id)}
+                    ctx={ctx}
+                  />
+                </div>
+              );
+            }
+            return toggle;
           })}
 
           {/* Retry & Reconnect - two-lane configuration */}
@@ -7311,34 +7977,6 @@ export function ConfiguratorPage() {
             onNumberChange={handleNumberChange}
             onSelect={handleSingleSelect}
           />
-
-          {jsActive && (
-            <div className="cfg-section">
-              <div className="cfg-section-header">
-                <span className="cfg-section-icon">{"\uD83D\uDD27"}</span>
-                <div>
-                  <h3 className="cfg-section-title">Service Worker</h3>
-                  <p className="cfg-section-desc">Optional - intercept fetch requests for true offline support and instant cache hits</p>
-                </div>
-              </div>
-              <div className="cfg-toggle-inline" onClick={() => handleToggle("serviceWorker")}>
-                <div className={`cfg-switch small${toggles.serviceWorker ? " on" : ""}`}>
-                  <div className="cfg-switch-thumb" />
-                </div>
-                <span>Enable Service Worker</span>
-              </div>
-              {toggles.serviceWorker && (
-                <div className="cfg-sw-details">
-                  <ul className="cfg-sw-explainer-list">
-                    <li><strong>Scope</strong> controls which paths the SW intercepts</li>
-                    <li>The SW serves cached responses before network - instant loads</li>
-                    <li><code>cache.get()</code> works the same with or without the SW</li>
-                    <li>Without a SW, <code>cache.get()</code> returns blob URLs; with a SW, it returns the original URL (intercepted transparently)</li>
-                  </ul>
-                </div>
-              )}
-            </div>
-          )}
 
           <StickyHeader
             icon={"\uD83C\uDFAF"}
