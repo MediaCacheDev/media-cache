@@ -40,6 +40,17 @@ export interface ReduxAction {
 }
 
 /**
+ * What the reducer actually receives: real Redux stores also dispatch
+ * their own actions (`@@INIT`, `@@redux/PROBE_UNKNOWN_ACTION`, app actions)
+ * that carry no CacheSnapshot payload — the reducer must accept them to
+ * satisfy Redux's `Reducer` contract.
+ */
+export interface ReduxActionLike {
+  type: string;
+  payload?: CacheSnapshot;
+}
+
+/**
  * Redux binding — dispatches granular actions per cache event type.
  *
  * Progress events for download A do not cause the reducer to replace
@@ -85,7 +96,7 @@ export function createReduxBinding(store: CacheStore) {
  */
 export function mediaCacheReducer(
   state: CacheSnapshot | undefined,
-  action: ReduxAction
+  action: ReduxActionLike
 ): CacheSnapshot {
   if (!state) {
     return action.payload && action.payload.metrics
@@ -107,7 +118,8 @@ export function mediaCacheReducer(
   }
 
   const { type, payload } = action;
-  if (!type.startsWith("MEDIA_CACHE/")) return state;
+  // Foreign actions (redux init/probe, app actions) never carry a snapshot.
+  if (!type.startsWith("MEDIA_CACHE/") || !payload) return state;
 
   switch (type) {
     case REDUX_ACTION_TYPES.DOWNLOAD_PROGRESS:

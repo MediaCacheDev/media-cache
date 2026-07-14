@@ -59,7 +59,7 @@ export {
   mediaCacheReducer,
   REDUX_ACTION_TYPES,
 } from "../state-adapters.js";
-export type { ReduxAction } from "../state-adapters.js";
+export type { ReduxAction, ReduxActionLike } from "../state-adapters.js";
 
 // Shared state-store types (used by store consumers and state adapters)
 export type {

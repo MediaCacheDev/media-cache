@@ -113,7 +113,7 @@ export {
   mediaCacheReducer,
   REDUX_ACTION_TYPES,
 } from "./state-adapters.js";
-export type { ReduxAction } from "./state-adapters.js";
+export type { ReduxAction, ReduxActionLike } from "./state-adapters.js";
 
 export {
   resolvePlatformValue,

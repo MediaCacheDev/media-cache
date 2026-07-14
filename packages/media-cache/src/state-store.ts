@@ -366,6 +366,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   let frozenEntries: Readonly<Record<string, StoreEntry>> = Object.freeze({});
   let snapshot = buildSnapshot(cache, downloads, frozenEntries, null, null);
   let lastEventType: CacheEventType | null = null;
+  let destroyed = false;
 
   function freezeEntries(): void {
     frozenEntries = Object.freeze({ ...entriesMap });
@@ -439,6 +440,39 @@ export function createCacheStore(cache: MediaCache): CacheStore {
 
     rebuildSnapshot(event);
     notifyForEvent(event);
+
+    // Terminal download events are emitted from inside the download's own
+    // execute path — BEFORE the DownloadQueue's `.finally()` decrements its
+    // active counter. The snapshot built above therefore still counts the
+    // finished download as active, and since no further event follows the
+    // decrement, it would stay stale forever (activeCount pinned at 1 after
+    // the last download). Reconcile once the current task settles.
+    switch (event.type) {
+      case "downloadCompleted":
+      case "downloadFailed":
+      case "downloadCancelled":
+      case "cacheStored":
+        scheduleQueueReconcile();
+        break;
+    }
+  }
+
+  let queueReconcileScheduled = false;
+  function scheduleQueueReconcile(): void {
+    if (queueReconcileScheduled) return;
+    queueReconcileScheduled = true;
+    setTimeout(() => {
+      queueReconcileScheduled = false;
+      if (destroyed) return;
+      const live = cache.getQueueState();
+      if (
+        live.active !== snapshot.queue.active ||
+        live.queued !== snapshot.queue.queued
+      ) {
+        rebuildSnapshot(null);
+        notifyAll();
+      }
+    }, 0);
   }
 
   for (const type of ALWAYS_ON_EVENTS) {
@@ -523,6 +557,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   }
 
   function destroy(): void {
+    destroyed = true;
     for (const unsub of unsubscribers) unsub();
     unsubscribers.length = 0;
     detachLazyListeners();

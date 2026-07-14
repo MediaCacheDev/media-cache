@@ -28,6 +28,22 @@ import Hls from "hls.js";
 import * as dashjsNs from "dashjs";
 const dashjs = ((dashjsNs as { default?: unknown }).default ??
   dashjsNs) as typeof dashjsNs;
+// State-management integration surface: our adapters + the REAL libraries
+// (dev-only), so `state-adapters.spec.ts` can prove the wiring end-to-end in
+// a browser - real cache, real network fetch, real state stores.
+import { createCacheStore } from "../src/state-store.js";
+import {
+  createReduxBinding,
+  createZustandSlice,
+  createMobxBinding,
+  mediaCacheReducer,
+} from "../src/state-adapters.js";
+import { createVuexPlugin, createPiniaCacheStore } from "../src/vue/state-adapters.js";
+import { configureStore } from "@reduxjs/toolkit";
+import { create as zustandCreate } from "zustand";
+import { makeAutoObservable, runInAction, autorun, reaction } from "mobx";
+import { createStore as vuexCreateStore } from "vuex";
+import { createPinia, setActivePinia, defineStore } from "pinia";
 
 declare global {
   interface Window {
@@ -70,6 +86,25 @@ declare global {
     detectAdaptiveFormat: typeof detectAdaptiveFormat;
     HlsLib: typeof Hls;
     dashjsLib: typeof dashjs;
+    stateHarness: {
+      createCacheStore: typeof createCacheStore;
+      createReduxBinding: typeof createReduxBinding;
+      createZustandSlice: typeof createZustandSlice;
+      createMobxBinding: typeof createMobxBinding;
+      mediaCacheReducer: typeof mediaCacheReducer;
+      createVuexPlugin: typeof createVuexPlugin;
+      createPiniaCacheStore: typeof createPiniaCacheStore;
+      configureStore: typeof configureStore;
+      zustandCreate: typeof zustandCreate;
+      makeAutoObservable: typeof makeAutoObservable;
+      runInAction: typeof runInAction;
+      autorun: typeof autorun;
+      reaction: typeof reaction;
+      vuexCreateStore: typeof vuexCreateStore;
+      createPinia: typeof createPinia;
+      setActivePinia: typeof setActivePinia;
+      defineStore: typeof defineStore;
+    };
     HARNESS_READY: boolean;
   }
 }
@@ -168,4 +203,23 @@ window.createAdaptiveStream = createAdaptiveStream;
 window.detectAdaptiveFormat = detectAdaptiveFormat;
 window.HlsLib = Hls;
 window.dashjsLib = dashjs;
+window.stateHarness = {
+  createCacheStore,
+  createReduxBinding,
+  createZustandSlice,
+  createMobxBinding,
+  mediaCacheReducer,
+  createVuexPlugin,
+  createPiniaCacheStore,
+  configureStore,
+  zustandCreate,
+  makeAutoObservable,
+  runInAction,
+  autorun,
+  reaction,
+  vuexCreateStore,
+  createPinia,
+  setActivePinia,
+  defineStore,
+};
 window.HARNESS_READY = true;

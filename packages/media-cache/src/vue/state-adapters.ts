@@ -96,6 +96,11 @@ export interface PiniaCacheState {
   activeCount: number;
 }
 
+/** Minimal shape of an instantiated Pinia store that `sync()` needs. */
+interface PiniaStoreLike {
+  $patch(mutator: (state: PiniaCacheState) => void): void;
+}
+
 /**
  * Create a Pinia-compatible store definition for MediaCache state.
  *
@@ -103,9 +108,19 @@ export interface PiniaCacheState {
  * import { defineStore } from "pinia"
  * import { createPiniaCacheStore } from "media-cache/vue"
  *
- * const useCacheStore = createPiniaCacheStore(cache)
- * // in components: const store = useCacheStore()
+ * const cacheStoreDef = createPiniaCacheStore(cache)
+ * export const useCacheStore = defineStore(cacheStoreDef.id, cacheStoreDef)
+ *
+ * // once, at app startup - keeps the Pinia store in sync with the cache:
+ * const store = useCacheStore()
+ * const stop = cacheStoreDef.sync(store)
  * ```
+ *
+ * `sync()` replaces the snapshot references wholesale via the function form
+ * of `$patch`. Don't use object-form `$patch({ entries: ... })` for this:
+ * the CacheStore's snapshot objects are frozen (immutable by design), and
+ * Pinia's object-form patch deep-merges INTO the existing state objects,
+ * which throws once a frozen object has landed in state.
  */
 export function createPiniaCacheStore(cache: MediaCache) {
   const cacheStore = createCacheStoreFromCore(cache);
@@ -126,6 +141,23 @@ export function createPiniaCacheStore(cache: MediaCache) {
       hitRate: (state: PiniaCacheState) => state.metrics.hitRate,
       totalFiles: (state: PiniaCacheState) => Object.keys(state.entries).length,
       activeDownloads: (state: PiniaCacheState) => state.activeCount,
+    },
+    /**
+     * Keep an instantiated Pinia store in sync with the cache. Whole-object
+     * reference swaps - Vue tracks the top-level property writes, and the
+     * frozen snapshot objects are never mutated. Returns an unsubscribe fn.
+     */
+    sync(store: PiniaStoreLike): () => void {
+      return cacheStore.subscribe(() => {
+        const snap = cacheStore.getSnapshot();
+        store.$patch((state) => {
+          state.metrics = snap.metrics;
+          state.queue = snap.queue;
+          state.downloads = snap.downloads;
+          state.entries = snap.entries;
+          state.activeCount = snap.activeCount;
+        });
+      });
     },
     subscribe: cacheStore.subscribe,
     getSnapshot: cacheStore.getSnapshot,
