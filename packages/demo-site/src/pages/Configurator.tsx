@@ -6223,12 +6223,87 @@ interface CodeChange {
   panel: CodePanelKey;
   /**
    * Optional regex (string source) used to find a specific line inside
-   * the panel - when present, the matching line is also flashed and
-   * scrolled into view (rather than just the panel container).
+   * the panel. Only used as a fallback when the diff between the old
+   * and new snippet text finds nothing (i.e. the click didn't change
+   * the generated code, so there is nothing to diff against).
    */
   linePattern?: string;
   /** Monotonic clock so the same field firing twice still re-triggers. */
   ts: number;
+}
+
+/**
+ * Line-level diff: returns the indices in `next` that are new or changed
+ * relative to `prev`. Modifications surface as an add (the replacement
+ * line is flagged); pure deletions flag the line at the removal boundary
+ * so the flash still lands where the code disappeared from.
+ *
+ * Common prefix/suffix are trimmed first, then an LCS walk over the
+ * middle region separates genuinely-new lines from lines that merely
+ * shifted position — so a single insertion near the top doesn't light
+ * up everything below it.
+ */
+function diffChangedLines(prev: string[], next: string[]): Set<number> {
+  const changed = new Set<number>();
+  let start = 0;
+  while (start < prev.length && start < next.length && prev[start] === next[start]) {
+    start++;
+  }
+  let endPrev = prev.length;
+  let endNext = next.length;
+  while (endPrev > start && endNext > start && prev[endPrev - 1] === next[endNext - 1]) {
+    endPrev--;
+    endNext--;
+  }
+  const pLen = endPrev - start;
+  const nLen = endNext - start;
+  if (pLen === 0 && nLen === 0) return changed;
+  if (nLen === 0) {
+    // Deletion-only: flash the boundary line so the eye lands where
+    // the block used to be.
+    const idx = Math.min(start, next.length - 1);
+    if (idx >= 0) changed.add(idx);
+    return changed;
+  }
+  if (pLen === 0) {
+    for (let i = start; i < endNext; i++) changed.add(i);
+    return changed;
+  }
+  // Guard: generated snippets are a few hundred lines at most, but if a
+  // pathological diff ever shows up, flag the whole middle rather than
+  // burning CPU on a quadratic LCS.
+  if (pLen * nLen > 500_000) {
+    for (let i = start; i < endNext; i++) changed.add(i);
+    return changed;
+  }
+  // LCS table over the trimmed middle.
+  const width = nLen + 1;
+  const dp = new Uint32Array((pLen + 1) * width);
+  for (let i = 1; i <= pLen; i++) {
+    for (let j = 1; j <= nLen; j++) {
+      dp[i * width + j] =
+        prev[start + i - 1] === next[start + j - 1]
+          ? dp[(i - 1) * width + (j - 1)] + 1
+          : Math.max(dp[(i - 1) * width + j], dp[i * width + (j - 1)]);
+    }
+  }
+  // Backtrack: unmatched `next` lines are additions/modifications;
+  // unmatched `prev` lines (deletions) flag the adjacent `next` line.
+  let i = pLen;
+  let j = nLen;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && prev[start + i - 1] === next[start + j - 1]) {
+      i--;
+      j--;
+    } else if (j > 0 && (i === 0 || dp[i * width + (j - 1)] >= dp[(i - 1) * width + j])) {
+      changed.add(start + j - 1);
+      j--;
+    } else {
+      changed.add(Math.min(start + j, next.length - 1));
+      i--;
+    }
+  }
+  return changed;
 }
 
 function CodePanel({
@@ -6249,7 +6324,14 @@ function CodePanel({
   // this panel - we use it as the React key on the flash overlay so the
   // CSS animation re-triggers cleanly even on repeated rapid changes.
   const [flashCount, setFlashCount] = useState(0);
-  const [activeLineIdx, setActiveLineIdx] = useState<number | null>(null);
+  const [flashLines, setFlashLines] = useState<Set<number> | null>(null);
+  // Snapshot of the snippet text as it was BEFORE the current change,
+  // so we can diff old vs new and flash exactly the lines that were
+  // added or modified — single lines, whole blocks, or scattered edits.
+  const prevCodeRef = useRef(code);
+  // Each change is handled once even though the effect also depends on
+  // `lines` (a later unrelated code regen must not re-run a stale flash).
+  const handledTsRef = useRef(0);
 
   const handleCopy = useCallback(() => {
     navigator.clipboard.writeText(code).then(() => {
@@ -6260,52 +6342,63 @@ function CodePanel({
 
   const lines = useMemo(() => code.split("\n"), [code]);
 
-  // When the change targets this panel, find the matching line (if any),
-  // scroll it into view, and bump `flashCount` so the CSS pulse fires.
+  // When the change targets this panel, diff the previous snippet text
+  // against the current one, flash every added/changed line, and scroll
+  // the first one into view. The parent updates the selection and the
+  // change marker in the same commit, so `lines` here is already the
+  // regenerated code while `prevCodeRef` still holds the old text.
   useEffect(() => {
     if (!change || change.panel !== panelKey) {
-      setActiveLineIdx(null);
+      setFlashLines(null);
       return;
     }
+    if (change.ts === handledTsRef.current) return;
+    handledTsRef.current = change.ts;
     setFlashCount((n) => n + 1);
 
-    let lineIdx: number | null = null;
-    if (change.linePattern) {
+    let marked = diffChangedLines(prevCodeRef.current.split("\n"), lines);
+    // The click didn't alter this panel's text (e.g. re-selecting a value
+    // that generates identical code) — fall back to the field's regex so
+    // the relevant existing line still gets pointed at.
+    if (marked.size === 0 && change.linePattern) {
       try {
         const re = new RegExp(change.linePattern);
-        for (let i = 0; i < lines.length; i++) {
-          if (re.test(lines[i])) {
-            lineIdx = i;
-            break;
-          }
-        }
+        const idx = lines.findIndex((l) => re.test(l));
+        if (idx >= 0) marked = new Set([idx]);
       } catch {
         // Bad regex source - fall back to whole-panel flash.
       }
     }
-    setActiveLineIdx(lineIdx);
+    setFlashLines(marked.size > 0 ? marked : null);
 
     // Defer the scroll so React commits the new line refs first; then
-    // prefer scrolling the matched line into view, falling back to the
-    // panel container.
+    // prefer scrolling the first changed line into view, falling back
+    // to the panel container.
+    const firstIdx = marked.size > 0 ? Math.min(...marked) : null;
     const id = window.setTimeout(() => {
       const target =
-        (lineIdx !== null && lineRefs.current[lineIdx]) || containerRef.current;
+        (firstIdx !== null && lineRefs.current[firstIdx]) || containerRef.current;
       target?.scrollIntoView({
         behavior: "smooth",
-        block: lineIdx !== null ? "center" : "nearest",
+        block: firstIdx !== null ? "center" : "nearest",
       });
     }, 16);
     return () => window.clearTimeout(id);
   }, [change, panelKey, lines]);
 
-  // Auto-clear the active-line highlight after the flash animation ends
-  // so subsequent unrelated re-renders don't keep the line highlighted.
+  // Track the latest committed text for the next diff. Declared after the
+  // diff effect so it runs second within the same commit.
   useEffect(() => {
-    if (activeLineIdx === null) return;
-    const id = window.setTimeout(() => setActiveLineIdx(null), 1500);
+    prevCodeRef.current = code;
+  }, [code]);
+
+  // Auto-clear the line highlights after the flash animation ends
+  // so subsequent unrelated re-renders don't keep the lines highlighted.
+  useEffect(() => {
+    if (!flashLines) return;
+    const id = window.setTimeout(() => setFlashLines(null), 1500);
     return () => window.clearTimeout(id);
-  }, [activeLineIdx, flashCount]);
+  }, [flashLines, flashCount]);
 
   if (!code) return null;
   return (
@@ -6323,11 +6416,14 @@ function CodePanel({
         <code>
           {lines.map((line, i) => (
             <div
-              key={i}
+              // Flashed lines are keyed to the flash generation so a rapid
+              // second change on the same line remounts it and the CSS
+              // animation re-runs (toggling the class alone won't).
+              key={flashLines?.has(i) ? `${i}-f${flashCount}` : i}
               ref={(el) => {
                 lineRefs.current[i] = el;
               }}
-              className={`cfg-code-line${activeLineIdx === i ? " cfg-code-line-flash" : ""}`}
+              className={`cfg-code-line${flashLines?.has(i) ? " cfg-code-line-flash" : ""}`}
             >
               {line.length > 0 ? line : "\u200B"}
             </div>
