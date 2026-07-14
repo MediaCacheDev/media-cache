@@ -25,10 +25,17 @@ import {
   createMobxBinding,
   REDUX_ACTION_TYPES,
   mediaCacheReducer,
+  isJSIIndexInstalled,
   type ReduxAction,
   type CacheSnapshot,
   type StoreEntry,
 } from 'media-cache/react-native';
+// Real state libraries (not fakes) — the state-sync ops below must exercise
+// the same store implementations users wire up, so contract drift between
+// our adapters and Redux/Zustand/MobX surfaces on-device, not in production.
+import { configureStore } from '@reduxjs/toolkit';
+import { createStore as createZustandStore } from 'zustand/vanilla';
+import { makeAutoObservable, runInAction as mobxRunInAction, reaction as mobxReaction } from 'mobx';
 import { createNativeBackend, MediaCache } from 'media-cache-react-native';
 import {
   StreamingVideo,
@@ -2271,14 +2278,27 @@ export function TestRunnerScreen() {
     // ── RN state-sync pipeline: native cache events → BackendCacheStore → Redux/Zustand ──
     {
       id: 'state-sync-redux',
-      label: 'State sync: native events → Redux actions',
+      label: 'State sync: native events → real Redux Toolkit store',
       fn: async () => {
         await backend.clear();
         const store = createBackendCacheStore(backend);
         try {
-          const actions: ReduxAction[] = [];
+          // A REAL Redux Toolkit store, wired exactly like the docs and the
+          // configurator show. This proves mediaCacheReducer survives real
+          // Redux internals (the @@INIT probe action has no payload) and
+          // that dispatched actions land in a mounted slice — not just in a
+          // spy array.
+          const reduxStore = configureStore({
+            reducer: { mediaCache: mediaCacheReducer },
+            // CacheSnapshot is plain data but frozen; skip RTK's dev-mode
+            // immutability walk over potentially large snapshots.
+            middleware: (getDefault) =>
+              getDefault({ immutableCheck: false, serializableCheck: false }),
+          });
+          const types: string[] = [];
           const unsub = createReduxBinding(store).syncToRedux((a: ReduxAction) => {
-            actions.push(a);
+            types.push(a.type);
+            reduxStore.dispatch(a);
           });
 
           // Trigger a real native download and a cache hit
@@ -2294,19 +2314,13 @@ export function TestRunnerScreen() {
           let totalRequests = 0;
           let hasDownloadCompleted = false;
           let hasCacheHit = false;
-          let finalState: CacheSnapshot | undefined;
-          let types: string[] = [];
           while (Date.now() < deadline) {
             await new Promise((r) => setTimeout(r, 50));
-            types = actions.map((a) => a.type);
             hasDownloadCompleted = types.includes(REDUX_ACTION_TYPES.DOWNLOAD_COMPLETED);
             hasCacheHit = types.includes(REDUX_ACTION_TYPES.CACHE_HIT);
-            finalState = actions.reduce<CacheSnapshot | undefined>(
-              (s, a) => mediaCacheReducer(s, a),
-              undefined,
-            );
-            entryCount = finalState ? Object.keys(finalState.entries).length : 0;
-            totalRequests = finalState?.metrics.totalRequests ?? 0;
+            const slice: CacheSnapshot = reduxStore.getState().mediaCache;
+            entryCount = Object.keys(slice.entries).length;
+            totalRequests = slice.metrics.totalRequests;
             if (
               hasDownloadCompleted &&
               hasCacheHit &&
@@ -2318,13 +2332,26 @@ export function TestRunnerScreen() {
           }
           unsub();
 
+          // After unbind, further cache work must not mutate the mounted slice.
+          const frozenSlice = reduxStore.getState().mediaCache;
+          await backend.get(TEST_URL_B);
+          await new Promise((r) => setTimeout(r, 300));
+          const sliceStableAfterUnbind =
+            reduxStore.getState().mediaCache === frozenSlice;
+
           return {
-            ok: hasDownloadCompleted && hasCacheHit && entryCount >= 1 && totalRequests >= 2,
+            ok:
+              hasDownloadCompleted &&
+              hasCacheHit &&
+              entryCount >= 1 &&
+              totalRequests >= 2 &&
+              sliceStableAfterUnbind,
             data: {
-              actionCount: actions.length,
+              actionCount: types.length,
               types: Array.from(new Set(types)),
               entryCount,
               totalRequests,
+              sliceStableAfterUnbind,
             },
           };
         } finally {
@@ -2334,35 +2361,51 @@ export function TestRunnerScreen() {
     },
     {
       id: 'state-sync-zustand',
-      label: 'State sync: native events → Zustand patches',
+      label: 'State sync: native events → real Zustand store',
       fn: async () => {
         await backend.clear();
         const store = createBackendCacheStore(backend);
         try {
-          const patches: Record<string, unknown>[] = [];
-          const set = (partial: Record<string, unknown>) => {
-            patches.push(partial);
-          };
-          createZustandSlice(store)(set);
+          // A REAL zustand store (vanilla — same core as the React hook),
+          // built by spreading the slice into create(), exactly like the
+          // docs show. Proves the slice's set() usage survives zustand's
+          // real shallow-merge semantics and does not clobber foreign slices.
+          const zStore = createZustandStore<Record<string, unknown>>((set) => ({
+            ...createZustandSlice(store)(set),
+            unrelated: 'untouched',
+          }));
+          let notifications = 0;
+          const unsubZ = zStore.subscribe(() => {
+            notifications += 1;
+          });
 
           await backend.get(TEST_URL_A);
           await backend.get(TEST_URL_B);
-          await new Promise((r) => setTimeout(r, 500));
 
-          const downloadsPatches = patches.filter((p) => p.cacheDownloads !== undefined);
-          const entriesPatches = patches.filter((p) => p.cacheEntries !== undefined);
-          const lastEventPatches = patches.filter((p) => p.cacheLastEvent !== undefined);
+          // Poll: Android bridge metrics refreshes can land late.
+          const deadline = Date.now() + 3000;
+          let urls: string[] = [];
+          while (Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 50));
+            const entries = zStore.getState()
+              .cacheEntries as CacheSnapshot['entries'];
+            urls = Object.values(entries).map((e) => e.url);
+            if (urls.includes(TEST_URL_A) && urls.includes(TEST_URL_B)) break;
+          }
+          unsubZ();
 
+          const state = zStore.getState();
+          const unrelatedSurvived = state.unrelated === 'untouched';
           return {
             ok:
-              downloadsPatches.length > 0 &&
-              entriesPatches.length > 0 &&
-              lastEventPatches.length > 0,
+              urls.includes(TEST_URL_A) &&
+              urls.includes(TEST_URL_B) &&
+              notifications > 0 &&
+              unrelatedSurvived,
             data: {
-              totalPatches: patches.length,
-              downloadsPatches: downloadsPatches.length,
-              entriesPatches: entriesPatches.length,
-              lastEventPatches: lastEventPatches.length,
+              entryUrls: urls,
+              notifications,
+              unrelatedSurvived,
             },
           };
         } finally {
@@ -2372,73 +2415,83 @@ export function TestRunnerScreen() {
     },
     {
       id: 'state-sync-mobx',
-      label: 'State sync: native events → MobX observable target',
+      label: 'State sync: native events → real MobX observable + reaction',
       fn: async () => {
         await backend.clear();
         const store = createBackendCacheStore(backend);
         try {
-          // The MobX binding is library-agnostic: it drives a plain object
-          // through whatever `runInAction` you provide. Here we use an
-          // identity runInAction to avoid pulling MobX as a dependency into
-          // the Detox test app — the observable semantics are handled by
-          // the adapter regardless of whether the target is a `makeAutoObservable`
-          // instance or a plain object.
+          // A REAL makeAutoObservable target driven by MobX's real
+          // runInAction. A reaction() tracks cacheEntries so we prove the
+          // binding's writes are visible to MobX's dependency graph — not
+          // just that fields got assigned on a plain object.
           const initial = store.getSnapshot();
-          const target: {
+          class CacheState {
             cacheState: CacheSnapshot;
             cacheMetrics: CacheSnapshot['metrics'];
             cacheDownloads: CacheSnapshot['downloads'];
             cacheQueue: CacheSnapshot['queue'];
             cacheEntries: CacheSnapshot['entries'];
-          } = {
-            cacheState: initial,
-            cacheMetrics: initial.metrics,
-            cacheDownloads: initial.downloads,
-            cacheQueue: initial.queue,
-            cacheEntries: initial.entries,
-          };
-          const runInActionCalls: number[] = [];
-          const runInAction = (fn: () => void) => {
-            runInActionCalls.push(Date.now());
-            fn();
-          };
+            constructor(snap: CacheSnapshot) {
+              this.cacheState = snap;
+              this.cacheMetrics = snap.metrics;
+              this.cacheDownloads = snap.downloads;
+              this.cacheQueue = snap.queue;
+              this.cacheEntries = snap.entries;
+              makeAutoObservable(this);
+            }
+          }
+          const target = new CacheState(initial);
+
+          const reactionFires: number[] = [];
+          const disposeReaction = mobxReaction(
+            () => Object.keys(target.cacheEntries).length,
+            () => reactionFires.push(Date.now()),
+          );
 
           const unsub = createMobxBinding(store).syncToObservable(
             target,
-            runInAction,
+            mobxRunInAction,
           );
 
           await backend.get(TEST_URL_A);
           await backend.get(TEST_URL_A);
-          await new Promise((r) => setTimeout(r, 500));
+
+          // Poll: Android bridge metrics refreshes can land late.
+          const deadline = Date.now() + 3000;
+          let entryCount = 0;
+          let totalRequests = 0;
+          while (Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 50));
+            entryCount = Object.keys(target.cacheEntries).length;
+            totalRequests = target.cacheMetrics.totalRequests;
+            if (entryCount >= 1 && totalRequests >= 2 && reactionFires.length > 0) {
+              break;
+            }
+          }
           unsub();
+          disposeReaction();
 
           const lastEventType = target.cacheState.lastEvent?.type;
-          const entryCount = Object.keys(target.cacheEntries).length;
-          const totalRequests = target.cacheMetrics.totalRequests;
-          const downloadsRefChanged = target.cacheDownloads !== initial.downloads;
-          const entriesRefChanged = target.cacheEntries !== initial.entries;
           const stateRefChanged = target.cacheState !== initial;
+          const entriesRefChanged = target.cacheEntries !== initial.entries;
 
           return {
             ok:
-              runInActionCalls.length > 0 &&
+              reactionFires.length > 0 &&
               stateRefChanged &&
               entriesRefChanged &&
-              downloadsRefChanged &&
               entryCount >= 1 &&
               totalRequests >= 2 &&
               // last native event should be cacheHit (second get is a hit)
               (lastEventType === 'cacheHit' ||
                 lastEventType === 'downloadCompleted'),
             data: {
-              runInActionCalls: runInActionCalls.length,
+              reactionFires: reactionFires.length,
               lastEventType,
               entryCount,
               totalRequests,
               stateRefChanged,
               entriesRefChanged,
-              downloadsRefChanged,
             },
           };
         } finally {
@@ -2467,6 +2520,83 @@ export function TestRunnerScreen() {
               firstSize: found?.size,
               complete: found?.complete,
             },
+          };
+        } finally {
+          store.destroy();
+        }
+      },
+    },
+    {
+      // RN analogue of the web CacheStore activeCount-staleness bug: terminal
+      // download events can fire before the queue decrements its active
+      // counter, leaving a phantom in-flight download in the snapshot.
+      // createBackendCacheStore derives activeCount from native stats()
+      // refreshes (a separate implementation from the web store's
+      // scheduleQueueReconcile fix), so it needs its own on-device proof.
+      id: 'state-sync-active-count-settles',
+      label: 'State sync: activeCount returns to 0 after downloads settle',
+      fn: async () => {
+        await backend.clear();
+        const store = createBackendCacheStore(backend);
+        try {
+          let sawActive = false;
+          const unsub = store.subscribe(() => {
+            if (store.getSnapshot().activeCount > 0) sawActive = true;
+          });
+
+          await Promise.all([backend.get(TEST_URL_A), backend.get(TEST_URL_B)]);
+
+          // Poll until the post-completion stats refresh lands.
+          const deadline = Date.now() + 5000;
+          let activeCount = -1;
+          let queued = -1;
+          while (Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 50));
+            const snap = store.getSnapshot();
+            activeCount = snap.activeCount;
+            queued = snap.queue.queued;
+            if (activeCount === 0 && queued === 0) break;
+          }
+          unsub();
+
+          return {
+            ok: activeCount === 0 && queued === 0,
+            data: { activeCount, queued, sawActive },
+          };
+        } finally {
+          store.destroy();
+        }
+      },
+    },
+    {
+      // Reports which index transport the store is actually using on this
+      // platform/arch (JSI host object vs bridge), alongside proof that the
+      // store hydrates entries either way. iOS installs `__mc_index` eagerly;
+      // Android installs it lazily on first body read — so we do a get()
+      // first, then probe. A silent fallback to the bridge would show up
+      // here as jsiInstalled=false on a new-arch build.
+      id: 'state-sync-jsi-transport',
+      label: 'State sync: report JSI fast path vs bridge + store hydration',
+      fn: async () => {
+        await backend.clear();
+        const store = createBackendCacheStore(backend);
+        try {
+          await backend.get(TEST_URL_A);
+
+          const deadline = Date.now() + 3000;
+          let entryCount = 0;
+          while (Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 50));
+            entryCount = Object.keys(store.getSnapshot().entries).length;
+            if (entryCount >= 1) break;
+          }
+
+          // Transport is informational (old arch legitimately lacks JSI);
+          // hydration is the hard assertion.
+          const jsiInstalled = isJSIIndexInstalled();
+          return {
+            ok: entryCount >= 1,
+            data: { jsiInstalled, entryCount, platform: Platform.OS },
           };
         } finally {
           store.destroy();

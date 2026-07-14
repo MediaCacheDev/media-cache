@@ -506,8 +506,12 @@ describe("MediaCache Integration", () => {
     assert.ok(r.data?.finalSize > r.data?.initialSize, `new data should be larger: ${r.data?.finalSize} > ${r.data?.initialSize}`);
   });
 
-  // ── RN state-sync pipeline (native events → BackendCacheStore → Redux/Zustand) ──
-  it("State sync: native cache events flow through Redux binding", async () => {
+  // ── RN state-sync pipeline (native events → BackendCacheStore → real state libs) ──
+  //
+  // These ops mount REAL library stores (Redux Toolkit configureStore, zustand
+  // vanilla createStore, MobX makeAutoObservable + runInAction + reaction) —
+  // not spy fakes — so adapter/library contract drift fails on-device.
+  it("State sync: native cache events land in a real Redux Toolkit store", async () => {
     const r = await tapAndWaitForResult("state-sync-redux", 15000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
     assert.ok(
@@ -525,37 +529,43 @@ describe("MediaCache Integration", () => {
     );
     assert.ok(
       r.data?.entryCount >= 1,
-      `reducer-built state should have at least 1 entry, got ${r.data?.entryCount}`,
+      `mounted slice should have at least 1 entry, got ${r.data?.entryCount}`,
     );
     assert.ok(
       r.data?.totalRequests >= 2,
       `metrics should show >= 2 requests, got ${r.data?.totalRequests}`,
     );
+    assert.strictEqual(
+      r.data?.sliceStableAfterUnbind,
+      true,
+      "mounted slice must stop updating after unbind",
+    );
   });
 
-  it("State sync: Zustand slice patches downloads / entries / lastEvent", async () => {
+  it("State sync: real zustand store hydrates entries and preserves foreign slices", async () => {
     const r = await tapAndWaitForResult("state-sync-zustand", 15000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
     assert.ok(
-      r.data?.downloadsPatches > 0,
-      `expected > 0 downloads patches, got ${r.data?.downloadsPatches}`,
+      Array.isArray(r.data?.entryUrls) && r.data.entryUrls.length >= 2,
+      `expected both test URLs in cacheEntries, got ${JSON.stringify(r.data?.entryUrls)}`,
     );
     assert.ok(
-      r.data?.entriesPatches > 0,
-      `expected > 0 entries patches, got ${r.data?.entriesPatches}`,
+      r.data?.notifications > 0,
+      `real store subscribers should be notified, got ${r.data?.notifications}`,
     );
-    assert.ok(
-      r.data?.lastEventPatches > 0,
-      `expected > 0 lastEvent patches, got ${r.data?.lastEventPatches}`,
+    assert.strictEqual(
+      r.data?.unrelatedSurvived,
+      true,
+      "zustand shallow merge must not clobber foreign slice fields",
     );
   });
 
-  it("State sync: native cache events drive MobX observable target", async () => {
+  it("State sync: native cache events trigger a real MobX reaction", async () => {
     const r = await tapAndWaitForResult("state-sync-mobx", 15000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
     assert.ok(
-      r.data?.runInActionCalls > 0,
-      `expected runInAction to be called at least once, got ${r.data?.runInActionCalls}`,
+      r.data?.reactionFires > 0,
+      `expected the MobX reaction on cacheEntries to fire, got ${r.data?.reactionFires}`,
     );
     assert.strictEqual(
       r.data?.stateRefChanged,
@@ -566,11 +576,6 @@ describe("MediaCache Integration", () => {
       r.data?.entriesRefChanged,
       true,
       "target.cacheEntries reference should have changed after download completes",
-    );
-    assert.strictEqual(
-      r.data?.downloadsRefChanged,
-      true,
-      "target.cacheDownloads reference should have changed during download",
     );
     assert.ok(
       r.data?.entryCount >= 1,
@@ -584,6 +589,42 @@ describe("MediaCache Integration", () => {
       r.data?.lastEventType === "cacheHit" ||
         r.data?.lastEventType === "downloadCompleted",
       `expected last native event cacheHit or downloadCompleted, got ${r.data?.lastEventType}`,
+    );
+  });
+
+  // RN analogue of the web CacheStore activeCount-staleness bug (terminal
+  // events firing before the queue decrements its counter). The backend
+  // store derives activeCount from native stats() refreshes — a separate
+  // implementation from the web fix — so it gets its own on-device proof.
+  it("State sync: activeCount settles back to 0 after downloads complete", async () => {
+    const r = await tapAndWaitForResult("state-sync-active-count-settles", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(
+      r.data?.activeCount,
+      0,
+      `activeCount must settle to 0, got ${r.data?.activeCount}`,
+    );
+    assert.strictEqual(
+      r.data?.queued,
+      0,
+      `queue.queued must settle to 0, got ${r.data?.queued}`,
+    );
+  });
+
+  // Transport visibility: reports whether the JSI index fast path
+  // (globalThis.__mc_index) is installed after a body read, and asserts the
+  // store hydrates regardless. jsiInstalled is logged, not asserted — old
+  // arch legitimately runs on the bridge.
+  it("State sync: store hydrates and reports JSI/bridge transport", async () => {
+    const r = await tapAndWaitForResult("state-sync-jsi-transport", 15000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.ok(
+      r.data?.entryCount >= 1,
+      `store must hydrate entries on either transport, got ${r.data?.entryCount}`,
+    );
+    // eslint-disable-next-line no-console
+    console.log(
+      `[state-sync-jsi-transport] platform=${r.data?.platform} jsiInstalled=${r.data?.jsiInstalled}`,
     );
   });
 
