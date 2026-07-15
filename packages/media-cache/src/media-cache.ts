@@ -454,7 +454,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   // ─── Public API ──────────────────────────────────────────
 
   function resolveGetArgs(
-    urlOrOptions: string | (CacheRequestOptions & { cacheKey: string; resolveSignedUrl: import("./types.js").SignedUrlResolver }),
+    urlOrOptions: string | (CacheRequestOptions & { cacheKey: string }),
     maybeOptions?: CacheRequestOptions,
   ): { url: string; options: CacheRequestOptions } {
     if (typeof urlOrOptions === "string") {
@@ -464,10 +464,21 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   function get(
-    urlOrOptions: string | (CacheRequestOptions & { cacheKey: string; resolveSignedUrl: import("./types.js").SignedUrlResolver }),
+    urlOrOptions: string | (CacheRequestOptions & { cacheKey: string }),
     maybeOptions?: CacheRequestOptions
   ): DownloadHandle {
     const { url, options } = resolveGetArgs(urlOrOptions, maybeOptions);
+    // Dead-argument guard: when a resolver is active it mints the fetch URL
+    // from the (cacheKey-derived) key, so a URL passed alongside an explicit
+    // cacheKey is used by nobody — not for the key (cacheKey wins) and not for
+    // the fetch (the resolver overrides it). Flag the redundant call.
+    if (url && options.cacheKey && (options.resolveSignedUrl ?? config.resolveSignedUrl)) {
+      logger.warn(
+        `get("${url}", { cacheKey: "${options.cacheKey}" }): a signed-URL resolver is active, ` +
+          `so the URL argument is ignored — the resolver mints the fetch URL from the cacheKey. ` +
+          `Use get({ cacheKey }) for key-addressed requests, or drop the cacheKey to fetch this URL.`,
+      );
+    }
     // Note: don't synthesize a default priority here — that would clobber a
     // stored entry.priority via applyRequestDefaultsToEntry on a bare get().
     // The strategy engine + queue resolve the effective priority via

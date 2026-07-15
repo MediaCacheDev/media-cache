@@ -1764,12 +1764,19 @@ export interface MediaCache {
   /**
    * Fetch a resource, returning it from cache or network based on strategy.
    *
-   * Overload 1: URL + optional options (classic).
-   * Overload 2: Options-only — requires `cacheKey` and `resolveSignedUrl`.
-   *   The URL is obtained from `resolveSignedUrl`; no initial URL needed.
+   * Overload 1: URL + optional options (classic). The URL is fetched; the
+   *   cache key is derived from it unless `options.cacheKey` overrides it.
+   * Overload 2: Options-only, key-addressed — requires `cacheKey`. No URL is
+   *   passed; the fetch URL is minted by `resolveSignedUrl` (per-call, or the
+   *   cache-level `MediaCacheConfig.resolveSignedUrl`). Throws at call time if
+   *   no resolver is available on either level.
+   *
+   * Note: when a resolver is active, passing BOTH a URL and `options.cacheKey`
+   * is redundant — the URL is ignored (the resolver mints it from the key).
+   * Prefer the options-only overload for key-addressed requests.
    */
   get(url: string, options?: CacheRequestOptions): DownloadHandle;
-  get(options: CacheRequestOptions & { cacheKey: string; resolveSignedUrl: SignedUrlResolver }): DownloadHandle;
+  get(options: CacheRequestOptions & { cacheKey: string }): DownloadHandle;
 
   /**
    * Store data directly into the cache with full metadata/eviction tracking.

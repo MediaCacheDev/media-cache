@@ -696,6 +696,108 @@ describe("createMediaCache", () => {
     });
   });
 
+  // ─── Key-addressed get() with a config-level resolver ───────────────
+  //   • get({ cacheKey }) type-checks and works when the cache carries a
+  //     config-level resolver (the per-call resolver is no longer required);
+  //   • the key is derived identically to the URL form — options.cacheKey wins,
+  //     and the resolver is invoked with that key;
+  //   • passing BOTH a URL and an explicit cacheKey while a resolver is active
+  //     warns (the URL is dead), but still works via the resolver;
+  //   • no warning fires for the legit "real URL + stable storage key" combo
+  //     when no resolver is present.
+  describe("key-addressed get() with config-level resolver", () => {
+    const okBody = () => {
+      const body = new TextEncoder().encode("keyed-content");
+      return new Response(body, {
+        status: 200,
+        headers: { "Content-Length": String(body.byteLength), "Content-Type": "video/mp4" },
+      });
+    };
+
+    it("get({ cacheKey }) uses the config-level resolver, no URL needed", async () => {
+      const fetcher = vi.fn(async (_url: string) => okBody());
+      const resolver = vi.fn(async (key: string) => ({
+        url: `https://cdn.example.com/signed/${key}?token=1`,
+        expiresAt: Date.now() + 600_000,
+      }));
+      const c = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        resolveSignedUrl: resolver,
+      });
+
+      const result = await c.get({ cacheKey: "user-avatars/alice" });
+
+      expect(result.fromCache).toBe(false);
+      // Key resolves identically to the URL form: cacheKey is the key, and the
+      // resolver is invoked with exactly that key.
+      expect(resolver).toHaveBeenCalledWith("user-avatars/alice");
+      expect(fetcher.mock.calls[0][0]).toContain("signed/user-avatars/alice");
+
+      // Stored under the cacheKey — a subsequent bare get hits cache.
+      const hit = await c.get({ cacheKey: "user-avatars/alice" });
+      expect(hit.fromCache).toBe(true);
+
+      c.destroy();
+    });
+
+    it("warns when a URL is passed alongside cacheKey while a resolver is active (URL is dead)", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetcher = vi.fn(async (_url: string) => okBody());
+      const resolver = vi.fn(async (key: string) => ({
+        url: `https://cdn.example.com/signed/${key}`,
+        expiresAt: Date.now() + 600_000,
+      }));
+      const c = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        resolveSignedUrl: resolver,
+      });
+
+      const result = await c.get("https://cdn.example.com/ignored.mp4", {
+        cacheKey: "user-avatars/bob",
+      });
+
+      expect(result.fromCache).toBe(false);
+      // The positional URL is ignored — the resolver mints the fetch URL.
+      expect(resolver).toHaveBeenCalledWith("user-avatars/bob");
+      expect(fetcher.mock.calls[0][0]).toContain("signed/user-avatars/bob");
+      expect(fetcher.mock.calls[0][0]).not.toContain("ignored.mp4");
+      // And the dead-argument guard warned about it.
+      const warned = warnSpy.mock.calls.some((args) =>
+        args.some((a) => typeof a === "string" && a.includes("URL argument is ignored")),
+      );
+      expect(warned).toBe(true);
+
+      warnSpy.mockRestore();
+      c.destroy();
+    });
+
+    it("does NOT warn for a real URL + stable cacheKey when no resolver is present", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetcher = vi.fn(async (_url: string) => okBody());
+      const c = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+      });
+
+      const result = await c.get("https://cdn.example.com/real.mp4", {
+        cacheKey: "stable-key",
+      });
+
+      expect(result.fromCache).toBe(false);
+      // The real URL is fetched; the cacheKey is just the storage key.
+      expect(fetcher.mock.calls[0][0]).toContain("real.mp4");
+      const warned = warnSpy.mock.calls.some((args) =>
+        args.some((a) => typeof a === "string" && a.includes("URL argument is ignored")),
+      );
+      expect(warned).toBe(false);
+
+      warnSpy.mockRestore();
+      c.destroy();
+    });
+  });
+
   // ─── Sync API ───────────────────────────────────────────
 
   describe("sync API", () => {
