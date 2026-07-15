@@ -1790,7 +1790,16 @@ const PER_ITEM_URL_SOURCE: FeatureSection = {
   description: "Override how this one request obtains its download URL",
   choices: [
     { id: "inherit", label: "Inherit Default", isDefault: true, description: "Use the cache-level URL source" },
-    { id: "url", label: "Direct URL", description: "Pass a fetchable URL as the first argument - works even when a config-level resolver is set" },
+    {
+      id: "url", label: "Direct URL",
+      description: "Pass a fetchable URL as the first argument - the URL is fetched as-is and doubles as the cache key",
+      // A config-level resolver intercepts EVERY get(), so a raw URL here is
+      // never fetched directly - it just becomes the resolver's key input.
+      // Offering "Direct URL" in that mode would generate a misleading snippet.
+      disabledWhen: (ctx) => cacheResolverOn(ctx),
+      disabledMessage:
+        "Unavailable while a cache-level Signed-URL Resolver is set - it intercepts every get(), so a raw URL would just become the resolver's key input (not a direct fetch). To fetch a specific URL for one item, pick 'Signed-URL Resolver' and return that URL, or remove the cache-level resolver.",
+    },
     {
       id: "resolver", label: "Signed-URL Resolver",
       description: "Stable cacheKey + per-request resolveSignedUrl in the options - wins over the config-level resolver for this call",
@@ -1809,7 +1818,13 @@ function cacheResolverOn(ctx: ConfigContext): boolean {
  */
 function perItemUrlSource(ctx: ConfigContext): "url" | "resolver" {
   const pick = ctx.singleSelections.perItemUrlSource ?? "inherit";
-  if (pick === "inherit") return cacheResolverOn(ctx) ? "resolver" : "url";
+  // A config-level resolver intercepts *every* get(), so a per-item "direct
+  // URL" can never be a real direct fetch - the URL would only become the
+  // resolver's key input. Collapse any non-resolver pick to the resolver
+  // source so the generated snippet reflects what actually runs. (The
+  // "Direct URL" pill is also disabled in this mode - see PER_ITEM_URL_SOURCE.)
+  if (cacheResolverOn(ctx)) return "resolver";
+  if (pick === "inherit") return "url";
   return pick as "url" | "resolver";
 }
 
@@ -8114,6 +8129,7 @@ export function ConfiguratorPage() {
             section={PER_ITEM_URL_SOURCE}
             selected={singleSelections.perItemUrlSource ?? "inherit"}
             onSelect={(id) => handleSingleSelect("perItemUrlSource", id)}
+            ctx={ctx}
           />
 
           {/* HTTP method + body - JS core only (fetch-time, not persisted) */}
