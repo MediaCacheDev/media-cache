@@ -1,0 +1,131 @@
+# MediaCache Documentation Site
+
+Docusaurus 3 site. The **repository README is the canonical source** — the
+docs pages here will be (re)generated from it by a sync script (phase 2);
+hand-edit only the framework code and site-only pages.
+
+## Commands
+
+```bash
+npm install        # once
+npm start          # dev server on http://localhost:3000
+npm run build      # production build into build/ (fails on broken links)
+npm run serve      # serve the production build locally
+npm run typecheck  # tsc over the theme/component code
+```
+
+## Architecture — ONE docs instance, platform + version as dimensions
+
+There is a single doc tree (`docs/`, served at `/docs`). Platform and version
+are **content dimensions** selected globally in the navbar, not separate doc
+trees — every page is visible for every platform; only marked fragments and
+explicitly gated pages adapt to the selection. (This replaced an earlier
+one-docs-instance-per-platform setup where the sidebar hid the other six
+platforms entirely.)
+
+### Platform taxonomy (3 granularities, 1 selection)
+
+Defined in [`src/platforms.ts`](src/platforms.ts):
+
+| Level | Values | Notes |
+|---|---|---|
+| all | `all` | "All Platforms" — matches every target; tops = every platform's top packages |
+| family | `web`, `hybrid`, `native` | dropdown group headers, ALSO selectable ("All Web" superset view: matches every member platform's targets, tops = union of member tops) |
+| platform | `react`, `vue`, `angular`, `svelte`, `solid`, `preact`, `vanilla`, `electron`, `react-native`, `ionic`, `ios`, `android`, `flutter`, `desktop` | what the user typically picks |
+| core | `js`, `cpp` | derived; hybrid platforms carry both |
+
+The selection expands to `{platform, family, ...cores}` and content can
+target ANY of those ids — `platforms="cpp"` matches everything running the
+C++ core (native platforms + React Native / Ionic), `platforms="native"`
+matches only the native family.
+
+### Versioning (per publishable package)
+
+Versions attach to packages, not platforms (`PACKAGES` in
+`src/platforms.ts`, mirroring the repo-root `versions.env` with the native
+lockstep split per package). Users only choose versions of a platform's
+TOP-LEVEL package(s) (`PlatformDef.packages` — usually one; Flutter has two
+independent installables; family selections union their members' tops). Each
+`PackageRelease` pins exact `dependencies` versions — installing
+`media-cache-react-native@1.2.0` gets you the `media-cache` /
+`mediacache-android` / `MediaCacheKit` (→ `CMediaCache`) versions that
+release declared, with no user choice. The navbar Versions dropdown is
+always visible: selectable versions per top package plus an expandable
+READ-ONLY dependency tree for the selected release. `<Version>` gates
+compare against the primary top package by default; `pkg="…"` pins any
+package — non-top packages resolve through the selected release's dependency
+tree (absent from the tree = gate fails). Release history beyond 1.0.0 is
+DUMMY data (flagged in `platforms.ts`) so the machinery can be exercised —
+trim when real releases ship.
+
+### Authoring vocabulary (registered globally, no imports needed)
+
+```mdx
+<PlatformSection platforms="react-native flutter"> … </PlatformSection>
+<PlatformSection platforms="cpp">           targets a core
+<PlatformSection platforms="native">        targets a family
+
+<Version since="1.2"> new API … </Version>
+<Version until="1.2"> legacy … </Version>
+<Version since="1.2" pkg="media-cache">     pin a specific package
+
+<PlatformTabs>                               Tabs synced with the navbar
+  <TabItem value="react" label="React"> … </TabItem>
+</PlatformTabs>
+```
+
+Whole-page gating (menu item appears only when the gate passes; the URL
+always resolves) via front matter:
+
+```yaml
+sidebar_custom_props:
+  since: "1.2"          # and/or: until, platforms: ["ios"], pkg
+```
+
+### How the sync works
+
+- Selected platform lives in the storage slot `docusaurus.tab.platform` —
+  the SAME slot `<Tabs groupId="platform">` uses, so navbar dropdown,
+  in-article tabs, and conditional blocks stay in sync automatically.
+- Version selections live in `mediacache.version.<pkg>` slots.
+- `?platform=<id>` URL param overrides the selection on navigation (used by
+  the homepage platform cards and the footer links).
+- Hidden variants stay in the DOM with the `hidden` attribute (same approach
+  as Tabs), so search indexing and anchors keep working.
+
+### Key files
+
+| File | Role |
+|---|---|
+| `src/platforms.ts` | taxonomy + package/version registry |
+| `src/lib/platform-context.tsx` | global selection provider + hooks |
+| `src/lib/gates.ts` | gate evaluation shared by components and sidebar |
+| `src/components/PlatformSection.tsx`, `Version.tsx`, `PlatformTabs.tsx` | conditional-content vocabulary |
+| `src/components/navbar/*` | custom navbar dropdowns |
+| `src/theme/Root.tsx` | mounts the provider |
+| `src/theme/MDXComponents.tsx` | global MDX registration |
+| `src/theme/NavbarItem/ComponentTypes.tsx` | registers `custom-platformDropdown` / `custom-versionDropdown` |
+| `src/theme/DocSidebarItem/index.tsx` | sidebar item gating via `sidebar_custom_props` |
+
+## Current content = test scaffold
+
+`docs/` currently holds a small hand-written set proving the framework
+(quickstart with platform sections + framework tabs, a conditional-blocks
+test page, a version-gated page, an iOS-gated page). Phase 2 replaces it
+with the full README-derived doc set via a re-runnable
+`scripts/sync-docs.mjs` (single tree, manifest-owned files, platform
+grouping from the README's `(React Native)`-style heading convention,
+`<!-- platform:… -->` / `<!-- since:… -->` comment markers).
+
+## API references (later phase — fully scriptable)
+
+Reserved route namespace: `/api/<platform>`. One generator per ecosystem
+(typedoc, Doxygen+Moxygen, Dokka, DocC), wrapped in a single script so CI
+runs `gen-api && build`. Doc comments in the sources are the reference
+content.
+
+## Deployment
+
+Not wired up yet. `npm run build` emits a fully static site into `build/`;
+point GitHub Pages, Netlify, or Vercel at it and set the real `url` in
+`docusaurus.config.ts` (currently a placeholder).

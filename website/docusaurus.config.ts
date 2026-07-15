@@ -1,0 +1,165 @@
+import { themes as prismThemes } from "prism-react-renderer";
+import type { Config } from "@docusaurus/types";
+import type * as Preset from "@docusaurus/preset-classic";
+
+/**
+ * ONE docs instance for all platforms. Platform and version are content
+ * DIMENSIONS, not separate doc trees:
+ *
+ *   - The navbar "Platform" dropdown (custom-platformDropdown) drives a
+ *     global selection (family / platform / core taxonomy in
+ *     src/platforms.ts), synced with `<Tabs groupId="platform">` and the
+ *     `<PlatformSection>` blocks inside articles.
+ *   - The navbar "Version" dropdown (custom-versionDropdown) shows the
+ *     selected platform's publishable-package versions (independent streams;
+ *     see versions.env at the repo root). `<Version since/until>` blocks and
+ *     `sidebar_custom_props` page gates evaluate against it. The dropdown
+ *     hides itself while a package has fewer than two versions.
+ *
+ * Every page is visible for every platform — only marked fragments and
+ * explicitly gated pages are conditional. This replaces the previous
+ * one-docs-instance-per-platform setup, where the sidebar hid the other six
+ * platforms entirely.
+ */
+const config: Config = {
+  title: "MediaCache",
+  tagline:
+    "Universal media cache for every platform — stream-while-caching video, images, audio, and any file.",
+  favicon: "img/favicon.ico",
+
+  future: {
+    v4: true,
+  },
+
+  // TODO: point at the real hosting target before deploying.
+  url: "https://media-cache.dev",
+  baseUrl: "/",
+
+  organizationName: "media-cache",
+  projectName: "media-cache",
+
+  // Fail the build on any broken internal link — our migration validator.
+  onBrokenLinks: "throw",
+  onBrokenAnchors: "warn",
+
+  markdown: {
+    // .md files parse as CommonMark (GitHub-style), .mdx as MDX. This lets
+    // README-derived content (raw `<`, `{`, HTML comments) migrate verbatim.
+    format: "detect",
+    hooks: {
+      onBrokenMarkdownLinks: "throw",
+    },
+  },
+
+  i18n: {
+    defaultLocale: "en",
+    locales: ["en"],
+  },
+
+  presets: [
+    [
+      "classic",
+      {
+        docs: {
+          path: "docs",
+          routeBasePath: "docs",
+          sidebarPath: "./sidebars.ts",
+          editUrl: undefined,
+        },
+        blog: false,
+        theme: {
+          customCss: "./src/css/custom.css",
+        },
+      } satisfies Preset.Options,
+    ],
+  ],
+
+  themes: [
+    [
+      "@easyops-cn/docusaurus-search-local",
+      {
+        hashed: true,
+        indexBlog: false,
+        docsRouteBasePath: ["docs"],
+        highlightSearchTermsOnTargetPage: true,
+      },
+    ],
+  ],
+
+  themeConfig: {
+    image: "img/docusaurus-social-card.jpg",
+    colorMode: {
+      respectPrefersColorScheme: true,
+    },
+    navbar: {
+      title: "MediaCache",
+      logo: {
+        alt: "MediaCache",
+        src: "img/logo.svg",
+      },
+      items: [
+        {
+          type: "docSidebar",
+          sidebarId: "docs",
+          position: "left",
+          label: "Docs",
+        },
+        // Global content-dimension selectors (src/theme/NavbarItem/ComponentTypes.tsx).
+        { type: "custom-platformDropdown", position: "right" },
+        { type: "custom-versionDropdown", position: "right" },
+        {
+          href: "https://github.com/media-cache/media-cache",
+          label: "GitHub",
+          position: "right",
+        },
+      ],
+    },
+    footer: {
+      style: "dark",
+      links: [
+        {
+          title: "Docs",
+          items: [
+            { label: "Introduction", to: "/docs/" },
+            { label: "Quick Start", to: "/docs/quickstart" },
+          ],
+        },
+        {
+          title: "Platforms",
+          items: [
+            { label: "Web / JS", to: "/docs/quickstart?platform=react" },
+            { label: "React Native", to: "/docs/quickstart?platform=react-native" },
+            { label: "Flutter", to: "/docs/quickstart?platform=flutter" },
+            { label: "iOS / Android", to: "/docs/quickstart?platform=ios" },
+          ],
+        },
+        {
+          title: "More",
+          items: [
+            { label: "GitHub", href: "https://github.com/media-cache/media-cache" },
+          ],
+        },
+      ],
+      copyright: `Copyright © ${new Date().getFullYear()} MediaCache.`,
+    },
+    prism: {
+      theme: prismThemes.github,
+      darkTheme: prismThemes.dracula,
+      additionalLanguages: [
+        "swift",
+        "kotlin",
+        "dart",
+        "cpp",
+        "c",
+        "groovy",
+        "ruby",
+        "bash",
+        "json",
+        "yaml",
+        "cmake",
+      ],
+    },
+  } satisfies Preset.ThemeConfig,
+};
+
+export default config;

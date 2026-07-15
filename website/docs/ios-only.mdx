@@ -1,0 +1,20 @@
+---
+title: AVPlayer Integration (iOS-gated page)
+sidebar_position: 5
+sidebar_custom_props:
+  platforms: ["ios"]
+---
+
+This entire page is **platform-gated via front matter**
+(`sidebar_custom_props: { platforms: ["ios"] }`): its sidebar menu item only
+appears while **iOS** is the selected platform.
+
+```swift
+import MediaCacheKit
+
+let cache = try MediaCache(config: .init(maxSizeBytes: 500 * 1024 * 1024))
+let playerItem = cache.playerItem(for: url) // AVPlayerItem reading through the cache
+```
+
+Like the version-gated page, the URL always resolves — only the menu entry
+follows the platform selection.

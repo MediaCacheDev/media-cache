@@ -1,0 +1,18 @@
+---
+title: New in 1.2 (gated page)
+sidebar_position: 4
+sidebar_custom_props:
+  since: "1.2"
+---
+
+This entire page is **version-gated via front matter**
+(`sidebar_custom_props: { since: "1.2" }`): its sidebar menu item only
+appears when the selected platform's package has v1.2+ selected.
+
+With the current test data that means: select **React Native** in the
+platform dropdown, then **1.2.0** in the version dropdown — the menu item
+appears. Switch back to 1.0.0 (or any other platform) and it vanishes.
+
+The page itself always exists at this URL — direct links and search hits
+keep working regardless of the selection; only the menu entry is
+conditional.

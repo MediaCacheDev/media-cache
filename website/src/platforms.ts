@@ -1,0 +1,396 @@
+/**
+ * The platform/version registry — single source of truth for the docs site's
+ * two content dimensions.
+ *
+ * Taxonomy (3 levels):
+ *   family   — web | hybrid | native (top level; ALSO selectable as an
+ *              "All Web/Hybrid/Native" superset view)
+ *   platform — what the user typically picks in the navbar dropdown
+ *   core     — js | cpp (derived; hybrid platforms carry both)
+ *
+ * Content can target ANY granularity. A `<PlatformSection platforms={...}>`
+ * matches when its target list intersects the selected platform's expanded
+ * attribute set `{platform, family, ...cores}` — so `cpp` matches iOS,
+ * Android, Flutter, desktop C++ AND React Native / Ionic (their native side
+ * runs the C++ core), while `native` matches only the native family.
+ *
+ * Versions attach to PUBLISHABLE PACKAGES, not platforms (see versions.env at
+ * the repo root — the native lockstep is split into its real packages here so
+ * each can drift independently). The user only chooses versions of a
+ * platform's TOP-LEVEL package(s); each release pins its dependency versions
+ * (shown read-only in the dropdown's expandable dep tree). `<Version
+ * since/until>` blocks evaluate against the primary package unless pinned
+ * with `pkg`, in which case the version is RESOLVED through the selected
+ * release's dependency tree.
+ *
+ * Hand-maintained for now; can later be generated from versions.env + git tags.
+ */
+
+export type Family = "web" | "hybrid" | "native";
+export type Core = "js" | "cpp";
+
+export interface PlatformDef {
+  id: string;
+  label: string;
+  family: Family;
+  cores: Core[];
+  /**
+   * The TOP-LEVEL installable packages for this platform — the only ones the
+   * user actually picks a version of. Usually one (React Native →
+   * `media-cache-react-native`); Flutter has two independent installables.
+   * The FIRST is the primary package: it drives the Version navbar label and
+   * is the default comparison target for `<Version>` gates.
+   *
+   * Everything else (the JS core a hybrid bridge pins, the native SDKs it
+   * wraps) is NOT listed here — those are dependencies, and their versions
+   * are determined by the top package's release (see PackageRelease
+   * .dependencies), shown read-only in the dropdown's expandable dep list.
+   */
+  packages: string[];
+}
+
+export interface PackageRelease {
+  version: string;
+  /**
+   * pkgId -> exact dependency version this release ships with. Users have no
+   * choice here — installing the top package pins these. Trees can nest
+   * (media-cache-react-native → MediaCacheKit → CMediaCache).
+   */
+  dependencies?: Record<string, string>;
+}
+
+export interface PackageDef {
+  id: string;
+  label: string;
+  registry: string;
+  /** Newest first. releases[0] is the default selection. */
+  releases: PackageRelease[];
+}
+
+export const FAMILIES: Array<{ id: Family; label: string }> = [
+  { id: "web", label: "Web" },
+  { id: "hybrid", label: "Hybrid" },
+  { id: "native", label: "Native" },
+];
+
+/**
+ * Mirrors versions.env at the repo root. All release history beyond 1.0.0
+ * (and the video-player 2.0.0) is DUMMY data so the version machinery can be
+ * exercised before packages ship real second releases — trim when real.
+ *
+ * Dependency versions are pinned per release: e.g. installing
+ * media-cache-react-native@1.2.0 gets you exactly the media-cache /
+ * mediacache-android / MediaCacheKit versions its release declared. The
+ * dummy history intentionally includes a JS-side-only bump
+ * (media-cache-react-native 1.1.0 kept the 1.0.0 native SDKs) to exercise
+ * independent streams.
+ */
+export const PACKAGES: Record<string, PackageDef> = {
+  "media-cache": {
+    id: "media-cache",
+    label: "media-cache",
+    registry: "npm",
+    releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
+  },
+  "media-cache-react-native": {
+    id: "media-cache-react-native",
+    label: "media-cache-react-native",
+    registry: "npm",
+    releases: [
+      {
+        version: "1.2.0",
+        dependencies: {
+          "media-cache": "1.1.0",
+          "mediacache-android": "1.1.0",
+          MediaCacheKit: "1.1.0",
+        },
+      },
+      {
+        version: "1.1.0",
+        dependencies: {
+          "media-cache": "1.1.0",
+          "mediacache-android": "1.0.0",
+          MediaCacheKit: "1.0.0",
+        },
+      },
+      {
+        version: "1.0.0",
+        dependencies: {
+          "media-cache": "1.0.0",
+          "mediacache-android": "1.0.0",
+          MediaCacheKit: "1.0.0",
+        },
+      },
+    ],
+  },
+  "capacitor-media-cache": {
+    id: "capacitor-media-cache",
+    label: "capacitor-media-cache",
+    registry: "npm",
+    releases: [
+      {
+        version: "1.1.0",
+        dependencies: {
+          "media-cache": "1.1.0",
+          "mediacache-android": "1.1.0",
+          MediaCacheKit: "1.1.0",
+        },
+      },
+      {
+        version: "1.0.0",
+        dependencies: {
+          "media-cache": "1.0.0",
+          "mediacache-android": "1.0.0",
+          MediaCacheKit: "1.0.0",
+        },
+      },
+    ],
+  },
+  MediaCacheKit: {
+    id: "MediaCacheKit",
+    label: "MediaCacheKit",
+    registry: "SwiftPM / CocoaPods",
+    releases: [
+      { version: "1.1.0", dependencies: { CMediaCache: "1.1.0" } },
+      { version: "1.0.0", dependencies: { CMediaCache: "1.0.0" } },
+    ],
+  },
+  CMediaCache: {
+    id: "CMediaCache",
+    label: "CMediaCache",
+    registry: "CocoaPods (binary xcframework)",
+    releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
+  },
+  "mediacache-android": {
+    id: "mediacache-android",
+    label: "mediacache-android",
+    registry: "Maven Central",
+    // The AAR embeds the C++ core directly — no published dependency.
+    releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
+  },
+  flutter_media_cache: {
+    id: "flutter_media_cache",
+    label: "flutter_media_cache",
+    registry: "pub.dev",
+    releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
+  },
+  flutter_cached_video_player: {
+    id: "flutter_cached_video_player",
+    label: "flutter_cached_video_player",
+    registry: "pub.dev",
+    releases: [
+      {
+        // 2.0 split into a federated plugin: app-facing package + per-OS
+        // implementation packages.
+        version: "2.0.0",
+        dependencies: {
+          cached_video_player_android: "0.1.0",
+          cached_video_player_avfoundation: "0.1.0",
+        },
+      },
+      { version: "1.0.0" },
+    ],
+  },
+  cached_video_player_android: {
+    id: "cached_video_player_android",
+    label: "cached_video_player_android",
+    registry: "pub.dev",
+    releases: [{ version: "0.1.0" }],
+  },
+  cached_video_player_avfoundation: {
+    id: "cached_video_player_avfoundation",
+    label: "cached_video_player_avfoundation",
+    registry: "pub.dev",
+    releases: [{ version: "0.1.0" }],
+  },
+  libmediacache: {
+    id: "libmediacache",
+    label: "libmediacache",
+    registry: "C++ / C ABI (GitHub releases)",
+    releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
+  },
+};
+
+export const PLATFORMS: PlatformDef[] = [
+  // ── Web (JS core) ──
+  { id: "react", label: "React", family: "web", cores: ["js"], packages: ["media-cache"] },
+  { id: "vue", label: "Vue", family: "web", cores: ["js"], packages: ["media-cache"] },
+  { id: "angular", label: "Angular", family: "web", cores: ["js"], packages: ["media-cache"] },
+  { id: "svelte", label: "Svelte", family: "web", cores: ["js"], packages: ["media-cache"] },
+  { id: "solid", label: "Solid", family: "web", cores: ["js"], packages: ["media-cache"] },
+  { id: "preact", label: "Preact", family: "web", cores: ["js"], packages: ["media-cache"] },
+  { id: "vanilla", label: "Vanilla JS", family: "web", cores: ["js"], packages: ["media-cache"] },
+  { id: "electron", label: "Electron", family: "web", cores: ["js"], packages: ["media-cache"] },
+  // ── Hybrid (JS core on web, C++ core on native) — ONE top package whose
+  //    releases pin the JS core AND the native SDKs it wraps. ──
+  { id: "react-native", label: "React Native", family: "hybrid", cores: ["js", "cpp"], packages: ["media-cache-react-native"] },
+  { id: "ionic", label: "Ionic / Capacitor", family: "hybrid", cores: ["js", "cpp"], packages: ["capacitor-media-cache"] },
+  // ── Native (C++ core) ──
+  // iOS installs MediaCacheKit (Swift API), which pins CMediaCache (the C
+  // core binary pod) as a dependency. Android's AAR embeds the core.
+  { id: "ios", label: "iOS", family: "native", cores: ["cpp"], packages: ["MediaCacheKit"] },
+  { id: "android", label: "Android", family: "native", cores: ["cpp"], packages: ["mediacache-android"] },
+  // Flutter has two INDEPENDENT installables (cache plugin + video player).
+  {
+    id: "flutter", label: "Flutter", family: "native", cores: ["cpp"],
+    packages: ["flutter_media_cache", "flutter_cached_video_player"],
+  },
+  // NOTE: id is "desktop", NOT "cpp" — "cpp" is the CORE id, and platform ids
+  // must not collide with core/family ids (targeting "cpp" means "everything
+  // running the C++ core", which includes hybrid platforms).
+  { id: "desktop", label: "C++ / Desktop", family: "native", cores: ["cpp"], packages: ["libmediacache"] },
+];
+
+export const DEFAULT_PLATFORM_ID = "react";
+
+/**
+ * What the navbar dropdown can select: a single platform, OR a whole family
+ * ("All Web" / "All Hybrid" / "All Native" — superset view). A family
+ * selection matches every target any of its member platforms would match,
+ * and its top packages are the union of the members' top packages.
+ */
+export interface SelectionDef extends Omit<PlatformDef, "family"> {
+  kind: "platform" | "family" | "all";
+  /** Absent on the "all" selection (it spans every family). */
+  family?: Family;
+  /** Family / all selections: ids of the member platforms. */
+  members?: string[];
+}
+
+export const FAMILY_SELECTIONS: SelectionDef[] = FAMILIES.map((family) => {
+  const members = PLATFORMS.filter((p) => p.family === family.id);
+  return {
+    id: family.id,
+    label: `All ${family.label}`,
+    kind: "family" as const,
+    family: family.id,
+    cores: [...new Set(members.flatMap((p) => p.cores))],
+    packages: [...new Set(members.flatMap((p) => p.packages))],
+    members: members.map((p) => p.id),
+  };
+});
+
+/** Everything at once: matches every target, tops = every platform's tops. */
+export const ALL_SELECTION: SelectionDef = {
+  id: "all",
+  label: "All Platforms",
+  kind: "all",
+  cores: [...new Set(PLATFORMS.flatMap((p) => p.cores))],
+  packages: [...new Set(PLATFORMS.flatMap((p) => p.packages))],
+  members: PLATFORMS.map((p) => p.id),
+};
+
+export const SELECTIONS: SelectionDef[] = [
+  ...PLATFORMS.map((p) => ({ ...p, kind: "platform" as const })),
+  ...FAMILY_SELECTIONS,
+  ALL_SELECTION,
+];
+
+const byId = new Map(SELECTIONS.map((s) => [s.id, s]));
+
+export function getPlatform(id: string | null | undefined): SelectionDef | undefined {
+  return id ? byId.get(id) : undefined;
+}
+
+/** The platform-facing package — navbar label + default `<Version>` target. */
+export function primaryPackage(platform: SelectionDef): string {
+  return platform.packages[0];
+}
+
+/**
+ * The attribute set a selection expands to. Platform: its own id, its
+ * family, its cores. Family: its id plus every member platform's id and
+ * cores. "All": every platform, family, and core (superset selections show
+ * all their members' content). `<PlatformSection>` / sidebar gates match by
+ * intersection with this.
+ */
+export function expandSelection(selection: SelectionDef): Set<string> {
+  const attrs = new Set<string>([selection.id, ...selection.cores]);
+  if (selection.family) attrs.add(selection.family);
+  for (const memberId of selection.members ?? []) {
+    attrs.add(memberId);
+    const memberFamily = byId.get(memberId)?.family;
+    if (memberFamily) attrs.add(memberFamily);
+  }
+  return attrs;
+}
+
+/** Does a target list (platform/family/core ids) match the selection? */
+export function matchesTargets(selection: SelectionDef, targets: string[]): boolean {
+  const attrs = expandSelection(selection);
+  return targets.some((t) => attrs.has(t));
+}
+
+/**
+ * Tolerant dotted-version compare: numeric segment-wise, missing segments are
+ * 0, non-numeric suffixes are ignored ("1.2.0-beta" -> [1,2,0]).
+ * Returns <0, 0, >0 like a comparator.
+ */
+export function compareVersions(a: string, b: string): number {
+  const parse = (v: string): number[] =>
+    v.split(".").map((seg) => parseInt(seg, 10) || 0);
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+/** Human label used by dropdowns and badges, e.g. "media-cache v1.2.0". */
+export function packageVersionLabel(pkgId: string, version: string): string {
+  return `${PACKAGES[pkgId]?.label ?? pkgId} v${version}`;
+}
+
+/** Selectable version strings of a package, newest first. */
+export function versionsOf(pkgId: string): string[] {
+  return PACKAGES[pkgId]?.releases.map((r) => r.version) ?? [];
+}
+
+export function getRelease(pkgId: string, version: string): PackageRelease | undefined {
+  return PACKAGES[pkgId]?.releases.find((r) => r.version === version);
+}
+
+/** One node of a resolved (read-only) dependency tree. */
+export interface DepNode {
+  pkgId: string;
+  version: string;
+  children: DepNode[];
+}
+
+/**
+ * The dependency tree pinned by `pkgId@version`, nested (e.g.
+ * media-cache-react-native → MediaCacheKit → CMediaCache).
+ */
+export function dependencyTree(pkgId: string, version: string): DepNode[] {
+  const deps = getRelease(pkgId, version)?.dependencies;
+  if (!deps) return [];
+  return Object.entries(deps).map(([depId, depVersion]) => ({
+    pkgId: depId,
+    version: depVersion,
+    children: dependencyTree(depId, depVersion),
+  }));
+}
+
+/**
+ * The version of `targetPkgId` that `topPkgId@topVersion` resolves to —
+ * the top package itself, or a (transitive) pinned dependency. Undefined
+ * when the package isn't in the tree at all.
+ */
+export function resolveVersionIn(
+  topPkgId: string,
+  topVersion: string,
+  targetPkgId: string,
+): string | undefined {
+  if (topPkgId === targetPkgId) return topVersion;
+  const deps = getRelease(topPkgId, topVersion)?.dependencies;
+  if (!deps) return undefined;
+  if (deps[targetPkgId]) return deps[targetPkgId];
+  for (const [depId, depVersion] of Object.entries(deps)) {
+    const found = resolveVersionIn(depId, depVersion, targetPkgId);
+    if (found) return found;
+  }
+  return undefined;
+}

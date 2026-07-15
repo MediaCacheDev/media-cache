@@ -1,0 +1,250 @@
+/**
+ * Any CSS included here will be global. The classic template
+ * bundles Infima by default. Infima is a CSS framework designed to
+ * work well for content-centric websites.
+ */
+
+/* You can override the default Infima variables here. */
+:root {
+  --ifm-color-primary: #2e8555;
+  --ifm-color-primary-dark: #29784c;
+  --ifm-color-primary-darker: #277148;
+  --ifm-color-primary-darkest: #205d3b;
+  --ifm-color-primary-light: #33925d;
+  --ifm-color-primary-lighter: #359962;
+  --ifm-color-primary-lightest: #3cad6e;
+  --ifm-code-font-size: 95%;
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
+}
+
+/* For readability concerns, you should choose a lighter palette in dark mode. */
+[data-theme='dark'] {
+  --ifm-color-primary: #25c2a0;
+  --ifm-color-primary-dark: #21af90;
+  --ifm-color-primary-darker: #1fa588;
+  --ifm-color-primary-darkest: #1a8870;
+  --ifm-color-primary-light: #29d5b0;
+  --ifm-color-primary-lighter: #32d8b4;
+  --ifm-color-primary-lightest: #4fddbf;
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
+}
+
+/* ── Conditional-content system (platform / version gating) ─────────────── */
+
+/* Visible platform/version blocks get a subtle left rail + badge so readers
+   can tell "this fragment is selection-specific" apart from shared prose. */
+.mc-platform-section,
+.mc-version-block {
+  border-left: 3px solid var(--ifm-color-primary-lightest);
+  border-radius: 2px;
+  padding: 0.25rem 0 0.25rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.mc-gate-badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ifm-color-primary-darkest);
+  background: color-mix(in srgb, var(--ifm-color-primary-lightest) 25%, transparent);
+  border-radius: 4px;
+  padding: 0.1rem 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+[data-theme='dark'] .mc-gate-badge {
+  color: var(--ifm-color-primary-lightest);
+  background: color-mix(in srgb, var(--ifm-color-primary-darkest) 45%, transparent);
+}
+
+.mc-version-block {
+  border-left-color: #e8a33d;
+}
+
+.mc-version-block > .mc-gate-badge--version {
+  color: #8a5a00;
+  background: rgba(232, 163, 61, 0.18);
+}
+
+[data-theme='dark'] .mc-version-block > .mc-gate-badge--version {
+  color: #f5c46e;
+  background: rgba(232, 163, 61, 0.22);
+}
+
+/* ── Navbar selector dropdowns ──────────────────────────────────────────── */
+
+/* Family group headers inside the Platform dropdown (non-clickable). */
+.mc-selector-group {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ifm-color-emphasis-600);
+  padding: 0.4rem 0.75rem 0.15rem;
+  user-select: none;
+}
+
+.mc-selector-group:not(:first-child) {
+  border-top: 1px solid var(--ifm-color-emphasis-200);
+  margin-top: 0.25rem;
+  padding-top: 0.5rem;
+}
+
+/* Selectable group headers (Platform dropdown families: click = select the
+   whole family). Inherit the header typography from .mc-selector-group. */
+button.mc-selector-group-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+button.mc-selector-group-btn::after {
+  content: "select all";
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.68rem;
+  color: var(--ifm-color-emphasis-400);
+}
+
+button.mc-selector-group-btn:hover {
+  color: var(--ifm-color-primary);
+}
+
+button.mc-selector-group-btn:hover::after {
+  color: var(--ifm-color-primary);
+}
+
+button.mc-selector-group-btn--active,
+button.mc-selector-group-btn--active::after {
+  color: var(--ifm-color-primary);
+}
+
+/* Package headers keep their literal casing — they are the real npm/pub/
+   SwiftPM identifiers users will type. Names never break mid-word: the
+   longest token defines the column's minimum width (which is what makes
+   horizontal scrolling kick in instead of mangled names). */
+.mc-selector-group--pkg {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.72rem;
+}
+
+/* Package name never wraps — its full length is the column's floor, which
+   is what makes the menu scroll instead of mangling names. */
+.mc-selector-group-name {
+  white-space: nowrap;
+}
+
+/* Registry hint under the package name (own line keeps columns narrow). */
+.mc-selector-group-registry {
+  display: block;
+  font-family: var(--ifm-font-family-base);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--ifm-color-emphasis-500);
+}
+
+/* The Versions menu lists packages + an expandable dep tree — scannable.
+   Anchored to the right edge of the trigger so multi-column menus grow
+   leftwards instead of off-screen. */
+/* Column tracks are fit-content(14rem) (see VersionDropdownNavbarItem):
+   sized to content, capped, scrolling horizontally when the sum overflows. */
+.mc-version-dropdown .dropdown__menu {
+  min-width: 16rem;
+  max-width: min(96vw, 100rem);
+  max-height: 70vh;
+  overflow-y: auto;
+  overflow-x: auto;
+  right: 0;
+  left: auto;
+}
+
+/* Multiple top packages (family selections, Flutter): one column each,
+   side by side. Explicit grid column count (inline style) because intrinsic
+   sizing of wrapping flex/grid collapses inside shrink-to-fit dropdown
+   menus; the menu scrolls horizontally if the viewport is too narrow. */
+li.mc-version-columns {
+  display: grid;
+}
+
+.mc-version-col {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mc-version-col + .mc-version-col {
+  border-left: 1px solid var(--ifm-color-emphasis-200);
+}
+
+/* "▸ dependencies of v1.2.0" disclosure row. */
+button.mc-selector-dep-toggle {
+  background: none;
+  border: 0;
+  font: inherit;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  padding: 0.2rem 0.75rem;
+  font-size: 0.72rem;
+  color: var(--ifm-color-emphasis-600);
+}
+
+button.mc-selector-dep-toggle:hover {
+  color: var(--ifm-color-primary);
+}
+
+.mc-selector-dep-caret {
+  display: inline-block;
+  width: 0.9rem;
+}
+
+/* Read-only resolved dependency rows (not selectable). */
+.mc-selector-dep {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+  padding: 0.15rem 0.75rem;
+  font-size: 0.72rem;
+  color: var(--ifm-color-emphasis-600);
+  cursor: default;
+}
+
+.mc-selector-dep-name {
+  font-family: var(--ifm-font-family-monospace);
+}
+
+.mc-selector-dep-version {
+  color: var(--ifm-color-emphasis-500);
+}
+
+/* Item buttons: make <button> render like the theme's <a> dropdown links. */
+button.mc-selector-item {
+  background: none;
+  border: 0;
+  font: inherit;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mc-version-dropdown .navbar__link,
+.mc-platform-dropdown .navbar__link {
+  white-space: nowrap;
+}
