@@ -63,7 +63,7 @@ function mockCache(storage: MemoryStorageAdapter, fetcher?: Function, config?: R
   return { _storage: storage, _fetcher: fetcher ?? null, defaultStrategy: "cache-first", _registerVideoChunk() {}, _config: config ?? {} } as any;
 }
 
-describe("Adaptive prefetch", () => {
+describe("Video prefetch", () => {
   let storage: MemoryStorageAdapter;
   let data: ArrayBuffer;
 
