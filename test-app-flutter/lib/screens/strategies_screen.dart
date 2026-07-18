@@ -53,9 +53,12 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
       sw.stop();
 
       if (result == null) {
+        // Soft miss only (e.g. an unresolvable seconds-range window) —
+        // hard failures, including cache-only misses, throw
+        // MediaCacheException and land in the catch below.
         setState(() {
           _lastResult = null;
-          _lastError = 'cache-only: not in cache';
+          _lastError = 'soft miss (no result)';
           _lastElapsed = null;
           _fetching = false;
           _history.insert(
@@ -67,7 +70,7 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
               fromCache: false,
               sizeBytes: 0,
               elapsed: Duration.zero,
-              error: 'cache-only: not in cache',
+              error: 'soft miss (no result)',
             ),
           );
         });
@@ -90,11 +93,25 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
         });
       }
     } catch (e) {
+      // Real failures: cache-only miss / failed fetch with nothing servable
+      // cached (MediaCacheException), plus anything unexpected.
       setState(() {
         _lastResult = null;
         _lastError = e.toString();
         _lastElapsed = null;
         _fetching = false;
+        _history.insert(
+          0,
+          _LogEntry(
+            time: DateTime.now(),
+            strategy: _selectedStrategy,
+            url: _selectedUrl,
+            fromCache: false,
+            sizeBytes: 0,
+            elapsed: Duration.zero,
+            error: e.toString(),
+          ),
+        );
       });
     }
   }

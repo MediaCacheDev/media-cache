@@ -163,6 +163,10 @@ fun StrategiesScreen(cache: MediaCache) {
                                         )
                                     )
                                 } else {
+                                    // Soft miss only — hard failures (cache-only
+                                    // miss, failed fetch with nothing servable)
+                                    // throw MediaCacheException and land in the
+                                    // catch below with the real error message.
                                     history.add(
                                         0,
                                         StrategyResult(
@@ -170,7 +174,7 @@ fun StrategiesScreen(cache: MediaCache) {
                                             fromCache = false,
                                             sizeBytes = 0,
                                             timeMs = System.currentTimeMillis() - t0,
-                                            error = "Not found in cache"
+                                            error = "Soft miss (no result)"
                                         )
                                     )
                                 }

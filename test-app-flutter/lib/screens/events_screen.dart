@@ -151,7 +151,12 @@ class _EventsScreenState extends State<EventsScreen> {
     // No manual refresh needed — the resulting cacheHit/cacheMiss/download
     // events flow back through the event stream and update the log + metrics.
     for (final url in DemoConfig.imageUrls) {
-      await widget.cache.get(url);
+      try {
+        await widget.cache.get(url);
+      } on MediaCacheException {
+        // Failed fetches now throw; the downloadFailed event already
+        // surfaces it in the log, so just keep iterating.
+      }
     }
   }
 

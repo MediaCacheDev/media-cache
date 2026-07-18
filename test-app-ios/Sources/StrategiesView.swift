@@ -167,13 +167,16 @@ struct StrategiesView: View {
                             error: nil
                         ), at: 0)
                     } else {
+                        // Soft miss only — hard failures (cache-only miss,
+                        // failed fetch with nothing servable) throw
+                        // MediaCacheError and land in the catch below.
                         history.insert(StrategyLogEntry(
                             url: url,
                             strategy: strategy,
                             fromCache: false,
                             sizeBytes: 0,
                             elapsedMs: elapsed,
-                            error: "Not found in cache"
+                            error: "Soft miss (no result)"
                         ), at: 0)
                     }
                     isFetching = false

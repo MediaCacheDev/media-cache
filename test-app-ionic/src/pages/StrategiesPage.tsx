@@ -59,12 +59,13 @@ const StrategiesPage: React.FC = () => {
         options: { strategy: selected },
       });
       const elapsedMs = Date.now() - start;
-      // `get()` resolves `null` on a miss that can't hit the network
-      // (e.g. `cache-only` with nothing cached) — surface that explicitly.
+      // `null` is a SOFT miss only (e.g. an unresolvable seconds-range
+      // window) — hard failures, including cache-only misses, reject with
+      // the real native error and land in the catch below.
       setHistory((prev) => [
         result
           ? { id, strategy: selected, url: currentUrl, result, elapsedMs }
-          : { id, strategy: selected, url: currentUrl, error: 'Cache miss (null)', elapsedMs },
+          : { id, strategy: selected, url: currentUrl, error: 'Soft miss (no result)', elapsedMs },
         ...prev,
       ]);
     } catch (e: any) {

@@ -77,7 +77,13 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
 
     for (final url in DemoConfig.imageUrls) {
       final sw = Stopwatch()..start();
-      final result = await widget.cache.get(url);
+      final CachedMedia? result;
+      try {
+        result = await widget.cache.get(url);
+      } on MediaCacheException {
+        // Failed fetch with nothing servable cached now throws — skip it.
+        continue;
+      }
       sw.stop();
 
       if (result == null) continue;

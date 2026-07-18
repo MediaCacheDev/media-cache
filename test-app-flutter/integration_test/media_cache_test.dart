@@ -167,13 +167,16 @@ void main() {
       }
     });
 
-    testWidgets('cache-only returns null for uncached entry', (tester) async {
+    testWidgets('cache-only throws MediaCacheException for uncached entry', (tester) async {
       await cache.clear();
-      final result = await cache.get(
-        '$_testServerBase/nonexistent',
-        options: GetOptions(strategy: CacheStrategy.cacheOnly),
+      await expectLater(
+        cache.get(
+          '$_testServerBase/nonexistent',
+          options: GetOptions(strategy: CacheStrategy.cacheOnly),
+        ),
+        throwsA(isA<MediaCacheException>()
+            .having((e) => e.code, 'code', 'CACHE_ONLY_MISS')),
       );
-      expect(result, isNull);
     });
   });
 
@@ -413,11 +416,14 @@ void main() {
       expect(hasEntry, isTrue);
     });
 
-    testWidgets('cache-only returns null for uncached key', (tester) async {
+    testWidgets('cache-only throws MediaCacheException for uncached key', (tester) async {
       await cache.clear();
-      final r = await cache.get('$_testServerBase/nonexistent',
-          options: GetOptions(strategy: CacheStrategy.cacheOnly));
-      expect(r, isNull);
+      await expectLater(
+        cache.get('$_testServerBase/nonexistent',
+            options: GetOptions(strategy: CacheStrategy.cacheOnly)),
+        throwsA(isA<MediaCacheException>()
+            .having((e) => e.code, 'code', 'CACHE_ONLY_MISS')),
+      );
     });
 
     testWidgets('stale-while-revalidate returns stale data', (tester) async {
