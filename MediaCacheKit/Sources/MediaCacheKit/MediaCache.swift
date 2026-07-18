@@ -1074,6 +1074,24 @@ public enum MediaCacheError: Error, Sendable {
     case getFailed(message: String)
 }
 
+// `LocalizedError` so `error.localizedDescription` surfaces the underlying
+// C++ message (e.g. the HTTP status) instead of a generic
+// "operation couldn't be completed (…error N.)" string. Consumers such as
+// the Capacitor bridge inspect the description to detect 403s and re-mint a
+// signed URL, so the message must survive `localizedDescription`.
+extension MediaCacheError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case let .timeout(eventType, timeoutMs):
+            return "Timed out waiting for \(eventType) after \(timeoutMs)ms"
+        case let .cacheOnlyMiss(key, message):
+            return message.isEmpty ? "cache-only miss for \(key)" : message
+        case let .getFailed(message):
+            return message.isEmpty ? "get failed" : message
+        }
+    }
+}
+
 // MARK: - MediaCache
 
 /// Thread-safe media cache backed by a C++ core with disk-backed range storage,

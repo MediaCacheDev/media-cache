@@ -433,21 +433,22 @@ class MediaCacheInstrumentedTest {
     }
 
     @Test
-    fun noStoreSkipsCache() {
+    fun noStoreIsIgnoredAndCached() {
+        // Cross-platform contract (see JS ttl-resolution "no-store is ignored"):
+        // fetching through MediaCache means intent to cache, so `no-store` is
+        // deliberately ignored — the response IS persisted and a subsequent
+        // cache-first read is a hit with no second network request. Use
+        // `network-only` to opt out of storage.
         server.enqueue(
             MockResponse().setBody("no-store-1")
                 .setResponseCode(200)
                 .addHeader("Cache-Control", "no-store")
         )
-        server.enqueue(
-            MockResponse().setBody("no-store-2")
-                .setResponseCode(200)
-                .addHeader("Cache-Control", "no-store")
-        )
 
         fetchAssertOk("/nostore.txt")
-        fetchAssertOk("/nostore.txt")
-        assertEquals(2, server.requestCount)
+        val second = fetchAssertOk("/nostore.txt")
+        assertTrue("no-store entry must be served from cache", second.fromCache)
+        assertEquals(1, server.requestCount)
     }
 
     @Test

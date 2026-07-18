@@ -321,12 +321,17 @@ void main() {
       await cache.clear();
       // Fire-and-forget a handful of downloads to prime the queue. We don't
       // await them — the point is to observe activeDownloads == 0 after cancel.
-      // ignore: unawaited_futures
-      cache.get('$_testServerBase/image/a');
-      // ignore: unawaited_futures
-      cache.get('$_testServerBase/image/b');
-      // ignore: unawaited_futures
-      cache.get('$_testServerBase/image/c');
+      // Cancelling in-flight gets rejects them with MediaCacheException
+      // (GET_FAILED: Cancelled) under the response-or-throw contract, so we
+      // must swallow those expected rejections or they surface as unhandled
+      // async errors and fail the test.
+      void ignoreCancel(Future<Object?> f) {
+        f.catchError((Object _) => null);
+      }
+
+      ignoreCancel(cache.get('$_testServerBase/image/a'));
+      ignoreCancel(cache.get('$_testServerBase/image/b'));
+      ignoreCancel(cache.get('$_testServerBase/image/c'));
 
       await cache.cancelAllDownloads();
       await Future<void>.delayed(const Duration(milliseconds: 50));
