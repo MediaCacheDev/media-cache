@@ -162,12 +162,19 @@ button.mc-selector-group-btn--active::after {
 /* The Versions menu lists packages + an expandable dep tree — scannable.
    Anchored to the right edge of the trigger so multi-column menus grow
    leftwards instead of off-screen. */
+/* Infima caps dropdown menus at 80vh, which clips the platform list's last
+   items on shorter windows. Let both selector menus use the viewport height
+   below the navbar (scrolling only when even that isn't enough). */
+.mc-platform-dropdown .dropdown__menu,
+.mc-version-dropdown .dropdown__menu {
+  max-height: calc(100vh - var(--ifm-navbar-height) - 1rem);
+}
+
 /* Column tracks are fit-content(14rem) (see VersionDropdownNavbarItem):
    sized to content, capped, scrolling horizontally when the sum overflows. */
 .mc-version-dropdown .dropdown__menu {
   min-width: 16rem;
   max-width: min(96vw, 100rem);
-  max-height: 70vh;
   overflow-y: auto;
   overflow-x: auto;
   right: 0;

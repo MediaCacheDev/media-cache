@@ -83,8 +83,8 @@
 
 SHELL := /bin/bash
 
-AVD_NAME := Pixel_9_Pro
-IOS_SIMULATOR := iPhone 16 Pro
+AVD_NAME ?= Pixel_9_Pro
+IOS_SIMULATOR ?= iPhone 16 Pro
 LCOV_IGNORE_ALL := mismatch,inconsistent,unsupported,format,corrupt,unused,empty,negative,category
 
 # ── Emulator UX knobs ─────────────────────────────────────────
