@@ -369,6 +369,16 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         cfg.includeQueryString = (c->include_query_string != 0);
     }
 
+    // stale-if-error: C encoding (0 = default, -1 = never, -2 = unlimited,
+    // >0 = seconds) → engine encoding (-1 unlimited, 0 never, >0 seconds).
+    if (c->stale_if_error == MC_STALE_IF_ERROR_NEVER) {
+        cfg.staleIfError = 0;
+    } else if (c->stale_if_error == MC_STALE_IF_ERROR_UNLIMITED) {
+        cfg.staleIfError = -1;
+    } else if (c->stale_if_error > 0) {
+        cfg.staleIfError = c->stale_if_error;
+    }
+
     // Storage layout — the C int values match StorageLayout's underlying
     // enum values exactly, so the cast is safe. Anything outside the
     // documented range falls back to Mirror (the new default).
@@ -535,6 +545,16 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
     if (c->range_from_sec >= 0 && c->range_to_sec > c->range_from_sec) {
         opts.rangeFromSec = c->range_from_sec;
         opts.rangeToSec = c->range_to_sec;
+    }
+    // stale-if-error override: C encoding (0 = inherit, -1 never, -2 unlimited,
+    // >0 seconds) → engine per-request encoding (-2 unset, -1 unlimited,
+    // 0 never, >0 seconds).
+    if (c->stale_if_error == MC_STALE_IF_ERROR_NEVER) {
+        opts.staleIfError = 0;
+    } else if (c->stale_if_error == MC_STALE_IF_ERROR_UNLIMITED) {
+        opts.staleIfError = kStaleIfErrorUnlimited;
+    } else if (c->stale_if_error > 0) {
+        opts.staleIfError = c->stale_if_error;
     }
     return opts;
 }

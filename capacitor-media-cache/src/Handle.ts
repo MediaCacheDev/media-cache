@@ -224,13 +224,12 @@ export class Handle implements PromiseLike<CachedMedia | null> {
             src: entry.src,
           });
         } else {
-          // `null` from `cache.get` only happens for `cache-only`
-          // misses — surface as `failed` so consumers can branch on
-          // `.error` rather than observing `idle`/`loading` forever.
-          this._setState({
-            status: 'failed',
-            error: new Error('cache-only miss'),
-          });
+          // `null` from `cache.get` is a SOFT miss only (e.g. an
+          // unresolvable seconds-range window) — hard failures, including
+          // cache-only misses, reject with the real native error and land
+          // in the rejection branch below. Mirrors the web core's
+          // download-handle null path (settles idle, no synthetic error).
+          this._setState({ status: 'idle' });
         }
       },
       (err: Error) => {
@@ -258,7 +257,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     return e?.src ?? null;
   }
 
-  /** Convenience alias for the resolved entry; `null` on cache-only miss. */
+  /** Convenience alias for the resolved entry; rejects on failure (including cache-only miss). */
   async entry(): Promise<CachedMedia | null> {
     return this._promise;
   }

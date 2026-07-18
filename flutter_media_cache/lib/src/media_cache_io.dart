@@ -106,6 +106,13 @@ class MediaCache {
 
     configPtr.ref.includeQueryString = config.includeQueryString ? 1 : 0;
     configPtr.ref.ignoreServerHeaders = config.ignoreServerHeaders ? 1 : 0;
+    // stale-if-error, C ABI encoding: 0 (calloc default) = unlimited window,
+    // -1 = never, >0 = seconds past expiry.
+    configPtr.ref.staleIfError = switch (config.staleIfError) {
+      null => 0,
+      0 => -1,
+      final v => v,
+    };
 
     configPtr.ref.layout = switch (config.layout) {
       'flat' => 1,
@@ -549,11 +556,22 @@ class MediaCache {
 
       final result = b.get(_native, urlPtr, optsPtr);
 
+      // The C++ core reports failures on `mc_get_result_t.error` (download
+      // failure, cache-only miss, range fetch failure). Throw the real cause
+      // — aligns with the JS core's rejection contract ("response or throw").
+      if (result.error != nullptr) {
+        final message = result.error.toDartString();
+        if (message.isNotEmpty) {
+          throw MediaCacheException(message);
+        }
+      }
+
       final src = result.uri == nullptr ? '' : result.uri.toDartString();
       final fromCache = result.fromCache != 0;
       final sizeBytes = result.sizeBytes;
 
       if (src.isEmpty && !fromCache && sizeBytes == 0) {
+        // Soft miss (no error) — e.g. an unresolvable seconds-range window.
         return null;
       }
 
@@ -2486,10 +2504,13 @@ class DownloadHandle {
       _lifecycleSub = null;
       if (_cancelled) return;
       if (result == null) {
+        // `null` is a SOFT miss only (e.g. an unresolvable seconds-range
+        // window) — hard failures, including cache-only misses, reject with
+        // the real native error and land in `onError` below. Mirrors the web
+        // core's download-handle null path (settles idle, no synthetic error).
         _setState(_state.copyWith(
-          status: HandleStatus.error,
+          status: HandleStatus.idle,
           loading: false,
-          error: 'cache-only miss',
         ));
       } else {
         _setState(_state.copyWith(

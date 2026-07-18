@@ -571,8 +571,6 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         revalidation.promise = outcome.revalidationPromise;
         const result = outcome.result;
 
-        if (result == null) return null as any;
-
         if (optionsWithSignal.pinned) {
           const resultKey = result.metadata.key;
           const entry = metadata.get(resultKey);

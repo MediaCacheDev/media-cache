@@ -92,6 +92,23 @@ export class OfflineError extends NetworkError {
 }
 
 /**
+ * `cache-only` request missed: nothing cached (or the entry is expired).
+ * Mirrors Workbox's `no-response` behaviour — a strategy that cannot produce
+ * a result rejects rather than resolving a bare `null`, so the cause is
+ * catchable and typed. Framework hooks surface this through `{ error }`
+ * without throwing.
+ */
+export class CacheOnlyMissError extends MediaCacheError {
+  readonly key: string;
+
+  constructor(key: string) {
+    super("CACHE_ONLY_MISS", `cache-only: "${key}" is not cached`);
+    this.name = "CacheOnlyMissError";
+    this.key = key;
+  }
+}
+
+/**
  * Operation was aborted (via AbortController or similar).
  */
 export class AbortedError extends MediaCacheError {

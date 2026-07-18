@@ -94,6 +94,10 @@ class MediaCacheChannel {
       'layout': config.layout,
       'defaultNaming': config.defaultNaming,
       'configIgnoreServerHeaders': config.ignoreServerHeaders ? 1 : 0,
+      // stale-if-error (RFC 5861) — parsed by the shared C++ config parser
+      // (`parseMediaCacheConfigJson`): 0 = never, >0 = seconds, omitted =
+      // default (unlimited window).
+      if (config.staleIfError != null) 'staleIfError': config.staleIfError,
       'plugins': config.plugins.map((p) {
         if (p is CachePluginConfig) {
           return {'type': p.type, ...p.config};
@@ -287,6 +291,13 @@ class MediaCacheChannel {
       if (opts.rangeSeconds != null) 'rangeToSec': opts.rangeSeconds!.toSec,
     });
     final map = jsonDecode(json!) as Map<String, dynamic>;
+    // The C++ core reports failures on the wire `error` key (download
+    // failure, cache-only miss, range fetch failure). Throw the real cause
+    // — aligns with the JS core's rejection contract ("response or throw").
+    final error = map['error'] as String?;
+    if (error != null && error.isNotEmpty) {
+      throw MediaCacheException(error);
+    }
     // Wire-format key is `src` (Android JNI: `jni_bridge.cpp` writes
     // `obj["src"] = result.uri;`; iOS plugin: `FlutterMediaCachePlugin.mm`
     // emits `@"src"` likewise) — the C++ struct field stays `uri`
@@ -298,6 +309,7 @@ class MediaCacheChannel {
     final sizeBytes = (map['sizeBytes'] as num?)?.toInt() ?? 0;
 
     if (src.isEmpty && !fromCache && sizeBytes == 0) {
+      // Soft miss (no error) — e.g. an unresolvable seconds-range window.
       return null;
     }
     return CachedMedia(

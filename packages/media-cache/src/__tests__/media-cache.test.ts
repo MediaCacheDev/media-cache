@@ -130,11 +130,12 @@ describe("createMediaCache", () => {
   });
 
   describe("cache-only strategy", () => {
-    it("returns null when entry is not cached", async () => {
-      const result = await cache.get("https://cdn.example.com/missing.jpg", {
-        strategy: "cache-only",
-      });
-      expect(result).toBeNull();
+    it("rejects with CacheOnlyMissError when entry is not cached", async () => {
+      await expect(
+        cache.get("https://cdn.example.com/missing.jpg", {
+          strategy: "cache-only",
+        })
+      ).rejects.toMatchObject({ name: "CacheOnlyMissError", code: "CACHE_ONLY_MISS" });
     });
 
     it("returns cached data without network", async () => {
@@ -1042,7 +1043,7 @@ describe("createMediaCache", () => {
       expect(new Uint8Array(buf)).toEqual(new Uint8Array(data));
     });
 
-    it("URL-less entry on TTL expire returns null with no fetch attempt (cache-only)", async () => {
+    it("URL-less entry on TTL expire rejects with no fetch attempt (cache-only)", async () => {
       let fetchCount = 0;
       const localFetcher = vi.fn(async () => {
         fetchCount++;
@@ -1059,9 +1060,9 @@ describe("createMediaCache", () => {
 
       await new Promise((r) => setTimeout(r, 5));
 
-      const handle = await localCache.get(key);
-      const result = await handle;
-      expect(result).toBeNull();
+      await expect(localCache.get(key)).rejects.toMatchObject({
+        code: "CACHE_ONLY_MISS",
+      });
       expect(fetchCount).toBe(0);
       localCache.destroy();
     });

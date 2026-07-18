@@ -35,6 +35,17 @@ using SignedUrlResolver = std::function<SignedUrlResult(const std::string& key)>
 
 constexpr int64_t kTtlUnset = -1;
 
+/**
+ * stale-if-error (RFC 5861) encoding, shared by the per-request override and
+ * the cache-level setting:
+ *   kStaleIfErrorUnset (-2)     — per-request only: fall through to config,
+ *   kStaleIfErrorUnlimited (-1) — serve expired fallbacks with no time bound,
+ *   0                           — never serve expired content,
+ *   >0                          — serve only within N seconds past expiresAt.
+ */
+constexpr int64_t kStaleIfErrorUnset = -2;
+constexpr int64_t kStaleIfErrorUnlimited = -1;
+
 struct TtlResult {
     int64_t ttl = kTtlUnset;
     int64_t swrSeconds = -1;  // stale-while-revalidate window (seconds); -1 = not present
@@ -102,6 +113,11 @@ struct GetOptions {
      */
     double rangeFromSec = -1;
     double rangeToSec = -1;
+    /**
+     * Per-request stale-if-error override — see {@link kStaleIfErrorUnset}
+     * for the encoding. Default: unset (use the cache-level setting).
+     */
+    int64_t staleIfError = kStaleIfErrorUnset;
 };
 
 struct GetResult {
@@ -142,6 +158,14 @@ public:
     void setDefaultStrategy(CacheStrategy strategy);
     void setDefaultTTL(int64_t seconds);
     void setIgnoreServerHeaders(bool ignore);
+    /**
+     * Cache-level stale-if-error (RFC 5861) setting — may an EXPIRED entry be
+     * served as a last resort after a failed network attempt? Applies to
+     * cache-first, network-first, and the too-stale SWR branch; cache-only is
+     * exempt (it never attempts the network). Encoding: see
+     * {@link kStaleIfErrorUnlimited} (default) / 0 = never / >0 = seconds.
+     */
+    void setStaleIfError(int64_t value);
     void setIncludeQueryString(bool include);
     void setResolveSignedUrl(SignedUrlResolver resolver);
     /**
@@ -173,6 +197,7 @@ private:
     CachePluginRegistry* plugins_ = nullptr;
     CacheStrategy defaultStrategy_ = CacheStrategy::CacheFirst;
     int64_t defaultTTL_ = kTtlUnset;
+    int64_t staleIfError_ = kStaleIfErrorUnlimited;
     bool ignoreServerHeaders_ = false;
     bool includeQueryString_ = true;
     std::string defaultNaming_ = "original";
@@ -233,6 +258,24 @@ private:
         CacheStrategy strategy);
     bool isExpired(const CacheEntry& entry) const;
     std::string resolveKey(const std::string& url, const GetOptions& opts) const;
+
+    /**
+     * stale-if-error gate: may this EXPIRED entry still be served as a
+     * last-resort fallback? Resolution: opts.staleIfError (if set) >
+     * cache-level staleIfError_. Only consulted for expired entries.
+     */
+    bool staleIfErrorAllows(const CacheEntry& entry, const GetOptions& opts) const;
+
+    /**
+     * Last-resort cache fallback after a failed network attempt, shared by
+     * cache-first, network-first, and the too-stale SWR branch. Serves a
+     * cached entry when present + readable; expired entries only within the
+     * `staleIfError` window. Returns nullopt when nothing is servable (the
+     * caller returns the network error result instead).
+     */
+    std::optional<GetResult> tryServeStaleOnError(const std::string& key,
+                                                  const std::string& url,
+                                                  const GetOptions& opts);
 
     /**
      * Servability probe with lazy self-heal (design §9.7 #4). Returns true if

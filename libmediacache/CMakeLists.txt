@@ -138,6 +138,7 @@ if(MC_BUILD_TESTS)
         tests/test_cache_plugins.cpp
         tests/test_ttl.cpp
         tests/test_strategy_lifecycle.cpp
+        tests/test_strategy_offline.cpp
         tests/test_video_chunk_eviction.cpp
         tests/test_prefetch_seconds.cpp
         tests/test_auto_prefetch.cpp

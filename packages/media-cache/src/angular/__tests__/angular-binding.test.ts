@@ -49,14 +49,14 @@ describe("Angular binding", () => {
       svc.destroy();
     });
 
-    it("get() resolves with null on cache-only miss", async () => {
-      const result = await new Promise<unknown>((resolve) => {
+    it("get() errors with CacheOnlyMissError on cache-only miss", async () => {
+      const err = await new Promise<unknown>((resolve) => {
         service.get("nonexistent", { strategy: "cache-only" }).subscribe({
-          next: resolve,
+          error: resolve,
         });
       });
 
-      expect(result).toBeNull();
+      expect(err).toMatchObject({ code: "CACHE_ONLY_MISS" });
     });
 
     it("has() returns boolean observable", async () => {

@@ -755,6 +755,13 @@ export interface MediaCacheConfig {
   /** Include query-string parameters in derived cache keys. Default: true. */
   includeQueryString?: boolean;
   /**
+   * Stale-if-error (RFC 5861): serve EXPIRED cached bytes as a last resort
+   * after a FAILED network fetch. `true` / omitted = unlimited window (the
+   * default), `false` = never serve expired content, a number = only within
+   * N seconds past the entry's expiry.
+   */
+  staleIfError?: boolean | number;
+  /**
    * On-disk layout for cached entries inside the resolved cache directory.
    * - `"mirror"` (default): cacheKey path segments preserved as folders
    *    (e.g. `<dir>/cdn.example.com/team/img.png`). Matches the JS Node
@@ -1049,6 +1056,11 @@ export interface NativeCreateConfig {
   idleDecayMinBudgetBytes: number;
   idleDecaySweepIntervalHours: number;
   includeQueryString: boolean;
+  /**
+   * Stale-if-error window, C-ABI encoded: `-1` = unlimited (default),
+   * `0` = never, `>0` = seconds past expiry.
+   */
+  staleIfError: number;
   /** Storage layout — string form of `MediaCacheConfig.layout`. */
   layout: 'mirror' | 'flat' | 'hashed';
   /** Cache-level default naming strategy. */

@@ -155,6 +155,12 @@ async function callResolver(
 const overrides = {
   async create(options: { config: CacheConfig }): Promise<{ cacheId: string }> {
     const { resolveSignedUrl, ...rest } = options.config ?? {};
+    // Normalize staleIfError to the C-ABI number encoding before crossing the
+    // bridge (-1 unlimited / 0 never / >0 s) — native plugins read a Long.
+    if (rest.staleIfError !== undefined) {
+      rest.staleIfError =
+        rest.staleIfError === true ? -1 : rest.staleIfError === false ? 0 : rest.staleIfError;
+    }
     const result = await rawPlugin.create({ config: rest as CacheConfig });
     if (resolveSignedUrl) {
       configResolvers.set(result.cacheId, resolveSignedUrl);

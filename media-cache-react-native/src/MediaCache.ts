@@ -538,6 +538,13 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     idleDecayMinBudgetBytes: config.idleCacheDecay?.minBudgetBytes ?? 0,
     idleDecaySweepIntervalHours: config.idleCacheDecay?.sweepIntervalHours ?? 12,
     includeQueryString: config.includeQueryString ?? true,
+    // C-ABI encoding: -1 = unlimited (default), 0 = never, >0 = seconds.
+    staleIfError:
+      config.staleIfError === undefined || config.staleIfError === true
+        ? -1
+        : config.staleIfError === false
+          ? 0
+          : config.staleIfError,
     layout: config.layout ?? 'mirror',
     defaultNaming: config.defaultNaming ?? 'original',
     ignoreServerHeaders: config.ignoreServerHeaders ?? false,
@@ -771,8 +778,11 @@ export class MediaCache {
    * `await cache.get(url)` unchanged; new callers get `.on(...)`,
    * `.onChange(...)`, `.cancel()`, `.setPriority(...)`, `.state`, etc.
    *
-   * Returns `null` when strategy is `cache-only` and no cached entry
-   * exists — the resolved value of the awaitable, NOT the Handle.
+   * The awaitable REJECTS when the strategy cannot produce a result — a
+   * failed download with nothing servable cached (`GET_FAILED`), or a
+   * `cache-only` miss (`CACHE_ONLY_MISS`) — matching the JS core's
+   * "response or throw" contract. It resolves `null` only for soft misses
+   * (e.g. an unresolvable seconds-range window).
    */
   get(url: string, opts?: GetOptions): Handle {
     this.ensureAlive();
@@ -811,8 +821,9 @@ export class MediaCache {
 
   /**
    * Internal: the original `get()` implementation, returns a Promise
-   * for the resolved {@link CachedMedia} (or `null` for cache-only
-   * misses). Wrapped by the public `get()` into a {@link Handle}.
+   * for the resolved {@link CachedMedia} (or `null` for soft misses;
+   * hard failures — including cache-only misses — reject with the
+   * native error). Wrapped by the public `get()` into a {@link Handle}.
    */
   private async _performGet(url: string, opts?: GetOptions): Promise<CachedMedia | null> {
     const resolver = opts?.resolveSignedUrl ?? this._configResolver;

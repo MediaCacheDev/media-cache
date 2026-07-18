@@ -311,9 +311,15 @@ class MediaCacheInstrumentedTest {
     }
 
     @Test
-    fun cacheOnlyReturnsNullOnMiss() {
-        val result = cache.getBlocking(url("/cacheonly.txt"), GetOptions(strategy = CacheStrategy.CACHE_ONLY))
-        assertNull(result)
+    fun cacheOnlyThrowsOnMiss() {
+        // Parity with the JS core's CacheOnlyMissError: a cache-only miss is a
+        // terminal failure ("response or throw"), not a null success.
+        try {
+            cache.getBlocking(url("/cacheonly.txt"), GetOptions(strategy = CacheStrategy.CACHE_ONLY))
+            fail("cache-only miss must throw MediaCacheException")
+        } catch (e: MediaCacheException) {
+            assertEquals("CACHE_ONLY_MISS", e.code)
+        }
     }
 
     @Test

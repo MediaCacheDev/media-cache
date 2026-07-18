@@ -238,9 +238,10 @@ describe("Strategy lifecycle — storage side-effects", () => {
   describe("cache-only", () => {
     const strategy: CacheStrategy = "cache-only";
 
-    it("cold: returns null (nothing in cache, no network)", async () => {
-      const result = await cache.get(TEST_URL, { strategy });
-      expect(result).toBeNull();
+    it("cold: rejects with CacheOnlyMissError (nothing in cache, no network)", async () => {
+      await expect(cache.get(TEST_URL, { strategy })).rejects.toMatchObject({
+        code: "CACHE_ONLY_MISS",
+      });
       expect(fetcher).not.toHaveBeenCalled();
     });
 

@@ -381,6 +381,16 @@ public struct CacheConfig: @unchecked Sendable {
     /// `GetOptions.ignoreServerHeaders` can still override this to `true` on a per-call
     /// basis even when this cache-level default is `false`.
     public let ignoreServerHeaders: Bool
+    /// stale-if-error (RFC 5861): may an EXPIRED cached entry be served as a
+    /// last resort when the network attempt fails? Applies to `.cacheFirst`,
+    /// `.networkFirst`, and the too-stale `.staleWhileRevalidate` branch;
+    /// `.cacheOnly` is exempt (it never attempts the network). A reachable
+    /// network always refetches — expired content is never the first choice.
+    ///
+    ///   - `nil` (default) — unlimited window (serve any expired fallback),
+    ///   - `0`             — never serve expired content,
+    ///   - `> 0`           — only within N seconds past the entry's expiry.
+    public let staleIfError: Int64?
     public let resolveSignedUrl: SignedUrlResolver?
     /// Native C++ cache plugins registered via `registerCachePluginFactory()` in C++.
     ///
@@ -436,6 +446,7 @@ public struct CacheConfig: @unchecked Sendable {
         layout: String = "mirror",
         defaultNaming: String = "original",
         ignoreServerHeaders: Bool = false,
+        staleIfError: Int64? = nil,
         resolveSignedUrl: SignedUrlResolver? = nil,
         plugins: [NativeCustomCachePlugin] = [],
         storageAdapterType: String? = nil,
@@ -472,6 +483,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.layout = layout
         self.defaultNaming = defaultNaming
         self.ignoreServerHeaders = ignoreServerHeaders
+        self.staleIfError = staleIfError
         self.resolveSignedUrl = resolveSignedUrl
         self.plugins = plugins
         self.storageAdapterType = storageAdapterType
@@ -1052,6 +1064,14 @@ public typealias Cancellable = @Sendable () -> Void
 public enum MediaCacheError: Error, Sendable {
     /// `once()` did not receive an event of the requested type within `timeoutMs`.
     case timeout(eventType: EventType, timeoutMs: Int)
+    /// `get()` with `.cacheOnly` found nothing cached. Parity with the JS
+    /// core's `CacheOnlyMissError` — the strategy never attempts the network,
+    /// so a miss is a terminal failure, not a `nil` success.
+    case cacheOnlyMiss(key: String, message: String)
+    /// `get()` failed: the download failed (transport error or non-2xx) and
+    /// nothing servable was cached. `message` carries the real cause reported
+    /// by the C++ core.
+    case getFailed(message: String)
 }
 
 // MARK: - MediaCache
@@ -1142,6 +1162,11 @@ public final class MediaCache: @unchecked Sendable {
                 "readThrough": c.readThrough,
                 "staleMs": c.staleMs,
             ]
+        }
+        // stale-if-error rides the same shared-parser JSON doc — the C++
+        // parseMediaCacheConfigJson understands `staleIfError` natively.
+        if let sie = config.staleIfError {
+            indexTuning["staleIfError"] = sie
         }
         if let sp = config.storagePressure, sp.enabled {
             indexTuning["storagePressure"] = [
@@ -1305,7 +1330,13 @@ public final class MediaCache: @unchecked Sendable {
     /// Run the blocking `MCNativeCache.get(...)` and convert the result
     /// to ``CachedMedia``. Called from ``Handle`` on a background
     /// queue. Internal — the public surface is ``get(_:options:)``.
-    internal func performBlockingGet(url: String, options: GetOptions) -> CachedMedia? {
+    ///
+    /// Throws ``MediaCacheError/cacheOnlyMiss(key:message:)`` /
+    /// ``MediaCacheError/getFailed(message:)`` when the C++ core reports a
+    /// failure — aligns with the JS rejection contract ("response or throw").
+    /// Returns `nil` only for soft misses (e.g. an unresolvable
+    /// seconds-range window).
+    internal func performBlockingGet(url: String, options: GetOptions) throws -> CachedMedia? {
         let mcOpts = MCGetOptions()
         mcOpts.strategy = options.strategy.rawValue
         mcOpts.ttl = options.ttl ?? -1
@@ -1339,7 +1370,17 @@ public final class MediaCache: @unchecked Sendable {
 
         let r = native.get(url, options: mcOpts)
 
+        // The C++ core reports failures on `GetResult.error` (download
+        // failure, cache-only miss, range fetch failure). Surface the real
+        // cause instead of collapsing it into a nil.
+        if let message = r.error, !message.isEmpty {
+            if message.hasPrefix("cache-only") {
+                throw MediaCacheError.cacheOnlyMiss(key: r.key, message: message)
+            }
+            throw MediaCacheError.getFailed(message: message)
+        }
         if r.uri.isEmpty && !r.fromCache && r.sizeBytes == 0 {
+            // Soft miss (no error) — e.g. an unresolvable seconds-range window.
             return nil
         }
         // `MCGetResult.uri` is the lower-level ObjC bridge name (mirrors

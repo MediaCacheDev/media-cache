@@ -95,6 +95,13 @@ struct MediaCacheConfig {
     int64_t cleanupIntervalMs = 3600000;
     bool debug = false;
     bool ignoreServerHeaders = false;
+    /**
+     * stale-if-error (RFC 5861): may an EXPIRED entry be served as a last
+     * resort when the network attempt fails? Encoding matches the engine:
+     * -1 (default) = unlimited, 0 = never, >0 = seconds past expiry.
+     * JSON accepts `true`/`false` or a number of seconds.
+     */
+    int64_t staleIfError = -1;
     std::shared_ptr<PlatformHttp> http;
     RetryPolicy retryPolicy;
     std::shared_ptr<ConnectivityObserver> connectivity;

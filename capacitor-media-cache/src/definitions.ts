@@ -324,6 +324,13 @@ export interface CacheConfigBase {
    */
   includeQueryString?: boolean;
   /**
+   * Stale-if-error (RFC 5861): serve EXPIRED cached bytes as a last resort
+   * after a FAILED network fetch. `true` / omitted = unlimited window (the
+   * default), `false` = never serve expired content, a number = only within
+   * N seconds past the entry's expiry.
+   */
+  staleIfError?: boolean | number;
+  /**
    * On-disk layout for cached entries inside the resolved cache directory.
    *
    * - `'mirror'` (default): cacheKey path segments preserved as folders

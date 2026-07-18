@@ -245,8 +245,19 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
 
     // SWR needs stale entries to remain in the index so it can serve them
     // while background-revalidating; skip lazy eviction for that strategy.
+    // stale-if-error (RFC 5861) additionally makes expired bytes a legitimate
+    // last resort when the refetch fails, so lazy TTL eviction must not
+    // destroy an entry the effective policy could still serve — only evict
+    // when stale-if-error is disabled (0) or the entry is past its window.
+    // (Strategy dispatch still refetches expired entries; keeping the bytes
+    // does not cause stale serving on the happy path.)
     if (strategy != CacheStrategy::StaleWhileRevalidate) {
-        eviction_.checkAndEvict(key);
+        auto peek = index_.get(key);
+        const bool preserveForStaleIfError =
+            peek.has_value() && staleIfErrorAllows(*peek, opts);
+        if (!preserveForStaleIfError) {
+            eviction_.checkAndEvict(key);
+        }
     }
 
     // Dispatch wrapped in try/catch so plugin-throwing hooks further down
@@ -356,6 +367,50 @@ bool StrategyEngine::hasCachedDataOrSelfHeal(const std::string& key, const Cache
     return bytes > 0;
 }
 
+bool StrategyEngine::staleIfErrorAllows(const CacheEntry& entry, const GetOptions& opts) const {
+    const int64_t v = opts.staleIfError != kStaleIfErrorUnset ? opts.staleIfError
+                                                              : staleIfError_;
+    if (v == 0) return false;                       // strict: never serve expired
+    if (v == kStaleIfErrorUnlimited) return true;   // unlimited window
+    if (entry.expiresAt <= 0) return true;
+    auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    return now < entry.expiresAt + v * 1000;
+}
+
+std::optional<GetResult> StrategyEngine::tryServeStaleOnError(const std::string& key,
+                                                              const std::string& url,
+                                                              const GetOptions& opts) {
+    auto entry = index_.get(key);
+    if (!entry.has_value()) return std::nullopt;
+    if (isExpired(*entry) && !staleIfErrorAllows(*entry, opts)) return std::nullopt;
+    if (!hasCachedDataOrSelfHeal(key, *entry)) return std::nullopt;
+
+    eviction_.touch(key);
+    applyRequestDefaultsToEntry(*entry, opts);
+    index_.put(*entry);
+
+    GetResult result;
+    result.key = key;
+    result.fromCache = true;
+    result.sizeBytes = entry->cachedBytes;
+    if (entry->totalSize > 0) {
+        auto assembled = store_.assembleFile(key, entry->totalSize);
+        if (assembled.has_value()) {
+            result.uri = assembled->string();
+        }
+    }
+    applyCacheWillRead(plugins_, url, key, &opts, result.uri);
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::CacheHit;
+        ev.key = key;
+        ev.sizeBytes = entry->cachedBytes;
+        events_->emit(ev);
+    }
+    return result;
+}
+
 GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::string& url,
                                             const GetOptions& opts) {
     auto entry = index_.get(key);
@@ -391,43 +446,28 @@ GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::s
         ev.key = key;
         events_->emit(ev);
     }
-    return fetchAndStore(key, url, opts);
+
+    GetResult net = fetchAndStore(key, url, opts);
+    if (!net.error.empty()) {
+        // stale-if-error (RFC 5861): the expired/stale entry skipped above may
+        // still serve as a last resort now that the refetch failed.
+        if (auto stale = tryServeStaleOnError(key, url, opts)) return *stale;
+    }
+    return net;
 }
 
 GetResult StrategyEngine::executeNetworkFirst(const std::string& key, const std::string& url,
                                               const GetOptions& opts) {
     GetResult networkResult = fetchAndStore(key, url, opts);
-    if (networkResult.sizeBytes > 0) {
+    if (networkResult.error.empty() && networkResult.sizeBytes > 0) {
         return networkResult;
     }
 
-    auto entry = index_.get(key);
-    if (entry.has_value() && hasCachedDataOrSelfHeal(key, *entry)) {
-        eviction_.touch(key);
-        applyRequestDefaultsToEntry(*entry, opts);
-        index_.put(*entry);
-        GetResult cached;
-        cached.key = key;
-        cached.fromCache = true;
-        cached.sizeBytes = entry->cachedBytes;
-        if (entry->totalSize > 0) {
-            auto assembled = store_.assembleFile(key, entry->totalSize);
-            if (assembled.has_value()) {
-                cached.uri = assembled->string();
-            }
-        }
-        applyCacheWillRead(plugins_, url, key, &opts, cached.uri);
-        if (events_) {
-            CacheEvent ev{};
-            ev.type = EventType::CacheHit;
-            ev.key = key;
-            ev.sizeBytes = entry->cachedBytes;
-            events_->emit(ev);
-        }
-        return cached;
-    }
+    // Fallback: a fresh entry always serves; an expired one only within the
+    // stale-if-error window. Otherwise surface the network error result.
+    if (auto cached = tryServeStaleOnError(key, url, opts)) return *cached;
 
-    return GetResult{};
+    return networkResult;
 }
 
 GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& url,
@@ -590,7 +630,13 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
         // STATE 3: Too stale (past SWR window) — blocking fetch
     }
 
-    return fetchAndStore(key, url, opts);
+    GetResult net = fetchAndStore(key, url, opts);
+    if (!net.error.empty()) {
+        // stale-if-error: a too-stale entry beats nothing when the blocking
+        // refetch fails — same last-resort rule as cache-first/network-first.
+        if (auto stale = tryServeStaleOnError(key, url, opts)) return *stale;
+    }
+    return net;
 }
 
 GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::string& url,
@@ -627,8 +673,12 @@ GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::st
         ev.key = key;
         events_->emit(ev);
     }
+    // Parity with the range path ("cache-only: range … not cached") and the
+    // JS core's CacheOnlyMissError: a cache-only miss carries an error string
+    // so SDK handles can surface the cause instead of a bare null.
     GetResult miss;
     miss.key = key;
+    miss.error = "cache-only: \"" + key + "\" is not cached";
     return miss;
 }
 
@@ -648,7 +698,9 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
 
     HttpResponse resp = downloads_.http().execute(req);
 
-    if (resp.statusCode == 0 || resp.statusCode >= 500 || !resp.error.empty()) {
+    // Any non-2xx is a failure — matches the JS core, which rejects on
+    // `!response.ok` (a 404/403 must not report success).
+    if (resp.statusCode < 200 || resp.statusCode >= 300 || !resp.error.empty()) {
         if (events_) {
             CacheEvent ev{};
             ev.type = EventType::DownloadFailed;
@@ -865,7 +917,14 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
             ev.reason = dr.errorMessage;
             events_->emit(ev);
         }
-        return GetResult{};
+        // Carry the failure on the result (parity with the range path) so the
+        // C ABI / SDK handles can surface the cause instead of an empty result.
+        GetResult failed;
+        failed.key = key;
+        failed.error = dr.errorMessage.empty()
+            ? (dr.httpStatus > 0 ? "HTTP " + std::to_string(dr.httpStatus) : "download failed")
+            : dr.errorMessage;
+        return failed;
     }
 
     // 304 Not Modified — revalidation successful, refresh TTL and return cached data
@@ -1411,6 +1470,10 @@ void StrategyEngine::setDefaultStrategy(CacheStrategy strategy) {
 
 void StrategyEngine::setDefaultTTL(int64_t seconds) {
     defaultTTL_ = seconds;
+}
+
+void StrategyEngine::setStaleIfError(int64_t value) {
+    staleIfError_ = value;
 }
 
 void StrategyEngine::setIgnoreServerHeaders(bool ignore) {

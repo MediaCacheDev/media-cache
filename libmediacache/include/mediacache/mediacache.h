@@ -62,6 +62,13 @@ typedef void* mc_session_t;
 // 0 = expire immediately, >0 = TTL in seconds.
 #define MC_TTL_UNSET (-1)
 
+// stale-if-error (RFC 5861) constants for mc_config_t.stale_if_error and
+// mc_get_options_t.stale_if_error. 0 (calloc default) = unset: the config
+// falls back to unlimited, per-request options inherit the cache setting.
+// >0 = only within N seconds past the entry's expiry.
+#define MC_STALE_IF_ERROR_NEVER     (-1)
+#define MC_STALE_IF_ERROR_UNLIMITED (-2)
+
 // Cache config — zero-initialize then set fields you care about.
 // NOTE: default_ttl should be set to MC_TTL_UNSET (-1) for server-driven caching.
 typedef struct {
@@ -124,6 +131,13 @@ typedef struct {
     int default_download_mode;      // MC_DOWNLOAD_MODE_PROGRESSIVE (0) or MC_DOWNLOAD_MODE_FULL (1)
 
     int include_query_string;           // -1 = use default (true), 0 = false, 1 = true
+
+    // stale-if-error (RFC 5861): may an EXPIRED entry be served as a last
+    // resort when the network attempt fails? Calloc-safe encoding:
+    //   0 = default (unlimited window), MC_STALE_IF_ERROR_NEVER (-1) = never,
+    //   MC_STALE_IF_ERROR_UNLIMITED (-2) = unlimited (explicit),
+    //   >0 = only within N seconds past the entry's expiry.
+    int64_t stale_if_error;
 
     // Storage layout for cached entries inside `base_path`. See StorageLayout
     // in range_store.h for full semantics.
@@ -278,6 +292,10 @@ typedef struct {
     // Hosts that calloc this struct must set both to -1 to request "unset".
     double range_from_sec;
     double range_to_sec;
+    // Per-request stale-if-error override. 0 (calloc default) = inherit the
+    // cache-level setting; MC_STALE_IF_ERROR_NEVER / MC_STALE_IF_ERROR_UNLIMITED
+    // / >0 seconds — see the constants above.
+    int64_t stale_if_error;
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);

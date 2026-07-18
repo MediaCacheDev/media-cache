@@ -307,10 +307,15 @@ final class RetryHttpLaneTests: XCTestCase {
         server.enqueue("fail", status: 503)
 
         let cache = makeCache() // cache-level retry left nil → engine default
-        let result = try await cache.get(server.url("/default-fail.bin"),
-                               options: GetOptions(strategy: .networkFirst)).value
-
-        XCTAssertNil(result, "default retry policy must not retry HTTP errors")
+        // A failed download with nothing servable cached now throws
+        // MediaCacheError.getFailed (the "response or throw" contract).
+        do {
+            _ = try await cache.get(server.url("/default-fail.bin"),
+                                    options: GetOptions(strategy: .networkFirst)).value
+            XCTFail("failed fetch with nothing cached must throw")
+        } catch MediaCacheError.getFailed {
+            // expected
+        }
         XCTAssertEqual(server.requestCount, 1)
     }
 
@@ -325,10 +330,13 @@ final class RetryHttpLaneTests: XCTestCase {
             backoffDelayMs: 5
         )))
 
-        let result = try await cache.get(server.url("/always-fail.bin"),
-                               options: GetOptions(strategy: .networkFirst)).value
-
-        XCTAssertNil(result)
+        do {
+            _ = try await cache.get(server.url("/always-fail.bin"),
+                                    options: GetOptions(strategy: .networkFirst)).value
+            XCTFail("exhausted retries with nothing cached must throw")
+        } catch MediaCacheError.getFailed {
+            // expected — the real HTTP cause is carried on the message
+        }
         XCTAssertEqual(server.requestCount, 3, "1 initial + 2 retries")
     }
 
@@ -397,12 +405,15 @@ final class RetryHttpLaneTests: XCTestCase {
         )))
 
         let perRequest = RetryConfig(http: HttpRetryConfig(enabled: false))
-        let result = try await cache.get(server.url("/no-retry.bin"),
-                               options: GetOptions(
-                                strategy: .networkFirst,
-                                retry: perRequest)).value
-
-        XCTAssertNil(result)
+        do {
+            _ = try await cache.get(server.url("/no-retry.bin"),
+                                    options: GetOptions(
+                                        strategy: .networkFirst,
+                                        retry: perRequest)).value
+            XCTFail("failed fetch with nothing cached must throw")
+        } catch MediaCacheError.getFailed {
+            // expected
+        }
         XCTAssertEqual(server.requestCount, 1, "enabled:false must short-circuit the HTTP lane")
     }
 
@@ -417,10 +428,13 @@ final class RetryHttpLaneTests: XCTestCase {
             backoffDelayMs: 5
         )))
 
-        let result = try await cache.get(server.url("/notfound.bin"),
-                               options: GetOptions(strategy: .networkFirst)).value
-
-        XCTAssertNil(result)
+        do {
+            _ = try await cache.get(server.url("/notfound.bin"),
+                                    options: GetOptions(strategy: .networkFirst)).value
+            XCTFail("non-retriable 4xx with nothing cached must throw")
+        } catch MediaCacheError.getFailed {
+            // expected
+        }
         XCTAssertEqual(server.requestCount, 1,
                        "4xx (except 408/429) must not retry even with maxRetries set")
     }
@@ -534,11 +548,16 @@ final class RetryTransportLaneTests: XCTestCase {
         )))
 
         let start = Date()
-        let result = try await cache.get(server.url("/no-reconnect.bin"),
-                               options: GetOptions(strategy: .networkFirst)).value
+        var failed = false
+        do {
+            _ = try await cache.get(server.url("/no-reconnect.bin"),
+                                    options: GetOptions(strategy: .networkFirst)).value
+        } catch MediaCacheError.getFailed {
+            failed = true
+        }
         let elapsed = Date().timeIntervalSince(start)
 
-        XCTAssertNil(result,
+        XCTAssertTrue(failed,
             "transport.maxRetries:0 must not retry transport failures")
         // The retry engine made exactly 1 attempt. The raw socket-level
         // count can be larger because NSURLSession transparently auto-
@@ -572,11 +591,16 @@ final class RetryTransportLaneTests: XCTestCase {
         cache.setOnline(false)          // would normally park waitForReconnect=true
 
         let start = Date()
-        let result = try await cache.get(server.url("/no-online-wait.bin"),
-                               options: GetOptions(strategy: .networkFirst)).value
+        var failed = false
+        do {
+            _ = try await cache.get(server.url("/no-online-wait.bin"),
+                                    options: GetOptions(strategy: .networkFirst)).value
+        } catch MediaCacheError.getFailed {
+            failed = true
+        }
         let elapsed = Date().timeIntervalSince(start)
 
-        XCTAssertNil(result, "all attempts must fail with the connection drop")
+        XCTAssertTrue(failed, "all attempts must fail with the connection drop")
         // The engine made `1 + transport.maxRetries = 3` attempts. Each
         // attempt explodes into N internal NSURLSession retries on clean
         // EOF, so the wire-level count is `3 * N` for some small N. We

@@ -88,6 +88,13 @@ final class McConfig extends Struct {
   external int defaultDownloadMode;
   @Int32()
   external int includeQueryString;
+  /// stale-if-error (RFC 5861). Calloc-safe encoding mirroring the C
+  /// `mc_config_t.stale_if_error`: 0 = default (unlimited window),
+  /// -1 (`MC_STALE_IF_ERROR_NEVER`) = never serve expired content,
+  /// -2 (`MC_STALE_IF_ERROR_UNLIMITED`) = unlimited (explicit),
+  /// >0 = only within N seconds past the entry's expiry.
+  @Int64()
+  external int staleIfError;
   /// 0 = Mirror (default), 1 = Flat, 2 = Hashed. See StorageLayout in
   /// `range_store.h` for the per-mode on-disk semantics.
   @Int32()
@@ -242,6 +249,11 @@ final class McGetOptions extends Struct {
   external double rangeFromSec;
   @Double()
   external double rangeToSec;
+  /// Per-request stale-if-error override. 0 (calloc default) = inherit the
+  /// cache-level setting; -1 = never, -2 = unlimited, >0 = seconds past
+  /// expiry. Mirrors the C `mc_get_options_t.stale_if_error` trailing field.
+  @Int64()
+  external int staleIfError;
 }
 
 // ── mc_put ────────────────────────────────────────────────────────────────

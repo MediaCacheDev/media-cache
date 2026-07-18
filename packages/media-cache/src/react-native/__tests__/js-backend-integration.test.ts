@@ -112,7 +112,7 @@ describe("JsBackend — real integration", () => {
       expect(fetcher).toHaveBeenCalledTimes(2);
     });
 
-    it("cache-only returns null for uncached entry", async () => {
+    it("cache-only rejects for uncached entry", async () => {
       await expect(
         backend.get(URL_A, { strategy: "cache-only" }),
       ).rejects.toThrow();

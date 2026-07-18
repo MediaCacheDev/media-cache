@@ -2973,6 +2973,11 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
     true,
     `  includeQueryString: ${ctx.toggles.includeQueryString ?? true},`,
   );
+  if (!(ctx.toggles.staleIfError ?? true)) {
+    configLines.push(`  staleIfError: false, // never serve expired bytes - even as an offline fallback`);
+  } else if (opts.verbose) {
+    configLines.push(`  staleIfError: true, // default - serve expired bytes as a last resort after a failed fetch (or a number of seconds past expiry)`);
+  }
   emitOpt(
     configLines,
     opts,
@@ -4051,6 +4056,11 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     } else if (opts.verbose) {
       swiftLines.push(`    includeQueryString: true, // default`);
     }
+    if (!(ctx.toggles.staleIfError ?? true)) {
+      swiftLines.push(`    staleIfError: 0, // never serve expired bytes - even as an offline fallback`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    staleIfError: nil, // default - serve expired bytes as a last resort after a failed fetch (>0 = window in seconds)`);
+    }
     if (!cleanupAtDefault) {
       swiftLines.push(`    cleanupIntervalMs: ${cleanupMin} * 60_000,`);
     } else if (opts.verbose) {
@@ -4231,6 +4241,11 @@ player.play()`,
     } else if (opts.verbose) {
       ktLines.push(`    includeQueryString = true, // default`);
     }
+    if (!(ctx.toggles.staleIfError ?? true)) {
+      ktLines.push(`    staleIfError = 0, // never serve expired bytes - even as an offline fallback`);
+    } else if (opts.verbose) {
+      ktLines.push(`    staleIfError = null, // default - serve expired bytes as a last resort after a failed fetch (>0 = window in seconds)`);
+    }
     if (!cleanupAtDefault) {
       ktLines.push(`    cleanupIntervalMs = ${cleanupMin}L * 60_000,`);
     } else if (opts.verbose) {
@@ -4376,6 +4391,11 @@ player.play()`,
     cppExtras.push("config.include_query_string = false;");
   } else if (opts.verbose) {
     cppExtras.push(`config.include_query_string = true; // default`);
+  }
+  if (!(ctx.toggles.staleIfError ?? true)) {
+    cppExtras.push("config.stale_if_error = MC_STALE_IF_ERROR_NEVER; // never serve expired bytes - even as an offline fallback");
+  } else if (opts.verbose) {
+    cppExtras.push(`// config.stale_if_error - 0 (default) = unlimited stale-if-error window; MC_STALE_IF_ERROR_NEVER, or >0 seconds past expiry`);
   }
   if (!cleanupAtDefault) {
     cppExtras.push(`config.cleanup_interval_ms = ${cleanupMin}LL * 60000;`);
@@ -4605,6 +4625,11 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         lines.push(`${indent}includeQueryString: false,`);
       } else if (opts.verbose) {
         lines.push(`${indent}includeQueryString: true, // default`);
+      }
+      if (!(ctx.toggles.staleIfError ?? true)) {
+        lines.push(`${indent}staleIfError: false, // never serve expired bytes - even as an offline fallback`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}staleIfError: true, // default - serve expired bytes as a last resort after a failed fetch (or a number of seconds past expiry)`);
       }
       if (debug) {
         lines.push(`${indent}debug: true,`);
@@ -5064,6 +5089,11 @@ function Player({ url }) {
     } else if (opts.verbose) {
       flutterLines.push(`    includeQueryString: true, // default`);
     }
+    if (!(ctx.toggles.staleIfError ?? true)) {
+      flutterLines.push(`    staleIfError: 0, // never serve expired bytes - even as an offline fallback`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    // staleIfError: null, // default - serve expired bytes as a last resort after a failed fetch (>0 = window in seconds)`);
+    }
     if (ctx.toggles.debug) {
       flutterLines.push(`    debug: true,`);
     } else if (opts.verbose) {
@@ -5238,6 +5268,11 @@ await controller.initialize();
       ionicLines.push(`  includeQueryString: false,`);
     } else if (opts.verbose) {
       ionicLines.push(`  includeQueryString: true, // default`);
+    }
+    if (!(ctx.toggles.staleIfError ?? true)) {
+      ionicLines.push(`  staleIfError: false, // never serve expired bytes - even as an offline fallback`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  staleIfError: true, // default - serve expired bytes as a last resort after a failed fetch (or a number of seconds past expiry)`);
     }
     if (ctx.toggles.debug) {
       ionicLines.push(`  debug: true,`);
@@ -6616,6 +6651,9 @@ export function buildDefaultToggles(): Record<string, boolean> {
   t.perItemTransportWaitForReconnect = TRANSPORT_RETRY_DEFAULTS.waitForReconnect;
   t.ignoreServerHeaders = false;
   t.includeQueryString = true;
+  // stale-if-error (RFC 5861): serve EXPIRED bytes as a last resort after a
+  // FAILED fetch. On by default (unlimited window) - mirrors the core.
+  t.staleIfError = true;
   t.debug = false;
   // Strongly recommended on the web: the SW serves cached bytes straight to
   // the browser's decoders - no blob URLs pinning payloads in memory.
@@ -7006,6 +7044,7 @@ export function ConfiguratorPage() {
         cleanupInterval: "(cleanupIntervalMs|cleanup_interval_ms)",
         ignoreServerHeaders: "(ignoreServerHeaders|ignore_server_headers)",
         includeQueryString: "(includeQueryString|include_query_string)",
+        staleIfError: "(staleIfError|stale_if_error)",
         debug: "(debug)",
         decayHalfLife: "(decayHalfLifeMs|half_life)",
         decaySizeWeight: "(sizeWeight|size_weight)",
@@ -7606,6 +7645,16 @@ export function ConfiguratorPage() {
               <div>
                 <span>Include query string in cache key <span className="cfg-explainer-default">default on</span></span>
                 <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry - the query is stripped before hashing.</p>
+              </div>
+            </div>
+
+            <div className="cfg-toggle-inline" onClick={() => handleToggle("staleIfError")}>
+              <div className={`cfg-switch small${toggles.staleIfError ? " on" : ""}`}>
+                <div className="cfg-switch-thumb" />
+              </div>
+              <div>
+                <span>Stale-if-error fallback <span className="cfg-explainer-default">default on</span></span>
+                <p className="cfg-toggle-desc">Serve <em>expired</em> cached bytes as a last resort when the refetch fails (RFC 5861) - great for flaky networks and offline. When off, a failed fetch with only expired bytes throws instead. Accepts a window in seconds via <code>staleIfError</code>; overridable per request.</p>
               </div>
             </div>
 

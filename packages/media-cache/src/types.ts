@@ -611,6 +611,21 @@ export interface MediaCacheConfig {
   plugins?: MediaCachePlugin[];
   debug?: boolean;
   ignoreServerHeaders?: boolean;
+  /**
+   * stale-if-error (RFC 5861): whether an EXPIRED cached entry may be served
+   * as a last resort when the network attempt fails (offline, DNS, 5xx…).
+   * Applies to `cache-first`, `network-first`, and the too-stale
+   * `stale-while-revalidate` branch. Never makes expired content the first
+   * choice — a reachable network always refetches. `cache-only` is exempt
+   * (it never attempts the network, so there is no error to fall back from).
+   *
+   *   - `true` (default) — serve expired fallbacks with no time bound.
+   *   - `false` — never serve expired content.
+   *   - number — serve only within N seconds past `expiresAt`.
+   *
+   * Per-request `options.staleIfError` overrides this.
+   */
+  staleIfError?: boolean | number;
   resolveSignedUrl?: SignedUrlResolver;
   /** Include query-string parameters in derived cache keys. Default: true. Per-request overrides take precedence. */
   includeQueryString?: boolean;
@@ -947,6 +962,11 @@ export interface CacheRequestOptions {
   body?: string | ArrayBuffer;
   signal?: AbortSignal;
   ignoreServerHeaders?: boolean;
+  /**
+   * stale-if-error override for this request — see
+   * {@link MediaCacheConfig.staleIfError}. `true`/`false`/seconds window.
+   */
+  staleIfError?: boolean | number;
   onCancel?: CancelBehaviour;
   retry?: RetryConfig;
   resolveSignedUrl?: SignedUrlResolver;
@@ -1204,7 +1224,14 @@ export interface HandleSubscribeOptions {
  * A download handle returned by `cache.get()`.
  *
  * The handle is a Promise (thenable / awaitable) — `await handle` resolves
- * to a {@link CachedMedia} once the resource is ready. Alongside that, the
+ * to a {@link CachedMedia} once the resource is ready, and REJECTS when the
+ * strategy cannot produce one (network/HTTP failure with nothing servable
+ * cached, `cache-only` miss → `CacheOnlyMissError`). Matches Workbox's
+ * "response or throw" contract. Consumers that prefer state over
+ * try/catch can read `handle.error` / `onChange` /
+ * `on("downloadFailed")` instead — the handle attaches an internal catch,
+ * so not awaiting it never produces unhandled-rejection warnings.
+ * Alongside that, the
  * handle exposes live synchronous properties (`src`, `status`, `loading`,
  * `error`, `entry`) that update as the operation progresses, plus
  * imperative controls (`cancel()`, `setPriority()`) and event subscription

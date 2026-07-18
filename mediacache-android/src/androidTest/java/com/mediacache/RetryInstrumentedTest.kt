@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -92,9 +93,15 @@ class RetryInstrumentedTest {
 
         val cache = makeCache() // cache-level retry left null → engine default
         try {
-            val result = cache.getBlocking(url("/default-fail.bin"),
-                GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
-            assertNull("default retry policy must not retry HTTP errors", result)
+            // A failed download with nothing servable cached now throws
+            // MediaCacheException (the "response or throw" contract).
+            try {
+                cache.getBlocking(url("/default-fail.bin"),
+                    GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+                fail("failed fetch with nothing cached must throw")
+            } catch (e: MediaCacheException) {
+                assertEquals("GET_FAILED", e.code)
+            }
             assertEquals(1, server.requestCount)
         } finally {
             cache.destroy()
@@ -113,9 +120,13 @@ class RetryInstrumentedTest {
             backoffDelayMs = 5,
         )))
         try {
-            val result = cache.getBlocking(url("/always-fail.bin"),
-                GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
-            assertNull(result)
+            try {
+                cache.getBlocking(url("/always-fail.bin"),
+                    GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+                fail("exhausted retries with nothing cached must throw")
+            } catch (_: MediaCacheException) {
+                // expected — the real HTTP cause is carried on the message
+            }
             assertEquals("1 initial + 2 retries", 3, server.requestCount)
         } finally {
             cache.destroy()
@@ -194,12 +205,16 @@ class RetryInstrumentedTest {
         )))
         try {
             val perRequest = RetryConfig(http = HttpRetryConfig(enabled = false))
-            val result = cache.getBlocking(url("/no-retry.bin"),
-                GetOptions(
-                    strategy = CacheStrategy.NETWORK_FIRST,
-                    retry = perRequest,
-                ))
-            assertNull(result)
+            try {
+                cache.getBlocking(url("/no-retry.bin"),
+                    GetOptions(
+                        strategy = CacheStrategy.NETWORK_FIRST,
+                        retry = perRequest,
+                    ))
+                fail("failed fetch with nothing cached must throw")
+            } catch (_: MediaCacheException) {
+                // expected
+            }
             assertEquals("enabled:false must short-circuit the HTTP lane",
                 1, server.requestCount)
         } finally {
@@ -219,9 +234,13 @@ class RetryInstrumentedTest {
             backoffDelayMs = 5,
         )))
         try {
-            val result = cache.getBlocking(url("/notfound.bin"),
-                GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
-            assertNull(result)
+            try {
+                cache.getBlocking(url("/notfound.bin"),
+                    GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+                fail("non-retriable 4xx with nothing cached must throw")
+            } catch (_: MediaCacheException) {
+                // expected
+            }
             assertEquals(
                 "4xx (except 408/429) must not retry even with maxRetries set",
                 1, server.requestCount
@@ -262,12 +281,17 @@ class RetryInstrumentedTest {
         )))
         try {
             val start = System.nanoTime()
-            val result = cache.getBlocking(url("/no-reconnect.bin"),
-                GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+            var failed = false
+            try {
+                cache.getBlocking(url("/no-reconnect.bin"),
+                    GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+            } catch (_: MediaCacheException) {
+                failed = true
+            }
             val elapsedMs = (System.nanoTime() - start) / 1_000_000
 
-            assertNull("transport.maxRetries:0 must not retry transport failures",
-                result)
+            assertTrue("transport.maxRetries:0 must not retry transport failures",
+                failed)
             assertTrue("fail-fast should complete promptly (got ${elapsedMs}ms)",
                 elapsedMs < 1_000)
             // 1 engine attempt; OkHttp may add a couple of internal retries
@@ -304,11 +328,16 @@ class RetryInstrumentedTest {
             cache.setOnline(false)
 
             val start = System.nanoTime()
-            val result = cache.getBlocking(url("/no-online-wait.bin"),
-                GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+            var failed = false
+            try {
+                cache.getBlocking(url("/no-online-wait.bin"),
+                    GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+            } catch (_: MediaCacheException) {
+                failed = true
+            }
             val elapsedMs = (System.nanoTime() - start) / 1_000_000
 
-            assertNull("all attempts must fail with the connection drop", result)
+            assertTrue("all attempts must fail with the connection drop", failed)
             assertTrue("must not wait for online when waitForReconnect:false " +
                        "(elapsed=${elapsedMs}ms)",
                 elapsedMs < 2_000)

@@ -385,6 +385,8 @@ class MediaCachePlugin : Plugin() {
             videoChunking = videoChunking,
             videoPrefetch = videoPrefetch,
             includeQueryString = config.optBoolean("includeQueryString", true),
+            // JS layer normalizes staleIfError to a number (-1 unlimited / 0 never / >0 s).
+            staleIfError = if (config.has("staleIfError")) config.optLong("staleIfError") else null,
             layout = config.optString("layout", "mirror"),
             defaultNaming = config.optString("defaultNaming", "original"),
             ignoreServerHeaders = config.optBoolean("ignoreServerHeaders", false),

@@ -2,7 +2,9 @@
 
 **Universal media cache for every platform and framework.**
 
-Cache images, video, audio, and any file — with stream-while-caching, byte-range support, and offline-ready storage. Two parallel engines power every platform: a **JavaScript core** for web frameworks (React, Vue, Angular, Svelte, Solid, Preact) and a **C++17 core** for native apps (iOS, Android, macOS, Linux, Windows). **React Native** and **Ionic/Capacitor** are hybrid and use both cores (JS on web, C++ on native) behind a single unified API; **Flutter** runs the C++ core natively on all of its non-web targets (Flutter Web is not supported).
+Built for video first: **stream-while-caching** with instant playback, **partial caching** with byte-range and seconds-based requests, **prefetching** to warm the first seconds of a video, support for adaptive streaming (HLS/DASH) — on the web *and* on mobile through the platform players: `<video>`/MSE, AVPlayer, ExoPlayer. Video is just the hardest thing it does, not the only thing. This is not another key-value cache — binary data is first-class, right down to the byte: cache anything — videos, images, API responses, partial byte-range data, any file. **One cache for all of your app's assets** — precise control over everything on disk, and fully capable of running offline. Everything you'd expect from a serious cache: [offline support](#offline-mobile-apps), [stale-while-revalidate and the full set of caching strategies](#cache-strategies), [TTL and cache-header handling](#ttl--cache-headers), [eviction policies](#eviction--expiry) with [storage-pressure response](#storage-pressure-eviction) and [pinning](#pinned-entries), [invalidation by key, pattern, or tag](#cache-invalidation), [signed-URL resolution](#smart-resolve--signed-urls) for S3-style expiring links, [a rich event system](#event-system) with [framework hooks and state-manager bindings](#hook-layering--picking-the-right-reactive-primitive), [retry and network reconnect](#retry--network-reconnect), [cache plugins](#cache-plugins) for encryption, compression, and audit, [metrics and observability](#metrics--observability), and [pluggable storage and index adapters](#the-metadata-index--adapters-capability-tiers--persistence) — every browser storage API is supported out of the box (Cache API, IndexedDB, OPFS, in-memory), the filesystem on native, and the adapter interfaces are public, so you can implement your own.
+
+Two parallel engines power every platform: a **JavaScript core** for web frameworks (React, Vue, Angular, Svelte, Solid, Preact) and a **C++17 core** for native apps (iOS, Android, macOS, Linux, Windows). **React Native** and **Ionic/Capacitor** are hybrid and use both cores (JS on web, C++ on native) behind a single unified API; **Flutter** runs the C++ core natively on all of its non-web targets (Flutter Web is not supported).
 
 ---
 
@@ -560,6 +562,7 @@ const cache = createMediaCache({
   defaultTTL: undefined,                               // seconds; undefined = use server headers; 0 = always revalidate; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   includeQueryString: true,                            // include ?query in derived cache keys (set false for token-in-URL signed URLs)
+  staleIfError: true,                                  // RFC 5861: serve EXPIRED bytes as a last resort after a FAILED fetch. true (default) = unlimited window | false = never | seconds past expiry. Overridable per request
 
   // ── Limits & lifecycle ──────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes; soft cap — eviction kicks in when exceeded
@@ -1231,6 +1234,7 @@ const backend = createNativeBackend({
   defaultTTL: undefined,                               // seconds; undefined = use server headers; 0 = revalidate; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   includeQueryString: true,                            // include ?query in derived cache keys
+  staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch — true (default) = unlimited | false = never | seconds past expiry
   maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
   cleanupIntervalMs: 60 * 60 * 1000,                   // ms — TTL/eviction sweep cadence
   debug: false,                                        // verbose logging
@@ -1450,6 +1454,7 @@ final cache = MediaCache(
     defaultTTL: null,                                 // seconds; null = server headers; 0 = revalidate; >0 = explicit
     ignoreServerHeaders: false,
     includeQueryString: true,
+    staleIfError: null,                               // serve EXPIRED bytes after a FAILED fetch — null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
     maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3600000,                       // 1 hour
     debug: false,
@@ -2188,6 +2193,7 @@ const { cacheId } = await MediaCache.create({
     defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = revalidate; >0 = explicit
     ignoreServerHeaders: false,
     includeQueryString: true,
+    staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch — true (default) = unlimited | false = never | seconds past expiry
     maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 60 * 60 * 1000,
     debug: false,
@@ -2789,6 +2795,7 @@ let cache = MediaCache(config: CacheConfig(
     maxSizeBytes: 500_000_000,                          // bytes
     defaultStrategy: .cacheFirst,                       // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
     defaultTTL: nil,                                    // seconds; nil = server headers; 0 = revalidate; >0 = explicit
+    staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch — nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
     maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3_600_000,
     debug: false,
@@ -2991,6 +2998,7 @@ val cache = MediaCache(CacheConfig(
 
     // ── Behaviour flags ─────────────────────────────────────────────
     includeQueryString = true,
+    staleIfError = null,                                // serve EXPIRED bytes after a FAILED fetch — null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl = null,                            // SignedUrlResolver { key -> SignedUrlResult(url, expiresAt) }
@@ -3941,9 +3949,54 @@ The manifest itself is app-specific — media-cache doesn't generate or manage i
 
 ## Offline Mobile Apps
 
-On native mobile (iOS, Android, React Native, Flutter), there's no Service Worker complexity. The cache **is** the offline layer — `cache.get()` with a `cache-first` or `stale-while-revalidate` strategy returns data from disk when the network is unavailable. The same code works online and offline with no mode switching.
+On native mobile (iOS, Android, React Native, Flutter, Ionic), there's no Service Worker complexity. The cache **is** the offline layer, and the **caching strategies do the work**: pick the right strategy and `cache.get()` serves from disk when the network is unavailable, then returns fresh data from the network once connectivity is back. There is no separate "offline mode" and no mode switching — the app calls `cache.get()` and gets data regardless of connectivity, and anything it has fetched before is available offline automatically.
 
-The pattern is simple: **prefetch on launch** (or in the background), then let cache strategies serve everything at runtime.
+### How the strategies behave
+
+| Strategy | Online | Offline |
+|---|---|---|
+| `cache-first` | Cached and fresh → served from cache, **zero network activity**. Missing or expired → fetched and cached | Cached and fresh → served from cache. Expired → the refetch fails, then the expired bytes are served as a last resort (see stale-if-error below). Missing → error |
+| `stale-while-revalidate` | Fresh → served from cache. Stale → served from cache instantly while revalidating in the background | Served from cache; the background revalidation fails silently — data is still served. Past the server's SWR window → blocking refetch fails, expired bytes served as a last resort |
+| `network-first` | Fetches fresh data, updates cache | Falls back to cached data on network error; expired entries only within the stale-if-error window |
+| `cache-only` | Served from cache; miss → error, network never touched | Identical — this strategy never touches the network |
+| any (uncached URL) | Fetches and caches | Error (nothing cached to fall back on) |
+
+**Stale-if-error** (RFC 5861): expired cached bytes may be served as a *last
+resort* after a **failed** network attempt — never as a first choice while the
+network is reachable. It is on by default with an unlimited window and is
+configurable via `staleIfError` at the cache level or per request: `true` /
+omitted = unlimited, `false` / `0` = never serve expired content, a number =
+only within N seconds past the entry's expiry. `cache-only` is exempt: it
+never attempts the network, so it never serves expired entries.
+
+```typescript
+const cache = await createMediaCache({
+  staleIfError: 3600,  // serve expired fallbacks up to 1h past expiry
+});
+await cache.get(url, { staleIfError: false });  // strict for this request
+```
+
+**Errors follow one contract everywhere** ("response or throw", matching
+Workbox): when a strategy cannot produce a response — a failed download with
+nothing servable cached, or a `cache-only` miss — the JS core rejects
+(`CacheOnlyMissError` for cache-only misses), Kotlin `handle.await()` /
+`getBlocking()` throw `MediaCacheException` (`code == "CACHE_ONLY_MISS"` /
+`"GET_FAILED"`), Swift `handle.value` throws `MediaCacheError.cacheOnlyMiss` /
+`.getFailed`, and the RN / Flutter / Capacitor awaitables reject with the
+native error. Handles mirror the same failure into their observable state
+(`status: 'error'`, `error` set) for consumers that prefer observing over
+try/catch.
+
+For offline-heavy apps, `network-first` and `stale-while-revalidate` are the
+strategies that degrade gracefully in every state: fresh data whenever the
+network is reachable, cached data when it isn't. `cache-first` is the right
+fit for content that doesn't churn (media, versioned assets); entries without
+a TTL never expire, so the stale-if-error window only matters for TTL'd
+content.
+
+Pin critical content with `cache.pin()` to protect it from eviction.
+
+Prefetching is the optional second half — warm content the user hasn't opened yet (see [Background Prefetch](#background-prefetch) below) so the first offline session already has it. But it's an optimisation, not a requirement: the strategies above handle offline for everything the app has already touched.
 
 ### React Native
 
@@ -4024,17 +4077,6 @@ val categories = cache.get("https://api.example.com/categories",
 // Video: prefetch full file for offline playback
 val factory = cache.dataSourceFactory(VideoDownloadMode.FULL)
 ```
-
-### How It Works
-
-| Online | Offline |
-|---|---|
-| `cache-first` returns cached data instantly, revalidates in background | Returns cached data, no network call attempted |
-| `stale-while-revalidate` returns stale cache, refreshes behind the scenes | Returns stale cache, refresh silently fails (data still served) |
-| `network-first` fetches fresh data, updates cache | Falls back to cached data on network error |
-| `cache.get()` for new URLs fetches and caches | Returns error (no cached data available) |
-
-No separate "offline mode" is needed. Cache strategies handle the transition transparently — the app simply calls `cache.get()` and gets data regardless of connectivity. Pin critical content with `cache.pin()` to protect it from eviction.
 
 ### Background Prefetch
 
@@ -4250,16 +4292,17 @@ underneath, a bounded hot set in RAM on top.
 
 | Strategy | Behaviour |
 |----------|-----------|
-| **Cache First** | Return cached data if available; fetch from network only on miss. |
-| **Network First** | Always fetch from network; fall back to cache on failure. |
+| **Cache First** | Return cached data if available; fetch from network only on miss or expiry. On a failed refetch, expired bytes may still be served as a last resort (see [stale-if-error](#offline-mobile-apps)). |
+| **Network First** | Always fetch from network; fall back to cache on failure (expired entries only within the stale-if-error window). |
 | **Stale While Revalidate** | Spec-compliant 3-state model: **Fresh** (serve from cache, no network), **Stale-in-window** (serve stale + background revalidate), **Too-stale** (blocking network fetch). Respects `max-age` and `stale-while-revalidate` directives from `Cache-Control`. |
-| **Cache Only** | Return cached data or throw an error. Never hits the network. |
+| **Cache Only** | Return cached data or throw an error on a miss. Never hits the network. |
 | **Network Only** | Always fetch from network. Never reads from cache. |
 
 ```swift
 // iOS
-let result = try cache.get(url, strategy: .cacheFirst)
-let result = cache.get(url, strategy: .cacheOnly) // returns nil on miss
+let result = try await cache.get(url, strategy: .cacheFirst).value
+// cache-only: throws MediaCacheError.cacheOnlyMiss on a miss
+let cached = try await cache.get(url, strategy: .cacheOnly).value
 ```
 
 ```kotlin

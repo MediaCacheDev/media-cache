@@ -217,9 +217,14 @@ public final class Handle: @unchecked Sendable {
     // MARK: Awaitable result
 
     /// Awaitable result — the JS-equivalent of `await handle`. Resolves
-    /// to the resolved entry, or `nil` when the strategy is `.cacheOnly`
-    /// and no cached entry exists. Throws if the underlying fetch failed
-    /// or was cancelled.
+    /// to the resolved entry. Throws when the strategy cannot produce a
+    /// result: ``MediaCacheError/getFailed(message:)`` for a failed download
+    /// with nothing servable cached, ``MediaCacheError/cacheOnlyMiss(key:message:)``
+    /// for a `.cacheOnly` miss, or `CancellationError` after ``cancel()``.
+    /// The same failure is mirrored into ``state`` (`status == .error`,
+    /// `error` set) for consumers that prefer observing over try/catch.
+    /// Resolves `nil` only for soft misses (e.g. an unresolvable
+    /// seconds-range window).
     public var value: CachedMedia? {
         get async throws { try await task.value }
     }
@@ -231,7 +236,8 @@ public final class Handle: @unchecked Sendable {
     }
 
     /// Convenience: `try await handle.src` — playable URL only. `nil`
-    /// when the handle resolves to no entry (e.g. `.cacheOnly` miss).
+    /// when the handle resolves to no entry (soft miss). A `.cacheOnly`
+    /// miss throws ``MediaCacheError/cacheOnlyMiss(key:message:)`` instead.
     public var src: String? {
         get async throws { try await task.value?.src }
     }
@@ -472,8 +478,12 @@ public final class Handle: @unchecked Sendable {
                     cont.resume(throwing: CancellationError())
                     return
                 }
-                let media = cache.performBlockingGet(url: url, options: options)
-                cont.resume(returning: media)
+                do {
+                    let media = try cache.performBlockingGet(url: url, options: options)
+                    cont.resume(returning: media)
+                } catch {
+                    cont.resume(throwing: error)
+                }
             }
         }
     }

@@ -380,9 +380,15 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertFalse(cache.has(server.url("/netonly.txt")))
     }
 
-    func testCacheOnlyReturnsNilOnMiss() async throws{
-        let result = try await cache.get(server.url("/cacheonly.txt"), options: GetOptions(strategy: .cacheOnly)).value
-        XCTAssertNil(result)
+    func testCacheOnlyThrowsOnMiss() async throws{
+        // Parity with the JS core's CacheOnlyMissError: a cache-only miss is a
+        // terminal failure ("response or throw"), not a nil success.
+        do {
+            _ = try await cache.get(server.url("/cacheonly.txt"), options: GetOptions(strategy: .cacheOnly)).value
+            XCTFail("cache-only miss must throw MediaCacheError.cacheOnlyMiss")
+        } catch MediaCacheError.cacheOnlyMiss {
+            // expected
+        }
     }
 
     func testNetworkFirstAlwaysHitsNetwork() async throws{

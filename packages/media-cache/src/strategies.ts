@@ -21,6 +21,7 @@ import {
   HttpError,
   ContentLengthMismatchError,
   MediaCacheError,
+  CacheOnlyMissError,
 } from "./errors.js";
 
 const log = createNamespacedLogger("strategy");
@@ -256,7 +257,7 @@ export interface StrategyContext {
 }
 
 export interface StrategyOutcome {
-  result: CachedMedia | null;
+  result: CachedMedia;
   /** Present only for SWR when stale data was returned. Resolves when background revalidation completes. */
   revalidationPromise?: Promise<CachedMedia | null>;
 }
@@ -327,12 +328,21 @@ async function cacheFirst(
     }
   }
 
-  return fetchAndStore(url, key, options, ctx);
+  try {
+    return await fetchAndStore(url, key, options, ctx);
+  } catch (error) {
+    // stale-if-error (RFC 5861): an expired/stale-flagged entry skipped above
+    // may still serve as a last resort when the refetch fails.
+    const fallback = await tryServeStaleOnError(url, key, options, ctx, error);
+    if (fallback) return fallback;
+    throw error;
+  }
 }
 
 /**
  * Network-first: try network, fall back to cache on failure.
- * Ensures freshness when connectivity allows.
+ * Ensures freshness when connectivity allows. Fresh entries always serve as
+ * the fallback; expired entries only within the `staleIfError` window.
  */
 async function networkFirst(
   url: string,
@@ -344,20 +354,8 @@ async function networkFirst(
   try {
     return await fetchAndStore(url, key, options, ctx);
   } catch (error) {
-    const entry = ctx.metadata.get(key);
-    if (entry) {
-      const t0 = performance.now();
-      const data = await ctx.storage.read(key);
-      if (data) {
-        const cacheLatency = performance.now() - t0;
-        ctx.metadata.updateLastAccess(key);
-        applyRequestDefaultsToEntry(entry, options);
-        ctx.metadata.set(key, entry);
-        emitHit(ctx, key, url, data.byteLength, cacheLatency);
-        const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
-        return buildResult(key, entry, "cached", true, ctx.storage, out);
-      }
-    }
+    const fallback = await tryServeStaleOnError(url, key, options, ctx, error);
+    if (fallback) return fallback;
     throw error;
   }
 }
@@ -429,18 +427,30 @@ async function staleWhileRevalidate(
     }
   }
 
-  return { result: await fetchAndStore(url, key, options, ctx) };
+  try {
+    return { result: await fetchAndStore(url, key, options, ctx) };
+  } catch (error) {
+    // stale-if-error: a too-stale entry beats nothing when the blocking
+    // refetch fails — same last-resort rule as cache-first / network-first.
+    const fallback = await tryServeStaleOnError(url, key, options, ctx, error);
+    if (fallback) return { result: fallback };
+    throw error;
+  }
 }
 
 /**
  * Cache-only: only return cached data. Never touch the network.
- * Returns `null` when nothing is cached (or the entry is expired/stale).
+ * Rejects with {@link CacheOnlyMissError} when nothing is cached (or the
+ * entry is expired) — matches Workbox's `no-response` contract and the
+ * manifest/member cache-only paths, which already throw on a miss.
+ * `staleIfError` does not apply: it is a last resort after a FAILED network
+ * attempt, and cache-only never attempts the network.
  */
 async function cacheOnly(
   url: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
-): Promise<CachedMedia | null> {
+): Promise<CachedMedia> {
   const key = await resolveKey(url, options, ctx);
   const entry = ctx.metadata.get(key);
 
@@ -459,7 +469,7 @@ async function cacheOnly(
   }
 
   emitMiss(ctx, key, url);
-  return null;
+  throw new CacheOnlyMissError(key);
 }
 
 /**
@@ -992,6 +1002,76 @@ function buildResult(
 function isExpired(entry: CacheEntry): boolean {
   if (entry.expiresAt === null) return false;
   return Date.now() >= entry.expiresAt;
+}
+
+/**
+ * stale-if-error gate (RFC 5861): may an EXPIRED entry be served as a
+ * last-resort fallback after a failed network attempt?
+ *
+ *   - `true` (default) — yes, with no time bound.
+ *   - `false`          — never; expiry is a hard correctness boundary.
+ *   - number N         — only within N seconds past `expiresAt`.
+ *
+ * Resolution: per-call `options.staleIfError` > `config.staleIfError` > true.
+ * Only consulted for expired entries — a fresh entry is always an acceptable
+ * fallback.
+ */
+function staleIfErrorAllows(
+  entry: CacheEntry,
+  options: CacheRequestOptions,
+  config: MediaCacheConfig,
+): boolean {
+  const v = options.staleIfError ?? config.staleIfError ?? true;
+  if (v === false) return false;
+  if (v === true) return true;
+  if (entry.expiresAt === null) return true;
+  return Date.now() < entry.expiresAt + v * 1000;
+}
+
+/** Cancellation is not a network failure — never serve a stale fallback for it. */
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (err instanceof Error && err.name === "AbortError") ||
+    (err instanceof MediaCacheError && err.code === "ABORTED")
+  );
+}
+
+/**
+ * Last-resort cache fallback after a failed network attempt, shared by
+ * cache-first, network-first, and SWR (too-stale branch):
+ *
+ *   - fresh entry with readable bytes  → always served,
+ *   - expired entry                    → served only when the `staleIfError`
+ *     window allows it,
+ *   - aborted request / no entry / no bytes → `null` (caller rethrows).
+ */
+async function tryServeStaleOnError(
+  url: string,
+  key: string,
+  options: CacheRequestOptions,
+  ctx: StrategyContext,
+  cause: unknown,
+): Promise<CachedMedia | null> {
+  if (isAbortError(cause)) return null;
+
+  const entry = ctx.metadata.get(key);
+  if (!entry) return null;
+  if (isExpired(entry) && !staleIfErrorAllows(entry, options, ctx.config)) {
+    return null;
+  }
+
+  const t0 = performance.now();
+  const data = await ctx.storage.read(key);
+  if (!data) return null;
+
+  const cacheLatency = performance.now() - t0;
+  ctx.metadata.updateLastAccess(key);
+  applyRequestDefaultsToEntry(entry, options);
+  ctx.metadata.set(key, entry);
+  emitHit(ctx, key, url, data.byteLength, cacheLatency);
+  const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
+  return buildResult(key, entry, "cached", true, ctx.storage, out);
 }
 
 /**

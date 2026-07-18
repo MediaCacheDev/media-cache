@@ -19,6 +19,7 @@ import com.mediacache.EvictionPolicy
 import com.mediacache.EventCallback
 import com.mediacache.GetOptions
 import com.mediacache.IdleCacheDecayConfig
+import com.mediacache.MediaCacheException
 import com.mediacache.KeyedEventCallback
 import com.mediacache.LFUEvictionPolicy
 import com.mediacache.LRUEvictionPolicy
@@ -202,6 +203,9 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val debug = config.hasKey("debug") && config.getBoolean("debug")
                 val ignoreServerHeaders = config.hasKey("ignoreServerHeaders") && config.getBoolean("ignoreServerHeaders")
                 val includeQueryString = if (config.hasKey("includeQueryString")) config.getBoolean("includeQueryString") else true
+                // Stale-if-error window (C-ABI encoding: -1 unlimited / 0 never / >0 s).
+                val staleIfError: Long? = if (config.hasKey("staleIfError"))
+                    config.getDouble("staleIfError").toLong() else null
 
                 val decayHalfLifeMs = if (config.hasKey("decayHalfLifeMs"))
                     config.getDouble("decayHalfLifeMs").toLong() else 604_800_000L
@@ -394,6 +398,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         fetchAheadSeconds = if (config.hasKey("videoFetchAheadSeconds")) config.getDouble("videoFetchAheadSeconds").toLong() else 0L,
                     ),
                     includeQueryString = includeQueryString,
+                    staleIfError = staleIfError,
                     plugins = plugins,
                     storageAdapterType = storageAdapterType,
                     storageAdapterConfig = storageAdapterConfig,
@@ -549,6 +554,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 )
                 val result = getInstance(instanceId.toInt()).getBlocking(url, opts)
                 if (result == null) {
+                    // Soft miss (no error) — e.g. an unresolvable seconds-range
+                    // window. Hard failures throw MediaCacheException below.
                     promise.resolve(null)
                 } else {
                     val map = Arguments.createMap()
@@ -558,6 +565,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     map.putString("key", result.key)
                     promise.resolve(map)
                 }
+            } catch (e: MediaCacheException) {
+                // Real failure from the C++ core (download failure with nothing
+                // servable, or a cache-only miss). Reject with the parity code so
+                // JS consumers can branch on CACHE_ONLY_MISS / GET_FAILED.
+                promise.reject(e.code, e.message, e)
             } catch (e: Exception) {
                 promise.reject("CACHE_ERROR", e.message, e)
             }

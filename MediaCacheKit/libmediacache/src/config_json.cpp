@@ -153,6 +153,17 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
     out.ignoreServerHeaders = jBool(j, "ignoreServerHeaders", out.ignoreServerHeaders);
     out.includeQueryString = jBool(j, "includeQueryString", out.includeQueryString);
 
+    // stale-if-error: boolean (true = unlimited, false = never) or a number of
+    // seconds past expiry. Engine encoding: -1 unlimited / 0 never / >0 window.
+    if (auto it = j.find("staleIfError"); it != j.end()) {
+        if (it->is_boolean()) {
+            out.staleIfError = it->get<bool>() ? -1 : 0;
+        } else if (it->is_number()) {
+            int64_t v = jInt(j, "staleIfError", -1);
+            out.staleIfError = v < 0 ? -1 : v;
+        }
+    }
+
     {
         std::string layout = jStr(j, "layout", "mirror");
         if (layout == "flat") out.layout = StorageLayout::Flat;

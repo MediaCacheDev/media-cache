@@ -336,6 +336,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         *index_, *store_, *downloads_, *eviction_, events_.get());
     strategy_->setDefaultStrategy(config.defaultStrategy);
     strategy_->setDefaultTTL(config.defaultTTL);
+    strategy_->setStaleIfError(config.staleIfError);
     strategy_->setIgnoreServerHeaders(config.ignoreServerHeaders);
     strategy_->setIncludeQueryString(config.includeQueryString);
     strategy_->setDefaultNaming(config.defaultNaming);

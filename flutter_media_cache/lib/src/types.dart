@@ -493,6 +493,19 @@ class CacheConfig {
   ///
   /// Default: `false`.
   final bool ignoreServerHeaders;
+
+  /// stale-if-error (RFC 5861): may an EXPIRED cached entry be served as a
+  /// last resort when the network attempt fails? Applies to
+  /// [CacheStrategy.cacheFirst], [CacheStrategy.networkFirst], and the
+  /// too-stale [CacheStrategy.staleWhileRevalidate] branch;
+  /// [CacheStrategy.cacheOnly] is exempt (it never attempts the network).
+  /// A reachable network always refetches — expired content is never the
+  /// first choice.
+  ///
+  ///   - `null` (default) — unlimited window (serve any expired fallback),
+  ///   - `0`              — never serve expired content,
+  ///   - `> 0`            — only within N seconds past the entry's expiry.
+  final int? staleIfError;
   final SignedUrlResolver? resolveSignedUrl;
 
   /// Native C++ cache plugins registered via `registerCachePluginFactory()`
@@ -579,6 +592,7 @@ class CacheConfig {
     this.layout = 'mirror',
     this.defaultNaming = 'original',
     this.ignoreServerHeaders = false,
+    this.staleIfError,
     this.resolveSignedUrl,
     this.plugins = const [],
     this.storageAdapterType,
@@ -1352,6 +1366,23 @@ class VideoMemberStoreConfig {
     this.ignoreServerHeaders,
     this.retry,
   });
+}
+
+/// Library-originated failure surfaced from the C++ core by [MediaCache.get]
+/// — a failed download with nothing servable cached, or a
+/// [CacheStrategy.cacheOnly] miss. Mirrors the JS core's `MediaCacheError`
+/// rejection contract ("response or throw"): the message carries the real
+/// transport / HTTP cause instead of collapsing every failure into a null.
+///
+/// [code] is `CACHE_ONLY_MISS` for cache-only misses (parity with the JS
+/// `CacheOnlyMissError`), `GET_FAILED` otherwise.
+class MediaCacheException implements Exception {
+  final String message;
+  final String code;
+  MediaCacheException(this.message)
+      : code = message.startsWith('cache-only') ? 'CACHE_ONLY_MISS' : 'GET_FAILED';
+  @override
+  String toString() => 'MediaCacheException($code): $message';
 }
 
 /// Thrown by [VideoMemberStore.fetchThrough] on a cache-only miss / network

@@ -416,6 +416,18 @@ data class CacheConfig(
     val debug: Boolean = false,
     val ignoreServerHeaders: Boolean = false,
     /**
+     * stale-if-error (RFC 5861): may an EXPIRED cached entry be served as a
+     * last resort when the network attempt fails? Applies to `CACHE_FIRST`,
+     * `NETWORK_FIRST`, and the too-stale `STALE_WHILE_REVALIDATE` branch;
+     * `CACHE_ONLY` is exempt (it never attempts the network). A reachable
+     * network always refetches — expired content is never the first choice.
+     *
+     *   - `null` (default) — unlimited window (serve any expired fallback),
+     *   - `0`              — never serve expired content,
+     *   - `> 0`            — only within N seconds past the entry's expiry.
+     */
+    val staleIfError: Long? = null,
+    /**
      * Retry policy for this cache. `null` = use native defaults:
      * HTTP lane off, transport lane on (`waitForReconnect: true`,
      * `maxRetries: 3`).
@@ -1021,14 +1033,20 @@ class MediaCache private constructor(nativePtr: Long) {
         ))
     }
 
-    /** Returns `null` when strategy is `CACHE_ONLY` and no cached entry exists. */
+    /**
+     * Blocking companion to [get]. Throws [MediaCacheException] when the
+     * strategy cannot produce a result — a failed download with nothing
+     * servable cached, or a `CACHE_ONLY` miss (`code == "CACHE_ONLY_MISS"`).
+     * Returns `null` only for soft misses (e.g. an unresolvable
+     * seconds-range window).
+     */
     fun getBlocking(
         url: String,
         strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
         ttl: Long? = null
     ): CachedMedia? = getBlocking(url, GetOptions(strategy = strategy, ttl = ttl))
 
-    /** Returns `null` when strategy is `CACHE_ONLY` and no cached entry exists. */
+    /** See the strategy/ttl overload — throws [MediaCacheException] on failure. */
     fun getBlocking(url: String, options: GetOptions): CachedMedia? =
         performBlockingGet(url, options)
 
@@ -2134,10 +2152,19 @@ class MediaCache private constructor(nativePtr: Long) {
 
     private fun parseGetResult(jsonStr: String): CachedMedia? {
         val json = JSONObject(jsonStr)
+        // The C++ core reports failures on `GetResult.error` (download
+        // failure, cache-only miss, range fetch failure). Surface the real
+        // cause instead of collapsing it into a null — aligns with the JS
+        // core's rejection contract ("response or throw").
+        val error = json.optString("error", "")
+        if (error.isNotEmpty()) {
+            throw MediaCacheException(error)
+        }
         val src = json.optString("src", "")
         val fromCache = json.optBoolean("fromCache", false)
         val sizeBytes = json.optLong("sizeBytes", 0)
         if (src.isEmpty() && !fromCache && sizeBytes == 0L) {
+            // Soft miss (no error) — e.g. an unresolvable seconds-range window.
             return null
         }
         return CachedMedia(
@@ -2260,6 +2287,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 put("cacheProgressMinBytes", config.cacheProgressMinBytes)
                 put("debug", config.debug)
                 put("ignoreServerHeaders", config.ignoreServerHeaders)
+                config.staleIfError?.let { put("staleIfError", it) }
                 put("includeQueryString", config.includeQueryString)
                 put("layout", config.layout.lowercase())
                 put("defaultNaming", config.defaultNaming)
@@ -2524,6 +2552,21 @@ data class WarmSectionResult(val membersWarmed: Int, val membersFailed: Int)
 
 /** Thrown by [VideoMemberStore.fetchThrough] on a cache-only miss / network error. */
 class VideoMemberException(message: String) : RuntimeException(message)
+
+/**
+ * Library-originated failure surfaced from the C++ core by [MediaCache.get] /
+ * [MediaCache.getBlocking] — a failed download with nothing servable cached,
+ * or a `CACHE_ONLY` miss. Mirrors the JS core's `MediaCacheError` rejection
+ * contract ("response or throw"): the message carries the real transport /
+ * HTTP cause instead of collapsing every failure into a null.
+ *
+ * [code] is `CACHE_ONLY_MISS` for cache-only misses (parity with the JS
+ * `CacheOnlyMissError`), `GET_FAILED` otherwise.
+ */
+class MediaCacheException(
+    message: String,
+    val code: String = if (message.startsWith("cache-only")) "CACHE_ONLY_MISS" else "GET_FAILED",
+) : RuntimeException(message)
 
 /**
  * Stateful per-video member store (mirror of C++ `VideoMemberStore`). One per

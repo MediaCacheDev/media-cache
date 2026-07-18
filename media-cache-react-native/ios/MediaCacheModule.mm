@@ -703,7 +703,16 @@ RCT_EXPORT_METHOD(get:(double)instanceId
             mediacache::GetOptions opts = optsFromDict(options, cache);
             auto r = cache->get(std::string(url.UTF8String), opts);
 
-            if (r.uri.empty() && !r.fromCache && r.sizeBytes == 0) {
+            // The C++ core reports failures on `GetResult.error` (download
+            // failure, cache-only miss, range fetch failure). Reject with the
+            // real cause — aligns the RN promise with the JS core's rejection
+            // contract ("response or throw").
+            if (!r.error.empty()) {
+                NSString *msg = [NSString stringWithUTF8String:r.error.c_str()];
+                BOOL isMiss = [msg hasPrefix:@"cache-only"];
+                reject(isMiss ? @"CACHE_ONLY_MISS" : @"GET_FAILED", msg, nil);
+            } else if (r.uri.empty() && !r.fromCache && r.sizeBytes == 0) {
+                // Soft miss (no error) — e.g. an unresolvable seconds-range window.
                 resolve([NSNull null]);
             } else {
                 resolve(@{

@@ -347,7 +347,7 @@ TEST_F(StrategyLifecycleTest, CacheOnly_Warm_ServesFromCache) {
     EXPECT_EQ(mockHttp->getRequestCount(url), 0);
 }
 
-TEST_F(StrategyLifecycleTest, CacheOnly_Cold_ReturnsNull) {
+TEST_F(StrategyLifecycleTest, CacheOnly_Cold_CarriesMissError) {
     std::string url = "https://cdn.example.com/co-cold.bin";
 
     GetOptions opts;
@@ -356,7 +356,10 @@ TEST_F(StrategyLifecycleTest, CacheOnly_Cold_ReturnsNull) {
 
     EXPECT_FALSE(result.fromCache);
     EXPECT_EQ(result.sizeBytes, 0);
-    EXPECT_TRUE(result.error.empty());
+    // Parity with the JS core's CacheOnlyMissError: a cache-only miss carries
+    // an error string so SDK handles can surface the cause.
+    EXPECT_FALSE(result.error.empty());
+    EXPECT_NE(result.error.find("cache-only"), std::string::npos) << result.error;
     EXPECT_TRUE(result.uri.empty());
     EXPECT_EQ(mockHttp->getRequestCount(url), 0);
 }
