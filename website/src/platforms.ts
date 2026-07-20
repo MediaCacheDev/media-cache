@@ -220,7 +220,9 @@ export const PLATFORMS: PlatformDef[] = [
   { id: "solid", label: "Solid", family: "web", cores: ["js"], packages: ["media-cache"] },
   { id: "preact", label: "Preact", family: "web", cores: ["js"], packages: ["media-cache"] },
   { id: "vanilla", label: "Vanilla JS", family: "web", cores: ["js"], packages: ["media-cache"] },
-  { id: "electron", label: "Electron", family: "web", cores: ["js"], packages: ["media-cache"] },
+  // Desktop app shell — grouped with the native targets in the picker even
+  // though it runs the JS core (renderer = Chromium, main = Node).
+  { id: "electron", label: "Electron", family: "native", cores: ["js"], packages: ["media-cache"] },
   // ── Hybrid (JS core on web, C++ core on native) — ONE top package whose
   //    releases pin the JS core AND the native SDKs it wraps. ──
   { id: "react-native", label: "React Native", family: "hybrid", cores: ["js", "cpp"], packages: ["media-cache-react-native"] },
@@ -250,10 +252,10 @@ export const DEFAULT_PLATFORM_ID = "react";
  * and its top packages are the union of the members' top packages.
  */
 export interface SelectionDef extends Omit<PlatformDef, "family"> {
-  kind: "platform" | "family" | "all";
-  /** Absent on the "all" selection (it spans every family). */
+  kind: "platform" | "family" | "all" | "multi";
+  /** Absent on the "all" and "multi" selections (they can span families). */
   family?: Family;
-  /** Family / all selections: ids of the member platforms. */
+  /** Family / all / multi selections: ids of the member platforms. */
   members?: string[];
 }
 
@@ -290,6 +292,35 @@ const byId = new Map(SELECTIONS.map((s) => [s.id, s]));
 
 export function getPlatform(id: string | null | undefined): SelectionDef | undefined {
   return id ? byId.get(id) : undefined;
+}
+
+/**
+ * An ad-hoc multi-selection (navbar checkboxes): any mix of platform and
+ * family ids. Behaves like a family selection — attrs, cores, and top
+ * packages are the UNION of the members', so content relevant to ANY checked
+ * platform is visible. Returns undefined when no id resolves.
+ */
+export function multiSelection(ids: string[]): SelectionDef | undefined {
+  const resolved = ids.map((id) => byId.get(id)).filter((s): s is SelectionDef => !!s);
+  if (resolved.length === 0) return undefined;
+  if (resolved.length === 1) return resolved[0];
+  // flatten family/all picks into their member platforms
+  const members = [
+    ...new Set(resolved.flatMap((s) => s.members ?? [s.id])),
+  ];
+  const memberDefs = members.map((id) => byId.get(id)!).filter(Boolean);
+  const label =
+    members.length <= 2
+      ? memberDefs.map((m) => m.label).join(" + ")
+      : `${members.length} platforms`;
+  return {
+    id: `multi:${members.join("+")}`,
+    label,
+    kind: "multi",
+    cores: [...new Set(memberDefs.flatMap((m) => m.cores))],
+    packages: [...new Set(memberDefs.flatMap((m) => m.packages))],
+    members,
+  };
 }
 
 /** The platform-facing package — navbar label + default `<Version>` target. */

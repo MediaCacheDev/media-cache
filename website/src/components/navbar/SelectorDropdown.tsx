@@ -32,6 +32,10 @@ export interface SelectorEntry {
   id: string;
   label: string;
   active?: boolean;
+  /** Render a multi-select checkbox beside the row (needs `onToggle`). */
+  checkbox?: boolean;
+  /** Checkbox state when `checkbox` is set. */
+  checked?: boolean;
 }
 
 interface SelectorDropdownState {
@@ -46,6 +50,28 @@ const SelectorDropdownContext = createContext<SelectorDropdownState>({
   mobile: false,
 });
 
+/** Multi-select checkbox rendered beside a row (sibling of the row button —
+ *  inputs can't nest inside buttons). Toggling never closes the menu. */
+function RowCheckbox({
+  entry,
+  onToggle,
+}: {
+  entry: SelectorEntry;
+  onToggle?: (id: string) => void;
+}): ReactNode {
+  if (!entry.checkbox) return null;
+  return (
+    <input
+      type="checkbox"
+      className="mc-selector-checkbox"
+      checked={!!entry.checked}
+      aria-label={`Include ${entry.label} in the platform selection`}
+      onChange={() => onToggle?.(entry.id)}
+      onClick={(e) => e.stopPropagation()}
+    />
+  );
+}
+
 export function useSelectorDropdown(): SelectorDropdownState {
   return useContext(SelectorDropdownContext);
 }
@@ -54,6 +80,7 @@ export function SelectorDropdown({
   label,
   entries,
   onSelect,
+  onToggle,
   children,
   mobile,
   className,
@@ -62,6 +89,8 @@ export function SelectorDropdown({
   label: string;
   entries?: SelectorEntry[];
   onSelect?: (id: string) => void;
+  /** Checkbox toggles for entries with `checkbox: true` (multi-select). */
+  onToggle?: (id: string) => void;
   children?: ReactNode;
   mobile?: boolean;
   className?: string;
@@ -135,7 +164,8 @@ export function SelectorDropdown({
         <ul className="menu__list">
           {entries?.map((e) =>
             e.header ? (
-              <li key={`h-${e.id}`} className="menu__list-item mc-selector-group">
+              <li key={`h-${e.id}`} className="menu__list-item mc-selector-group mc-selector-row">
+                <RowCheckbox entry={e} onToggle={onToggle} />
                 {e.selectable ? (
                   <button
                     type="button"
@@ -151,7 +181,8 @@ export function SelectorDropdown({
                 )}
               </li>
             ) : (
-              <li key={e.id} className="menu__list-item">
+              <li key={e.id} className="menu__list-item mc-selector-row">
+                <RowCheckbox entry={e} onToggle={onToggle} />
                 <button
                   type="button"
                   className={clsx("menu__link", "mc-selector-item", {
@@ -201,7 +232,8 @@ export function SelectorDropdown({
       <ul className="dropdown__menu" ref={menuRef}>
         {entries?.map((e) =>
           e.header ? (
-            <li key={`h-${e.id}`} className="mc-selector-group">
+            <li key={`h-${e.id}`} className="mc-selector-group mc-selector-row">
+              <RowCheckbox entry={e} onToggle={onToggle} />
               {e.selectable ? (
                 <button
                   type="button"
@@ -220,7 +252,8 @@ export function SelectorDropdown({
               )}
             </li>
           ) : (
-            <li key={e.id}>
+            <li key={e.id} className="mc-selector-row">
+              <RowCheckbox entry={e} onToggle={onToggle} />
               <button
                 type="button"
                 className={clsx("dropdown__link", "mc-selector-item", {

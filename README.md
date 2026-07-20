@@ -2,15 +2,17 @@
 
 **Universal media cache for every platform and framework.**
 
-Built for video first: **stream-while-caching** with instant playback, **partial caching** with byte-range and seconds-based requests, **prefetching** to warm the first seconds of a video, support for adaptive streaming (HLS/DASH) — on the web *and* on mobile through the platform players: `<video>`/MSE, AVPlayer, ExoPlayer. Video is just the hardest thing it does, not the only thing. This is not another key-value cache — binary data is first-class, right down to the byte: cache anything — videos, images, API responses, partial byte-range data, any file. **One cache for all of your app's assets** — precise control over everything on disk, and fully capable of running offline. Everything you'd expect from a serious cache: [offline support](#offline-mobile-apps), [stale-while-revalidate and the full set of caching strategies](#cache-strategies), [TTL and cache-header handling](#ttl--cache-headers), [eviction policies](#eviction--expiry) with [storage-pressure response](#storage-pressure-eviction) and [pinning](#pinned-entries), [invalidation by key, pattern, or tag](#cache-invalidation), [signed-URL resolution](#smart-resolve--signed-urls) for S3-style expiring links, [a rich event system](#event-system) with [framework hooks and state-manager bindings](#hook-layering--picking-the-right-reactive-primitive), [retry and network reconnect](#retry--network-reconnect), [cache plugins](#cache-plugins) for encryption, compression, and audit, [metrics and observability](#metrics--observability), and [pluggable storage and index adapters](#the-metadata-index--adapters-capability-tiers--persistence) — every browser storage API is supported out of the box (Cache API, IndexedDB, OPFS, in-memory), the filesystem on native, and the adapter interfaces are public, so you can implement your own.
+Built for video first: **stream-while-caching** with instant playback, **partial caching** with byte-range and seconds-based requests, **prefetching** to warm the first seconds of a video, support for adaptive streaming (HLS/DASH) — on the web *and* on mobile through the platform players: `<video>`/MSE, AVPlayer, ExoPlayer. Video is just the hardest thing it does, not the only thing. This is not another key-value cache — binary data is first-class, right down to the byte: cache anything — videos, images, API responses, partial byte-range data, any file. **One cache for all of your app's assets** — precise control over everything on disk, and fully capable of running offline. Everything you'd expect from a serious cache: [offline support](#offline-mobile-apps), [stale-while-revalidate and the full set of caching strategies](#cache-strategies), [TTL and cache-header handling](#ttl--cache-headers), [eviction policies](#eviction--expiry) with [storage-pressure response](#storage-pressure-eviction) and [pinning](#pinned-entries), [invalidation by key, pattern, or tag](#cache-invalidation), [signed-URL resolution](#signed-urls--custom-cache-keys) for S3-style expiring links, [a rich event system](#event-system) with [framework hooks and state-manager bindings](#hook-layering--picking-the-right-reactive-primitive), [retry and network reconnect](#retry--network-reconnect), [cache plugins](#cache-plugins) for encryption, compression, and audit, [metrics and observability](#metrics--observability), and [pluggable storage and index adapters](#pluggable-storage--index) — every browser storage API is supported out of the box (Cache API, IndexedDB, OPFS, in-memory), the filesystem on native, and the adapter interfaces are public, so you can implement your own.
 
 Two parallel engines power every platform: a **JavaScript core** for web frameworks (React, Vue, Angular, Svelte, Solid, Preact) and a **C++17 core** for native apps (iOS, Android, macOS, Linux, Windows). **React Native** and **Ionic/Capacitor** are hybrid and use both cores (JS on web, C++ on native) behind a single unified API; **Flutter** runs the C++ core natively on all of its non-web targets (Flutter Web is not supported).
 
 ---
 
+<!-- docs:skip -->
+
 - [Architecture](#architecture)
 - [Platforms & Bindings](#platforms--bindings)
-- [Quick Start — Web](#quick-start--web)
+- [Quick Start](#quick-start)
   - [React](#react)
   - [Vue](#vue)
   - [Angular](#angular)
@@ -18,33 +20,46 @@ Two parallel engines power every platform: a **JavaScript core** for web framewo
   - [Solid](#solid)
   - [Preact](#preact)
   - [Vanilla JS / TypeScript](#vanilla-js--typescript)
-  - [Full configuration surface (Vanilla JS / TypeScript)](#full-configuration-surface-vanilla-js--typescript)
-  - [Per-request options (Vanilla JS / TypeScript)](#per-request-options-vanilla-js--typescript)
-- [Quick Start — React Native](#quick-start--react-native)
-  - [Full configuration surface (React Native)](#full-configuration-surface-react-native)
-  - [Per-request options (React Native)](#per-request-options-react-native)
-  - [Prefetch / fetch-ahead support by platform](#prefetch--fetch-ahead-support-by-platform)
-- [Quick Start — Flutter](#quick-start--flutter)
-  - [Full configuration surface (Flutter)](#full-configuration-surface-flutter)
-  - [Per-request options (Flutter)](#per-request-options-flutter)
-- [Quick Start — Ionic / Capacitor](#quick-start--ionic--capacitor)
-  - [Full configuration surface (Ionic / Capacitor)](#full-configuration-surface-ionic--capacitor)
-  - [Per-request options (Ionic / Capacitor)](#per-request-options-ionic--capacitor)
-- [Quick Start — iOS (Native)](#quick-start--ios-native)
-  - [Full configuration surface (iOS / Swift)](#full-configuration-surface-ios--swift)
-  - [Per-request options (iOS / Swift)](#per-request-options-ios--swift)
-- [Quick Start — Android (Native)](#quick-start--android-native)
-  - [Full configuration surface (Android / Kotlin)](#full-configuration-surface-android--kotlin)
-  - [Per-request options (Android / Kotlin)](#per-request-options-android--kotlin)
-- [Quick Start — C++ (Desktop)](#quick-start--c-desktop)
-- [Quick Start — Electron](#quick-start--electron)
+  - [React Native](#react-native)
+  - [Flutter](#flutter)
+  - [Ionic / Capacitor](#ionic--capacitor)
+  - [iOS](#ios)
+  - [Android](#android)
+  - [C++ / Desktop](#c--desktop)
+  - [Electron](#electron)
+- [Configuration](#configuration)
+- [Per-Request Options](#per-request-options)
+- [Reading Cached Data](#reading-cached-data)
+- [Cache Strategies](#cache-strategies)
+- [Pluggable Storage & Index](#pluggable-storage--index)
+- [TTL & Cache Headers](#ttl--cache-headers)
 - [Handle — `cache.get(...)` cross-platform surface](#handle--cacheget-cross-platform-surface)
+- [Signed URLs & Custom Cache Keys](#signed-urls--custom-cache-keys)
 - [Hook layering — picking the right reactive primitive](#hook-layering--picking-the-right-reactive-primitive)
   - [Class components — HOC wrappers (`with*`)](#class-components--hoc-wrappers-with)
   - [`handle.on(...)` vs `useCacheDownload(...)` — when to use which](#handleon-vs-usecachedownload--when-to-use-which)
-  - [Multi-cache — one app, several caches](#multi-cache--one-app-several-caches)
   - [Cross-platform parity](#cross-platform-parity)
-- [Third-Party Image Library Integration](#third-party-image-library-integration)
+- [Multi-Cache — One App, Several Caches](#multi-cache--one-app-several-caches)
+- [Event System](#event-system)
+  - [Throttling events](#throttling-events)
+- [Retry & Network Reconnect](#retry--network-reconnect)
+- [Networking & HTTP Adapters](#networking--http-adapters)
+- [Cache Invalidation](#cache-invalidation)
+- [Metrics & Observability](#metrics--observability)
+- [Eviction & Expiry](#eviction--expiry)
+  - [Custom C++ Eviction Policies (iOS & Android)](#custom-c-eviction-policies-ios--android)
+- [Proactive Storage Sweep](#proactive-storage-sweep)
+- [Idle Cache Decay](#idle-cache-decay)
+- [Storage Pressure Eviction](#storage-pressure-eviction)
+- [Pinned Entries](#pinned-entries)
+- [Storage Layout & Filenaming](#storage-layout--filenaming)
+- [The Metadata Index — Adapters, Capability Tiers & Persistence](#the-metadata-index--adapters-capability-tiers--persistence)
+- [Inserting Entries Manually — `put()`](#inserting-entries-manually--put)
+  - [Wire format on React Native — JSI fast path + bridge fallback](#wire-format-on-react-native--jsi-fast-path--bridge-fallback)
+  - [Index & state sharing on React Native — JSI fast path + bridge fallback](#index--state-sharing-on-react-native--jsi-fast-path--bridge-fallback)
+  - [Bridge-free downloads on React Native (JS core) — `downloadToStorage`](#bridge-free-downloads-on-react-native-js-core--downloadtostorage)
+- [Zero-Copy Mapped Reads](#zero-copy-mapped-reads)
+- [Cache maintenance & reconciliation](#cache-maintenance--reconciliation)
 - [Service Worker — Do You Need One?](#service-worker--do-you-need-one)
   - [The two serving modes](#the-two-serving-modes)
   - [Rules of thumb](#rules-of-thumb)
@@ -55,51 +70,39 @@ Two parallel engines power every platform: a **JavaScript core** for web framewo
   - [SW Range Video Serving (serve-and-fill)](#sw-range-video-serving-serve-and-fill)
   - [Multiple Cache Instances (SW Routing)](#multiple-cache-instances-sw-routing)
   - [Building an Offline PWA](#building-an-offline-pwa)
-- [Offline Mobile Apps](#offline-mobile-apps)
-- [C++ Core Internals](#c-core-libmediacache)
-- [Zero-Copy Mapped Reads](#zero-copy-mapped-reads)
 - [In-Memory Read Cache (Web / JS)](#in-memory-read-cache-web--js)
-- [Cache Strategies](#cache-strategies)
-- [TTL & Cache Headers](#ttl--cache-headers)
-- [Inline Video Player (Capacitor / Ionic)](#inline-video-player-capacitor--ionic)
+- [Video & Streaming Overview](#video--streaming-overview)
 - [Video Streaming](#video-streaming)
   - [Web — `cache.stream()` (MSE + Service Worker)](#web--cachestream-mse--service-worker-auto-selected)
   - [Framework video bindings (simple vs streaming)](#framework-video-bindings-simple-vs-streaming)
   - [Component vs hook — do I need both?](#component-vs-hook--do-i-need-both)
   - [TeeBuffer — Zero-Copy Streaming](#teebuffer--zero-copy-streaming)
+- [Web Video Playback — Service Worker vs MSE](#web-video-playback--service-worker-vs-mse)
+- [Native Video Playback — DataSource & Resource Loader](#native-video-playback--datasource--resource-loader)
+- [Composite Entries & Byte-Range Caching](#composite-entries--byte-range-caching)
 - [HLS & DASH Streaming](#hls--dash-streaming)
   - [Three tiers: pick your level of control](#three-tiers-pick-your-level-of-control)
   - [`bitrate` — one knob for warm + playback](#bitrate--one-knob-for-warm--playback)
+- [Third-Party Video Players](#third-party-video-players)
 - [Video Prefetch Strategies](#video-prefetch-strategies)
-- [Inserting Entries Manually — `put()`](#inserting-entries-manually--put)
-  - [Wire format on React Native — JSI fast path + bridge fallback](#wire-format-on-react-native--jsi-fast-path--bridge-fallback)
-  - [Index & state sharing on React Native — JSI fast path + bridge fallback](#index--state-sharing-on-react-native--jsi-fast-path--bridge-fallback)
-  - [Bridge-free downloads on React Native (JS core) — `downloadToStorage`](#bridge-free-downloads-on-react-native-js-core--downloadtostorage)
-- [Storage Layout & Filenaming](#storage-layout--filenaming)
-- [The Metadata Index — Adapters, Capability Tiers & Persistence](#the-metadata-index--adapters-capability-tiers--persistence)
-- [Eviction & Expiry](#eviction--expiry)
-  - [Custom C++ Eviction Policies (iOS & Android)](#custom-c-eviction-policies-ios--android)
-- [Cache Plugins](#cache-plugins)
-- [Proactive Storage Sweep](#proactive-storage-sweep)
-- [Idle Cache Decay](#idle-cache-decay)
-- [Storage Pressure Eviction](#storage-pressure-eviction)
-- [Pinned Entries](#pinned-entries)
+- [Inline Video Player (Capacitor / Ionic)](#inline-video-player-capacitor--ionic)
 - [Chunk-Level Video Eviction](#chunk-level-video-eviction)
-- [Cache Invalidation](#cache-invalidation)
-- [Event System](#event-system)
-  - [Throttling events](#throttling-events)
-- [Metrics & Observability](#metrics--observability)
-- [Retry & Network Reconnect](#retry--network-reconnect)
-- [Smart Resolve & Signed URLs](#smart-resolve--signed-urls)
 - [Custom Cache Keys & Signed URLs for Streamed Video](#custom-cache-keys--signed-urls-for-streamed-video)
+- [Third-Party Image Library Integration](#third-party-image-library-integration)
+- [Offline Mobile Apps](#offline-mobile-apps)
+- [Electron Integration](#electron-integration)
+- [Cache Plugins](#cache-plugins)
+  - [Installing Cache Plugins in Your App](#installing-cache-plugins-in-your-app)
+- [C++ Core Internals](#c-core-libmediacache)
+- [Platform Feature Matrix](#platform-feature-matrix)
 - [C API Reference](#c-api-reference)
-- [Repository Structure](#repository-structure)
 - [Building](#building)
 - [Testing](#testing)
 - [Packaging & Distribution](#packaging--distribution)
-- [Installing Cache Plugins in Your App](#installing-cache-plugins-in-your-app)
-- [Platform Feature Matrix](#platform-feature-matrix)
+- [Repository Structure](#repository-structure)
 - [License](#license)
+
+<!-- docs:/skip -->
 
 ---
 
@@ -168,7 +171,7 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
   └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Web frameworks** (React, Vue, Angular, etc.) use the JS core directly — no native code, no build step, works in any browser. **Native apps** (iOS, Android, desktop) use the C++ core via platform-specific SDKs with deep player integration (AVPlayer, ExoPlayer). **Hybrid frameworks** (React Native, Ionic/Capacitor) use the JS core on web and the C++ core on native — the right engine is selected automatically per platform. **Flutter** uses the C++ core on Android, iOS, macOS, Linux, and Windows; **Flutter Web is not supported** — see the note under [Quick Start — Flutter](#quick-start--flutter).
+**Web frameworks** (React, Vue, Angular, etc.) use the JS core directly — no native code, no build step, works in any browser. **Native apps** (iOS, Android, desktop) use the C++ core via platform-specific SDKs with deep player integration (AVPlayer, ExoPlayer). **Hybrid frameworks** (React Native, Ionic/Capacitor) use the JS core on web and the C++ core on native — the right engine is selected automatically per platform. **Flutter** uses the C++ core on Android, iOS, macOS, Linux, and Windows; **Flutter Web is not supported** — see the note under [Quick Start — Flutter](#flutter).
 
 ---
 
@@ -207,13 +210,21 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
 
 ---
 
-## Quick Start — Web
+## Quick Start
+
+Pick your platform. Each quick start is self-contained: install, create a
+cache, fetch through it. The **complete config surface** and **per-request
+options** for every platform live in [Configuration](#configuration) and
+[Per-Request Options](#per-request-options); body readers are covered in
+[Reading Cached Data](#reading-cached-data).
 
 All web frameworks share the same `media-cache` npm package. Framework-specific bindings are available via sub-path imports (`media-cache/react`, `media-cache/vue`, etc.).
 
-```bash
+```bash npm2yarn
 npm install media-cache
 ```
+
+<!-- docs:tabs -->
 
 ### React
 
@@ -528,6 +539,394 @@ trade-offs and [Service Worker](#service-worker) for the 3-step setup. For
 streaming options (download modes, prefetch, HLS/DASH) see
 [Web — `cache.stream()`](#web--cachestream-mse--service-worker-auto-selected).
 
+**No bundler?** An IIFE build ships in the package and is served by jsDelivr /
+unpkg — everything hangs off a `MediaCache` global:
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/media-cache/dist/media-cache.global.min.js"></script>
+<script>
+  var cache = MediaCache.createMediaCache({
+    storage: new MediaCache.IndexedDBStorageAdapter({ dbName: "my-cache" }),
+    maxSizeBytes: 500 * 1024 * 1024,
+  })
+  cache.get("https://cdn.example.com/hero.jpg").then(function (result) {
+    console.log("cached:", result.fromCache)
+  })
+</script>
+```
+
+Pin a version with `media-cache@1` / `media-cache@1.0.0` in the URL
+(`https://unpkg.com/media-cache/dist/media-cache.global.min.js` works too).
+
+### React Native
+
+React Native supports two backends behind a unified `MediaCacheBackend` interface:
+
+| Backend | Package | Bridge | Video Streaming | When to use |
+|---------|---------|--------|-----------------|-------------|
+| **JS Backend** | `media-cache/react-native` | — | MSE (web only) | Web / React Native Web, or when native compilation isn't needed |
+| **Native Backend** | `media-cache-react-native` | TurboModules / NativeModules | `<CachedVideo>` / `<StreamingVideo>` (ExoPlayer / AVPlayer) | iOS / Android — C++ core with streaming video |
+
+The native backend wraps the same Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs used by the native demo apps. Both React Native architectures are supported and **auto-detected at runtime**:
+
+| Architecture | Bridge | How it works |
+|---|---|---|
+| **New Architecture — bridge mode** (Fabric + TurboModules + legacy bridge) | JSI via codegen spec | Methods are dispatched via direct C++ function calls through JSI — no JSON serialization or async bridge hops. All methods return Promises and execute on background threads, so the JS thread is never blocked. The TypeScript spec (`NativeMediaCache.ts`) drives codegen for both iOS (Obj-C++) and Android (Kotlin). |
+| **New Architecture — bridgeless** (Fabric + TurboModules, no `RCTBridge`) | JSI via codegen spec + `CallInvoker`-installed body fast-path | Same TurboModule dispatch as bridge mode. `CachedMedia.data() / .text() / .json()` reads — which need a `jsi::Runtime *` to register a host function — install eagerly from `getTurboModule:` via `params.jsInvoker->invokeAsync` (the only bridgeless-safe path; `RCTBridge.runtime` and `javaScriptContextHolder` are unavailable). Falls back to a base64-encoded TurboModule call (`readBytes`) for the microsecond between module construction and async install landing. |
+| **Old Architecture** (Paper + Bridge) | Async JSON bridge | Falls back to `NativeModules.MediaCacheNative` automatically when TurboModules are unavailable. Body-method fast path uses the synchronous blocking `installJSI()` method to grab `RCTBridge.runtime`. |
+
+No configuration is needed — `media-cache-react-native` checks `TurboModuleRegistry` first and falls back to `NativeModules` transparently. All methods are fully async (Promise-based) on both architectures, so the JS thread is never blocked. Multiple independent cache instances are supported. The body-method fast path is exercised end-to-end by the Detox cases `body methods: actually dispatch through JSI (not fetch fallback)` and `body methods: native bridge fallback path also returns correct bytes` in `test-app-rn/e2e/cache-integration.test.ts`.
+
+#### Installation
+
+```bash npm2yarn
+# Always required — JS engine, hooks, storage adapters, factory
+npm install media-cache
+
+# Optional — native C++ backend (adds native build step)
+npm install media-cache-react-native
+```
+
+#### Creating the cache and wrapping your app
+
+Create a single cache instance at app startup and wrap your app with `<CacheProvider>`. All hooks and `<CachedVideo>` components consume this shared instance automatically.
+
+`createReactNativeCache` accepts **factory functions** per platform — only the factory matching the current runtime (resolved via `Platform.OS`) is invoked. This means you can write a single, non-conditional config that works on iOS / Android / Web without any `Platform.OS` branching at the call site, and platform-specific imports inside the factory body (e.g. `createNativeBackend`) are never evaluated on the wrong platform. On Web, `createNativeBackend` resolves to a throwing stub via the package's `"browser"` field, so the native bridge code is never bundled either.
+
+`createReactNativeCache` is **async** because backend factories may be async (e.g. `createNativeBackend()` opens the native cache before resolving):
+
+```tsx
+import { useEffect, useState } from "react";
+import { CacheProvider, createReactNativeCache, type MediaCacheBackend } from "media-cache/react-native";
+// `createNativeBackend` and `createJSBackend` are both re-exported from
+// `media-cache-react-native` so the import line is identical on every platform.
+// On web, `createNativeBackend` resolves to a throwing stub (via the package's
+// `"browser"` field) — it's never invoked unless you call it, and the factory
+// pattern below guarantees you only call the right one for the current runtime.
+import { createNativeBackend, createJSBackend } from "media-cache-react-native";
+
+export default function App() {
+  const [cache, setCache] = useState<MediaCacheBackend | null>(null);
+
+  useEffect(() => {
+    createReactNativeCache({
+      backends: {
+        ios: () => createNativeBackend({
+          name: "media",            // subdirectory under the resolved location
+          location: "cache",        // "cache" | "files" | "documents" (default: "cache")
+          maxSizeBytes: 500 * 1024 * 1024,
+        }),
+        android: () => createNativeBackend({
+          name: "media",
+          location: "cache",
+          maxSizeBytes: 500 * 1024 * 1024,
+        }),
+        web: () => {
+          // Lazy-load the web subpath so Metro / webpack / vite don't pull
+          // browser-only code into the native bundles. `require()` (rather
+          // than `await import()`) keeps Metro happy on Expo Web — both
+          // bundlers tree-shake unused subpaths cleanly when scoped to the
+          // factory body.
+          const { CacheApiStorageAdapter } = require("media-cache/web");
+          return createJSBackend({
+            name: "media",
+            storage: new CacheApiStorageAdapter(),  // browser Cache API → durable, range-friendly
+            maxSizeBytes: 500 * 1024 * 1024,
+          });
+        },
+      },
+    }).then(setCache);
+  }, []);
+
+  if (!cache) return null;            // or a splash screen
+
+  return (
+    <CacheProvider value={cache}>
+      <YourApp />
+    </CacheProvider>
+  );
+}
+```
+
+> **Why lazy-load `media-cache/web` inside the `web` factory?** Static
+> top-level imports from `media-cache/web` are safe in the sense that the
+> classes themselves don't run browser-only code at import time, but
+> bundlers can't tree-shake imports that are referenced from a code path
+> that *might* execute. Putting the require inside the `web:` factory body
+> guarantees Metro / Hermes never attempt to evaluate browser modules on
+> iOS / Android, and that webpack / vite can split it cleanly on the web
+> side. If you'd rather use a static import, `import { CacheApiStorageAdapter } from "media-cache/web"` at the top of your file works on every
+> bundler we test against — see `test-app-rn` for the require-style
+> reference implementation.
+
+> **Storage adapter choice on web.** `CacheApiStorageAdapter` (browser
+> Cache API) is the recommended default — it's durable, supports HTTP
+> range responses out of the box, and integrates with the optional
+> Service Worker for streaming video. Full comparison of every adapter
+> (OPFS, IndexedDB, memory, filesystem) and the pluggable index:
+> [Pluggable Storage & Index](#pluggable-storage--index).
+
+> **Metro hot reload / Fast Refresh caveat.** A cache `name` identifies a
+> live instance — Fast Refresh re-runs the effect above and creates a
+> **second** native instance over the same directory without destroying the
+> first. Guard the creation at module scope: see [Hot reload during
+> development](#hot-reload-during-development).
+
+That's the whole quick start — `cache.get()`, hooks, and components now work
+the same as on web. The React Native deep dives live in their own chapters:
+[video components](#react-native-video-components),
+[streaming sessions](#react-native-streaming-session-api),
+[prefetch & fetch-ahead control](#controlling-when-a-stream-caches--prefetch-fetch-ahead-and-autostart),
+[native cache configuration](#react-native-native-cache-configuration),
+[events](#react-native-events), and [hooks](#react-native-hooks).
+
+### Flutter
+
+Add `flutter_media_cache` as a dependency (path or pub):
+
+```dart
+import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:path_provider/path_provider.dart';
+
+// Create a cache
+final dir = await getApplicationCacheDirectory();
+final cache = MediaCache(
+  config: CacheConfig(
+    basePath: '${dir.path}/mediacache',
+    maxSizeBytes: 500 * 1024 * 1024,
+    debug: true,
+  ),
+);
+
+// Fetch through the cache (`get` returns Future<CachedMedia?>)
+final result = await cache.get('https://cdn.example.com/image.jpg');
+print(result?.src);       // local file path
+print(result?.fromCache); // true on subsequent calls
+
+// With full options
+final result2 = await cache.get(url, options: GetOptions(
+  strategy: CacheStrategy.networkFirst,
+  ttl: 3600,
+  tags: ['user-avatars'],
+  headers: {'Authorization': 'Bearer ...'},
+));
+```
+
+Video playback ships as a separate package — see [Flutter cache-backed video
+player](#flutter-cache-backed-video-player) and the [low-level streaming
+session API](#flutter-low-level-streaming-session-api).
+
+#### Platform Support
+
+`flutter_media_cache` ships on Android, iOS, macOS, Linux, and Windows. The right binding is selected automatically at compile time via conditional imports:
+
+- **Android / iOS** — MethodChannel to `mediacache-android` / `MediaCacheKit` (same native SDK as the standalone native apps).
+- **macOS / Linux / Windows** — `dart:ffi` direct to `libmediacache`.
+
+> **Flutter Web is not supported.** On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point — the same API surface is available there.
+
+### Ionic / Capacitor
+
+```bash npm2yarn
+npm install capacitor-media-cache
+```
+
+```bash
+npx cap sync
+```
+
+The `capacitor-media-cache` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (IndexedDB + MSE). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps — full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
+
+#### Basic Usage
+
+```typescript
+// Fetch a resource
+const result = await MediaCache.get({
+  cacheId,
+  url: 'https://cdn.example.com/image.jpg',
+  options: { strategy: 'cache-first', tags: ['hero'] },
+});
+console.log(result.src, result.fromCache);
+
+// Check existence
+const { value } = await MediaCache.has({ cacheId, key: 'image.jpg' });
+
+// Invalidation
+await MediaCache.invalidate({ cacheId, key: 'image.jpg' });
+await MediaCache.invalidateByTag({ cacheId, tag: 'hero' });
+await MediaCache.clear({ cacheId });
+
+// Pin / Unpin
+await MediaCache.pin({ cacheId, key: 'critical-asset.json' });
+await MediaCache.unpin({ cacheId, key: 'critical-asset.json' });
+
+// Stats & Metrics
+const stats = await MediaCache.getStats({ cacheId });
+const metrics = await MediaCache.getMetrics({ cacheId });
+
+// Release the instance when done
+await MediaCache.destroy({ cacheId });
+```
+
+Eviction policies, proactive sweep, idle decay, and video chunking are all
+configured through the same shared config shape shown above and behave
+identically on every platform — see [Eviction & Expiry](#eviction--expiry),
+[Proactive Storage Sweep](#proactive-storage-sweep), [Idle Cache
+Decay](#idle-cache-decay), and [Chunk-Level Video
+Eviction](#chunk-level-video-eviction). On **web** the `web` config section
+additionally accepts object-style eviction policies (including custom
+implementations), exactly like the core JS library. For the inline native
+video player component, see [Inline Video Player (Capacitor /
+Ionic)](#inline-video-player-capacitor--ionic).
+
+The Capacitor deep dives live in their own chapters:
+[per-platform configuration](#capacitor-per-platform-configuration),
+[pluggable web storage](#capacitor-pluggable-web-storage), and
+[events](#capacitor-events).
+
+### iOS
+
+Install `MediaCacheKit` via **Swift Package Manager** — Xcode → File → Add
+Package Dependencies → `https://github.com/danielkpl2/media-cache` (or the
+equivalent `.package(url:…)` entry in `Package.swift`) — or via **CocoaPods**:
+
+```ruby
+# Podfile
+pod 'MediaCacheKit', '~> 1.0'   # CMediaCache is pulled in transitively
+```
+
+Both channels resolve the same prebuilt xcframeworks from GitHub Releases —
+see [SwiftPM consumer install](#swiftpm-consumer-install), [CocoaPods
+consumer install](#cocoapods-consumer-install), and [SwiftPM vs
+CocoaPods](#swiftpm-vs-cocoapods--which-should-i-use).
+
+```swift
+import MediaCacheKit
+
+// Create a cache (defaults to ~/Library/Caches/MediaCache, 500MB)
+let cache = MediaCache(config: CacheConfig(maxSizeBytes: 100_000_000))
+
+// Fetch through the cache
+let result = try cache.get("https://cdn.example.com/image.jpg")
+print(result.src)       // local file path
+print(result.fromCache) // true on subsequent calls
+
+// Stream video through AVPlayer
+let item = cache.playerItem(for: videoURL, downloadMode: .full)
+let player = AVPlayer(playerItem: item)
+player.play()
+```
+
+The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme and serves them through the C++ core. Full mechanism — chunked serving, TeeBuffer/mmap paths, full-mode background fill, and the HLS proxy: [Native Video Playback — DataSource & Resource Loader](#native-video-playback--datasource--resource-loader).
+
+### Android
+
+`mediacache-android` ships on Maven Central:
+
+```kotlin
+// app/build.gradle.kts — repositories { mavenCentral() } assumed
+dependencies {
+    implementation("com.mediacache:mediacache-android:1.0.0")
+}
+```
+
+```kotlin
+import com.mediacache.*
+
+// Create a cache
+val cache = MediaCache(
+    CacheConfig(basePath = context.cacheDir.resolve("mediacache").absolutePath)
+)
+
+// Fetch through the cache
+val result = cache.get("https://cdn.example.com/image.jpg")
+println(result.src)       // local file path
+println(result.fromCache) // true on subsequent calls
+
+// Stream video through ExoPlayer
+val factory = cache.dataSourceFactory(VideoDownloadMode.FULL)
+val player = ExoPlayer.Builder(context)
+    .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
+    .build()
+player.setMediaItem(MediaItem.fromUri(videoUrl))
+player.prepare()
+player.play()
+```
+
+The `CacheDataSource` implements ExoPlayer's `DataSource` interface, so every byte the player reads flows through the C++ core. Full mechanism — `open()`/`read()` flow, TeeBuffer/mmap paths, and the progressive sliding window: [Native Video Playback — DataSource & Resource Loader](#native-video-playback--datasource--resource-loader).
+
+### C++ / Desktop
+
+Link against `libmediacache` and provide a `PlatformHttp` implementation (e.g. cURL).
+
+```cpp
+#include <mediacache/media_cache.h>
+#include "platform_http_curl.h"
+
+mediacache::MediaCacheConfig config;
+config.basePath = "/tmp/mediacache";
+config.maxSizeBytes = 100 * 1024 * 1024;
+config.maxConcurrentDownloads = 4;
+// Storage layout & filenaming — see §"Storage Layout & Filenaming"
+config.layout = mediacache::StorageLayout::Mirror;  // ::Mirror (default) | ::Flat | ::Hashed
+config.defaultNaming = "original";                  // "original" (default) | "uuid" | "custom"
+config.http = std::make_shared<CurlPlatformHttp>();
+
+mediacache::MediaCache cache(config);
+
+auto result = cache.get("https://cdn.example.com/image.jpg");
+std::cout << result.uri << " fromCache=" << result.fromCache << std::endl;
+
+// Events
+cache.on(mediacache::EventType::CacheHit, [](const mediacache::CacheEvent& e) {
+    std::cout << "Hit: " << e.key << " (" << e.sizeBytes << " bytes)" << std::endl;
+});
+
+// Stats
+auto stats = cache.stats();
+std::cout << "Entries: " << stats.entryCount
+          << " Usage: " << stats.usagePercent << "%" << std::endl;
+```
+
+### Electron
+
+media-cache works in Electron with no code changes. The **renderer process** is a full Chromium browser — use it exactly like the [Web Quick Start](#quick-start). The **main process** uses the filesystem storage adapter for persistent disk-backed caching:
+
+```typescript
+// main.ts (Electron main process)
+import { app } from "electron";
+import { createMediaCache } from "media-cache";
+import { FilesystemStorageAdapter } from "media-cache/node";
+import { join } from "node:path";
+
+const cache = createMediaCache({
+  storage: new FilesystemStorageAdapter({
+    directory: join(app.getPath("userData"), "media-cache"),
+  }),
+  maxSizeBytes: 1024 * 1024 * 1024,
+  defaultStrategy: "cache-first",
+  serviceWorkerControlled: false,
+});
+
+const result = await cache.get("https://cdn.example.com/image.jpg");
+```
+
+For IPC bridging between main and renderer, hybrid patterns, and a full feature compatibility matrix, see [Electron Integration](#electron-integration).
+
+<!-- docs:/tabs -->
+
+---
+
+## Configuration
+
+The **complete configuration surface** for every platform — each block
+shows every field at its default value, annotated with what it does. Use
+them as a "lay of the land" reference: copy whatever you need into the
+quick-start examples above; everything you don't set falls back to these
+defaults.
+
+<!-- docs:tabs -->
+
 ### Full configuration surface (Vanilla JS / TypeScript)
 
 This is the **complete `MediaCacheConfig`** as accepted by `createMediaCache()` —
@@ -657,540 +1056,6 @@ const cache = createMediaCache({
 })
 ```
 
-### Per-request options (Vanilla JS / TypeScript)
-
-Every field is optional and falls back to the cache-level default. Each lane
-of the `retry` block sparse-merges onto the matching lane of
-`MediaCacheConfig.retry` (omitted fields inherit).
-
-```typescript
-const result = await cache.get("https://cdn.example.com/hero.jpg", {
-  // ── Resolution & freshness ────────────────────────────────────────
-  strategy: "cache-first",                             // overrides MediaCacheConfig.defaultStrategy
-  ttl: undefined,                                      // seconds; undefined = inherit; 0 = revalidate; >0 = explicit
-  ignoreServerHeaders: false,                          // ignore server Cache-Control / Expires for this call
-  includeQueryString: undefined,                       // override the cache-level setting for this call
-
-  // ── Identity & metadata ───────────────────────────────────────────
-  cacheKey: undefined,                                 // override derived key (default: from URL)
-  filename: undefined,                                 // explicit filename in storage
-  naming: undefined,                                   // "original" | "uuid" | "custom"
-  version: undefined,                                  // bump to invalidate without changing the URL
-  tags: [],                                            // for `invalidateByTag()` later
-  pinned: false,                                       // survive eviction policies and sweeps
-
-  // ── Networking ────────────────────────────────────────────────────
-  method: "GET",                                       // "GET" | "POST" | "PUT" | "PATCH" | "HEAD"
-  body: undefined,                                     // string | ArrayBuffer
-  headers: undefined,                                  // merged on top of MediaCacheConfig.headers
-  credentials: undefined,                              // overrides config-level
-  resolveSignedUrl: undefined,                         // per-request signed-URL resolver
-
-  // ── Queue & lifecycle ─────────────────────────────────────────────
-  priority: "normal",                                  // "high" | "normal" | "low" | "background"
-  signal: undefined,                                   // AbortSignal — cancels download (and pending retries)
-  onCancel: "discard",                                 // "discard" | "keep" partial bytes
-
-  // Progress is observed via `handle.on("downloadProgress", ...)` — see
-  // "Per-handle events" below. This avoids paying for progress when nobody
-  // listens, and supports throttling (every / deltaPercent / deltaBytes).
-
-  // ── Retry override (sparse-merged per lane onto cache.retry) ──────
-  retry: {
-    http: {
-      enabled: true,
-      maxRetries: 2,
-      perStatusCode: { 429: { retry: true, backoffMs: 5000 } },
-    },
-  },
-})
-```
-
-`cache.get()` returns a `DownloadHandle` — a Promise you can also poll
-synchronously via `handle.src` / `handle.status` / `handle.loading`,
-subscribe to via `handle.onChange()`, or bind directly to a DOM element via
-`handle.bind(imgEl)`. See the [DownloadHandle](#handle--cacheget-cross-platform-surface) section
-below for the full surface.
-
-### Reading cached data directly
-
-`CachedMedia` exposes `.data()`, `.text()`, and `.json()` methods that mirror
-the standard `fetch()` Response API. They let you read the cached body without
-creating a blob URL, which is useful for JSON configs, text files, or any
-non-media asset where you need the raw bytes.
-
-```typescript
-const result = await cache.get("https://api.example.com/config.json")
-
-// Parse as JSON
-const config = await result.json<{ version: number }>()
-
-// Or read as a UTF-8 string
-const readme = await (await cache.get("https://cdn.example.com/readme.txt")).text()
-
-// Or get the raw ArrayBuffer
-const wasm = await (await cache.get("https://cdn.example.com/module.wasm")).data()
-```
-
-All three methods are **lazy** and **zero-copy** — for freshly downloaded data
-and cache hits, the bytes are already in memory so `.data()` resolves instantly
-without a storage round-trip. For rare edge cases (e.g. a 304 revalidation
-where the body wasn't re-read), a single storage read is performed on first
-call. Once resolved, the result is cached internally so repeated calls (e.g.
-`result.text()` twice) never trigger additional I/O. This works identically
-with and without a Service Worker: the SW handles the `result.src` path for
-media elements, while `.data()` / `.text()` / `.json()` read directly from
-the in-memory buffer (or storage adapter as fallback) on the main thread.
-
-**Framework hooks:** The React `useCachedMedia` hook and Angular
-`MediaCacheService.get()` both expose the full `CachedMedia`, so body methods
-are available via `result.data()` / `result.text()` / `result.json()`. The
-video-specific helpers in Vue, Preact, Solid, and Svelte only surface a URI
-for `<video src>` usage. For body access in those frameworks, call
-`cache.get()` directly:
-
-```typescript
-// Vue example — reading JSON through the cache
-const result = await cache.get("https://api.example.com/config.json")
-const config = await result.json()
-```
-
-**React Native:** Body methods on the `media-cache-react-native` native backend
-walk a three-tier dispatch chain (re-checked on every call, so an asynchronous
-JSI install completing after JS startup is picked up automatically):
-
-1. **JSI fast path** (`globalThis.__mc_readBytes`) — zero-copy `ArrayBuffer`
-   backed by an mmap'd C++ buffer. Installed synchronously on old arch and new
-   arch with the legacy bridge (via `RCTBridge.runtime` /
-   `javaScriptContextHolder`), and asynchronously from `getTurboModule:` via
-   the TurboModule `CallInvoker` for bridgeless new arch.
-2. **Native bridge fallback** (`readBytes` returning base64) — always correct,
-   covers the rare microsecond window before the eager async install lands and
-   any future engine where JSI install fails. ~33% wire overhead versus JSI.
-3. **`fetch(src)` last-resort** — used only when no native module is
-   installed (vanilla web unit tests, Capacitor-style WebViews); RN's `fetch`
-   does not resolve `file://` so the bridge fallback covers RN comprehensively.
-
-```typescript
-// React Native — reading JSON through the cache (any of these work):
-const result = await cache.get("https://api.example.com/config.json")
-const config = await result.json<{ version: number }>()
-```
-
-#### Body-method return types across bindings
-
-The `data()` / `text()` / `json()` method **names** are identical on every
-binding (this is the cross-platform contract — see C19 in
-`PRE_RELEASE_AUDIT.md`). The **return types**, however, are deliberately
-left platform-idiomatic so each language uses its native JSON primitive
-without dragging in a new dependency:
-
-| Binding | `data()` | `text()` | `json()` | Array-of-JSON helper | Notes |
-|---|---|---|---|---|---|
-| Web (`media-cache`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (use `json<T extends unknown[]>()`) | Mirrors `fetch()` `Response`. Generic typed JSON via TS structural types. |
-| React Native (`media-cache-react-native`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (same as web) | Same shape as web; bytes flow through the JSI fast path (zero-copy `ArrayBuffer`) or the base64 TurboModule fallback. |
-| Capacitor (`capacitor-media-cache`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (same as web) | Identical TypeScript surface; reads bytes via the platform plugin's `readBytes()` (web: blob URL `fetch`, iOS / Android: native plugin call). |
-| Swift (`MediaCacheKit`) | `func data() throws -> Data` | `func text() throws -> String` | `func json(options:) throws -> Any` **and** `func json<T: Decodable>(_ type: T.Type, decoder:) throws -> T` | — (use the `Decodable` overload with `[T]`) | Two `json()` overloads: untyped `Any` from `JSONSerialization.jsonObject(with:)` for ad-hoc reads, typed `Decodable` for `Codable` integration. |
-| Kotlin (`mediacache-android`) | `fun data(): ByteArray` | `fun text(): String` | `fun json(): JSONObject` | `fun jsonArray(): JSONArray` | Returns `org.json.JSONObject` / `JSONArray` — Android's built-in JSON primitive, no Moshi / Kotlinx-Serialization dep. Top-level array bodies use `jsonArray()`. |
-| Flutter (`flutter_media_cache`) | `Future<Uint8List> data()` | `Future<String> text()` | `Future<Map<String, dynamic>> json()` | `Future<List<dynamic>> jsonList()` | Returns Dart's standard `Map` / `List` of `dynamic` (Dart's idiomatic JSON shape, matches `dart:convert`'s `jsonDecode`). Top-level array bodies use `jsonList()`. |
-
-This is **idiomatic API design, not drift**: every binding offers the same
-four operations under the same names, but each one returns the language's
-native JSON primitive so callers don't have to learn a foreign type system.
-The only place the *names* differ is the array helper — Kotlin uses
-`jsonArray()` and Flutter uses `jsonList()` to match each language's
-native naming for the array primitive (`JSONArray` vs `List`); web / RN /
-Capacitor / Swift fold the array case into the typed `json<T>()` overload.
-
----
-
-## Quick Start — React Native
-
-React Native supports two backends behind a unified `MediaCacheBackend` interface:
-
-| Backend | Package | Bridge | Video Streaming | When to use |
-|---------|---------|--------|-----------------|-------------|
-| **JS Backend** | `media-cache/react-native` | — | MSE (web only) | Web / React Native Web, or when native compilation isn't needed |
-| **Native Backend** | `media-cache-react-native` | TurboModules / NativeModules | `<CachedVideo>` / `<StreamingVideo>` (ExoPlayer / AVPlayer) | iOS / Android — C++ core with streaming video |
-
-The native backend wraps the same Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs used by the native demo apps. Both React Native architectures are supported and **auto-detected at runtime**:
-
-| Architecture | Bridge | How it works |
-|---|---|---|
-| **New Architecture — bridge mode** (Fabric + TurboModules + legacy bridge) | JSI via codegen spec | Methods are dispatched via direct C++ function calls through JSI — no JSON serialization or async bridge hops. All methods return Promises and execute on background threads, so the JS thread is never blocked. The TypeScript spec (`NativeMediaCache.ts`) drives codegen for both iOS (Obj-C++) and Android (Kotlin). |
-| **New Architecture — bridgeless** (Fabric + TurboModules, no `RCTBridge`) | JSI via codegen spec + `CallInvoker`-installed body fast-path | Same TurboModule dispatch as bridge mode. `CachedMedia.data() / .text() / .json()` reads — which need a `jsi::Runtime *` to register a host function — install eagerly from `getTurboModule:` via `params.jsInvoker->invokeAsync` (the only bridgeless-safe path; `RCTBridge.runtime` and `javaScriptContextHolder` are unavailable). Falls back to a base64-encoded TurboModule call (`readBytes`) for the microsecond between module construction and async install landing. |
-| **Old Architecture** (Paper + Bridge) | Async JSON bridge | Falls back to `NativeModules.MediaCacheNative` automatically when TurboModules are unavailable. Body-method fast path uses the synchronous blocking `installJSI()` method to grab `RCTBridge.runtime`. |
-
-No configuration is needed — `media-cache-react-native` checks `TurboModuleRegistry` first and falls back to `NativeModules` transparently. All methods are fully async (Promise-based) on both architectures, so the JS thread is never blocked. Multiple independent cache instances are supported. The body-method fast path is exercised end-to-end by the Detox cases `body methods: actually dispatch through JSI (not fetch fallback)` and `body methods: native bridge fallback path also returns correct bytes` in `test-app-rn/e2e/cache-integration.test.ts`.
-
-### Installation
-
-```bash
-# Always required — JS engine, hooks, storage adapters, factory
-npm install media-cache
-
-# Optional — native C++ backend (adds native build step)
-npm install media-cache-react-native
-```
-
-### Creating the cache and wrapping your app
-
-Create a single cache instance at app startup and wrap your app with `<CacheProvider>`. All hooks and `<CachedVideo>` components consume this shared instance automatically.
-
-`createReactNativeCache` accepts **factory functions** per platform — only the factory matching the current runtime (resolved via `Platform.OS`) is invoked. This means you can write a single, non-conditional config that works on iOS / Android / Web without any `Platform.OS` branching at the call site, and platform-specific imports inside the factory body (e.g. `createNativeBackend`) are never evaluated on the wrong platform. On Web, `createNativeBackend` resolves to a throwing stub via the package's `"browser"` field, so the native bridge code is never bundled either.
-
-`createReactNativeCache` is **async** because backend factories may be async (e.g. `createNativeBackend()` opens the native cache before resolving):
-
-```tsx
-import { useEffect, useState } from "react";
-import { CacheProvider, createReactNativeCache, type MediaCacheBackend } from "media-cache/react-native";
-// `createNativeBackend` and `createJSBackend` are both re-exported from
-// `media-cache-react-native` so the import line is identical on every platform.
-// On web, `createNativeBackend` resolves to a throwing stub (via the package's
-// `"browser"` field) — it's never invoked unless you call it, and the factory
-// pattern below guarantees you only call the right one for the current runtime.
-import { createNativeBackend, createJSBackend } from "media-cache-react-native";
-
-export default function App() {
-  const [cache, setCache] = useState<MediaCacheBackend | null>(null);
-
-  useEffect(() => {
-    createReactNativeCache({
-      backends: {
-        ios: () => createNativeBackend({
-          name: "media",            // subdirectory under the resolved location
-          location: "cache",        // "cache" | "files" | "documents" (default: "cache")
-          maxSizeBytes: 500 * 1024 * 1024,
-        }),
-        android: () => createNativeBackend({
-          name: "media",
-          location: "cache",
-          maxSizeBytes: 500 * 1024 * 1024,
-        }),
-        web: () => {
-          // Lazy-load the web subpath so Metro / webpack / vite don't pull
-          // browser-only code into the native bundles. `require()` (rather
-          // than `await import()`) keeps Metro happy on Expo Web — both
-          // bundlers tree-shake unused subpaths cleanly when scoped to the
-          // factory body.
-          const { CacheApiStorageAdapter } = require("media-cache/web");
-          return createJSBackend({
-            name: "media",
-            storage: new CacheApiStorageAdapter(),  // browser Cache API → durable, range-friendly
-            maxSizeBytes: 500 * 1024 * 1024,
-          });
-        },
-      },
-    }).then(setCache);
-  }, []);
-
-  if (!cache) return null;            // or a splash screen
-
-  return (
-    <CacheProvider value={cache}>
-      <YourApp />
-    </CacheProvider>
-  );
-}
-```
-
-> **Why lazy-load `media-cache/web` inside the `web` factory?** Static
-> top-level imports from `media-cache/web` are safe in the sense that the
-> classes themselves don't run browser-only code at import time, but
-> bundlers can't tree-shake imports that are referenced from a code path
-> that *might* execute. Putting the require inside the `web:` factory body
-> guarantees Metro / Hermes never attempt to evaluate browser modules on
-> iOS / Android, and that webpack / vite can split it cleanly on the web
-> side. If you'd rather use a static import, `import { CacheApiStorageAdapter } from "media-cache/web"` at the top of your file works on every
-> bundler we test against — see `test-app-rn` for the require-style
-> reference implementation.
-
-> **Storage adapter choice on web.** `CacheApiStorageAdapter` (browser
-> Cache API) is the recommended default — it's durable, supports HTTP
-> range responses out of the box, and integrates with the optional
-> Service Worker for streaming video. If you need predictable quotas use
-> `OPFSStorageAdapter`; for in-memory or test scenarios use
-> `MemoryStorageAdapter` from `"media-cache"` (root export).
-
-### Video components: `<CachedVideo>` (simple) vs `<StreamingVideo>` (streaming)
-
-React Native mirrors the web naming — two components, two tiers:
-
-| Component | Tier | iOS / Android | Web |
-|-----------|------|---------------|-----|
-| **`<CachedVideo>`** | **Download-then-play** | JS `backend.get()` fully caches the file → local `file://` URI → plain ExoPlayer / AVPlayer (`playbackMode="file"`, no cache data source in the playback path) | `cache.get()` → blob URL in a plain `<video>` |
-| **`<StreamingVideo>`** | **Stream-while-cache** | AVPlayer (`AVAssetResourceLoaderDelegate`) / ExoPlayer (`CacheDataSource`) range-streaming via the C++ session | `cache.stream()` (MSE feed, or SW serve-and-fill) |
-
-```tsx
-import { useRef } from "react";
-import { CachedVideo, StreamingVideo } from "media-cache-react-native";
-import type { StreamingVideoHandle } from "media-cache-react-native";
-
-// Simple — download the whole file, then play it locally.
-// Both components resolve the cache from the nearest <CacheProvider>, so no
-// `cacheInstanceId` is needed (see the provider note below).
-function Clip() {
-  return (
-    <CachedVideo
-      source={{ key: "my-clip", url: "https://cdn.example.com/clip.mp4" }}
-      // Full get() passthrough: retry / strategy / ttl / tags / priority /
-      // pinned / headers / resolveSignedUrl / …
-      options={{ strategy: "cache-first", retry: { http: { enabled: true, maxRetries: 3 } } }}
-      controls
-    />
-  );
-}
-
-// Streaming — MSE / native range-streaming with seek + stall robustness.
-function VideoPlayer() {
-  const videoRef = useRef<StreamingVideoHandle>(null);
-  return (
-    <StreamingVideo
-      ref={videoRef}
-      source={{
-        key: "my-video",
-        url: "https://cdn.example.com/video.mp4",
-        downloadMode: "progressive", // or "full"
-        mimeType: 'video/mp4; codecs="avc1.42E01E"', // required for web MSE
-        // Streaming tier now takes the same get()-style options as <CachedVideo>:
-        // ttl / tags / headers / priority / retry / pinned / strategy make the
-        // streamed video a first-class cache entry (signed-URL resolution runs in
-        // JS — pass the resolved url). evictionGranularity: "chunk" | "video".
-        options: { ttl: 3600, tags: ["feed"], headers: { Authorization: "Bearer …" } },
-        evictionGranularity: "chunk",
-      }}
-      controls
-      resizeMode="contain"
-      onProgress={({ currentTime, playableDuration }) =>
-        console.log(`${currentTime}s / buffered to ${playableDuration}s`)
-      }
-      onLoad={({ duration }) => console.log(`Duration: ${duration}s`)}
-    />
-  );
-}
-```
-
-Both components connect the native video view to the same `libmediacache` C++ instance created by the JS `MediaCache` (enabling cache stats and buffered ranges to be queried from JS). That instance is resolved automatically from the nearest `<CacheProvider value={cache}>` — wrap your tree once and the components pick it up, so neither `cache` nor `cacheInstanceId` needs to be threaded through props. Pass `cacheInstanceId` explicitly only to override the provider (e.g. multiple cache instances). The `ref` exposes a `seekTo(seconds)` method for programmatic seeking.
-
-Both components are split into platform-specific files (`*.native.tsx` for iOS/Android, `*.tsx` for web) so Metro never bundles web-only imports on native builds. On native, `<CachedVideo>` adds a `playbackMode` prop to the native view: `"stream"` keeps the cache data source / resource loader in the path; `"file"` plays an already-downloaded local file directly with no cache in the playback path.
-
-### Controlling *when* a stream caches — prefetch, fetch-ahead, and `autoStart`
-
-A streaming session has **two distinct download phases**, and they are
-independent of whether the video is *playing*:
-
-1. **Prefetch (one-shot head warm)** — `prefetchBytes` / `prefetchSeconds`.
-   Downloads `[0 … N]` once, up front, so the first frames are ready. Fires
-   `prefetchReady`. `prefetchBytes` wins over `prefetchSeconds`; with neither
-   set, nothing is warmed up front.
-2. **Fetch-ahead (sliding window)** — `fetchAheadSeconds`. While the session is
-   "streaming", a background loop keeps roughly this many seconds cached *ahead
-   of the playhead* (progressive mode). Defaults to 10s.
-
-> **`autoStart` is not `autoplay`.** `autoStart` (a `useVideoStream` hook
-> option, default `true`) controls whether the **fetch-ahead loop** runs
-> proactively after attach, or waits until the user plays. Whether the video
-> *plays on load* is a separate, pure-playback concern — the `paused` prop on
-> the components, or the `muted`/`autoPlay` attributes on your own `<video>`
-> with the hook. They compose freely.
-
-Three common modes (web, via the `useVideoStream` hook — full control):
-
-```tsx
-// 1. Lazy — no prefetch, no proactive caching. Network only starts when the
-//    user presses play (the element's 'play' event resumes the cache loop).
-const s = useVideoStream({ mimeType, autoStart: false });
-
-// 2. Warm head, then idle — prefetch N seconds up front and stop; the
-//    fetch-ahead loop begins on play. (The prefetch still completes.)
-const s = useVideoStream({ mimeType, autoStart: false, prefetchSeconds: 5 });
-
-// 3. Ready to go — prefetch N seconds AND keep the fetch-ahead window full so
-//    playback can start instantly, immediately or on a button press (default).
-const s = useVideoStream({ mimeType, prefetchSeconds: 5, fetchAheadSeconds: 15 });
-
-// Imperatively flip the fetch-ahead loop at any time:
-s.startCaching();
-s.stopCaching();
-```
-
-`pauseOnPause: true` is the complementary knob — stop downloading while the
-user has the video paused (default `false` keeps filling the window in the
-background).
-
-**Native (ExoPlayer / AVPlayer) caveat.** Native caching is *pull-driven by the
-platform player*, so it works a little differently:
-
-- Set prefetch + window on the component's `source.options`
-  (`prefetchSeconds` / `prefetchBytes` / `fetchAheadSeconds` / `downloadMode`).
-  On iOS `fetchAheadSeconds` maps to `AVPlayerItem.preferredForwardBufferDuration`.
-- **Mode 3 is the native default** — the player warms the head and buffers ahead.
-- **Modes 1 & 2 are only approximated** on native: `prepare()` makes
-  ExoPlayer / AVPlayer pre-buffer per their own load-control *even while
-  paused*, so there is no native `autoStart` that guarantees "zero caching
-  until play". `downloadMode`/`fetchAheadSeconds` bound how much the cache
-  pulls, and the player signals `playerIdle()` to cancel downloads once its
-  buffer is full — but strict deferral would need player-buffer config / lazy
-  `prepare()`, which isn't exposed today.
-
-#### Prefetch / fetch-ahead support by platform
-
-The **one-shot head warm** (`prefetchBytes` / `prefetchSeconds`) is an *exact*
-operation everywhere — the core simply fetches `[0 … N]` up front, so it behaves
-identically across every runtime. The **sliding fetch-ahead window**
-(`fetchAheadSeconds`) is different: whether we can hold an *exact* window depends
-on who owns the byte path on that platform. The table below is the honest
-account of what each platform can do and why.
-
-Legend: **✅ exact** = enforced byte/seconds window we control · **🟡 hint** =
-forwarded to the platform player, which decides the real buffering · **⚠️ n/a** =
-architecturally not applicable on that path (use the alternative noted).
-
-| Platform / runtime | `prefetchBytes` | `prefetchSeconds` | `fetchAheadSeconds` | Fetch-ahead mechanism |
-|---|:--:|:--:|:--:|---|
-| **Web — MSE** (`cache.stream()` + `attach`) | ✅ | ✅ | ✅ | Page-side cache loop bounds fetches to `currentTime + window`. |
-| **Web — Service Worker** (serve-and-fill) | ✅ | ✅ | ⚠️ n/a | The *browser* issues the media element's `Range:` requests; the SW only serves-from-cache + fills misses. There is no page loop to bound a window. Use the MSE path for an exact window. |
-| **Android — ExoPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | ✅ | `CacheDataSource` sits in the byte path, so we compute an exact byte window (`bitrate × seconds`, clamped) and request precisely that far ahead. Cache-level default is honored when no per-session value is set. |
-| **iOS — AVPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | 🟡 hint | AVPlayer owns buffering; the only knob it exposes is `AVPlayerItem.preferredForwardBufferDuration`, a *hint*. There is no API for an exact byte/seconds window, so `fetchAheadSeconds` is passed as that hint (cache-level default honored when no per-session value is set). |
-| **Flutter desktop** (FFI, no bundled player) | ✅ | ✅ | ✅¹ | No built-in player, but the C++ session honors `fetchAheadSeconds` (`bufferAheadMs`) on `requestForTime`, so a caller-driven session gets an exact window. |
-| **Node** (`createStreamingSession`) | ✅ | ✅ | ✅¹ | Same session-level window as desktop; you drive `requestRange` / `requestForTime` yourself. |
-
-¹ Applies to the streaming **session** (`requestForTime`), since there is no
-platform player attached.
-
-**Why iOS is a hint and Android is exact — it's not an omission.** On Android
-our `CacheDataSource` is the thing that actually issues the network reads, so we
-can (and do) enforce an exact `bitrate × fetchAheadSeconds` byte window. On iOS,
-`AVPlayer` reads through an `AVAssetResourceLoaderDelegate` but keeps ownership
-of *how far ahead* it buffers; the platform's only public control is
-`preferredForwardBufferDuration`, which is explicitly a hint. We map
-`fetchAheadSeconds` onto it and let AVPlayer honor it as best it can — that is
-the most the platform allows. Likewise, on the Service Worker path the browser
-drives the requests, so a page-controlled window doesn't exist there; the MSE
-path (which we also ship) gives you the exact window when you need it.
-
-> Precedence on every platform: a per-session `StreamingSessionOptions` value
-> wins over the cache-level `videoPrefetch` default, and `prefetchBytes` wins
-> over `prefetchSeconds`.
-
-### Streaming session API
-
-For advanced control, the streaming session API provides direct access to download coordination:
-
-```typescript
-import { MediaCache } from "media-cache-react-native";
-
-const cache = await MediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 });
-const session = await cache.createStreamingSession("video-key", videoUrl);
-
-// …or with the full StreamingSessionOptions bundle. It extends GetOptions, so the
-// streamed entry honours ttl/tags/headers/priority/retry/pinned, plus the
-// streaming-only knobs (downloadMode/prefetchBytes/prefetchSeconds/
-// fetchAheadSeconds/videoStorageMode/evictionGranularity):
-const authed = await cache.createStreamingSession("video-key", videoUrl, {
-  downloadMode: "progressive",
-  ttl: 3600,
-  tags: ["feed"],
-  headers: { Authorization: "Bearer …" },
-  priority: "high",
-  fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
-  evictionGranularity: "chunk",
-});
-
-// Query buffer state (all async — never blocks the JS thread)
-const ranges = await cache.getBufferedRanges("video-key"); // [{start, end}, ...]
-const total = await cache.getTotalSize("video-key");        // bytes or -1
-
-// Control downloads
-cache.requestRange(session.sessionId, 0, 5_000_000);
-cache.sessionPlayerIdle(session.sessionId);
-
-// Cleanup
-cache.destroyStreamingSession(session.sessionId);
-cache.destroy(); // releases the native C++ instance
-```
-
-#### `stream()` — web-symmetric handle
-
-`cache.stream()` is the native counterpart of web `cache.stream()`: it creates a
-streaming session (registering the key as a first-class entry and auto-warming
-the head from `prefetchBytes`/`prefetchSeconds`) and returns a `StreamHandle`
-with the same query/control surface as the web handle. Use it when you want a
-single handle object rather than the raw `{ sessionId, key }`:
-
-```typescript
-const handle = await cache.stream("video-key", videoUrl, {
-  prefetchBytes: 1_000_000,        // warm ~1 MB head, then stop
-  strategy: "stale-while-revalidate",
-});
-
-await handle.getBufferedRanges();  // [{start, end}, ...]
-await handle.getTotalSize();       // bytes or -1
-handle.requestRange(0, 5_000_000); // extend the warm
-handle.cancel();                   // player has enough → cancel active downloads
-await handle.destroy();
-```
-
-(Unlike web there is no `attach(video)` — the native `<StreamingVideo>` /
-`<CachedVideo>` components own playback and resume from this session's cached
-bytes.)
-
-#### `prefetchStream()` — feed warm (no session kept open)
-
-For social-feed warming — "warm the head of many near-viewport items, never pull
-the whole file" — use `cache.prefetchStream()`. It is the native analogue of
-web `cache.stream()` *without* `attach()`: it **registers the cache entry**
-(first-class: TTL/tags/eviction/manifest — never orphaned bytes) and warms just
-the head, then **forgets the session**. A later `createStreamingSession`/player
-for the same key resumes from the cached head instantly.
-
-```typescript
-// As feed items scroll near-viewport — warm heads cheaply, fire-and-forget:
-for (const item of visibleItems) {
-  await cache.prefetchStream(item.key, item.url, {
-    prefetchBytes: 1_000_000,      // ~1 MB head (preferred for feeds)
-    strategy: "stale-while-revalidate",
-    tags: ["feed"],
-  });
-}
-// or by seconds (resolved natively via probe + moov):
-await cache.prefetchStream(key, url, { prefetchSeconds: 3 });
-```
-
-`prefetchStream(key, url, options?)` takes the **same options bundle** as
-`stream()`/`createStreamingSession` (strategy/ttl/tags/headers/priority/retry/
-pinned/`videoStorageMode`/`evictionGranularity`); the head size is the
-`prefetchBytes`/`prefetchSeconds` part of it. The only difference from
-`createStreamingSession` is lifecycle: no handle is returned and the session is
-auto-released once the warm is in flight. Precedence: `prefetchBytes` wins over
-`prefetchSeconds`; with neither set the entry is registered and only a cheap
-head probe runs.
-
-### Native cache configuration
-
-Each `createNativeBackend()` (or `MediaCache.create()`) call creates a separate C++ `libmediacache` instance via the native SDK. The `name` field is required and becomes a subdirectory under the resolved location:
-
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `name` | `string` | *(required)* | Subdirectory name for this cache instance |
-| `location` | `'cache' \| 'files' \| 'documents'` | `'cache'` | Device storage location to use |
-| `basePath` | `string` | — | Full path override (ignores `location`+`name`) |
-| `maxSizeBytes` | `number` | `500MB` | Maximum cache size in bytes |
-| `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
-| `defaultTTL` | `number \| undefined` | `undefined` | Default entry TTL in seconds. `undefined` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](docs/ttl-and-cache-headers.md). |
-| `maxConcurrentDownloads` | `number` | `0` | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
-| `debug` | `boolean` | `false` | Enable debug logging |
-
-The `location` maps to platform-specific directories:
-
-| Location | iOS | Android |
-|----------|-----|---------|
-| `cache` | `Library/Caches/<name>` | `context.cacheDir/<name>` |
-| `files` | `Library/Files/<name>` | `context.filesDir/<name>` |
-| `documents` | `Documents/<name>` | `context.getExternalFilesDir(DOCUMENTS)/<name>` |
-
-Call `destroy()` to release native resources when a cache instance is no longer needed.
-
 ### Full configuration surface (React Native)
 
 Both backends accept the **same** config shape — the JS backend takes the
@@ -1212,8 +1077,32 @@ Everything in the overlap — limits, TTL, retry, concurrency, eviction
 policy by string shorthand, signed URLs, debug — uses identical field
 names on both sides.
 
+A complete `createReactNativeCache` setup wires all three platform factories
+— only the factory matching the current runtime is invoked (details in the
+[React Native quick start](#react-native)):
+
+```tsx
+import { createReactNativeCache } from "media-cache/react-native"
+import { createNativeBackend, createJSBackend } from "media-cache-react-native"
+
+const cache = await createReactNativeCache({
+  backends: {
+    ios:     () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+    android: () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+    web:     () => {
+      const { CacheApiStorageAdapter } = require("media-cache/web")
+      return createJSBackend({ name: "media", storage: new CacheApiStorageAdapter(), maxSizeBytes: 500 * 1024 * 1024 })
+    },
+  },
+})
+```
+
+#### Android — native backend (`createNativeBackend`)
+
 Below is the **complete** native-backend config with every field at its
-default, annotated:
+default, annotated. On Android, `location` resolves against the app
+`Context` (`cache` → `context.cacheDir/<name>`, `files` →
+`context.filesDir/<name>`, `documents` → external documents dir):
 
 ```typescript
 import { createNativeBackend } from "media-cache-react-native"
@@ -1306,129 +1195,41 @@ const backend = createNativeBackend({
 })
 ```
 
-### Per-request options (React Native)
+#### iOS — native backend (`createNativeBackend`)
 
-Every field optional. Item-level `retry` sparse-merges per lane onto
-cache-level `retry`.
+The field set is **identical** to Android above — same annotated config
+applies verbatim. Only the `location` mapping is platform-specific:
 
 ```typescript
-const result = await cache.get("https://cdn.example.com/hero.jpg", {
-  strategy: "cache-first",                             // overrides defaultStrategy
-  ttl: undefined,                                      // seconds; undefined = inherit
-  cacheKey: undefined,                                 // override derived key
-  ignoreServerHeaders: false,
-  includeQueryString: undefined,
-  pinned: false,                                       // survive eviction
-  tags: [],
-  headers: {},
-  priority: "normal",                                  // "high" | "normal" | "low" | "background"
-  resolveSignedUrl: undefined,
-  retry: { http: { enabled: true, maxRetries: 2 } },   // sparse-merge per lane onto cache.retry
+import { createNativeBackend } from "media-cache-react-native"
+
+const backend = createNativeBackend({
+  name: "media",
+  location: "cache",     // iOS: Library/Caches/<name> · "files" → Library/Files/<name> · "documents" → Documents/<name>
+  // basePath: "/absolute/override",   // ignores location + name entirely
+  maxSizeBytes: 500 * 1024 * 1024,
 })
 ```
 
-### Events
+#### Web — JS backend (`createJSBackend`)
 
-Events work via the NativeModule bridge:
-
-```typescript
-const unsub = cache.on("downloadProgress", (event) => {
-  console.log(`${event.key}: ${event.percent}%`);
-});
-// later: unsub();
-```
-
-#### Awaiting a single event with `once()`
-
-When you need to wait for one specific event — e.g. to show a "Download complete" toast, chain a follow-up request, or gate a UI transition — use the Promise-based `once()` companion instead of wiring up `on()` + a manual timeout:
+The web factory takes the same fields as `createMediaCache(...)` — every
+knob from the [Vanilla JS configuration
+surface](#full-configuration-surface-vanilla-js--typescript) applies — plus
+a **required** `storage` adapter. Web-only knobs (`request`, `headers`,
+`credentials`, `serviceWorker`, eviction-policy *instances*) work here and
+are simply not part of the native shape:
 
 ```typescript
-try {
-  const event = await cache.once("downloadCompleted", { timeoutMs: 5_000 });
-  showToast(`Saved ${event.key} (${event.sizeBytes} bytes)`);
-} catch (err) {
-  // Throws "once("downloadCompleted") timed out after 5000ms" if the event
-  // never fires. Listener is auto-unsubscribed either way.
-}
-```
+import { createJSBackend } from "media-cache-react-native"
+import { CacheApiStorageAdapter } from "media-cache/web"
 
-`once()` also accepts an `AbortSignal` so it composes with the same `AbortController` you already use for `fetch()`:
-
-```typescript
-const ctrl = new AbortController();
-navigation.addListener("blur", () => ctrl.abort()); // user left the screen
-
-try {
-  const event = await cache.once("downloadCompleted", { signal: ctrl.signal });
-  // …
-} catch (err) {
-  // Throws "once() aborted" when the signal fires.
-}
-```
-
-Behaviour:
-- Subscribes via the same native→JS event bridge as `on()` — no polling, no extra listener on the native side.
-- Auto-unsubscribes on first matching event, timeout, or abort (so it cannot leak).
-- Non-blocking: the JS/UI thread continues running while you `await` the promise.
-- Same signature is available on the JS core (`media-cache`) and on the React Native `MediaCacheBackend`.
-
-### Using hooks
-
-```typescript
-import { useCachedVideo, useCacheBackend } from "media-cache/react-native";
-
-function VideoPlayer({ url }: { url: string }) {
-  const cache = useCacheBackend(); // from nearest CacheProvider
-  // Returns a reactive snapshot { src, loading, error, isComplete } plus the
-  // underlying `handle`. Progress is opt-in (see below) — not returned by default.
-  const { src, loading, error } = useCachedVideo(cache, url);
-
-  if (loading) return <Progress />;
-  if (error) return <Text>{error.message}</Text>;
-  return <Video source={{ uri: src! }} />;
-}
-
-// Opt-in progress — pass `onProgress` (a callback, not reactive state) so the
-// hook only re-renders on lifecycle changes, never per byte:
-const { src } = useCachedVideo(cache, url, {
-  onProgress: ({ bytesReceived, totalBytes }) => { /* … */ },
-});
-```
-
-The `MediaCacheBackend` interface ensures hooks and components work identically regardless of which backend is active. The factory resolves the correct backend at runtime based on `Platform.OS`.
-
----
-
-## Quick Start — Flutter
-
-Add `flutter_media_cache` as a dependency (path or pub):
-
-```dart
-import 'package:flutter_media_cache/flutter_media_cache.dart';
-import 'package:path_provider/path_provider.dart';
-
-// Create a cache
-final dir = await getApplicationCacheDirectory();
-final cache = MediaCache(
-  config: CacheConfig(
-    basePath: '${dir.path}/mediacache',
-    maxSizeBytes: 500 * 1024 * 1024,
-    debug: true,
-  ),
-);
-
-// Fetch through the cache (`get` returns Future<CachedMedia?>)
-final result = await cache.get('https://cdn.example.com/image.jpg');
-print(result?.src);       // local file path
-print(result?.fromCache); // true on subsequent calls
-
-// With full options
-final result2 = await cache.get(url, options: GetOptions(
-  strategy: CacheStrategy.networkFirst,
-  ttl: 3600,
-  tags: ['user-avatars'],
-  headers: {'Authorization': 'Bearer ...'},
-));
+const backend = createJSBackend({
+  name: "media",
+  storage: new CacheApiStorageAdapter(),   // required on web
+  maxSizeBytes: 500 * 1024 * 1024,
+  defaultStrategy: "cache-first",
+})
 ```
 
 ### Full configuration surface (Flutter)
@@ -1523,646 +1324,6 @@ final cache = MediaCache(
     webServiceWorkerUrl: null,                        // register a SW for fetch interception on Flutter web
   ),
 );
-```
-
-### Per-request options (Flutter)
-
-Every field optional. Item-level `retry` sparse-merges per lane onto
-cache-level `retry`.
-
-```dart
-final result = await cache.get(url, options: GetOptions(
-  strategy: CacheStrategy.cacheFirst,                 // overrides defaultStrategy
-  ttl: null,                                          // seconds; null = inherit
-  cacheKey: null,                                     // override derived key
-  ignoreServerHeaders: false,
-  includeQueryString: null,
-  tags: const [],
-  headers: const {},
-  resolveSignedUrl: null,
-  retry: null,                                        // RetryConfig — sparse-merge per lane onto cache.retry
-  pinned: false,                                      // survive eviction
-  priority: DownloadPriority.normal,                  // high | normal | low | background
-));
-```
-
-### Reading cached data directly (Flutter)
-
-`CachedMedia` exposes body readers that mirror the web / RN API for non-media
-payloads (JSON configs, text, raw bytes). All four are async and decode the
-file at `result.src` exactly once — repeated calls on the same `CachedMedia`
-re-read the file each time, so cache the decoded value yourself if you call
-the same reader more than once on the same response.
-
-```dart
-final result = await cache.get('https://api.example.com/config.json');
-if (result != null) {
-  final Uint8List bytes = await result.data();
-  final String body  = await result.text();
-  final Map<String, dynamic> json = await result.json();
-  final List<dynamic>        list = await result.jsonList();
-}
-```
-
-`json()` returns `Future<Map<String, dynamic>>` and throws if the body is a
-top-level array; `jsonList()` is the array equivalent. Both throw
-`FormatException` on malformed JSON.
-
-### Cache-Backed Video Player
-
-Add `flutter_cached_video_player` for cache-backed video playback. All video bytes flow through `libmediacache`. Like React Native and Capacitor, it has **two tiers**:
-
-```dart
-import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
-
-// ── Streaming tier (stream-while-cache) — the default ──
-// The native player reads through the cache, downloading ranges while playing.
-final controller = CachedVideoPlayerController(
-  cache: cache,
-  url: 'https://cdn.example.com/video.mp4',
-  downloadMode: VideoDownloadMode.progressive,
-);
-
-// ── Simple tier (download-then-play) ──
-// cache.get() the whole file first, then play the finished local file with the
-// stock player — no cache data source in the playback path (instant/exact seek).
-final controller = CachedVideoPlayerController.download(
-  cache: cache,
-  url: 'https://cdn.example.com/video.mp4',
-  getOptions: const GetOptions(strategy: CacheStrategy.cacheFirst),
-);
-
-// ── Or play an already-resolved local file directly ──
-final controller = CachedVideoPlayerController.file(cachedMedia.src);
-
-await controller.initialize();
-controller.play();
-
-// In your widget tree:
-CachedVideoPlayer(controller: controller)
-
-// Cleanup
-controller.dispose();
-```
-
-The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`cached_video_player_android` / `cached_video_player_avfoundation`). On Android, ExoPlayer reads through a `CacheDataSource` from `mediacache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
-
-### Low-Level Streaming Session API
-
-For advanced use cases, the streaming session API provides direct control over download coordination:
-
-```dart
-// All streaming verbs take a single StreamingSessionOptions bundle (extends
-// GetOptions + the streaming-only fields downloadMode/prefetchBytes/
-// prefetchSeconds/fetchAheadSeconds/videoStorageMode/evictionGranularity):
-final session = cache.createStreamingSession(
-  videoUrl, videoUrl,
-  options: StreamingSessionOptions(
-    downloadMode: VideoDownloadMode.progressive,
-    fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
-  ),
-);
-
-session.requestRange(0, 2 * 1024 * 1024);
-final ranges = session.bufferedRanges();
-final data = session.read(0, 65536);
-session.playerIdle();
-
-session.destroy();
-cache.dispose();
-```
-
-`cache.stream(key, url, options: ...)` is a web-symmetric alias for
-`createStreamingSession` that returns the same `StreamingSession` handle.
-
-For feed warming — register the entry + warm just the head, then forget the
-session — use `cache.prefetchStream` (the native analogue of web `cache.stream()`
-without attaching a player). It always creates a first-class cache entry (so the
-warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/player for
-the same key resumes from the cached head:
-
-```dart
-// Same StreamingSessionOptions bundle as a session; head size comes from
-// prefetchBytes (preferred) / prefetchSeconds:
-await cache.prefetchStream(key, url,
-    options: StreamingSessionOptions(prefetchBytes: 1000000, tags: ['feed']));
-await cache.prefetchStream(key, url,
-    options: StreamingSessionOptions(prefetchSeconds: 3));
-// prefetchBytes wins over prefetchSeconds.
-```
-
-The Flutter plugin delegates to the native Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `com.mediacache.NativeBridge`. On iOS, `FlutterMediaCachePlugin` wraps `MediaCacheKit` via its C API. This approach avoids duplicating native SDK logic and ensures the same battle-tested code paths are used across Flutter, React Native, and the native demo apps.
-
-### Platform Support
-
-`flutter_media_cache` ships on Android, iOS, macOS, Linux, and Windows. The right binding is selected automatically at compile time via conditional imports:
-
-- **Android / iOS** — MethodChannel to `mediacache-android` / `MediaCacheKit` (same native SDK as the standalone native apps).
-- **macOS / Linux / Windows** — `dart:ffi` direct to `libmediacache`.
-
-> **Flutter Web is not supported.** On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point — the same API surface is available there.
-
----
-
-## Quick Start — Ionic / Capacitor
-
-```bash
-npm install capacitor-media-cache
-npx cap sync
-```
-
-The `capacitor-media-cache` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (IndexedDB + MSE). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps — full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
-
-### Per-Platform Configuration
-
-Like React Native, the Capacitor plugin supports per-platform config overrides. Top-level fields are shared defaults. The `web`, `native`, `ios`, and `android` sections override individual fields for that platform.
-
-Resolution order:
-- **Web**: shared ← `web`
-- **iOS**: shared ← `native` ← `ios`
-- **Android**: shared ← `native` ← `android`
-
-```typescript
-import { MediaCache } from 'capacitor-media-cache';
-
-const { cacheId } = await MediaCache.create({
-  config: {
-    // ── Shared defaults (all platforms) ──────────────────────
-    name: 'media',
-    maxSizeBytes: 500 * 1024 * 1024,
-    defaultStrategy: 'cache-first',
-    evictionPolicy: 'decay',
-    decayHalfLifeMs: 604_800_000,  // 7 days
-    maxConcurrentDownloads: 0,                        // 0 = unlimited; override per-platform below to cap
-
-    // ── Web overrides ────────────────────────────────────────
-    web: {
-      maxSizeBytes: 100 * 1024 * 1024,  // smaller budget on web
-    },
-
-    // ── Shared native overrides (iOS + Android) ──────────────
-    native: {
-      maxSizeBytes: 200 * 1024 * 1024,
-    },
-
-    // ── iOS-only overrides (wins over `native`) ──────────────
-    ios: {
-      basePath: '/custom/ios/path',
-    },
-
-    // ── Android-only overrides (wins over `native`) ──────────
-    android: {
-      maxConcurrentDownloads: 4,
-    },
-  },
-});
-```
-
-### Pluggable Web Storage
-
-On native platforms (Android/iOS), storage is handled by the C++ core's filesystem layer. On **web**, storage is pluggable — you pass a `WebStorageAdapter` in the `web` config section. If omitted, IndexedDB is used by default.
-
-```typescript
-import { MediaCache } from 'capacitor-media-cache';
-import { CacheAPIStorageAdapter } from 'media-cache/web';
-
-const { cacheId } = await MediaCache.create({
-  config: {
-    name: 'media',
-    maxSizeBytes: 500 * 1024 * 1024,
-
-    web: {
-      // Use the Cache API instead of IndexedDB
-      storage: new CacheAPIStorageAdapter({ cacheName: 'media' }),
-    },
-  },
-});
-```
-
-Available built-in storage adapters:
-
-| Adapter | Import | Description |
-|---------|--------|-------------|
-| `IndexedDBStorageAdapter` | `media-cache/web` | Default. Good all-round storage for most apps. |
-| `CacheApiStorageAdapter` | `media-cache/web` | Uses the browser Cache API. Better for request/response patterns. |
-| `OPFSStorageAdapter` | `media-cache/web` | **Origin Private File System.** Fastest option for large media — bypasses IndexedDB transaction overhead with near-direct disk I/O. Chrome 102+, Firefox 111+, Safari 15.2+. |
-
-You can also implement the `StorageAdapter` interface for a custom backend (e.g. a remote API, etc.).
-
-### Eviction Policy
-
-Eviction is configurable on all platforms. The three built-in policies work everywhere using the shared string shorthand + flat config fields:
-
-```typescript
-// Shared config — works on web, iOS, and Android
-const { cacheId } = await MediaCache.create({
-  config: {
-    evictionPolicy: 'decay',       // 'lru' | 'lfu' | 'decay'
-    decayHalfLifeMs: 86_400_000,   // 1 day
-    sizeWeight: -0.01,             // penalize large files
-    ageWeight: 0,
-  },
-});
-```
-
-Different policies per platform:
-
-```typescript
-const { cacheId } = await MediaCache.create({
-  config: {
-    evictionPolicy: 'decay',
-    decayHalfLifeMs: 604_800_000,  // 7 days — shared default
-
-    ios: {
-      evictionPolicy: 'lru',      // simple LRU on iOS
-    },
-    android: {
-      decayHalfLifeMs: 86_400_000, // aggressive 1-day decay on Android
-      sizeWeight: -0.01,
-    },
-  },
-});
-```
-
-On **web**, you can also pass an eviction policy object instance (including custom implementations) via the `web` section — just like the core JS library:
-
-```typescript
-import { DecayEvictionPolicy } from 'media-cache';
-
-const { cacheId } = await MediaCache.create({
-  config: {
-    evictionPolicy: 'lru',  // native fallback (string, crosses the bridge)
-
-    web: {
-      // Object instance — only works on web (not serializable over bridge)
-      evictionPolicy: new DecayEvictionPolicy({
-        decayHalfLifeMs: 86_400_000,
-        sizeWeight: -0.01,
-      }),
-    },
-  },
-});
-```
-
-Custom eviction policies on web implement the `WebEvictionPolicy` interface:
-
-```typescript
-import type { WebEvictionPolicy } from 'capacitor-media-cache';
-
-class FIFOEvictionPolicy implements WebEvictionPolicy {
-  readonly type = 'fifo';
-  onAccess(entry: any, now: number) { entry.lastAccessedAt = now; }
-  getEvictionCandidates(entries: any[]) {
-    return entries.slice().sort((a, b) => a.createdAt - b.createdAt);
-  }
-}
-
-const { cacheId } = await MediaCache.create({
-  config: {
-    evictionPolicy: 'lru',  // native fallback
-    web: { evictionPolicy: new FIFOEvictionPolicy() },
-  },
-});
-```
-
-On native platforms, custom eviction policies can be implemented in **Swift/Kotlin** (via `EvictionPolicyProtocol` / `EvictionPolicy`) or in **C++** using the factory registry — see [Custom C++ Eviction Policies](#custom-c-eviction-policies-ios--android). The C++ path gives you a single shared implementation across both platforms and survives app process restarts for background sweeps.
-
-When the native bridge receives an `evictionPolicy` string that isn't `'lru'`, `'lfu'`, or `'decay'`, it checks the C++ factory registry and uses the matching custom policy automatically. You can pass the policy as a simple string, an object with config parameters, or a class instance. When using the object or class form, `type` is **required** — it must match the C++ factory name:
-
-```typescript
-// String shorthand — no config
-evictionPolicy: 'priority'
-
-// Object form — `type` is required, rest are config params (number, string, boolean)
-evictionPolicy: { type: 'priority', threshold: 0.5, mode: 'strict', verbose: true }
-
-// Class-style — `type` comes from the class, gives you a typed constructor:
-evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' })
-
-// Cross-platform: class on both native and web
-const { cacheId } = await MediaCache.create({
-  config: {
-    evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' }),
-    web: {
-      evictionPolicy: new PriorityEvictionPolicyWeb({ threshold: 0.5 }),
-    },
-  },
-});
-```
-
-### Basic Usage
-
-```typescript
-// Fetch a resource
-const result = await MediaCache.get({
-  cacheId,
-  url: 'https://cdn.example.com/image.jpg',
-  options: { strategy: 'cache-first', tags: ['hero'] },
-});
-console.log(result.src, result.fromCache);
-
-// Check existence
-const { value } = await MediaCache.has({ cacheId, key: 'image.jpg' });
-
-// Invalidation
-await MediaCache.invalidate({ cacheId, key: 'image.jpg' });
-await MediaCache.invalidateByTag({ cacheId, tag: 'hero' });
-await MediaCache.clear({ cacheId });
-
-// Pin / Unpin
-await MediaCache.pin({ cacheId, key: 'critical-asset.json' });
-await MediaCache.unpin({ cacheId, key: 'critical-asset.json' });
-
-// Stats & Metrics
-const stats = await MediaCache.getStats({ cacheId });
-const metrics = await MediaCache.getMetrics({ cacheId });
-```
-
-### Proactive Sweep & Idle Cache Decay
-
-Both features are configured in the shared config and work on all platforms:
-
-```typescript
-const { cacheId } = await MediaCache.create({
-  config: {
-    name: 'media',
-    maxSizeBytes: 1024 * 1024 * 1024, // 1 GB
-
-    proactiveSweep: {
-      enabled: true,
-      targetPercent: 50,   // trim to ~500 MB
-      intervalHours: 24,   // daily
-    },
-    idleCacheDecay: {
-      enabled: true,
-      halfLifeDays: 7,
-      minBudgetBytes: 100 * 1024 * 1024, // floor at 100 MB
-      sweepIntervalHours: 12,
-    },
-  },
-});
-
-// Manually trigger sweeps. `runProactiveSweep()` always runs on demand — even
-// when `proactiveSweep.enabled` is false. That flag only gates the *automatic*
-// background sweep; calling the method by hand always trims to `targetPercent`.
-await MediaCache.runProactiveSweep({ cacheId });
-await MediaCache.runIdleSweep({ cacheId });
-```
-
-### Video Chunking
-
-```typescript
-const { cacheId } = await MediaCache.create({
-  config: {
-    name: 'media',
-    videoChunking: {
-      enabled: true,
-      chunkSizeBytes: 2 * 1024 * 1024,
-      defaultEvictionGranularity: 'chunk',
-    },
-  },
-});
-
-// List top-level entries (chunks hidden)
-const { entries } = await MediaCache.listAll({ cacheId });
-
-// Drill into a video's chunks
-const { entries: chunks } = await MediaCache.listChunks({ cacheId, key: 'video.mp4' });
-
-// Change granularity per video
-await MediaCache.setEvictionGranularity({ cacheId, key: 'video.mp4', granularity: 'chunk' });
-```
-
-### Inline Video Player (Capacitor / Ionic)
-
-The `<media-cache-player>` web component provides an **inline** native video player
-inside your Capacitor/Ionic app. On iOS it uses **AVPlayer**, on Android **ExoPlayer**,
-and on web a standard `<video>` element with optional MSE caching — all backed by
-the media cache. This is the same native playback pipeline used by the React Native
-and Flutter SDKs (`CachedVideoView` / `CachedVideoPlayerController`).
-
-#### The fundamental challenge
-
-In a hybrid (Capacitor/Ionic) app, all HTML content renders inside a single native
-**WebView**. Native views (AVPlayer on iOS, ExoPlayer on Android) exist as
-**siblings** of that WebView in the native view hierarchy — they have absolutely
-no knowledge of the DOM, CSS layout, scroll position, headers, tab bars, or any
-other HTML structure. There is no API to embed a native view *inside* the WebView's
-DOM tree.
-
-This means any solution that synchronises a native player with HTML content is
-inherently an approximation. The component does its best: a `ResizeObserver`,
-scroll listeners (including Ionic's `ionScroll`), and `requestAnimationFrame`
-keep the native view aligned with the web component's bounding rect. But because
-the native view and the WebView are separate surfaces, **slight visual lag during
-fast scrolling is unavoidable** — the native frame update always trails the
-WebView's compositor by at least one frame.
-
-> **Recommendation:** For the best user experience, prefer a **fullscreen overlay
-> player** (tap a thumbnail, go fullscreen, dismiss when done). This avoids all
-> stacking and synchronisation complexity entirely. The inline modes below are
-> provided for cases where an embedded player is a hard requirement.
-
-#### Player position modes
-
-The `playerPosition` option controls where the native view sits relative to the
-WebView:
-
-| Mode | Default | View position | Best for |
-|------|---------|---------------|----------|
-| `'overlay'` | Yes | Above WebView | Simple layouts, or when the player occupies the full width and doesn't scroll under toolbars |
-| `'behind'` | No | Below WebView | Layouts with headers, tab bars, or any UI that should visually sit on top of the video |
-
-```
-Overlay mode (default)              Behind mode
-┌─────────────────────┐            ┌─────────────────────┐
-│  rootView           │            │  rootView           │
-│  ┌ WebView ────────┐ │            │  ┌ NativePlayer ───┐ │  ← behind
-│  │ web content     │ │            │  │ (AVPlayer/Exo)  │ │
-│  └─────────────────┘ │            │  └─────────────────┘ │
-│  ┌ NativePlayer ───┐ │  ← above  │  ┌ WebView ────────┐ │  ← above (transparent)
-│  │ (AVPlayer/Exo)  │ │            │  │ web content     │ │
-│  └─────────────────┘ │            │  │ (transparent bg) │ │
-└─────────────────────┘            └─────────────────────┘
-```
-
-**Overlay** is simpler — the native view floats above the WebView with no CSS
-changes required. The downside is that it will paint over *everything*, including
-headers, tab bars, and the system status bar, since the native view has no
-awareness of HTML layout.
-
-**Behind** is the best available approach for a stacked layout that respects your app's headers, tab bars, and other fixed UI. The native player sits behind a transparent WebView and is visible through a transparent "window" in the CSS. Headers, tab bars, and other opaque UI naturally occlude the player because they are rendered by the WebView which sits in front. To prevent the player from bleeding past the edges of those opaque regions, the component applies **native-side clip masking** (see below).
-
-#### Behind mode: how clipping works
-
-Because the native view is a rectangle that knows nothing about HTML, the
-component computes a **clip rect** on the JS side and sends it with every
-`updatePlayerBounds` call. The algorithm walks up the DOM from the player
-element and finds every ancestor with clipping overflow (`overflow: hidden`,
-`scroll`, or `auto` — including framework containers like `ion-content` and
-`ion-tabs`). It intersects all of their bounding rects to produce the visible
-content area, then sends `clipTop`, `clipBottom`, `clipLeft`, `clipRight`
-(in physical pixels) to the native side.
-
-On the native side:
-- **iOS**: a `CAShapeLayer` mask is applied to the player container.
-- **Android**: `View.clipBounds` is set on the player container.
-
-The player is physically prevented from rendering outside the visible area.
-If the player is inside a carousel with `overflow: hidden`, it clips to the
-carousel bounds. If it's in a page with a header and tab bar, it clips between
-them.
-
-#### Trade-offs and known limitations
-
-All of these are inherent to the native/WebView stacking approach and apply to
-any hybrid framework (Capacitor, Cordova, etc.):
-
-| Limitation | Why it happens | Mitigation |
-|------------|---------------|------------|
-| **Slight scroll lag** | Native view position is updated via JS → bridge → main thread; always at least one frame behind the WebView compositor | Bounds updates are coalesced with `requestAnimationFrame` to minimise overhead |
-| **Transparent backgrounds** | In "behind" mode the WebView must be transparent so the player is visible; this is set automatically but may conflict with custom background styles | The component injects CSS for common Ionic structures; if your layout uses unusual opaque backgrounds you may need to add `background: transparent` yourself |
-| **Clip rect approximation** | The generic clipping algorithm works for standard layouts (headers, tab bars, scroll containers, carousels) but cannot account for every possible CSS scenario (e.g. `clip-path`, `border-radius` masks, CSS transforms) | For edge cases you can pass explicit `clipTop`/`clipBottom`/`clipLeft`/`clipRight` values to `updatePlayerBounds` to override the automatic calculation |
-| **Touch handling** | In "behind" mode, touches over the video area are received by the WebView (which is in front); native player controls may not respond | Use the web-based play/pause/seek UI, or toggle to overlay/fullscreen for direct native controls |
-
-> **In short:** a fullscreen overlay player is the most reliable option. The
-> "behind" mode is the best possible compromise for an inline stacked layout and
-> works well for the vast majority of standard app structures, but the inherent
-> separation between native views and the WebView means edge cases are possible.
-
-**The developer doesn't need to do anything special** — setting
-`player-position="behind"` on the web component (or `playerPosition: 'behind'`
-in `createPlayer`) activates all of the above automatically. The component
-injects CSS to make the content area transparent so the player is visible
-through the WebView.
-
-#### Usage
-
-```html
-<!-- Size with CSS — native player matches automatically -->
-<media-cache-player
-  url="https://cdn.example.com/video.mp4"
-  cache-id="my-cache"
-  prefetch-strategy="progressive"
-  player-position="overlay"
-  style="width: 100%; aspect-ratio: 16/9;"
-></media-cache-player>
-```
-
-#### Programmatic control
-
-```typescript
-// Create the player (native AVPlayer / ExoPlayer is instantiated)
-const { playerId, cacheKey } = await MediaCache.createPlayer({
-  cacheId,
-  url: 'https://cdn.example.com/video.mp4',
-  downloadMode: 'progressive',   // or 'full' for offline caching
-  playerPosition: 'overlay',         // or 'behind' for stacked layout (see trade-offs above)
-});
-
-// Set player-id on the web component to activate scroll tracking
-playerElement.setAttribute('player-position', 'overlay'); // set before player-id
-playerElement.setAttribute('player-id', playerId);
-
-// Control playback
-await MediaCache.playerPlay({ playerId });
-await MediaCache.playerPause({ playerId });
-await MediaCache.playerSeek({ playerId, positionMs: 30000 });
-await MediaCache.playerSetFullscreen({ playerId, fullscreen: true });
-await MediaCache.destroyPlayer({ playerId });
-```
-
-#### Playback events
-
-```typescript
-MediaCache.addListener('videoPlaybackEvent', (event) => {
-  if (event.playerId === playerId) {
-    console.log(`${event.currentTime}s / ${event.duration}s`);
-    if (event.error) console.error(event.error);
-  }
-});
-```
-
-#### Cache key
-
-The native player uses the **video URL** as the cache key. When polling
-`getTotalSize` or `getBufferedRanges`, pass the URL (or the `cacheKey` returned
-by `createPlayer`) — not a custom key:
-
-```typescript
-const { size } = await MediaCache.getTotalSize({ cacheId, key: cacheKey });
-const { ranges } = await MediaCache.getBufferedRanges({ cacheId, key: cacheKey });
-```
-
-#### Fullscreen
-
-Call `playerSetFullscreen` to move the native player in front of the WebView and
-expand it to full screen. Call again with `fullscreen: false` to return to inline.
-
-#### Streaming Sessions (advanced)
-
-For custom player integration (e.g. your own ExoPlayer or AVPlayer setup), use
-streaming sessions directly:
-
-```typescript
-const { sessionId } = await MediaCache.createStreamingSession({
-  cacheId,
-  key: 'hero-video',
-  url: 'https://cdn.example.com/video.mp4',
-  // Single StreamingSessionOptions bundle (extends GetOptions + streaming knobs):
-  options: {
-    downloadMode: 'progressive',
-    strategy: 'cache-first',
-    fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
-  },
-});
-
-await MediaCache.requestRange({ cacheId, sessionId, start: 0, end: 5_000_000 });
-const { ranges } = await MediaCache.getBufferedRanges({ cacheId, key: 'hero-video' });
-await MediaCache.destroyStreamingSession({ cacheId, sessionId });
-```
-
-For social-feed warming — register the entry + warm just the head, then forget
-the session — use `prefetchStream` (the native analogue of web `cache.stream()`
-without attaching a player). It always creates a first-class cache entry (so the
-warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/
-`createPlayer` for the same key resumes from the cached head:
-
-```typescript
-await MediaCache.prefetchStream({
-  cacheId,
-  key: 'feed-item-1',
-  url: 'https://cdn.example.com/video.mp4',
-  // Same StreamingSessionOptions bundle; head size from prefetchBytes/prefetchSeconds:
-  options: {
-    prefetchBytes: 1_000_000,       // ~1 MB head (or `prefetchSeconds: 3`)
-    strategy: 'stale-while-revalidate',
-    tags: ['feed'],
-  },
-});
-```
-
-On web this maps to `cache.stream()` without `attach()` (prefetch-only); on
-native it warms the head and auto-releases the session. `prefetchBytes` wins over
-`prefetchSeconds`.
-
-### Events
-
-```typescript
-const { listenerId } = await MediaCache.on({
-  cacheId,
-  eventType: 'downloadProgress',
-});
-
-// Listen via Capacitor's event system
-MediaCache.addListener('MediaCacheEvent', (event) => {
-  if (event.cacheId === cacheId) {
-    console.log(`${event.key}: ${event.percent}%`);
-  }
-});
-
-// Cleanup
-await MediaCache.removeListener({ cacheId, listenerId });
 ```
 
 ### Full configuration surface (Ionic / Capacitor)
@@ -2275,6 +1436,365 @@ const { cacheId } = await MediaCache.create({
 })
 ```
 
+### Configuration reference table (Ionic / Capacitor)
+
+| Field | Type | Default | Platforms | Description |
+|-------|------|---------|-----------|-------------|
+| `name` | `string` | `'mediacache'` | All | Cache directory name |
+| `basePath` | `string` | — | Native | Full path override (ignores `name`) |
+| `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | All | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](#storage-layout--filenaming). |
+| `defaultNaming` | `'original' \| 'uuid' \| 'custom'` | `'original'` | All | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension; `custom` defers entirely to per-call `options.filename`. Per-call `options.naming` overrides this. |
+| `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
+| `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
+| `defaultTTL` | `number` | — | All | Default TTL in **seconds**. Omitted = honour server `Cache-Control` / `Expires` headers; `0` = always revalidate; `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. |
+| `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
+| `debug` | `boolean` | `false` | All | Enable debug logging |
+| `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` | `'decay'` | All | Eviction policy type |
+| `decayHalfLifeMs` | `number` | `604800000` | All | Decay half-life (7 days) |
+| `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
+| `ageWeight` | `number` | `0` | All | Age influence on decay scoring |
+| `retry` | `RetryConfig` | see §Retry | All | Two-lane retry policy (`http` + `transport` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](#retry--network-reconnect). |
+| `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
+| `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
+| `web.evictionPolicy` | `string \| WebEvictionPolicy` | — | Web | Object-style eviction (web only) |
+
+### Full configuration surface (iOS / Swift)
+
+The complete `CacheConfig` from `MediaCacheKit/Sources/MediaCacheKit/MediaCache.swift`,
+with every field at its default and annotated.
+
+```swift
+import MediaCacheKit
+
+let cache = MediaCache(config: CacheConfig(
+    // ── Identity & location ─────────────────────────────────────────
+    basePath: nil,                                      // nil = ~/Library/Caches/MediaCache; pass a String to override
+
+    // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
+    layout: "mirror",                                   // "mirror" (default — slashes in cacheKey become folders) | "flat" | "hashed"
+    defaultNaming: "original",                          // "original" (default — URL/cacheKey basename) | "uuid" | "custom"
+
+    // ── Limits & strategy ───────────────────────────────────────────
+    maxSizeBytes: 500_000_000,                          // bytes
+    defaultStrategy: .cacheFirst,                       // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
+    defaultTTL: nil,                                    // seconds; nil = server headers; 0 = revalidate; >0 = explicit
+    staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch — nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
+    maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
+    cleanupIntervalMs: 3_600_000,
+    debug: false,
+
+    // ── Event throttling (source-side coalescing — see §"Throttling events") ─
+    downloadProgressIntervalMs: 100,                    // min ms between downloadProgress emits per key (0 = every HTTP chunk)
+    downloadProgressMinBytes: 0,                        // min byte advance between downloadProgress emits (0 = disabled)
+    cacheProgressIntervalMs: 100,                       // min ms between cacheProgress (streamed-write) emits per key
+    cacheProgressMinBytes: 0,                           // min byte advance between cacheProgress emits (0 = disabled)
+
+    // ── Retry policy (two independent lanes: HTTP + transport) ──────
+    retry: RetryConfig(
+        http: HttpRetryConfig(                          // OFF by default — explicit opt-in
+            enabled: false,
+            maxRetries: 3,
+            backoff: .exponential,                      // .fixed | .exponential | .linear
+            backoffDelayMs: 1000,
+            maxBackoffDelayMs: 60_000,
+            backoffJitter: 0.2
+            // perStatusCode: [429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10)]
+        ),
+        transport: TransportRetryConfig(                // ON by default
+            enabled: true,
+            maxRetries: 3,                              // -1 = unbounded, 0 = off
+            waitForReconnect: true,                     // wait for online before retrying transport failures
+            reconnectWaitMs: -1,                        // -1 = unbounded
+            backoff: .exponential,
+            backoffDelayMs: 1000,
+            maxBackoffDelayMs: 60_000,
+            backoffJitter: 0.2
+        )
+    ),
+
+    // ── Eviction ────────────────────────────────────────────────────
+    evictionPolicy: DecayEvictionPolicy(),              // also: LRUEvictionPolicy() / LFUEvictionPolicy() / native custom by name
+
+    // ── Sweeps ──────────────────────────────────────────────────────
+    proactiveSweep: ProactiveSweepConfig(),             // .enabled = false by default; .targetPercent = 50; .intervalHours = 24
+    idleCacheDecay: IdleCacheDecayConfig(),             // .enabled = false; .halfLifeDays = 7; .minBudgetBytes = 0; .sweepIntervalHours = 12
+    storagePressure: nil,                               // opt-in; StoragePressureConfig(enabled: true, thresholdBytes: 1 GiB, targetFreeBytes: 2 GiB, ...)
+
+    // ── Video ───────────────────────────────────────────────────────
+    videoChunking: VideoChunkingConfig(),               // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
+
+    // ── Behaviour flags ─────────────────────────────────────────────
+    includeQueryString: true,
+    ignoreServerHeaders: false,
+
+    // ── Signed URLs & plugins ───────────────────────────────────────
+    resolveSignedUrl: nil,                              // @Sendable (String) async throws -> SignedUrlResult
+    plugins: []                                         // [NativeCustomCachePlugin(name: "my-encrypt", config: ["key": 42])]
+))
+```
+
+### Full configuration surface (Android / Kotlin)
+
+The complete `CacheConfig` from `mediacache-android/.../MediaCache.kt`, with
+every field at its default and annotated.
+
+```kotlin
+import com.mediacache.*
+
+val cache = MediaCache(CacheConfig(
+    // ── Identity & location ─────────────────────────────────────────
+    basePath = context.cacheDir.resolve("mediacache").absolutePath,  // required
+
+    // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
+    layout = "mirror",                                  // "mirror" (default — slashes in cacheKey become folders) | "flat" | "hashed"
+    defaultNaming = "original",                         // "original" (default — URL/cacheKey basename) | "uuid" | "custom"
+
+    // ── Limits & strategy ───────────────────────────────────────────
+    maxSizeBytes = 500L * 1024 * 1024,                  // bytes
+    defaultStrategy = CacheStrategy.CACHE_FIRST,        // CACHE_FIRST | NETWORK_FIRST | STALE_WHILE_REVALIDATE | CACHE_ONLY | NETWORK_ONLY
+    defaultTTL = null,                                  // seconds; null = server headers; 0 = revalidate; >0 = explicit
+    maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
+    cleanupIntervalMs = 3_600_000L,
+    debug = false,
+    ignoreServerHeaders = false,
+
+    // ── Event throttling (source-side coalescing — see §"Throttling events") ─
+    downloadProgressIntervalMs = 100,                   // min ms between downloadProgress emits per key (0 = every HTTP chunk)
+    downloadProgressMinBytes = 0L,                      // min byte advance between downloadProgress emits (0 = disabled)
+    cacheProgressIntervalMs = 100,                      // min ms between cacheProgress (streamed-write) emits per key
+    cacheProgressMinBytes = 0L,                         // min byte advance between cacheProgress emits (0 = disabled)
+
+    // ── Retry policy (two independent lanes: HTTP + transport) ──────
+    retry = RetryConfig(
+        http = HttpRetryConfig(                         // OFF by default — explicit opt-in
+            enabled = false,
+            maxRetries = 3,
+            backoff = RetryBackoff.EXPONENTIAL,         // FIXED | EXPONENTIAL | LINEAR
+            backoffDelayMs = 1000,
+            maxBackoffDelayMs = 60_000,
+            backoffJitter = 0.2,
+            // perStatusCode = mapOf(429 to StatusCodeRetryConfig(retry = true, backoffMs = 5000, maxRetries = 10))
+        ),
+        transport = TransportRetryConfig(               // ON by default
+            enabled = true,
+            maxRetries = 3,                             // -1 = unbounded, 0 = off
+            waitForReconnect = true,                    // wait for online before retrying transport failures
+            reconnectWaitMs = -1,                       // -1 = unbounded
+            backoff = RetryBackoff.EXPONENTIAL,
+            backoffDelayMs = 1000,
+            maxBackoffDelayMs = 60_000,
+            backoffJitter = 0.2,
+        ),
+    ),
+
+    // ── Eviction ────────────────────────────────────────────────────
+    evictionPolicy = DecayEvictionPolicy(),             // also: LRUEvictionPolicy() / LFUEvictionPolicy() / native custom by name
+
+    // ── Sweeps ──────────────────────────────────────────────────────
+    proactiveSweep = ProactiveSweepConfig(),            // .enabled = false; .targetPercent = 50; .intervalHours = 24
+    idleCacheDecay = IdleCacheDecayConfig(),            // .enabled = false; .halfLifeDays = 7; .minBudgetBytes = 0; .sweepIntervalHours = 12
+    storagePressure = StoragePressureConfig(),          // .enabled = false; opt-in device-low-storage eviction (see § Storage Pressure Eviction)
+
+    // ── Video ───────────────────────────────────────────────────────
+    videoChunking = VideoChunkingConfig(),              // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
+
+    // ── Behaviour flags ─────────────────────────────────────────────
+    includeQueryString = true,
+    staleIfError = null,                                // serve EXPIRED bytes after a FAILED fetch — null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
+
+    // ── Signed URLs & plugins ───────────────────────────────────────
+    resolveSignedUrl = null,                            // SignedUrlResolver { key -> SignedUrlResult(url, expiresAt) }
+    plugins = emptyList()                               // listOf(NativeCustomCachePlugin("my-encrypt", mapOf("key" to 42)))
+))
+```
+
+<!-- docs:/tabs -->
+
+<!-- docs:platforms react-native -->
+
+### React Native native cache configuration
+
+Each `createNativeBackend()` (or `MediaCache.create()`) call creates a separate C++ `libmediacache` instance via the native SDK. The `name` field is required and becomes a subdirectory under the resolved location:
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `name` | `string` | *(required)* | Subdirectory name for this cache instance |
+| `location` | `'cache' \| 'files' \| 'documents'` | `'cache'` | Device storage location to use |
+| `basePath` | `string` | — | Full path override (ignores `location`+`name`) |
+| `maxSizeBytes` | `number` | `500MB` | Maximum cache size in bytes |
+| `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
+| `defaultTTL` | `number \| undefined` | `undefined` | Default entry TTL in seconds. `undefined` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](#ttl--cache-headers). |
+| `maxConcurrentDownloads` | `number` | `0` | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
+| `debug` | `boolean` | `false` | Enable debug logging |
+
+The `location` maps to platform-specific directories:
+
+| Location | iOS | Android |
+|----------|-----|---------|
+| `cache` | `Library/Caches/<name>` | `context.cacheDir/<name>` |
+| `files` | `Library/Files/<name>` | `context.filesDir/<name>` |
+| `documents` | `Documents/<name>` | `context.getExternalFilesDir(DOCUMENTS)/<name>` |
+
+Call `destroy()` to release native resources when a cache instance is no longer needed.
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ionic -->
+
+### Capacitor per-platform configuration
+
+Like React Native, the Capacitor plugin supports per-platform config overrides. Top-level fields are shared defaults. The `web`, `native`, `ios`, and `android` sections override individual fields for that platform.
+
+Resolution order:
+- **Web**: shared ← `web`
+- **iOS**: shared ← `native` ← `ios`
+- **Android**: shared ← `native` ← `android`
+
+```typescript
+import { MediaCache } from 'capacitor-media-cache';
+
+const { cacheId } = await MediaCache.create({
+  config: {
+    // ── Shared defaults (all platforms) ──────────────────────
+    name: 'media',
+    maxSizeBytes: 500 * 1024 * 1024,
+    defaultStrategy: 'cache-first',
+    evictionPolicy: 'decay',
+    decayHalfLifeMs: 604_800_000,  // 7 days
+    maxConcurrentDownloads: 0,                        // 0 = unlimited; override per-platform below to cap
+
+    // ── Web overrides ────────────────────────────────────────
+    web: {
+      maxSizeBytes: 100 * 1024 * 1024,  // smaller budget on web
+    },
+
+    // ── Shared native overrides (iOS + Android) ──────────────
+    native: {
+      maxSizeBytes: 200 * 1024 * 1024,
+    },
+
+    // ── iOS-only overrides (wins over `native`) ──────────────
+    ios: {
+      basePath: '/custom/ios/path',
+    },
+
+    // ── Android-only overrides (wins over `native`) ──────────
+    android: {
+      maxConcurrentDownloads: 4,
+    },
+  },
+});
+```
+
+<!-- docs:/platforms -->
+
+---
+
+## Per-Request Options
+
+Options accepted by every `cache.get(...)` call, per platform. Every field
+is optional; item-level `retry` sparse-merges per lane onto the cache-level
+policy ([Retry & Network Reconnect](#retry--network-reconnect)).
+
+<!-- docs:tabs -->
+
+### Per-request options (Vanilla JS / TypeScript)
+
+Every field is optional and falls back to the cache-level default. Each lane
+of the `retry` block sparse-merges onto the matching lane of
+`MediaCacheConfig.retry` (omitted fields inherit).
+
+```typescript
+const result = await cache.get("https://cdn.example.com/hero.jpg", {
+  // ── Resolution & freshness ────────────────────────────────────────
+  strategy: "cache-first",                             // overrides MediaCacheConfig.defaultStrategy
+  ttl: undefined,                                      // seconds; undefined = inherit; 0 = revalidate; >0 = explicit
+  ignoreServerHeaders: false,                          // ignore server Cache-Control / Expires for this call
+  includeQueryString: undefined,                       // override the cache-level setting for this call
+
+  // ── Identity & metadata ───────────────────────────────────────────
+  cacheKey: undefined,                                 // override derived key (default: from URL)
+  filename: undefined,                                 // explicit filename in storage
+  naming: undefined,                                   // "original" | "uuid" | "custom"
+  version: undefined,                                  // bump to invalidate without changing the URL
+  tags: [],                                            // for `invalidateByTag()` later
+  pinned: false,                                       // survive eviction policies and sweeps
+
+  // ── Networking ────────────────────────────────────────────────────
+  method: "GET",                                       // "GET" | "POST" | "PUT" | "PATCH" | "HEAD"
+  body: undefined,                                     // string | ArrayBuffer
+  headers: undefined,                                  // merged on top of MediaCacheConfig.headers
+  credentials: undefined,                              // overrides config-level
+  resolveSignedUrl: undefined,                         // per-request signed-URL resolver
+
+  // ── Queue & lifecycle ─────────────────────────────────────────────
+  priority: "normal",                                  // "high" | "normal" | "low" | "background"
+  signal: undefined,                                   // AbortSignal — cancels download (and pending retries)
+  onCancel: "discard",                                 // "discard" | "keep" partial bytes
+
+  // Progress is observed via `handle.on("downloadProgress", ...)` — see
+  // "Per-handle events" below. This avoids paying for progress when nobody
+  // listens, and supports throttling (every / deltaPercent / deltaBytes).
+
+  // ── Retry override (sparse-merged per lane onto cache.retry) ──────
+  retry: {
+    http: {
+      enabled: true,
+      maxRetries: 2,
+      perStatusCode: { 429: { retry: true, backoffMs: 5000 } },
+    },
+  },
+})
+```
+
+`cache.get()` returns a `DownloadHandle` — a Promise you can also poll
+synchronously via `handle.src` / `handle.status` / `handle.loading`,
+subscribe to via `handle.onChange()`, or bind directly to a DOM element via
+`handle.bind(imgEl)`. See the [DownloadHandle](#handle--cacheget-cross-platform-surface) section
+below for the full surface.
+
+### Per-request options (React Native)
+
+Every field optional. Item-level `retry` sparse-merges per lane onto
+cache-level `retry`.
+
+```typescript
+const result = await cache.get("https://cdn.example.com/hero.jpg", {
+  strategy: "cache-first",                             // overrides defaultStrategy
+  ttl: undefined,                                      // seconds; undefined = inherit
+  cacheKey: undefined,                                 // override derived key
+  ignoreServerHeaders: false,
+  includeQueryString: undefined,
+  pinned: false,                                       // survive eviction
+  tags: [],
+  headers: {},
+  priority: "normal",                                  // "high" | "normal" | "low" | "background"
+  resolveSignedUrl: undefined,
+  retry: { http: { enabled: true, maxRetries: 2 } },   // sparse-merge per lane onto cache.retry
+})
+```
+
+### Per-request options (Flutter)
+
+Every field optional. Item-level `retry` sparse-merges per lane onto
+cache-level `retry`.
+
+```dart
+final result = await cache.get(url, options: GetOptions(
+  strategy: CacheStrategy.cacheFirst,                 // overrides defaultStrategy
+  ttl: null,                                          // seconds; null = inherit
+  cacheKey: null,                                     // override derived key
+  ignoreServerHeaders: false,
+  includeQueryString: null,
+  tags: const [],
+  headers: const {},
+  resolveSignedUrl: null,
+  retry: null,                                        // RetryConfig — sparse-merge per lane onto cache.retry
+  pinned: false,                                      // survive eviction
+  priority: DownloadPriority.normal,                  // high | normal | low | background
+));
+```
+
 ### Per-request options (Ionic / Capacitor)
 
 Every field optional. Item-level `retry` sparse-merges per lane onto
@@ -2299,27 +1819,147 @@ const result = await MediaCache.get({
 })
 ```
 
-### Configuration Reference
+### Per-request options (iOS / Swift)
 
-| Field | Type | Default | Platforms | Description |
-|-------|------|---------|-----------|-------------|
-| `name` | `string` | `'mediacache'` | All | Cache directory name |
-| `basePath` | `string` | — | Native | Full path override (ignores `name`) |
-| `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | All | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](#storage-layout--filenaming). |
-| `defaultNaming` | `'original' \| 'uuid' \| 'custom'` | `'original'` | All | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension; `custom` defers entirely to per-call `options.filename`. Per-call `options.naming` overrides this. |
-| `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
-| `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
-| `defaultTTL` | `number` | — | All | Default TTL in **seconds**. Omitted = honour server `Cache-Control` / `Expires` headers; `0` = always revalidate; `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. |
-| `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
-| `debug` | `boolean` | `false` | All | Enable debug logging |
-| `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` | `'decay'` | All | Eviction policy type |
-| `decayHalfLifeMs` | `number` | `604800000` | All | Decay half-life (7 days) |
-| `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
-| `ageWeight` | `number` | `0` | All | Age influence on decay scoring |
-| `retry` | `RetryConfig` | see §Retry | All | Two-lane retry policy (`http` + `transport` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](#retry--network-reconnect). |
-| `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
-| `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
-| `web.evictionPolicy` | `string \| WebEvictionPolicy` | — | Web | Object-style eviction (web only) |
+Every field has a default; item-level `retry` sparse-merges per lane onto
+cache-level `retry`.
+
+```swift
+let result = try cache.get(url, options: GetOptions(
+    strategy: .cacheFirst,                              // overrides CacheConfig.defaultStrategy
+    ttl: nil,                                           // seconds; nil = inherit
+    cacheKey: nil,                                      // override derived key
+    ignoreServerHeaders: false,
+    tags: [],
+    headers: [:],
+    resolveSignedUrl: nil,
+    pinned: false,                                      // survive eviction
+    includeQueryString: nil,
+    retry: nil,                                         // RetryConfig — sparse-merge per lane onto cache.retry
+    priority: .normal                                   // .high | .normal | .low | .background
+))
+```
+
+### Per-request options (Android / Kotlin)
+
+Every field has a default; item-level `retry` sparse-merges per lane onto
+cache-level `retry`.
+
+```kotlin
+val result = cache.get(url, GetOptions(
+    strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.defaultStrategy
+    ttl = null,                                         // seconds; null = inherit
+    cacheKey = null,                                    // override derived key
+    ignoreServerHeaders = false,
+    tags = emptyList(),
+    headers = emptyMap(),
+    resolveSignedUrl = null,
+    pinned = false,                                     // survive eviction
+    includeQueryString = null,
+    retry = null,                                       // RetryConfig — sparse-merge per lane onto cache.retry
+    priority = DownloadPriority.NORMAL,                 // HIGH | NORMAL | LOW | BACKGROUND
+))
+```
+
+<!-- docs:/tabs -->
+
+---
+
+## Reading Cached Data
+
+`CachedMedia` exposes body readers for non-media payloads (JSON configs,
+text, raw bytes) with the same surface on every platform.
+
+<!-- docs:tabs -->
+
+### Reading cached data directly (Web / JavaScript)
+
+`CachedMedia` exposes `.data()`, `.text()`, and `.json()` methods that mirror
+the standard `fetch()` Response API. They let you read the cached body without
+creating a blob URL, which is useful for JSON configs, text files, or any
+non-media asset where you need the raw bytes.
+
+```typescript
+const result = await cache.get("https://api.example.com/config.json")
+
+// Parse as JSON
+const config = await result.json<{ version: number }>()
+
+// Or read as a UTF-8 string
+const readme = await (await cache.get("https://cdn.example.com/readme.txt")).text()
+
+// Or get the raw ArrayBuffer
+const wasm = await (await cache.get("https://cdn.example.com/module.wasm")).data()
+```
+
+All three methods are **lazy** and **zero-copy** — for freshly downloaded data
+and cache hits, the bytes are already in memory so `.data()` resolves instantly
+without a storage round-trip. For rare edge cases (e.g. a 304 revalidation
+where the body wasn't re-read), a single storage read is performed on first
+call. Once resolved, the result is cached internally so repeated calls (e.g.
+`result.text()` twice) never trigger additional I/O. This works identically
+with and without a Service Worker: the SW handles the `result.src` path for
+media elements, while `.data()` / `.text()` / `.json()` read directly from
+the in-memory buffer (or storage adapter as fallback) on the main thread.
+
+**Framework hooks:** The React `useCachedMedia` hook and Angular
+`MediaCacheService.get()` both expose the full `CachedMedia`, so body methods
+are available via `result.data()` / `result.text()` / `result.json()`. The
+video-specific helpers in Vue, Preact, Solid, and Svelte only surface a URI
+for `<video src>` usage. For body access in those frameworks, call
+`cache.get()` directly:
+
+```typescript
+// Vue example — reading JSON through the cache
+const result = await cache.get("https://api.example.com/config.json")
+const config = await result.json()
+```
+
+### Reading cached data directly (React Native)
+
+Body methods on the `media-cache-react-native` native backend
+walk a three-tier dispatch chain (re-checked on every call, so an asynchronous
+JSI install completing after JS startup is picked up automatically):
+
+1. **JSI fast path** (`globalThis.__mc_readBytes`) — zero-copy `ArrayBuffer`
+   backed by an mmap'd C++ buffer. Installed synchronously on old arch and new
+   arch with the legacy bridge (via `RCTBridge.runtime` /
+   `javaScriptContextHolder`), and asynchronously from `getTurboModule:` via
+   the TurboModule `CallInvoker` for bridgeless new arch.
+2. **Native bridge fallback** (`readBytes` returning base64) — always correct,
+   covers the rare microsecond window before the eager async install lands and
+   any future engine where JSI install fails. ~33% wire overhead versus JSI.
+3. **`fetch(src)` last-resort** — used only when no native module is
+   installed (vanilla web unit tests, Capacitor-style WebViews); RN's `fetch`
+   does not resolve `file://` so the bridge fallback covers RN comprehensively.
+
+```typescript
+// React Native — reading JSON through the cache (any of these work):
+const result = await cache.get("https://api.example.com/config.json")
+const config = await result.json<{ version: number }>()
+```
+
+### Reading cached data directly (Flutter)
+
+`CachedMedia` exposes body readers that mirror the web / RN API for non-media
+payloads (JSON configs, text, raw bytes). All four are async and decode the
+file at `result.src` exactly once — repeated calls on the same `CachedMedia`
+re-read the file each time, so cache the decoded value yourself if you call
+the same reader more than once on the same response.
+
+```dart
+final result = await cache.get('https://api.example.com/config.json');
+if (result != null) {
+  final Uint8List bytes = await result.data();
+  final String body  = await result.text();
+  final Map<String, dynamic> json = await result.json();
+  final List<dynamic>        list = await result.jsonList();
+}
+```
+
+`json()` returns `Future<Map<String, dynamic>>` and throws if the body is a
+top-level array; `jsonList()` is the array equivalent. Both throw
+`FormatException` on malformed JSON.
 
 ### Reading cached data directly (Ionic / Capacitor)
 
@@ -2338,11 +1978,518 @@ All three are async and read the cached file once per call. On Web the read
 goes through the configured `WebStorageAdapter`; on iOS / Android the bridge
 returns bytes from the native cache.
 
-### Cleanup
+### Reading cached data directly (iOS / Swift)
+
+`CachedMedia` exposes body readers that mirror the web / RN / Flutter API
+for non-media payloads. All four read the file at `result.src` synchronously
+and throw on I/O / decode errors.
+
+```swift
+struct AppConfig: Decodable { let version: Int }
+
+let result = try cache.get("https://api.example.com/config.json")
+
+let bytes:  Data       = try result.data()                   // mmap-backed when safe
+let body:   String     = try result.text()                   // UTF-8
+let any:    Any        = try result.json()                   // JSONSerialization
+let typed:  AppConfig  = try result.json(AppConfig.self)     // JSONDecoder
+```
+
+The two `json()` overloads cover both untyped (`Any`) and `Decodable` cases.
+
+### Reading cached data directly (Android / Kotlin)
+
+`CachedMedia` exposes body readers that mirror the web / RN / Flutter API
+for non-media payloads. All four read the file at `result.src` synchronously
+on the calling thread — call them off the main thread.
+
+```kotlin
+val result = cache.get("https://api.example.com/config.json")
+
+val bytes: ByteArray = result.data()                       // raw bytes
+val body:  String    = result.text()                       // UTF-8 (override via charset arg)
+val obj:   JSONObject = result.json()                      // top-level object
+val arr:   JSONArray  = result.jsonArray()                 // top-level array
+```
+
+`json()` and `jsonArray()` throw `org.json.JSONException` on malformed input
+or shape mismatch (e.g. calling `json()` on an array body).
+
+<!-- docs:/tabs -->
+
+### Body-method return types across bindings
+
+The `data()` / `text()` / `json()` method **names** are identical on every
+binding (this is the cross-platform contract — see C19 in
+`PRE_RELEASE_AUDIT.md`). The **return types**, however, are deliberately
+left platform-idiomatic so each language uses its native JSON primitive
+without dragging in a new dependency:
+
+| Binding | `data()` | `text()` | `json()` | Array-of-JSON helper | Notes |
+|---|---|---|---|---|---|
+| Web (`media-cache`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (use `json<T extends unknown[]>()`) | Mirrors `fetch()` `Response`. Generic typed JSON via TS structural types. |
+| React Native (`media-cache-react-native`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (same as web) | Same shape as web; bytes flow through the JSI fast path (zero-copy `ArrayBuffer`) or the base64 TurboModule fallback. |
+| Capacitor (`capacitor-media-cache`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (same as web) | Identical TypeScript surface; reads bytes via the platform plugin's `readBytes()` (web: blob URL `fetch`, iOS / Android: native plugin call). |
+| Swift (`MediaCacheKit`) | `func data() throws -> Data` | `func text() throws -> String` | `func json(options:) throws -> Any` **and** `func json<T: Decodable>(_ type: T.Type, decoder:) throws -> T` | — (use the `Decodable` overload with `[T]`) | Two `json()` overloads: untyped `Any` from `JSONSerialization.jsonObject(with:)` for ad-hoc reads, typed `Decodable` for `Codable` integration. |
+| Kotlin (`mediacache-android`) | `fun data(): ByteArray` | `fun text(): String` | `fun json(): JSONObject` | `fun jsonArray(): JSONArray` | Returns `org.json.JSONObject` / `JSONArray` — Android's built-in JSON primitive, no Moshi / Kotlinx-Serialization dep. Top-level array bodies use `jsonArray()`. |
+| Flutter (`flutter_media_cache`) | `Future<Uint8List> data()` | `Future<String> text()` | `Future<Map<String, dynamic>> json()` | `Future<List<dynamic>> jsonList()` | Returns Dart's standard `Map` / `List` of `dynamic` (Dart's idiomatic JSON shape, matches `dart:convert`'s `jsonDecode`). Top-level array bodies use `jsonList()`. |
+
+This is **idiomatic API design, not drift**: every binding offers the same
+four operations under the same names, but each one returns the language's
+native JSON primitive so callers don't have to learn a foreign type system.
+The only place the *names* differ is the array helper — Kotlin uses
+`jsonArray()` and Flutter uses `jsonList()` to match each language's
+native naming for the array primitive (`JSONArray` vs `List`); web / RN /
+Capacitor / Swift fold the array case into the typed `json<T>()` overload.
+
+---
+
+## Cache Strategies
+
+| Strategy | Behaviour |
+|----------|-----------|
+| **Cache First** | Return cached data if available; fetch from network only on miss or expiry. On a failed refetch, expired bytes may still be served as a last resort (see [stale-if-error](#offline-mobile-apps)). |
+| **Network First** | Always fetch from network; fall back to cache on failure (expired entries only within the stale-if-error window). |
+| **Stale While Revalidate** | Spec-compliant 3-state model: **Fresh** (serve from cache, no network), **Stale-in-window** (serve stale + background revalidate), **Too-stale** (blocking network fetch). Respects `max-age` and `stale-while-revalidate` directives from `Cache-Control`. |
+| **Cache Only** | Return cached data or throw an error on a miss. Never hits the network. |
+| **Network Only** | Always fetch from network. Never reads from cache. |
+
+<!-- docs:platforms ios android -->
+
+```swift
+// iOS
+let result = try await cache.get(url, strategy: .cacheFirst).value
+// cache-only: throws MediaCacheError.cacheOnlyMiss on a miss
+let cached = try await cache.get(url, strategy: .cacheOnly).value
+```
+
+```kotlin
+// Android
+val result = cache.get(url, strategy = CacheStrategy.CACHE_FIRST)
+```
+
+<!-- docs:/platforms -->
+
+### Reactive Stale-While-Revalidate
+
+When using the `stale-while-revalidate` strategy, the `DownloadHandle` returned by `cache.get()` is **reactive**: it delivers stale data instantly, then automatically pushes the fresh version after background revalidation completes. Consumers see the content update in-place without any extra code.
+
+The SWR implementation follows a **spec-compliant 3-state model** based on the HTTP `Cache-Control` directives `max-age` and `stale-while-revalidate` (per [RFC 5861](https://tools.ietf.org/html/rfc5861)):
+
+| State | Condition | Behaviour |
+|-------|-----------|-----------|
+| **Fresh** | `age < max-age` | Serve from cache. No network request at all. |
+| **Stale-in-window** | `max-age ≤ age < max-age + stale-while-revalidate` | Serve stale immediately, trigger background revalidation. |
+| **Too-stale** | `age ≥ max-age + stale-while-revalidate` | Blocking network fetch (entry is too old to serve). |
+
+When no `stale-while-revalidate` directive is present but the caller explicitly requests the SWR strategy, the stale window is treated as unlimited — stale data is always served while revalidating in the background.
+
+**State flow:**
+
+```
+[downloading] ──▶ [cached]        (stale data ready — immediate)
+                     │
+                     ▼
+               [revalidating]     (background fetch in progress)
+                     │
+              ┌──────┴──────┐
+              ▼              ▼
+          [cached]     [revalidated]
+         (304: same     (200: new data,
+          data, done)    URI updated)
+```
+
+**How it works:** `cache.get()` resolves its Promise with the stale result immediately. In the background, a conditional request (`If-None-Match` / `If-Modified-Since`) is sent. When that request completes:
+
+- **304 Not Modified**: TTL is refreshed, handle stays at `"cached"`. No visible change.
+- **200 OK with new data**: handle transitions to `"revalidated"` with an updated `src`. All `onChange` subscribers and `bind()` targets receive the new URL automatically.
+
+Consumers that only `await` the handle get the stale result. Only `onChange` subscribers and `bind()` targets see the live update.
+
+<!-- docs:platforms web -->
+
+### SWR in framework hooks (React / Vue / Solid / Preact)
+
+Framework hooks already subscribe to `onChange` internally. A component using SWR will render the stale image first, then re-render with the fresh version automatically:
+
+```jsx
+function Avatar({ url }) {
+  const { src, status } = useCachedMedia(url, {
+    strategy: "stale-while-revalidate",
+  });
+  return <img src={src} />;  // renders stale, then auto-updates if data changed
+}
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms js -->
+
+### Vanilla JS — `handle.bind()` and `handle.onChange()`
+
+The `bind()` method sets a property on any target object and keeps it updated. It works with `<img>`, `<video>`, `<audio>`, `<source>`, `<a>`, `<link>`, or any plain JS object:
+
+```javascript
+const handle = cache.get("/hero.jpg", { strategy: "stale-while-revalidate" });
+
+// Default: sets .src (works for <img>, <video>, <audio>, <source>)
+const unbind = handle.bind(img);
+
+// Explicit attribute for <a> or <link>
+handle.bind(anchor, "href");
+
+// Arbitrary JS object
+handle.bind(myState, "backgroundUrl");
+
+// Cleanup
+unbind();
+```
+
+`bind(target, attribute?)` sets `target[attribute]` immediately (attribute defaults to `"src"`) and subscribes to `onChange` so the property is updated on every state change. It returns an unbind function.
+
+#### `handle.onChange()` — full lifecycle control
+
+For full control over the update lifecycle:
+
+```javascript
+const handle = cache.get("/hero.jpg", { strategy: "stale-while-revalidate" });
+img.src = handle.src;  // stale data immediately
+
+handle.onChange(({ src, status }) => {
+  if (status === "revalidated") {
+    img.src = src;  // fresh data arrived
+  }
+});
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ios android -->
+
+### Native SDKs (iOS & Android) — three levels of reactivity
+
+Native SDKs provide three levels of reactivity — pick whichever fits your architecture:
+
+#### `bind()` — callback-based, works with any content type
+
+The generic `bind(url:onUpdate:)` calls your closure immediately with the current result, then again whenever SWR revalidation produces new data. It manages the event listener lifecycle for you — just call the returned cancel/close handle when done. No coroutine scope or async context required.
+
+```swift
+// iOS — image (uses mmap internally for zero-copy)
+let cancel = cache.bind(url: avatarURL) { result in
+    let image = UIImage(contentsOfFile: result.src)
+    DispatchQueue.main.async { imageView.image = image }
+}
+
+// iOS — video
+let cancel = cache.bind(url: videoURL) { result in
+    player.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: result.src)))
+}
+
+cancel()  // stop listening
+```
+
+```kotlin
+// Android — image
+val handle = cache.bind(url) { result ->
+    val bitmap = BitmapFactory.decodeFile(result.src)
+    imageView.post { imageView.setImageBitmap(bitmap) }
+}
+
+// Android — video (ExoPlayer)
+val handle = cache.bind(videoUrl) { result ->
+    player.setMediaItem(MediaItem.fromUri(result.src))
+}
+
+handle.close()  // stop listening
+```
+
+**ImageView convenience** — a one-liner overload for the most common case:
+
+```swift
+// iOS — decodes via mmap, auto-updates on SWR
+let cancel = cache.bind(imageView, url: "https://cdn.example.com/hero.jpg")
+```
+
+```kotlin
+// Android — decodes via BitmapFactory, auto-updates on SWR
+val handle = cache.bind(imageView, "https://cdn.example.com/hero.jpg")
+```
+
+#### Reactive streams — for Compose / SwiftUI / custom views
+
+`getFlow()` / `getStream()` return `CachedMedia` (src, key, size) — content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
+
+On iOS, `decodeImage(from:)` uses `mappedData(forKey:)` under the hood — Core Graphics decodes directly from mmap'd pages with no heap copy for the raw bytes. On Android, `decodeBitmap()` uses `BitmapFactory.decodeFile()` which reads natively through Skia in chunks, with the OS paging data from the file cache on demand.
+
+```kotlin
+// Android — Kotlin Flow
+cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+    .mapNotNull { cache.decodeBitmap(it) }
+    .collect { bitmap -> imageView.setImageBitmap(bitmap) }
+
+// Jetpack Compose
+@Composable
+fun CachedImage(url: String, cache: MediaCache) {
+    val bitmap by cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+        .mapNotNull { cache.decodeBitmap(it) }
+        .collectAsState(initial = null)
+    bitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = null) }
+}
+```
+
+```swift
+// iOS — AsyncStream with zero-copy mmap decoding
+for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+    imageView.image = cache.decodeImage(from: result)  // mmap → Core Graphics
+}
+
+// SwiftUI
+struct CachedImage: View {
+    let url: String
+    let cache: MediaCache
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable() }
+            else { ProgressView() }
+        }
+        .task {
+            for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+                image = cache.decodeImage(from: result)
+            }
+        }
+    }
+}
+```
+
+> **Note:** For non-image content (video, audio, arbitrary files), use `result.src` directly. On iOS, `mappedData(forKey: result.key)` gives zero-copy raw byte access. On Android, `mapFile(result.key)` returns a `DirectByteBuffer` over mmap'd memory — useful for custom JNI decoders or direct `ByteBuffer` consumers.
+
+#### Raw revalidation event — for maximum control
+
+```swift
+// iOS
+let cancel = cache.onEntryRevalidated { key, sizeBytes in
+    // re-read the file to get the fresh data
+}
+```
+
+```kotlin
+// Android
+val listenerId = cache.onEntryRevalidated { key, sizeBytes ->
+    // re-read the file to get the fresh data
+}
+cache.removeEventListener(listenerId)
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ios android -->
+
+### SWR with third-party image libraries
+
+Kingfisher, Glide, and Coil all work with `getFlow()` / `getStream()` for reactive SWR updates. The image library handles decoding, memory caching, and transitions while MediaCache handles disk, network, TTL, and background revalidation. See the [Third-Party Image Library Integration](#third-party-image-library-integration) section for full adapter setup + SWR examples.
+
+```kotlin
+// Glide + SWR (Android) — stale image instantly, fresh after revalidation
+lifecycleScope.launch {
+    cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE).collect { result ->
+        Glide.with(this@Activity)
+            .load(File(result.src))
+            .diskCacheStrategy(DiskCacheStrategy.NONE)
+            .transition(DrawableTransitionOptions.withCrossFade())
+            .into(imageView)
+    }
+}
+```
+
+```swift
+// Kingfisher + SWR + mmap (iOS) — stale image instantly, fresh after revalidation
+Task {
+    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+        let provider = MediaCacheImageProvider(url: url, cache: cache)
+        imageView.kf.setImage(with: provider, options: [
+            .cacheMemoryOnly, .transition(.fade(0.2))
+        ])
+    }
+}
+```
+
+<!-- docs:/platforms -->
+
+---
+
+## Pluggable Storage & Index
+
+Every cache has **two persistence surfaces, and both are pluggable — independently**:
+
+| Surface | Holds | Config key | Default |
+| --- | --- | --- | --- |
+| **Data store** (`StorageAdapter`) | the binary blobs / byte ranges | `storage` | IndexedDB on web; filesystem via the C++ core on native |
+| **Index store** (`IndexAdapter`) | the metadata index — keys, sizes, timestamps, tags, TTL, range coverage, the packed video chunk table | `indexStorage` | your data `storage`, wrapped as a blob-tier index |
+
+Built-in adapters cover every browser storage technology (IndexedDB, Cache API, OPFS, in-memory) plus Node/Electron filesystems; on native the C++ core's storage and index backends are host-swappable by type name (an SQLite example backend ships in-tree). And both interfaces are user-implementable — a custom `StorageAdapter` needs only a handful of read/write/delete methods, and a custom `IndexAdapter` needs only the mandatory tier-0 methods to work everywhere, with higher capability tiers opt-in for granular fast paths.
+
+```ts
+import { createMediaCache } from "media-cache";
+import { OPFSStorageAdapter, IndexedDBIndexAdapter } from "media-cache/web";
+
+const cache = await createMediaCache({
+  storage: new OPFSStorageAdapter({ directoryName: "media-data" }),   // data plane
+  indexStorage: new IndexedDBIndexAdapter({ dbName: "media-index" }), // metadata
+});
+```
+
+### Web storage adapters — comparison
+
+| Adapter | Import | Durable | Video / large media | Service Worker serving | Browser support | Best for |
+| --- | --- | --- | --- | --- | --- | --- |
+| `IndexedDBStorageAdapter` *(default)* | `media-cache/web` | Yes | OK — transaction + structured-clone overhead on big blobs | Via the generic `storage` option or `RangeStore` serve-and-fill | Universal | All-round default: images, API responses, moderate media |
+| `CacheApiStorageAdapter` | `media-cache/web` | Yes | Good — HTTP-native `Response` storage, range responses out of the box | **Zero-copy** — the SW fetch handler reads the *same bucket* via `caches.match()` with the shared `keyToUrl` (no duplication) | Universal (browsers + service workers) | Apps running the [Service Worker](#service-worker); request/response-shaped caching |
+| `OPFSStorageAdapter` | `media-cache/web` | Yes | **Best** — near-direct disk I/O, bypasses IDB transaction overhead | Via `RangeStore` serve-and-fill (`rangeStorage.adapter`) | Chrome 102+, Firefox 111+, Safari 15.2+ | Large media, MSE streaming, predictable quotas |
+| `MemoryStorageAdapter` | `media-cache` | No — volatile | Fine (RAM-bound) | — | Universal | Tests, ephemeral caches, SSR |
+| `FilesystemStorageAdapter` | `media-cache/node` | Yes | **Best** — plain files on disk | n/a (no SW in Node) | Node.js / Electron main process | Electron main, Node servers, CLI tools |
+
+**Which to pick:** `CacheApiStorageAdapter` is the recommended default when you use the optional Service Worker — it's durable, supports HTTP range responses out of the box, and the SW serves it zero-copy. For large video libraries or predictable quota behavior use `OPFSStorageAdapter`. `IndexedDBStorageAdapter` is the safe universal default when neither applies, and `MemoryStorageAdapter` (root export) covers tests and in-memory scenarios. On-disk/key layout is configurable per adapter (`mirror` / `flat` / `hashed`) — see [Storage Layout & Filenaming](#storage-layout--filenaming).
+
+### Web index adapters — comparison
+
+The index is always held in memory as a `Map` (O(1) hot-path lookups); the adapter governs **persistence** — how cheaply changes write back and how the index re-hydrates on cold start. Adapters declare **capability tiers** (0 = whole-blob KV, 1 = per-entry records, 2 = per-chunk rows, 3 = query pushdown) and the core picks the persistence strategy automatically:
+
+| Adapter | Import | Tiers | Notes |
+| --- | --- | --- | --- |
+| _(none — default)_ | — | 0 | Falls back to your data `storage` wrapped as a blob-tier index under one namespaced key. |
+| `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentKey, chunkId]` chunks store. |
+| `OPFSIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One file per record under an OPFS directory; same `StorageLayout` options as data. |
+| `CacheApiIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One `Response` per record/chunk in a dedicated Cache API bucket — granular writes without IDB. |
+| `MemoryIndexAdapter` | `media-cache` | 0 | Non-persistent; tests / ephemeral caches. |
+| `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index — the default. |
+
+Why tiers matter: a 1000-segment video that would rewrite the whole index on every segment at the blob tier writes **one record** (tier 1) or **one chunk row** (tier 2) per segment instead. Full detail — tier semantics, persistence cadence (`indexPersistence`), cross-realm coherence, query pushdown, and the custom-adapter tutorial — lives in [The Metadata Index](#the-metadata-index--adapters-capability-tiers--persistence).
+
+### Native (C++ core) backends
+
+On iOS / Android / desktop both surfaces live in the C++ core and are **swappable by registered type name** — the built-in filesystem storage and granular per-entry JSON index need no configuration, an example **SQLite** backend (single-file storage + tier-3 queryable index) compiles into your app from `tester-plugins/`, and user-authored C++ `IStorageAdapter` / `IIndexAdapter` implementations register the same way. See [Native pluggable backends (C++)](#native-pluggable-backends-c--swappable-storage--index).
+
+### Custom adapters
+
+- **`StorageAdapter`** (data plane): implement `read` / `write` / `delete` / `exists` (+ optional range reads) — back it with a remote API, an encrypted store, anything. The [Electron main-process example](#electron) is just the filesystem adapter.
+- **`IndexAdapter`** (metadata): implement the tier-0 blob methods and you're done — declare `granularEntries` / `granularChunks` / `query` capabilities only if your backend can honor them, and the core unlocks the corresponding fast paths. Tutorial: [Writing a custom index adapter](#writing-a-custom-index-adapter).
+
+<!-- docs:platforms ionic -->
+
+### Capacitor pluggable web storage
+
+On native platforms (Android/iOS), storage is handled by the C++ core's filesystem layer. On **web**, storage is pluggable — you pass a `WebStorageAdapter` in the `web` config section. If omitted, IndexedDB is used by default.
 
 ```typescript
-await MediaCache.destroy({ cacheId });
+import { MediaCache } from 'capacitor-media-cache';
+import { CacheAPIStorageAdapter } from 'media-cache/web';
+
+const { cacheId } = await MediaCache.create({
+  config: {
+    name: 'media',
+    maxSizeBytes: 500 * 1024 * 1024,
+
+    web: {
+      // Use the Cache API instead of IndexedDB
+      storage: new CacheAPIStorageAdapter({ cacheName: 'media' }),
+    },
+  },
+});
 ```
+
+All built-in web adapters (IndexedDB, Cache API, OPFS, in-memory) work here, and you can implement the `StorageAdapter` interface for a custom backend — see the full comparison in [Pluggable Storage & Index](#pluggable-storage--index).
+
+<!-- docs:/platforms -->
+
+---
+
+## TTL & Cache Headers
+
+**Your explicit settings always win. Server headers are a fallback, never a co-pilot.**
+
+MediaCache gives you three clear modes of operation:
+
+| Mode | How to enable | What happens |
+|------|---------------|--------------|
+| **Explicit** | Set `defaultTTL` or per-request `ttl` | You control freshness. Server headers are completely ignored. |
+| **Server-Driven** *(default)* | Leave TTL unset | `Cache-Control` / `Expires` headers drive freshness. |
+| **Cache-Everything** | Set `ignoreServerHeaders: true` | Content cached indefinitely. Only evicted by size/policy. |
+
+```ts
+// Explicit — you control everything
+const cache = createMediaCache({ defaultTTL: 3600 });
+
+// Server-driven — headers decide freshness
+const cache = createMediaCache();
+
+// Cache-everything — ignore server headers entirely
+const cache = createMediaCache({ ignoreServerHeaders: true });
+```
+
+When the library needs to decide a TTL, it checks in this order and stops at the first match:
+
+1. **Per-request `ttl`** — if set, use it (headers ignored)
+2. **Config `defaultTTL`** — if set, use it (headers ignored)
+3. **`ignoreServerHeaders: true`** — cache indefinitely
+4. **Server headers** — `Cache-Control` (`immutable`, `no-cache`, `must-revalidate`, `max-age`) then `Expires`
+5. **No TTL, no headers** — cache indefinitely (eviction by size/policy)
+
+Server headers only matter when you haven't set a TTL. If you set one, headers are never consulted.
+
+### Header behavior (server-driven mode)
+
+When no explicit TTL is set, each response's `Cache-Control` / `Expires` headers are interpreted as follows:
+
+| Header | Behaviour |
+|--------|-----------|
+| `max-age=N` | TTL = N seconds |
+| `immutable` | Never expires (no TTL) |
+| `no-cache` | Cached but marked **stale** — revalidated before every use |
+| `must-revalidate` | Same as `no-cache` |
+| `no-store` | **Ignored** — cached like any other response (any co-present `max-age` applies). Use the `network-only` strategy to opt out of storage |
+| `Expires: <date>` | TTL = seconds until that date (fallback when no `Cache-Control`) |
+| No headers | Cached indefinitely (until evicted by size/policy) |
+
+### `no-cache` / `must-revalidate` in detail
+
+These directives tell MediaCache: "you may cache this, but always check with the server before serving it." In practice:
+
+1. The response **is** stored in the cache.
+2. The metadata entry is flagged `stale = true`.
+3. On the next `cache-first` or `stale-while-revalidate` access, the stale flag forces a network revalidation before serving — effectively behaving like `network-first` for that entry.
+4. If `max-age` is also present (e.g. `no-cache, max-age=60`), the TTL is still recorded but the stale flag takes precedence.
+
+### `no-store` in detail
+
+`no-store` is **intentionally ignored**. Fetching a resource through MediaCache is treated as intent to cache, so a `no-store` response is stored like any other:
+
+1. The data is fetched, returned to the caller, **and** written to storage.
+2. Any co-present `max-age` still applies as the TTL (e.g. `no-store, max-age=60` → TTL 60). `immutable` still wins if present.
+
+To fetch **without** persisting, choose the `network-only` strategy — that is the explicit, predictable way to opt out of storage. This keeps read/write behaviour driven entirely by the chosen strategy rather than by origin headers.
+
+### `pin` vs TTL
+
+`pinned: true` prevents an entry from being evicted by size/policy pressure, but it is **orthogonal to TTL**. A pinned entry can still expire (become stale) based on its TTL — it simply won't be removed to make room for other content. See [Pinned Entries](#pinned-entries).
+
+### Common pitfalls
+
+- **"My app never caches!"** — The server sends `Cache-Control: no-cache` (or `max-age=0`) and you have no explicit TTL, so entries are marked stale and revalidated on every access. (`no-store` is ignored and does **not** prevent caching.) Fix: set an explicit `defaultTTL` / per-request `ttl`, or enable `ignoreServerHeaders: true`.
+- **"My app caches forever and shows stale content!"** — The server sends long `max-age` values or `immutable` and you have no explicit TTL. Fix: set your own (shorter) `defaultTTL`; your explicit TTL always overrides headers.
+- **"I set `ignoreServerHeaders` but it still fetches from the network!"** — `ignoreServerHeaders` only affects **TTL resolution**; it doesn't change the **fetching strategy**. To avoid network fetches entirely, use `strategy: 'cache-only'`.
+
+### SDK mapping
+
+| Concept | JS / TS | Dart / Flutter | Kotlin | Swift | C++ (internal) |
+|---------|---------|----------------|--------|-------|----------------|
+| "No TTL set" | `undefined` / `null` | `null` | `null` | `nil` | `-1` (`MC_TTL_UNSET` / `kTtlUnset`) |
+| Explicit TTL | `number` (seconds) | `int` (seconds) | `Long` (seconds) | `Int64` (seconds) | `int64_t` (seconds) |
+| Expire immediately | `0` | `0` | `0L` | `0` | `0` |
+
+The C++ engine and its C ABI use the `-1` sentinel because plain `int64_t` has no natural absent state. Every public binding (Swift / Kotlin / Dart / JS) exposes the language-idiomatic absent value; the `nil/null → -1` translation happens at the C-API boundary and is never seen by users.
 
 ---
 
@@ -2390,6 +2537,8 @@ read needs nothing beyond `await`.
 | Kotlin (`mediacache-android`) | `Handle` (class) | `handle.await()` | `handle.on(EventType.DOWNLOAD_PROGRESS, ...)` | same |
 | **Flutter** | `Future<CachedMedia?>` | `await cache.get(url)` | use `cache.getLive(url)` instead | `cache.getLive(url).cancel()` |
 
+<!-- docs:platforms flutter -->
+
 #### Flutter is the deliberate exception
 
 Dart's `await` is not extensible — an arbitrary `DownloadHandle` class
@@ -2412,6 +2561,8 @@ off();
 `cache.getHandle(...)` is an alias for `cache.getLive(...)`. On every
 other platform, `cache.get(...)` already gives you the Handle directly —
 so there is no `getLive` outside Flutter.
+
+<!-- docs:/platforms -->
 
 ### Handle event payload — `bytesReceived` / `totalBytes`
 
@@ -2442,7 +2593,211 @@ off();
 
 ---
 
+### Architecture at a glance
+
+`cache.get()` is the lowest-level, universal fetch primitive — same call, same
+options on every platform; everything else (stores, hooks, components) is
+built on top of it. Here is how the pieces relate:
+
+```
+                              ┌──────────────────────────────┐
+                              │   MetadataStore (C++ / JS)   │  source of truth
+                              │   Map<key, CacheEntry>       │  for what's cached
+                              └──────────────────────────────┘
+                                            │
+              ┌─────────────────────────────┼─────────────────────────────┐
+              │                             │                             │
+     cache.get(url, opts)            cache.list() / on(...)         cache.getEntrySync(key)
+              │                             │                             │
+              ▼                             ▼                             ▼
+       ┌─────────────┐             ┌──────────────────┐           ┌────────────────┐
+       │   Handle    │             │   CacheStore     │  optional │  framework     │
+       │ per-request │  observes   │   (JS only)      │ ────────► │  bindings      │
+       │ live state  │ ◄────────── │   reactive       │           │ (Redux, …)     │
+       └─────────────┘             │   projection     │           └────────────────┘
+                                   └──────────────────┘
+                                            │
+                                  store.resolve(url, opts)
+                                  (thin wrapper around cache.get)
+```
+
+- **`cache.get()`** is the universal fetch entry-point. The Handle it returns carries the live `src` / `status` / `loading` / `error` / `entry` for that one request.
+- **`CacheStore`** is an optional, JS-only reactive *projection* of the underlying index, intended for snapshot-style consumers (Redux, Zustand, MobX, `useSyncExternalStore`). Native platforms have a metadata index too but expose it through `cache.list()` / `cache.on(...)` / `cache.getEntry(...)` — there is no `CacheStore` equivalent on Swift / Kotlin / Flutter.
+- **`store.resolve()`** is a thin convenience over `cache.get()`. It calls `cache.get()`, returns the same handle, and lets the store observe events to keep its keyed `entries[key].src` populated. Use it from framework bindings; reach for `cache.get()` directly anywhere else.
+
+### Where each piece of state lives
+
+| State | Lives on | Why |
+|---|---|---|
+| Durable metadata (`url`, `key`, `etag`, `size`, `complete`, …) | `CacheEntry` (in `MetadataStore`, mirrored to `StoreEntry`) | The on-disk facts about a cached resource. |
+| Local file path | `Handle.src` (per-request) and `StoreEntry.src` (snapshot, JS only) | Same value, two reach paths — Handle is per-fetch, StoreEntry is keyed and survives renders. |
+| Loading / status / progress / cancel | `Handle` (`status`, `loading`, `on("downloadProgress")`, `cancel()`) | Transient and per-request — does not belong in a keyed snapshot. |
+| Last error for a key | `StoreEntry.error` (JS only) | Persists across renders so consumers can surface a sticky error banner. |
+| In-flight progress for a key | `CacheSnapshot.downloads[key]` (JS only) | Aggregated from `downloadStarted` / `downloadProgress` events. |
+
+`StoreEntry` is therefore `CacheEntry` decorated with two store-only fields: `src` and `error`. Live transient state (`loading`, `status`, `percent`, …) is **not** mirrored onto the entry — read it off the Handle, or off `snapshot.downloads[key]` if all you need is a percent.
+
+---
+
+## Signed URLs & Custom Cache Keys
+
+Assets behind **expiring links** (S3 presigned URLs, CloudFront, GCS) break
+naive caches: the URL changes on every mint, so URL-keyed entries never hit.
+MediaCache decouples the two concerns — a **stable cache key** identifies the
+entry; a `resolveSignedUrl` **resolver** mints the short-lived fetch URL on
+demand. What the first argument to `cache.get()` *means* depends on which of
+three resolver levels you're at:
+
+| Level | First argument to `get()` | Fetch URL comes from |
+|---|---|---|
+| **No resolver** | the URL (fetched as-is; doubles as the cache key) | the URL itself |
+| **Cache-level resolver** (`resolveSignedUrl` in config) | the **cache key** (any stable identifier) | the resolver |
+| **Item-level resolver** (`resolveSignedUrl` in options) | the **cache key** | the per-call resolver — takes precedence over cache-level |
+
+### Without a resolver — custom keys only
+
+No resolver, no indirection: the argument is a URL, it's fetched as-is, and it
+doubles as the cache key. A per-request `cacheKey` overrides only the
+**storage key** — the URL is still what gets fetched:
+
+```typescript
+const handle = cache.get("https://cdn.example.com/avatars/alice.jpg", {
+  cacheKey: "user-avatars/alice",   // stored under this key; URL still fetched
+});
+```
+
+Useful when the same logical asset lives at rotating CDN hosts, or when you
+want slash-shaped keys to shape the on-disk tree (see
+[Storage Layout & Filenaming](#storage-layout--filenaming)).
+
+### Cache-level resolver
+
+Set `resolveSignedUrl` once in the config and **every** `cache.get()` call
+becomes key-addressed: the first argument is the stable cache key, and the
+resolver mints the fetch URL.
+
+```typescript
+const cache = createMediaCache({
+  storage,
+  resolveSignedUrl: async (key) => {
+    // key === "user-avatars/alice" — ask your backend for a signed URL
+    const res = await fetch(`/api/signed-url?key=${encodeURIComponent(key)}`);
+    const { url, expiresAt } = await res.json();
+    return { url, expiresAt };
+  },
+});
+
+await cache.get("user-avatars/alice");
+await cache.get("products/hero-banner");
+
+// The options-only, key-addressed form works too:
+await cache.get({ cacheKey: "user-avatars/alice" });
+```
+
+With a cache-level resolver active, passing a URL *and* a `cacheKey` in the
+same call is contradictory — the resolver owns URL minting, so the passed URL
+is dead; the JS core warns about it in development builds.
+
+### Item-level resolver — takes precedence
+
+A per-call `resolveSignedUrl` gives one item its own minting logic. It
+**overrides the cache-level resolver** for that call, with the same key
+semantics (first argument = cache key):
+
+```typescript
+const handle = cache.get("user-avatars/alice", {
+  resolveSignedUrl: async (key) => {
+    const { url, expiresAt } = await otherBackend.sign(key);
+    return { url, expiresAt };
+  },
+});
+const media = await handle;
+console.log(media.src); // local/cached path
+```
+
+Define the resolver once on the cache for the common case; override per item
+only when a specific asset signs differently.
+
+### How resolution works
+
+1. The first argument is the cache key (path / slug / UUID / …).
+2. `resolveSignedUrl(key)` is called; your backend returns `{ url, expiresAt }`.
+3. The file is fetched from the signed URL and stored under the stable cache key.
+4. Subsequent requests serve from storage **without calling the resolver**.
+5. If `expiresAt` lapses or the signed URL answers `403`, the resolver is
+   called again automatically and the fetch retried — key and cached bytes
+   untouched.
+
+The same flow works through `store.resolve()` (which forwards
+`resolveSignedUrl` to `cache.get()` unchanged) and through every framework
+hook layered on top (`useCachedMedia`, `useCachedEntry`, the Capacitor /
+Flutter watchers, etc.).
+
+**Cross-platform parity.** Key semantics, precedence, and the re-mint-on-403
+behavior are identical on every platform: the native SDKs (Swift
+`SignedUrlResolver`, Kotlin `SignedUrlResolver`, Flutter callbacks) resolve
+exactly like the JS core, and on React Native / Capacitor the resolver lives
+in JavaScript — the bridge invokes it before crossing into the native cache.
+
+<!-- docs:platforms web -->
+
+### Signed URLs in the Service Worker (web)
+
+The optional [Service Worker](#service-worker) serves streamed video from its
+**own realm**, which adds two hard constraints worth knowing even before you
+touch video:
+
+- **Resolver functions can't cross the page↔SW boundary** (functions aren't
+  `postMessage`-able), and the synthetic `/__mc-stream` src bound to the
+  `<video>` element isn't itself fetchable.
+- So the **page resolves first** and *persists* the resolved `url` +
+  `expiresAt` + resolver scope into the shared `RangeStore` manifest; the SW
+  reuses that URL for every range it fills — **zero resolver calls** while it
+  is valid.
+- Only when the persisted URL is missing/expired or answers `401`/`403` does
+  the SW refresh it, walking a tiered chain (most-specific first): per-key
+  static map in the SW script → the owning page's *item-level* resolver via
+  `postMessage` round-trip → an SW-side *cache-level* resolver → the page's
+  cache-level resolver via round-trip — falling through to the network if
+  none can mint.
+
+| Tier | Defined in | Needs a live client | Dynamic keys | Use when |
+|---|---|---|---|---|
+| Page-persisted URL (reuse) | written by the page | No | Yes | Always — the default fast path; no resolver call while valid |
+| 1. `resolveSignedUrlByKey` | SW script | No | No (static keys) | A few known keys whose refresh *logic* differs (different backend) |
+| 2. Per-item page resolver | page (`stream({ resolveSignedUrl })`) + bridge | **Yes** | Yes | Item-specific resolvers you don't want to duplicate in the SW |
+| 3a. `resolveSignedUrl` | SW script | No | Yes | The common case — one resolver, autonomous refresh, even for background/push fetches |
+| 3b. Cache-level page resolver | page (`config.resolveSignedUrl`) + bridge | **Yes** | Yes | You'd rather define the resolver only once, on the page |
+
+**Trade-offs:**
+
+- **SW-side resolvers (1, 3a)** refresh autonomously with **no client** — the
+  only option for clientless background/push fetches — but must be
+  (re)declared in the SW script.
+- **Client round-trip (2, 3b)** lets you define resolvers **only on the
+  page**, but needs a **live controlling client** (fine for `<video>`
+  playback, impossible for background/push); refreshes are deduped per key
+  and time out after 5 s. The latency cost lands only on the rare refresh —
+  never per range.
+- **Dynamic keys** are served from the page-persisted URL and refreshed by a
+  *cache-level* resolver (3a/3b, which receive the key) — **not** the static
+  `resolveSignedUrlByKey` map.
+
+This machinery applies to assets registered via `cache.stream()` (which have
+a `RangeStore` manifest the SW re-fetches from). Plain `cache.get()` / `put()`
+files are downloaded whole by the page and served read-only by the SW — their
+signed-URL state lives on the `CacheEntry` and the SW never re-mints it. The
+wiring (`createMediaCacheSWHandler({ rangeStorage: { resolveSignedUrl, … } })`
++ `connectSignedUrlBridge(cache)`) and full examples:
+[Custom Cache Keys & Signed URLs for Streamed Video](#custom-cache-keys--signed-urls-for-streamed-video).
+
+<!-- docs:/platforms -->
+
+---
+
 ## Hook layering — picking the right reactive primitive
+
+<!-- docs:platforms js -->
 
 Every JS framework binding exposes the same five reactive primitives. They
 form a small layer cake — pick the one that matches the *shape of state
@@ -2519,6 +2874,8 @@ A few notes:
 
   These are not divergence — they're idiomatic for each ecosystem and
   shouldn't be unified.
+
+<!-- docs:platforms web -->
 
 ### Class components — HOC wrappers (`with*`)
 
@@ -2606,6 +2963,8 @@ forward the result.
 > `<CacheProvider>` (no `cache` / `cacheInstanceId` prop needed). There is
 > no `withVideoStream` / `withCachedVideo`.
 
+<!-- docs:/platforms -->
+
 ### `handle.on(...)` vs `useCacheDownload(...)` — when to use which
 
 Both deliver progress updates for a single download — they're the
@@ -2665,33 +3024,340 @@ the hook to hand one back — subscribe in an effect and return the handle's
 needs imperative control bound to the same resolution; the media tier gets
 that from the three surfaces above.)
 
-### Multi-cache — one app, several caches
+<!-- docs:platforms react-native -->
 
-Apps often need more than one cache: one for thumbnails (small,
-ephemeral, ~50 MB), another for videos (large, persistent, multi-GB).
-Every framework's `<CacheProvider>` accepts either a single cache
-*or* a name → cache registry, and every hook accepts an optional
-`cache` selector.
+### React Native hooks
+
+```typescript
+import { useCachedVideo, useCacheBackend } from "media-cache/react-native";
+
+function VideoPlayer({ url }: { url: string }) {
+  const cache = useCacheBackend(); // from nearest CacheProvider
+  // Returns a reactive snapshot { src, loading, error, isComplete } plus the
+  // underlying `handle`. Progress is opt-in (see below) — not returned by default.
+  const { src, loading, error } = useCachedVideo(cache, url);
+
+  if (loading) return <Progress />;
+  if (error) return <Text>{error.message}</Text>;
+  return <Video source={{ uri: src! }} />;
+}
+
+// Opt-in progress — pass `onProgress` (a callback, not reactive state) so the
+// hook only re-renders on lifecycle changes, never per byte:
+const { src } = useCachedVideo(cache, url, {
+  onProgress: ({ bytesReceived, totalBytes }) => { /* … */ },
+});
+```
+
+The `MediaCacheBackend` interface ensures hooks and components work identically regardless of which backend is active. The factory resolves the correct backend at runtime based on `Platform.OS`.
+
+<!-- docs:/platforms -->
+
+### Cross-platform parity
+
+The same five layers are the conceptual API on the native SDKs too, just
+with different surface idioms:
+
+| Layer | iOS (Combine) | Android (Flow) | Flutter |
+|---|---|---|---|
+| Render-ready | `cache.get(url)` returns `Handle`; `handle.state` is `AnyPublisher<HandleState, Never>` | `cache.get(url)` returns `Handle`; `handle.state` is `StateFlow<HandleState>` | `cache.getLive(url)` returns `DownloadHandle`; `handle.state` is `Stream<HandleState>` |
+| URL only | `handle.value` (awaitable `String`) | `handle.await()` (awaitable `String`) | `await handle.value` |
+| Raw entry | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) |
+| Live download | `handle.state` is the per-handle stream | same | same |
+| Whole snapshot | `cache.metricsPublisher` | `cache.metricsFlow` | `cache.metricsStream` |
+
+A native equivalent of `useCachedEntry` (per-key reactive *index* row,
+not per-handle state) is parked behind the same JSI / FFI work documented
+in `PRE_RELEASE_AUDIT.md` Tier 3 — until then, the JS-side `useCachedEntry`
+is the canonical way to read raw store rows reactively.
+
+<!-- docs:/platforms -->
+
+---
+
+## Multi-Cache — One App, Several Caches
+
+Apps often need more than one cache: a small, ephemeral one for thumbnails
+(~50 MB, aggressive eviction), a large persistent one for videos (multi-GB,
+chunked), maybe a third for API responses with short TTLs. **Every binding
+supports any number of independent instances** — each cache owns its own
+storage, its own metadata index, and its own configuration: size budget,
+eviction policy, TTL defaults, retry lanes, plugins, events, and metrics are
+all per-instance. Nothing is shared between two caches, including request
+deduplication — the same URL fetched through two caches downloads twice, once
+into each.
+
+What keeps instances apart is **identity**, and it differs by core:
+
+- **JS core** — the `name` field. It namespaces both the on-disk bytes and
+  the index inside the storage adapter (two caches can even share one
+  adapter — see [Multi-cache naming — index + data
+  isolation](#multi-cache-naming--index--data-isolation)). Creating a second
+  *live* cache with a name already in use throws — call `destroy()` first
+  (see [Hot reload during development](#hot-reload-during-development)).
+- **C++ core** — the resolved directory: `basePath`, or the `location` +
+  `name` pair on React Native / Capacitor. Every create call opens an
+  independent engine over that directory; nothing guards against pointing two
+  instances at the *same* directory, so treat distinct directories as a hard
+  requirement.
+
+<!-- docs:platforms js -->
+
+### Hot reload during development
+
+Because identity is tied to a live instance, dev-server hot reload is the
+easiest way to violate it. Every hot-reloading toolchain — Vite, webpack, and
+Next.js on the web; Metro / Fast Refresh on React Native and Expo; the Vite
+dev loop in Ionic — can re-run the module that creates your cache while the
+instance from the previous run is still alive. What happens next depends on
+the backend:
+
+- **JS backend** — `registerCacheNamespace` detects the clash and **throws**
+  on the second create.
+- **Native backend (React Native / Capacitor)** — the native side cannot
+  detect the leaked twin: the second create silently opens another engine
+  over the same directory, and both share one on-disk index.
+
+The fix is the same everywhere — create the cache behind a module-scope
+guard, because module state survives a hot reload while component state does
+not:
+
+```ts
+// module scope — survives hot reloads, re-renders, and re-mounts
+let cachePromise: Promise<MediaCache> | null = null;
+export const getCache = () =>
+  (cachePromise ??= createMediaCache({ name: "media", storage /* … */ }));
+```
+
+The pattern is identical with every factory — swap in
+`createReactNativeCache(...)` on React Native or `MediaCache.create(...)` on
+Capacitor. Alternatively, on bundlers with an HMR dispose hook you can tear
+the instance down instead of reusing it:
+
+```ts
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => cache.destroy());   // Vite; webpack: module.hot.dispose
+}
+```
+
+<!-- docs:/platforms -->
+
+### Creating multiple caches
+
+<!-- docs:tabs fences -->
+
+```typescript
+// Web / JS — `name` isolates index + data, even on a shared adapter
+import { createMediaCache } from "media-cache"
+import { CacheApiStorageAdapter } from "media-cache/web"
+
+const thumbs = await createMediaCache({
+  name: "thumbs",
+  storage: new CacheApiStorageAdapter(),
+  maxSizeBytes: 50 * 1024 * 1024,
+  evictionPolicy: "lru",
+})
+
+const videos = await createMediaCache({
+  name: "videos",
+  storage: new CacheApiStorageAdapter(),
+  maxSizeBytes: 2 * 1024 * 1024 * 1024,
+  videoChunking: { enabled: true, defaultEvictionGranularity: "chunk" },
+})
+```
+
+```typescript
+// React Native — distinct `name` = distinct directory under the resolved location
+import { createNativeBackend } from "media-cache-react-native"
+
+const thumbs = await createNativeBackend({
+  name: "thumbs",
+  maxSizeBytes: 50 * 1024 * 1024,
+  evictionPolicy: "lru",
+})
+
+const videos = await createNativeBackend({
+  name: "videos",
+  location: "files",            // survives OS cache-dir purges
+  maxSizeBytes: 2 * 1024 * 1024 * 1024,
+  videoChunking: { enabled: true, defaultEvictionGranularity: "chunk" },
+})
+```
+
+```dart
+// Flutter — distinct basePath per cache
+final dir = await getApplicationCacheDirectory();
+
+final thumbs = MediaCache(config: CacheConfig(
+  basePath: '${dir.path}/thumbs',
+  maxSizeBytes: 50 * 1024 * 1024,
+));
+
+final videos = MediaCache(config: CacheConfig(
+  basePath: '${dir.path}/videos',
+  maxSizeBytes: 2 * 1024 * 1024 * 1024,
+  videoChunking: VideoChunkingConfig(enabled: true),
+));
+```
+
+```typescript
+// Ionic / Capacitor — each create() returns an independent cacheId handle
+import { MediaCache } from "capacitor-media-cache"
+
+const { cacheId: thumbs } = await MediaCache.create({
+  config: { name: "thumbs", maxSizeBytes: 50 * 1024 * 1024 },
+})
+
+const { cacheId: videos } = await MediaCache.create({
+  config: {
+    name: "videos",
+    maxSizeBytes: 2 * 1024 * 1024 * 1024,
+    videoChunking: { enabled: true },
+  },
+})
+```
+
+```swift
+// iOS — distinct basePath per cache (default is Library/Caches/MediaCache)
+let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+
+let thumbs = MediaCache(config: CacheConfig(
+    basePath: cachesDir.appendingPathComponent("thumbs").path,
+    maxSizeBytes: 50 * 1024 * 1024
+))
+
+let videos = MediaCache(config: CacheConfig(
+    basePath: cachesDir.appendingPathComponent("videos").path,
+    maxSizeBytes: 2 * 1024 * 1024 * 1024,
+    videoChunking: VideoChunkingConfig(enabled: true)
+))
+```
+
+```kotlin
+// Android — distinct basePath per cache
+val thumbs = MediaCache(CacheConfig(
+    basePath = context.cacheDir.resolve("thumbs").absolutePath,
+    maxSizeBytes = 50L * 1024 * 1024,
+))
+
+val videos = MediaCache(CacheConfig(
+    basePath = context.filesDir.resolve("videos").absolutePath,  // survives cache-dir purges
+    maxSizeBytes = 2L * 1024 * 1024 * 1024,
+    videoChunking = VideoChunkingConfig(enabled = true),
+))
+```
+
+```c
+// C API — every mc_create() returns an independent handle
+mc_config_t thumbs_cfg = {0};
+thumbs_cfg.base_path = "/var/app/thumbs";
+thumbs_cfg.max_size_bytes = 50 * 1024 * 1024;
+mc_cache_t thumbs = mc_create(&thumbs_cfg);
+
+mc_config_t videos_cfg = {0};
+videos_cfg.base_path = "/var/app/videos";
+videos_cfg.max_size_bytes = 2LL * 1024 * 1024 * 1024;
+mc_cache_t videos = mc_create(&videos_cfg);
+
+// later: mc_destroy(thumbs); mc_destroy(videos);
+```
+
+<!-- docs:/tabs -->
+
+Platform notes:
+
+- **Web with a Service Worker** — one SW serves any number of instances; the
+  URL prefix routes each request to the right cache. See [Multiple Cache
+  Instances (SW Routing)](#multiple-cache-instances-sw-routing).
+- **Android WorkManager / iOS `BGProcessingTask` sweeps** register per cache —
+  each instance sweeps and reacts to [storage
+  pressure](#storage-pressure-eviction) independently.
+- **`indexCoherence.shared` is the opposite feature** — several *realms*
+  (tabs, SW, workers) sharing **one** cache, not one app holding several. See
+  [Cross-realm coherence](#cross-realm-coherence--indexcoherence).
+
+<!-- docs:platforms react preact vue solid react-native -->
+
+### Framework bindings — provider registry & hook selectors
+
+Every binding with a provider layer accepts either a single cache *or* a
+name → cache registry, and resolves lookups through the same shared helper.
+What differs per framework is *where* the selection happens: React, React
+Native, and Solid take a `{ cache }` option on every hook/primitive, while
+Preact and Vue resolve the instance from the registry once and pass it to
+their hooks explicitly.
+
+<!-- docs:tabs fences -->
 
 ```tsx
-// Top-level
-<CacheProvider value={{
-  default: appCache,
-  thumbs:  thumbCache,
-  videos:  videoCache,
-}}>
+// React — <CacheProvider> registry + { cache } option on every hook
+import { CacheProvider, useCachedMedia, useCacheDownload, useCachedEntry } from "media-cache/react"
+
+<CacheProvider value={{ default: appCache, thumbs, videos }}>
   <App />
 </CacheProvider>
 
 // In a component
 const { src } = useCachedMedia(thumbnailUrl, { cache: "thumbs" });
-const dl       = useCacheDownload(videoUrl,    { cache: "videos" });
-const entry    = useCachedEntry(videoUrl,      { cache: videoCacheInstance }); // explicit instance escape hatch
+const dl       = useCacheDownload(videoKey,    { cache: "videos" });
+const entry    = useCachedEntry(videoKey,      { cache: videosInstance }); // explicit instance escape hatch
 ```
 
-Resolution order: explicit `MediaCache` instance → named lookup →
-`"default"` key → single-cache provider. Misses throw a clear,
-listing-the-known-names error at render time so misconfigurations
+```tsx
+// React Native — identical registry over createReactNativeCache backends
+import { CacheProvider, useCachedMedia } from "media-cache/react-native"
+
+<CacheProvider value={{ default: appBackend, thumbs, videos }}>
+  <App />
+</CacheProvider>
+
+// In a component
+const { src } = useCachedMedia(thumbnailUrl, { cache: "thumbs" });
+```
+
+```tsx
+// Preact — <MediaCacheProvider> registry; resolve by name, pass the instance
+import { MediaCacheProvider, useMediaCacheContext, useCachedMedia } from "media-cache/preact"
+
+<MediaCacheProvider value={{ default: appCache, thumbs, videos }}>
+  <App />
+</MediaCacheProvider>
+
+// In a component — hooks take the instance as their first argument
+const thumbsCache = useMediaCacheContext("thumbs");
+const { src } = useCachedMedia(thumbsCache, thumbnailUrl);
+```
+
+```typescript
+// Vue — app-level plugin carries the registry; composables take the instance
+import * as vue from "vue"
+import { createCachePlugin, useMediaCache, useCachedMedia } from "media-cache/vue"
+
+// main.ts
+app.use(createCachePlugin({ default: appCache, thumbs, videos }))
+
+// In a component (script setup)
+const thumbsCache = useMediaCache(vue, "thumbs")
+const image = useCachedMedia(thumbsCache, thumbnailUrl, undefined, vue)
+```
+
+```tsx
+// Solid — same <CacheProvider>; create* primitives take { cache }
+import { CacheProvider, createCachedMedia } from "media-cache/solid"
+
+<CacheProvider value={{ default: appCache, thumbs, videos }}>
+  <App />
+</CacheProvider>
+
+// In a component
+const media = createCachedMedia(() => thumbnailUrl, { cache: "thumbs" });
+```
+
+<!-- docs:/tabs -->
+
+Resolution order (identical in all five): explicit `MediaCache` instance →
+named lookup → `"default"` key → single-cache provider. Misses throw a
+clear, listing-the-known-names error at render time so misconfigurations
 fail fast.
 
 Per-cache reactive stores are auto-derived: the framework keeps a
@@ -2701,7 +3367,7 @@ hooks always see the same projection without anyone calling
 `createCacheStore()`. Wrap a subtree with `<StoreProvider value={mock}>`
 to override per-test or per-feature.
 
-#### TypeScript autocomplete (optional)
+### TypeScript autocomplete (optional)
 
 Declare your cache names once and every `cache: "..."` lookup gets
 autocomplete + type-checking:
@@ -2722,667 +3388,2986 @@ The `CacheRegistry` interface is empty by default, so apps that
 don't use a registry pay no type ceremony — `cache: string` is
 always accepted as a fallback.
 
-### Cross-platform parity
+<!-- docs:/platforms -->
 
-The same five layers are the conceptual API on the native SDKs too, just
-with different surface idioms:
+<!-- docs:platforms svelte -->
 
-| Layer | iOS (Combine) | Android (Flow) | Flutter |
-|---|---|---|---|
-| Render-ready | `cache.get(url)` returns `Handle`; `handle.state` is `AnyPublisher<HandleState, Never>` | `cache.get(url)` returns `Handle`; `handle.state` is `StateFlow<HandleState>` | `cache.getLive(url)` returns `DownloadHandle`; `handle.state` is `Stream<HandleState>` |
-| URL only | `handle.value` (awaitable `String`) | `handle.await()` (awaitable `String`) | `await handle.value` |
-| Raw entry | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) |
-| Live download | `handle.state` is the per-handle stream | same | same |
-| Whole snapshot | `cache.metricsPublisher` | `cache.metricsFlow` | `cache.metricsStream` |
+### Svelte — explicit instances, no provider layer
 
-A native equivalent of `useCachedEntry` (per-key reactive *index* row,
-not per-handle state) is parked behind the same JSI / FFI work documented
-in `PRE_RELEASE_AUDIT.md` Tier 3 — until then, the JS-side `useCachedEntry`
-is the canonical way to read raw store rows reactively.
-
----
-
-## Quick Start — iOS (Native)
-
-Add `MediaCacheKit` as a local Swift Package dependency pointing to the `MediaCacheKit/` directory.
-
-```swift
-import MediaCacheKit
-
-// Create a cache (defaults to ~/Library/Caches/MediaCache, 500MB)
-let cache = MediaCache(config: CacheConfig(maxSizeBytes: 100_000_000))
-
-// Fetch through the cache
-let result = try cache.get("https://cdn.example.com/image.jpg")
-print(result.src)       // local file path
-print(result.fromCache) // true on subsequent calls
-
-// Stream video through AVPlayer
-let item = cache.playerItem(for: videoURL, downloadMode: .full)
-let player = AVPlayer(playerItem: item)
-player.play()
-```
-
-### AVPlayer Integration
-
-```swift
-// Progressive — download only what the player needs (saves bandwidth)
-let item = cache.playerItem(for: url, downloadMode: .progressive)
-
-// Full — download the entire file for offline caching
-let item = cache.playerItem(for: url, downloadMode: .full)
-```
-
-The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme, resolves the content length with a HEAD request, and serves data in 256KB chunks via the C++ blocking reader. Fresh data near the playback position is served directly from the in-memory TeeBuffer; previously cached data is served via mmap from the range store. In full mode, the entire file downloads in the background from byte 0 while AVPlayer reads from the cache.
-
-### Full configuration surface (iOS / Swift)
-
-The complete `CacheConfig` from `MediaCacheKit/Sources/MediaCacheKit/MediaCache.swift`,
-with every field at its default and annotated.
-
-```swift
-import MediaCacheKit
-
-let cache = MediaCache(config: CacheConfig(
-    // ── Identity & location ─────────────────────────────────────────
-    basePath: nil,                                      // nil = ~/Library/Caches/MediaCache; pass a String to override
-
-    // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
-    layout: "mirror",                                   // "mirror" (default — slashes in cacheKey become folders) | "flat" | "hashed"
-    defaultNaming: "original",                          // "original" (default — URL/cacheKey basename) | "uuid" | "custom"
-
-    // ── Limits & strategy ───────────────────────────────────────────
-    maxSizeBytes: 500_000_000,                          // bytes
-    defaultStrategy: .cacheFirst,                       // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
-    defaultTTL: nil,                                    // seconds; nil = server headers; 0 = revalidate; >0 = explicit
-    staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch — nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
-    maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
-    cleanupIntervalMs: 3_600_000,
-    debug: false,
-
-    // ── Event throttling (source-side coalescing — see §"Throttling events") ─
-    downloadProgressIntervalMs: 100,                    // min ms between downloadProgress emits per key (0 = every HTTP chunk)
-    downloadProgressMinBytes: 0,                        // min byte advance between downloadProgress emits (0 = disabled)
-    cacheProgressIntervalMs: 100,                       // min ms between cacheProgress (streamed-write) emits per key
-    cacheProgressMinBytes: 0,                           // min byte advance between cacheProgress emits (0 = disabled)
-
-    // ── Retry policy (two independent lanes: HTTP + transport) ──────
-    retry: RetryConfig(
-        http: HttpRetryConfig(                          // OFF by default — explicit opt-in
-            enabled: false,
-            maxRetries: 3,
-            backoff: .exponential,                      // .fixed | .exponential | .linear
-            backoffDelayMs: 1000,
-            maxBackoffDelayMs: 60_000,
-            backoffJitter: 0.2
-            // perStatusCode: [429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10)]
-        ),
-        transport: TransportRetryConfig(                // ON by default
-            enabled: true,
-            maxRetries: 3,                              // -1 = unbounded, 0 = off
-            waitForReconnect: true,                     // wait for online before retrying transport failures
-            reconnectWaitMs: -1,                        // -1 = unbounded
-            backoff: .exponential,
-            backoffDelayMs: 1000,
-            maxBackoffDelayMs: 60_000,
-            backoffJitter: 0.2
-        )
-    ),
-
-    // ── Eviction ────────────────────────────────────────────────────
-    evictionPolicy: DecayEvictionPolicy(),              // also: LRUEvictionPolicy() / LFUEvictionPolicy() / native custom by name
-
-    // ── Sweeps ──────────────────────────────────────────────────────
-    proactiveSweep: ProactiveSweepConfig(),             // .enabled = false by default; .targetPercent = 50; .intervalHours = 24
-    idleCacheDecay: IdleCacheDecayConfig(),             // .enabled = false; .halfLifeDays = 7; .minBudgetBytes = 0; .sweepIntervalHours = 12
-    storagePressure: nil,                               // opt-in; StoragePressureConfig(enabled: true, thresholdBytes: 1 GiB, targetFreeBytes: 2 GiB, ...)
-
-    // ── Video ───────────────────────────────────────────────────────
-    videoChunking: VideoChunkingConfig(),               // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
-
-    // ── Behaviour flags ─────────────────────────────────────────────
-    includeQueryString: true,
-    ignoreServerHeaders: false,
-
-    // ── Signed URLs & plugins ───────────────────────────────────────
-    resolveSignedUrl: nil,                              // @Sendable (String) async throws -> SignedUrlResult
-    plugins: []                                         // [NativeCustomCachePlugin(name: "my-encrypt", config: ["key": 42])]
-))
-```
-
-### Per-request options (iOS / Swift)
-
-Every field has a default; item-level `retry` sparse-merges per lane onto
-cache-level `retry`.
-
-```swift
-let result = try cache.get(url, options: GetOptions(
-    strategy: .cacheFirst,                              // overrides CacheConfig.defaultStrategy
-    ttl: nil,                                           // seconds; nil = inherit
-    cacheKey: nil,                                      // override derived key
-    ignoreServerHeaders: false,
-    tags: [],
-    headers: [:],
-    resolveSignedUrl: nil,
-    pinned: false,                                      // survive eviction
-    includeQueryString: nil,
-    retry: nil,                                         // RetryConfig — sparse-merge per lane onto cache.retry
-    priority: .normal                                   // .high | .normal | .low | .background
-))
-```
-
-### Reading cached data directly (iOS / Swift)
-
-`CachedMedia` exposes body readers that mirror the web / RN / Flutter API
-for non-media payloads. All four read the file at `result.src` synchronously
-and throw on I/O / decode errors.
-
-```swift
-struct AppConfig: Decodable { let version: Int }
-
-let result = try cache.get("https://api.example.com/config.json")
-
-let bytes:  Data       = try result.data()                   // mmap-backed when safe
-let body:   String     = try result.text()                   // UTF-8
-let any:    Any        = try result.json()                   // JSONSerialization
-let typed:  AppConfig  = try result.json(AppConfig.self)     // JSONDecoder
-```
-
-The two `json()` overloads cover both untyped (`Any`) and `Decodable` cases.
-
----
-
-## Quick Start — Android (Native)
-
-Add the `mediacache-android` module as a dependency.
-
-```kotlin
-import com.mediacache.*
-
-// Create a cache
-val cache = MediaCache(
-    CacheConfig(basePath = context.cacheDir.resolve("mediacache").absolutePath)
-)
-
-// Fetch through the cache
-val result = cache.get("https://cdn.example.com/image.jpg")
-println(result.src)       // local file path
-println(result.fromCache) // true on subsequent calls
-
-// Stream video through ExoPlayer
-val factory = cache.dataSourceFactory(VideoDownloadMode.FULL)
-val player = ExoPlayer.Builder(context)
-    .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
-    .build()
-player.setMediaItem(MediaItem.fromUri(videoUrl))
-player.prepare()
-player.play()
-```
-
-### ExoPlayer Integration
-
-```kotlin
-// Full — download the entire file from byte 0 (default)
-val factory = cache.dataSourceFactory(VideoDownloadMode.FULL)
-
-// Progressive — download only what ExoPlayer reads
-val factory = cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
-```
-
-The `CacheDataSource` implements ExoPlayer's `DataSource` interface. In `open()`, it calls `requestRange` to trigger downloads through the C++ core. In `read()`, it uses the blocking reader which serves bytes from the in-memory TeeBuffer for freshly downloaded data (no disk round-trip) or falls back to the mmap-backed range store for previously cached data. In progressive mode, a `ProgressiveBufferController` monitors the player state and pauses/resumes downloads based on a duration-based sliding window (~30 seconds ahead of the playback position).
-
-### Full configuration surface (Android / Kotlin)
-
-The complete `CacheConfig` from `mediacache-android/.../MediaCache.kt`, with
-every field at its default and annotated.
-
-```kotlin
-import com.mediacache.*
-
-val cache = MediaCache(CacheConfig(
-    // ── Identity & location ─────────────────────────────────────────
-    basePath = context.cacheDir.resolve("mediacache").absolutePath,  // required
-
-    // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
-    layout = "mirror",                                  // "mirror" (default — slashes in cacheKey become folders) | "flat" | "hashed"
-    defaultNaming = "original",                         // "original" (default — URL/cacheKey basename) | "uuid" | "custom"
-
-    // ── Limits & strategy ───────────────────────────────────────────
-    maxSizeBytes = 500L * 1024 * 1024,                  // bytes
-    defaultStrategy = CacheStrategy.CACHE_FIRST,        // CACHE_FIRST | NETWORK_FIRST | STALE_WHILE_REVALIDATE | CACHE_ONLY | NETWORK_ONLY
-    defaultTTL = null,                                  // seconds; null = server headers; 0 = revalidate; >0 = explicit
-    maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
-    cleanupIntervalMs = 3_600_000L,
-    debug = false,
-    ignoreServerHeaders = false,
-
-    // ── Event throttling (source-side coalescing — see §"Throttling events") ─
-    downloadProgressIntervalMs = 100,                   // min ms between downloadProgress emits per key (0 = every HTTP chunk)
-    downloadProgressMinBytes = 0L,                      // min byte advance between downloadProgress emits (0 = disabled)
-    cacheProgressIntervalMs = 100,                      // min ms between cacheProgress (streamed-write) emits per key
-    cacheProgressMinBytes = 0L,                         // min byte advance between cacheProgress emits (0 = disabled)
-
-    // ── Retry policy (two independent lanes: HTTP + transport) ──────
-    retry = RetryConfig(
-        http = HttpRetryConfig(                         // OFF by default — explicit opt-in
-            enabled = false,
-            maxRetries = 3,
-            backoff = RetryBackoff.EXPONENTIAL,         // FIXED | EXPONENTIAL | LINEAR
-            backoffDelayMs = 1000,
-            maxBackoffDelayMs = 60_000,
-            backoffJitter = 0.2,
-            // perStatusCode = mapOf(429 to StatusCodeRetryConfig(retry = true, backoffMs = 5000, maxRetries = 10))
-        ),
-        transport = TransportRetryConfig(               // ON by default
-            enabled = true,
-            maxRetries = 3,                             // -1 = unbounded, 0 = off
-            waitForReconnect = true,                    // wait for online before retrying transport failures
-            reconnectWaitMs = -1,                       // -1 = unbounded
-            backoff = RetryBackoff.EXPONENTIAL,
-            backoffDelayMs = 1000,
-            maxBackoffDelayMs = 60_000,
-            backoffJitter = 0.2,
-        ),
-    ),
-
-    // ── Eviction ────────────────────────────────────────────────────
-    evictionPolicy = DecayEvictionPolicy(),             // also: LRUEvictionPolicy() / LFUEvictionPolicy() / native custom by name
-
-    // ── Sweeps ──────────────────────────────────────────────────────
-    proactiveSweep = ProactiveSweepConfig(),            // .enabled = false; .targetPercent = 50; .intervalHours = 24
-    idleCacheDecay = IdleCacheDecayConfig(),            // .enabled = false; .halfLifeDays = 7; .minBudgetBytes = 0; .sweepIntervalHours = 12
-    storagePressure = StoragePressureConfig(),          // .enabled = false; opt-in device-low-storage eviction (see § Storage Pressure Eviction)
-
-    // ── Video ───────────────────────────────────────────────────────
-    videoChunking = VideoChunkingConfig(),              // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
-
-    // ── Behaviour flags ─────────────────────────────────────────────
-    includeQueryString = true,
-    staleIfError = null,                                // serve EXPIRED bytes after a FAILED fetch — null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
-
-    // ── Signed URLs & plugins ───────────────────────────────────────
-    resolveSignedUrl = null,                            // SignedUrlResolver { key -> SignedUrlResult(url, expiresAt) }
-    plugins = emptyList()                               // listOf(NativeCustomCachePlugin("my-encrypt", mapOf("key" to 42)))
-))
-```
-
-### Per-request options (Android / Kotlin)
-
-Every field has a default; item-level `retry` sparse-merges per lane onto
-cache-level `retry`.
-
-```kotlin
-val result = cache.get(url, GetOptions(
-    strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.defaultStrategy
-    ttl = null,                                         // seconds; null = inherit
-    cacheKey = null,                                    // override derived key
-    ignoreServerHeaders = false,
-    tags = emptyList(),
-    headers = emptyMap(),
-    resolveSignedUrl = null,
-    pinned = false,                                     // survive eviction
-    includeQueryString = null,
-    retry = null,                                       // RetryConfig — sparse-merge per lane onto cache.retry
-    priority = DownloadPriority.NORMAL,                 // HIGH | NORMAL | LOW | BACKGROUND
-))
-```
-
-### Reading cached data directly (Android / Kotlin)
-
-`CachedMedia` exposes body readers that mirror the web / RN / Flutter API
-for non-media payloads. All four read the file at `result.src` synchronously
-on the calling thread — call them off the main thread.
-
-```kotlin
-val result = cache.get("https://api.example.com/config.json")
-
-val bytes: ByteArray = result.data()                       // raw bytes
-val body:  String    = result.text()                       // UTF-8 (override via charset arg)
-val obj:   JSONObject = result.json()                      // top-level object
-val arr:   JSONArray  = result.jsonArray()                 // top-level array
-```
-
-`json()` and `jsonArray()` throw `org.json.JSONException` on malformed input
-or shape mismatch (e.g. calling `json()` on an array body).
-
----
-
-## Quick Start — C++ (Desktop)
-
-Link against `libmediacache` and provide a `PlatformHttp` implementation (e.g. cURL).
-
-```cpp
-#include <mediacache/media_cache.h>
-#include "platform_http_curl.h"
-
-mediacache::MediaCacheConfig config;
-config.basePath = "/tmp/mediacache";
-config.maxSizeBytes = 100 * 1024 * 1024;
-config.maxConcurrentDownloads = 4;
-// Storage layout & filenaming — see §"Storage Layout & Filenaming"
-config.layout = mediacache::StorageLayout::Mirror;  // ::Mirror (default) | ::Flat | ::Hashed
-config.defaultNaming = "original";                  // "original" (default) | "uuid" | "custom"
-config.http = std::make_shared<CurlPlatformHttp>();
-
-mediacache::MediaCache cache(config);
-
-auto result = cache.get("https://cdn.example.com/image.jpg");
-std::cout << result.uri << " fromCache=" << result.fromCache << std::endl;
-
-// Events
-cache.on(mediacache::EventType::CacheHit, [](const mediacache::CacheEvent& e) {
-    std::cout << "Hit: " << e.key << " (" << e.sizeBytes << " bytes)" << std::endl;
-});
-
-// Stats
-auto stats = cache.stats();
-std::cout << "Entries: " << stats.entryCount
-          << " Usage: " << stats.usagePercent << "%" << std::endl;
-```
-
----
-
-## Quick Start — Electron
-
-media-cache works in Electron with no code changes. The **renderer process** is a full Chromium browser — use it exactly like the [Web Quick Start](#quick-start--web). The **main process** uses the filesystem storage adapter for persistent disk-backed caching:
+The Svelte binding has no context provider or registry: every store factory
+takes the cache instance as its first argument, so multi-cache is just
+passing whichever instance you mean. Keep your caches in a plain module and
+import them where needed:
 
 ```typescript
-// main.ts (Electron main process)
-import { app } from "electron";
-import { createMediaCache } from "media-cache";
-import { FilesystemStorageAdapter } from "media-cache/node";
-import { join } from "node:path";
-
-const cache = createMediaCache({
-  storage: new FilesystemStorageAdapter({
-    directory: join(app.getPath("userData"), "media-cache"),
-  }),
-  maxSizeBytes: 1024 * 1024 * 1024,
-  defaultStrategy: "cache-first",
-  serviceWorkerControlled: false,
-});
-
-const result = await cache.get("https://cdn.example.com/image.jpg");
+// caches.ts — a plain module is Svelte's "provider"
+export const thumbs = await createMediaCache({ name: "thumbs", storage, maxSizeBytes: 50 * 1024 * 1024 })
+export const videos = await createMediaCache({ name: "videos", storage, maxSizeBytes: 2 * 1024 * 1024 * 1024 })
 ```
 
-For IPC bridging between main and renderer, hybrid patterns, and a full feature compatibility matrix, see the **[Electron Guide](docs/electron-guide.md)**.
+```svelte
+<script>
+  import { createCachedMediaStore } from "media-cache/svelte"
+  import { thumbs, videos } from "./caches"
+
+  const thumb = createCachedMediaStore(thumbs, thumbnailUrl)
+  const movie = createCachedMediaStore(videos, videoUrl)
+</script>
+
+<img src={$thumb.src} />
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms angular -->
+
+### Angular — one injection token per cache
+
+The Angular binding is DI-based with no name registry: provide each cache
+under its own token and wrap each in its own `MediaCacheService`. Components
+pick a cache by injecting the matching service:
+
+```typescript
+import { Inject, Injectable, InjectionToken, NgModule } from "@angular/core"
+import { MediaCacheService } from "media-cache/angular"
+
+export const THUMBS = new InjectionToken<MediaCacheService>("THUMBS_CACHE");
+export const VIDEOS = new InjectionToken<MediaCacheService>("VIDEOS_CACHE");
+
+@NgModule({
+  providers: [
+    { provide: THUMBS, useValue: new MediaCacheService(thumbsCache) },
+    { provide: VIDEOS, useValue: new MediaCacheService(videosCache) },
+  ],
+})
+export class AppModule {}
+
+// In a component — inject whichever cache you mean
+@Injectable()
+export class GalleryComponent {
+  constructor(@Inject(THUMBS) private thumbs: MediaCacheService) {}
+  thumb$ = this.thumbs.watchMedia(this.thumbnailUrl);
+}
+```
+
+<!-- docs:/platforms -->
 
 ---
 
-## Third-Party Image Library Integration
+## Event System
 
-MediaCache can sit underneath popular image-loading libraries as the shared disk + network layer, while those libraries continue to handle memory caching, image processing, and UI integration. This gives you a single, unified disk cache for images *and* video — with TTL, eviction policies, offline support, and pinning — without losing the UX features of dedicated image libraries.
+Every cache operation fires a typed event. Subscribe with `on(type, callback)` — or `on(type, callback, options)` to throttle a noisy subscription's delivery (see [Throttling events](#throttling-events)) — on any platform. The event types and numeric IDs are consistent across JS, C++, and all native SDKs.
 
+### All 18 Event Types
+
+| # | Event | Fired When | Extra Payload |
+|---|-------|-----------|---------------|
+| 0 | `mediaRequested` | `get()` is called for a URL. | — |
+| 1 | `downloadStarted` | A network download begins. | — |
+| 2 | `downloadProgress` | Bytes received during a download. Coalesced per key by default (~100 ms), so it stays cheap under high chunk rates — see [Throttling events](#throttling-events). | `bytesReceived`, `totalBytes`, `percent` |
+| 3 | `downloadCompleted` | A download finishes successfully. | `sizeBytes` |
+| 4 | `downloadFailed` | A download fails (network error, HTTP error). | `reason` |
+| 5 | `downloadCancelled` | A download is cancelled by the caller. | — |
+| 6 | `cacheHit` | A request is served from cache. | `sizeBytes`, `latencyMs` |
+| 7 | `cacheMiss` | A request is not found in cache (triggers download). | — |
+| 8 | `cacheStored` | A new entry is written to the cache index. | `sizeBytes` |
+| 9 | `cacheEvicted` | An entry is evicted (LRU, LFU, Decay, or TTL). | `reason`, `freedBytes` |
+| 10 | `cacheExpired` | An entry's TTL has expired. | — |
+| 11 | `cacheInvalidated` | An entry is explicitly invalidated (by key, pattern, or tag). | `mode`, `pattern?`, `tags?` |
+| 12 | `cacheCleared` | The entire cache is cleared. | — |
+| 13 | `cacheSyncOrphaned` | A sync operation found an orphaned entry or file. | `key` (orphan key or path) |
+| 14 | `cacheSyncCompleted` | A sync operation completed. | `sizeBytes` (orphan count), `freedBytes` (removed count) |
+| 15 | `error` | A generic error occurred. | — |
+| 16 | `entryRevalidated` | An SWR background revalidation completed — fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `key`, `url` |
+| 17 | `cacheProgress` | Streamed bytes/ranges grew for a key (video streaming). Gated on a live listener and coalesced per key by default (~100 ms), so it stays cheap under high chunk rates — see [Throttling events](#throttling-events). | `bytesReceived` (cachedBytes), `totalBytes` (totalSize), `percent`, `ranges` (**per-subscription opt-in** — `includeRanges` on the web `StreamHandle.on`, default on; `wantsRanges` on the native SDKs, default off; the `onCacheProgress` buffer-bar helpers opt in for you) |
+
+### Subscribing
+
+The basic form takes a type and a callback. Each `on(...)` also accepts an
+optional third argument to throttle *that* subscription's delivery — see
+[Throttling events](#throttling-events).
+
+<!-- docs:tabs fences -->
+
+```typescript
+// Web / JS — also React Native / Capacitor
+const unsub = cache.on("downloadProgress", (event) => {
+  console.log(`${event.key}: ${event.percent}%`);
+});
+// later: unsub();
+
+// …or throttle this subscription (optional 3rd arg):
+const unsub2 = cache.on(
+  "downloadProgress",
+  (event) => console.log(`${event.key}: ${event.percent}%`),
+  { everyMs: 100, deltaPercent: 5 },
+);
 ```
-┌─────────────────────────────────────────┐
-│  UI Layer                               │
-│  Kingfisher / Glide / Coil / SDWebImage │
-│  memory cache, decoding, transitions    │
-├─────────────────────────────────────────┤
-│  Disk + Network Layer                   │
-│  MediaCache                             │
-│  TTL, eviction, offline, streaming      │
-└─────────────────────────────────────────┘
-```
-
-### Kingfisher (iOS) — zero-copy mmap + SWR
-
-[Kingfisher](https://github.com/onevcat/Kingfisher) exposes an `ImageDataProvider` protocol for custom data sources. Implement it once to route all image fetches through MediaCache with zero-copy mmap reads:
 
 ```swift
-import Kingfisher
+// iOS — MediaCacheKit
+let cancel = cache.on(.downloadProgress) { event in
+    print("\(event.key): \(event.percent)%")
+}
+```
+
+```kotlin
+// Android — mediacache-android
+cache.onEvent(EventType.DOWNLOAD_PROGRESS) { key, sizeBytes, percent ->
+    println("$key: $percent%")
+}
+```
+
+```dart
+// Flutter — polling-based event stream
+cache.eventStream().listen((event) {
+  print('${event.type}: ${event.key}');
+});
+```
+
+```c
+// C API
+mc_on_event(cache, 2 /* DownloadProgress */, my_callback, user_data);
+```
+
+<!-- docs:/tabs -->
+
+### Throttling events
+
+Some events fire far more often than a UI can consume — `downloadProgress` (per
+network chunk) and `cacheProgress` (per streamed range write) can emit hundreds
+of times per file. The cache throttles **event delivery** at two independent
+layers, with deliberately different defaults so the noisy events are tamed while
+discrete events are never silently dropped:
+
+- **Source-side coalescing — the defaults, always on for the two hot events.**
+  `downloadProgress` and `cacheProgress` are rate-limited *at the core*, per
+  key, before any bridge crossing, each defaulting to a **100 ms** interval
+  (config knobs `downloadProgressIntervalMs` / `cacheProgressIntervalMs`, plus
+  optional `downloadProgressMinBytes` / `cacheProgressMinBytes` byte gates). The
+  terminal tick (100 % / `downloadCompleted`) always flushes so the final value
+  is never lost. **Every other event type — `cacheStored`, `cacheEvicted`,
+  `downloadStarted`, `cacheHit`, … — is emitted immediately, never coalesced**,
+  so a consumer counting them sees *every* occurrence.
+- **Per-subscription `SubscribeOptions` — opt-in, off by default.** Any
+  `on(...)` / `handle.on(...)` subscription may additionally throttle its own
+  event delivery by passing
+  `{ everyMs, deltaPercent, deltaBytes, leading, trailing }`. This defaults to
+  **`everyMs: 0` (unthrottled) for every event type** and can be applied to
+  *any* event. Gates are OR-combined; terminal events
+  (`downloadCompleted` / `downloadFailed` / `downloadCancelled`) always bypass.
+- **Subscription-driven producer cadence — automatic, no config.** For the two
+  hot events, a subscription's **`everyMs`** doesn't just filter your callback —
+  it also *retunes the source*. The producer emits at the **finest `everyMs`
+  across all live observers** of that key (floored by the config default above),
+  and **relaxes back** as the fast observers unsubscribe. So a progress bar that
+  only needs ~2 fps (`{ everyMs: 500 }`) actually stops the core walking buffered
+  ranges / crossing the bridge 10× a second — not just a client-side drop. This
+  works from a plain `handle.on(...)` on every SDK (JS, React Native, Swift,
+  Kotlin, Capacitor, Flutter, and the web `StreamHandle` for `cacheProgress`) —
+  no C-ABI or native calls in your app code. Only `everyMs` feeds the producer;
+  `deltaPercent` / `deltaBytes` stay pure consumer-side filters.
+
+```typescript
+// Throttle THIS subscription's downloadProgress deliveries to ~10 fps,
+// or whenever the percentage jumps 5 points, whichever comes first.
+// `everyMs: 100` also retunes the producer down to ~10 fps for this key.
+const unsub = cache.on(
+  "downloadProgress",
+  (e) => setPercent(e.percent),
+  { everyMs: 100, deltaPercent: 5 },
+);
+```
+
+> **Throttling is latest-wins (lossy).** It suits progress bars, where you only
+> care about the most recent value. Applying it to a **discrete** event like
+> `cacheStored` drops intermediate occurrences — so only throttle an event when
+> that trade-off is what you want. By default, discrete events are unthrottled
+> (`everyMs: 0`) and every one is delivered.
+
+Net default: progress events arrive at ~10 fps, everything else is delivered in
+full — and you can tighten (or loosen) either via config or per subscription.
+
+### Awaiting a single event — `once()`
+
+Every SDK that has first-class async primitives exposes a Promise/coroutine/async companion to `on()` called `once()`. It resolves with the next matching event and auto-unsubscribes — so you can write linear "do X after Y happens" code without manual listener bookkeeping or timers.
+
+<!-- docs:tabs fences -->
+
+```typescript
+// Web / JS — also React Native / Capacitor
+try {
+  const event = await cache.once("downloadCompleted", { timeoutMs: 5_000 });
+  showToast(`Saved ${event.key}`);
+} catch (err) {
+  // Timed out or the AbortSignal fired.
+}
+
+// Optional AbortSignal — composes with the same controllers you use with fetch()
+const ctrl = new AbortController();
+const event = await cache.once("downloadCompleted", { signal: ctrl.signal });
+```
+
+```kotlin
+// Android — suspend fun, cooperative, non-blocking
+lifecycleScope.launch {
+    try {
+        val event = cache.once(
+            MediaCache.EventType.DOWNLOAD_COMPLETED,
+            timeoutMs = 5_000L
+        )
+        showToast("Saved ${event.key}")
+    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        // No event within 5s
+    }
+}
+// Cancelling the coroutine (e.g. screen closed) also unsubscribes.
+```
+
+```swift
+// iOS — async throws, structured concurrency
+Task {
+    do {
+        let event = try await cache.once(.downloadCompleted, timeoutMs: 5_000)
+        print("Saved \(event.key)")
+    } catch MediaCacheError.timeout {
+        // No event within 5s
+    } catch is CancellationError {
+        // Task was cancelled; listener already unsubscribed
+    }
+}
+```
+
+```dart
+// Flutter — already Promise-shaped via Stream
+final event = await cache
+    .eventStream()
+    .firstWhere((e) => e.type == CacheEventType.downloadCompleted)
+    .timeout(const Duration(seconds: 5));
+```
+
+<!-- docs:/tabs -->
+
+**Guarantees across all platforms:**
+- Non-blocking — JS/main-thread UI keeps running while awaiting.
+- Auto-unsubscribes on resolve, timeout, or cancellation. No listener leaks.
+- Uses the same native→SDK event bridge as `on()` — not a separate event source.
+- Cancellation is automatic: JS `AbortSignal`, Kotlin coroutine cancellation, and Swift `Task.cancel()` all unsubscribe the underlying listener.
+
+### Request Deduplication — and why events are **not** deduplicated
+
+The cache separates two concerns:
+
+1. **Work** (HTTP fetch, disk I/O): deduplicated. 5 concurrent `get()` calls for the same key trigger **1** network request and **1** disk write / read. Every caller shares the same in-flight promise/future and receives the same bytes. Cancellation is subscriber-aware — the fetch is only aborted when the last subscriber cancels.
+2. **Observability** (events, metrics): **not** deduplicated at the request/strategy level. 5 concurrent `get()` calls emit **5** `mediaRequested`, **5** `cacheHit`/`cacheMiss`, and `totalRequests` increments by 5.
+
+This split is deliberate. If a developer's UI accidentally requests the same image 3 times, they want their metrics and event stream to say "3 requests". Silently collapsing that to 1 event would hide the bug in their code while the cache was being helpful about the underlying work. Observability should reflect caller intent; work should reflect reality.
+
+Download-lifecycle events follow reality: **1** `downloadStarted`, **1** `downloadCompleted`, **1** `cacheStored` per actual HTTP round-trip, regardless of how many callers were waiting. So a burst of 5 concurrent misses on the same URL emits:
+
+```
+5× mediaRequested
+5× cacheMiss
+1× downloadStarted     ← one real fetch
+1× downloadCompleted   ← one real fetch
+1× cacheStored         ← one real disk write
+```
+
+Derived metrics (`totalRequests`, `cacheHits`, `cacheMisses`) follow the per-caller events automatically. `bytesDownloaded` follows the per-work events.
+
+> **Implementation status** (TEST_MATRIX §P1.5g): aligned.
+> - **Native C++** (`libmediacache`): `StrategyEngine::fetchAndStore` runs a shared-future leader gate per key — one HTTP fetch, one storage write, one `DownloadStarted`/`DownloadCompleted`/`CacheStored` event per real round-trip. `MediaRequested`, `CacheHit`, `CacheMiss` are emitted in the per-caller frame and stay K-counted.
+> - **JS core** (`packages/media-cache`): `MediaCache.get` emits `mediaRequested` before the queue, `resolveWithStrategy` runs per-caller for the cache-read / hit-miss decision, and `fetchAndStore` routes only its fetch-and-store body through `DownloadQueue.enqueue` for coalescing. K concurrent gets on a warm key emit K `cacheHit`. K concurrent gets on a cold key emit K `cacheMiss` + 1 `downloadStarted`/`downloadCompleted`/`cacheStored`.
+> - **Framework bridges** (React Native, Capacitor, Flutter) are thin pass-throughs — they surface whatever the native layer emits, refcounted so one native event delivers once per JS subscriber.
+
+<!-- docs:platforms react-native -->
+
+### React Native events
+
+Events work via the NativeModule bridge:
+
+```typescript
+const unsub = cache.on("downloadProgress", (event) => {
+  console.log(`${event.key}: ${event.percent}%`);
+});
+// later: unsub();
+```
+
+#### Awaiting a single event with `once()`
+
+When you need to wait for one specific event — e.g. to show a "Download complete" toast, chain a follow-up request, or gate a UI transition — use the Promise-based `once()` companion instead of wiring up `on()` + a manual timeout:
+
+```typescript
+try {
+  const event = await cache.once("downloadCompleted", { timeoutMs: 5_000 });
+  showToast(`Saved ${event.key} (${event.sizeBytes} bytes)`);
+} catch (err) {
+  // Throws "once("downloadCompleted") timed out after 5000ms" if the event
+  // never fires. Listener is auto-unsubscribed either way.
+}
+```
+
+`once()` also accepts an `AbortSignal` so it composes with the same `AbortController` you already use for `fetch()`:
+
+```typescript
+const ctrl = new AbortController();
+navigation.addListener("blur", () => ctrl.abort()); // user left the screen
+
+try {
+  const event = await cache.once("downloadCompleted", { signal: ctrl.signal });
+  // …
+} catch (err) {
+  // Throws "once() aborted" when the signal fires.
+}
+```
+
+Behaviour:
+- Subscribes via the same native→JS event bridge as `on()` — no polling, no extra listener on the native side.
+- Auto-unsubscribes on first matching event, timeout, or abort (so it cannot leak).
+- Non-blocking: the JS/UI thread continues running while you `await` the promise.
+- Same signature is available on the JS core (`media-cache`) and on the React Native `MediaCacheBackend`.
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ionic -->
+
+### Capacitor events
+
+```typescript
+const { listenerId } = await MediaCache.on({
+  cacheId,
+  eventType: 'downloadProgress',
+});
+
+// Listen via Capacitor's event system
+MediaCache.addListener('MediaCacheEvent', (event) => {
+  if (event.cacheId === cacheId) {
+    console.log(`${event.key}: ${event.percent}%`);
+  }
+});
+
+// Cleanup
+await MediaCache.removeListener({ cacheId, listenerId });
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms js -->
+
+### State Adapters (JS)
+
+The JS event system integrates with popular state management libraries via `CacheStore` — a framework-agnostic observable store that maintains an immutable snapshot updated on every event:
+
+| Adapter | Import | Integration |
+|---------|--------|-------------|
+| **React** | `media-cache/react` | `useCachedMedia()` hook, `useSyncExternalStore` compatible |
+| **Redux** | `state-adapters.ts` | `createReduxBinding()` — dispatches granular actions per event type, `mediaCacheReducer` |
+| **Zustand** | `state-adapters.ts` | `createZustandSlice()` — shallow-merges only changed fields |
+| **MobX** | `state-adapters.ts` | `createMobxBinding()` — updates individual observable properties |
+| **Vue / Vuex** | `media-cache/vue` | `createCachePlugin()`, `createVuexPlugin()` with namespaced mutations |
+| **Vue / Pinia** | `media-cache/vue` | `createPiniaCacheStore()` with computed getters |
+| **Svelte** | `media-cache/svelte` | `createCachedMediaStore()` readable store, `cachedSrc` action |
+| **Angular** | `media-cache/angular` | `MediaCacheService` with `CacheObservable<T>`, injection token |
+| **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `createVideoStream()`, `createCacheState()` reactive primitives, `CachedImage`, `CachedVideo`, `StreamingVideo`, `CacheBufferBar` components |
+| **Preact** | `media-cache/preact` | Preact-compatible hooks + `CachedImage`, `CachedVideo`, `StreamingVideo`, `CacheBufferBar` components |
+
+**Not yet bundled, but trivial to wire up via the generic `CacheStore` interface:** Jotai, Valtio, Recoil, Effector, XState, nano-stores. The pattern is the same as Redux/Zustand/MobX — subscribe to `cacheStore.subscribe(...)`, read from `cacheStore.getSnapshot()`, and mirror the snapshot (or a selected slice of it) into your target store. The adapters in `state-adapters.ts` are ~20–40 lines each and serve as reference implementations.
+
+On native platforms, the C++ `EventEmitter` fires the same events. Native SDKs expose `on(eventType, callback)` which bridges to Swift closures, Kotlin lambdas, Dart streams, or Capacitor plugin events.
+
+#### React Native + Native Backend
+
+When using the C++ native backend on iOS/Android, the cache index lives in native memory. `createBackendCacheStore()` bridges native events to the same `CacheStore` / `CacheSnapshot` contract used by all JS state adapters. Entries are keyed by cache key (`Record<string, StoreEntry>`) and updated incrementally via `getEntry(key)` on mutation events — only the affected entry crosses the bridge, not the full index.
+
+**`useCachedEntry` — smart resolve hook** (recommended for images/files):
+
+```tsx
+import { createNativeBackend } from "media-cache-react-native";
+import { createBackendCacheStore, useCachedEntry } from "media-cache/react-native";
+
+const backend = createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 });
+const store = createBackendCacheStore(backend);
+
+function CachedImage({ url }: { url: string }) {
+  const { uri, resolveStatus, progress, error } = useCachedEntry(store, url);
+
+  if (resolveStatus === "error") return <Text>{error}</Text>;
+  if (resolveStatus === "resolving") return <Progress value={progress} />;
+  if (uri) return <Image source={{ uri }} />;
+  return null;
+}
+```
+
+One `backend.get()` call per URL. Subsequent renders with the same URL return from the store with zero bridge crossings. The hook auto-triggers `store.resolve()` on mount — no manual fetching needed.
+
+**With signed URLs** (S3, CloudFront, etc.):
+
+```tsx
+function SecureImage({ assetKey }: { assetKey: string }) {
+  // assetKey is the cache key — e.g. "user-avatars/alice", "products/hero-banner"
+  const entry = useCachedEntry(store, assetKey, {
+    resolveSignedUrl: async (key) => {
+      const res = await fetch(`/api/signed-url?key=${key}`);
+      const { url, expiresAt } = await res.json();
+      return { url, expiresAt };
+    },
+  });
+
+  if (entry.src) return <Image source={{ uri: entry.src }} />;
+  return <ActivityIndicator />;
+}
+```
+
+The second argument to `useCachedEntry` is the cache key — any stable identifier for the asset. The `resolveSignedUrl` callback hits your backend to obtain a short-lived download URL from S3/CloudFront/GCS. On 403 errors, the resolver is called again automatically.
+
+**Plain hooks** (zero dependencies):
+
+```tsx
+import { useCacheState } from "media-cache/react-native";
+
+function CacheStats() {
+  const { metrics, entries, downloads } = useCacheState(store);
+  return (
+    <View>
+      <Text>Hit rate: {(metrics.hitRate * 100).toFixed(1)}%</Text>
+      <Text>Entries: {Object.keys(entries).length}</Text>
+      <Text>Active downloads: {Object.keys(downloads).length}</Text>
+    </View>
+  );
+}
+```
+
+**Zustand** — shallow-merges only changed fields:
+
+```ts
+import { create } from "zustand";
+import { createBackendCacheStore } from "media-cache/react-native";
+import { createZustandSlice } from "media-cache";
+
+const store = createBackendCacheStore(backend);
+
+const useAppStore = create((set) => ({
+  ...createZustandSlice(store)(set),
+  // ...other slices
+}));
+
+// In a component — only re-renders when entries change
+function EntryList() {
+  const entries = useAppStore((s) => s.cacheEntries);
+  return Object.values(entries).map((e) => <Text key={e.key}>{e.key} ({e.size} B)</Text>);
+}
+```
+
+**Redux Toolkit** — granular actions per event type:
+
+```ts
+import { configureStore, combineReducers } from "@reduxjs/toolkit";
+import { createBackendCacheStore } from "media-cache/react-native";
+import { createReduxBinding, mediaCacheReducer } from "media-cache";
+
+const store = createBackendCacheStore(backend);
+
+const reduxStore = configureStore({
+  reducer: combineReducers({
+    mediaCache: mediaCacheReducer,
+  }),
+});
+
+const binding = createReduxBinding(store);
+binding.syncToRedux(reduxStore.dispatch);
+```
+
+**Factory shorthand** — `createStore: true` returns both backend and store:
+
+```ts
+import { createReactNativeCache, createJSBackend } from "media-cache/react-native";
+import { createNativeBackend } from "media-cache-react-native";
+
+const { backend, store } = createReactNativeCache({
+  createStore: true,
+  backends: {
+    ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+    android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
+    default: createJSBackend({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
+  },
+});
+```
+
+<!-- docs:/platforms -->
+
+---
+
+## Retry & Network Reconnect
+
+One `RetryConfig` at the cache level (`CacheConfig.retry`) or per request
+(`GetOptions.retry`), composed of two independent lane objects: `http` and
+`transport`. Item-level fields sparse-merge **per lane** onto the cache-level
+policy, so anything you leave `null` / `undefined` inherits the cache default
+for that lane.
+
+### Two-lane model
+
+Retry is split into two fully independent lanes so you never confuse "server
+returned an error" with "phone has no signal". Each lane has its own `enabled`
+switch, its own retry budget, and its own backoff curve:
+
+- **`http` lane** — status code `> 0` (e.g. `500`, `429`). **Disabled by
+  default**: server errors are **not** blindly retried. Opt in explicitly via
+  `http.enabled: true` (with `http.maxRetries`, default `3` once enabled) or
+  open individual codes via `http.perStatusCode`.
+- **`transport` lane** — status code `== 0` (DNS, TCP reset, timeout, offline).
+  **Enabled by default** with `waitForReconnect: true`, `reconnectWaitMs: -1`
+  (unbounded patience for an `online` event) and `maxRetries: 3` (bounded total
+  retry attempts). Downloads pause while offline and resume the instant the
+  network comes back, but a persistently failing transport (e.g. CORS refused,
+  dead host) can't spin an unbounded retry loop.
+
+Each lane carries its own backoff controls (`backoff`, `backoffDelayMs`,
+`maxBackoffDelayMs`, `backoffJitter`). Backoff sleeps and reconnect waits are fully
+interruptible — cancelling or destroying the cache unblocks every worker immediately.
+
+### How it works
+
+1. **`DownloadManager::executeDownload`** drives the HTTP lane: counts attempts,
+   consults `http.perStatusCode`, computes delay via
+   `RetryPolicy::computeBackoffDelay(policy.http, attempt, statusCode)`, then sleeps
+   on a shared condition variable so `cancel()` / `stop()` wakes it up.
+2. **`ConnectivityObserver`** drives the transport lane: on a status-zero failure
+   the worker optionally waits for an `online` event (`waitForOnline(timeoutMs,
+   isCancelled)`) before applying the backoff sleep. Platform bridges push real
+   connectivity into the observer (`NWPathMonitor` on iOS, `ConnectivityManager`
+   on Android, `navigator.onLine` on web).
+3. **Retry events** (`scheduled`, `reconnectWaiting`, `reconnectResumed`,
+   `reconnectTimeout`, `exhausted`) are emitted on every transition so your UI can
+   show "Waiting for network…" / "Retrying in 4 s" spinners without guesswork.
+
+#### Transport-lane decision matrix
+
+`transport.maxRetries` is the **single bound** for transport-lane retries.
+`transport.waitForReconnect` only controls whether the engine waits for an
+`online` event between retries; it never disables retries on its own. To
+disable the transport lane entirely, set `transport.enabled: false` or
+`transport.maxRetries: 0`.
+
+| `waitForReconnect` | observer wired? | runtime online? | behaviour                                         |
+|--------------------|-----------------|-----------------|---------------------------------------------------|
+| `true` (default)   | yes             | no (offline)    | wait for `online` (up to `reconnectWaitMs`) → backoff → retry |
+| `true`             | yes             | yes             | backoff → retry                                   |
+| `true`             | no              | n/a             | backoff → retry (no online-wait fallback)         |
+| `false`            | n/a             | n/a             | backoff → retry (skip online-wait)                |
+
+In every case the loop is bounded by `transport.maxRetries` (default `3`,
+`-1` for unbounded). The backoff sleep between retries uses the transport
+lane's own `backoff*` curve and prevents thundering on reconnect storms.
+
+### Configuration shape
+
+All platforms use the same field names (TypeScript style):
+
+**`retry.http`** — HTTP-error lane:
+
+| Field               | Type                                    | Default             |
+|---------------------|-----------------------------------------|---------------------|
+| `enabled`           | `boolean`                               | `false` (opt-in)    |
+| `maxRetries`        | `number`                                | `3` (once enabled)  |
+| `backoff`           | `'fixed' \| 'exponential' \| 'linear'`  | `'exponential'`     |
+| `backoffDelayMs`    | `number` (ms)                           | `1000`              |
+| `maxBackoffDelayMs` | `number` (ms)                           | `60_000`            |
+| `backoffJitter`     | `number` (0..1)                         | `0.2`               |
+| `perStatusCode`     | `Record<number, StatusCodeRetryConfig>` | `{}`                |
+
+**`retry.transport`** — connectivity lane:
+
+| Field               | Type                                    | Default             |
+|---------------------|-----------------------------------------|---------------------|
+| `enabled`           | `boolean`                               | `true`              |
+| `maxRetries`        | `number` (`-1` = unbounded, `0` = off)  | `3`                 |
+| `waitForReconnect`  | `boolean`                               | `true`              |
+| `reconnectWaitMs`   | `number` (ms, `-1` = unbounded)         | `-1`                |
+| `backoff`           | `'fixed' \| 'exponential' \| 'linear'`  | `'exponential'`     |
+| `backoffDelayMs`    | `number` (ms)                           | `1000`              |
+| `maxBackoffDelayMs` | `number` (ms)                           | `60_000`            |
+| `backoffJitter`     | `number` (0..1)                         | `0.2`               |
+
+### Examples
+
+<!-- docs:platforms ios -->
+
+**Swift (iOS)**
+
+```swift
+let config = CacheConfig(
+    retry: RetryConfig(
+        http: HttpRetryConfig(
+            enabled: true,
+            maxRetries: 5,
+            backoff: .exponential,
+            backoffDelayMs: 1000,
+            backoffJitter: 0.2,
+            perStatusCode: [
+                429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10),
+                403: StatusCodeRetryConfig(retry: true),
+                500: StatusCodeRetryConfig(retry: false),
+            ]
+        ),
+        transport: TransportRetryConfig(
+            waitForReconnect: true,
+            reconnectWaitMs: -1
+        )
+    )
+)
+let cache = MediaCache(config: config)
+
+// Per-request override (sparse-merged per lane onto the cache default)
+try cache.get(url, options: GetOptions(
+    retry: RetryConfig(http: HttpRetryConfig(maxRetries: 2))
+))
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms android -->
+
+**Kotlin (Android)**
+
+```kotlin
+val config = CacheConfig(
+    basePath = basePath,
+    retry = RetryConfig(
+        http = HttpRetryConfig(
+            enabled = true,
+            maxRetries = 5,
+            backoff = RetryBackoff.EXPONENTIAL,
+            backoffDelayMs = 1000,
+            backoffJitter = 0.2,
+            perStatusCode = mapOf(
+                429 to StatusCodeRetryConfig(retry = true, backoffMs = 5000, maxRetries = 10),
+                500 to StatusCodeRetryConfig(retry = false),
+            ),
+        ),
+        transport = TransportRetryConfig(
+            waitForReconnect = true,
+            reconnectWaitMs = -1,
+        ),
+    ),
+)
+val cache = MediaCache(config)
+cache.get(url, GetOptions(retry = RetryConfig(http = HttpRetryConfig(maxRetries = 2))))
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms js -->
+
+**TypeScript (JS / Web / Capacitor)**
+
+```ts
+const cache = createMediaCache({
+  retry: {
+    http: {
+      enabled: true,
+      maxRetries: 5,
+      backoff: 'exponential',
+      backoffDelayMs: 1000,
+      backoffJitter: 0.2,
+      perStatusCode: {
+        429: { retry: true, backoffMs: 5000, maxRetries: 10 },
+        403: { retry: true },
+        500: { retry: false },
+      },
+    },
+    transport: {
+      waitForReconnect: true,
+      reconnectWaitMs: -1,
+    },
+  },
+});
+
+await cache.get(url, { retry: { http: { maxRetries: 2 } } });
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms react-native -->
+
+**TypeScript (React Native — `media-cache-react-native`)**
+
+The `RetryConfig` matches the web shape and `StatusCodeRetryConfig` is
+the same 3-field override (`retry` / `backoffMs` / `maxRetries`) used by every
+other binding — the C++ core only consumes those three keys per-status, so
+fields like `backoff` or `backoffJitter` only make sense on the parent
+`HttpRetryConfig`.
+
+```ts
+import { createNativeBackend } from "media-cache-react-native";
+
+createNativeBackend({
+  retry: {
+    http: {
+      enabled: true,
+      maxRetries: 5,
+      backoff: 'exponential',
+      backoffDelayMs: 1000,
+      backoffJitter: 0.2,
+      perStatusCode: {
+        "429": { retry: true, backoffMs: 5000, maxRetries: 10 },
+        "403": { retry: true },
+        "500": { retry: false },
+      },
+    },
+    transport: {
+      waitForReconnect: true,
+      reconnectWaitMs: -1,
+    },
+  },
+});
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms flutter -->
+
+**Dart (Flutter)**
+
+`StatusCodeRetryConfig` is the same 3-field override used by every other
+binding (`retry`, `backoffMs`, `maxRetries`).
+
+```dart
+final cache = await MediaCache.init(CacheConfig(
+  basePath: path,
+  retry: RetryConfig(
+    http: HttpRetryConfig(
+      enabled: true,
+      maxRetries: 5,
+      backoff: RetryBackoff.exponential,
+      backoffDelayMs: 1000,
+      backoffJitter: 0.2,
+      perStatusCode: const {
+        429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10),
+        500: StatusCodeRetryConfig(retry: false),
+      },
+    ),
+    transport: TransportRetryConfig(
+      waitForReconnect: true,
+      reconnectWaitMs: -1,
+    ),
+  ),
+));
+```
+
+<!-- docs:/platforms -->
+
+### Retry events
+
+Subscribe to structured lifecycle events for UI feedback:
+
+```ts
+await cache.get(url, {
+  retry: {
+    http: { enabled: true, maxRetries: 3 },
+    onEvent: (ev) => {
+      switch (ev.kind) {
+        case 'scheduled':          /* "Retrying in 4 s…" */ break;
+        case 'reconnectWaiting':   /* "Waiting for network…" */ break;
+        case 'reconnectResumed':   /* clear the banner */ break;
+        case 'reconnectTimeout':   /* `reconnectWaitMs` elapsed without an online event */ break;
+        case 'exhausted':          /* final failure (HTTP cap or `transport.maxRetries` reached) */ break;
+      }
+    },
+  },
+});
+```
+
+The same events fire through `DownloadManager::setRetryEventCallback` on native.
+
+<!-- docs:platforms hybrid flutter -->
+
+### Bridge representation
+
+Complex retry configs cross the C ABI as a single JSON string
+(`mc_config_t::retry_config_json` / `mc_get_options_t::retry_config_json`),
+decoded by the shared helper `mediacache::parseRetryPolicyJson` in every native
+bridge. This keeps the C API ABI-stable as fields are added and lets every SDK
+round-trip the same schema.
+
+<!-- docs:/platforms -->
+
+---
+
+## Networking & HTTP Adapters
+
+MediaCache never hard-wires an HTTP client. Each core exposes one injection
+point:
+
+- **JS core** — the `request` config option: any `(url, init?) => Promise<Response>`
+  function (defaults to `globalThis.fetch`).
+- **C++ core** — the `PlatformHttp` interface: `URLSessionPlatformHttp` on
+  iOS/macOS and `OkHttpPlatformHttp` on Android are built into the SDKs
+  (streaming delegates, no full-response buffering); desktop hosts provide
+  their own (e.g. cURL). See [PlatformHttp Interface](#platformhttp-interface).
+
+The rest of this section covers the JS core's `request` fetcher.
+
+### The Fetcher interface
+
+```typescript
+type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
+```
+
+Any function matching the standard `fetch` signature works. The library passes
+`RequestInit` options (headers, abort `signal`, method) and expects a standard
+`Response` back. If your HTTP library doesn't return `Response` objects
+natively, wrap it to construct one.
+
+### Default fetch + headers
+
+If you don't provide `request`, `globalThis.fetch` is used. The `headers`
+config option adds default headers to every request; per-request headers merge
+on top via `cache.get(url, { headers })`:
+
+```typescript
+const cache = createMediaCache({
+  storage: new IndexedDBStorageAdapter(),
+  headers: {
+    Authorization: "Bearer my-token",
+    "X-App-Version": "2.1.0",
+  },
+});
+```
+
+<!-- docs:platforms js -->
+
+### axios
+
+```typescript
+import axios from "axios";
+
+const api = axios.create({
+  baseURL: "https://cdn.example.com",
+  headers: { Authorization: "Bearer my-token" },
+  timeout: 30000,
+});
+
+const cache = createMediaCache({
+  storage: new IndexedDBStorageAdapter(),
+  request: async (url, init) => {
+    const response = await api.get(url, {
+      headers: init?.headers
+        ? Object.fromEntries(new Headers(init.headers).entries())
+        : undefined,
+      signal: init?.signal,
+      responseType: "arraybuffer",   // binary data must stay binary
+    });
+    return new Response(response.data, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: new Headers(
+        typeof response.headers?.toJSON === "function"
+          ? response.headers.toJSON()
+          : response.headers
+      ),
+    });
+  },
+});
+```
+
+Axios interceptors (auth refresh, logging) still fire; `init?.signal` passes
+through for cancellation.
+
+### ky
+
+```typescript
+import ky from "ky";
+
+const api = ky.create({
+  prefixUrl: "https://cdn.example.com",
+  headers: { Authorization: "Bearer my-token" },
+});
+
+const cache = createMediaCache({
+  storage: new IndexedDBStorageAdapter(),
+  request: (url, init) => api.get(url, { headers: init?.headers, signal: init?.signal }),
+});
+```
+
+ky returns a standard `Response` — no wrapping needed. If you use both ky's
+retry and MediaCache's [retry](#retry--network-reconnect), disable one to
+avoid double-retrying.
+
+<!-- docs:/platforms -->
+
+### Dynamic auth headers
+
+When tokens rotate (refresh flows), inject them per request — this pattern
+works with any HTTP library:
+
+```typescript
+const cache = createMediaCache({
+  storage: new IndexedDBStorageAdapter(),
+  request: async (url, init) => {
+    const token = await getLatestAuthToken();   // your auth logic
+    return fetch(url, {
+      ...init,
+      headers: {
+        ...Object.fromEntries(new Headers(init?.headers).entries()),
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  },
+});
+```
+
+<!-- docs:platforms react-native electron -->
+
+### React Native & Node
+
+React Native's global `fetch` works out of the box — no config needed; wrap it
+as above for auth. Node.js 18+ (and Electron 25+) also ship a global `fetch`
+via undici; on older Node pass `request: fetch` from `node-fetch` or `undici`
+explicitly:
+
+```typescript
+import { createMediaCache } from "media-cache";
+import { FilesystemStorageAdapter } from "media-cache/node";
+
+const cache = createMediaCache({
+  storage: new FilesystemStorageAdapter({ directory: "/tmp/media-cache" }),
+  // request: fetch,   // only needed on Node < 18
+});
+```
+
+<!-- docs:/platforms -->
+
+### Adapter rules of thumb
+
+1. **One fetcher per cache instance** — different networking for different
+   caches means separate `createMediaCache` calls.
+2. **Pass the `Range` header through** — resumable downloads and streaming
+   depend on it; don't strip or override `init.headers`.
+3. **Pass `init?.signal` through** — it powers cancellation and timeouts.
+4. **Return raw binary** — the body must be the raw bytes
+   (`responseType: "arraybuffer"` on axios and friends), never parsed JSON.
+5. **Return non-ok `Response`s, don't throw** — MediaCache needs the status
+   code for its [retry](#retry--network-reconnect) and error handling; only
+   transport-level failures should reject.
+
+---
+
+## Cache Invalidation
+
+Four ways to remove or refresh entries, on every platform: **by key**, **by
+tag**, **everything at once**, and (JS core) **by pattern**. Invalidation is
+unconditional — unlike eviction it ignores TTL, pinning, and policy scoring;
+if you name an entry, it goes.
+
+| Operation | What it does | Platforms |
+|---|---|---|
+| `invalidate(key)` | Delete one entry (bytes + index record). The JS core also accepts `{ mode: "soft" }` — mark the entry stale instead of deleting, so the next `get()` revalidates while stale-while-revalidate can still serve it. | All (`soft` mode: JS core) |
+| `invalidateByTag(tag)` | Delete every entry carrying the tag (assigned via the per-request `tags` option). Returns the number of entries removed. | All |
+| `invalidateByPattern(pattern)` | Delete every entry whose key matches a string prefix or `RegExp`. | JS core |
+| `delete(key)` / `deleteMany(keys)` | Alias for hard-invalidating one/many known keys (no URL→key derivation). | JS core |
+| `clear()` | Delete everything — bytes, index, stats. | All |
+
+<!-- docs:tabs fences -->
+
+```typescript
+// Web / JS — hard delete, soft (revalidate) delete, pattern, tag, all
+await cache.invalidate("https://cdn.example.com/image.jpg");
+await cache.invalidate("https://cdn.example.com/config.json", { mode: "soft" });
+await cache.invalidateByPattern(/^https:\/\/cdn\.example\.com\/avatars\//);
+const n = await cache.invalidateByTag("user-avatars");   // → entries removed
+await cache.clear();
+```
+
+```swift
+// iOS
+cache.invalidate("https://cdn.example.com/image.jpg")
+let n = cache.invalidateByTag("user-avatars")
+cache.clear()
+```
+
+```kotlin
+// Android
+cache.invalidate("https://cdn.example.com/image.jpg")
+val n = cache.invalidateByTag("user-avatars")
+cache.clear()
+```
+
+```dart
+// Flutter
+await cache.invalidate('https://cdn.example.com/image.jpg');
+final n = await cache.invalidateByTag('user-avatars');
+await cache.clear();
+```
+
+```typescript
+// Ionic / Capacitor
+await MediaCache.invalidate({ cacheId, key: 'image.jpg' });
+await MediaCache.invalidateByTag({ cacheId, tag: 'user-avatars' });
+await MediaCache.clear({ cacheId });
+```
+
+<!-- docs:/tabs -->
+
+**Tag your writes, invalidate your reads.** Tags are the workhorse here: tag
+every request belonging to a user/session/screen (`tags: ["user-123"]`), then
+one `invalidateByTag("user-123")` on logout removes exactly that slice of the
+cache — no key bookkeeping.
+
+**Observability:** each invalidation emits a `cacheInvalidated` event (with the
+`mode`), and `clear()` emits `cacheCleared` — subscribe via the
+[Event System](#event-system) to keep UI or state stores in sync.
+
+For *policy-driven* removal (size budgets, TTL expiry, decay), see
+[Eviction & Expiry](#eviction--expiry) — invalidation and eviction share the
+delete machinery but are triggered differently. To refresh a signed URL rather
+than the cached bytes, nothing is needed — the resolver re-mints automatically
+on expiry or `403` (see [Signed URLs & Custom Cache Keys](#signed-urls--custom-cache-keys)).
+
+---
+
+## Metrics & Observability
+
+Every cache keeps a running **metrics snapshot** with the same 16 fields on
+every platform — collected by the JS core on web and the C++
+`MetricsCollector` everywhere else, so dashboards built against one platform
+read identically on all of them.
+
+| Field | Meaning |
+|---|---|
+| `totalRequests` / `cacheHits` / `cacheMisses` | Request counters across all strategies |
+| `hitRate` | `cacheHits / totalRequests` (0–1) |
+| `totalBytesDownloaded` / `totalBytesServedFromCache` | Byte counters for network vs cache serving |
+| `bandwidthSaved` / `bandwidthSavedPercent` | Bytes served from cache; share of all bytes served (0–1) |
+| `avgCacheLatencyMs` / `avgNetworkLatencyMs` | Mean serve latency per source |
+| `totalErrors` / `totalRetries` / `failedDownloads` | Failure + [retry](#retry--network-reconnect) counters |
+| `activeDownloads` / `queuedDownloads` / `completedDownloads` | Live download-queue gauges |
+
+<!-- docs:tabs fences -->
+
+```typescript
+// Web / JS — synchronous snapshot
+const m = cache.getMetrics();
+console.log(`hit rate ${(m.hitRate * 100).toFixed(1)}%`,
+            `saved ${m.bandwidthSaved} bytes (${(m.bandwidthSavedPercent * 100).toFixed(1)}%)`);
+```
+
+```swift
+// iOS
+let m = cache.metrics
+print("Hit rate: \(m.hitRate)")
+print("Bandwidth saved: \(m.bandwidthSaved) bytes")
+print("Avg cache latency: \(m.avgCacheLatencyMs)ms")
+```
+
+```kotlin
+// Android
+val m = cache.metrics()
+println("Hit rate: ${m.hitRate}")
+println("Bandwidth saved: ${m.bandwidthSaved}")
+```
+
+```dart
+// Flutter
+final m = await cache.metrics();
+print('Hit rate: ${m.hitRate}');
+```
+
+```typescript
+// React Native
+const m = await cache.metrics();
+```
+
+```typescript
+// Ionic / Capacitor
+const m = await MediaCache.getMetrics({ cacheId });
+```
+
+```c
+// C API
+mc_metrics_t m = mc_get_metrics(cache);
+```
+
+<!-- docs:/tabs -->
+
+Alongside the snapshot: **`cache.stats()`** answers the storage question
+(`totalFiles` / `totalSize` / `maxSize` — what's on disk right now, used by
+quota UIs), while metrics answer the behavior question (how well is the cache
+performing). For *push*-style observability — feeding live dashboards, logging
+failures, tracking per-key progress — subscribe to the 18 events in the
+[Event System](#event-system) (`cacheHit`, `cacheMiss`, `downloadFailed`,
+`retryScheduled`, `cacheEvicted`, …) or bind a state adapter
+([Redux / Zustand / MobX / Vuex / Pinia](#state-adapters-js)) and read the
+live snapshot from your store. Metrics are in-memory and reset with the
+process; persist them yourself if you need history across launches.
+
+---
+
+## Eviction & Expiry
+
+MediaCache supports pluggable eviction policies. The eviction policy is an **object** that you pass at configuration time — just like `storage`. Three built-in policies are provided, and you can implement the `EvictionPolicy` interface to create your own.
+
+All policies share the same two-phase eviction cycle:
+
+1. **Phase 1** -- Remove TTL-expired entries. Entries with revalidation tokens (`ETag` / `Last-Modified`) are kept so the next access can 304-revalidate cheaply; they still count toward the size budget and can be reclaimed by Phase 2 under pressure.
+2. **Phase 2** -- If still over `maxSizeBytes`, evict by policy sort order until under budget.
+
+**When each phase runs:**
+
+| Path | Phase 1 (expired reap) | Phase 2 (size reclaim) |
+|---|---|---|
+| Hot path (`cache.get()` / `getAsync()` returns) | **No** — expired entries are kept so `stale-while-revalidate` can serve them stale + revalidate in the background | Yes — `enforceSizeLimit()` runs synchronously if the cache is over budget |
+| Streaming writes (`stream()` / native streaming session) | **No** | Yes — `enforceSizeLimit()` runs (throttled) as streamed chunks land, so long streams can't blow past `maxSizeBytes`; the in-flight key being streamed is protected from its own eviction |
+| Per-key lazy check before a non-SWR read | Yes — `checkAndEvict(key)` reaps an expired entry without revalidation tokens before cache-first / network-first / cache-only read it | No |
+| Background sweep (proactive + idle, on a timer) | Yes — `runBackgroundSweep()` + `runIdleSweep()` reap truly-dead expired entries | Yes — when over budget or the idle budget shrinks |
+| Explicit `cache.clear()` / `cache.invalidate(key)` | — | — (deletes unconditionally) |
+
+This split is deliberate: the SWR 3-state model (see *Reactive Stale-While-Revalidate*) relies on expired entries staying in the index so a subsequent SWR request can serve them immediately while revalidating in the background. The full two-phase cycle still runs on the background sweep, so expired entries without revalidation tokens don't accumulate forever.
+
+### Built-in Eviction Policies
+
+| Policy | Class | Eviction order | Best for |
+|--------|-------|---------------|----------|
+| **LRU** | `LRUEvictionPolicy` | Least recently accessed first | Simple, predictable, zero overhead |
+| **LFU** | `LFUEvictionPolicy` | Least frequently accessed first | Workloads with permanently popular items |
+| **Decay** (default) | `DecayEvictionPolicy` | Lowest decay score first | General-purpose, adapts to changing usage patterns |
+
+**Decay** balances how recently *and* how often an item was used. Items that haven't been accessed in a while gradually lose priority, even if they were popular before. **LRU** and **LFU** are simpler alternatives when predictability is preferred over adaptiveness.
+
+### Examples
+
+<!-- docs:platforms js -->
+
+**TypeScript (JS / Web)**
+
+```ts
+import { createMediaCache, DecayEvictionPolicy, LRUEvictionPolicy, LFUEvictionPolicy } from "media-cache"
+
+// Decay policy (default) with custom tuning
+const cache = createMediaCache({
+  storage,
+  maxSizeBytes: 500 * 1024 * 1024,
+  evictionPolicy: new DecayEvictionPolicy({
+    decayHalfLifeMs: 86_400_000,   // 1 day — aggressive, unused items fade fast
+    sizeWeight: -0.01,             // penalize large files (evict sooner)
+    ageWeight: 0.0,                // neutral — age has no effect
+  }),
+})
+
+// Simple LRU
+const lruCache = createMediaCache({
+  storage,
+  maxSizeBytes: 200 * 1024 * 1024,
+  evictionPolicy: new LRUEvictionPolicy(),
+})
+
+// LFU — keep the most frequently accessed items
+const lfuCache = createMediaCache({
+  storage,
+  maxSizeBytes: 200 * 1024 * 1024,
+  evictionPolicy: new LFUEvictionPolicy(),
+})
+
+// String shorthand for the built-in policies
+const shorthandCache = createMediaCache({
+  storage,
+  evictionPolicy: "decay",
+})
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ios -->
+
+**Swift (iOS)**
+
+```swift
+// Decay with custom half-life and size penalty
+let cache = MediaCache(config: CacheConfig(
+    maxSizeBytes: 500_000_000,
+    evictionPolicy: DecayEvictionPolicy(
+        decayHalfLifeMs: 86_400_000,   // 1 day
+        sizeWeight: -0.01,             // penalize large files
+        ageWeight: -0.005              // penalize old items
+    )
+))
+
+// Simple LRU
+let lruCache = MediaCache(config: CacheConfig(
+    evictionPolicy: LRUEvictionPolicy()
+))
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms android -->
+
+**Kotlin (Android)**
+
+```kotlin
+// Decay with custom tuning
+val cache = MediaCache(CacheConfig(
+    basePath = context.cacheDir.resolve("mediacache").absolutePath,
+    evictionPolicy = DecayEvictionPolicy(
+        decayHalfLifeMs = 86_400_000L,   // 1 day
+        sizeWeight = -0.01,              // penalize large files
+        ageWeight = 0.0                  // neutral
+    )
+))
+
+// Simple LFU
+val lfuCache = MediaCache(CacheConfig(
+    basePath = path,
+    evictionPolicy = LFUEvictionPolicy()
+))
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms cpp -->
+
+**C++ (libmediacache)**
+
+```cpp
+#include <mediacache/eviction_policy.h>
+#include <mediacache/media_cache.h>
+
+// Decay with custom config
+mediacache::DecayConfig decay;
+decay.halfLifeMs = 86400000;    // 1 day
+decay.sizeWeight = -0.01;
+decay.ageWeight = 0.0;
+
+mediacache::MediaCacheConfig config;
+config.evictionPolicy = std::make_shared<mediacache::DecayEvictionPolicy>(decay);
+
+// Simple LRU
+config.evictionPolicy = std::make_shared<mediacache::LRUEvictionPolicy>();
+
+// Factory convenience
+config.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::LFU);
+```
+
+**C API**
+
+```c
+mc_config_t config = {0};
+config.base_path = "/tmp/mediacache";
+config.max_size_bytes = 500 * 1024 * 1024;
+config.eviction_policy = 2;           // 0=LRU, 1=LFU, 2=Decay
+config.decay_half_life_ms = 86400000; // 1 day
+config.size_weight = -0.01;
+config.age_weight = 0.0;
+
+mc_cache_t cache = mc_create(&config);
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms js -->
+
+### Custom Eviction Policies
+
+The eviction policy is pluggable. Implement the interface on any platform to define your own eviction strategy.
+
+**TypeScript**
+
+```ts
+import type { EvictionPolicy, CacheEntry } from "media-cache"
+
+class FIFOEvictionPolicy implements EvictionPolicy {
+  readonly type = "fifo"
+
+  onAccess(entry: CacheEntry, now: number): void {
+    entry.accessCount++
+    entry.lastAccessedAt = now
+  }
+
+  getEvictionCandidates(entries: CacheEntry[]): CacheEntry[] {
+    return entries.slice().sort((a, b) => a.createdAt - b.createdAt)
+  }
+}
+
+const cache = createMediaCache({
+  storage,
+  evictionPolicy: new FIFOEvictionPolicy(),
+})
+```
+
+> **Optional — opt into tier-3 query pushdown.** If your ordering can be
+> expressed as a single backend sort key, add a `queryDescriptor()` method so a
+> query-capable index adapter can rank candidates in the backend instead of the
+> core materializing every entry (see §"Tier-3 query pushdown"). FIFO would
+> return `{ orderBy: "createdAt", direction: "asc" }`. Omit it (or return
+> `null`) and the policy always uses `getEvictionCandidates` — the default for
+> custom policies. The C++ `IEvictionPolicy` has the same optional
+> `queryDescriptor()` returning `std::optional<IndexQueryDescriptor>`.
+
+**C++**
+
+```cpp
+#include <mediacache/eviction_policy.h>
+
+class FIFOEvictionPolicy : public mediacache::IEvictionPolicy {
+public:
+    std::string type() const override { return "fifo"; }
+
+    void onAccess(mediacache::CachedMedia& entry, int64_t now) override {
+        entry.accessCount++;
+        entry.lastAccessedAt = now;
+    }
+
+    std::vector<std::string> getEvictionCandidates(
+        const std::unordered_map<std::string, mediacache::CachedMedia>& entries,
+        int count) override
+    {
+        std::vector<const mediacache::CachedMedia*> sorted;
+        for (auto& [k, e] : entries) sorted.push_back(&e);
+        std::sort(sorted.begin(), sorted.end(),
+                  [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
+        std::vector<std::string> result;
+        for (int i = 0; i < std::min(count, (int)sorted.size()); ++i)
+            result.push_back(sorted[i]->key);
+        return result;
+    }
+};
+
+mediacache::MediaCacheConfig config;
+config.evictionPolicy = std::make_shared<FIFOEvictionPolicy>();
+```
+
+**Kotlin**
+
+```kotlin
+import com.mediacache.EvictionPolicy
+import com.mediacache.EvictionEntry
+
+class FIFOEvictionPolicy : EvictionPolicy {
+    override val type = "fifo"
+
+    override fun onAccess(entry: EvictionEntry, nowMs: Long) {
+        // EvictionEntry is a data class — return a mutated copy
+    }
+
+    override fun getEvictionCandidates(entries: List<EvictionEntry>, count: Int): List<String> {
+        return entries.sortedBy { it.createdAt }.take(count).map { it.key }
+    }
+}
+
+val cache = MediaCache(CacheConfig(
+    basePath = path,
+    evictionPolicy = FIFOEvictionPolicy()
+))
+```
+
+**Swift**
+
+```swift
 import MediaCacheKit
 
-struct MediaCacheImageProvider: ImageDataProvider {
+final class FIFOEvictionPolicy: EvictionPolicyProtocol {
+    let type = "fifo"
 
-    let url: String
-    let cache: MediaCache
-    let strategy: CacheStrategy
-
-    var cacheKey: String { url }
-
-    init(url: String, cache: MediaCache, strategy: CacheStrategy = .cacheFirst) {
-        self.url = url
-        self.cache = cache
-        self.strategy = strategy
+    func onAccess(entry: inout EvictionEntry, now: Int64) {
+        entry.accessCount += 1
+        entry.lastAccessedAt = now
     }
 
-    func data(handler: @escaping @Sendable (Result<Data, Error>) -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            guard let result = cache.get(url, strategy: strategy),
-                  let data = cache.mappedData(forKey: result.key) else {
-                handler(.failure(MediaCacheError.notFound))
-                return
-            }
-            handler(.success(data))
-        }
+    func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String] {
+        entries.sorted { $0.createdAt < $1.createdAt }
+               .prefix(count)
+               .map(\.key)
     }
+}
+
+let cache = MediaCache(config: CacheConfig(
+    evictionPolicy: FIFOEvictionPolicy()
+))
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms cpp -->
+
+### Custom C++ Eviction Policies (iOS & Android)
+
+The Swift and Kotlin interfaces above run eviction logic in the managed layer. For policies that need to **survive app process restarts** (e.g. background sweep workers), or when you want a **single shared implementation** across iOS and Android, implement the policy in C++ and register it with the factory registry.
+
+#### Step 1 — Write the C++ policy
+
+Create a `.cpp` file in your app project (not inside `libmediacache`). The factory function receives a `ScalarConfig` map whose values can be `int64_t`, `double`, `std::string`, or `bool`. Use the `configDouble()`, `configInt()`, `configString()`, and `configBool()` helpers for type-safe extraction with defaults:
+
+```cpp
+// my_eviction_policy.cpp
+#include <mediacache/eviction_policy.h>
+#include <algorithm>
+#include <vector>
+
+class PriorityEvictionPolicy : public mediacache::IEvictionPolicy {
+    double threshold_;
+    std::string mode_;
+public:
+    PriorityEvictionPolicy(double threshold = 100.0, std::string mode = "fifo")
+        : threshold_(threshold), mode_(std::move(mode)) {}
+    std::string type() const override { return "priority"; }
+
+    void onAccess(mediacache::CachedMedia& entry, int64_t now) override {
+        entry.accessCount++;
+        entry.lastAccessedAt = now;
+    }
+
+    std::vector<std::string> getEvictionCandidates(
+        const std::unordered_map<std::string, mediacache::CachedMedia>& entries,
+        int count) override
+    {
+        std::vector<const mediacache::CachedMedia*> sorted;
+        for (auto& [k, e] : entries) sorted.push_back(&e);
+        std::sort(sorted.begin(), sorted.end(),
+                  [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
+        std::vector<std::string> result;
+        for (int i = 0; i < std::min(count, (int)sorted.size()); ++i)
+            result.push_back(sorted[i]->key);
+        return result;
+    }
+};
+
+static std::shared_ptr<mediacache::IEvictionPolicy> createPriorityPolicy(
+    const mediacache::ScalarConfig& cfg) {
+    // Config values can be int64_t, double, std::string, or bool.
+    // Use the helper accessors for type-safe extraction with defaults:
+    double threshold = mediacache::configDouble(cfg, "threshold", 100.0);
+    std::string mode = mediacache::configString(cfg, "mode", "fifo");
+    bool verbose = mediacache::configBool(cfg, "verbose", false);
+    return std::make_shared<PriorityEvictionPolicy>(threshold, mode);
+}
+
+// Auto-register at library load time
+__attribute__((constructor))
+static void registerPriorityPolicy() {
+    mediacache::registerEvictionPolicyFactory("priority", createPriorityPolicy);
 }
 ```
 
-`mappedData(forKey:)` returns `NSData` backed by mmap — Core Graphics decodes directly from the kernel page cache, no heap allocation for the raw bytes.
+The `__attribute__((constructor))` ensures the factory is registered as soon as the binary loads — before any `MediaCache` instance is created.
 
-Disable Kingfisher's disk cache at startup so MediaCache is the sole disk layer:
+#### Step 2 — Wire it up in Swift / Kotlin
+
+**iOS (Swift):**
 
 ```swift
-ImageCache.default.diskStorage.config.sizeLimit = 0
+import MediaCacheKit
+
+// Without config
+let cache = MediaCache(config: CacheConfig(
+    evictionPolicy: NativeCustomEvictionPolicy(type: "priority")
+))
+
+// With config parameters (Int, Double, String, and Bool values)
+let cache = MediaCache(config: CacheConfig(
+    evictionPolicy: NativeCustomEvictionPolicy(
+        type: "priority",
+        config: ["threshold": 0.5, "maxAge": 86_400_000, "mode": "strict", "verbose": true]
+    )
+))
 ```
 
-**One-shot usage** — Kingfisher handles memory cache, processors, placeholders, and transitions. MediaCache handles disk, network, TTL, and eviction:
+**Android (Kotlin):**
+
+```kotlin
+import com.mediacache.*
+
+// Without config
+val cache = MediaCache(CacheConfig(
+    basePath = path,
+    evictionPolicy = NativeCustomEvictionPolicy("priority")
+))
+
+// With config parameters (Long, Double, String, and Boolean values)
+val cache = MediaCache(CacheConfig(
+    basePath = path,
+    evictionPolicy = NativeCustomEvictionPolicy(
+        "priority",
+        mapOf("threshold" to 0.5, "maxAge" to 86_400_000L, "mode" to "strict", "verbose" to true)
+    )
+))
+```
+
+`NativeCustomEvictionPolicy` stores the type name and an optional config map (values can be `Int`/`Long`, `Double`, `String`, or `Bool`) — both are lightweight, serializable values. Each time a `MediaCache` is created — including from a background sweep worker after an app kill — a fresh C++ instance is obtained from the factory registry with the stored config. No stale pointers, no serialization issues.
+
+#### Step 3 — Build setup
+
+**iOS:** Add the `.cpp` file to your Xcode target. `MediaCacheKit` already exposes the `mediacache/` headers through its module. The file is compiled as C++17 alongside the rest of your app.
+
+**Android:** Add `externalNativeBuild` to your app module's `build.gradle`:
+
+```gradle
+android {
+    externalNativeBuild {
+        cmake { path "src/main/cpp/CMakeLists.txt" }
+    }
+    defaultConfig {
+        externalNativeBuild { cmake { cppFlags "-std=c++17" } }
+    }
+}
+```
+
+```cmake
+# app/src/main/cpp/CMakeLists.txt
+cmake_minimum_required(VERSION 3.22)
+project(app_native)
+
+add_library(app_native SHARED my_eviction_policy.cpp)
+target_link_libraries(app_native mediacache_jni)
+```
+
+#### Cross-Platform Apps (React Native / Flutter / Ionic)
+
+Cross-platform apps can use custom C++ policies on native while keeping a JS implementation for web:
+
+| Target | Mechanism |
+|--------|-----------|
+| **Web** | JS `EvictionPolicy` interface (see [Custom Eviction Policies](#custom-eviction-policies) above) |
+| **iOS / Android** | C++ factory registry + `NativeCustomEvictionPolicy` |
+
+The approach is the same as a native app — add a `.cpp` file to the native project:
+
+- **iOS**: Add your `.cpp` file to the Xcode workspace. React Native, Flutter, and Ionic all generate an Xcode project you can modify.
+- **Android**: Add `externalNativeBuild` to the app module's `build.gradle` and compile your `.cpp` alongside the existing native library.
+
+All three framework bridges (Capacitor, React Native, Flutter) automatically resolve unrecognized `evictionPolicy` strings against the C++ factory registry.
+
+You can use the **class-style** pattern for a clean, typed API — just like the built-in `DecayEvictionPolicy`. Define a small wrapper class in your app and use it everywhere.
+
+> **`type` is required.** Whether you use an object literal or a class, the `type` property must be present and must match the factory name you registered in C++ with `registerEvictionPolicyFactory()`. All other properties are forwarded as config parameters.
+
+**TypeScript (React Native / Ionic / Capacitor):**
+
+```typescript
+// priority-eviction-policy.ts — define once in your app
+import type { EvictionPolicyConfig } from 'capacitor-media-cache';
+
+export class PriorityEvictionPolicy implements EvictionPolicyConfig {
+  readonly type = 'priority'; // required — must match the C++ factory name
+  threshold: number;
+  mode: string;
+  verbose: boolean;
+
+  constructor(config: { threshold?: number; mode?: string; verbose?: boolean } = {}) {
+    this.threshold = config.threshold ?? 100;
+    this.mode = config.mode ?? 'fifo';
+    this.verbose = config.verbose ?? false;
+  }
+}
+```
+
+```typescript
+// Usage — identical to the built-in decay policy
+const { cacheId } = await MediaCache.create({
+  config: {
+    evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' }),
+  },
+});
+```
+
+The bridge serializes class instances the same as plain objects — any enumerable property with a supported type (`number`, `string`, `boolean`) is forwarded to the C++ factory.
+
+**Dart (Flutter):**
+
+```dart
+// priority_eviction_policy.dart — define once in your app
+import 'package:flutter_media_cache/flutter_media_cache.dart';
+
+class PriorityEvictionPolicy extends EvictionPolicyWithConfig {
+  PriorityEvictionPolicy({
+    double threshold = 100,
+    String mode = 'fifo',
+    bool verbose = false,
+  }) : super('priority', { // 'priority' = required type (the C++ factory name)
+         'threshold': threshold,
+         'mode': mode,
+         'verbose': verbose,
+       });
+}
+```
+
+```dart
+final cache = await MediaCache.create(CacheConfig(
+  evictionPolicy: PriorityEvictionPolicy(threshold: 0.5, mode: 'strict'),
+));
+```
+
+You can also use the **object/string shorthand** if you prefer not to create a class:
+
+```typescript
+// Object form — `type` is required, everything else is config:
+evictionPolicy: { type: 'priority', threshold: 0.5, mode: 'strict' }
+
+// String shorthand (no config):
+evictionPolicy: 'priority'
+```
+
+<!-- docs:/platforms -->
+
+### Tuning the Decay Policy
+
+The decay policy has three knobs. All are neutral by default -- only adjust what you need.
+
+**`decayHalfLifeMs`** -- How long until an unused item's priority drops to half. Controls the balance between recency and frequency:
+
+| Half-life | Effect |
+|-----------|--------|
+| 1 day (`86400000`) | Aggressive -- unused items fade fast, heavily favors recency |
+| 7 days (`604800000`, default) | Balanced -- items accessed weekly maintain priority |
+| 30 days (`2592000000`) | Conservative -- favors frequency, long-lived cache |
+
+**`sizeWeight`** -- Controls whether file size influences eviction priority. Positive values protect large files; negative values penalize them:
+
+| Value | Effect on a 100 MB file | Use case |
+|-------|------------------------|----------|
+| `0.0` (default) | No effect | Most apps |
+| `-0.01` | Score multiplied by 0.37 (penalized) | Storage-constrained devices, prefer many small assets |
+| `+0.01` | Score multiplied by 2.72 (protected) | Expensive-to-refetch assets (video, large downloads) |
+
+**`ageWeight`** -- Controls whether time-in-cache influences eviction priority. Measured from when the item first entered the cache, independent of access patterns:
+
+| Value | Effect on a 90-day-old item | Use case |
+|-------|----------------------------|----------|
+| `0.0` (default) | No effect | Most apps |
+| `-0.01` | Score multiplied by 0.41 (penalized) | News feeds, social media -- force cache freshness |
+| `+0.01` | Score multiplied by 2.46 (protected) | Expensive-to-regenerate content -- reward long-term residents |
+
+### Tuning Guidelines
+
+| Goal | Setting |
+|------|---------|
+| Keep frequently used items longer | Use `DecayEvictionPolicy` (default) or `LFUEvictionPolicy` |
+| Simple, predictable eviction | Use `LRUEvictionPolicy` |
+| Faster decay for ephemeral content | Lower `decayHalfLifeMs` (e.g. 1 day) |
+| Slower decay for long-lived content | Raise `decayHalfLifeMs` (e.g. 30 days) |
+| Evict large files sooner | Set `sizeWeight` to a small negative (e.g. `-0.01`) |
+| Protect large files from eviction | Set `sizeWeight` to a small positive (e.g. `+0.01`) |
+| Force cache freshness over time | Set `ageWeight` to a small negative (e.g. `-0.01`) |
+| Reward long-term cached items | Set `ageWeight` to a small positive (e.g. `+0.01`) |
+| Domain-specific ordering | Implement `EvictionPolicy` / `IEvictionPolicy` with your own logic |
+| Wrap every cache read/write in your own crypto or hashing | Use a [Cache Plugin](#cache-plugins) |
+
+---
+
+## Proactive Storage Sweep
+
+Standard eviction only triggers when the cache hits its `maxSizeBytes` limit. Proactive sweep adds a **periodic cleanup** that trims the cache to a target percentage of `maxSizeBytes`, even when the cache is well below its limit. This prevents gradual storage bloat — useful for social media apps, news readers, or any app that accumulates data over time.
+
+When enabled, the sweep runs on a configurable interval (default: every 24 hours). It removes expired entries first, then evicts low-priority items (per the configured eviction policy) until the total cache size is at or below the target.
+
+### Configuration
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | `boolean` | `false` | Enable proactive sweep |
+| `targetPercent` | `number` | `50` | Target cache size as a percentage of `maxSizeBytes` (0–100) |
+| `intervalHours` | `number` | `24` | How often to run the sweep (in hours) |
+
+### Examples
+
+<!-- docs:platforms js -->
+
+**TypeScript (JS / Web)**
+
+```ts
+const cache = createMediaCache({
+  storage,
+  maxSizeBytes: 1024 * 1024 * 1024, // 1 GB
+  proactiveSweep: {
+    enabled: true,
+    targetPercent: 50,   // trim to ~500 MB
+    intervalHours: 24,   // once a day
+  },
+})
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ios -->
+
+**Swift (iOS)**
 
 ```swift
-// UIKit
-let provider = MediaCacheImageProvider(url: imageURL, cache: cache)
-imageView.kf.setImage(with: provider, options: [.cacheMemoryOnly])
-
-// SwiftUI
-KFImage(source: .provider(MediaCacheImageProvider(url: imageURL, cache: cache)))
-    .cacheMemoryOnly()
-    .fade(duration: 0.2)
+let cache = MediaCache(config: CacheConfig(
+    maxSizeBytes: 1_000_000_000,
+    proactiveSweep: ProactiveSweepConfig(
+        enabled: true,
+        targetPercent: 50,
+        intervalHours: 24
+    )
+))
 ```
 
-**Reactive SWR** — the stale image appears immediately via Kingfisher, then `getStream()` emits a fresh result when background revalidation completes. Each emission reads via mmap and feeds the data back to Kingfisher for its transitions and memory cache:
+<!-- docs:/platforms -->
+
+<!-- docs:platforms android -->
+
+**Kotlin (Android)**
+
+```kotlin
+val cache = MediaCache(CacheConfig(
+    basePath = path,
+    maxSizeBytes = 1_000_000_000,
+    proactiveSweep = ProactiveSweepConfig(
+        enabled = true,
+        targetPercent = 50.0,
+        intervalHours = 24.0
+    )
+))
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms cpp -->
+
+**C++ (libmediacache)**
+
+```cpp
+mediacache::MediaCacheConfig config;
+config.maxSizeBytes = 1000000000;
+config.proactiveSweep.enabled = true;
+config.proactiveSweep.targetPercent = 50.0;
+config.proactiveSweep.intervalHours = 24.0;
+```
+
+**C API**
+
+```c
+mc_config_t config = {0};
+config.max_size_bytes = 1000000000;
+config.proactive_sweep_enabled = 1;
+config.proactive_sweep_target_pct = 50.0;
+config.proactive_sweep_interval_hours = 24.0;
+```
+
+<!-- docs:/platforms -->
+
+### How It Works
+
+- **In-app**: The sweep runs on a background timer (C++ thread or JS `setInterval`).
+- **Android background**: A `WorkManager` periodic worker runs the sweep even when the app is killed.
+- **iOS background**: A `BGProcessingTask` runs the sweep during system-determined maintenance windows.
+- **Startup catch-up**: On every `MediaCache.init`, a sweep runs immediately to handle any cleanup missed while the app was inactive.
+
+---
+
+## Idle Cache Decay
+
+Idle Cache Decay progressively reduces the cache's effective storage limit when the app isn't being used. A cache that is 800 MB today might shrink to 400 MB after a week of inactivity, and further to 200 MB after two weeks — freeing device storage for other apps. When the user returns, the full limit is restored immediately.
+
+The decay follows an **exponential half-life** curve: after one `halfLifeDays` of inactivity, the effective budget drops to 50% of `maxSizeBytes`. After two half-lives, 25%. After three, 12.5%. A configurable `minBudgetBytes` floor prevents the cache from being emptied entirely.
+
+### Configuration
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | `boolean` | `false` | Enable idle cache decay |
+| `halfLifeDays` | `number` | `7` | Days of inactivity before the budget halves |
+| `minBudgetBytes` | `number` | `0` | Minimum cache budget in bytes (floor) |
+| `sweepIntervalHours` | `number` | `12` | How often to check and enforce the decayed budget |
+
+### Budget Formula
+
+```
+effectiveBudget = maxSizeBytes × 2^(-idleDays / halfLifeDays)
+effectiveBudget = max(effectiveBudget, minBudgetBytes)
+```
+
+| Idle time | Half-life 7d | Half-life 3d |
+|-----------|-------------|-------------|
+| 0 days | 100% | 100% |
+| 3 days | 74% | 50% |
+| 7 days | 50% | 20% |
+| 14 days | 25% | 4% |
+| 30 days | 6% | 0.1% |
+
+### Examples
+
+<!-- docs:platforms js -->
+
+**TypeScript (JS / Web)**
+
+```ts
+const cache = createMediaCache({
+  storage,
+  maxSizeBytes: 500 * 1024 * 1024, // 500 MB
+  idleCacheDecay: {
+    enabled: true,
+    halfLifeDays: 7,
+    minBudgetBytes: 50 * 1024 * 1024,  // never drop below 50 MB
+    sweepIntervalHours: 12,
+  },
+})
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ios -->
+
+**Swift (iOS)**
 
 ```swift
-Task {
-    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
-        guard let data = cache.mappedData(forKey: result.key) else { continue }
-        let provider = MediaCacheImageProvider(url: url, cache: cache)
-        imageView.kf.setImage(with: provider, options: [
-            .cacheMemoryOnly,
-            .transition(.fade(0.2)),
-        ])
-    }
+let cache = MediaCache(config: CacheConfig(
+    maxSizeBytes: 500_000_000,
+    idleCacheDecay: IdleCacheDecayConfig(
+        enabled: true,
+        halfLifeDays: 7,
+        minBudgetBytes: 50_000_000,
+        sweepIntervalHours: 12
+    )
+))
+
+// Register background sweep (call once at app startup, e.g. in AppDelegate)
+MediaCache.registerBackgroundSweep(config: cacheConfig, identifier: "com.myapp.cachesweep")
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms android -->
+
+**Kotlin (Android)**
+
+```kotlin
+val cache = MediaCache(CacheConfig(
+    basePath = path,
+    maxSizeBytes = 500_000_000,
+    idleCacheDecay = IdleCacheDecayConfig(
+        enabled = true,
+        halfLifeDays = 7.0,
+        minBudgetBytes = 50_000_000,
+        sweepIntervalHours = 12.0
+    )
+))
+
+// Schedule background sweep (WorkManager, call once at app startup)
+CacheSweepWorker.schedule(context, cacheConfig)
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms cpp -->
+
+**C++ (libmediacache)**
+
+```cpp
+mediacache::MediaCacheConfig config;
+config.maxSizeBytes = 500000000;
+config.idleCacheDecay.enabled = true;
+config.idleCacheDecay.halfLifeDays = 7.0;
+config.idleCacheDecay.minBudgetBytes = 50000000;
+config.idleCacheDecay.sweepIntervalHours = 12.0;
+```
+
+**C API**
+
+```c
+mc_config_t config = {0};
+config.max_size_bytes = 500000000;
+config.idle_decay_enabled = 1;
+config.idle_decay_half_life_days = 7.0;
+config.idle_decay_min_budget_bytes = 50000000;
+config.idle_decay_sweep_interval_hours = 12.0;
+
+mc_cache_t cache = mc_create(&config);
+mc_mark_active(cache);  // call on app foregrounding
+```
+
+<!-- docs:/platforms -->
+
+### Combining Both Features
+
+Proactive sweep and idle cache decay work independently and can be enabled together. When both are active, `runBackgroundSweep()` executes both — the proactive sweep trims to the target percentage, then the idle sweep further reduces if the app has been inactive.
+
+```ts
+const cache = createMediaCache({
+  storage,
+  maxSizeBytes: 1024 * 1024 * 1024, // 1 GB limit
+  proactiveSweep: {
+    enabled: true,
+    targetPercent: 60,    // daily trim to ~600 MB
+    intervalHours: 24,
+  },
+  idleCacheDecay: {
+    enabled: true,
+    halfLifeDays: 7,       // if unused for a week, budget halves
+    minBudgetBytes: 100 * 1024 * 1024, // never below 100 MB
+    sweepIntervalHours: 12,
+  },
+})
+```
+
+### How Activity Tracking Works
+
+The cache tracks `lastActiveAt` — the timestamp of the most recent `get()` or `put()` call. This value is:
+
+- Persisted to disk (survives app restarts)
+- Reset on every cache access via `markActive()`
+- Read by background workers to compute the idle budget
+- On web, persisted on `visibilitychange` (tab hidden) and swept on tab return
+
+---
+
+## Storage Pressure Eviction
+
+Native-only, **disabled by default**. When enabled, the cache reacts to the *device* running low on storage — as opposed to the cache exceeding its own budget — by proactively evicting low-importance entries until the device recovers a configured amount of free space. Being a good storage citizen this way is what keeps the OS (and the user) from nuking your app's data wholesale.
+
+Every trigger funnels into one core routine: TTL-expired entries are removed first, then the configured eviction policy runs (pinned and in-flight entries excluded, chunk granularity respected), capped per round by `aggressiveness` and floored by `minBudgetBytes`. Evictions emit the normal `evicted` events with reason `"storage-pressure"`.
+
+### Configuration
+
+```ts
+storagePressure: {
+  enabled: true,                                // default: false (opt-in per cache)
+  thresholdBytes: 1024 * 1024 * 1024,           // react when device free < 1 GiB
+  targetFreeBytes: 2 * 1024 * 1024 * 1024,      // evict until device free ≥ 2 GiB
+  minBudgetBytes: 10 * 1024 * 1024,             // never shrink the cache below 10 MiB
+  aggressiveness: 'moderate',                   // 'gentle' ≤25% | 'moderate' ≤50% | 'aggressive' all above floor
+  cooldownMs: 60_000,                           // at most one eviction round per minute
 }
 ```
 
-The stream emits once immediately (stale) and once more if revalidation produces new data. Each time, Kingfisher's `setImage` replaces the displayed image with a crossfade. If you don't need Kingfisher's transitions, you can skip it entirely:
+The same object shape (with identical defaults) exists on `CacheConfig` in Swift, Kotlin, Dart, and the RN / Capacitor TypeScript configs.
+
+### Triggers
+
+| Platform | Event-driven | Periodic (app alive) | Periodic (app dead/suspended) |
+|---|---|---|---|
+| **Android** | `ACTION_DEVICE_STORAGE_LOW` / `_OK` broadcast receiver | Background-cleanup thread polls `StatFs` on its normal tick | `CacheSweepWorker` (WorkManager) checks during its sweep |
+| **iOS** | — (no OS signal exists) | `didBecomeActive` observer + background-thread poll of `volumeAvailableCapacityForImportantUsage` | `BGProcessingTask` sweep checks per registered cache |
+
+On Android, the Kotlin SDK exposes `registerStoragePressureReceiver(context)` (the `CacheConfig` itself is `Context`-free); the RN / Flutter / Capacitor bindings call it automatically at create time when `storagePressure.enabled`. On iOS everything is installed by `MediaCache.init` — no app wiring needed.
+
+### Manual checks
+
+Every SDK exposes a push API — also what makes the feature e2e-testable without filling a real disk:
+
+<!-- docs:platforms react-native ionic -->
+
+```ts
+// RN / Capacitor (web resolves 0 — native-only feature)
+const evictedBytes = await cache.checkStoragePressure();          // native measures free space
+await cache.checkStoragePressure({ deviceFreeBytes: 0 });         // synthetic push (tests)
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ios -->
 
 ```swift
-Task {
-    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
-        let image = cache.decodeImage(from: result)  // mmap → UIImage
-        await MainActor.run { imageView.image = image }
-    }
-}
+let evicted = cache.checkStoragePressure()                        // measures free space itself
+let evicted = cache.checkStoragePressure(deviceFreeBytes: 0)      // synthetic push
 ```
 
-### Glide (Android) — file-based + SWR
+<!-- docs:/platforms -->
 
-[Glide](https://github.com/bumptech/glide) supports custom `ModelLoader` + `DataFetcher` components. This fetcher resolves URLs through MediaCache and returns a file-backed `InputStream`:
+<!-- docs:platforms android -->
 
 ```kotlin
-class MediaCacheFetcher(
-    private val cache: MediaCache,
-    private val url: String,
-) : DataFetcher<InputStream> {
-
-    private var stream: InputStream? = null
-
-    override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in InputStream>) {
-        try {
-            val result = cache.get(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
-            stream = File(result.src).inputStream()
-            callback.onDataReady(stream)
-        } catch (e: Exception) {
-            callback.onLoadFailed(e)
-        }
-    }
-
-    override fun getDataClass() = InputStream::class.java
-    override fun getDataSource() = DataSource.LOCAL
-    override fun cleanup() { stream?.close() }
-    override fun cancel() {}
-}
-
-class MediaCacheModelLoader(
-    private val cache: MediaCache,
-) : ModelLoader<GlideUrl, InputStream> {
-
-    override fun buildLoadData(
-        model: GlideUrl, width: Int, height: Int, options: Options
-    ): ModelLoader.LoadData<InputStream> {
-        return ModelLoader.LoadData(
-            ObjectKey(model.toStringUrl()),
-            MediaCacheFetcher(cache, model.toStringUrl())
-        )
-    }
-
-    override fun handles(model: GlideUrl) = true
-
-    class Factory(private val cache: MediaCache) : ModelLoaderFactory<GlideUrl, InputStream> {
-        override fun build(multiFactory: MultiModelLoaderFactory) =
-            MediaCacheModelLoader(cache)
-        override fun teardown() {}
-    }
-}
+val evicted = cache.checkStoragePressure()                        // StatFs on basePath volume
+val evicted = cache.checkStoragePressure(deviceFreeBytes = 0, signalled = true)
 ```
 
-Register it and disable Glide's disk cache:
+<!-- docs:/platforms -->
+
+<!-- docs:platforms flutter -->
+
+```dart
+final evicted = await cache.checkStoragePressure();               // -1 = self-measure
+```
+
+<!-- docs:/platforms -->
+
+`deviceFreeBytes = -1` (the default) tells the native layer to measure free space itself. `signalled: true` marks the check as OS-signal-driven, bypassing the `thresholdBytes` gate (the OS trigger level may be lower than yours); the deficit math, aggressiveness cap, and cooldown still apply. Returns the number of bytes evicted (`0` = no pressure, cooldown active, or feature disabled).
+
+### Interactions
+
+- **`maxSizeBytes`** — unchanged; pressure may shrink the cache below it, and normal writes grow it back.
+- **Pinning** — pinned entries are never evicted by pressure rounds.
+- **TTL** — expired entries go first in every round (they were free wins anyway).
+- **Idle cache decay / proactive sweep** — independent and additive; all funnel through the same eviction machinery.
+- **`indexCoherence.shared`** — pressure eviction is force-disabled on secondary realms (one eviction owner per shared index).
+
+---
+
+## Pinned Entries
+
+Pin individual cache entries to protect them from eviction policies, proactive sweeps, and idle cache decay. Pinned entries still respect TTL expiry and count towards the total cache size — they simply cannot be removed by eviction.
+
+Use pinning for critical assets that must remain cached regardless of storage pressure: offline-essential resources, user-selected downloads, license files, etc.
+
+### API
+
+| Method | Description |
+|--------|-------------|
+| `pin(key)` | Mark an entry as pinned — it survives all eviction and sweep operations |
+| `unpin(key)` | Remove the pin — the entry becomes eligible for eviction again |
+
+### Examples
+
+<!-- docs:platforms js -->
+
+**TypeScript (Web / Node)**
+
+```ts
+const cache = createMediaCache({ storage, maxSizeBytes: 500 * 1024 * 1024 });
+
+await cache.put("https://cdn.example.com/critical-asset.json", response);
+await cache.pin("https://cdn.example.com/critical-asset.json");
+
+// Later, to allow eviction again:
+await cache.unpin("https://cdn.example.com/critical-asset.json");
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ios -->
+
+**Swift (iOS)**
+
+```swift
+let cache = MediaCache(config: config)
+cache.pin("https://cdn.example.com/critical-asset.json")
+cache.unpin("https://cdn.example.com/critical-asset.json")
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms android -->
+
+**Kotlin (Android)**
 
 ```kotlin
-@GlideModule
-class MyGlideModule : AppGlideModule() {
-    override fun registerComponents(context: Context, glide: Glide, registry: Registry) {
-        registry.prepend(GlideUrl::class.java, InputStream::class.java,
-            MediaCacheModelLoader.Factory(myMediaCache))
-    }
-}
-
-Glide.with(context)
-    .load(url)
-    .diskCacheStrategy(DiskCacheStrategy.NONE)
-    .into(imageView)
+val cache = MediaCache(config)
+cache.pin("https://cdn.example.com/critical-asset.json")
+cache.unpin("https://cdn.example.com/critical-asset.json")
 ```
 
-**Reactive SWR** — stale image appears instantly, fresh version replaces it after revalidation:
+<!-- docs:/platforms -->
+
+<!-- docs:platforms cpp -->
+
+**C++ (libmediacache)**
+
+```cpp
+cache.pin("https://cdn.example.com/critical-asset.json");
+cache.unpin("https://cdn.example.com/critical-asset.json");
+```
+
+**C API**
+
+```c
+mc_pin(cache, "https://cdn.example.com/critical-asset.json");
+mc_unpin(cache, "https://cdn.example.com/critical-asset.json");
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms flutter -->
+
+**Flutter (Dart)**
+
+```dart
+await cache.pin("https://cdn.example.com/critical-asset.json");
+await cache.unpin("https://cdn.example.com/critical-asset.json");
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms react-native -->
+
+**React Native**
+
+```ts
+await cache.pin("https://cdn.example.com/critical-asset.json");
+await cache.unpin("https://cdn.example.com/critical-asset.json");
+```
+
+<!-- docs:/platforms -->
+
+### Behavior
+
+- **Eviction policies** (LRU, LFU, Decay, custom): pinned entries are excluded from candidate selection
+- **Proactive sweep**: pinned entries are never swept, even when the cache is over the target percentage
+- **Idle cache decay**: pinned entries survive budget reduction during inactivity
+- **TTL expiry**: pinned entries **are** removed when their TTL expires — pinning does not override TTL
+- **Cache size**: pinned entries count towards `maxSizeBytes` / total cache size reporting
+- **Persistence**: the pinned flag is saved to the index and survives app restarts
+
+---
+
+## Storage Layout & Filenaming
+
+Two **orthogonal** knobs decide where every cached entry lives on disk:
+
+| Knob          | Decides         | Where it lives                            |
+| ------------- | --------------- | ----------------------------------------- |
+| `location` / `name` / `basePath` | *Where the cache root is* | Platform-specific (cache dir, files dir, OPFS bucket, IDB DB, Cache API name). |
+| `layout`      | *How each entry is laid out below the root* | One of `"mirror"` / `"flat"` / `"hashed"`. |
+
+The two layers compose — `location` picks the bucket, `layout` decides the shape inside it. A third knob, `defaultNaming`, decides what the *file* itself is called when no explicit `filename` is supplied per request.
+
+### `layout` (cache-level)
+
+| Layout     | On-disk shape                                  | When to pick                       |
+| ---------- | ---------------------------------------------- | ---------------------------------- |
+| `"mirror"` (default) | `<root>/cdn.example.com/team/img.png` | URL hierarchy preserved as folders. Sibling URLs cluster naturally — easy to inspect via Finder / DevTools, predictable filesystem paths for downstream consumers (image libs, video players reading from disk). |
+| `"flat"`   | `<root>/img.png` (or `img-<8-hex>.png` on collision) | Single dir, just basenames. Lowest path overhead, easiest to migrate into / out of. Distinct keys with the same basename automatically gain a deterministic `-<8-hex(key)>` suffix. |
+| `"hashed"` | `<root>/<fnv1a64-hex(key)>/<basename>`        | Opaque, collision-free per-entry dirs; useful when keys may contain characters your filesystem dislikes. |
+
+### `defaultNaming` (cache-level) and `naming` (per-request)
+
+| Naming      | What ends up as the filename                                  |
+| ----------- | ------------------------------------------------------------- |
+| `"original"` (default) | The URL's last path segment (`img.png` from `cdn.com/team/img.png`). |
+| `"uuid"`    | A freshly minted `<uuid>.<ext>` (extension preserved from the URL). |
+| `"custom"`  | The exact `options.filename` you pass in. Required when set.  |
+
+Per-request `naming` always wins; otherwise `defaultNaming` decides. Both are honored on every binding (RN, Flutter, Capacitor, MediaCacheKit, Node, Web).
+
+### Layout × Naming matrix
+
+For URL `https://cdn.example.com/team/img.png` (no per-request overrides), each `(layout, defaultNaming)` pair lands at:
+
+| layout \ defaultNaming | `original`                               | `uuid`                                   | `custom` (`filename: "hero.png"`) |
+| ---------------------- | ---------------------------------------- | ---------------------------------------- | --------------------------------- |
+| `mirror`               | `cdn.example.com/team/img.png`           | `cdn.example.com/team/<uuid>.png`        | `cdn.example.com/team/hero.png`   |
+| `flat`                 | `img.png`                                | `<uuid>.png`                             | `hero.png`                        |
+| `hashed`               | `<fnv1a64-hex>/img.png`                  | `<fnv1a64-hex>/<uuid>.png`               | `<fnv1a64-hex>/hero.png`          |
+
+Filename rules in mirror layout:
+
+- `naming: "original"` → URL basename is preserved as the file (no nested folder).
+- `naming: "uuid"` / `"custom"` → URL basename is **replaced** in the path, not turned into a folder. So `cdn.com/team/img.png` + `filename: "hero.png"` becomes `cdn.com/team/hero.png`. This avoids file-vs-folder collisions if a key is later renamed.
+
+### Custom cacheKeys with slashes shape the on-disk tree
+
+Mirror layout treats `/` as a path separator regardless of whether the key originated as a URL — slashes always become directory boundaries. This is the user-facing contract for callers who want to design their own on-disk layout via `options.cacheKey`:
+
+```ts
+// URL-shaped key — scheme stripped, path preserved
+await cache.get('https://cdn.com/photos/sunset.jpg');
+// → <root>/cdn.com/photos/sunset.jpg
+
+// Custom cacheKey — slashes become real folders
+await cache.get(srcUrl, { cacheKey: 'assets/images/hero.jpg' });
+// → <root>/assets/images/hero.jpg
+
+// Mix: custom key + explicit filename replaces the leaf
+await cache.get(srcUrl, { cacheKey: 'assets/images/hero.jpg', filename: 'thumb.jpg' });
+// → <root>/assets/images/thumb.jpg
+```
+
+Same behaviour on every binding (libmediacache C++, Node FS, OPFS, Cache API, IDB, RN, Flutter, Capacitor, MediaCacheKit) — `/` always means "make a folder".
+
+### Configuring
+
+```ts
+// Web / JS core
+import { createMediaCache } from 'media-cache';
+
+const cache = createMediaCache({
+  name: 'images',
+  layout: 'mirror',          // default — preserve URL hierarchy
+  defaultNaming: 'original', // default — URL basename
+});
+```
+
+```swift
+let cache = try await MediaCache(config: .init(
+    name: "images",
+    layout: "mirror",          // default
+    defaultNaming: "original"  // default
+))
+```
 
 ```kotlin
-lifecycleScope.launch {
-    cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE).collect { result ->
-        Glide.with(this@Activity)
-            .load(File(result.src))
-            .diskCacheStrategy(DiskCacheStrategy.NONE)
-            .transition(DrawableTransitionOptions.withCrossFade())
-            .into(imageView)
-    }
+val cache = MediaCache(CacheConfig(
+    basePath = ctx.cacheDir.resolve("images").path,
+    layout = "mirror",          // default
+    defaultNaming = "original", // default
+))
+```
+
+```dart
+final cache = await MediaCache.create(MediaCacheConfig(
+  name: 'images',
+  layout: 'mirror',          // default
+  defaultNaming: 'original', // default
+));
+```
+
+```ts
+// Capacitor / Ionic
+await MediaCache.create({
+  name: 'images',
+  layout: 'mirror',          // default
+  defaultNaming: 'original', // default
+});
+```
+
+### Web bindings
+
+Layout is honored on every web adapter, but the storage primitives differ:
+
+- **OPFS** — real nested directory handles via `getDirectoryHandle({ create: true })`. Mirror = real folders inspectable in Chrome DevTools' OPFS panel. Flat = single folder. Hashed = one opaque folder per entry.
+- **Cache API** — synthesised request URLs (`https://media-cache.internal/<layout-shaped path>`). Mirror preserves URL segments so Cache API DevTools view groups entries by path.
+- **IndexedDB** — flat KV at the storage layer; layout reshapes the IDB primary key string. Mirror keys naturally support prefix queries via `IDBKeyRange.bound(prefix, prefix + "\uffff")`.
+
+---
+
+## The Metadata Index — Adapters, Capability Tiers & Persistence
+
+Every cache has **two persistence surfaces**, and they are configured
+independently:
+
+| Surface | Holds | Config | Default |
+| --- | --- | --- | --- |
+| **Data store** (`StorageAdapter`) | the binary blobs / byte ranges | `storage` | per-platform (IndexedDB on web; filesystem on native) |
+| **Index store** (`IndexAdapter`) | the metadata index — keys, sizes, timestamps, tags, TTL, coverage, the packed video chunk table | `indexStorage` | the same adapter as `storage`, wrapped as a blob-tier index |
+
+The index is always held in memory as a `Map` (so per-entry/per-chunk lookups on
+the playback hot path are O(1) regardless of backend); the **adapter only governs
+persistence** — how cheaply changes are written back and how the index is
+re-hydrated on cold start.
+
+### Capability tiers
+
+Backends differ wildly in how cheaply they persist the index: a **blob** store
+(Cache API / any KV) can only replace a whole value, while a **record** store
+(IndexedDB / OPFS / SQLite / Redis) can touch one entry — or one chunk — in
+place. Rather than force one shape, an `IndexAdapter` **declares its
+capabilities** and the core picks the right strategy automatically. Custom
+adapters implement only the mandatory tier-0 methods and work everywhere;
+declaring higher tiers unlocks the granular fast paths.
+
+| Tier | Capability flag | Adds | Backends |
+| --- | --- | --- | --- |
+| **0** | _(always required)_ | `getBlob` / `setBlob` / `deleteBlob` — one whole-value KV | Cache API, any KV, the default blob-tier wrapper |
+| **1** | `granularEntries` | `getEntry` / `putEntry` / `deleteEntry` / `iterate` — one record per cache key | IndexedDB, OPFS, native C++, SQLite |
+| **2** | `granularChunks` | `putChunk` / `deleteChunk` / `getChunks` keyed `[parentKey, chunkId]` — per-segment rows for video | IndexedDB, OPFS, SQLite, Redis |
+| **3** | `query` | `evictionCandidates(...)` — eviction ranked **by the backend** (`ORDER BY … LIMIT`) | SQLite, Redis (future) |
+| — | `append` | random-access / append (delta logs) | OPFS / file |
+| — | `atomic` | native atomic counters (Redis `HINCRBY`, SQLite `x=x+1`) for shared stats | Redis, SQLite |
+
+The shape decision is **automatic, driven by the declared capabilities** — not a
+user-facing knob:
+
+| Declared | Persistence strategy | Resulting shape |
+| --- | --- | --- |
+| blob only | in-memory `Map` authoritative; whole-blob coalesced write-back (batched/debounced) | video chunks **packed** inside the parent entry |
+| `granularEntries` | per-entry `putEntry` / `iterate`; adapter authoritative | one **record per entry**; chunks packed in the record |
+| `+ granularChunks` | per-chunk `putChunk` / `deleteChunk` | **separate chunk rows** — no per-video rewrite |
+| `+ query` | eviction pushed down to the backend | backend computes candidates; no full in-memory scan |
+
+So a 1000-segment video that would rewrite the whole index on every segment at
+the blob tier writes **one record** (tier 1) or **one chunk row** (tier 2) per
+segment instead.
+
+#### Tier-3 query pushdown
+
+When an adapter declares `query: true` and implements `evictionCandidates`, the
+core stops materializing + sorting the whole index for eviction and instead asks
+the backend to rank candidates (`WHERE … ORDER BY … LIMIT`). Available in **both
+cores** (JS `IndexAdapter.evictionCandidates` / C++
+`IIndexAdapter::evictionCandidates`):
+
+- **Only the ranking is replaced** — the policy's `onAccess` bookkeeping is
+  untouched; state reaches the backend through ordinary tier-1 writes.
+- The policy describes its ordering via `queryDescriptor()`: LRU →
+  `lastAccessedAt asc`, LFU → `accessCount asc`, decay → the derived
+  `decayRank = ln(score) + λ·lastAccessedAt` (ascending, `score <= 0` first) —
+  order-equivalent to the in-memory effective-score sort. Custom policies (and
+  decay with `sizeWeight`/`ageWeight`) return `null` and keep the in-memory path.
+- **Freshness:** the core flushes its dirty keys to the adapter before every
+  query round, so the backend never ranks stale rows.
+- **Correctness never depends on the query:** returned keys are re-checked
+  against the authoritative in-memory index (raced deletes/pins, in-flight
+  downloads); chunk-granularity video parents, unrecognized `orderBy` values,
+  empty pages, and adapter errors all fall back to the in-memory ranking.
+
+The `tester-plugins` SQLite example adapter is the reference implementation
+(generated columns over the record JSON + one `ORDER BY` query; note `decayRank`
+needs `SQLITE_ENABLE_MATH_FUNCTIONS` for `ln()`).
+
+<!-- docs:platforms web -->
+
+### Built-in index adapters (web)
+
+```ts
+import {
+  // record/granular index backends (tier 1 + 2)
+  IndexedDBIndexAdapter,   // one IDB record per entry + a chunks store
+  OPFSIndexAdapter,        // one file per entry/chunk under an OPFS dir
+} from "media-cache/web";
+import {
+  MemoryIndexAdapter,        // ephemeral, blob-tier (tests / in-memory caches)
+  StorageBackedIndexAdapter, // blob-tier wrapper over any data StorageAdapter (the default)
+  BLOB_ONLY_CAPABILITIES,    // the all-false capability set, for custom blob adapters
+} from "media-cache";
+
+const cache = await createMediaCache({
+  storage: new IndexedDBStorageAdapter({ dbName: "media-data" }),
+  // Granular index → per-record write-back, no whole-index rewrites:
+  indexStorage: new IndexedDBIndexAdapter({ dbName: "media-index" }),
+});
+```
+
+| Adapter | Import | Tiers | Notes |
+| --- | --- | --- | --- |
+| _(none — default)_ | — | 0 | `indexStorage` falls back to your **data `storage`** wrapped as a blob-tier index under one namespaced key (`${name}::__meta_index__`). |
+| `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentKey, chunkId]` chunks store. Config: `{ dbName? }`. |
+| `OPFSIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One file per record. Config: `{ directoryName?, layout? }` (`"hashed"` default, `"mirror"`, `"flat"` — same `StorageLayout` as data). |
+| `MemoryIndexAdapter` | `media-cache` | 0 | Non-persistent; for tests / ephemeral caches. |
+| `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index — the default. |
+
+> **Native (C++ core).** On iOS / Android / desktop the index is **already a
+> granular per-entry store** (`entries/<hash>.json` + a small meta doc) with the
+> same coalesced write-back — no configuration needed. Both surfaces are also
+> **host-swappable** by type name (an example **SQLite** backend you compile into
+> your app, plus any user-authored C++ adapters) — see [Native pluggable backends (C++)](#native-pluggable-backends-c--swappable-storage--index) below.
+
+<!-- docs:/platforms -->
+
+### Index persistence cadence — `indexPersistence`
+
+The index is persisted by **coalesced write-back**: a burst of mutations (e.g.
+per-segment chunk-table updates during a download) is collapsed onto a debounced
+background flush instead of rewriting on every change. Lifecycle flushes (on
+`destroy()` / page hide) are always on, so a clean shutdown is durable; a hard
+crash inside the debounce window loses only the last few ms of *index* updates —
+the **data** is already on disk and a stale index just re-probes.
+
+```ts
+const cache = await createMediaCache({
+  storage,
+  indexStorage: new IndexedDBIndexAdapter(),
+  indexPersistence: {
+    mode: "auto",        // 'auto' (default) | 'coalesced' | 'through'
+    debounceMs: 100,     // quiet-period before a write-back fires
+    maxDelayMs: 1000,    // cap: a steady write stream still flushes at least this often
+    maxBatch: 256,       // flush after N pending changes regardless of the timer
+    flushOnHidden: true, // also flush on destroy / pagehide / visibilitychange:hidden
+  },
+});
+```
+
+- `auto` (default) → **blob backend** ⇒ coalesced write-back; **granular backend**
+  ⇒ through-capable.
+- `coalesced` → always debounced write-back.
+- `through` → persist each mutation immediately. Honoured **only on granular
+  backends** (it's cheap there — one record per write); on a blob backend it
+  warns and falls back to coalesced (a whole-blob write per mutation is O(n)).
+
+### Cross-realm coherence — `indexCoherence`
+
+For sharing **one index across realms** (multiple tabs / native processes /
+replicas) — which strict naming (below) deliberately prevents within a single
+realm — opt in on a **granular** backend:
+
+```ts
+const cache = await createMediaCache({
+  storage,
+  indexStorage: new IndexedDBIndexAdapter(),
+  indexCoherence: {
+    shared: true,          // opt into cross-realm sharing (default false; implies readThrough, turns local sweeps OFF)
+    readThrough: true,     // consult the shared backend on reads so another realm's create/delete is visible
+    staleMs: 2000,         // re-read an entry only if the local copy is older than 2s (0/absent = every read)
+  },
+});
+```
+
+This is opt-in and granular-only; same-realm sharing is handled by strict naming,
+not this. Under `shared: true` local periodic sweeps are disabled — designate one
+holder as the eviction owner. The writing realm can push its pending records to
+the shared backend at any explicit durability point with `cache.flushIndex()`.
+
+Both config groups (and `flushIndex()`) exist with the same shape on the native
+C++ core and all bindings (Swift, Kotlin, React Native, Flutter, Capacitor) —
+the native per-entry filesystem index (or a custom granular backend such as the
+SQLite example) is the shared store there.
+
+### Multi-cache naming — index + data isolation
+
+`name` is the **universal isolation prefix** applied to *both* surfaces: every
+data key, the index, the range manifests and the composite sidecars are stored
+under `${name}::…`. This is what lets two caches share one adapter without
+colliding.
+
+- **`name` is effectively required once 2+ caches share a storage backend.** Two
+  live caches with the **same** resolved name on the **same** backend **throw** at
+  construction (they would clobber each other's index). Two caches on *different*
+  backends, or with *different* names, are fine.
+- The name is **freed on `destroy()`**, so the re-open / HMR pattern works:
+
+```ts
+const cache = createMediaCache({ storage, name: "images" });
+if (import.meta.hot) import.meta.hot.dispose(() => cache.destroy());
+```
+
+<!-- docs:platforms js -->
+
+### Writing a custom index adapter
+
+Implement the **3 tier-0 methods** and it works everywhere (blob strategy);
+declare higher tiers and implement them for a high-performance record/file
+backend. The core never assumes more than tier 0.
+
+```ts
+import type { IndexAdapter, IndexCapabilities } from "media-cache";
+import { BLOB_ONLY_CAPABILITIES } from "media-cache";
+
+class RedisIndexAdapter implements IndexAdapter {
+  // Declare what you implement — the core branches on this, no duck-typing.
+  readonly capabilities: IndexCapabilities = {
+    ...BLOB_ONLY_CAPABILITIES,
+    granularEntries: true,
+    granularChunks: true,
+  };
+
+  // Tier 0 — mandatory.
+  async getBlob(key: string) { /* GET */ return null; }
+  async setBlob(key: string, value: string) { /* SET */ }
+  async deleteBlob(key: string) { /* DEL */ }
+
+  // Tier 1 — because granularEntries is true.
+  async getEntry(key: string) { /* HGETALL → CacheEntry */ return null; }
+  async putEntry(entry) { /* HSET one record */ }
+  async deleteEntry(key: string) { /* DEL */ }
+  async *iterate() { /* SCAN → yield CacheEntry */ }
+
+  // Tier 2 — because granularChunks is true.
+  async putChunk(parentKey, chunkId, meta) { /* HSET chunk field */ }
+  async deleteChunk(parentKey, chunkId) { /* HDEL */ }
+  async getChunks(parentKey) { /* HGETALL */ return {}; }
 }
 ```
 
-### Coil (Android) — file-based + SWR
+For **file-backed** custom adapters (OPFS / Node FS), the same key→path helpers
+the built-in adapters use are exported from `media-cache`, alongside the
+`StorageLayout` type so your adapter can accept the same `mirror` / `flat` /
+`hashed` option:
 
-[Coil](https://github.com/coil-kt/coil) uses a `Fetcher` interface with Okio sources. The fetcher returns a file-backed Okio source:
+```ts
+import {
+  fnv1a64Hex, mirrorPath, flatPathSafe, hashedPath,
+  resolvePhysicalPath, sanitizeKeySegment,
+} from "media-cache";
+import type { StorageLayout } from "media-cache";
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms cpp -->
+
+### Native pluggable backends (C++) — swappable storage & index
+
+On the native core (iOS / Android / desktop) **both** persistence surfaces are
+host-swappable, selected **by type name** with an optional **scalar config map**
+— exactly the mechanism used for [custom C++ eviction policies](#custom-c-eviction-policies-ios--android)
+and [native cache plugins](#native-c-plugins). The default is the filesystem
+backend (zero config, unchanged behaviour); you opt into another by naming it:
+
+| Field | Selects | Config map |
+| --- | --- | --- |
+| `storageAdapterType` | the **data store** (raw byte blobs / ranges) | `storageAdapterConfig` |
+| `indexAdapterType` | the **index store** (metadata records) | `indexAdapterConfig` |
+
+Only a **string name + a handful of scalar params** ever cross the bridge — never
+cache bytes. The core injects `basePath` into the config automatically, so a
+factory always knows where to put its files. **Precedence:** an explicit adapter
+object (in-process C++) → a registered `*Type` factory → the filesystem default.
+An **unknown type name is a hard error** at construction (it won't silently fall
+back to plaintext filesystem — important for an encrypted store).
+
+#### Example SQLite backend (`"sqlite"`)
+
+SQLite is **not bundled** in the cache core — keeping the shipped library slim
+(no ~1 MB/arch amalgamation, no SQLite in your binary unless you ask for it). The
+`"sqlite"` backend is instead provided as a **complete, copy-paste example** at
+[`tester-plugins/sqlite_adapters_example.{h,cpp}`](tester-plugins/sqlite_adapters_example.cpp):
+a single file that implements **both** the storage and index contracts over
+SQLite and self-registers under the name `"sqlite"`. It's the worked reference for
+["Writing a custom C++ adapter"](#writing-a-custom-c-adapter) below — compile it
+into your app's native target (exactly like a demo plugin / eviction policy) and
+select it by name:
+
+```swift
+// iOS (MediaCacheKit) — SQLite for the index, filesystem for bytes
+let cache = MediaCache(config: CacheConfig(
+    indexAdapterType: "sqlite"                       // one row per entry; in-place updates
+    // storageAdapterType: "sqlite"                  // also available (blob-per-segment)
+))
+```
 
 ```kotlin
-class MediaCacheCoilFetcher(
-    private val cache: MediaCache,
-    private val url: String,
-) : Fetcher {
+// Android — mediacache-android
+val cache = MediaCache(CacheConfig(
+    basePath = path,
+    indexAdapterType = "sqlite",
+    indexAdapterConfig = mapOf("path" to "$path/index.sqlite")  // optional override
+))
+```
 
-    override suspend fun fetch(): FetchResult {
-        val result = cache.get(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
-        return SourceFetchResult(
-            source = ImageSource(File(result.src).source().buffer(), context.cacheDir.toOkioPath()),
-            mimeType = null,
-            dataSource = coil.decode.DataSource.DISK,
-        )
-    }
+```typescript
+// React Native / Capacitor (TypeScript)
+const cache = await MediaCache.create({ config: {
+  indexAdapterType: "sqlite",       // recommended: SQLite index, filesystem bytes
+  // storageAdapterType: "sqlite",  // demonstration only — see note below
+} });
+```
 
-    class Factory(private val cache: MediaCache) : Fetcher.Factory<Uri> {
-        override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
-            if (data.scheme == "https" || data.scheme == "http") {
-                return MediaCacheCoilFetcher(cache, data.toString())
-            }
-            return null
-        }
-    }
+```dart
+// Flutter (Dart)
+final cache = await MediaCache.create(CacheConfig(
+  indexAdapterType: 'sqlite',
+  indexAdapterConfig: {'path': '$dir/index.sqlite'},
+));
+```
+
+**Which half is actually worth using?**
+
+- **Index → SQLite can be a genuine win for large caches.** `SqliteIndexAdapter`
+  keeps one indexed row per entry, so lookups stay `O(log n)`. It also implements
+  **tier-2 `granularChunks`**, so a 1000-segment video stores each segment as its
+  own `chunks` row and a coverage change rewrites **only the changed chunk rows**
+  — not a growing per-video index blob (which would be O(segments²) over a full
+  download). Once you're holding thousands of entries, that indexed,
+  incremental-update path scales far better than a flat-file index — this is the
+  half we'd recommend reaching for.
+- **Storage → keep the default filesystem.** `SqliteStorageAdapter` (bytes in a
+  BLOB column) is provided **only to demonstrate** the storage contract — it's not
+  a recommended production backend. Stuffing media bytes into SQLite gives up the
+  filesystem store's `mmap`/zero-copy reads + `installFile` (adopt-in-place) fast
+  paths and adds DB overhead, with no real upside for opaque blobs. Prefer the
+  built-in filesystem storage (the default when you leave `storageAdapterType`
+  unset); the one niche where the SQLite storage half is defensible is **segmented**
+  video mode, where each segment is a single whole-row write. See the design notes
+  for the full trade-offs.
+
+In short: a common, sensible setup is `indexAdapterType: "sqlite"` **with the
+filesystem storage default** (as the Swift snippet above shows) — SQLite where its
+indexing pays off, the filesystem where raw byte throughput matters.
+
+> **Don't vendor SQLite — fetch it.** The example `#include`s `sqlite3.h` but the
+> amalgamation isn't committed. Run [`scripts/fetch_sqlite.sh`](scripts/fetch_sqlite.sh)
+> once to pull a pinned, sha256-verified release into the git-ignored
+> `tester-plugins/third_party/sqlite3/`, then point your app build at it. Bump the
+> `VERSION` + checksums in that script to upgrade.
+>
+> **Compile-it-in (per platform).** All five tester apps already wire this up —
+> copy their setup:
+>
+> | Platform | Add `sqlite_adapters_example.cpp` + `sqlite3.c` via |
+> | --- | --- |
+> | **Android** (RN / Flutter / Capacitor / native) | the app's `CMakeLists.txt` — `target_sources(... sqlite_adapters_example.cpp sqlite3.c)`, `-w` on the `.c`, defines `SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0 SQLITE_THREADSAFE=1`. |
+> | **iOS — CocoaPods** (RN / Flutter / Capacitor) | the demo Podspec `source_files` glob (add `c`) + `pod_target_xcconfig` defines. |
+> | **iOS — SwiftPM** (`test-app-ios`) | the C++ target's `cSettings`/`cxxSettings` (defines + header search path). |
+> | **Desktop tests** (gtest) | `-DMC_BUILD_SQLITE_EXAMPLE_TESTS=ON` compiles it into `mediacache_tests`. |
+>
+> If you'd rather not vendor at all on iOS, link the **system** `libsqlite3`
+> instead of fetching — Apple ships it (App-Store-safe). Android's NDK has no
+> public system SQLite, so the fetch (or your own vendoring) is required there.
+
+#### Writing a custom C++ adapter
+
+Drop a `.cpp` into your **app's own native target** (not inside `libmediacache`),
+implement `IStorageAdapter` and/or `IIndexAdapter`, and self-register a factory at
+library-load — identical to the custom-eviction / plugin pattern. The factory
+receives a `ScalarConfig` (with `basePath` injected); use the
+`configString` / `configInt` / `configBool` helpers. The [SQLite example](tester-plugins/sqlite_adapters_example.cpp)
+is a complete, both-surfaces reference; the snippet below is a minimal storage-only one.
+
+```cpp
+// my_encrypted_store.cpp — compiled into your app target
+#if __has_include(<CMediaCache/mediacache/storage_adapter.h>)
+#  include <CMediaCache/mediacache/storage_adapter.h>   // iOS xcframework
+#else
+#  include <mediacache/storage_adapter.h>               // Android NDK source build
+#endif
+#include <memory>
+
+class EncryptedFsStorage final : public mediacache::IStorageAdapter {
+public:
+    explicit EncryptedFsStorage(std::string keyId) : keyId_(std::move(keyId)) {}
+    void    writeAt(std::string_view key, int64_t off, const uint8_t* d, size_t n) override { /* AES over FS */ }
+    int64_t readAt (std::string_view key, int64_t off, int64_t len, uint8_t* dst) override { return -1; }
+    int64_t size   (std::string_view key) override { return -1; }
+    void    remove (std::string_view key) override {}
+    int64_t totalBytes() override { return 0; }
+    // Caps default to { mmap:false, installFile:false } → the core degrades gracefully.
+private:
+    std::string keyId_;
+};
+
+__attribute__((constructor))   // fires at dlopen/load, before any cache is created
+static void registerMyStore() {
+    mediacache::registerStorageAdapterFactory("encrypted-fs",
+        [](const mediacache::ScalarConfig& cfg) -> std::shared_ptr<mediacache::IStorageAdapter> {
+            return std::make_shared<EncryptedFsStorage>(
+                mediacache::configString(cfg, "keyId", "default"));
+        });
 }
 ```
 
-```kotlin
-val imageLoader = ImageLoader.Builder(context)
-    .components { add(MediaCacheCoilFetcher.Factory(myMediaCache)) }
-    .diskCachePolicy(CachePolicy.DISABLED)
-    .build()
+An `IIndexAdapter` is the same shape — implement `getEntry` / `putEntry` /
+`removeEntry` / `iterate` / `getMeta` / `putMeta` (the core owns serialization;
+your adapter just moves opaque record strings) and register with
+`registerIndexAdapterFactory(...)`. Then select it from any host language:
+
+> **Optional tier-2 (`granularChunks`).** A granular backend (SQLite / any
+> row-store) can additionally implement `putChunk` / `removeChunk` /
+> `removeChunks` / `iterateChunks` and advertise `caps().granularChunks = true`.
+> The core then stores each HLS/DASH segment as **its own row** and rewrites only
+> the chunks that actually changed on each flush (an O(changed) shadow-diff),
+> instead of packing the whole chunk table into the parent record and rewriting
+> it per segment (O(segments²) over a download). These methods are **additive and
+> default to no-ops**, so a tier-0/1 adapter that ignores them keeps working
+> unchanged; the core only calls them when the capability is declared. The
+> [SQLite example](tester-plugins/sqlite_adapters_example.cpp) implements them
+> against a `chunks(parent, id, record)` table.
+
+```typescript
+storageAdapterType: "encrypted-fs",
+storageAdapterConfig: { keyId: "k1" }
 ```
 
-**Reactive SWR** with Compose:
+#### App build wiring
 
-```kotlin
-@Composable
-fun SWRImage(url: String, cache: MediaCache, imageLoader: ImageLoader) {
-    val result by cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
-        .collectAsState(initial = null)
-    result?.let {
-        AsyncImage(
-            model = File(it.src),
-            contentDescription = null,
-            imageLoader = imageLoader,
-        )
-    }
-}
+The adapter `.cpp` compiles into your app exactly like a custom eviction policy /
+plugin — the factory's `__attribute__((constructor))` runs when the binary loads:
+
+| Framework | How the `.cpp` is compiled in |
+| --- | --- |
+| **RN / Flutter / Capacitor — Android** | app-level `CMakeLists.txt` builds `libapp_adapters.so`, links the prebuilt `mediacache_jni`; `System.loadLibrary` at startup runs the constructor. |
+| **RN / Flutter / Capacitor — iOS** | add the `.cpp` to the app's Xcode target; it sees the `mediacache/` headers via the Pod / xcframework. |
+| **Native Swift / Kotlin app** | same as the [custom C++ eviction setup](#custom-c-eviction-policies-ios--android) — Xcode target / `externalNativeBuild`. |
+
+> Register **before** the cache is created. `__attribute__((constructor))` covers
+> this once the library is loaded; on Android make sure the app's adapter `.so` is
+> `System.loadLibrary`'d during startup (as the tester apps do for plugins).
+
+<!-- docs:/platforms -->
+
+---
+
+## Inserting Entries Manually — `put()`
+
+Most callers reach for `get(url)` and let the cache handle the fetch. `put(url, data, options)` is the escape hatch for the cases where you already have the bytes in hand (or on disk) and just want them in the cache:
+
+- assets shipped inside your app bundle that you want addressable through the same `cache.get(...)` surface as remote assets,
+- responses you fetched yourself (e.g. behind a custom auth layer the cache can't see),
+- a downloader (Background Downloads, your own range-fetcher) that wrote to a temp file and now wants the cache to take ownership,
+- pre-warming a cache from a server-signed payload during boot.
+
+```ts
+// Bytes you already have. They cross the bridge once and live on disk
+// from then on — no fetch, no refetch unless the entry expires.
+const arrayBuffer = await someBundleLoader();
+await cache.put("https://cdn.example.com/asset.bin", arrayBuffer, {
+  strategy: "stale-while-revalidate",
+  headers: { Authorization: "Bearer xyz" },
+  ttl: 86_400, // seconds
+});
 ```
 
-### SDWebImage (iOS)
+### Three input shapes — bytes, base64, or file-path
 
-[SDWebImage](https://github.com/SDWebImage/SDWebImage) supports a custom `SDImageLoader` protocol — the same pattern applies. Implement `requestImage(with:options:context:progress:completed:)` to fetch through MediaCache using `mappedData(forKey:)` for zero-copy reads, then disable `SDImageCache` disk storage.
+`data` is a discriminated union (`PutData`) so the same `put()` covers every common "I have this thing — store it" shape without a verbose options soup:
 
-### What you get
-
-| Responsibility | Image library | MediaCache |
+| Input | When to use | Behaviour |
 |---|---|---|
-| Memory cache | Yes | No |
-| Image decoding / processing | Yes | No |
-| UI integration (placeholders, transitions) | Yes | No |
-| Disk cache | **Disabled** | Yes |
-| TTL / expiry | No | Yes |
-| Eviction (LRU/LFU/Decay) | No | Yes |
-| Offline support | No | Yes |
-| Pinned entries | No | Yes |
-| Shared cache with video | No | Yes |
-| Network layer (retry, auth, signed URLs) | Bypassed | Yes |
-| SWR reactive refresh | No | Yes |
+| `ArrayBuffer` / `Uint8Array` | You already have the bytes in JS / Dart / Swift / Kotlin memory | Fastest in-memory path; on Flutter / Capacitor / Swift / Kotlin / **React Native (both old and new arch)** the bytes go straight to native via a synchronous JSI host fn (zero-copy, no base64). The base64-over-JSON-bridge wire format is preserved as a fallback for the install-not-yet-landed window — see *Wire format on React Native* below |
+| `string` (base64) | Bytes already arrived base64-encoded (e.g. signed payload, JWT body) | Decoded once before reaching the cache |
+| `{ path: string, move?: boolean }` | A downloader / `expo-file-system` / `react-native-fs` / Capacitor `Filesystem` / Background Downloads task wrote to a real on-disk file | **Zero-copy.** Native uses `rename(2)` (atomic when src + cache are on the same filesystem; falls back to `copyFile` + `unlink` across filesystems for `move = true`, plain `copyFile` for `move = false`). Bytes never enter user-space buffers. |
 
-### How data flows
+```ts
+// 1. Binary
+await cache.put("https://cdn/x.bin", uint8Array);
 
-```
-Request → MediaCache (SWR: serve stale, revalidate in background)
-        → cached file on disk
-        → Image library (decode, memory cache, display)
-        → [SWR revalidation completes] → re-read file → library re-displays
+// 2. Base64 (never ambiguous with file paths — paths use the { path } shape)
+await cache.put("https://cdn/x.bin", "aGVsbG8tYmFzZTY0");
+
+// 3. File-path. `move: true` adopts the file (rename); `move: false` (default)
+//    leaves the source in place. `file://...` URIs from expo-file-system /
+//    Capacitor Filesystem.getUri() are accepted — the SDK strips the scheme.
+const tmp = `${FileSystem.cacheDirectory}downloaded.bin`;
+await downloadTo(tmp);
+await cache.put("https://cdn/x.bin", { path: tmp, move: true });
 ```
 
-### Platform-specific I/O notes
+`options.filename` overrides the on-disk filename. For file-path puts it defaults to `basename(path)`; for binary / base64 it defaults to the cache key.
 
-**iOS — true zero-copy via mmap.** `mappedData(forKey:)` returns `Data` backed by mmap. When you pass this to `UIImage(data:)`, or through a Kingfisher `ImageDataProvider`, Core Graphics decodes directly from the kernel page cache — no `malloc`, no `memcpy`. This is the recommended path for all iOS integrations.
+**Web has no file-path equivalent.** `put({ path })` throws a clear "not available on this platform" error in the Capacitor web shim, the JS-core service-worker / browser environment, and the JS-core fallback path when no Node `fs` is reachable. Pass `ArrayBuffer` / `Uint8Array` / base64 there instead — the bytes go to the storage adapter (OPFS / IndexedDB / memory) the normal way.
 
-**Android — file-based streaming.** Android's `BitmapFactory` crosses a JNI boundary and reads through `InputStream` or `byte[]`, both of which require copying data from native memory into the Java heap. Glide and Coil also expect `InputStream` or Okio `Source`. Because of this, MediaCache's mmap (`mapFile(key)`) doesn't help for standard image decoding — `BitmapFactory.decodeFile()` and `FileInputStream` already read natively in chunks through Skia, with the OS paging data from the file cache on demand. The `mapFile()` API is still useful on Android for custom JNI decoders or direct `ByteBuffer` consumers that can read from native memory without copying.
+### URL is optional — pass `null` for key-only entries
 
-Cancellation support is available through `MediaCache.cancel(key:)` on both platforms. If your image library supports cooperative cancellation (Kingfisher's `DownloadTask`, Glide's `DataFetcher.cancel()`), wire it through for faster cleanup on rapid scrolling.
+When you don't have a refetch URL (e.g. the bytes came from a one-shot signed-URL endpoint, or there simply is no canonical URL), pass `null` and supply `cacheKey` instead. Key-only entries are **never refetched** — once they expire, eviction simply removes them.
+
+```ts
+await cache.put(null, arrayBuffer, { cacheKey: "intro-video" });
+// later
+const cached = await cache.get("intro-video", { strategy: "cache-only" });
+```
+
+Passing `null` without `cacheKey` throws synchronously on every binding (web, RN, Flutter, Capacitor, Swift, Kotlin) — the cache has nothing to address the entry by.
+
+### Options persist on the entry — last-write-wins
+
+Whatever `CacheRequestOptions` you pass to `put()` (or `get()`) are stored on the resulting `CacheEntry` as **request defaults**. The next time the cache fetches that URL — for SWR revalidation, TTL refetch, or on-demand `get()` — those defaults are replayed via a 3-tier resolver:
+
+```
+call-level options  >  entry.requestDefaults  >  cache-level config
+```
+
+So a `put()` with `headers: { Authorization: "Bearer xyz" }` keeps that auth header on every later refetch — without the calling code having to remember to re-supply it. A subsequent `get(url, { headers: { ... } })` overrides the persisted defaults for that one call, then writes the merged result back as the new defaults (last-write-wins).
+
+`resolveSignedUrl` is the only request option that **isn't** persisted — it's a JS function, not serialisable. It stays a cache-level config (or per-call) only.
+
+### Cross-platform shape
+
+| Surface       | Bytes / base64 signature                                                                                  | File-path signature |
+|---------------|-----------------------------------------------------------------------------------------------------------|---------------------|
+| TypeScript    | `cache.put(url \| null, ArrayBuffer \| Uint8Array \| string, options?)`                                    | `cache.put(url, { path, move? }, options?)` (Node FS only — throws on web / SW) |
+| React Native  | identical — bytes go straight to native via JSI on both arches (synchronous host fn `__mc_writeBytes`, zero-copy `ArrayBuffer`); base64-over-bridge fallback covers the install-not-yet-landed window | `backend.put(url, { path, move? }, options?)` — JS layer strips `file://` URIs from `expo-file-system` / `react-native-fs` automatically |
+| Flutter       | `cache.put(url, Uint8List, options: PutOptions(...))`                                                     | `cache.putFromPath(url, srcPath, move: false, options: PutOptions(...))` |
+| Capacitor     | `MediaCache.put({ cacheId, url, data: Uint8Array \| ArrayBuffer \| string, options })`                     | `MediaCache.put({ cacheId, url, data: { path, move? }, options })` — proxy strips `file://` URIs from `Filesystem.getUri()` automatically; web shim throws |
+| Swift         | `try cache.put(url, data: Data, options: PutOptions(...))`                                                | `try cache.put(url, filePath: srcPath, move: false, options: PutOptions(...))` |
+| Kotlin        | `cache.put(url, byteArray, PutOptions(...))` (or `putBlocking(...)`)                                       | `cache.putFile(url, srcPath, move = false, options = PutOptions(...))` (or `putFileBlocking(...)`) |
+
+All bindings enforce the same `cacheKey-required-when-url-is-null` rule and surface the persisted defaults via `entry.requestDefaults` (or `RequestDefaults` on Swift/Kotlin/Flutter). File-path puts that name a source inside the cache's storage tree are rejected to avoid corrupting the index.
+
+<!-- docs:platforms react-native -->
+
+### Wire format on React Native — JSI fast path + bridge fallback
+
+`MediaCache.put(url, bytes, options)` on RN dispatches through a two-tier chain that mirrors the body-read fast path (`__mc_readBytes`):
+
+1. **JSI fast path (`globalThis.__mc_writeBytes`).** A synchronous JSI host fn installed by the native module. Reads the JS-heap `ArrayBuffer` zero-copy via `jsi::ArrayBuffer::data(rt)`, walks the options object field-by-field via JSI, looks the cache instance up via a process-wide `mediacache::rn::InstanceRegistry`, and calls `mediacache::MediaCache::put(...)` directly — **no base64, no JSON marshalling, no async bridge round-trip**. Available on both old arch (Paper / JSC) and new arch (TurboModules / Hermes / bridgeless), iOS and Android. Installed eagerly from the platform module's `installJSI()` (synchronous) and from `getTurboModule:` via the JS-thread `CallInvoker` (covers iOS bridgeless, where `RCTBridge` is nil).
+2. **Bridge fallback (`nm.put(instanceId, url, base64, options)`).** Standard async TurboModule / `RCT_EXPORT_METHOD` returning the resolved key. Bytes are base64-encoded in JS, shipped as a JSON string, decoded native-side. Always correct on every RN runtime; strictly slower than JSI (+33% transit, base64 encode in JS, JSON marshal). Used only when the JSI install hasn't landed yet (typically a microsecond window between TurboModule construction and the eager `CallInvoker` install on bridgeless), or in test environments that mock the native module without JSI.
+
+Base64 string inputs (e.g. signed payloads) are decoded to an `ArrayBuffer` in JS once before entering the JSI host fn. `Uint8Array` views with non-zero `byteOffset` (from `subarray()` / `SharedArrayBuffer`) are repacked into a tightly-aligned `ArrayBuffer` so the C++ side reads `data(rt)` with no offset accounting.
+
+You can verify the fast path is live in JS via `typeof globalThis.__mc_writeBytes === 'function'` (the SDK's Detox e2e suite does exactly this on every device run). The cache instance lifetime in the registry is bounded by `MediaCacheModule.create()` / `destroy()` — `unregisterInstance` runs *before* the C++ pointer is freed, so racing JSI puts on the JS thread can never resolve a freed pointer.
+
+### Index & state sharing on React Native — JSI fast path + bridge fallback
+
+The same JSI machinery powers the **reactive state layer** (`useCachedEntry`, `useCacheStats`, and the Redux / MobX / Zustand bindings). All of those read from a single `BackendCacheStore`, whose job is to keep an immutable JS snapshot of the cache index + aggregated counters in sync with the C++ source of truth. There are two transports for that sync:
+
+1. **JSI fast path (`globalThis.__mc_index`).** A plain JS object carrying six synchronous host functions, installed by the native module alongside `__mc_readBytes` / `__mc_writeBytes`. Each takes the JS-visible `instanceId` and resolves the live `mediacache::MediaCache*` through the process-wide `InstanceRegistry`, reading the canonical C++ `CacheIndex` (an `unordered_map<key, CacheEntry>`) directly — **no JSON serialization, no async bridge hop**:
+
+   | Host fn | Reads | C++ call |
+   | ------- | ----- | -------- |
+   | `__mc_index.get(id, key)` | one entry by key (O(1)) | `getMetadata(key)` |
+   | `__mc_index.keys(id)` | top-level keys | `listAll()` → filter |
+   | `__mc_index.size(id)` | top-level entry count | `listAll()` → filter |
+   | `__mc_index.entries(id)` | all `[key, entry]` pairs | `listAll()` → filter |
+   | `__mc_index.stats(id)` | 5-field `BackendCacheStats` | `stats()` |
+   | `__mc_index.metrics(id)` | 16-field `BackendCacheMetrics` | `getMetrics()` |
+
+   With this path the store hydrates (`entries()`), patches per-event (`get(key)`), and refreshes its `metrics`/`queue` snapshot slices (`stats()` / `metrics()`) **synchronously** — the per-event metrics refresh makes zero bridge calls.
+
+2. **Bridge fallback (`backend.list()` / `getEntry()` / `stats()` / `metrics()`).** Standard async TurboModule calls returning JSON. Always correct on every RN runtime; used on web, on old paper arch without JSI, in mocked-native test environments, and on **any host object predating the `stats`/`metrics` fns** (each is probed independently and degrades on its own).
+
+**Layering — what actually holds the data:**
+
+```
+C++ unordered_map<key, CacheEntry>            ← single source of truth
+  └─ globalThis.__mc_index (sync host fns)    ← zero-bridge reads, callable from plain JS
+       └─ BackendCacheStore (immutable snapshot)
+            └─ Redux / MobX / Zustand / hooks  ← wrap the store's snapshots
+```
+
+The store still materializes an immutable `Record<key, StoreEntry>` snapshot — that copy is **required** by React's `useSyncExternalStore` contract (and the state-manager bindings built on it); you can't hand a consumer a live, mutating C++ map. But because reads are synchronous straight from C++, that JS snapshot is a cheap derived projection — not an independently-maintained mirror kept in step over an async bridge.
+
+**Install timing.** Like the body fast path, install is **eager on iOS** (synchronous `installJSI()` + `CallInvoker` from `getTurboModule:`) but **lazy on Android** (it lands on the first body read / put). To stay correct regardless, the store **re-probes `globalThis.__mc_index` on every read** rather than binding once at construction — so a store created before the first trigger transparently adopts the fast path the moment JSI lands, instead of being pinned to the bridge fallback. `getBoundIndex(instanceId)` is the helper that wraps the raw host object into an `instanceId`-bound view; it returns `null` (→ bridge fallback) when the object is absent or the `instanceId` is unknown.
+
+You can verify the fast path is live in JS via `typeof globalThis.__mc_index?.get === 'function'`. It's exercised end-to-end by the Detox case `tier3 jsi index: zero-copy index is installed and matches the bridge` in `test-app-rn/e2e/cache-integration.test.ts`, which asserts that entries, `keys()`/`size()`, **and** `stats()` / `metrics()` read through `__mc_index` match the bridge byte-for-byte.
+
+> `__mc_index` is an internal transport, not application API. App code should use `cache.get()` / the hooks / your state manager — those pick the fast path automatically.
+
+### Bridge-free downloads on React Native (JS core) — `downloadToStorage`
+
+> **Applies only to the JS core on RN native** (e.g. Expo-managed apps that can't ship the C++ module). If you use the native C++ core, downloads are already bridge-free and stream-while-caching — this section doesn't apply.
+
+On RN, the JS core's **download path** normally crosses the bridge twice: the network response is delivered into the JS heap (`fetch` → `ArrayBuffer`), then shipped *back* over the bridge to disk (`StorageAdapter.write`, base64 / ascii array). The read-for-render path is already bridge-free — the JS core returns `src` = the on-disk file path, so `<Image source={{ uri: src }}>` reads natively; bytes only re-enter JS if you explicitly call `body.data()/text()/json()`.
+
+The three bundled RN storage adapters each implement an **optional** `downloadToStorage(key, url, init)` that routes the download through their library's native fetch-to-disk API, so **payload bytes go network → disk natively and never enter the JS heap or cross the bridge**:
+
+| Adapter | Native download API used |
+| ------- | ------------------------ |
+| `BlobUtilStorageAdapter` | `ReactNativeBlobUtil.config({ path }).fetch('GET', url, headers)` (native byte-progress) |
+| `RNFSStorageAdapter` | `RNFS.downloadFile({ fromUrl, toFile, headers, begin, progress })` (native byte-progress) |
+| `ExpoStorageAdapter` | `FileSystem.downloadAsync(url, fileUri, { headers })` (no progress callback) |
+
+No app code changes — just construct the cache with one of these adapters. The engine picks the native path automatically when **all** of the following hold; otherwise it falls back to the standard `fetch → write` path, byte-for-byte identical to before:
+
+1. the storage adapter implements `downloadToStorage`,
+2. **no custom `Fetcher`** (`request`) is configured — a native download bypasses your transport seam entirely, so honoring it would silently ignore your fetcher (axios, instrumented/proxied transport),
+3. **no `cacheWillWrite` plugin** is registered — those rewrite the bytes in JS (encryption, recompression), which requires them in the heap,
+4. the request is **not a conditional revalidation** — a native downloader streams the response body to disk, so a `304` (empty body) would leave the staged file empty with nothing to commit. Revalidations (tiny) stay on the JS path; the expensive *initial* download takes the native path.
+
+What still works unchanged on the native path: **TTL / `ETag` / `Last-Modified`** (parsed from the response status + headers the adapter returns — no body needed), **download progress** (native byte callbacks, where the lib exposes them), and **retry / strategy / signed-URL resolution** (all stay in JS — only the transport changed; signed URLs are resolved in JS, then handed to the native downloader as a plain URL).
+
+**Staging & commit (crash- and 403-safe).** The native download streams to a `<key>.part` **staging file** and is only **committed** (atomically moved onto the final `key` via the adapter's optional `move()`, or read+write+delete fallback) **after** the response is verified `2xx` and length-checked. A `403` / `4xx` / `5xx` (or a transient/aborted download) discards the staging file and leaves any **pre-existing cached file at `key` completely untouched** — so a stale signed-URL `403` never corrupts or deletes good cached bytes; the engine just re-resolves and retries. (The C++ core achieves the same guarantee differently — it status-gates `writeRange` so an error body never enters the range index.)
+
+#### Trade-offs
+
+**What it buys** (for the common case — plain `fetch`, no byte transforms): no JS-heap transit of payload bytes on download, native I/O + native progress, and bounded JS memory regardless of file size.
+
+**What it does *not* buy** (still C++-core-only): **stream-while-caching** (the JS path can't read a file while it's being written — the original reason the C++ core exists), zero-copy `mmap` reads, and a native download queue / priority manager.
+
+**Costs:** it introduces a *second* transport the `Fetcher` never sees — the one part that genuinely cuts against the library's "single pluggable networking seam" design, which is why it's gated off whenever a custom fetcher is present. It's **additive and low-risk** (an optional adapter method with graceful fallback), but it optimizes a path most native users shouldn't be on: a nice-to-have for JS-core-on-native, not a replacement for the C++ core.
+
+```ts
+import { createMediaCache } from 'media-cache/react-native';
+import { BlobUtilStorageAdapter } from 'media-cache/react-native';
+import ReactNativeBlobUtil from 'react-native-blob-util';
+
+// Downloads now stream straight to disk — no bytes through the JS bridge.
+const cache = createMediaCache({
+  storage: new BlobUtilStorageAdapter({ blobUtil: ReactNativeBlobUtil }),
+});
+await cache.get('https://cdn.example.com/large.mp4'); // network → disk, natively
+```
+
+<!-- docs:/platforms -->
+
+---
+
+## Zero-Copy Mapped Reads
+
+MediaCache uses `mmap` internally for all disk reads (POSIX) via the `MappedFile` class. The `readBlockingInto` path already avoids a `read()` syscall by sourcing bytes directly from the kernel page cache, but it still `memcpy`s into the caller's buffer.
+
+The `mapFile` / `mappedData` API goes one step further: it hands the caller a **long-lived memory mapping** of the cached file with **no copy at all**. The mapping stays valid until the caller releases it.
+
+### API
+
+<!-- docs:platforms cpp -->
+
+**C++:**
+
+```cpp
+auto mapped = cache->mapFile(key);       // std::optional<MappedFile>
+if (mapped) {
+    const uint8_t* ptr = mapped->data(); // direct pointer into mmap'd pages
+    size_t len = mapped->size();
+    // ... decode, pass to GPU, etc.
+}   // mapping released on destruction
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ios -->
+
+**iOS (Swift):**
+
+```swift
+if let data = cache.mappedData(forKey: result.key) {
+    // data.bytes points directly at mmap'd pages — zero heap allocation
+    imageView.image = UIImage(data: data)
+}
+```
+
+The returned `Data` is backed by `NSData(bytesNoCopy:length:deallocator:)`. The mmap is released when the `Data` is deallocated — no manual cleanup needed.
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms android -->
+
+**Android (Kotlin):**
+
+```kotlin
+cache.mapFile(key)?.use { mapped ->
+    // mapped.buffer is a DirectByteBuffer over mmap'd memory
+    val channel = Channels.newChannel(ByteArrayInputStream(ByteArray(0)))
+    // ... pass to decoder, write to texture, etc.
+}
+```
+
+`MappedCacheData` implements `Closeable`. The `use { }` block ensures the mmap is released. The `buffer` property is a `java.nio.DirectByteBuffer` pointing at the mapped pages — the JVM never allocates a heap copy.
+
+<!-- docs:/platforms -->
+
+### When to use it
+
+| Scenario | Recommended API |
+|----------|----------------|
+| Image library integration (Kingfisher, Glide) | `get()` + read from file path, or `mappedData` for zero-copy |
+| Custom image/texture decoder | `mapFile` / `mappedData` — avoids heap allocation entirely |
+| Passing data to GPU (Metal, Vulkan) | `mapFile` — pointer is suitable for GPU upload |
+| ExoPlayer / AVPlayer streaming | `readBlockingInto` — designed for pull-based chunk reads |
+| Web / JS | Not applicable — browser handles memory management |
+
+### How it works internally
+
+```
+get(url) → CachedMedia.src (file path)
+                 ↓
+mapFile(key) → assembleFile(key, totalSize)
+                 ↓
+           MappedFile(path)
+                 ↓
+         mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0)
+                 ↓
+     iOS: NSData(bytesNoCopy:deallocator:)  →  Swift Data
+     Android: JNI NewDirectByteBuffer       →  Kotlin MappedCacheData
+     C++: std::optional<MappedFile>         →  raw pointer
+```
+
+The mapping is read-only (`PROT_READ | MAP_PRIVATE`). Multiple callers can hold simultaneous mappings of the same file without interference.
+
+---
+
+## Cache maintenance & reconciliation
+
+The in-memory index is the runtime source of truth — `load()` only hydrates it
+(cheap, no O(n) disk probes at startup). Two mechanisms keep the index and the
+bytes on disk honest over time.
+
+<!-- docs:platforms cpp -->
+
+### Lazy self-heal on access (native)
+
+A cache **hit whose blob was deleted out from under the index** (an OS cache
+purge, a manual file delete) doesn't serve a broken result or silently keep a
+phantom entry. On access the strategy engine hydrates the key's coverage, and if a
+**non-composite** entry that *claims* data has its blob **confirmed gone**, it
+drops the entry and refetches — so `has()` / stats stay truthful and the next read
+repairs itself. The check is deliberately conservative: it prunes only when the
+data is *provably* absent (a whole-file filesystem backend whose file is missing),
+never for composite videos or backends whose bytes it can't cheaply verify, so it
+**never deletes recoverable data**.
+
+<!-- docs:/platforms -->
+
+### `sync()` — orphan reconciliation
+
+`cache.sync()` reconciles the index against disk. The native engine is:
+
+- **Composite/range-aware** — HLS/DASH/streamed videos are verified against their
+  RangeStore coverage, not a single blob at `entry.key`, so a valid multi-file
+  video is never mistaken for an orphan.
+- **Restart-safe** — coverage is hydrated before judging, so a freshly-restarted
+  process doesn't false-positive valid entries.
+- **Truthful about size** — `cachedBytes` is repaired from disk-measured bytes.
+- **Precise about orphan GC** — with `removeOrphanedFiles`, the Hashed storage
+  layout reclaims data directories owned by no live entry (even non-empty ones);
+  other layouts fall back to a conservative empty-dir sweep.
+
+Drive it automatically via the [`sync` config](#configuration)
+(`onStartup`, `periodic` + `intervalMs`, `removeOrphanedFiles`) — both wired
+natively — or call `cache.sync()` on demand. It emits `cacheSyncOrphaned` per orphan and
+`cacheSyncCompleted` when done.
 
 ---
 
 ## Service Worker — Do You Need One?
+
+<!-- docs:platforms web -->
 
 MediaCache is fully usable on the web **with or without** a Service Worker —
 the API is identical either way and nothing breaks if you skip it. What
@@ -3495,9 +6480,13 @@ With a Service Worker none of this applies — `src` is the original URL and
 there is nothing to revoke, which is precisely the blob-overhead argument for
 SW mode above.
 
+<!-- docs:/platforms -->
+
 ---
 
 ## Service Worker
+
+<!-- docs:platforms web -->
 
 For web apps, media-cache supports optional Service Worker integration that eliminates blob URL overhead for images, audio, and other static resources. When enabled, the SW intercepts fetch events and serves cached responses directly from the **same Cache API bucket** that `CacheApiStorageAdapter` writes to. Not sure whether you need it at all? See [Service Worker — Do You Need One?](#service-worker--do-you-need-one) above.
 
@@ -3700,20 +6689,7 @@ video.src = handle.src;      // a same-origin URL the SW intercepts (no MSE)
 
 ### SW pull vs MSE feed
 
-`cache.stream()` auto-selects between two consumers of the same `RangeStore` substrate. You rarely choose explicitly — register a SW and let it pick — but the trade-offs are:
-
-| Aspect | SW pull (serve-and-fill) | MSE feed |
-|---|---|---|
-| Player wiring | plain `<video src>` | `MediaSource` object URL |
-| Needs a controlling Service Worker | Yes | No |
-| Storage adapters | persistent only (OPFS / IndexedDB / Cache API) | any, incl. in-memory |
-| Seeking during download | SW fills the gap from the network | MSE handles it |
-| Codec restrictions | any format the browser plays | MSE codec limits |
-| HLS / DASH | progressive only | yes (via hls.js / dash.js segment caching) |
-| Chunk-level eviction | yes (`chunked` / `segmented` modes) | yes |
-| Offline replay | yes | yes |
-
-Both paths share one cache, so warmed bytes are reused across paths and reloads; you can mix them (e.g. SW pull for plain MP4/WebM, MSE for HLS/DASH).
+`cache.stream()` auto-selects between two consumers of the same `RangeStore` substrate — the SW pull path described above and the SW-less MSE feed. The full mechanism explainer, comparison table, and decision guidance live in [Web Video Playback — Service Worker vs MSE](#web-video-playback--service-worker-vs-mse).
 
 ### Multiple Cache Instances (SW Routing)
 
@@ -3945,262 +6921,13 @@ await shellCache.prefetch(["/index.html", "/assets/app.js", "/manifest.json"]);
 
 The manifest itself is app-specific — media-cache doesn't generate or manage it.
 
----
-
-## Offline Mobile Apps
-
-On native mobile (iOS, Android, React Native, Flutter, Ionic), there's no Service Worker complexity. The cache **is** the offline layer, and the **caching strategies do the work**: pick the right strategy and `cache.get()` serves from disk when the network is unavailable, then returns fresh data from the network once connectivity is back. There is no separate "offline mode" and no mode switching — the app calls `cache.get()` and gets data regardless of connectivity, and anything it has fetched before is available offline automatically.
-
-### How the strategies behave
-
-| Strategy | Online | Offline |
-|---|---|---|
-| `cache-first` | Cached and fresh → served from cache, **zero network activity**. Missing or expired → fetched and cached | Cached and fresh → served from cache. Expired → the refetch fails, then the expired bytes are served as a last resort (see stale-if-error below). Missing → error |
-| `stale-while-revalidate` | Fresh → served from cache. Stale → served from cache instantly while revalidating in the background | Served from cache; the background revalidation fails silently — data is still served. Past the server's SWR window → blocking refetch fails, expired bytes served as a last resort |
-| `network-first` | Fetches fresh data, updates cache | Falls back to cached data on network error; expired entries only within the stale-if-error window |
-| `cache-only` | Served from cache; miss → error, network never touched | Identical — this strategy never touches the network |
-| any (uncached URL) | Fetches and caches | Error (nothing cached to fall back on) |
-
-**Stale-if-error** (RFC 5861): expired cached bytes may be served as a *last
-resort* after a **failed** network attempt — never as a first choice while the
-network is reachable. It is on by default with an unlimited window and is
-configurable via `staleIfError` at the cache level or per request: `true` /
-omitted = unlimited, `false` / `0` = never serve expired content, a number =
-only within N seconds past the entry's expiry. `cache-only` is exempt: it
-never attempts the network, so it never serves expired entries.
-
-```typescript
-const cache = await createMediaCache({
-  staleIfError: 3600,  // serve expired fallbacks up to 1h past expiry
-});
-await cache.get(url, { staleIfError: false });  // strict for this request
-```
-
-**Errors follow one contract everywhere** ("response or throw", matching
-Workbox): when a strategy cannot produce a response — a failed download with
-nothing servable cached, or a `cache-only` miss — the JS core rejects
-(`CacheOnlyMissError` for cache-only misses), Kotlin `handle.await()` /
-`getBlocking()` throw `MediaCacheException` (`code == "CACHE_ONLY_MISS"` /
-`"GET_FAILED"`), Swift `handle.value` throws `MediaCacheError.cacheOnlyMiss` /
-`.getFailed`, and the RN / Flutter / Capacitor awaitables reject with the
-native error. Handles mirror the same failure into their observable state
-(`status: 'error'`, `error` set) for consumers that prefer observing over
-try/catch.
-
-For offline-heavy apps, `network-first` and `stale-while-revalidate` are the
-strategies that degrade gracefully in every state: fresh data whenever the
-network is reachable, cached data when it isn't. `cache-first` is the right
-fit for content that doesn't churn (media, versioned assets); entries without
-a TTL never expire, so the stale-if-error window only matters for TTL'd
-content.
-
-Pin critical content with `cache.pin()` to protect it from eviction.
-
-Prefetching is the optional second half — warm content the user hasn't opened yet (see [Background Prefetch](#background-prefetch) below) so the first offline session already has it. But it's an optimisation, not a requirement: the strategies above handle offline for everything the app has already touched.
-
-### React Native
-
-```typescript
-import { createReactNativeCache } from "media-cache/react-native";
-import { createNativeBackend } from "media-cache-react-native";
-
-const cache = await createReactNativeCache({
-  backends: {
-    ios:     () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
-    android: () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
-  },
-});
-
-// Prefetch critical content on first launch or app startup
-async function bootstrapOfflineContent() {
-  await cache.prefetch([
-    "https://cdn.example.com/hero.jpg",
-    "https://cdn.example.com/intro-video.mp4",
-    "https://api.example.com/config",
-    "https://api.example.com/categories",
-  ]);
-}
-
-// At runtime — same API, works offline transparently
-const result = await cache.get("https://api.example.com/categories", {
-  strategy: "cache-first",
-});
-// Returns cached data when offline, fresh data when online
-```
-
-### iOS (Swift)
-
-```swift
-import MediaCacheKit
-
-let cache = MediaCache(config: CacheConfig(maxSizeBytes: 500_000_000))
-
-// Prefetch on app launch (background queue)
-func bootstrapOfflineContent() async throws {
-    try cache.prefetch([
-        "https://cdn.example.com/hero.jpg",
-        "https://api.example.com/config",
-        "https://api.example.com/categories",
-    ])
-}
-
-// At runtime — returns cached data when offline
-let categories = try cache.get("https://api.example.com/categories",
-                                strategy: .cacheFirst)
-
-// Video: prefetch the full file for offline playback
-let item = cache.playerItem(for: videoURL, downloadMode: .full)
-```
-
-### Android (Kotlin)
-
-```kotlin
-import com.mediacache.*
-
-val cache = MediaCache(
-    CacheConfig(basePath = context.cacheDir.resolve("mediacache").absolutePath)
-)
-
-// Prefetch on app launch
-suspend fun bootstrapOfflineContent() {
-    cache.prefetch(listOf(
-        "https://cdn.example.com/hero.jpg",
-        "https://api.example.com/config",
-        "https://api.example.com/categories",
-    ))
-}
-
-// At runtime — same API, offline-transparent
-val categories = cache.get("https://api.example.com/categories",
-    strategy = CacheStrategy.CACHE_FIRST)
-
-// Video: prefetch full file for offline playback
-val factory = cache.dataSourceFactory(VideoDownloadMode.FULL)
-```
-
-### Background Prefetch
-
-For the best offline experience, prefetch content before the user needs it:
-
-- **On first launch**: Download essential API data, hero images, and intro videos
-- **On Wi-Fi**: Opportunistically cache frequently accessed content
-- **On user action**: When a user saves an article/playlist for offline, prefetch all associated media
-- **Periodic**: Use platform background tasks (iOS BGAppRefreshTask, Android WorkManager) to keep cached data fresh
-
-```typescript
-// React Native: prefetch when on Wi-Fi
-import NetInfo from "@react-native-community/netinfo";
-
-const state = await NetInfo.fetch();
-if (state.type === "wifi") {
-  await bootstrapOfflineContent();
-}
-```
-
-## C++ Core (libmediacache)
-
-The core is a standalone C++17 library with no platform dependencies. It provides:
-
-- **RangeStore** — Sparse byte-range storage with mmap-backed I/O. Writes stream directly to disk; reads are zero-copy via memory mapping.
-- **DownloadManager** — Priority queue with configurable concurrency. Streams HTTP response bodies chunk-by-chunk to the RangeStore without buffering the full response.
-- **TeeBuffer** — Per-key in-memory buffer (~2 MB) that holds recently-arrived network data near the active playback position. Eliminates the disk round-trip for fresh data — the player reads directly from memory while the same bytes are persisted to disk in parallel. See [TeeBuffer](#teebuffer--zero-copy-streaming).
-- **BlockingReader** — Condition-variable-based reader that blocks until a requested byte range is available. Checks the TeeBuffer first (in-memory, no I/O) before falling back to the RangeStore (mmap from disk). Wakes immediately when new data arrives.
-- **StreamingSession** — Manages a single asset's download state, tracks total size, supports range requests and MP4 layout probing.
-- **StrategyEngine** — Implements cache-first, network-first, stale-while-revalidate, cache-only, and network-only strategies.
-- **CacheIndex** — Persistent metadata index tracking keys, URLs, sizes, timestamps, and tags.
-- **EvictionManager** — Configurable eviction policies (LRU, LFU, Decay) with size limits and TTL expiry. Decay is the default.
-- **EventEmitter** — Type-safe event system for download progress, cache hits/misses, eviction, errors.
-- **MetricsCollector** — Hit rates, bandwidth saved, latency, error counts.
-- **MP4 Parser** — Lightweight parser for moov/mdat layout detection and keyframe indexing.
-- **Adaptive Prefetch** — Heuristic prefetch window sizing based on playback patterns.
-
-### PlatformHttp Interface
-
-The core defines a `PlatformHttp` abstract class. Each platform provides an implementation:
-
-| Platform | Implementation | File |
-|----------|---------------|------|
-| iOS/macOS | `URLSessionPlatformHttp` (Obj-C++) | `MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm` |
-| Android | `OkHttpPlatformHttp` (C++ via JNI) | `mediacache-android/src/main/cpp/platform_http_okhttp.cpp` |
-| Desktop | Custom (user-provided) | — |
-
-All native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory. Flutter and React Native both use these same implementations via their respective native SDK dependencies (`mediacache-android` and `MediaCacheKit`).
-
----
-
-## Zero-Copy Mapped Reads
-
-MediaCache uses `mmap` internally for all disk reads (POSIX) via the `MappedFile` class. The `readBlockingInto` path already avoids a `read()` syscall by sourcing bytes directly from the kernel page cache, but it still `memcpy`s into the caller's buffer.
-
-The `mapFile` / `mappedData` API goes one step further: it hands the caller a **long-lived memory mapping** of the cached file with **no copy at all**. The mapping stays valid until the caller releases it.
-
-### API
-
-**C++:**
-
-```cpp
-auto mapped = cache->mapFile(key);       // std::optional<MappedFile>
-if (mapped) {
-    const uint8_t* ptr = mapped->data(); // direct pointer into mmap'd pages
-    size_t len = mapped->size();
-    // ... decode, pass to GPU, etc.
-}   // mapping released on destruction
-```
-
-**iOS (Swift):**
-
-```swift
-if let data = cache.mappedData(forKey: result.key) {
-    // data.bytes points directly at mmap'd pages — zero heap allocation
-    imageView.image = UIImage(data: data)
-}
-```
-
-The returned `Data` is backed by `NSData(bytesNoCopy:length:deallocator:)`. The mmap is released when the `Data` is deallocated — no manual cleanup needed.
-
-**Android (Kotlin):**
-
-```kotlin
-cache.mapFile(key)?.use { mapped ->
-    // mapped.buffer is a DirectByteBuffer over mmap'd memory
-    val channel = Channels.newChannel(ByteArrayInputStream(ByteArray(0)))
-    // ... pass to decoder, write to texture, etc.
-}
-```
-
-`MappedCacheData` implements `Closeable`. The `use { }` block ensures the mmap is released. The `buffer` property is a `java.nio.DirectByteBuffer` pointing at the mapped pages — the JVM never allocates a heap copy.
-
-### When to use it
-
-| Scenario | Recommended API |
-|----------|----------------|
-| Image library integration (Kingfisher, Glide) | `get()` + read from file path, or `mappedData` for zero-copy |
-| Custom image/texture decoder | `mapFile` / `mappedData` — avoids heap allocation entirely |
-| Passing data to GPU (Metal, Vulkan) | `mapFile` — pointer is suitable for GPU upload |
-| ExoPlayer / AVPlayer streaming | `readBlockingInto` — designed for pull-based chunk reads |
-| Web / JS | Not applicable — browser handles memory management |
-
-### How it works internally
-
-```
-get(url) → CachedMedia.src (file path)
-                 ↓
-mapFile(key) → assembleFile(key, totalSize)
-                 ↓
-           MappedFile(path)
-                 ↓
-         mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0)
-                 ↓
-     iOS: NSData(bytesNoCopy:deallocator:)  →  Swift Data
-     Android: JNI NewDirectByteBuffer       →  Kotlin MappedCacheData
-     C++: std::optional<MappedFile>         →  raw pointer
-```
-
-The mapping is read-only (`PROT_READ | MAP_PRIVATE`). Multiple callers can hold simultaneous mappings of the same file without interference.
+<!-- docs:/platforms -->
 
 ---
 
 ## In-Memory Read Cache (Web / JS)
+
+<!-- docs:platforms js -->
 
 `memoryReadCache` is an **opt-in RAM layer over the storage adapter** in the
 JS core. When enabled, every whole-blob entry written to (or read from)
@@ -4286,298 +7013,74 @@ The trade-off is persistence: a `MemoryStorageAdapter` cache is empty on
 every page load. `memoryReadCache` is the middle ground — persistent storage
 underneath, a bounded hot set in RAM on top.
 
----
-
-## Cache Strategies
-
-| Strategy | Behaviour |
-|----------|-----------|
-| **Cache First** | Return cached data if available; fetch from network only on miss or expiry. On a failed refetch, expired bytes may still be served as a last resort (see [stale-if-error](#offline-mobile-apps)). |
-| **Network First** | Always fetch from network; fall back to cache on failure (expired entries only within the stale-if-error window). |
-| **Stale While Revalidate** | Spec-compliant 3-state model: **Fresh** (serve from cache, no network), **Stale-in-window** (serve stale + background revalidate), **Too-stale** (blocking network fetch). Respects `max-age` and `stale-while-revalidate` directives from `Cache-Control`. |
-| **Cache Only** | Return cached data or throw an error on a miss. Never hits the network. |
-| **Network Only** | Always fetch from network. Never reads from cache. |
-
-```swift
-// iOS
-let result = try await cache.get(url, strategy: .cacheFirst).value
-// cache-only: throws MediaCacheError.cacheOnlyMiss on a miss
-let cached = try await cache.get(url, strategy: .cacheOnly).value
-```
-
-```kotlin
-// Android
-val result = cache.get(url, strategy = CacheStrategy.CACHE_FIRST)
-```
-
-### Reactive Stale-While-Revalidate
-
-When using the `stale-while-revalidate` strategy, the `DownloadHandle` returned by `cache.get()` is **reactive**: it delivers stale data instantly, then automatically pushes the fresh version after background revalidation completes. Consumers see the content update in-place without any extra code.
-
-The SWR implementation follows a **spec-compliant 3-state model** based on the HTTP `Cache-Control` directives `max-age` and `stale-while-revalidate` (per [RFC 5861](https://tools.ietf.org/html/rfc5861)):
-
-| State | Condition | Behaviour |
-|-------|-----------|-----------|
-| **Fresh** | `age < max-age` | Serve from cache. No network request at all. |
-| **Stale-in-window** | `max-age ≤ age < max-age + stale-while-revalidate` | Serve stale immediately, trigger background revalidation. |
-| **Too-stale** | `age ≥ max-age + stale-while-revalidate` | Blocking network fetch (entry is too old to serve). |
-
-When no `stale-while-revalidate` directive is present but the caller explicitly requests the SWR strategy, the stale window is treated as unlimited (backward compatible — stale data is always served while revalidating in the background).
-
-**State flow:**
-
-```
-[downloading] ──▶ [cached]        (stale data ready — immediate)
-                     │
-                     ▼
-               [revalidating]     (background fetch in progress)
-                     │
-              ┌──────┴──────┐
-              ▼              ▼
-          [cached]     [revalidated]
-         (304: same     (200: new data,
-          data, done)    URI updated)
-```
-
-**How it works:** `cache.get()` resolves its Promise with the stale result immediately. In the background, a conditional request (`If-None-Match` / `If-Modified-Since`) is sent. When that request completes:
-
-- **304 Not Modified**: TTL is refreshed, handle stays at `"cached"`. No visible change.
-- **200 OK with new data**: handle transitions to `"revalidated"` with an updated `src`. All `onChange` subscribers and `bind()` targets receive the new URL automatically.
-
-Consumers that only `await` the handle get the stale result (backward compatible). Only `onChange` subscribers and `bind()` targets see the live update.
-
-**React / Vue / Solid / Preact — automatic, zero code:**
-
-Framework hooks already subscribe to `onChange` internally. A component using SWR will render the stale image first, then re-render with the fresh version automatically:
-
-```jsx
-function Avatar({ url }) {
-  const { src, status } = useCachedMedia(url, {
-    strategy: "stale-while-revalidate",
-  });
-  return <img src={src} />;  // renders stale, then auto-updates if data changed
-}
-```
-
-**Vanilla JS — `handle.bind()`:**
-
-The `bind()` method sets a property on any target object and keeps it updated. It works with `<img>`, `<video>`, `<audio>`, `<source>`, `<a>`, `<link>`, or any plain JS object:
-
-```javascript
-const handle = cache.get("/hero.jpg", { strategy: "stale-while-revalidate" });
-
-// Default: sets .src (works for <img>, <video>, <audio>, <source>)
-const unbind = handle.bind(img);
-
-// Explicit attribute for <a> or <link>
-handle.bind(anchor, "href");
-
-// Arbitrary JS object
-handle.bind(myState, "backgroundUrl");
-
-// Cleanup
-unbind();
-```
-
-`bind(target, attribute?)` sets `target[attribute]` immediately (attribute defaults to `"src"`) and subscribes to `onChange` so the property is updated on every state change. It returns an unbind function.
-
-**Vanilla JS — `handle.onChange()`:**
-
-For full control over the update lifecycle:
-
-```javascript
-const handle = cache.get("/hero.jpg", { strategy: "stale-while-revalidate" });
-img.src = handle.src;  // stale data immediately
-
-handle.onChange(({ src, status }) => {
-  if (status === "revalidated") {
-    img.src = src;  // fresh data arrived
-  }
-});
-```
-
-**Native SDKs (iOS, Android):**
-
-Native SDKs provide three levels of reactivity — pick whichever fits your architecture:
-
-**1. `bind()` — callback-based, works with any content type:**
-
-The generic `bind(url:onUpdate:)` calls your closure immediately with the current result, then again whenever SWR revalidation produces new data. It manages the event listener lifecycle for you — just call the returned cancel/close handle when done. No coroutine scope or async context required.
-
-```swift
-// iOS — image (uses mmap internally for zero-copy)
-let cancel = cache.bind(url: avatarURL) { result in
-    let image = UIImage(contentsOfFile: result.src)
-    DispatchQueue.main.async { imageView.image = image }
-}
-
-// iOS — video
-let cancel = cache.bind(url: videoURL) { result in
-    player.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: result.src)))
-}
-
-cancel()  // stop listening
-```
-
-```kotlin
-// Android — image
-val handle = cache.bind(url) { result ->
-    val bitmap = BitmapFactory.decodeFile(result.src)
-    imageView.post { imageView.setImageBitmap(bitmap) }
-}
-
-// Android — video (ExoPlayer)
-val handle = cache.bind(videoUrl) { result ->
-    player.setMediaItem(MediaItem.fromUri(result.src))
-}
-
-handle.close()  // stop listening
-```
-
-**ImageView convenience** — a one-liner overload for the most common case:
-
-```swift
-// iOS — decodes via mmap, auto-updates on SWR
-let cancel = cache.bind(imageView, url: "https://cdn.example.com/hero.jpg")
-```
-
-```kotlin
-// Android — decodes via BitmapFactory, auto-updates on SWR
-val handle = cache.bind(imageView, "https://cdn.example.com/hero.jpg")
-```
-
-**2. Reactive streams — for Compose / SwiftUI / custom views:**
-
-`getFlow()` / `getStream()` return `CachedMedia` (src, key, size) — content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
-
-On iOS, `decodeImage(from:)` uses `mappedData(forKey:)` under the hood — Core Graphics decodes directly from mmap'd pages with no heap copy for the raw bytes. On Android, `decodeBitmap()` uses `BitmapFactory.decodeFile()` which reads natively through Skia in chunks, with the OS paging data from the file cache on demand.
-
-```kotlin
-// Android — Kotlin Flow
-cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
-    .mapNotNull { cache.decodeBitmap(it) }
-    .collect { bitmap -> imageView.setImageBitmap(bitmap) }
-
-// Jetpack Compose
-@Composable
-fun CachedImage(url: String, cache: MediaCache) {
-    val bitmap by cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
-        .mapNotNull { cache.decodeBitmap(it) }
-        .collectAsState(initial = null)
-    bitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = null) }
-}
-```
-
-```swift
-// iOS — AsyncStream with zero-copy mmap decoding
-for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
-    imageView.image = cache.decodeImage(from: result)  // mmap → Core Graphics
-}
-
-// SwiftUI
-struct CachedImage: View {
-    let url: String
-    let cache: MediaCache
-    @State private var image: UIImage?
-
-    var body: some View {
-        Group {
-            if let image { Image(uiImage: image).resizable() }
-            else { ProgressView() }
-        }
-        .task {
-            for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
-                image = cache.decodeImage(from: result)
-            }
-        }
-    }
-}
-```
-
-> **Note:** For non-image content (video, audio, arbitrary files), use `result.src` directly. On iOS, `mappedData(forKey: result.key)` gives zero-copy raw byte access. On Android, `mapFile(result.key)` returns a `DirectByteBuffer` over mmap'd memory — useful for custom JNI decoders or direct `ByteBuffer` consumers.
-
-**3. Raw event — for maximum control:**
-
-```swift
-// iOS
-let cancel = cache.onEntryRevalidated { key, sizeBytes in
-    // re-read the file to get the fresh data
-}
-```
-
-```kotlin
-// Android
-val listenerId = cache.onEntryRevalidated { key, sizeBytes ->
-    // re-read the file to get the fresh data
-}
-cache.removeEventListener(listenerId)
-```
-
-**SWR with 3rd party image libraries:**
-
-Kingfisher, Glide, and Coil all work with `getFlow()` / `getStream()` for reactive SWR updates. The image library handles decoding, memory caching, and transitions while MediaCache handles disk, network, TTL, and background revalidation. See the [Third-Party Image Library Integration](#third-party-image-library-integration) section for full adapter setup + SWR examples.
-
-```kotlin
-// Glide + SWR (Android) — stale image instantly, fresh after revalidation
-lifecycleScope.launch {
-    cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE).collect { result ->
-        Glide.with(this@Activity)
-            .load(File(result.src))
-            .diskCacheStrategy(DiskCacheStrategy.NONE)
-            .transition(DrawableTransitionOptions.withCrossFade())
-            .into(imageView)
-    }
-}
-```
-
-```swift
-// Kingfisher + SWR + mmap (iOS) — stale image instantly, fresh after revalidation
-Task {
-    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
-        let provider = MediaCacheImageProvider(url: url, cache: cache)
-        imageView.kf.setImage(with: provider, options: [
-            .cacheMemoryOnly, .transition(.fade(0.2))
-        ])
-    }
-}
-```
+<!-- docs:/platforms -->
 
 ---
 
-## TTL & Cache Headers
+## Video & Streaming Overview
 
-**Your explicit settings always win. Server headers are a fallback, never a co-pilot.**
+MediaCache's headline capability: **stream-while-caching**. The player starts
+playing immediately while the cache fills behind the playhead — the same bytes
+serve the current session *and* every future one. No "download first, play
+later", no double-fetching, no player forks on web and native.
 
-MediaCache gives you three clear modes of operation:
+### The mental model
 
-| Mode | How to enable | What happens |
-|------|---------------|--------------|
-| **Explicit** | Set `defaultTTL` or per-request `ttl` | You control freshness. Server headers are completely ignored. |
-| **Server-Driven** *(default)* | Leave TTL unset | `Cache-Control` / `Expires` headers drive freshness. |
-| **Cache-Everything** | Set `ignoreServerHeaders: true` | Content cached indefinitely. Only evicted by size/policy. |
+One streaming engine, three moving parts:
 
-```ts
-// Explicit — you control everything
-const cache = createMediaCache({ defaultTTL: 3600 });
+1. **The player reads through the cache.** AVPlayer, ExoPlayer, MSE, or a
+   third-party player asks for byte ranges; the cache answers from memory,
+   then disk, then network — whichever is closest.
+2. **The TeeBuffer keeps the hot zone in RAM.** A small (~2 MB) per-stream
+   buffer holds bytes near the playback position, so freshly downloaded data
+   reaches the decoder without a disk round-trip. See
+   [TeeBuffer — Zero-Copy Streaming](#teebuffer--zero-copy-streaming).
+3. **Everything lands in the RangeStore.** Sparse byte ranges persist across
+   sessions; seeking ahead creates a second range and the ranges merge as the
+   gaps fill. See
+   [Composite Entries & Byte-Range Caching](#composite-entries--byte-range-caching).
 
-// Server-driven — headers decide freshness
-const cache = createMediaCache();
+Because the engine caches **byte ranges**, a partially watched video is a
+partially cached video — the second viewing starts instantly and only fetches
+what is still missing.
 
-// Cache-everything — ignore server headers entirely
-const cache = createMediaCache({ ignoreServerHeaders: true });
-```
+### What you control
 
-When the library needs to decide a TTL, it checks in this order and stops at the first match:
+| Concern | Knob | Where |
+|---|---|---|
+| How much downloads beyond the playhead | `downloadMode: "progressive"` (sliding window) vs `"full"` (grab everything) | [Video Prefetch Strategies](#video-prefetch-strategies) |
+| Head-warming before playback | `prefetchSeconds` / `prefetchStream()` | [Video Prefetch Strategies](#video-prefetch-strategies) |
+| Adaptive streams | HLS / DASH manifest + segment caching, variant pinning | [HLS & DASH Streaming](#hls--dash-streaming) |
+| Storage reclamation | Chunk-level eviction keeps heads, drops tails | [Chunk-Level Video Eviction](#chunk-level-video-eviction) |
+| Expiring / signed CDN URLs | Custom cache keys + smart resolve | [Custom Cache Keys & Signed URLs for Streamed Video](#custom-cache-keys--signed-urls-for-streamed-video) |
+| Third-party players | Shaka, hls.js, dash.js, Video.js adapters | [Web: Player Adapters](#web-player-adapters) |
 
-1. **Per-request `ttl`** — if set, use it (headers ignored)
-2. **Config `defaultTTL`** — if set, use it (headers ignored)
-3. **`ignoreServerHeaders: true`** — cache indefinitely
-4. **Server headers** — `Cache-Control` (`immutable`, `no-cache`, `must-revalidate`, `max-age`) then `Expires`
-5. **No TTL, no headers** — cache indefinitely (eviction by size/policy)
+### One engine, every platform
 
-Server headers only matter when you haven't set a TTL. If you set one, headers are never consulted. Only *freshness* is derived from headers (TTL / `stale-while-revalidate` / revalidation) — `no-store` is **intentionally ignored**. Fetching through MediaCache is intent to cache; use the **`network-only`** strategy to opt out of storage.
+| Platform | Entry point | Player | Details |
+|---|---|---|---|
+| **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` — auto-selected | [Web quick start](#quick-start) |
+| **React Native** | `<StreamingVideo>` component | ExoPlayer / AVPlayer native views | [React Native quick start](#react-native) |
+| **Flutter** | `CachedVideoPlayerController` | Forked `video_player` (ExoPlayer / AVPlayer) | [Flutter quick start](#flutter) |
+| **Ionic / Capacitor** | `<media-cache-player>` inline player | Native players over the C++ core | [Ionic quick start](#ionic--capacitor) |
+| **iOS** | `cache.playerItem(for:)` | AVPlayer | [iOS quick start](#ios) |
+| **Android** | `cache.dataSourceFactory()` | ExoPlayer | [Android quick start](#android) |
+| **C++ / Desktop** | `mc_create_session()` | Any player that reads ranges | [C++ quick start](#c--desktop) |
 
-> **Full reference**: [docs/ttl-and-cache-headers.md](docs/ttl-and-cache-headers.md) — resolution flowchart, header behavior table, `pin` vs TTL, common pitfalls, and SDK mapping.
+On native platforms the streaming path lives in the shared C++ core, so iOS,
+Android, React Native, Flutter, and desktop all get the identical TeeBuffer /
+RangeStore behaviour. On web the JS core implements the same architecture over
+MSE and the Service Worker.
+
+### Where to go next
+
+- New to the engine? Start with [Video Streaming](#video-streaming) — the
+  full chapter on how bytes flow.
+- Building a feed or a gallery? Read
+  [Video Prefetch Strategies](#video-prefetch-strategies) for the
+  warm-the-head pattern.
+- Serving HLS or DASH? Go straight to
+  [HLS & DASH Streaming](#hls--dash-streaming).
 
 ---
 
@@ -4631,6 +7134,8 @@ This optimization is implemented in the shared C++ core, so all platforms (iOS, 
 | **Flutter** | `CachedVideoPlayer` widget | ExoPlayer / AVPlayer (forked video_player) | `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
 | **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` (auto-selected) | JS streaming cache → in-memory tee buffer / RangeStore → SourceBuffer (MSE) or SW `206` Range serving (serve-and-fill) |
 
+<!-- docs:platforms web -->
+
 ### Web — `cache.stream()` (MSE + Service Worker, auto-selected)
 
 `cache.stream()` is the single web entry point for stream-while-caching. One
@@ -4670,6 +7175,10 @@ await handle.prefetched;        // initial head-warm finished (runs in backgroun
   resolveSignedUrl })`), including SW-side resolver tiers and an opt-in
   `postMessage` client round-trip. See
   [Custom Cache Keys & Signed URLs for Streamed Video](#custom-cache-keys--signed-urls-for-streamed-video).
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms web -->
 
 ### Framework video bindings (simple vs streaming)
 
@@ -4928,10 +7437,14 @@ subscribe manually and need the array. Stats-only consumers
 separate `videoPlaybackEvent` (playback position) — same `onProgress` vs
 `onCacheProgress` split as React Native.
 
+<!-- docs:/platforms -->
+
+<!-- docs:platforms web -->
+
 ### Component vs hook — do I need both?
 
 **No — they're complementary layers, and you pick *one* per video.** The
-component is built **on top of** the hook (`<StreamingVideo>` literally calls
+component is built **on top of** the hook (`<StreamingVideo>` calls
 `useVideoStream` internally), so:
 
 - **Component only** — the 95% case. Drop it in, pass options as props, done.
@@ -5019,6 +7532,465 @@ function CustomPlayer({ url }) {
 **Bottom line:** the component alone is always sufficient; the hook is never
 *required* — it exists (web only) for custom-UI cases, and on RN it doesn't
 exist at all.
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms react-native -->
+
+### React Native video components
+
+React Native mirrors the web naming — two components, two tiers:
+
+| Component | Tier | iOS / Android | Web |
+|-----------|------|---------------|-----|
+| **`<CachedVideo>`** | **Download-then-play** | JS `backend.get()` fully caches the file → local `file://` URI → plain ExoPlayer / AVPlayer (`playbackMode="file"`, no cache data source in the playback path) | `cache.get()` → blob URL in a plain `<video>` |
+| **`<StreamingVideo>`** | **Stream-while-cache** | AVPlayer (`AVAssetResourceLoaderDelegate`) / ExoPlayer (`CacheDataSource`) range-streaming via the C++ session | `cache.stream()` (MSE feed, or SW serve-and-fill) |
+
+```tsx
+import { useRef } from "react";
+import { CachedVideo, StreamingVideo } from "media-cache-react-native";
+import type { StreamingVideoHandle } from "media-cache-react-native";
+
+// Simple — download the whole file, then play it locally.
+// Both components resolve the cache from the nearest <CacheProvider>, so no
+// `cacheInstanceId` is needed (see the provider note below).
+function Clip() {
+  return (
+    <CachedVideo
+      source={{ key: "my-clip", url: "https://cdn.example.com/clip.mp4" }}
+      // Full get() passthrough: retry / strategy / ttl / tags / priority /
+      // pinned / headers / resolveSignedUrl / …
+      options={{ strategy: "cache-first", retry: { http: { enabled: true, maxRetries: 3 } } }}
+      controls
+    />
+  );
+}
+
+// Streaming — MSE / native range-streaming with seek + stall robustness.
+function VideoPlayer() {
+  const videoRef = useRef<StreamingVideoHandle>(null);
+  return (
+    <StreamingVideo
+      ref={videoRef}
+      source={{
+        key: "my-video",
+        url: "https://cdn.example.com/video.mp4",
+        downloadMode: "progressive", // or "full"
+        mimeType: 'video/mp4; codecs="avc1.42E01E"', // required for web MSE
+        // Streaming tier now takes the same get()-style options as <CachedVideo>:
+        // ttl / tags / headers / priority / retry / pinned / strategy make the
+        // streamed video a first-class cache entry (signed-URL resolution runs in
+        // JS — pass the resolved url). evictionGranularity: "chunk" | "video".
+        options: { ttl: 3600, tags: ["feed"], headers: { Authorization: "Bearer …" } },
+        evictionGranularity: "chunk",
+      }}
+      controls
+      resizeMode="contain"
+      onProgress={({ currentTime, playableDuration }) =>
+        console.log(`${currentTime}s / buffered to ${playableDuration}s`)
+      }
+      onLoad={({ duration }) => console.log(`Duration: ${duration}s`)}
+    />
+  );
+}
+```
+
+Both components connect the native video view to the same `libmediacache` C++ instance created by the JS `MediaCache` (enabling cache stats and buffered ranges to be queried from JS). That instance is resolved automatically from the nearest `<CacheProvider value={cache}>` — wrap your tree once and the components pick it up, so neither `cache` nor `cacheInstanceId` needs to be threaded through props. Pass `cacheInstanceId` explicitly only to override the provider (e.g. multiple cache instances). The `ref` exposes a `seekTo(seconds)` method for programmatic seeking.
+
+Both components are split into platform-specific files (`*.native.tsx` for iOS/Android, `*.tsx` for web) so Metro never bundles web-only imports on native builds. On native, `<CachedVideo>` adds a `playbackMode` prop to the native view: `"stream"` keeps the cache data source / resource loader in the path; `"file"` plays an already-downloaded local file directly with no cache in the playback path.
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms react-native -->
+
+### React Native streaming session API
+
+For advanced control, the streaming session API provides direct access to download coordination:
+
+```typescript
+import { MediaCache } from "media-cache-react-native";
+
+const cache = await MediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 });
+const session = await cache.createStreamingSession("video-key", videoUrl);
+
+// …or with the full StreamingSessionOptions bundle. It extends GetOptions, so the
+// streamed entry honours ttl/tags/headers/priority/retry/pinned, plus the
+// streaming-only knobs (downloadMode/prefetchBytes/prefetchSeconds/
+// fetchAheadSeconds/videoStorageMode/evictionGranularity):
+const authed = await cache.createStreamingSession("video-key", videoUrl, {
+  downloadMode: "progressive",
+  ttl: 3600,
+  tags: ["feed"],
+  headers: { Authorization: "Bearer …" },
+  priority: "high",
+  fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
+  evictionGranularity: "chunk",
+});
+
+// Query buffer state (all async — never blocks the JS thread)
+const ranges = await cache.getBufferedRanges("video-key"); // [{start, end}, ...]
+const total = await cache.getTotalSize("video-key");        // bytes or -1
+
+// Control downloads
+cache.requestRange(session.sessionId, 0, 5_000_000);
+cache.sessionPlayerIdle(session.sessionId);
+
+// Cleanup
+cache.destroyStreamingSession(session.sessionId);
+cache.destroy(); // releases the native C++ instance
+```
+
+#### `stream()` — web-symmetric handle
+
+`cache.stream()` is the native counterpart of web `cache.stream()`: it creates a
+streaming session (registering the key as a first-class entry and auto-warming
+the head from `prefetchBytes`/`prefetchSeconds`) and returns a `StreamHandle`
+with the same query/control surface as the web handle. Use it when you want a
+single handle object rather than the raw `{ sessionId, key }`:
+
+```typescript
+const handle = await cache.stream("video-key", videoUrl, {
+  prefetchBytes: 1_000_000,        // warm ~1 MB head, then stop
+  strategy: "stale-while-revalidate",
+});
+
+await handle.getBufferedRanges();  // [{start, end}, ...]
+await handle.getTotalSize();       // bytes or -1
+handle.requestRange(0, 5_000_000); // extend the warm
+handle.cancel();                   // player has enough → cancel active downloads
+await handle.destroy();
+```
+
+(Unlike web there is no `attach(video)` — the native `<StreamingVideo>` /
+`<CachedVideo>` components own playback and resume from this session's cached
+bytes.)
+
+#### `prefetchStream()` — feed warm (no session kept open)
+
+For social-feed warming — "warm the head of many near-viewport items, never pull
+the whole file" — use `cache.prefetchStream()`. It is the native analogue of
+web `cache.stream()` *without* `attach()`: it **registers the cache entry**
+(first-class: TTL/tags/eviction/manifest — never orphaned bytes) and warms just
+the head, then **forgets the session**. A later `createStreamingSession`/player
+for the same key resumes from the cached head instantly.
+
+```typescript
+// As feed items scroll near-viewport — warm heads cheaply, fire-and-forget:
+for (const item of visibleItems) {
+  await cache.prefetchStream(item.key, item.url, {
+    prefetchBytes: 1_000_000,      // ~1 MB head (preferred for feeds)
+    strategy: "stale-while-revalidate",
+    tags: ["feed"],
+  });
+}
+// or by seconds (resolved natively via probe + moov):
+await cache.prefetchStream(key, url, { prefetchSeconds: 3 });
+```
+
+`prefetchStream(key, url, options?)` takes the **same options bundle** as
+`stream()`/`createStreamingSession` (strategy/ttl/tags/headers/priority/retry/
+pinned/`videoStorageMode`/`evictionGranularity`); the head size is the
+`prefetchBytes`/`prefetchSeconds` part of it. The only difference from
+`createStreamingSession` is lifecycle: no handle is returned and the session is
+auto-released once the warm is in flight. Precedence: `prefetchBytes` wins over
+`prefetchSeconds`; with neither set the entry is registered and only a cheap
+head probe runs.
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms flutter -->
+
+### Flutter cache-backed video player
+
+Add `flutter_cached_video_player` for cache-backed video playback. All video bytes flow through `libmediacache`. Like React Native and Capacitor, it has **two tiers**:
+
+```dart
+import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
+
+// ── Streaming tier (stream-while-cache) — the default ──
+// The native player reads through the cache, downloading ranges while playing.
+final controller = CachedVideoPlayerController(
+  cache: cache,
+  url: 'https://cdn.example.com/video.mp4',
+  downloadMode: VideoDownloadMode.progressive,
+);
+
+// ── Simple tier (download-then-play) ──
+// cache.get() the whole file first, then play the finished local file with the
+// stock player — no cache data source in the playback path (instant/exact seek).
+final controller = CachedVideoPlayerController.download(
+  cache: cache,
+  url: 'https://cdn.example.com/video.mp4',
+  getOptions: const GetOptions(strategy: CacheStrategy.cacheFirst),
+);
+
+// ── Or play an already-resolved local file directly ──
+final controller = CachedVideoPlayerController.file(cachedMedia.src);
+
+await controller.initialize();
+controller.play();
+
+// In your widget tree:
+CachedVideoPlayer(controller: controller)
+
+// Cleanup
+controller.dispose();
+```
+
+The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`cached_video_player_android` / `cached_video_player_avfoundation`). On Android, ExoPlayer reads through a `CacheDataSource` from `mediacache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms flutter -->
+
+### Flutter low-level streaming session API
+
+For advanced use cases, the streaming session API provides direct control over download coordination:
+
+```dart
+// All streaming verbs take a single StreamingSessionOptions bundle (extends
+// GetOptions + the streaming-only fields downloadMode/prefetchBytes/
+// prefetchSeconds/fetchAheadSeconds/videoStorageMode/evictionGranularity):
+final session = cache.createStreamingSession(
+  videoUrl, videoUrl,
+  options: StreamingSessionOptions(
+    downloadMode: VideoDownloadMode.progressive,
+    fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
+  ),
+);
+
+session.requestRange(0, 2 * 1024 * 1024);
+final ranges = session.bufferedRanges();
+final data = session.read(0, 65536);
+session.playerIdle();
+
+session.destroy();
+cache.dispose();
+```
+
+`cache.stream(key, url, options: ...)` is a web-symmetric alias for
+`createStreamingSession` that returns the same `StreamingSession` handle.
+
+For feed warming — register the entry + warm just the head, then forget the
+session — use `cache.prefetchStream` (the native analogue of web `cache.stream()`
+without attaching a player). It always creates a first-class cache entry (so the
+warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/player for
+the same key resumes from the cached head:
+
+```dart
+// Same StreamingSessionOptions bundle as a session; head size comes from
+// prefetchBytes (preferred) / prefetchSeconds:
+await cache.prefetchStream(key, url,
+    options: StreamingSessionOptions(prefetchBytes: 1000000, tags: ['feed']));
+await cache.prefetchStream(key, url,
+    options: StreamingSessionOptions(prefetchSeconds: 3));
+// prefetchBytes wins over prefetchSeconds.
+```
+
+The Flutter plugin delegates to the native Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `com.mediacache.NativeBridge`. On iOS, `FlutterMediaCachePlugin` wraps `MediaCacheKit` via its C API. This approach avoids duplicating native SDK logic and ensures the same battle-tested code paths are used across Flutter, React Native, and the native demo apps.
+
+<!-- docs:/platforms -->
+
+---
+
+## Web Video Playback — Service Worker vs MSE
+
+<!-- docs:platforms web -->
+
+On the web, `cache.stream()` can deliver video to a `<video>` element through
+**two different serving mechanisms** built on the same `RangeStore` substrate.
+You rarely choose explicitly — the handle auto-selects — but understanding the
+two paths explains every capability difference you'll run into.
+
+### How each path works
+
+**SW pull (serve-and-fill).** The page binds a plain `<video src>`; a
+controlling [Service Worker](#service-worker) intercepts the browser's own
+HTTP Range requests and answers them with `206 Partial Content` straight from
+the `RangeStore`, fetching and persisting any uncached ranges from the network
+on demand. The **browser owns buffering** — it decides what to request and
+when, exactly as it would against a CDN; the SW just happens to be the origin.
+Serving is manifest-driven: the page's `cache.stream()` call registers a
+self-describing manifest (cached-range map + `totalSize` + `contentType`) that
+tells the SW the key is streamable — a bare `<video src>` that was never
+streamed falls through to the network untouched. Setup and wiring:
+[SW Range Video Serving (serve-and-fill)](#sw-range-video-serving-serve-and-fill).
+
+**MSE feed (SW-less).** Without a controlling SW, the handle drives the
+[Media Source Extensions](https://developer.mozilla.org/en-US/docs/Web/API/Media_Source_Extensions_API)
+pipeline instead: `attach(video)` creates a `MediaSource` object URL, and the
+session pulls bytes from the cache/network and pushes them into a
+`SourceBuffer` via `appendBuffer` — **the cache owns buffering**, byte for
+byte. Back-buffer is trimmed behind the playhead, and seeks are translated
+into range requests against the `RangeStore`.
+
+### Which to pick
+
+Register a Service Worker and let `stream()` auto-select — that's the
+recommended default (no blob URLs, no MSE boilerplate, plays anything the
+browser plays). Force a path only when you need its specific behavior:
+
+- **No `mimeType`, no SW** → the handle binds `video.src` directly and the
+  browser streams from the network (still warmed/cached for next time, but no
+  cache-served playback). Supply `mimeType` to enable the MSE feed.
+- **Need HLS / DASH segment caching** → that's the adaptive path (hls.js /
+  dash.js on MSE) — see [HLS & DASH Streaming](#hls--dash-streaming); the SW
+  path serves progressive files only.
+- **Need in-memory or custom non-persistent storage** → MSE feed; the SW can
+  only serve from a persistent adapter it can also open (OPFS, IndexedDB,
+  Cache API).
+
+### The asymmetries that matter
+
+**Fetch-ahead precision.** The MSE feed honors `fetchAheadSeconds` /
+`prefetchSeconds` sliding windows *exactly* — the session issues every range
+request itself, so "keep 10 s buffered ahead of the playhead" means exactly
+that. The SW path can't make that promise: the **browser** decides how far
+ahead to pull (typically a few seconds), and the SW only answers what's
+asked. If precise bandwidth control over the playback window matters, use the
+MSE feed; if you want the head warmed regardless of path, `prefetchBytes` /
+`prefetchSeconds` warming happens on the main thread before playback either
+way.
+
+**Codec & container burden.** MSE needs a full codec string
+(`mimeType: 'video/mp4; codecs="avc1.42E01E, mp4a.40.2"'`) and
+MSE-compatible packaging. Supported today: **MP4** — already-fragmented fMP4
+is fed verbatim, and plain (non-fragmented) MP4, including non-faststart
+files, is **transmuxed to fMP4 on the fly** from the parsed sample tables —
+and **WebM / Matroska**, which Chrome's byte-stream parser accepts as-is
+(no transmuxing). Other containers are roadmap. The SW path has no such
+burden: the browser parses the file itself, so **anything the browser can
+play works** — no codec string, no packaging constraints.
+
+**Storage.** The SW runs in a worker realm and re-opens the adapter by
+factory — it needs a persistent backend (OPFS / IndexedDB / Cache API). The
+MSE feed reads through the page's cache instance and works with any adapter,
+including `MemoryStorageAdapter`.
+
+### Side-by-side
+
+| Aspect | SW pull (serve-and-fill) | MSE feed |
+|---|---|---|
+| Player wiring | plain `<video src>` | `MediaSource` object URL |
+| Needs a controlling Service Worker | Yes | No |
+| Who owns buffering | the browser (SW answers Range requests) | the cache (`appendBuffer` feed) |
+| Fetch-ahead windows (`fetchAheadSeconds`) | approximate — browser decides how far ahead to pull | exact — session issues every range itself |
+| Codec string (`mimeType`) required | No | Yes |
+| Container support | any format the browser plays | fMP4 / MP4 (auto-transmuxed) / WebM today |
+| Storage adapters | persistent only (OPFS / IndexedDB / Cache API) | any, incl. in-memory |
+| Seeking during download | SW fills the gap from the network | MSE handles it |
+| HLS / DASH | progressive only | yes (via hls.js / dash.js segment caching) |
+| Chunk-level eviction | yes (`chunked` / `segmented` modes) | yes |
+| Offline replay | yes | yes |
+
+Both paths share one cache, so warmed bytes are reused across paths and
+reloads; you can mix them in one app (e.g. SW pull for plain MP4/WebM, MSE
+for HLS/DASH).
+
+<!-- docs:/platforms -->
+
+---
+
+## Native Video Playback — DataSource & Resource Loader
+
+<!-- docs:platforms ios android hybrid flutter -->
+
+The native counterpart to the web explainer above: how stream-while-cache
+reaches **ExoPlayer** on Android and **AVPlayer** on iOS. The two platforms
+expose opposite interception points, and that asymmetry explains every
+behavioral difference between them.
+
+### Android — `CacheDataSource` *is* the byte path
+
+ExoPlayer (media3) loads media through a pluggable `DataSource`; MediaCache's
+`CacheDataSource` implements it, so **every byte the player consumes flows
+through the cache**:
+
+- `open(dataSpec)` → translates the player's request into a `requestRange`
+  against the C++ core, which starts (or resumes) the download.
+- `read(buffer)` → the C++ `BlockingReader`: freshly downloaded bytes are
+  served from the in-memory TeeBuffer (no disk round-trip); previously cached
+  bytes come from the mmap-backed RangeStore; missing bytes block until the
+  network delivers them.
+
+Because the cache issues the network reads itself, fetch-ahead is **exact**:
+in progressive mode a `ProgressiveBufferController` watches the playback
+position and pauses/resumes downloads around a byte window computed from
+`fetchAheadSeconds` — `duration + size` when known, else `bitrate × seconds`,
+else a clamped default (see
+[Progressive Window Sizing](#progressive-window-sizing)).
+
+```kotlin
+val factory = cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
+val player = ExoPlayer.Builder(context)
+    .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
+    .build()
+```
+
+### iOS — `AVAssetResourceLoaderDelegate` intercepts, AVPlayer owns loading
+
+AVPlayer offers no `DataSource` equivalent — it keeps ownership of loading and
+buffering. MediaCacheKit intercepts instead: `cache.playerItem(for:)` rewrites
+the asset URL to a custom `mediacache://` scheme, which routes AVPlayer's
+byte-range requests to a `CacheResourceLoaderDelegate`:
+
+- A content-length probe (HEAD) answers the player's information request.
+- Range requests are served in **256 KB chunks** from the same C++
+  `BlockingReader` (TeeBuffer for fresh bytes, mmap for cached).
+- In `.full` mode the whole file also downloads in the background from byte 0
+  while AVPlayer reads whatever it needs.
+
+```swift
+let item = cache.playerItem(for: url, downloadMode: .progressive)
+let player = AVPlayer(playerItem: item)
+```
+
+Because AVPlayer decides how far ahead to buffer, `fetchAheadSeconds` maps to
+`AVPlayerItem.preferredForwardBufferDuration` — explicitly a **hint**, not an
+enforced window. That's the platform's only public knob; Android's exact
+window has no iOS equivalent.
+
+One hard delegate limitation: AVFoundation refuses to route **HLS segment**
+loading through a resource-loader delegate (error `-12881`). MediaCacheKit
+ships a lightweight `NWListener` local HTTP proxy on `127.0.0.1` for HLS —
+see [iOS HLS Caching (Local Proxy)](#ios-hls-caching-local-proxy).
+
+### Both paths are pull-driven
+
+Unlike the web MSE feed (where the cache pushes bytes into a `SourceBuffer`),
+native caching is **pull-driven by the platform player**: `prepare()` makes
+ExoPlayer / AVPlayer pre-buffer per their own load control — even while
+paused — so there is no native mode that guarantees "zero caching until
+play". `downloadMode` / `fetchAheadSeconds` bound how much the cache pulls,
+and the player signals `playerIdle()` to cancel downloads once its buffer is
+full. For exact head-warming *before* a player attaches, use
+`prefetchStream()` /
+[head warming](#head-warming--auto-prefetch--prefetchstream-feed-parity),
+which is precise on every platform. The full per-platform exactness table
+lives in
+[Prefetch / fetch-ahead support by platform](#prefetch--fetch-ahead-support-by-platform).
+
+### Who sits on top of these two classes
+
+Every framework binding reuses this same engine — there is exactly one native
+playback pipeline per platform:
+
+- **React Native** — `<StreamingVideo>` wraps `CachedVideoView`, which uses
+  `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS).
+- **Flutter** — `CachedVideoPlayerController`'s forked `video_player` plugins
+  read through the same two classes.
+- **Ionic / Capacitor** — the [`<media-cache-player>`](#inline-video-player-capacitor--ionic)
+  inline player drives the same native players over the C++ core.
+
+### Bring your own player
+
+Both entry points are public, so a custom ExoPlayer/AVPlayer setup gets
+cache-backed streaming with two lines: `cache.dataSourceFactory(mode)` on
+Android, `cache.playerItem(for:downloadMode:)` on iOS. Third-party web players
+(Shaka, hls.js, dash.js, Video.js) are covered by
+[Web: Player Adapters](#web-player-adapters).
+
+<!-- docs:/platforms -->
 
 ---
 
@@ -5210,6 +8182,8 @@ applies the member-id scheme (`"manifest"` for the master, the raw URL — plus
 `#start-end` for byte-range segments — otherwise), and enforces strategy + per-class
 TTLs.
 
+<!-- docs:platforms web -->
+
 ### Web: Player Adapters
 
 | Player | Adapter | Import | Mechanism |
@@ -5245,6 +8219,8 @@ const player = new shaka.Player(videoElement);
 const detach = attachShakaCacheFilter(player, cache);
 await player.load(manifestUrl);
 ```
+
+<!-- docs:/platforms -->
 
 ### Three tiers: pick your level of control
 
@@ -5371,6 +8347,8 @@ re-sign on the player's retry (dash.js/Shaka). Signatures persist via the **inde
 storage** under `${parentKey}:signed-urls`, so non-expired ones survive an app
 restart — same lifecycle as the standard `get()` download path.
 
+<!-- docs:platforms ios android -->
+
 ### Mobile: Native Support
 
 Native HLS/DASH uses the **same "one entry per video" model as the web adapters**:
@@ -5387,6 +8365,10 @@ one free re-resolve on a *reused* 401/403).
 | **iOS** | Native | Not supported by AVPlayer | Local HTTP proxy (`HlsProxyServer`) rewrites m3u8 URIs and routes every segment through the per-video `VideoMemberStore` |
 
 On Android, build the factory from the cache — `cache.videoMemberDataSourceFactory(VideoMemberStoreConfig(format = "hls" | "dash"))` — and hand it to `DefaultMediaSourceFactory`; for progressive streams `cache.dataSourceFactory()` is still the path. On iOS, `cache.playerItem(for: hlsURL)` (or `isHLS: true`) returns the proxy-backed `AVPlayerItem`.
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms hybrid flutter -->
 
 ### Frameworks (React Native / Flutter / Ionic) — native vs web
 
@@ -5418,6 +8400,10 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
   JS adapters (`media-cache/hls` · `/dash` · `/shaka`) directly against your
   `cache` instance.
 
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ios -->
+
 ### iOS HLS Caching (Local Proxy)
 
 AVFoundation's `AVAssetResourceLoaderDelegate` cannot serve HLS segment data directly (error -12881). MediaCacheKit solves this with a lightweight `NWListener`-based local HTTP proxy on `127.0.0.1` — zero external dependencies, ~300 lines of Swift.
@@ -5445,6 +8431,8 @@ let item = cache.playerItem(for: url, isHLS: true)
 
 **Live streams** are supported — playlists are fetched fresh from the origin on every request so growing segment lists are always up to date.
 
+<!-- docs:/platforms -->
+
 ### Manifest Parsers & Sessions
 
 Built-in parsers for both formats, useful for prefetching and inspection:
@@ -5463,7 +8451,141 @@ const videoReps = dashSession.getVideoRepresentations();
 await dashSession.prefetchSegments(cache, videoReps[0].id, 0, 10);
 ```
 
-For detailed integration examples, see [docs/third-party-players.md](docs/third-party-players.md).
+For detailed integration examples, see [Third-Party Video Players](#third-party-video-players).
+
+---
+
+## Third-Party Video Players
+
+MediaCache integrates with third-party players through adapters that plug
+into each player's extension API — no forks. Two integration patterns exist,
+depending on who owns the streaming pipeline:
+
+| Pattern | Who fetches data | When to use |
+|---------|-----------------|-------------|
+| **Built-in MSE / SW** | MediaCache (`cache.stream()`) | Progressive MP4/WebM on a plain `<video>`, no player library |
+| **Player adapter** | The player library, routed through MediaCache | hls.js, dash.js, Shaka, Video.js, Plyr, … |
+
+For **hls.js / dash.js / Shaka Player**, use the dedicated adapters
+(`createHlsCacheLoader`, `attachDashCacheInterceptor`,
+`attachShakaCacheFilter`) documented with examples in
+[Web: Player Adapters](#web-player-adapters) — each one replaces only the
+player's transport layer, so ABR, buffer management, and DRM are untouched,
+and every manifest/segment/key flows through the cache (offline replay
+included).
+
+<!-- docs:platforms web -->
+
+### Video.js
+
+Video.js manages its own MSE pipeline (VHS). Pair it with the generic
+`StreamingPlayerAdapter` to prefetch and cache bytes alongside Video.js's
+playback:
+
+```javascript
+import videojs from "video.js";
+import { createStreamingAdapter } from "media-cache/video";
+
+const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter);
+
+const player = videojs("my-player", {
+  sources: [{ src: url, type: "video/mp4" }],
+});
+
+player.on("play", () => adapter.onPlay(player.currentTime() * 1000));
+player.on("pause", () => adapter.onPause());
+player.on("seeking", () => adapter.onSeek(player.currentTime() * 1000));
+player.on("ended", () => adapter.onPlaybackEnd());
+
+adapter.on("bufferProgress", (e) => {
+  // e.bufferedRanges, e.bufferedPercent, e.bufferedTimeline
+});
+
+player.on("dispose", () => adapter.destroy());
+```
+
+### Plyr (and other `<video>` wrappers)
+
+Plyr wraps a plain `<video>` element, so the built-in streaming handle works
+directly on the underlying element:
+
+```javascript
+import Plyr from "plyr";
+
+const video = document.getElementById("player");
+const plyr = new Plyr(video);
+
+const handle = cache.stream(url, { mimeType: 'video/mp4; codecs="avc1.640029,mp4a.40.2"' });
+await handle.attach(video);   // MSE feed (or SW-served src when a SW controls)
+```
+
+The same pattern covers any library that decorates a `<video>` element rather
+than owning the byte pipeline.
+
+### The generic adapter API
+
+For players not covered above, `createStreamingAdapter` (from
+`media-cache/video`) is a bidirectional low-level interface — you forward the
+player's lifecycle, it drives cache-backed range fetching and reports buffer
+state:
+
+```typescript
+const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter, {
+  prefetchWindowMs: 10_000,
+  pauseDownloadOnPause: true,
+});
+```
+
+Player → adapter (call these from your player's events):
+
+| Method | When to call |
+|--------|-------------|
+| `adapter.onPlay(currentTimeMs)` | Player starts or resumes |
+| `adapter.onPause()` | Player pauses |
+| `adapter.onSeek(targetTimeMs)` | Player seeks |
+| `adapter.onBufferRequest({ start, end })` | Player requests a byte range |
+| `adapter.onPlaybackEnd()` | Playback reached the end |
+| `adapter.onError(error)` | Player error |
+
+Adapter → player (subscribe via `adapter.on(...)`):
+
+| Event | Payload |
+|-------|---------|
+| `bufferProgress` | `bufferedRanges`, `bufferedPercent`, `bufferedTimeline`, `totalSize` |
+| `seekReady` | `timeMs` — data around the seek target is available |
+| `streamReady` | `uri`, `initialBufferedPercent` — initial data available |
+| `downloadComplete` | `totalSize` — entire file cached |
+| `stalled` | `timeMs`, `missingRange` — buffer underrun |
+| `error` | `error`, `recoverable` |
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms hybrid native -->
+
+### Mobile players
+
+On mobile the players are first-party and the cache sits underneath them —
+see [Native Video Playback](#native-video-playback--datasource--resource-loader):
+
+- **Android** — `cache.dataSourceFactory()` plugs into any ExoPlayer setup;
+  ExoPlayer's `HlsMediaSource` / `DashMediaSource` route all segment I/O
+  through it, so **HLS and DASH caching work out of the box**. (Progressive
+  buffer control is for single-file playback; ExoPlayer manages adaptive
+  buffering itself.)
+- **iOS** — `cache.playerItem(for:)` covers progressive MP4 via the resource
+  loader; **HLS** goes through the
+  [local HTTP proxy](#ios-hls-caching-local-proxy). DASH is not natively
+  supported by AVPlayer.
+
+<!-- docs:/platforms -->
+
+### Platform support matrix
+
+| Format | Web (Chrome/Firefox) | Web (Safari) | Android | iOS |
+|--------|---------------------|-------------|---------|-----|
+| **Progressive MP4 / WebM** | MSE / SW | MSE / SW | ExoPlayer + `CacheDataSource` | AVPlayer + resource loader |
+| **HLS** | hls.js + `CacheLoader` | Native, or hls.js + `CacheLoader` | ExoPlayer + `CacheDataSource` | AVPlayer + [local proxy](#ios-hls-caching-local-proxy) |
+| **DASH** | dash.js interceptor or Shaka filter | dash.js interceptor or Shaka filter | ExoPlayer + `CacheDataSource` | Not supported by AVPlayer |
 
 ---
 
@@ -5475,6 +8597,8 @@ All platforms support configurable prefetch behaviour:
 |----------|-----------|----------|
 | **Full** | Downloads the entire file from byte 0 in the background while the player streams from the cache. | Offline caching, ensuring the full video is available for future playback. |
 | **Progressive** | Downloads a sliding window (~30 seconds) ahead of the playback position. Pauses download when the player is idle; resumes on play/seek. | Bandwidth-sensitive scenarios where the user may not watch the entire video. |
+
+<!-- docs:tabs fences -->
 
 ```swift
 // iOS — full (downloads entire file)
@@ -5502,6 +8626,8 @@ cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
 cache.stream(url, { downloadMode: "full" })         // whole file in the background
 cache.stream(url, { downloadMode: "progressive" })  // sliding window ahead of playhead
 ```
+
+<!-- docs:/tabs -->
 
 ### Progressive Window Sizing
 
@@ -5549,1293 +8675,1222 @@ the API exposes them) override the options-bundle values; `prefetchBytes` wins
 over `prefetchSeconds`; with neither set the entry is still registered and only
 a cheap head probe runs.
 
----
+### Controlling *when* a stream caches — prefetch, fetch-ahead, and `autoStart`
 
-## Inserting Entries Manually — `put()`
+A streaming session has **two distinct download phases**, and they are
+independent of whether the video is *playing*:
 
-Most callers reach for `get(url)` and let the cache handle the fetch. `put(url, data, options)` is the escape hatch for the cases where you already have the bytes in hand (or on disk) and just want them in the cache:
+1. **Prefetch (one-shot head warm)** — `prefetchBytes` / `prefetchSeconds`.
+   Downloads `[0 … N]` once, up front, so the first frames are ready. Fires
+   `prefetchReady`. `prefetchBytes` wins over `prefetchSeconds`; with neither
+   set, nothing is warmed up front.
+2. **Fetch-ahead (sliding window)** — `fetchAheadSeconds`. While the session is
+   "streaming", a background loop keeps roughly this many seconds cached *ahead
+   of the playhead* (progressive mode). Defaults to 10s.
 
-- assets shipped inside your app bundle that you want addressable through the same `cache.get(...)` surface as remote assets,
-- responses you fetched yourself (e.g. behind a custom auth layer the cache can't see),
-- a downloader (Background Downloads, your own range-fetcher) that wrote to a temp file and now wants the cache to take ownership,
-- pre-warming a cache from a server-signed payload during boot.
+> **`autoStart` is not `autoplay`.** `autoStart` (a `useVideoStream` hook
+> option, default `true`) controls whether the **fetch-ahead loop** runs
+> proactively after attach, or waits until the user plays. Whether the video
+> *plays on load* is a separate, pure-playback concern — the `paused` prop on
+> the components, or the `muted`/`autoPlay` attributes on your own `<video>`
+> with the hook. They compose freely.
 
-```ts
-// Bytes you already have. They cross the bridge once and live on disk
-// from then on — no fetch, no refetch unless the entry expires.
-const arrayBuffer = await someBundleLoader();
-await cache.put("https://cdn.example.com/asset.bin", arrayBuffer, {
-  strategy: "stale-while-revalidate",
-  headers: { Authorization: "Bearer xyz" },
-  ttl: 86_400, // seconds
-});
+Three common modes (web, via the `useVideoStream` hook — full control):
+
+```tsx
+// 1. Lazy — no prefetch, no proactive caching. Network only starts when the
+//    user presses play (the element's 'play' event resumes the cache loop).
+const s = useVideoStream({ mimeType, autoStart: false });
+
+// 2. Warm head, then idle — prefetch N seconds up front and stop; the
+//    fetch-ahead loop begins on play. (The prefetch still completes.)
+const s = useVideoStream({ mimeType, autoStart: false, prefetchSeconds: 5 });
+
+// 3. Ready to go — prefetch N seconds AND keep the fetch-ahead window full so
+//    playback can start instantly, immediately or on a button press (default).
+const s = useVideoStream({ mimeType, prefetchSeconds: 5, fetchAheadSeconds: 15 });
+
+// Imperatively flip the fetch-ahead loop at any time:
+s.startCaching();
+s.stopCaching();
 ```
 
-### Three input shapes — bytes, base64, or file-path
+`pauseOnPause: true` is the complementary knob — stop downloading while the
+user has the video paused (default `false` keeps filling the window in the
+background).
 
-`data` is a discriminated union (`PutData`) so the same `put()` covers every common "I have this thing — store it" shape without a verbose options soup:
+**Native (ExoPlayer / AVPlayer) caveat.** Native caching is *pull-driven by the
+platform player*, so it works a little differently:
 
-| Input | When to use | Behaviour |
-|---|---|---|
-| `ArrayBuffer` / `Uint8Array` | You already have the bytes in JS / Dart / Swift / Kotlin memory | Fastest in-memory path; on Flutter / Capacitor / Swift / Kotlin / **React Native (both old and new arch)** the bytes go straight to native via a synchronous JSI host fn (zero-copy, no base64). The base64-over-JSON-bridge wire format is preserved as a fallback for the install-not-yet-landed window — see *Wire format on React Native* below |
-| `string` (base64) | Bytes already arrived base64-encoded (e.g. signed payload, JWT body) | Decoded once before reaching the cache |
-| `{ path: string, move?: boolean }` | A downloader / `expo-file-system` / `react-native-fs` / Capacitor `Filesystem` / Background Downloads task wrote to a real on-disk file | **Zero-copy.** Native uses `rename(2)` (atomic when src + cache are on the same filesystem; falls back to `copyFile` + `unlink` across filesystems for `move = true`, plain `copyFile` for `move = false`). Bytes never enter user-space buffers. |
+- Set prefetch + window on the component's `source.options`
+  (`prefetchSeconds` / `prefetchBytes` / `fetchAheadSeconds` / `downloadMode`).
+  On iOS `fetchAheadSeconds` maps to `AVPlayerItem.preferredForwardBufferDuration`.
+- **Mode 3 is the native default** — the player warms the head and buffers ahead.
+- **Modes 1 & 2 are only approximated** on native: `prepare()` makes
+  ExoPlayer / AVPlayer pre-buffer per their own load-control *even while
+  paused*, so there is no native `autoStart` that guarantees "zero caching
+  until play". `downloadMode`/`fetchAheadSeconds` bound how much the cache
+  pulls, and the player signals `playerIdle()` to cancel downloads once its
+  buffer is full — but strict deferral would need player-buffer config / lazy
+  `prepare()`, which isn't exposed today.
 
-```ts
-// 1. Binary
-await cache.put("https://cdn/x.bin", uint8Array);
+#### Prefetch / fetch-ahead support by platform
 
-// 2. Base64 (never ambiguous with file paths — paths use the { path } shape)
-await cache.put("https://cdn/x.bin", "aGVsbG8tYmFzZTY0");
+The **one-shot head warm** (`prefetchBytes` / `prefetchSeconds`) is an *exact*
+operation everywhere — the core simply fetches `[0 … N]` up front, so it behaves
+identically across every runtime. The **sliding fetch-ahead window**
+(`fetchAheadSeconds`) is different: whether we can hold an *exact* window depends
+on who owns the byte path on that platform. The table below is the honest
+account of what each platform can do and why.
 
-// 3. File-path. `move: true` adopts the file (rename); `move: false` (default)
-//    leaves the source in place. `file://...` URIs from expo-file-system /
-//    Capacitor Filesystem.getUri() are accepted — the SDK strips the scheme.
-const tmp = `${FileSystem.cacheDirectory}downloaded.bin`;
-await downloadTo(tmp);
-await cache.put("https://cdn/x.bin", { path: tmp, move: true });
-```
+Legend: **✅ exact** = enforced byte/seconds window we control · **🟡 hint** =
+forwarded to the platform player, which decides the real buffering · **⚠️ n/a** =
+architecturally not applicable on that path (use the alternative noted).
 
-`options.filename` overrides the on-disk filename. For file-path puts it defaults to `basename(path)`; for binary / base64 it defaults to the cache key.
+| Platform / runtime | `prefetchBytes` | `prefetchSeconds` | `fetchAheadSeconds` | Fetch-ahead mechanism |
+|---|:--:|:--:|:--:|---|
+| **Web — MSE** (`cache.stream()` + `attach`) | ✅ | ✅ | ✅ | Page-side cache loop bounds fetches to `currentTime + window`. |
+| **Web — Service Worker** (serve-and-fill) | ✅ | ✅ | ⚠️ n/a | The *browser* issues the media element's `Range:` requests; the SW only serves-from-cache + fills misses. There is no page loop to bound a window. Use the MSE path for an exact window. |
+| **Android — ExoPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | ✅ | `CacheDataSource` sits in the byte path, so we compute an exact byte window (`bitrate × seconds`, clamped) and request precisely that far ahead. Cache-level default is honored when no per-session value is set. |
+| **iOS — AVPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | 🟡 hint | AVPlayer owns buffering; the only knob it exposes is `AVPlayerItem.preferredForwardBufferDuration`, a *hint*. There is no API for an exact byte/seconds window, so `fetchAheadSeconds` is passed as that hint (cache-level default honored when no per-session value is set). |
+| **Flutter desktop** (FFI, no bundled player) | ✅ | ✅ | ✅¹ | No built-in player, but the C++ session honors `fetchAheadSeconds` (`bufferAheadMs`) on `requestForTime`, so a caller-driven session gets an exact window. |
+| **Node** (`createStreamingSession`) | ✅ | ✅ | ✅¹ | Same session-level window as desktop; you drive `requestRange` / `requestForTime` yourself. |
 
-**Web has no file-path equivalent.** `put({ path })` throws a clear "not available on this platform" error in the Capacitor web shim, the JS-core service-worker / browser environment, and the JS-core fallback path when no Node `fs` is reachable. Pass `ArrayBuffer` / `Uint8Array` / base64 there instead — the bytes go to the storage adapter (OPFS / IndexedDB / memory) the normal way.
+¹ Applies to the streaming **session** (`requestForTime`), since there is no
+platform player attached.
 
-### URL is optional — pass `null` for key-only entries
+**Why iOS is a hint and Android is exact — it's not an omission.** On Android
+our `CacheDataSource` is the thing that actually issues the network reads, so we
+can (and do) enforce an exact `bitrate × fetchAheadSeconds` byte window. On iOS,
+`AVPlayer` reads through an `AVAssetResourceLoaderDelegate` but keeps ownership
+of *how far ahead* it buffers; the platform's only public control is
+`preferredForwardBufferDuration`, which is explicitly a hint. We map
+`fetchAheadSeconds` onto it and let AVPlayer honor it as best it can — that is
+the most the platform allows. Likewise, on the Service Worker path the browser
+drives the requests, so a page-controlled window doesn't exist there; the MSE
+path (which we also ship) gives you the exact window when you need it.
 
-When you don't have a refetch URL (e.g. the bytes came from a one-shot signed-URL endpoint, or there simply is no canonical URL), pass `null` and supply `cacheKey` instead. Key-only entries are **never refetched** — once they expire, eviction simply removes them.
-
-```ts
-await cache.put(null, arrayBuffer, { cacheKey: "intro-video" });
-// later
-const cached = await cache.get("intro-video", { strategy: "cache-only" });
-```
-
-Passing `null` without `cacheKey` throws synchronously on every binding (web, RN, Flutter, Capacitor, Swift, Kotlin) — the cache has nothing to address the entry by.
-
-### Options persist on the entry — last-write-wins
-
-Whatever `CacheRequestOptions` you pass to `put()` (or `get()`) are stored on the resulting `CacheEntry` as **request defaults**. The next time the cache fetches that URL — for SWR revalidation, TTL refetch, or on-demand `get()` — those defaults are replayed via a 3-tier resolver:
-
-```
-call-level options  >  entry.requestDefaults  >  cache-level config
-```
-
-So a `put()` with `headers: { Authorization: "Bearer xyz" }` keeps that auth header on every later refetch — without the calling code having to remember to re-supply it. A subsequent `get(url, { headers: { ... } })` overrides the persisted defaults for that one call, then writes the merged result back as the new defaults (last-write-wins).
-
-`resolveSignedUrl` is the only request option that **isn't** persisted — it's a JS function, not serialisable. It stays a cache-level config (or per-call) only.
-
-### Cross-platform shape
-
-| Surface       | Bytes / base64 signature                                                                                  | File-path signature |
-|---------------|-----------------------------------------------------------------------------------------------------------|---------------------|
-| TypeScript    | `cache.put(url \| null, ArrayBuffer \| Uint8Array \| string, options?)`                                    | `cache.put(url, { path, move? }, options?)` (Node FS only — throws on web / SW) |
-| React Native  | identical — bytes go straight to native via JSI on both arches (synchronous host fn `__mc_writeBytes`, zero-copy `ArrayBuffer`); base64-over-bridge fallback covers the install-not-yet-landed window | `backend.put(url, { path, move? }, options?)` — JS layer strips `file://` URIs from `expo-file-system` / `react-native-fs` automatically |
-| Flutter       | `cache.put(url, Uint8List, options: PutOptions(...))`                                                     | `cache.putFromPath(url, srcPath, move: false, options: PutOptions(...))` |
-| Capacitor     | `MediaCache.put({ cacheId, url, data: Uint8Array \| ArrayBuffer \| string, options })`                     | `MediaCache.put({ cacheId, url, data: { path, move? }, options })` — proxy strips `file://` URIs from `Filesystem.getUri()` automatically; web shim throws |
-| Swift         | `try cache.put(url, data: Data, options: PutOptions(...))`                                                | `try cache.put(url, filePath: srcPath, move: false, options: PutOptions(...))` |
-| Kotlin        | `cache.put(url, byteArray, PutOptions(...))` (or `putBlocking(...)`)                                       | `cache.putFile(url, srcPath, move = false, options = PutOptions(...))` (or `putFileBlocking(...)`) |
-
-All bindings enforce the same `cacheKey-required-when-url-is-null` rule and surface the persisted defaults via `entry.requestDefaults` (or `RequestDefaults` on Swift/Kotlin/Flutter). File-path puts that name a source inside the cache's storage tree are rejected to avoid corrupting the index.
-
-### Wire format on React Native — JSI fast path + bridge fallback
-
-`MediaCache.put(url, bytes, options)` on RN dispatches through a two-tier chain that mirrors the body-read fast path (`__mc_readBytes`):
-
-1. **JSI fast path (`globalThis.__mc_writeBytes`).** A synchronous JSI host fn installed by the native module. Reads the JS-heap `ArrayBuffer` zero-copy via `jsi::ArrayBuffer::data(rt)`, walks the options object field-by-field via JSI, looks the cache instance up via a process-wide `mediacache::rn::InstanceRegistry`, and calls `mediacache::MediaCache::put(...)` directly — **no base64, no JSON marshalling, no async bridge round-trip**. Available on both old arch (Paper / JSC) and new arch (TurboModules / Hermes / bridgeless), iOS and Android. Installed eagerly from the platform module's `installJSI()` (synchronous) and from `getTurboModule:` via the JS-thread `CallInvoker` (covers iOS bridgeless, where `RCTBridge` is nil).
-2. **Bridge fallback (`nm.put(instanceId, url, base64, options)`).** Standard async TurboModule / `RCT_EXPORT_METHOD` returning the resolved key. Bytes are base64-encoded in JS, shipped as a JSON string, decoded native-side. Always correct on every RN runtime; strictly slower than JSI (+33% transit, base64 encode in JS, JSON marshal). Used only when the JSI install hasn't landed yet (typically a microsecond window between TurboModule construction and the eager `CallInvoker` install on bridgeless), or in test environments that mock the native module without JSI.
-
-Base64 string inputs (e.g. signed payloads) are decoded to an `ArrayBuffer` in JS once before entering the JSI host fn. `Uint8Array` views with non-zero `byteOffset` (from `subarray()` / `SharedArrayBuffer`) are repacked into a tightly-aligned `ArrayBuffer` so the C++ side reads `data(rt)` with no offset accounting.
-
-You can verify the fast path is live in JS via `typeof globalThis.__mc_writeBytes === 'function'` (the SDK's Detox e2e suite does exactly this on every device run). The cache instance lifetime in the registry is bounded by `MediaCacheModule.create()` / `destroy()` — `unregisterInstance` runs *before* the C++ pointer is freed, so racing JSI puts on the JS thread can never resolve a freed pointer.
-
-### Index & state sharing on React Native — JSI fast path + bridge fallback
-
-The same JSI machinery powers the **reactive state layer** (`useCachedEntry`, `useCacheStats`, and the Redux / MobX / Zustand bindings). All of those read from a single `BackendCacheStore`, whose job is to keep an immutable JS snapshot of the cache index + aggregated counters in sync with the C++ source of truth. There are two transports for that sync:
-
-1. **JSI fast path (`globalThis.__mc_index`).** A plain JS object carrying six synchronous host functions, installed by the native module alongside `__mc_readBytes` / `__mc_writeBytes`. Each takes the JS-visible `instanceId` and resolves the live `mediacache::MediaCache*` through the process-wide `InstanceRegistry`, reading the canonical C++ `CacheIndex` (an `unordered_map<key, CacheEntry>`) directly — **no JSON serialization, no async bridge hop**:
-
-   | Host fn | Reads | C++ call |
-   | ------- | ----- | -------- |
-   | `__mc_index.get(id, key)` | one entry by key (O(1)) | `getMetadata(key)` |
-   | `__mc_index.keys(id)` | top-level keys | `listAll()` → filter |
-   | `__mc_index.size(id)` | top-level entry count | `listAll()` → filter |
-   | `__mc_index.entries(id)` | all `[key, entry]` pairs | `listAll()` → filter |
-   | `__mc_index.stats(id)` | 5-field `BackendCacheStats` | `stats()` |
-   | `__mc_index.metrics(id)` | 16-field `BackendCacheMetrics` | `getMetrics()` |
-
-   With this path the store hydrates (`entries()`), patches per-event (`get(key)`), and refreshes its `metrics`/`queue` snapshot slices (`stats()` / `metrics()`) **synchronously** — the per-event metrics refresh makes zero bridge calls.
-
-2. **Bridge fallback (`backend.list()` / `getEntry()` / `stats()` / `metrics()`).** Standard async TurboModule calls returning JSON. Always correct on every RN runtime; used on web, on old paper arch without JSI, in mocked-native test environments, and on **any host object predating the `stats`/`metrics` fns** (each is probed independently and degrades on its own).
-
-**Layering — what actually holds the data:**
-
-```
-C++ unordered_map<key, CacheEntry>            ← single source of truth
-  └─ globalThis.__mc_index (sync host fns)    ← zero-bridge reads, callable from plain JS
-       └─ BackendCacheStore (immutable snapshot)
-            └─ Redux / MobX / Zustand / hooks  ← wrap the store's snapshots
-```
-
-The store still materializes an immutable `Record<key, StoreEntry>` snapshot — that copy is **required** by React's `useSyncExternalStore` contract (and the state-manager bindings built on it); you can't hand a consumer a live, mutating C++ map. But because reads are synchronous straight from C++, that JS snapshot is a cheap derived projection — not an independently-maintained mirror kept in step over an async bridge.
-
-**Install timing.** Like the body fast path, install is **eager on iOS** (synchronous `installJSI()` + `CallInvoker` from `getTurboModule:`) but **lazy on Android** (it lands on the first body read / put). To stay correct regardless, the store **re-probes `globalThis.__mc_index` on every read** rather than binding once at construction — so a store created before the first trigger transparently adopts the fast path the moment JSI lands, instead of being pinned to the bridge fallback. `getBoundIndex(instanceId)` is the helper that wraps the raw host object into an `instanceId`-bound view; it returns `null` (→ bridge fallback) when the object is absent or the `instanceId` is unknown.
-
-You can verify the fast path is live in JS via `typeof globalThis.__mc_index?.get === 'function'`. It's exercised end-to-end by the Detox case `tier3 jsi index: zero-copy index is installed and matches the bridge` in `test-app-rn/e2e/cache-integration.test.ts`, which asserts that entries, `keys()`/`size()`, **and** `stats()` / `metrics()` read through `__mc_index` match the bridge byte-for-byte.
-
-> `__mc_index` is an internal transport, not application API. App code should use `cache.get()` / the hooks / your state manager — those pick the fast path automatically.
-
-### Bridge-free downloads on React Native (JS core) — `downloadToStorage`
-
-> **Applies only to the JS core on RN native** (e.g. Expo-managed apps that can't ship the C++ module). If you use the native C++ core, downloads are already bridge-free and stream-while-caching — this section doesn't apply.
-
-On RN, the JS core's **download path** normally crosses the bridge twice: the network response is delivered into the JS heap (`fetch` → `ArrayBuffer`), then shipped *back* over the bridge to disk (`StorageAdapter.write`, base64 / ascii array). The read-for-render path is already bridge-free — the JS core returns `src` = the on-disk file path, so `<Image source={{ uri: src }}>` reads natively; bytes only re-enter JS if you explicitly call `body.data()/text()/json()`.
-
-The three bundled RN storage adapters each implement an **optional** `downloadToStorage(key, url, init)` that routes the download through their library's native fetch-to-disk API, so **payload bytes go network → disk natively and never enter the JS heap or cross the bridge**:
-
-| Adapter | Native download API used |
-| ------- | ------------------------ |
-| `BlobUtilStorageAdapter` | `ReactNativeBlobUtil.config({ path }).fetch('GET', url, headers)` (native byte-progress) |
-| `RNFSStorageAdapter` | `RNFS.downloadFile({ fromUrl, toFile, headers, begin, progress })` (native byte-progress) |
-| `ExpoStorageAdapter` | `FileSystem.downloadAsync(url, fileUri, { headers })` (no progress callback) |
-
-No app code changes — just construct the cache with one of these adapters. The engine picks the native path automatically when **all** of the following hold; otherwise it falls back to the standard `fetch → write` path, byte-for-byte identical to before:
-
-1. the storage adapter implements `downloadToStorage`,
-2. **no custom `Fetcher`** (`request`) is configured — a native download bypasses your transport seam entirely, so honoring it would silently ignore your fetcher (axios, instrumented/proxied transport),
-3. **no `cacheWillWrite` plugin** is registered — those rewrite the bytes in JS (encryption, recompression), which requires them in the heap,
-4. the request is **not a conditional revalidation** — a native downloader streams the response body to disk, so a `304` (empty body) would leave the staged file empty with nothing to commit. Revalidations (tiny) stay on the JS path; the expensive *initial* download takes the native path.
-
-What still works unchanged on the native path: **TTL / `ETag` / `Last-Modified`** (parsed from the response status + headers the adapter returns — no body needed), **download progress** (native byte callbacks, where the lib exposes them), and **retry / strategy / signed-URL resolution** (all stay in JS — only the transport changed; signed URLs are resolved in JS, then handed to the native downloader as a plain URL).
-
-**Staging & commit (crash- and 403-safe).** The native download streams to a `<key>.part` **staging file** and is only **committed** (atomically moved onto the final `key` via the adapter's optional `move()`, or read+write+delete fallback) **after** the response is verified `2xx` and length-checked. A `403` / `4xx` / `5xx` (or a transient/aborted download) discards the staging file and leaves any **pre-existing cached file at `key` completely untouched** — so a stale signed-URL `403` never corrupts or deletes good cached bytes; the engine just re-resolves and retries. (The C++ core achieves the same guarantee differently — it status-gates `writeRange` so an error body never enters the range index.)
-
-#### Trade-offs
-
-**What it buys** (for the common case — plain `fetch`, no byte transforms): no JS-heap transit of payload bytes on download, native I/O + native progress, and bounded JS memory regardless of file size.
-
-**What it does *not* buy** (still C++-core-only): **stream-while-caching** (the JS path can't read a file while it's being written — the original reason the C++ core exists), zero-copy `mmap` reads, and a native download queue / priority manager.
-
-**Costs:** it introduces a *second* transport the `Fetcher` never sees — the one part that genuinely cuts against the library's "single pluggable networking seam" design, which is why it's gated off whenever a custom fetcher is present. It's **additive and low-risk** (an optional adapter method with graceful fallback), but it optimizes a path most native users shouldn't be on: a nice-to-have for JS-core-on-native, not a replacement for the C++ core.
-
-```ts
-import { createMediaCache } from 'media-cache/react-native';
-import { BlobUtilStorageAdapter } from 'media-cache/react-native';
-import ReactNativeBlobUtil from 'react-native-blob-util';
-
-// Downloads now stream straight to disk — no bytes through the JS bridge.
-const cache = createMediaCache({
-  storage: new BlobUtilStorageAdapter({ blobUtil: ReactNativeBlobUtil }),
-});
-await cache.get('https://cdn.example.com/large.mp4'); // network → disk, natively
-```
+> Precedence on every platform: a per-session `StreamingSessionOptions` value
+> wins over the cache-level `videoPrefetch` default, and `prefetchBytes` wins
+> over `prefetchSeconds`.
 
 ---
 
-## Storage Layout & Filenaming
+## Inline Video Player (Capacitor / Ionic)
 
-Two **orthogonal** knobs decide where every cached entry lives on disk:
+<!-- docs:platforms ionic -->
 
-| Knob          | Decides         | Where it lives                            |
-| ------------- | --------------- | ----------------------------------------- |
-| `location` / `name` / `basePath` | *Where the cache root is* | Platform-specific (cache dir, files dir, OPFS bucket, IDB DB, Cache API name). |
-| `layout`      | *How each entry is laid out below the root* | One of `"mirror"` / `"flat"` / `"hashed"`. |
+**Capacitor / Ionic only.** The `<media-cache-player>` web component ships
+with `capacitor-media-cache` and provides an **inline** native video player
+inside your Capacitor/Ionic app. On iOS it uses **AVPlayer**, on Android **ExoPlayer**,
+and on web a standard `<video>` element with optional MSE caching — all backed by
+the media cache. This is the same native playback pipeline used by the React Native
+and Flutter SDKs (`CachedVideoView` / `CachedVideoPlayerController`).
 
-The two layers compose — `location` picks the bucket, `layout` decides the shape inside it. A third knob, `defaultNaming`, decides what the *file* itself is called when no explicit `filename` is supplied per request.
+### The fundamental challenge
 
-### `layout` (cache-level)
+In a hybrid (Capacitor/Ionic) app, all HTML content renders inside a single native
+**WebView**. Native views (AVPlayer on iOS, ExoPlayer on Android) exist as
+**siblings** of that WebView in the native view hierarchy — they have absolutely
+no knowledge of the DOM, CSS layout, scroll position, headers, tab bars, or any
+other HTML structure. There is no API to embed a native view *inside* the WebView's
+DOM tree.
 
-| Layout     | On-disk shape                                  | When to pick                       |
-| ---------- | ---------------------------------------------- | ---------------------------------- |
-| `"mirror"` (default) | `<root>/cdn.example.com/team/img.png` | URL hierarchy preserved as folders. Sibling URLs cluster naturally — easy to inspect via Finder / DevTools, predictable filesystem paths for downstream consumers (image libs, video players reading from disk). |
-| `"flat"`   | `<root>/img.png` (or `img-<8-hex>.png` on collision) | Single dir, just basenames. Lowest path overhead, easiest to migrate into / out of. Distinct keys with the same basename automatically gain a deterministic `-<8-hex(key)>` suffix. |
-| `"hashed"` | `<root>/<fnv1a64-hex(key)>/<basename>`        | Opaque, collision-free per-entry dirs; useful when keys may contain characters your filesystem dislikes. |
+This means any solution that synchronises a native player with HTML content is
+inherently an approximation. The component does its best: a `ResizeObserver`,
+scroll listeners (including Ionic's `ionScroll`), and `requestAnimationFrame`
+keep the native view aligned with the web component's bounding rect. But because
+the native view and the WebView are separate surfaces, **slight visual lag during
+fast scrolling is unavoidable** — the native frame update always trails the
+WebView's compositor by at least one frame.
 
-### `defaultNaming` (cache-level) and `naming` (per-request)
+> **Recommendation:** For the best user experience, prefer a **fullscreen overlay
+> player** (tap a thumbnail, go fullscreen, dismiss when done). This avoids all
+> stacking and synchronisation complexity entirely. The inline modes below are
+> provided for cases where an embedded player is a hard requirement.
 
-| Naming      | What ends up as the filename                                  |
-| ----------- | ------------------------------------------------------------- |
-| `"original"` (default) | The URL's last path segment (`img.png` from `cdn.com/team/img.png`). |
-| `"uuid"`    | A freshly minted `<uuid>.<ext>` (extension preserved from the URL). |
-| `"custom"`  | The exact `options.filename` you pass in. Required when set.  |
+### Player position modes
 
-Per-request `naming` always wins; otherwise `defaultNaming` decides. Both are honored on every binding (RN, Flutter, Capacitor, MediaCacheKit, Node, Web).
+The `playerPosition` option controls where the native view sits relative to the
+WebView:
 
-### Layout × Naming matrix
+| Mode | Default | View position | Best for |
+|------|---------|---------------|----------|
+| `'overlay'` | Yes | Above WebView | Simple layouts, or when the player occupies the full width and doesn't scroll under toolbars |
+| `'behind'` | No | Below WebView | Layouts with headers, tab bars, or any UI that should visually sit on top of the video |
 
-For URL `https://cdn.example.com/team/img.png` (no per-request overrides), each `(layout, defaultNaming)` pair lands at:
-
-| layout \ defaultNaming | `original`                               | `uuid`                                   | `custom` (`filename: "hero.png"`) |
-| ---------------------- | ---------------------------------------- | ---------------------------------------- | --------------------------------- |
-| `mirror`               | `cdn.example.com/team/img.png`           | `cdn.example.com/team/<uuid>.png`        | `cdn.example.com/team/hero.png`   |
-| `flat`                 | `img.png`                                | `<uuid>.png`                             | `hero.png`                        |
-| `hashed`               | `<fnv1a64-hex>/img.png`                  | `<fnv1a64-hex>/<uuid>.png`               | `<fnv1a64-hex>/hero.png`          |
-
-Filename rules in mirror layout:
-
-- `naming: "original"` → URL basename is preserved as the file (no nested folder).
-- `naming: "uuid"` / `"custom"` → URL basename is **replaced** in the path, not turned into a folder. So `cdn.com/team/img.png` + `filename: "hero.png"` becomes `cdn.com/team/hero.png`. This avoids file-vs-folder collisions if a key is later renamed.
-
-### Custom cacheKeys with slashes shape the on-disk tree
-
-Mirror layout treats `/` as a path separator regardless of whether the key originated as a URL — slashes always become directory boundaries. This is the user-facing contract for callers who want to design their own on-disk layout via `options.cacheKey`:
-
-```ts
-// URL-shaped key — scheme stripped, path preserved
-await cache.get('https://cdn.com/photos/sunset.jpg');
-// → <root>/cdn.com/photos/sunset.jpg
-
-// Custom cacheKey — slashes become real folders
-await cache.get(srcUrl, { cacheKey: 'assets/images/hero.jpg' });
-// → <root>/assets/images/hero.jpg
-
-// Mix: custom key + explicit filename replaces the leaf
-await cache.get(srcUrl, { cacheKey: 'assets/images/hero.jpg', filename: 'thumb.jpg' });
-// → <root>/assets/images/thumb.jpg
+```
+Overlay mode (default)              Behind mode
+┌─────────────────────┐            ┌─────────────────────┐
+│  rootView           │            │  rootView           │
+│  ┌ WebView ────────┐ │            │  ┌ NativePlayer ───┐ │  ← behind
+│  │ web content     │ │            │  │ (AVPlayer/Exo)  │ │
+│  └─────────────────┘ │            │  └─────────────────┘ │
+│  ┌ NativePlayer ───┐ │  ← above  │  ┌ WebView ────────┐ │  ← above (transparent)
+│  │ (AVPlayer/Exo)  │ │            │  │ web content     │ │
+│  └─────────────────┘ │            │  │ (transparent bg) │ │
+└─────────────────────┘            └─────────────────────┘
 ```
 
-Same behaviour on every binding (libmediacache C++, Node FS, OPFS, Cache API, IDB, RN, Flutter, Capacitor, MediaCacheKit) — `/` always means "make a folder".
+**Overlay** is simpler — the native view floats above the WebView with no CSS
+changes required. The downside is that it will paint over *everything*, including
+headers, tab bars, and the system status bar, since the native view has no
+awareness of HTML layout.
 
-### Configuring
+**Behind** is the best available approach for a stacked layout that respects your app's headers, tab bars, and other fixed UI. The native player sits behind a transparent WebView and is visible through a transparent "window" in the CSS. Headers, tab bars, and other opaque UI naturally occlude the player because they are rendered by the WebView which sits in front. To prevent the player from bleeding past the edges of those opaque regions, the component applies **native-side clip masking** (see below).
 
-```ts
-// Web / JS core
-import { createMediaCache } from 'media-cache';
+### Behind mode: how clipping works
 
-const cache = createMediaCache({
-  name: 'images',
-  layout: 'mirror',          // default — preserve URL hierarchy
-  defaultNaming: 'original', // default — URL basename
+Because the native view is a rectangle that knows nothing about HTML, the
+component computes a **clip rect** on the JS side and sends it with every
+`updatePlayerBounds` call. The algorithm walks up the DOM from the player
+element and finds every ancestor with clipping overflow (`overflow: hidden`,
+`scroll`, or `auto` — including framework containers like `ion-content` and
+`ion-tabs`). It intersects all of their bounding rects to produce the visible
+content area, then sends `clipTop`, `clipBottom`, `clipLeft`, `clipRight`
+(in physical pixels) to the native side.
+
+On the native side:
+- **iOS**: a `CAShapeLayer` mask is applied to the player container.
+- **Android**: `View.clipBounds` is set on the player container.
+
+The player is physically prevented from rendering outside the visible area.
+If the player is inside a carousel with `overflow: hidden`, it clips to the
+carousel bounds. If it's in a page with a header and tab bar, it clips between
+them.
+
+### Trade-offs and known limitations
+
+All of these are inherent to the native/WebView stacking approach and apply to
+any hybrid framework (Capacitor, Cordova, etc.):
+
+| Limitation | Why it happens | Mitigation |
+|------------|---------------|------------|
+| **Slight scroll lag** | Native view position is updated via JS → bridge → main thread; always at least one frame behind the WebView compositor | Bounds updates are coalesced with `requestAnimationFrame` to minimise overhead |
+| **Transparent backgrounds** | In "behind" mode the WebView must be transparent so the player is visible; this is set automatically but may conflict with custom background styles | The component injects CSS for common Ionic structures; if your layout uses unusual opaque backgrounds you may need to add `background: transparent` yourself |
+| **Clip rect approximation** | The generic clipping algorithm works for standard layouts (headers, tab bars, scroll containers, carousels) but cannot account for every possible CSS scenario (e.g. `clip-path`, `border-radius` masks, CSS transforms) | For edge cases you can pass explicit `clipTop`/`clipBottom`/`clipLeft`/`clipRight` values to `updatePlayerBounds` to override the automatic calculation |
+| **Touch handling** | In "behind" mode, touches over the video area are received by the WebView (which is in front); native player controls may not respond | Use the web-based play/pause/seek UI, or toggle to overlay/fullscreen for direct native controls |
+
+> **In short:** a fullscreen overlay player is the most reliable option. The
+> "behind" mode is the best possible compromise for an inline stacked layout and
+> works well for the vast majority of standard app structures, but the inherent
+> separation between native views and the WebView means edge cases are possible.
+
+**The developer doesn't need to do anything special** — setting
+`player-position="behind"` on the web component (or `playerPosition: 'behind'`
+in `createPlayer`) activates all of the above automatically. The component
+injects CSS to make the content area transparent so the player is visible
+through the WebView.
+
+### Usage
+
+```html
+<!-- Size with CSS — native player matches automatically -->
+<media-cache-player
+  url="https://cdn.example.com/video.mp4"
+  cache-id="my-cache"
+  prefetch-strategy="progressive"
+  player-position="overlay"
+  style="width: 100%; aspect-ratio: 16/9;"
+></media-cache-player>
+```
+
+### Programmatic control
+
+```typescript
+// Create the player (native AVPlayer / ExoPlayer is instantiated)
+const { playerId, cacheKey } = await MediaCache.createPlayer({
+  cacheId,
+  url: 'https://cdn.example.com/video.mp4',
+  downloadMode: 'progressive',   // or 'full' for offline caching
+  playerPosition: 'overlay',         // or 'behind' for stacked layout (see trade-offs above)
+});
+
+// Set player-id on the web component to activate scroll tracking
+playerElement.setAttribute('player-position', 'overlay'); // set before player-id
+playerElement.setAttribute('player-id', playerId);
+
+// Control playback
+await MediaCache.playerPlay({ playerId });
+await MediaCache.playerPause({ playerId });
+await MediaCache.playerSeek({ playerId, positionMs: 30000 });
+await MediaCache.playerSetFullscreen({ playerId, fullscreen: true });
+await MediaCache.destroyPlayer({ playerId });
+```
+
+### Playback events
+
+```typescript
+MediaCache.addListener('videoPlaybackEvent', (event) => {
+  if (event.playerId === playerId) {
+    console.log(`${event.currentTime}s / ${event.duration}s`);
+    if (event.error) console.error(event.error);
+  }
 });
 ```
 
-```swift
-let cache = try await MediaCache(config: .init(
-    name: "images",
-    layout: "mirror",          // default
-    defaultNaming: "original"  // default
-))
+### Cache key
+
+The native player uses the **video URL** as the cache key. When polling
+`getTotalSize` or `getBufferedRanges`, pass the URL (or the `cacheKey` returned
+by `createPlayer`) — not a custom key:
+
+```typescript
+const { size } = await MediaCache.getTotalSize({ cacheId, key: cacheKey });
+const { ranges } = await MediaCache.getBufferedRanges({ cacheId, key: cacheKey });
 ```
 
-```kotlin
-val cache = MediaCache(CacheConfig(
-    basePath = ctx.cacheDir.resolve("images").path,
-    layout = "mirror",          // default
-    defaultNaming = "original", // default
-))
-```
+### Fullscreen
 
-```dart
-final cache = await MediaCache.create(MediaCacheConfig(
-  name: 'images',
-  layout: 'mirror',          // default
-  defaultNaming: 'original', // default
-));
-```
+Call `playerSetFullscreen` to move the native player in front of the WebView and
+expand it to full screen. Call again with `fullscreen: false` to return to inline.
 
-```ts
-// Capacitor / Ionic
-await MediaCache.create({
-  name: 'images',
-  layout: 'mirror',          // default
-  defaultNaming: 'original', // default
+### Streaming Sessions (advanced)
+
+For custom player integration (e.g. your own ExoPlayer or AVPlayer setup), use
+streaming sessions directly:
+
+```typescript
+const { sessionId } = await MediaCache.createStreamingSession({
+  cacheId,
+  key: 'hero-video',
+  url: 'https://cdn.example.com/video.mp4',
+  // Single StreamingSessionOptions bundle (extends GetOptions + streaming knobs):
+  options: {
+    downloadMode: 'progressive',
+    strategy: 'cache-first',
+    fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
+  },
 });
+
+await MediaCache.requestRange({ cacheId, sessionId, start: 0, end: 5_000_000 });
+const { ranges } = await MediaCache.getBufferedRanges({ cacheId, key: 'hero-video' });
+await MediaCache.destroyStreamingSession({ cacheId, sessionId });
 ```
 
-### Web bindings
+For social-feed warming — register the entry + warm just the head, then forget
+the session — use `prefetchStream` (the native analogue of web `cache.stream()`
+without attaching a player). It always creates a first-class cache entry (so the
+warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/
+`createPlayer` for the same key resumes from the cached head:
 
-Layout is honored on every web adapter, but the storage primitives differ:
-
-- **OPFS** — real nested directory handles via `getDirectoryHandle({ create: true })`. Mirror = real folders inspectable in Chrome DevTools' OPFS panel. Flat = single folder. Hashed = one opaque folder per entry.
-- **Cache API** — synthesised request URLs (`https://media-cache.internal/<layout-shaped path>`). Mirror preserves URL segments so Cache API DevTools view groups entries by path.
-- **IndexedDB** — flat KV at the storage layer; layout reshapes the IDB primary key string. Mirror keys naturally support prefix queries via `IDBKeyRange.bound(prefix, prefix + "\uffff")`.
-
----
-
-## The Metadata Index — Adapters, Capability Tiers & Persistence
-
-Every cache has **two persistence surfaces**, and they are configured
-independently:
-
-| Surface | Holds | Config | Default |
-| --- | --- | --- | --- |
-| **Data store** (`StorageAdapter`) | the binary blobs / byte ranges | `storage` | per-platform (IndexedDB on web; filesystem on native) |
-| **Index store** (`IndexAdapter`) | the metadata index — keys, sizes, timestamps, tags, TTL, coverage, the packed video chunk table | `indexStorage` | the same adapter as `storage`, wrapped as a blob-tier index |
-
-The index is always held in memory as a `Map` (so per-entry/per-chunk lookups on
-the playback hot path are O(1) regardless of backend); the **adapter only governs
-persistence** — how cheaply changes are written back and how the index is
-re-hydrated on cold start.
-
-### Capability tiers
-
-Backends differ wildly in how cheaply they persist the index: a **blob** store
-(Cache API / any KV) can only replace a whole value, while a **record** store
-(IndexedDB / OPFS / SQLite / Redis) can touch one entry — or one chunk — in
-place. Rather than force one shape, an `IndexAdapter` **declares its
-capabilities** and the core picks the right strategy automatically. Custom
-adapters implement only the mandatory tier-0 methods and work everywhere;
-declaring higher tiers unlocks the granular fast paths.
-
-| Tier | Capability flag | Adds | Backends |
-| --- | --- | --- | --- |
-| **0** | _(always required)_ | `getBlob` / `setBlob` / `deleteBlob` — one whole-value KV | Cache API, any KV, the default blob-tier wrapper |
-| **1** | `granularEntries` | `getEntry` / `putEntry` / `deleteEntry` / `iterate` — one record per cache key | IndexedDB, OPFS, native C++, SQLite |
-| **2** | `granularChunks` | `putChunk` / `deleteChunk` / `getChunks` keyed `[parentKey, chunkId]` — per-segment rows for video | IndexedDB, OPFS, SQLite, Redis |
-| **3** | `query` | `evictionCandidates(...)` — eviction ranked **by the backend** (`ORDER BY … LIMIT`) | SQLite, Redis (future) |
-| — | `append` | random-access / append (delta logs) | OPFS / file |
-| — | `atomic` | native atomic counters (Redis `HINCRBY`, SQLite `x=x+1`) for shared stats | Redis, SQLite |
-
-The shape decision is **automatic, driven by the declared capabilities** — not a
-user-facing knob:
-
-| Declared | Persistence strategy | Resulting shape |
-| --- | --- | --- |
-| blob only | in-memory `Map` authoritative; whole-blob coalesced write-back (batched/debounced) | video chunks **packed** inside the parent entry |
-| `granularEntries` | per-entry `putEntry` / `iterate`; adapter authoritative | one **record per entry**; chunks packed in the record |
-| `+ granularChunks` | per-chunk `putChunk` / `deleteChunk` | **separate chunk rows** — no per-video rewrite |
-| `+ query` | eviction pushed down to the backend | backend computes candidates; no full in-memory scan |
-
-So a 1000-segment video that would rewrite the whole index on every segment at
-the blob tier writes **one record** (tier 1) or **one chunk row** (tier 2) per
-segment instead.
-
-#### Tier-3 query pushdown
-
-When an adapter declares `query: true` and implements `evictionCandidates`, the
-core stops materializing + sorting the whole index for eviction and instead asks
-the backend to rank candidates (`WHERE … ORDER BY … LIMIT`). Available in **both
-cores** (JS `IndexAdapter.evictionCandidates` / C++
-`IIndexAdapter::evictionCandidates`):
-
-- **Only the ranking is replaced** — the policy's `onAccess` bookkeeping is
-  untouched; state reaches the backend through ordinary tier-1 writes.
-- The policy describes its ordering via `queryDescriptor()`: LRU →
-  `lastAccessedAt asc`, LFU → `accessCount asc`, decay → the derived
-  `decayRank = ln(score) + λ·lastAccessedAt` (ascending, `score <= 0` first) —
-  order-equivalent to the in-memory effective-score sort. Custom policies (and
-  decay with `sizeWeight`/`ageWeight`) return `null` and keep the in-memory path.
-- **Freshness:** the core flushes its dirty keys to the adapter before every
-  query round, so the backend never ranks stale rows.
-- **Correctness never depends on the query:** returned keys are re-checked
-  against the authoritative in-memory index (raced deletes/pins, in-flight
-  downloads); chunk-granularity video parents, unrecognized `orderBy` values,
-  empty pages, and adapter errors all fall back to the in-memory ranking.
-
-The `tester-plugins` SQLite example adapter is the reference implementation
-(generated columns over the record JSON + one `ORDER BY` query; note `decayRank`
-needs `SQLITE_ENABLE_MATH_FUNCTIONS` for `ln()`).
-
-### Built-in index adapters (web)
-
-```ts
-import {
-  // record/granular index backends (tier 1 + 2)
-  IndexedDBIndexAdapter,   // one IDB record per entry + a chunks store
-  OPFSIndexAdapter,        // one file per entry/chunk under an OPFS dir
-} from "media-cache/web";
-import {
-  MemoryIndexAdapter,        // ephemeral, blob-tier (tests / in-memory caches)
-  StorageBackedIndexAdapter, // blob-tier wrapper over any data StorageAdapter (the default)
-  BLOB_ONLY_CAPABILITIES,    // the all-false capability set, for custom blob adapters
-} from "media-cache";
-
-const cache = await createMediaCache({
-  storage: new IndexedDBStorageAdapter({ dbName: "media-data" }),
-  // Granular index → per-record write-back, no whole-index rewrites:
-  indexStorage: new IndexedDBIndexAdapter({ dbName: "media-index" }),
-});
-```
-
-| Adapter | Import | Tiers | Notes |
-| --- | --- | --- | --- |
-| _(none — default)_ | — | 0 | `indexStorage` falls back to your **data `storage`** wrapped as a blob-tier index under one namespaced key (`${name}::__meta_index__`). |
-| `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentKey, chunkId]` chunks store. Config: `{ dbName? }`. |
-| `OPFSIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One file per record. Config: `{ directoryName?, layout? }` (`"hashed"` default, `"mirror"`, `"flat"` — same `StorageLayout` as data). |
-| `MemoryIndexAdapter` | `media-cache` | 0 | Non-persistent; for tests / ephemeral caches. |
-| `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index — the default. |
-
-> **Native (C++ core).** On iOS / Android / desktop the index is **already a
-> granular per-entry store** (`entries/<hash>.json` + a small meta doc) with the
-> same coalesced write-back — no configuration needed. Both surfaces are also
-> **host-swappable** by type name (an example **SQLite** backend you compile into
-> your app, plus any user-authored C++ adapters) — see [Native pluggable backends (C++)](#native-pluggable-backends-c--swappable-storage--index) below.
-
-### Index persistence cadence — `indexPersistence`
-
-The index is persisted by **coalesced write-back**: a burst of mutations (e.g.
-per-segment chunk-table updates during a download) is collapsed onto a debounced
-background flush instead of rewriting on every change. Lifecycle flushes (on
-`destroy()` / page hide) are always on, so a clean shutdown is durable; a hard
-crash inside the debounce window loses only the last few ms of *index* updates —
-the **data** is already on disk and a stale index just re-probes.
-
-```ts
-const cache = await createMediaCache({
-  storage,
-  indexStorage: new IndexedDBIndexAdapter(),
-  indexPersistence: {
-    mode: "auto",        // 'auto' (default) | 'coalesced' | 'through'
-    debounceMs: 100,     // quiet-period before a write-back fires
-    maxDelayMs: 1000,    // cap: a steady write stream still flushes at least this often
-    maxBatch: 256,       // flush after N pending changes regardless of the timer
-    flushOnHidden: true, // also flush on destroy / pagehide / visibilitychange:hidden
+```typescript
+await MediaCache.prefetchStream({
+  cacheId,
+  key: 'feed-item-1',
+  url: 'https://cdn.example.com/video.mp4',
+  // Same StreamingSessionOptions bundle; head size from prefetchBytes/prefetchSeconds:
+  options: {
+    prefetchBytes: 1_000_000,       // ~1 MB head (or `prefetchSeconds: 3`)
+    strategy: 'stale-while-revalidate',
+    tags: ['feed'],
   },
 });
 ```
 
-- `auto` (default) → **blob backend** ⇒ coalesced write-back; **granular backend**
-  ⇒ through-capable.
-- `coalesced` → always debounced write-back.
-- `through` → persist each mutation immediately. Honoured **only on granular
-  backends** (it's cheap there — one record per write); on a blob backend it
-  warns and falls back to coalesced (a whole-blob write per mutation is O(n)).
+On web this maps to `cache.stream()` without `attach()` (prefetch-only); on
+native it warms the head and auto-releases the session. `prefetchBytes` wins over
+`prefetchSeconds`.
 
-### Cross-realm coherence — `indexCoherence`
+<!-- docs:/platforms -->
 
-For sharing **one index across realms** (multiple tabs / native processes /
-replicas) — which strict naming (below) deliberately prevents within a single
-realm — opt in on a **granular** backend:
+---
 
-```ts
-const cache = await createMediaCache({
+## Chunk-Level Video Eviction
+
+Store and manage video files at the chunk level, enabling fine-grained eviction of individual video segments while keeping frequently accessed parts cached.
+
+### How it works
+
+When video chunking is enabled, each video is represented by a **parent entry** (the video itself) and multiple **chunk entries** (segments of the video). Eviction policies operate on individual chunks rather than whole videos, so low-value segments can be reclaimed while popular segments (intros, favourite chapters) remain cached.
+
+- **Progressive video** (MP4, WebM): Synthetic fixed-size chunks based on `chunkSizeBytes`. Storage uses a single sparse file per video; chunk eviction removes byte ranges from the range map.
+- **HLS / DASH**: Segments ARE the chunks at their natural size. Each segment maps 1:1 to a chunk entry. No re-chunking needed.
+
+### Configuration
+
+<!-- docs:tabs fences -->
+
+```typescript
+// Web / JS
+const cache = createMediaCache({
   storage,
-  indexStorage: new IndexedDBIndexAdapter(),
-  indexCoherence: {
-    shared: true,          // opt into cross-realm sharing (default false; implies readThrough, turns local sweeps OFF)
-    readThrough: true,     // consult the shared backend on reads so another realm's create/delete is visible
-    staleMs: 2000,         // re-read an entry only if the local copy is older than 2s (0/absent = every read)
+  videoChunking: {
+    enabled: true,
+    chunkSizeBytes: 2 * 1024 * 1024,          // 2MB per chunk (progressive only)
+    defaultEvictionGranularity: 'chunk',        // 'video' | 'chunk'
   },
 });
 ```
 
-This is opt-in and granular-only; same-realm sharing is handled by strict naming,
-not this. Under `shared: true` local periodic sweeps are disabled — designate one
-holder as the eviction owner. The writing realm can push its pending records to
-the shared backend at any explicit durability point with `cache.flushIndex()`.
-
-Both config groups (and `flushIndex()`) exist with the same shape on the native
-C++ core and all bindings (Swift, Kotlin, React Native, Flutter, Capacitor) —
-the native per-entry filesystem index (or a custom granular backend such as the
-SQLite example) is the shared store there.
-
-### Multi-cache naming — index + data isolation
-
-`name` is the **universal isolation prefix** applied to *both* surfaces: every
-data key, the index, the range manifests and the composite sidecars are stored
-under `${name}::…`. This is what lets two caches share one adapter without
-colliding.
-
-- **`name` is effectively required once 2+ caches share a storage backend.** Two
-  live caches with the **same** resolved name on the **same** backend **throw** at
-  construction (they would clobber each other's index). Two caches on *different*
-  backends, or with *different* names, are fine.
-- The name is **freed on `destroy()`**, so the re-open / HMR pattern works:
-
-```ts
-const cache = createMediaCache({ storage, name: "images" });
-if (import.meta.hot) import.meta.hot.dispose(() => cache.destroy());
+```kotlin
+// Android — Kotlin
+val cache = MediaCache(CacheConfig(
+    basePath = cacheDir.resolve("mediacache").absolutePath,
+    videoChunking = VideoChunkingConfig(
+        enabled = true,
+        chunkSizeBytes = 2L * 1024 * 1024,
+        defaultEvictionGranularity = "chunk",
+    ),
+))
 ```
-
-### Writing a custom index adapter
-
-Implement the **3 tier-0 methods** and it works everywhere (blob strategy);
-declare higher tiers and implement them for a high-performance record/file
-backend. The core never assumes more than tier 0.
-
-```ts
-import type { IndexAdapter, IndexCapabilities } from "media-cache";
-import { BLOB_ONLY_CAPABILITIES } from "media-cache";
-
-class RedisIndexAdapter implements IndexAdapter {
-  // Declare what you implement — the core branches on this, no duck-typing.
-  readonly capabilities: IndexCapabilities = {
-    ...BLOB_ONLY_CAPABILITIES,
-    granularEntries: true,
-    granularChunks: true,
-  };
-
-  // Tier 0 — mandatory.
-  async getBlob(key: string) { /* GET */ return null; }
-  async setBlob(key: string, value: string) { /* SET */ }
-  async deleteBlob(key: string) { /* DEL */ }
-
-  // Tier 1 — because granularEntries is true.
-  async getEntry(key: string) { /* HGETALL → CacheEntry */ return null; }
-  async putEntry(entry) { /* HSET one record */ }
-  async deleteEntry(key: string) { /* DEL */ }
-  async *iterate() { /* SCAN → yield CacheEntry */ }
-
-  // Tier 2 — because granularChunks is true.
-  async putChunk(parentKey, chunkId, meta) { /* HSET chunk field */ }
-  async deleteChunk(parentKey, chunkId) { /* HDEL */ }
-  async getChunks(parentKey) { /* HGETALL */ return {}; }
-}
-```
-
-For **file-backed** custom adapters (OPFS / Node FS), the same key→path helpers
-the built-in adapters use are exported from `media-cache`, alongside the
-`StorageLayout` type so your adapter can accept the same `mirror` / `flat` /
-`hashed` option:
-
-```ts
-import {
-  fnv1a64Hex, mirrorPath, flatPathSafe, hashedPath,
-  resolvePhysicalPath, sanitizeKeySegment,
-} from "media-cache";
-import type { StorageLayout } from "media-cache";
-```
-
-### Native pluggable backends (C++) — swappable storage & index
-
-On the native core (iOS / Android / desktop) **both** persistence surfaces are
-host-swappable, selected **by type name** with an optional **scalar config map**
-— exactly the mechanism used for [custom C++ eviction policies](#custom-c-eviction-policies-ios--android)
-and [native cache plugins](#native-c-plugins). The default is the filesystem
-backend (zero config, unchanged behaviour); you opt into another by naming it:
-
-| Field | Selects | Config map |
-| --- | --- | --- |
-| `storageAdapterType` | the **data store** (raw byte blobs / ranges) | `storageAdapterConfig` |
-| `indexAdapterType` | the **index store** (metadata records) | `indexAdapterConfig` |
-
-Only a **string name + a handful of scalar params** ever cross the bridge — never
-cache bytes. The core injects `basePath` into the config automatically, so a
-factory always knows where to put its files. **Precedence:** an explicit adapter
-object (in-process C++) → a registered `*Type` factory → the filesystem default.
-An **unknown type name is a hard error** at construction (it won't silently fall
-back to plaintext filesystem — important for an encrypted store).
-
-#### Example SQLite backend (`"sqlite"`)
-
-SQLite is **not bundled** in the cache core — keeping the shipped library slim
-(no ~1 MB/arch amalgamation, no SQLite in your binary unless you ask for it). The
-`"sqlite"` backend is instead provided as a **complete, copy-paste example** at
-[`tester-plugins/sqlite_adapters_example.{h,cpp}`](tester-plugins/sqlite_adapters_example.cpp):
-a single file that implements **both** the storage and index contracts over
-SQLite and self-registers under the name `"sqlite"`. It's the worked reference for
-["Writing a custom C++ adapter"](#writing-a-custom-c-adapter) below — compile it
-into your app's native target (exactly like a demo plugin / eviction policy) and
-select it by name:
 
 ```swift
-// iOS (MediaCacheKit) — SQLite for the index, filesystem for bytes
+// iOS — Swift
 let cache = MediaCache(config: CacheConfig(
-    indexAdapterType: "sqlite"                       // one row per entry; in-place updates
-    // storageAdapterType: "sqlite"                  // also available (blob-per-segment)
+    videoChunking: VideoChunkingConfig(
+        enabled: true,
+        chunkSizeBytes: 2 * 1024 * 1024,
+        defaultEvictionGranularity: "chunk"
+    )
 ))
 ```
 
-```kotlin
-// Android (mediacache-android)
-val cache = MediaCache(CacheConfig(
-    basePath = path,
-    indexAdapterType = "sqlite",
-    indexAdapterConfig = mapOf("path" to "$path/index.sqlite")  // optional override
-))
-```
-
-```typescript
-// React Native / Capacitor (TypeScript)
-const cache = await MediaCache.create({ config: {
-  indexAdapterType: "sqlite",       // recommended: SQLite index, filesystem bytes
-  // storageAdapterType: "sqlite",  // demonstration only — see note below
-} });
+```cpp
+// C++
+MediaCacheConfig cfg;
+cfg.videoChunking.enabled = true;
+cfg.videoChunking.chunkSizeBytes = 2 * 1024 * 1024;
+cfg.videoChunking.defaultEvictionGranularity = "chunk";
 ```
 
 ```dart
-// Flutter (Dart)
-final cache = await MediaCache.create(CacheConfig(
-  indexAdapterType: 'sqlite',
-  indexAdapterConfig: {'path': '$dir/index.sqlite'},
+// Flutter
+final cache = MediaCacheAndroid(config: CacheConfig(
+    videoChunking: VideoChunkingConfig(
+        enabled: true,
+        chunkSizeBytes: 2 * 1024 * 1024,
+        defaultEvictionGranularity: 'chunk',
+    ),
 ));
 ```
 
-**Which half is actually worth using?**
-
-- **Index → SQLite can be a genuine win for large caches.** `SqliteIndexAdapter`
-  keeps one indexed row per entry, so lookups stay `O(log n)`. It also implements
-  **tier-2 `granularChunks`**, so a 1000-segment video stores each segment as its
-  own `chunks` row and a coverage change rewrites **only the changed chunk rows**
-  — not a growing per-video index blob (which would be O(segments²) over a full
-  download). Once you're holding thousands of entries, that indexed,
-  incremental-update path scales far better than a flat-file index — this is the
-  half we'd recommend reaching for.
-- **Storage → keep the default filesystem.** `SqliteStorageAdapter` (bytes in a
-  BLOB column) is provided **only to demonstrate** the storage contract — it's not
-  a recommended production backend. Stuffing media bytes into SQLite gives up the
-  filesystem store's `mmap`/zero-copy reads + `installFile` (adopt-in-place) fast
-  paths and adds DB overhead, with no real upside for opaque blobs. Prefer the
-  built-in filesystem storage (the default when you leave `storageAdapterType`
-  unset); the one niche where the SQLite storage half is defensible is **segmented**
-  video mode, where each segment is a single whole-row write. See the design notes
-  for the full trade-offs.
-
-In short: a common, sensible setup is `indexAdapterType: "sqlite"` **with the
-filesystem storage default** (as the Swift snippet above shows) — SQLite where its
-indexing pays off, the filesystem where raw byte throughput matters.
-
-> **Don't vendor SQLite — fetch it.** The example `#include`s `sqlite3.h` but the
-> amalgamation isn't committed. Run [`scripts/fetch_sqlite.sh`](scripts/fetch_sqlite.sh)
-> once to pull a pinned, sha256-verified release into the git-ignored
-> `tester-plugins/third_party/sqlite3/`, then point your app build at it. Bump the
-> `VERSION` + checksums in that script to upgrade.
->
-> **Compile-it-in (per platform).** All five tester apps already wire this up —
-> copy their setup:
->
-> | Platform | Add `sqlite_adapters_example.cpp` + `sqlite3.c` via |
-> | --- | --- |
-> | **Android** (RN / Flutter / Capacitor / native) | the app's `CMakeLists.txt` — `target_sources(... sqlite_adapters_example.cpp sqlite3.c)`, `-w` on the `.c`, defines `SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0 SQLITE_THREADSAFE=1`. |
-> | **iOS — CocoaPods** (RN / Flutter / Capacitor) | the demo Podspec `source_files` glob (add `c`) + `pod_target_xcconfig` defines. |
-> | **iOS — SwiftPM** (`test-app-ios`) | the C++ target's `cSettings`/`cxxSettings` (defines + header search path). |
-> | **Desktop tests** (gtest) | `-DMC_BUILD_SQLITE_EXAMPLE_TESTS=ON` compiles it into `mediacache_tests`. |
->
-> If you'd rather not vendor at all on iOS, link the **system** `libsqlite3`
-> instead of fetching — Apple ships it (App-Store-safe). Android's NDK has no
-> public system SQLite, so the fetch (or your own vendoring) is required there.
-
-#### Writing a custom C++ adapter
-
-Drop a `.cpp` into your **app's own native target** (not inside `libmediacache`),
-implement `IStorageAdapter` and/or `IIndexAdapter`, and self-register a factory at
-library-load — identical to the custom-eviction / plugin pattern. The factory
-receives a `ScalarConfig` (with `basePath` injected); use the
-`configString` / `configInt` / `configBool` helpers. The [SQLite example](tester-plugins/sqlite_adapters_example.cpp)
-is a complete, both-surfaces reference; the snippet below is a minimal storage-only one.
-
-```cpp
-// my_encrypted_store.cpp — compiled into your app target
-#if __has_include(<CMediaCache/mediacache/storage_adapter.h>)
-#  include <CMediaCache/mediacache/storage_adapter.h>   // iOS xcframework
-#else
-#  include <mediacache/storage_adapter.h>               // Android NDK source build
-#endif
-#include <memory>
-
-class EncryptedFsStorage final : public mediacache::IStorageAdapter {
-public:
-    explicit EncryptedFsStorage(std::string keyId) : keyId_(std::move(keyId)) {}
-    void    writeAt(std::string_view key, int64_t off, const uint8_t* d, size_t n) override { /* AES over FS */ }
-    int64_t readAt (std::string_view key, int64_t off, int64_t len, uint8_t* dst) override { return -1; }
-    int64_t size   (std::string_view key) override { return -1; }
-    void    remove (std::string_view key) override {}
-    int64_t totalBytes() override { return 0; }
-    // Caps default to { mmap:false, installFile:false } → the core degrades gracefully.
-private:
-    std::string keyId_;
-};
-
-__attribute__((constructor))   // fires at dlopen/load, before any cache is created
-static void registerMyStore() {
-    mediacache::registerStorageAdapterFactory("encrypted-fs",
-        [](const mediacache::ScalarConfig& cfg) -> std::shared_ptr<mediacache::IStorageAdapter> {
-            return std::make_shared<EncryptedFsStorage>(
-                mediacache::configString(cfg, "keyId", "default"));
-        });
-}
+```typescript
+// React Native
+const cache = new MediaCache({
+  name: 'my-cache',
+  videoChunking: {
+    enabled: true,
+    chunkSizeBytes: 2 * 1024 * 1024,
+    defaultEvictionGranularity: 'chunk',
+  },
+});
 ```
 
-An `IIndexAdapter` is the same shape — implement `getEntry` / `putEntry` /
-`removeEntry` / `iterate` / `getMeta` / `putMeta` (the core owns serialization;
-your adapter just moves opaque record strings) and register with
-`registerIndexAdapterFactory(...)`. Then select it from any host language:
+<!-- docs:/tabs -->
 
-> **Optional tier-2 (`granularChunks`).** A granular backend (SQLite / any
-> row-store) can additionally implement `putChunk` / `removeChunk` /
-> `removeChunks` / `iterateChunks` and advertise `caps().granularChunks = true`.
-> The core then stores each HLS/DASH segment as **its own row** and rewrites only
-> the chunks that actually changed on each flush (an O(changed) shadow-diff),
-> instead of packing the whole chunk table into the parent record and rewriting
-> it per segment (O(segments²) over a download). These methods are **additive and
-> default to no-ops**, so a tier-0/1 adapter that ignores them keeps working
-> unchanged; the core only calls them when the capability is declared. The
-> [SQLite example](tester-plugins/sqlite_adapters_example.cpp) implements them
-> against a `chunks(parent, id, record)` table.
+### Eviction granularity
+
+Two modes control how eviction policies treat video entries:
+
+- **`"video"`** (default): The entire video is evicted as a unit. All chunks are removed together. Use for short videos or when partial caching is not useful.
+- **`"chunk"`**: Individual chunks are evicted independently based on their access patterns. High-value chunks (frequently replayed intros, favourite chapters) survive while rarely accessed chunks are reclaimed.
+
+Override per video:
 
 ```typescript
-storageAdapterType: "encrypted-fs",
-storageAdapterConfig: { keyId: "k1" }
+// JS
+await cache.setEvictionGranularity('podcast-ep42.mp4', 'chunk');
 ```
 
-#### App build wiring
+```kotlin
+// Android
+cache.setEvictionGranularity("podcast-ep42.mp4", "chunk")
+```
 
-The adapter `.cpp` compiles into your app exactly like a custom eviction policy /
-plugin — the factory's `__attribute__((constructor))` runs when the binary loads:
+```swift
+// iOS
+cache.setEvictionGranularity("podcast-ep42.mp4", granularity: "chunk")
+```
 
-| Framework | How the `.cpp` is compiled in |
-| --- | --- |
-| **RN / Flutter / Capacitor — Android** | app-level `CMakeLists.txt` builds `libapp_adapters.so`, links the prebuilt `mediacache_jni`; `System.loadLibrary` at startup runs the constructor. |
-| **RN / Flutter / Capacitor — iOS** | add the `.cpp` to the app's Xcode target; it sees the `mediacache/` headers via the Pod / xcframework. |
-| **Native Swift / Kotlin app** | same as the [custom C++ eviction setup](#custom-c-eviction-policies-ios--android) — Xcode target / `externalNativeBuild`. |
+### Hierarchical listing
 
-> Register **before** the cache is created. `__attribute__((constructor))` covers
-> this once the library is loaded; on Android make sure the app's adapter `.so` is
-> `System.loadLibrary`'d during startup (as the tester apps do for plugins).
+The public listing APIs present a clean video-level view by default. Chunk entries are hidden from `listAll()` / `stats()` and can be inspected via `listChunks()`.
+
+```
+listAll()  ->  3 videos, 2 images (chunks hidden)
+├── podcast-ep42.mp4    [320 MB / 500 MB, 8/10 chunks cached]
+│   listChunks("podcast-ep42.mp4")  ->
+│   ├── chunk:0   2MB  accessCount: 47  lastAccessed: 2m ago
+│   ├── chunk:1   2MB  accessCount: 31  lastAccessed: 5m ago
+│   ├── chunk:2   2MB  accessCount: 2   lastAccessed: 3d ago
+│   ├── chunk:7   --   (evicted)
+│   └── chunk:9   2MB  accessCount: 5   lastAccessed: 1d ago
+├── tutorial.mp4        [100 MB, complete, 10/10 chunks]
+└── avatar.jpg          [45 KB, non-chunked]
+```
+
+```typescript
+// JS — list top-level entries
+const entries = await cache.list();         // videos + images, no chunks
+
+// Drill into a video's chunks
+const chunks = await cache.listChunks('podcast-ep42.mp4');
+for (const chunk of chunks) {
+  console.log(`  chunk:${chunk.chunkIndex}  ${chunk.size} bytes  accessed ${chunk.accessCount} times`);
+}
+```
+
+```kotlin
+// Android
+val entries = cache.listAll()              // top-level only
+val chunks = cache.listChunks("podcast-ep42.mp4")
+```
+
+```swift
+// iOS
+let entries = cache.entries                // top-level only
+let chunks = cache.listChunks("podcast-ep42.mp4")
+```
+
+### Real filenames
+
+Cached files use their actual filename and extension instead of a generic `data.bin`. This makes the cache directory human-inspectable and allows video players to serve files directly by path.
+
+```
+cache/data/a1b2c3d4e5f6/episode42.mp4      # progressive video
+cache/data/f6e5d4c3b2a1/segment_003.ts      # HLS segment
+cache/data/1a2b3c4d5e6f/chunk_004.m4s       # DASH segment
+```
+
+### Pinned parent protects chunks
+
+If a parent video entry is pinned, all its chunks are automatically protected from eviction. Individual chunks cannot be pinned independently.
+
+### Behaviour summary
+
+| Behaviour | Video mode | Chunk mode |
+|-----------|-----------|------------|
+| Eviction unit | Whole video + all chunks | Individual chunks |
+| `listAll()` shows | Parent entry (aggregated stats) | Parent entry (aggregated stats) |
+| `listChunks()` | Chunk details | Chunk details |
+| `stats().entryCount` | Counts parent as 1 entry | Counts parent as 1 entry |
+| Pinned parent | Protects whole video | Protects all chunks |
+| TTL on parent | Expires parent + all chunks | Expires parent + all chunks |
+| No chunks remaining | Parent auto-removed | Parent auto-removed |
 
 ---
 
-## Cache maintenance & reconciliation
+## Custom Cache Keys & Signed URLs for Streamed Video
 
-The in-memory index is the runtime source of truth — `load()` only hydrates it
-(cheap, no O(n) disk probes at startup). Two mechanisms keep the index and the
-bytes on disk honest over time.
+`cache.stream()` lets a streamed video's **cache key** be fully decoupled from its
+**URL** — essential when the URL is volatile, e.g. a signed S3/CloudFront URL whose
+signature (and possibly the whole URL) changes every request. You stream by a stable
+key; the library resolves the real fetch URL via a `resolveSignedUrl` callback,
+**resolves it once per key, caches it, and re-resolves only on expiry or `403`** —
+never once per byte range.
 
-### Lazy self-heal on access (native)
+This works on both playback paths, but the mechanics differ, so they're covered
+separately below.
 
-A cache **hit whose blob was deleted out from under the index** (an OS cache
-purge, a manual file delete) doesn't serve a broken result or silently keep a
-phantom entry. On access the strategy engine hydrates the key's coverage, and if a
-**non-composite** entry that *claims* data has its blob **confirmed gone**, it
-drops the entry and refetches — so `has()` / stats stay truthful and the next read
-repairs itself. The check is deliberately conservative: it prunes only when the
-data is *provably* absent (a whole-file filesystem backend whose file is missing),
-never for composite videos or backends whose bytes it can't cheaply verify, so it
-**never deletes recoverable data**.
+### Custom cache keys
 
-### `sync()` — orphan reconciliation
+```typescript
+// Regular video with a custom key (URL known, but you want your own key):
+const h1 = cache.stream("https://cdn.example.com/v.mp4", { cacheKey: "video:abc" });
 
-`cache.sync()` reconciles the index against disk. The native engine is:
+// URL-less signed video — just a key + resolver (mirrors cache.get() overload 2):
+const h2 = cache.stream({
+  cacheKey: "video:abc",
+  resolveSignedUrl: async (key) => {
+    const { url, expiresAt } = await api.getSignedUrl(key); // your backend
+    return { url, expiresAt };
+  },
+});
 
-- **Composite/range-aware** — HLS/DASH/streamed videos are verified against their
-  RangeStore coverage, not a single blob at `entry.key`, so a valid multi-file
-  video is never mistaken for an orphan.
-- **Restart-safe** — coverage is hydrated before judging, so a freshly-restarted
-  process doesn't false-positive valid entries.
-- **Truthful about size** — `cachedBytes` is repaired from disk-measured bytes.
-- **Precise about orphan GC** — with `removeOrphanedFiles`, the Hashed storage
-  layout reclaims data directories owned by no live entry (even non-empty ones);
-  other layouts fall back to a conservative empty-dir sweep.
+video.src = h2.src; // library-synthesized — the signed URL never appears in the DOM
+```
 
-Drive it automatically via the [`sync` config](#configuration-reference)
-(`onStartup`, `periodic` + `intervalMs`, `removeOrphanedFiles`) — both wired
-natively — or call `cache.sync()` on demand. It emits `cacheSyncOrphaned` per orphan and
-`cacheSyncCompleted` when done.
+`handle.src` is always generated by the library and stays **constant** as the
+signature rotates:
+
+- **MSE path** → a `MediaSource` object URL (no network URL in the DOM at all).
+- **SW path** → a stable, same-origin URL carrying the key in a `__mck` tag — a real
+  base when a `url` was given (`…/v.mp4?__mck=video%3Aabc`), or a synthetic
+  `/__mc-stream?__mck=video%3Aabc` when URL-less. The SW routes by `__mck`, so the
+  cache key works regardless of what the URL looks like.
+
+Resolver precedence mirrors `cache.get()`: a per-call `resolveSignedUrl` overrides a
+cache-level one set on `createMediaCache({ resolveSignedUrl })`. Define it once on the
+cache for the common case; override per item only when needed.
+
+<!-- docs:platforms web -->
+
+### Without a Service Worker (MSE path)
+
+Everything runs on the main thread. `cache.stream()`'s probe, head-warm, and the MSE
+feed all call the resolver, reuse the cached signed URL, and re-resolve on
+expiry/`403`. No SW-side configuration exists or is needed.
+
+```typescript
+const cache = createMediaCache({
+  name: "mc",
+  storage,
+  // One resolver for every signed item (get() and stream() alike):
+  resolveSignedUrl: async (key) => {
+    const { url, expiresAt } = await api.getSignedUrl(key);
+    return { url, expiresAt };
+  },
+});
+
+const handle = cache.stream({ cacheKey: "video:abc", mimeType: "video/mp4" });
+video.src = handle.src; // MediaSource object URL
+```
+
+### With a Service Worker (serve-and-fill)
+
+The SW fetches missing ranges in its **own context**, where the page's resolver
+function isn't reachable (functions can't cross the page↔SW boundary) and the
+synthetic `/__mc-stream` src isn't fetchable. So:
+
+- The page resolves first (probe/warm) and **persists** the resolved `url` +
+  `expiresAt` + resolver *scope* into the shared `RangeStore` manifest.
+- On a serve-and-fill miss the SW **reuses that persisted URL** for every range while
+  it's valid — zero resolver calls.
+- Only when the persisted URL is missing/expired or returns `401`/`403` does the SW
+  **refresh**, walking a tiered resolver chain (most-specific → generic):
+
+  1. **SW per-key static map** — `resolveSignedUrlByKey[key]`. Explicit, SW-side,
+     works with no live client. For statically-known keys whose refresh *logic*
+     differs.
+  2. **Per-item page resolver, via client round-trip** — for an `item`-scoped key
+     (one that used a per-call `resolveSignedUrl`), the SW `postMessage`s the owning
+     page to re-run *that item's* resolver. Out-ranks cache-level so an item key never
+     gets the wrong URL.
+  3. **Cache-level**, two ways:
+     - **3a. SW-side `resolveSignedUrl(key)`** (preferred) — redefined in the SW
+       script; receives the key so it covers **dynamic keys** and refreshes with **no
+       client**.
+     - **3b. Page cache-level, via client round-trip** — if no SW-side resolver is
+       configured, the SW `postMessage`s the page to run its
+       `MediaCacheConfig.resolveSignedUrl`. Lets you define the resolver **once on the
+       page** at the cost of needing a live client.
+
+  If none can refresh, the SW falls through to the network.
+
+**SW entry file** — declare the resolvers you want to handle SW-side:
+
+```typescript
+import { createMediaCacheSWHandler } from "media-cache/sw";
+import { OPFSStorageAdapter } from "media-cache/web";
+
+createMediaCacheSWHandler({
+  cacheName: "mc",
+  rangeStorage: {
+    adapter: () => new OPFSStorageAdapter({ directoryName: "mc-video" }),
+    urlPatterns: [/\/__mc-stream/, /\.mp4$/], // match synthetic + real srcs
+
+    // Tier 3a — cache-level, dynamic keys. Same SignedUrlResolver shape as the page;
+    // point it at the same backend. Covers the common case with no live client.
+    resolveSignedUrl: async (key) => {
+      const { url, expiresAt } = await api.getSignedUrl(key);
+      return { url, expiresAt };
+    },
+
+    // Tier 1 — per-key static overrides (OPTIONAL, static keys only).
+    resolveSignedUrlByKey: {
+      "video:special": async (key) => signFromOtherBackend(key),
+    },
+
+    // Tiers 2 / 3b — OPT-IN: let the SW ask the page to resolve via postMessage
+    // instead of redefining resolvers here. Needs a live controlling client.
+    clientResolveFallback: true,
+  },
+});
+```
+
+**Page** — only needed if you use `clientResolveFallback` (tiers 2 / 3b):
+
+```typescript
+import { registerMediaCacheSW, connectSignedUrlBridge } from "media-cache/sw-register";
+
+await registerMediaCacheSW("/media-cache-sw.js");
+connectSignedUrlBridge(cache); // answers the SW's postMessage refresh requests
+```
+
+<!-- docs:/platforms -->
+
+### Resolver tiers & trade-offs
+
+The full tier comparison table and trade-off analysis (SW-side vs client
+round-trip resolvers, dynamic-key behavior, and why this machinery only
+applies to `cache.stream()` assets) lives with the base concept:
+[Signed URLs in the Service Worker](#signed-urls-in-the-service-worker-web).
 
 ---
 
-## Eviction & Expiry
+## Third-Party Image Library Integration
 
-MediaCache supports pluggable eviction policies. The eviction policy is an **object** that you pass at configuration time — just like `storage`. Three built-in policies are provided, and you can implement the `EvictionPolicy` interface to create your own.
+MediaCache can sit underneath popular image-loading libraries as the shared disk + network layer, while those libraries continue to handle memory caching, image processing, and UI integration. This gives you a single, unified disk cache for images *and* video — with TTL, eviction policies, offline support, and pinning — without losing the UX features of dedicated image libraries.
 
-All policies share the same two-phase eviction cycle:
+```
+┌─────────────────────────────────────────┐
+│  UI Layer                               │
+│  Kingfisher / Glide / Coil / SDWebImage │
+│  memory cache, decoding, transitions    │
+├─────────────────────────────────────────┤
+│  Disk + Network Layer                   │
+│  MediaCache                             │
+│  TTL, eviction, offline, streaming      │
+└─────────────────────────────────────────┘
+```
 
-1. **Phase 1** -- Remove TTL-expired entries. Entries with revalidation tokens (`ETag` / `Last-Modified`) are kept so the next access can 304-revalidate cheaply; they still count toward the size budget and can be reclaimed by Phase 2 under pressure.
-2. **Phase 2** -- If still over `maxSizeBytes`, evict by policy sort order until under budget.
+<!-- docs:platforms ios -->
 
-**When each phase runs:**
+### Kingfisher (iOS) — zero-copy mmap + SWR
 
-| Path | Phase 1 (expired reap) | Phase 2 (size reclaim) |
+[Kingfisher](https://github.com/onevcat/Kingfisher) exposes an `ImageDataProvider` protocol for custom data sources. Implement it once to route all image fetches through MediaCache with zero-copy mmap reads:
+
+```swift
+import Kingfisher
+import MediaCacheKit
+
+struct MediaCacheImageProvider: ImageDataProvider {
+
+    let url: String
+    let cache: MediaCache
+    let strategy: CacheStrategy
+
+    var cacheKey: String { url }
+
+    init(url: String, cache: MediaCache, strategy: CacheStrategy = .cacheFirst) {
+        self.url = url
+        self.cache = cache
+        self.strategy = strategy
+    }
+
+    func data(handler: @escaping @Sendable (Result<Data, Error>) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let result = cache.get(url, strategy: strategy),
+                  let data = cache.mappedData(forKey: result.key) else {
+                handler(.failure(MediaCacheError.notFound))
+                return
+            }
+            handler(.success(data))
+        }
+    }
+}
+```
+
+`mappedData(forKey:)` returns `NSData` backed by mmap — Core Graphics decodes directly from the kernel page cache, no heap allocation for the raw bytes.
+
+Disable Kingfisher's disk cache at startup so MediaCache is the sole disk layer:
+
+```swift
+ImageCache.default.diskStorage.config.sizeLimit = 0
+```
+
+**One-shot usage** — Kingfisher handles memory cache, processors, placeholders, and transitions. MediaCache handles disk, network, TTL, and eviction:
+
+```swift
+// UIKit
+let provider = MediaCacheImageProvider(url: imageURL, cache: cache)
+imageView.kf.setImage(with: provider, options: [.cacheMemoryOnly])
+
+// SwiftUI
+KFImage(source: .provider(MediaCacheImageProvider(url: imageURL, cache: cache)))
+    .cacheMemoryOnly()
+    .fade(duration: 0.2)
+```
+
+**Reactive SWR** — the stale image appears immediately via Kingfisher, then `getStream()` emits a fresh result when background revalidation completes. Each emission reads via mmap and feeds the data back to Kingfisher for its transitions and memory cache:
+
+```swift
+Task {
+    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+        guard let data = cache.mappedData(forKey: result.key) else { continue }
+        let provider = MediaCacheImageProvider(url: url, cache: cache)
+        imageView.kf.setImage(with: provider, options: [
+            .cacheMemoryOnly,
+            .transition(.fade(0.2)),
+        ])
+    }
+}
+```
+
+The stream emits once immediately (stale) and once more if revalidation produces new data. Each time, Kingfisher's `setImage` replaces the displayed image with a crossfade. If you don't need Kingfisher's transitions, you can skip it entirely:
+
+```swift
+Task {
+    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+        let image = cache.decodeImage(from: result)  // mmap → UIImage
+        await MainActor.run { imageView.image = image }
+    }
+}
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms android -->
+
+### Glide (Android) — file-based + SWR
+
+[Glide](https://github.com/bumptech/glide) supports custom `ModelLoader` + `DataFetcher` components. This fetcher resolves URLs through MediaCache and returns a file-backed `InputStream`:
+
+```kotlin
+class MediaCacheFetcher(
+    private val cache: MediaCache,
+    private val url: String,
+) : DataFetcher<InputStream> {
+
+    private var stream: InputStream? = null
+
+    override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in InputStream>) {
+        try {
+            val result = cache.get(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+            stream = File(result.src).inputStream()
+            callback.onDataReady(stream)
+        } catch (e: Exception) {
+            callback.onLoadFailed(e)
+        }
+    }
+
+    override fun getDataClass() = InputStream::class.java
+    override fun getDataSource() = DataSource.LOCAL
+    override fun cleanup() { stream?.close() }
+    override fun cancel() {}
+}
+
+class MediaCacheModelLoader(
+    private val cache: MediaCache,
+) : ModelLoader<GlideUrl, InputStream> {
+
+    override fun buildLoadData(
+        model: GlideUrl, width: Int, height: Int, options: Options
+    ): ModelLoader.LoadData<InputStream> {
+        return ModelLoader.LoadData(
+            ObjectKey(model.toStringUrl()),
+            MediaCacheFetcher(cache, model.toStringUrl())
+        )
+    }
+
+    override fun handles(model: GlideUrl) = true
+
+    class Factory(private val cache: MediaCache) : ModelLoaderFactory<GlideUrl, InputStream> {
+        override fun build(multiFactory: MultiModelLoaderFactory) =
+            MediaCacheModelLoader(cache)
+        override fun teardown() {}
+    }
+}
+```
+
+Register it and disable Glide's disk cache:
+
+```kotlin
+@GlideModule
+class MyGlideModule : AppGlideModule() {
+    override fun registerComponents(context: Context, glide: Glide, registry: Registry) {
+        registry.prepend(GlideUrl::class.java, InputStream::class.java,
+            MediaCacheModelLoader.Factory(myMediaCache))
+    }
+}
+
+Glide.with(context)
+    .load(url)
+    .diskCacheStrategy(DiskCacheStrategy.NONE)
+    .into(imageView)
+```
+
+**Reactive SWR** — stale image appears instantly, fresh version replaces it after revalidation:
+
+```kotlin
+lifecycleScope.launch {
+    cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE).collect { result ->
+        Glide.with(this@Activity)
+            .load(File(result.src))
+            .diskCacheStrategy(DiskCacheStrategy.NONE)
+            .transition(DrawableTransitionOptions.withCrossFade())
+            .into(imageView)
+    }
+}
+```
+
+### Coil (Android) — file-based + SWR
+
+[Coil](https://github.com/coil-kt/coil) uses a `Fetcher` interface with Okio sources. The fetcher returns a file-backed Okio source:
+
+```kotlin
+class MediaCacheCoilFetcher(
+    private val cache: MediaCache,
+    private val url: String,
+) : Fetcher {
+
+    override suspend fun fetch(): FetchResult {
+        val result = cache.get(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+        return SourceFetchResult(
+            source = ImageSource(File(result.src).source().buffer(), context.cacheDir.toOkioPath()),
+            mimeType = null,
+            dataSource = coil.decode.DataSource.DISK,
+        )
+    }
+
+    class Factory(private val cache: MediaCache) : Fetcher.Factory<Uri> {
+        override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
+            if (data.scheme == "https" || data.scheme == "http") {
+                return MediaCacheCoilFetcher(cache, data.toString())
+            }
+            return null
+        }
+    }
+}
+```
+
+```kotlin
+val imageLoader = ImageLoader.Builder(context)
+    .components { add(MediaCacheCoilFetcher.Factory(myMediaCache)) }
+    .diskCachePolicy(CachePolicy.DISABLED)
+    .build()
+```
+
+**Reactive SWR** with Compose:
+
+```kotlin
+@Composable
+fun SWRImage(url: String, cache: MediaCache, imageLoader: ImageLoader) {
+    val result by cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+        .collectAsState(initial = null)
+    result?.let {
+        AsyncImage(
+            model = File(it.src),
+            contentDescription = null,
+            imageLoader = imageLoader,
+        )
+    }
+}
+```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ios -->
+
+### SDWebImage (iOS)
+
+[SDWebImage](https://github.com/SDWebImage/SDWebImage) supports a custom `SDImageLoader` protocol — the same pattern applies. Implement `requestImage(with:options:context:progress:completed:)` to fetch through MediaCache using `mappedData(forKey:)` for zero-copy reads, then disable `SDImageCache` disk storage.
+
+<!-- docs:/platforms -->
+
+### What you get
+
+| Responsibility | Image library | MediaCache |
 |---|---|---|
-| Hot path (`cache.get()` / `getAsync()` returns) | **No** — expired entries are kept so `stale-while-revalidate` can serve them stale + revalidate in the background | Yes — `enforceSizeLimit()` runs synchronously if the cache is over budget |
-| Streaming writes (`stream()` / native streaming session) | **No** | Yes — `enforceSizeLimit()` runs (throttled) as streamed chunks land, so long streams can't blow past `maxSizeBytes`; the in-flight key being streamed is protected from its own eviction |
-| Per-key lazy check before a non-SWR read | Yes — `checkAndEvict(key)` reaps an expired entry without revalidation tokens before cache-first / network-first / cache-only read it | No |
-| Background sweep (proactive + idle, on a timer) | Yes — `runBackgroundSweep()` + `runIdleSweep()` reap truly-dead expired entries | Yes — when over budget or the idle budget shrinks |
-| Explicit `cache.clear()` / `cache.invalidate(key)` | — | — (deletes unconditionally) |
+| Memory cache | Yes | No |
+| Image decoding / processing | Yes | No |
+| UI integration (placeholders, transitions) | Yes | No |
+| Disk cache | **Disabled** | Yes |
+| TTL / expiry | No | Yes |
+| Eviction (LRU/LFU/Decay) | No | Yes |
+| Offline support | No | Yes |
+| Pinned entries | No | Yes |
+| Shared cache with video | No | Yes |
+| Network layer (retry, auth, signed URLs) | Bypassed | Yes |
+| SWR reactive refresh | No | Yes |
 
-This split is deliberate: the SWR 3-state model (see *Reactive Stale-While-Revalidate*) relies on expired entries staying in the index so a subsequent SWR request can serve them immediately while revalidating in the background. The full two-phase cycle still runs on the background sweep, so expired entries without revalidation tokens don't accumulate forever.
+### How data flows
 
-### Built-in Eviction Policies
-
-| Policy | Class | Eviction order | Best for |
-|--------|-------|---------------|----------|
-| **LRU** | `LRUEvictionPolicy` | Least recently accessed first | Simple, predictable, zero overhead |
-| **LFU** | `LFUEvictionPolicy` | Least frequently accessed first | Workloads with permanently popular items |
-| **Decay** (default) | `DecayEvictionPolicy` | Lowest decay score first | General-purpose, adapts to changing usage patterns |
-
-**Decay** balances how recently *and* how often an item was used. Items that haven't been accessed in a while gradually lose priority, even if they were popular before. **LRU** and **LFU** are simpler alternatives when predictability is preferred over adaptiveness.
-
-### Examples
-
-**TypeScript (JS / Web)**
-
-```ts
-import { createMediaCache, DecayEvictionPolicy, LRUEvictionPolicy, LFUEvictionPolicy } from "media-cache"
-
-// Decay policy (default) with custom tuning
-const cache = createMediaCache({
-  storage,
-  maxSizeBytes: 500 * 1024 * 1024,
-  evictionPolicy: new DecayEvictionPolicy({
-    decayHalfLifeMs: 86_400_000,   // 1 day — aggressive, unused items fade fast
-    sizeWeight: -0.01,             // penalize large files (evict sooner)
-    ageWeight: 0.0,                // neutral — age has no effect
-  }),
-})
-
-// Simple LRU
-const lruCache = createMediaCache({
-  storage,
-  maxSizeBytes: 200 * 1024 * 1024,
-  evictionPolicy: new LRUEvictionPolicy(),
-})
-
-// LFU — keep the most frequently accessed items
-const lfuCache = createMediaCache({
-  storage,
-  maxSizeBytes: 200 * 1024 * 1024,
-  evictionPolicy: new LFUEvictionPolicy(),
-})
-
-// String shorthand still works for backward compatibility
-const legacyCache = createMediaCache({
-  storage,
-  evictionPolicy: "decay",
-})
+```
+Request → MediaCache (SWR: serve stale, revalidate in background)
+        → cached file on disk
+        → Image library (decode, memory cache, display)
+        → [SWR revalidation completes] → re-read file → library re-displays
 ```
 
-**Swift (iOS)**
+### Platform-specific I/O notes
 
-```swift
-// Decay with custom half-life and size penalty
-let cache = MediaCache(config: CacheConfig(
-    maxSizeBytes: 500_000_000,
-    evictionPolicy: DecayEvictionPolicy(
-        decayHalfLifeMs: 86_400_000,   // 1 day
-        sizeWeight: -0.01,             // penalize large files
-        ageWeight: -0.005              // penalize old items
-    )
-))
+**iOS — true zero-copy via mmap.** `mappedData(forKey:)` returns `Data` backed by mmap. When you pass this to `UIImage(data:)`, or through a Kingfisher `ImageDataProvider`, Core Graphics decodes directly from the kernel page cache — no `malloc`, no `memcpy`. This is the recommended path for all iOS integrations.
 
-// Simple LRU
-let lruCache = MediaCache(config: CacheConfig(
-    evictionPolicy: LRUEvictionPolicy()
-))
+**Android — file-based streaming.** Android's `BitmapFactory` crosses a JNI boundary and reads through `InputStream` or `byte[]`, both of which require copying data from native memory into the Java heap. Glide and Coil also expect `InputStream` or Okio `Source`. Because of this, MediaCache's mmap (`mapFile(key)`) doesn't help for standard image decoding — `BitmapFactory.decodeFile()` and `FileInputStream` already read natively in chunks through Skia, with the OS paging data from the file cache on demand. The `mapFile()` API is still useful on Android for custom JNI decoders or direct `ByteBuffer` consumers that can read from native memory without copying.
+
+Cancellation support is available through `MediaCache.cancel(key:)` on both platforms. If your image library supports cooperative cancellation (Kingfisher's `DownloadTask`, Glide's `DataFetcher.cancel()`), wire it through for faster cleanup on rapid scrolling.
+
+---
+
+## Offline Mobile Apps
+
+<!-- docs:platforms hybrid native -->
+
+On native mobile (iOS, Android, React Native, Flutter, Ionic), there's no Service Worker complexity. The cache **is** the offline layer, and the **caching strategies do the work**: pick the right strategy and `cache.get()` serves from disk when the network is unavailable, then returns fresh data from the network once connectivity is back. There is no separate "offline mode" and no mode switching — the app calls `cache.get()` and gets data regardless of connectivity, and anything it has fetched before is available offline automatically.
+
+### How the strategies behave
+
+| Strategy | Online | Offline |
+|---|---|---|
+| `cache-first` | Cached and fresh → served from cache, **zero network activity**. Missing or expired → fetched and cached | Cached and fresh → served from cache. Expired → the refetch fails, then the expired bytes are served as a last resort (see stale-if-error below). Missing → error |
+| `stale-while-revalidate` | Fresh → served from cache. Stale → served from cache instantly while revalidating in the background | Served from cache; the background revalidation fails silently — data is still served. Past the server's SWR window → blocking refetch fails, expired bytes served as a last resort |
+| `network-first` | Fetches fresh data, updates cache | Falls back to cached data on network error; expired entries only within the stale-if-error window |
+| `cache-only` | Served from cache; miss → error, network never touched | Identical — this strategy never touches the network |
+| any (uncached URL) | Fetches and caches | Error (nothing cached to fall back on) |
+
+**Stale-if-error** (RFC 5861): expired cached bytes may be served as a *last
+resort* after a **failed** network attempt — never as a first choice while the
+network is reachable. It is on by default with an unlimited window and is
+configurable via `staleIfError` at the cache level or per request: `true` /
+omitted = unlimited, `false` / `0` = never serve expired content, a number =
+only within N seconds past the entry's expiry. `cache-only` is exempt: it
+never attempts the network, so it never serves expired entries.
+
+```typescript
+const cache = await createMediaCache({
+  staleIfError: 3600,  // serve expired fallbacks up to 1h past expiry
+});
+await cache.get(url, { staleIfError: false });  // strict for this request
 ```
 
-**Kotlin (Android)**
+**Errors follow one contract everywhere** ("response or throw", matching
+Workbox): when a strategy cannot produce a response — a failed download with
+nothing servable cached, or a `cache-only` miss — the JS core rejects
+(`CacheOnlyMissError` for cache-only misses), Kotlin `handle.await()` /
+`getBlocking()` throw `MediaCacheException` (`code == "CACHE_ONLY_MISS"` /
+`"GET_FAILED"`), Swift `handle.value` throws `MediaCacheError.cacheOnlyMiss` /
+`.getFailed`, and the RN / Flutter / Capacitor awaitables reject with the
+native error. Handles mirror the same failure into their observable state
+(`status: 'error'`, `error` set) for consumers that prefer observing over
+try/catch.
 
-```kotlin
-// Decay with custom tuning
-val cache = MediaCache(CacheConfig(
-    basePath = context.cacheDir.resolve("mediacache").absolutePath,
-    evictionPolicy = DecayEvictionPolicy(
-        decayHalfLifeMs = 86_400_000L,   // 1 day
-        sizeWeight = -0.01,              // penalize large files
-        ageWeight = 0.0                  // neutral
-    )
-))
+For offline-heavy apps, `network-first` and `stale-while-revalidate` are the
+strategies that degrade gracefully in every state: fresh data whenever the
+network is reachable, cached data when it isn't. `cache-first` is the right
+fit for content that doesn't churn (media, versioned assets); entries without
+a TTL never expire, so the stale-if-error window only matters for TTL'd
+content.
 
-// Simple LFU
-val lfuCache = MediaCache(CacheConfig(
-    basePath = path,
-    evictionPolicy = LFUEvictionPolicy()
-))
-```
+Pin critical content with `cache.pin()` to protect it from eviction.
 
-**C++ (libmediacache)**
+Prefetching is the optional second half — warm content the user hasn't opened yet (see [Background Prefetch](#background-prefetch) below) so the first offline session already has it. But it's an optimisation, not a requirement: the strategies above handle offline for everything the app has already touched.
 
-```cpp
-#include <mediacache/eviction_policy.h>
-#include <mediacache/media_cache.h>
+<!-- docs:platforms react-native -->
 
-// Decay with custom config
-mediacache::DecayConfig decay;
-decay.halfLifeMs = 86400000;    // 1 day
-decay.sizeWeight = -0.01;
-decay.ageWeight = 0.0;
+### React Native
 
-mediacache::MediaCacheConfig config;
-config.evictionPolicy = std::make_shared<mediacache::DecayEvictionPolicy>(decay);
+```typescript
+import { createReactNativeCache } from "media-cache/react-native";
+import { createNativeBackend } from "media-cache-react-native";
 
-// Simple LRU
-config.evictionPolicy = std::make_shared<mediacache::LRUEvictionPolicy>();
+const cache = await createReactNativeCache({
+  backends: {
+    ios:     () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+    android: () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+  },
+});
 
-// Factory convenience
-config.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPolicyType::LFU);
-```
-
-**C API**
-
-```c
-mc_config_t config = {0};
-config.base_path = "/tmp/mediacache";
-config.max_size_bytes = 500 * 1024 * 1024;
-config.eviction_policy = 2;           // 0=LRU, 1=LFU, 2=Decay
-config.decay_half_life_ms = 86400000; // 1 day
-config.size_weight = -0.01;
-config.age_weight = 0.0;
-
-mc_cache_t cache = mc_create(&config);
-```
-
-### Custom Eviction Policies
-
-The eviction policy is pluggable. Implement the interface on any platform to define your own eviction strategy.
-
-**TypeScript**
-
-```ts
-import type { EvictionPolicy, CacheEntry } from "media-cache"
-
-class FIFOEvictionPolicy implements EvictionPolicy {
-  readonly type = "fifo"
-
-  onAccess(entry: CacheEntry, now: number): void {
-    entry.accessCount++
-    entry.lastAccessedAt = now
-  }
-
-  getEvictionCandidates(entries: CacheEntry[]): CacheEntry[] {
-    return entries.slice().sort((a, b) => a.createdAt - b.createdAt)
-  }
+// Prefetch critical content on first launch or app startup
+async function bootstrapOfflineContent() {
+  await cache.prefetch([
+    "https://cdn.example.com/hero.jpg",
+    "https://cdn.example.com/intro-video.mp4",
+    "https://api.example.com/config",
+    "https://api.example.com/categories",
+  ]);
 }
 
-const cache = createMediaCache({
-  storage,
-  evictionPolicy: new FIFOEvictionPolicy(),
-})
+// At runtime — same API, works offline transparently
+const result = await cache.get("https://api.example.com/categories", {
+  strategy: "cache-first",
+});
+// Returns cached data when offline, fresh data when online
 ```
 
-> **Optional — opt into tier-3 query pushdown.** If your ordering can be
-> expressed as a single backend sort key, add a `queryDescriptor()` method so a
-> query-capable index adapter can rank candidates in the backend instead of the
-> core materializing every entry (see §"Tier-3 query pushdown"). FIFO would
-> return `{ orderBy: "createdAt", direction: "asc" }`. Omit it (or return
-> `null`) and the policy always uses `getEvictionCandidates` — the default for
-> custom policies. The C++ `IEvictionPolicy` has the same optional
-> `queryDescriptor()` returning `std::optional<IndexQueryDescriptor>`.
+<!-- docs:/platforms -->
 
-**C++**
+<!-- docs:platforms ios -->
 
-```cpp
-#include <mediacache/eviction_policy.h>
-
-class FIFOEvictionPolicy : public mediacache::IEvictionPolicy {
-public:
-    std::string type() const override { return "fifo"; }
-
-    void onAccess(mediacache::CachedMedia& entry, int64_t now) override {
-        entry.accessCount++;
-        entry.lastAccessedAt = now;
-    }
-
-    std::vector<std::string> getEvictionCandidates(
-        const std::unordered_map<std::string, mediacache::CachedMedia>& entries,
-        int count) override
-    {
-        std::vector<const mediacache::CachedMedia*> sorted;
-        for (auto& [k, e] : entries) sorted.push_back(&e);
-        std::sort(sorted.begin(), sorted.end(),
-                  [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
-        std::vector<std::string> result;
-        for (int i = 0; i < std::min(count, (int)sorted.size()); ++i)
-            result.push_back(sorted[i]->key);
-        return result;
-    }
-};
-
-mediacache::MediaCacheConfig config;
-config.evictionPolicy = std::make_shared<FIFOEvictionPolicy>();
-```
-
-**Kotlin**
-
-```kotlin
-import com.mediacache.EvictionPolicy
-import com.mediacache.EvictionEntry
-
-class FIFOEvictionPolicy : EvictionPolicy {
-    override val type = "fifo"
-
-    override fun onAccess(entry: EvictionEntry, nowMs: Long) {
-        // EvictionEntry is a data class — return a mutated copy
-    }
-
-    override fun getEvictionCandidates(entries: List<EvictionEntry>, count: Int): List<String> {
-        return entries.sortedBy { it.createdAt }.take(count).map { it.key }
-    }
-}
-
-val cache = MediaCache(CacheConfig(
-    basePath = path,
-    evictionPolicy = FIFOEvictionPolicy()
-))
-```
-
-**Swift**
+### iOS (Swift)
 
 ```swift
 import MediaCacheKit
 
-final class FIFOEvictionPolicy: EvictionPolicyProtocol {
-    let type = "fifo"
+let cache = MediaCache(config: CacheConfig(maxSizeBytes: 500_000_000))
 
-    func onAccess(entry: inout EvictionEntry, now: Int64) {
-        entry.accessCount += 1
-        entry.lastAccessedAt = now
-    }
-
-    func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String] {
-        entries.sorted { $0.createdAt < $1.createdAt }
-               .prefix(count)
-               .map(\.key)
-    }
+// Prefetch on app launch (background queue)
+func bootstrapOfflineContent() async throws {
+    try cache.prefetch([
+        "https://cdn.example.com/hero.jpg",
+        "https://api.example.com/config",
+        "https://api.example.com/categories",
+    ])
 }
 
-let cache = MediaCache(config: CacheConfig(
-    evictionPolicy: FIFOEvictionPolicy()
-))
+// At runtime — returns cached data when offline
+let categories = try cache.get("https://api.example.com/categories",
+                                strategy: .cacheFirst)
+
+// Video: prefetch the full file for offline playback
+let item = cache.playerItem(for: videoURL, downloadMode: .full)
 ```
 
-### Custom C++ Eviction Policies (iOS & Android)
+<!-- docs:/platforms -->
 
-The Swift and Kotlin interfaces above run eviction logic in the managed layer. For policies that need to **survive app process restarts** (e.g. background sweep workers), or when you want a **single shared implementation** across iOS and Android, implement the policy in C++ and register it with the factory registry.
+<!-- docs:platforms android -->
 
-#### Step 1 — Write the C++ policy
-
-Create a `.cpp` file in your app project (not inside `libmediacache`). The factory function receives a `ScalarConfig` map whose values can be `int64_t`, `double`, `std::string`, or `bool`. Use the `configDouble()`, `configInt()`, `configString()`, and `configBool()` helpers for type-safe extraction with defaults:
-
-```cpp
-// my_eviction_policy.cpp
-#include <mediacache/eviction_policy.h>
-#include <algorithm>
-#include <vector>
-
-class PriorityEvictionPolicy : public mediacache::IEvictionPolicy {
-    double threshold_;
-    std::string mode_;
-public:
-    PriorityEvictionPolicy(double threshold = 100.0, std::string mode = "fifo")
-        : threshold_(threshold), mode_(std::move(mode)) {}
-    std::string type() const override { return "priority"; }
-
-    void onAccess(mediacache::CachedMedia& entry, int64_t now) override {
-        entry.accessCount++;
-        entry.lastAccessedAt = now;
-    }
-
-    std::vector<std::string> getEvictionCandidates(
-        const std::unordered_map<std::string, mediacache::CachedMedia>& entries,
-        int count) override
-    {
-        std::vector<const mediacache::CachedMedia*> sorted;
-        for (auto& [k, e] : entries) sorted.push_back(&e);
-        std::sort(sorted.begin(), sorted.end(),
-                  [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
-        std::vector<std::string> result;
-        for (int i = 0; i < std::min(count, (int)sorted.size()); ++i)
-            result.push_back(sorted[i]->key);
-        return result;
-    }
-};
-
-static std::shared_ptr<mediacache::IEvictionPolicy> createPriorityPolicy(
-    const mediacache::ScalarConfig& cfg) {
-    // Config values can be int64_t, double, std::string, or bool.
-    // Use the helper accessors for type-safe extraction with defaults:
-    double threshold = mediacache::configDouble(cfg, "threshold", 100.0);
-    std::string mode = mediacache::configString(cfg, "mode", "fifo");
-    bool verbose = mediacache::configBool(cfg, "verbose", false);
-    return std::make_shared<PriorityEvictionPolicy>(threshold, mode);
-}
-
-// Auto-register at library load time
-__attribute__((constructor))
-static void registerPriorityPolicy() {
-    mediacache::registerEvictionPolicyFactory("priority", createPriorityPolicy);
-}
-```
-
-The `__attribute__((constructor))` ensures the factory is registered as soon as the binary loads — before any `MediaCache` instance is created.
-
-#### Step 2 — Wire it up in Swift / Kotlin
-
-**iOS (Swift):**
-
-```swift
-import MediaCacheKit
-
-// Without config
-let cache = MediaCache(config: CacheConfig(
-    evictionPolicy: NativeCustomEvictionPolicy(type: "priority")
-))
-
-// With config parameters (Int, Double, String, and Bool values)
-let cache = MediaCache(config: CacheConfig(
-    evictionPolicy: NativeCustomEvictionPolicy(
-        type: "priority",
-        config: ["threshold": 0.5, "maxAge": 86_400_000, "mode": "strict", "verbose": true]
-    )
-))
-```
-
-**Android (Kotlin):**
+### Android (Kotlin)
 
 ```kotlin
 import com.mediacache.*
 
-// Without config
-val cache = MediaCache(CacheConfig(
-    basePath = path,
-    evictionPolicy = NativeCustomEvictionPolicy("priority")
-))
+val cache = MediaCache(
+    CacheConfig(basePath = context.cacheDir.resolve("mediacache").absolutePath)
+)
 
-// With config parameters (Long, Double, String, and Boolean values)
-val cache = MediaCache(CacheConfig(
-    basePath = path,
-    evictionPolicy = NativeCustomEvictionPolicy(
-        "priority",
-        mapOf("threshold" to 0.5, "maxAge" to 86_400_000L, "mode" to "strict", "verbose" to true)
-    )
-))
+// Prefetch on app launch
+suspend fun bootstrapOfflineContent() {
+    cache.prefetch(listOf(
+        "https://cdn.example.com/hero.jpg",
+        "https://api.example.com/config",
+        "https://api.example.com/categories",
+    ))
+}
+
+// At runtime — same API, offline-transparent
+val categories = cache.get("https://api.example.com/categories",
+    strategy = CacheStrategy.CACHE_FIRST)
+
+// Video: prefetch full file for offline playback
+val factory = cache.dataSourceFactory(VideoDownloadMode.FULL)
 ```
 
-`NativeCustomEvictionPolicy` stores the type name and an optional config map (values can be `Int`/`Long`, `Double`, `String`, or `Bool`) — both are lightweight, serializable values. Each time a `MediaCache` is created — including from a background sweep worker after an app kill — a fresh C++ instance is obtained from the factory registry with the stored config. No stale pointers, no serialization issues.
+<!-- docs:/platforms -->
 
-#### Step 3 — Build setup
+### Background Prefetch
 
-**iOS:** Add the `.cpp` file to your Xcode target. `MediaCacheKit` already exposes the `mediacache/` headers through its module. The file is compiled as C++17 alongside the rest of your app.
+For the best offline experience, prefetch content before the user needs it:
 
-**Android:** Add `externalNativeBuild` to your app module's `build.gradle`:
+- **On first launch**: Download essential API data, hero images, and intro videos
+- **On Wi-Fi**: Opportunistically cache frequently accessed content
+- **On user action**: When a user saves an article/playlist for offline, prefetch all associated media
+- **Periodic**: Use platform background tasks (iOS BGAppRefreshTask, Android WorkManager) to keep cached data fresh
 
-```gradle
-android {
-    externalNativeBuild {
-        cmake { path "src/main/cpp/CMakeLists.txt" }
-    }
-    defaultConfig {
-        externalNativeBuild { cmake { cppFlags "-std=c++17" } }
-    }
+```typescript
+// React Native: prefetch when on Wi-Fi
+import NetInfo from "@react-native-community/netinfo";
+
+const state = await NetInfo.fetch();
+if (state.type === "wifi") {
+  await bootstrapOfflineContent();
 }
 ```
 
-```cmake
-# app/src/main/cpp/CMakeLists.txt
-cmake_minimum_required(VERSION 3.22)
-project(app_native)
+<!-- docs:/platforms -->
 
-add_library(app_native SHARED my_eviction_policy.cpp)
-target_link_libraries(app_native mediacache_jni)
-```
+---
 
-#### Cross-Platform Apps (React Native / Flutter / Ionic)
+## Electron Integration
 
-Cross-platform apps can use custom C++ policies on native while keeping a JS implementation for web:
+<!-- docs:platforms electron -->
 
-| Target | Mechanism |
-|--------|-----------|
-| **Web** | JS `EvictionPolicy` interface (see [Custom Eviction Policies](#custom-eviction-policies) above) |
-| **iOS / Android** | C++ factory registry + `NativeCustomEvictionPolicy` |
+media-cache works in Electron with no code changes — the JS core is pure
+JavaScript with pluggable storage and networking, so it runs in either
+process. Electron's two process types have different capabilities:
 
-The approach is the same as a native app — add a `.cpp` file to the native project:
+| | Renderer process | Main process |
+|---|---|---|
+| Runtime | Chromium (full browser) | Node.js |
+| DOM / Web APIs | Yes | No |
+| `fetch` | Yes (native) | Yes (Node 18+) |
+| IndexedDB / Cache API / OPFS | Yes | No |
+| Service Worker | Yes | No |
+| `node:fs` | No (unless `nodeIntegration`) | Yes |
+| MSE / `<video>` | Yes | No |
 
-- **iOS**: Add your `.cpp` file to the Xcode workspace. React Native, Flutter, and Ionic all generate an Xcode project you can modify.
-- **Android**: Add `externalNativeBuild` to the app module's `build.gradle` and compile your `.cpp` alongside the existing native library.
+### Renderer process — just the web path
 
-All three framework bridges (Capacitor, React Native, Flutter) automatically resolve unrecognized `evictionPolicy` strings against the C++ factory registry.
+The renderer is a full Chromium browser, so the entire web feature set works
+unchanged: web storage adapters, the Service Worker, MSE streaming, framework
+hooks, blob-URL handles — everything in this README's web sections applies
+as-is (see the [web quick start](#quick-start)). Use this when the cache only
+needs to live while a window is open, or for maximum parity with a web
+deployment.
 
-You can use the **class-style** pattern for a clean, typed API — just like the built-in `DecayEvictionPolicy`. Define a small wrapper class in your app and use it everywhere.
+### Main process — persistent Node cache
 
-> **`type` is required.** Whether you use an object literal or a class, the `type` property must be present and must match the factory name you registered in C++ with `registerEvictionPolicyFactory()`. All other properties are forwarded as config parameters.
-
-**TypeScript (React Native / Ionic / Capacitor):**
-
-```typescript
-// priority-eviction-policy.ts — define once in your app
-import type { EvictionPolicyConfig } from 'capacitor-media-cache';
-
-export class PriorityEvictionPolicy implements EvictionPolicyConfig {
-  readonly type = 'priority'; // required — must match the C++ factory name
-  threshold: number;
-  mode: string;
-  verbose: boolean;
-
-  constructor(config: { threshold?: number; mode?: string; verbose?: boolean } = {}) {
-    this.threshold = config.threshold ?? 100;
-    this.mode = config.mode ?? 'fifo';
-    this.verbose = config.verbose ?? false;
-  }
-}
-```
+For disk-backed caching that survives window reloads and serves multiple
+`BrowserWindow`s, run a cache in the main process on the filesystem adapter:
 
 ```typescript
-// Usage — identical to the built-in decay policy
-const { cacheId } = await MediaCache.create({
-  config: {
-    evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' }),
-  },
+// main.ts
+import { app } from "electron";
+import { createMediaCache } from "media-cache";
+import { FilesystemStorageAdapter } from "media-cache/node";
+import { join } from "node:path";
+
+const cache = createMediaCache({
+  storage: new FilesystemStorageAdapter({
+    directory: join(app.getPath("userData"), "media-cache"),
+  }),
+  maxSizeBytes: 1024 * 1024 * 1024,
+  defaultStrategy: "cache-first",
+  serviceWorkerControlled: false,   // no SW in the main process
 });
 ```
 
-The bridge serializes class instances the same as plain objects — any enumerable property with a supported type (`number`, `string`, `boolean`) is forwarded to the C++ factory.
-
-**Dart (Flutter):**
-
-```dart
-// priority_eviction_policy.dart — define once in your app
-import 'package:flutter_media_cache/flutter_media_cache.dart';
-
-class PriorityEvictionPolicy extends EvictionPolicyWithConfig {
-  PriorityEvictionPolicy({
-    double threshold = 100,
-    String mode = 'fifo',
-    bool verbose = false,
-  }) : super('priority', { // 'priority' = required type (the C++ factory name)
-         'threshold': threshold,
-         'mode': mode,
-         'verbose': verbose,
-       });
-}
-```
-
-```dart
-final cache = await MediaCache.create(CacheConfig(
-  evictionPolicy: PriorityEvictionPolicy(threshold: 0.5, mode: 'strict'),
-));
-```
-
-You can also use the **object/string shorthand** if you prefer not to create a class:
+Expose it to renderers over IPC via a preload bridge:
 
 ```typescript
-// Object form — `type` is required, everything else is config:
-evictionPolicy: { type: 'priority', threshold: 0.5, mode: 'strict' }
+// main.ts
+import { ipcMain } from "electron";
 
-// String shorthand (no config):
-evictionPolicy: 'priority'
+ipcMain.handle("cache:get", async (_e, url: string, options?) => {
+  const result = await cache.get(url, options);
+  return {
+    key: result.metadata.key,
+    fromCache: result.fromCache,
+    sizeBytes: result.metadata.sizeBytes,
+    contentType: result.metadata.contentType,
+  };
+});
+ipcMain.handle("cache:stats", () => cache.stats());
+ipcMain.handle("cache:invalidate", (_e, key: string) => cache.invalidate(key));
 ```
 
-### Tuning the Decay Policy
+```typescript
+// preload.ts
+import { contextBridge, ipcRenderer } from "electron";
 
-The decay policy has three knobs. All are neutral by default -- only adjust what you need.
+contextBridge.exposeInMainWorld("mediaCache", {
+  get: (url: string, options?: unknown) => ipcRenderer.invoke("cache:get", url, options),
+  stats: () => ipcRenderer.invoke("cache:stats"),
+  invalidate: (key: string) => ipcRenderer.invoke("cache:invalidate", key),
+});
+```
 
-**`decayHalfLifeMs`** -- How long until an unused item's priority drops to half. Controls the balance between recency and frequency:
+Use this for background download managers and persistent caches that outlive
+individual windows.
 
-| Half-life | Effect |
-|-----------|--------|
-| 1 day (`86400000`) | Aggressive -- unused items fade fast, heavily favors recency |
-| 7 days (`604800000`, default) | Balanced -- items accessed weekly maintain priority |
-| 30 days (`2592000000`) | Conservative -- favors frequency, long-lived cache |
+### Hybrid — two caches, two jobs
 
-**`sizeWeight`** -- Controls whether file size influences eviction priority. Positive values protect large files; negative values penalize them:
+Complex apps run **one cache per process**: the main process prefetches and
+persists to disk (headless, survives restarts); the renderer keeps its own
+web-storage cache for UI concerns (handles, hooks, SW serving, MSE playback).
+They communicate over the IPC bridge above — the main process can hand a
+renderer raw bytes or a `file://` path to a cached file (`file://` access
+needs appropriate `webSecurity` / CSP configuration; a `protocol.handle`
+custom protocol is the safer alternative).
 
-| Value | Effect on a 100 MB file | Use case |
-|-------|------------------------|----------|
-| `0.0` (default) | No effect | Most apps |
-| `-0.01` | Score multiplied by 0.37 (penalized) | Storage-constrained devices, prefer many small assets |
-| `+0.01` | Score multiplied by 2.72 (protected) | Expensive-to-refetch assets (video, large downloads) |
+| Concern | Main process | Renderer process |
+|---|---|---|
+| Storage | `FilesystemStorageAdapter` (disk) | IndexedDB / Cache API / OPFS |
+| Persistence | Survives restarts | Cleared with browser data |
+| Networking | Background prefetch | On-demand, user-triggered |
+| Video | Pre-cache bytes | MSE streaming, `<video>` playback |
+| UI integration | None (headless) | Hooks, `DownloadHandle`, SW |
 
-**`ageWeight`** -- Controls whether time-in-cache influences eviction priority. Measured from when the item first entered the cache, independent of access patterns:
+### Feature support by process
 
-| Value | Effect on a 90-day-old item | Use case |
-|-------|----------------------------|----------|
-| `0.0` (default) | No effect | Most apps |
-| `-0.01` | Score multiplied by 0.41 (penalized) | News feeds, social media -- force cache freshness |
-| `+0.01` | Score multiplied by 2.46 (protected) | Expensive-to-regenerate content -- reward long-term residents |
+Everything platform-neutral works in both processes: all five strategies,
+eviction policies, sweeps, retry, events, metrics, ETag revalidation, pinning,
+video prefetch (fetch + store), and chunk-level eviction. Process-bound
+features follow the runtime: web storage adapters, the Service Worker, MSE
+playback, and framework hooks are renderer-only; `FilesystemStorageAdapter`
+is main-process (Node) only.
 
-### Tuning Guidelines
+Two caveats in the main process: `DownloadHandle.src` cannot mint a blob URL
+in Node (`URL.createObjectURL` is browser-only), so `.src` stays the cache
+key — read bytes via the body methods or serve via a custom protocol instead.
+And playback always happens in the renderer: bridge pre-cached video over IPC,
+a shared `file://` path, or a `protocol.handle` stream handler.
 
-| Goal | Setting |
-|------|---------|
-| Keep frequently used items longer | Use `DecayEvictionPolicy` (default) or `LFUEvictionPolicy` |
-| Simple, predictable eviction | Use `LRUEvictionPolicy` |
-| Faster decay for ephemeral content | Lower `decayHalfLifeMs` (e.g. 1 day) |
-| Slower decay for long-lived content | Raise `decayHalfLifeMs` (e.g. 30 days) |
-| Evict large files sooner | Set `sizeWeight` to a small negative (e.g. `-0.01`) |
-| Protect large files from eviction | Set `sizeWeight` to a small positive (e.g. `+0.01`) |
-| Force cache freshness over time | Set `ageWeight` to a small negative (e.g. `-0.01`) |
-| Reward long-term cached items | Set `ageWeight` to a small positive (e.g. `+0.01`) |
-| Domain-specific ordering | Implement `EvictionPolicy` / `IEvictionPolicy` with your own logic |
-| Wrap every cache read/write in your own crypto or hashing | Use a [Cache Plugin](#cache-plugins) |
+**Minimum versions:** Electron 25+ / Node 18+ (native `fetch`); on older
+runtimes pass a custom [`request` fetcher](#networking--http-adapters).
+
+<!-- docs:/platforms -->
 
 ---
 
@@ -6865,6 +9920,8 @@ Plugins are intentionally split across two tiers:
 
 All hooks are **synchronous and blocking** — the cache operation waits for them to complete. For passive observation (analytics, metrics, logging of hits/misses) use the [event system](#event-system) instead; events are async and fire-and-forget.
 
+<!-- docs:platforms js -->
+
 ### JS Plugins (web / JS core)
 
 ```typescript
@@ -6891,6 +9948,10 @@ const xorEncrypt: MediaCachePlugin = {
 
 const cache = await createCache({ name: "my-cache", plugins: [xorEncrypt] });
 ```
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms cpp -->
 
 ### Native C++ Plugins
 
@@ -7039,1498 +10100,215 @@ Reach-through integrations (all symlinked, never copied):
 
 Run `make verify-tester-plugins` from the repo root to confirm all tester-plugin symlinks are intact (it's a prereq of every `e2e-*` target, so any drift fails fast).
 
----
-
-## Proactive Storage Sweep
-
-Standard eviction only triggers when the cache hits its `maxSizeBytes` limit. Proactive sweep adds a **periodic cleanup** that trims the cache to a target percentage of `maxSizeBytes`, even when the cache is well below its limit. This prevents gradual storage bloat — useful for social media apps, news readers, or any app that accumulates data over time.
-
-When enabled, the sweep runs on a configurable interval (default: every 24 hours). It removes expired entries first, then evicts low-priority items (per the configured eviction policy) until the total cache size is at or below the target.
-
-### Configuration
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `enabled` | `boolean` | `false` | Enable proactive sweep |
-| `targetPercent` | `number` | `50` | Target cache size as a percentage of `maxSizeBytes` (0–100) |
-| `intervalHours` | `number` | `24` | How often to run the sweep (in hours) |
-
-### Examples
-
-**TypeScript (JS / Web)**
-
-```ts
-const cache = createMediaCache({
-  storage,
-  maxSizeBytes: 1024 * 1024 * 1024, // 1 GB
-  proactiveSweep: {
-    enabled: true,
-    targetPercent: 50,   // trim to ~500 MB
-    intervalHours: 24,   // once a day
-  },
-})
-```
-
-**Swift (iOS)**
-
-```swift
-let cache = MediaCache(config: CacheConfig(
-    maxSizeBytes: 1_000_000_000,
-    proactiveSweep: ProactiveSweepConfig(
-        enabled: true,
-        targetPercent: 50,
-        intervalHours: 24
-    )
-))
-```
-
-**Kotlin (Android)**
-
-```kotlin
-val cache = MediaCache(CacheConfig(
-    basePath = path,
-    maxSizeBytes = 1_000_000_000,
-    proactiveSweep = ProactiveSweepConfig(
-        enabled = true,
-        targetPercent = 50.0,
-        intervalHours = 24.0
-    )
-))
-```
-
-**C++ (libmediacache)**
-
-```cpp
-mediacache::MediaCacheConfig config;
-config.maxSizeBytes = 1000000000;
-config.proactiveSweep.enabled = true;
-config.proactiveSweep.targetPercent = 50.0;
-config.proactiveSweep.intervalHours = 24.0;
-```
-
-**C API**
-
-```c
-mc_config_t config = {0};
-config.max_size_bytes = 1000000000;
-config.proactive_sweep_enabled = 1;
-config.proactive_sweep_target_pct = 50.0;
-config.proactive_sweep_interval_hours = 24.0;
-```
-
-### How It Works
-
-- **In-app**: The sweep runs on a background timer (C++ thread or JS `setInterval`).
-- **Android background**: A `WorkManager` periodic worker runs the sweep even when the app is killed.
-- **iOS background**: A `BGProcessingTask` runs the sweep during system-determined maintenance windows.
-- **Startup catch-up**: On every `MediaCache.init`, a sweep runs immediately to handle any cleanup missed while the app was inactive.
+<!-- docs:/platforms -->
 
 ---
 
-## Idle Cache Decay
+### Installing Cache Plugins in Your App
 
-Idle Cache Decay progressively reduces the cache's effective storage limit when the app isn't being used. A cache that is 800 MB today might shrink to 400 MB after a week of inactivity, and further to 200 MB after two weeks — freeing device storage for other apps. When the user returns, the full limit is restored immediately.
+The plugin API and wire-format is covered under [Cache Plugins](#cache-plugins); this section focuses on **where the code lives** and **what you have to add to your native build** for each framework. The rule of thumb: JS plugins are a pure `npm install` + config change; native C++ plugins require compiling **your** `.cpp` file into the host app's native target alongside `libmediacache` — same story as [Custom C++ Eviction Policies](#custom-c-eviction-policies-ios--android).
 
-The decay follows an **exponential half-life** curve: after one `halfLifeDays` of inactivity, the effective budget drops to 50% of `maxSizeBytes`. After two half-lives, 25%. After three, 12.5%. A configurable `minBudgetBytes` floor prevents the cache from being emptied entirely.
+<!-- docs:platforms js -->
 
-### Configuration
+#### Just JS plugins (web / JS core)
 
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `enabled` | `boolean` | `false` | Enable idle cache decay |
-| `halfLifeDays` | `number` | `7` | Days of inactivity before the budget halves |
-| `minBudgetBytes` | `number` | `0` | Minimum cache budget in bytes (floor) |
-| `sweepIntervalHours` | `number` | `12` | How often to check and enforce the decayed budget |
-
-### Budget Formula
-
-```
-effectiveBudget = maxSizeBytes × 2^(-idleDays / halfLifeDays)
-effectiveBudget = max(effectiveBudget, minBudgetBytes)
-```
-
-| Idle time | Half-life 7d | Half-life 3d |
-|-----------|-------------|-------------|
-| 0 days | 100% | 100% |
-| 3 days | 74% | 50% |
-| 7 days | 50% | 20% |
-| 14 days | 25% | 4% |
-| 30 days | 6% | 0.1% |
-
-### Examples
-
-**TypeScript (JS / Web)**
+No native build changes. Import, pass in config:
 
 ```ts
-const cache = createMediaCache({
-  storage,
-  maxSizeBytes: 500 * 1024 * 1024, // 500 MB
-  idleCacheDecay: {
-    enabled: true,
-    halfLifeDays: 7,
-    minBudgetBytes: 50 * 1024 * 1024,  // never drop below 50 MB
-    sweepIntervalHours: 12,
-  },
-})
+import { createMediaCache } from "media-cache";
+
+const cache = await createMediaCache({
+  name: "my-cache",
+  plugins: [myJsPlugin],   // see "JS Plugins" section
+});
 ```
 
-**Swift (iOS)**
+<!-- docs:/platforms -->
 
-```swift
-let cache = MediaCache(config: CacheConfig(
-    maxSizeBytes: 500_000_000,
-    idleCacheDecay: IdleCacheDecayConfig(
-        enabled: true,
-        halfLifeDays: 7,
-        minBudgetBytes: 50_000_000,
-        sweepIntervalHours: 12
-    )
-))
+<!-- docs:platforms react-native -->
 
-// Register background sweep (call once at app startup, e.g. in AppDelegate)
-MediaCache.registerBackgroundSweep(config: cacheConfig, identifier: "com.myapp.cachesweep")
-```
+#### Native C++ plugins on React Native
 
-**Kotlin (Android)**
+1. **Drop the plugin source into the app's native targets.**
 
-```kotlin
-val cache = MediaCache(CacheConfig(
-    basePath = path,
-    maxSizeBytes = 500_000_000,
-    idleCacheDecay = IdleCacheDecayConfig(
-        enabled = true,
-        halfLifeDays = 7.0,
-        minBudgetBytes = 50_000_000,
-        sweepIntervalHours = 12.0
-    )
-))
+   - iOS: add the `.cpp` to your app's Xcode target (or ship it via a local Podspec — see `test-app-rn/DemoPlugins.podspec` for the reference pattern, which declares `s.dependency "MediaCacheKit"` and compiles the `.cpp` directly into the app's static-lib graph).
+   - Android: add the `.cpp` to a `CMakeLists.txt` under `android/app/src/main/cpp/` and link it against the `mediacache_jni` prefab module exposed by the `mediacache-android` AAR:
 
-// Schedule background sweep (WorkManager, call once at app startup)
-CacheSweepWorker.schedule(context, cacheConfig)
-```
+     ```cmake
+     find_package(mediacache-android REQUIRED CONFIG)
+     add_library(my_plugins SHARED my_plugin.cpp)
+     target_link_libraries(my_plugins PRIVATE mediacache-android::mediacache_jni)
+     ```
 
-**C++ (libmediacache)**
+     And in `android/app/build.gradle`:
 
-```cpp
-mediacache::MediaCacheConfig config;
-config.maxSizeBytes = 500000000;
-config.idleCacheDecay.enabled = true;
-config.idleCacheDecay.halfLifeDays = 7.0;
-config.idleCacheDecay.minBudgetBytes = 50000000;
-config.idleCacheDecay.sweepIntervalHours = 12.0;
-```
+     ```gradle
+     android {
+         buildFeatures { prefab true }
+         defaultConfig {
+             externalNativeBuild {
+                 cmake { arguments "-DANDROID_STL=c++_shared" }
+             }
+         }
+         packagingOptions { jniLibs { useLegacyPackaging = true } }
+     }
+     ```
 
-**C API**
+2. **Reference the plugin by factory name from JS** — only the name + scalar config cross the bridge:
 
-```c
-mc_config_t config = {0};
-config.max_size_bytes = 500000000;
-config.idle_decay_enabled = 1;
-config.idle_decay_half_life_days = 7.0;
-config.idle_decay_min_budget_bytes = 50000000;
-config.idle_decay_sweep_interval_hours = 12.0;
+   ```ts
+   await MediaCache.create({
+     name: "my-cache",
+     plugins: [{ type: "my-plugin", key: 0x42 }],
+   });
+   ```
 
-mc_cache_t cache = mc_create(&config);
-mc_mark_active(cache);  // call on app foregrounding
-```
+<!-- docs:/platforms -->
 
-### Combining Both Features
+<!-- docs:platforms flutter -->
 
-Proactive sweep and idle cache decay work independently and can be enabled together. When both are active, `runBackgroundSweep()` executes both — the proactive sweep trims to the target percentage, then the idle sweep further reduces if the app has been inactive.
+#### Native C++ plugins on Flutter
 
-```ts
-const cache = createMediaCache({
-  storage,
-  maxSizeBytes: 1024 * 1024 * 1024, // 1 GB limit
-  proactiveSweep: {
-    enabled: true,
-    targetPercent: 60,    // daily trim to ~600 MB
-    intervalHours: 24,
-  },
-  idleCacheDecay: {
-    enabled: true,
-    halfLifeDays: 7,       // if unused for a week, budget halves
-    minBudgetBytes: 100 * 1024 * 1024, // never below 100 MB
-    sweepIntervalHours: 12,
-  },
-})
-```
+Same pattern, different build system — `test-app-flutter` is the reference:
 
-### How Activity Tracking Works
+- iOS: add a local `DemoPlugins.podspec` (or extend your existing Flutter plugin's podspec) that `s.dependency "MediaCacheKit"` and `s.source_files` points at your `.cpp`.
+- Android: add a module-level `CMakeLists.txt` under `android/app/src/main/cpp/` as above (the prefab consumer pattern is identical to RN).
+- Declare plugins in Dart:
 
-The cache tracks `lastActiveAt` — the timestamp of the most recent `get()` or `put()` call. This value is:
+  ```dart
+  final cache = await MediaCache.create(CacheConfig(
+    basePath: 'my-cache',
+    plugins: const [CachePluginConfig('my-plugin', {'key': 0x42})],
+  ));
+  ```
 
-- Persisted to disk (survives app restarts)
-- Reset on every cache access via `markActive()`
-- Read by background workers to compute the idle budget
-- On web, persisted on `visibilitychange` (tab hidden) and swept on tab return
+<!-- docs:/platforms -->
+
+<!-- docs:platforms ionic -->
+
+#### Native C++ plugins on Capacitor / Ionic
+
+Same `.cpp` + `CMakeLists.txt` + `DemoPlugins.podspec` pattern as RN — see `test-app-ionic` for the reference. One extra detail unique to Capacitor if your plugin ships a *companion* Capacitor plugin (e.g. for reading back counters):
+
+- **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local Podfile pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` — there's a worked example at [`test-app-ionic/ios/App/App/MainViewController.swift`](test-app-ionic/ios/App/App/MainViewController.swift).
+- **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` — see [`test-app-ionic/android/…/MainActivity.kt`](test-app-ionic/android/app/src/main/java/com/mediacache/demo/ionic/android/MainActivity.kt).
+
+The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end and are exercised by the e2e suites in every framework — they're the closest thing to copy-paste templates for writing your own.
+
+<!-- docs:/platforms -->
 
 ---
 
-## Storage Pressure Eviction
+## C++ Core (libmediacache)
 
-Native-only, **disabled by default**. When enabled, the cache reacts to the *device* running low on storage — as opposed to the cache exceeding its own budget — by proactively evicting low-importance entries until the device recovers a configured amount of free space. Being a good storage citizen this way is what keeps the OS (and the user) from nuking your app's data wholesale.
+The core is a standalone C++17 library with no platform dependencies — the
+same binary logic runs on iOS, Android, macOS, Linux, and Windows, and backs
+every native SDK (Swift, Kotlin, React Native, Flutter, Capacitor). Hosts talk
+to it through a stable **C ABI** (`mc_*` functions — see
+[C API Reference](#c-api-reference)); platform specifics (HTTP, connectivity)
+are injected through narrow interfaces rather than compiled in.
 
-Every trigger funnels into one core routine: TTL-expired entries are removed first, then the configured eviction policy runs (pinned and in-flight entries excluded, chunk granularity respected), capped per round by `aggressiveness` and floored by `minBudgetBytes`. Evictions emit the normal `evicted` events with reason `"storage-pressure"`.
+**How a streamed read flows through the core:** a player asks the
+`BlockingReader` for a byte range → the reader serves it from the `TeeBuffer`
+if the bytes just arrived from the network (in-memory, no I/O), else from the
+`RangeStore` via mmap (zero-copy from the page cache), else it blocks on a
+condition variable while the `DownloadManager` fetches the range — and wakes
+the moment the bytes land. Every downloaded byte is simultaneously teed to
+disk, so the same fetch serves this playback *and* the cache.
 
-### Configuration
+It provides:
 
-```ts
-storagePressure: {
-  enabled: true,                                // default: false (opt-in per cache)
-  thresholdBytes: 1024 * 1024 * 1024,           // react when device free < 1 GiB
-  targetFreeBytes: 2 * 1024 * 1024 * 1024,      // evict until device free ≥ 2 GiB
-  minBudgetBytes: 10 * 1024 * 1024,             // never shrink the cache below 10 MiB
-  aggressiveness: 'moderate',                   // 'gentle' ≤25% | 'moderate' ≤50% | 'aggressive' all above floor
-  cooldownMs: 60_000,                           // at most one eviction round per minute
-}
-```
+- **RangeStore** — Sparse byte-range storage with mmap-backed I/O. Writes stream directly to disk; reads are zero-copy via memory mapping.
+- **DownloadManager** — Priority queue with configurable concurrency. Streams HTTP response bodies chunk-by-chunk to the RangeStore without buffering the full response.
+- **TeeBuffer** — Per-key in-memory buffer (~2 MB) that holds recently-arrived network data near the active playback position. Eliminates the disk round-trip for fresh data — the player reads directly from memory while the same bytes are persisted to disk in parallel. See [TeeBuffer](#teebuffer--zero-copy-streaming).
+- **BlockingReader** — Condition-variable-based reader that blocks until a requested byte range is available. Checks the TeeBuffer first (in-memory, no I/O) before falling back to the RangeStore (mmap from disk). Wakes immediately when new data arrives.
+- **StreamingSession** — Manages a single asset's download state, tracks total size, supports range requests and MP4 layout probing.
+- **StrategyEngine** — Implements cache-first, network-first, stale-while-revalidate, cache-only, and network-only strategies.
+- **CacheIndex** — Persistent metadata index tracking keys, URLs, sizes, timestamps, and tags.
+- **EvictionManager** — Configurable eviction policies (LRU, LFU, Decay) with size limits and TTL expiry. Decay is the default.
+- **EventEmitter** — Type-safe event system for download progress, cache hits/misses, eviction, errors.
+- **MetricsCollector** — Hit rates, bandwidth saved, latency, error counts.
+- **MP4 Parser** — Lightweight parser for moov/mdat layout detection and keyframe indexing.
+- **Adaptive Prefetch** — Heuristic prefetch window sizing based on playback patterns.
 
-The same object shape (with identical defaults) exists on `CacheConfig` in Swift, Kotlin, Dart, and the RN / Capacitor TypeScript configs.
+### PlatformHttp Interface
 
-### Triggers
+The core defines a `PlatformHttp` abstract class. Each platform provides an implementation:
 
-| Platform | Event-driven | Periodic (app alive) | Periodic (app dead/suspended) |
+| Platform | Implementation | File |
+|----------|---------------|------|
+| iOS/macOS | `URLSessionPlatformHttp` (Obj-C++) | `MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm` |
+| Android | `OkHttpPlatformHttp` (C++ via JNI) | `mediacache-android/src/main/cpp/platform_http_okhttp.cpp` |
+| Desktop | Custom (user-provided) | — |
+
+All native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory. Flutter and React Native both use these same implementations via their respective native SDK dependencies (`mediacache-android` and `MediaCacheKit`).
+
+---
+
+## Platform Feature Matrix
+
+| Feature | JS/Web | C++ Core | iOS (Swift) | Android (Kotlin) | React Native | Flutter (FFI) | Ionic/Capacitor |
+|---------|--------|----------|-------------|-------------------|--------------|---------------|-----------------|
+| **Cache Config** | | | | | | | |
+| `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes | Yes | Yes (all platforms) |
+| `layout` (`mirror` / `flat` / `hashed`) | Yes (FS, OPFS, Cache API, IDB) | Yes (`StorageLayout` enum on `MediaCacheConfig`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (config + per-platform overrides) |
+| `defaultNaming` (`original` / `uuid` / `custom`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (config + per-platform overrides) |
+| `defaultStrategy` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `defaultTTL` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `maxConcurrentDownloads` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `cleanupIntervalMs` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `debug` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `evictionPolicy` | Yes (LRU/LFU/Decay) | Yes | Yes | Yes | Yes | Yes | Yes |
+| `proactiveSweep` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `idleCacheDecay` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `storagePressure` (device-low-storage eviction) | No (native-only; browsers own origin storage) | Yes (`checkStoragePressure` + provider) | Yes (foreground check + BGTask + poll) | Yes (broadcast receiver + WorkManager + poll) | Yes (config + `checkStoragePressure`) | Yes (config + `checkStoragePressure`) | Yes (native; web resolves 0) |
+| `pin()` / `unpin()` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `getEntry(key)` | Yes | Yes (`mc_get_entry`) | Yes (`getEntry(for:)`) | Yes (`getEntryJSON`) | Yes (NM `getEntry`) | Yes (FFI + method channel) | Yes |
+| **Video Streaming** | | | | | | | |
+| Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Strategy: `full` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| **HLS** | Yes (hls.js / Shaka adapters) | Yes (`VideoMemberStore`) | Yes (local proxy) | Yes (`VideoMemberDataSource`) | Native yes; web via JS adapters | Native yes (Android + iOS) | Native yes; web via JS adapters |
+| **DASH** | Yes (dash.js / Shaka adapters) | Yes (`VideoMemberStore`) | No (AVPlayer has no DASH) | Yes (`VideoMemberDataSource`) | Native Android only; web via JS adapters | Native Android only | Native Android only; web via JS adapters |
+| One entry per video (`VideoMemberStore`) | Yes (composite entry) | Yes | Yes | Yes | Native (via SDK) | Native (via SDK) | Native (via SDK) |
+| Video byte-range `get({ range })` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Progressive-MP4 seconds `get({ range: { fromSec, toSec } })` | Yes (moov-resolved) | Yes (`range_from_sec`/`to_sec`) | Yes (`GetOptions.rangeSeconds`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSec, toSec }`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSec, toSec }`) |
+| Manifest seconds warm (`warmVideoSection`) | Yes (`get({ range, composite })`) | Yes (`mc_warm_video_section`) | Yes (`warmVideoSection`) | Yes (`warmVideoSection`) | Yes (`store.warmSection`) | Yes (`store.warmSection`) | Yes (`warmVideoSection`) |
+| HLS/DASH warm `bitrate` selection (highest / lowest / bits-sec cap) | Yes (`bitrate` string; `selectVariantIndex` predicate web-only) | Yes (`variant_preference` + `max_bitrate` wire) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) | Yes (`bitrate = "highest"/"lowest"/"2500k"`) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) |
+| Playback ABR cap (`bitrate`) | Yes (hls.js `autoLevelCapping` / dash.js `maxBitrate`) | n/a (control-plane) | Hint (`preferredPeakBitRate`) | Exact (`setMaxVideoBitrate`) | Android exact / iOS hint / web exact | Android exact / iOS hint | Android exact / iOS hint / web exact |
+| Composite Layer-1 chunks (`writeChunk`/`readChunk`/`ranges`/`evictChunk`) | Yes | Yes (`mc_composite_*_chunk`) | Yes (`CompositeEntry`) | Yes (`CompositeEntry`) | Yes (base64 bridge) | Yes (FFI) | Yes (base64 bridge) |
+| Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (NM) | Via native SDKs | Via SDK |
+| **`get()` Options** | | | | | | | |
+| `strategy` + `ttl` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `cacheKey` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
+| `ignoreServerHeaders` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
+| `headers` / `tags` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
+| `includeQueryString` | Yes (config + per-request) | Yes (`mc_config_t` + `mc_get_options_t`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (config + get) | Yes (`GetOptions`) | Yes (config + get) |
+| `priority` (per-`get()`) | Yes (`CacheRequestOptions.priority`) | Yes (`mc_get_options_t.priority`) | Yes (`GetOptions.priority`) | Yes (`GetOptions.priority`) | Yes (`BackendGetOptions.priority`) | Yes (`GetOptions.priority`) | Yes (`GetOptions.priority`) |
+| `pinned` (per-`get()`) | Yes (`CacheRequestOptions.pinned`) | Yes (`mc_get_options_t.pinned`) | Yes (`GetOptions.pinned`) | Yes (`GetOptions.pinned`) | Yes (`BackendGetOptions.pinned`) | Yes (`GetOptions.pinned`) | Yes (`GetOptions.pinned`) |
+| **Server Headers** | | | | | | | |
+| `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) | Via SDK |
+| `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
+| **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) | Via SDK |
+| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<StreamingVideo>` (with seekTo + shared cache) | `CachedVideoPlayer` (forked video_player) | ExoPlayer / AVPlayer overlay |
+
+### Video Prefetch — the three concerns
+
+Video prefetch is organized as three separate concerns, with consistent naming on JS and a largely parallel shape on native:
+
+| Concept | What it does | JS config | Native config |
 |---|---|---|---|
-| **Android** | `ACTION_DEVICE_STORAGE_LOW` / `_OK` broadcast receiver | Background-cleanup thread polls `StatFs` on its normal tick | `CacheSweepWorker` (WorkManager) checks during its sweep |
-| **iOS** | — (no OS signal exists) | `didBecomeActive` observer + background-thread poll of `volumeAvailableCapacityForImportantUsage` | `BGProcessingTask` sweep checks per registered cache |
-
-On Android, the Kotlin SDK exposes `registerStoragePressureReceiver(context)` (the `CacheConfig` itself is `Context`-free); the RN / Flutter / Capacitor bindings call it automatically at create time when `storagePressure.enabled`. On iOS everything is installed by `MediaCache.init` — no app wiring needed.
-
-### Manual checks
-
-Every SDK exposes a push API — also what makes the feature e2e-testable without filling a real disk:
-
-```ts
-// RN / Capacitor (web resolves 0 — native-only feature)
-const evictedBytes = await cache.checkStoragePressure();          // native measures free space
-await cache.checkStoragePressure({ deviceFreeBytes: 0 });         // synthetic push (tests)
-```
-
-```swift
-let evicted = cache.checkStoragePressure()                        // measures free space itself
-let evicted = cache.checkStoragePressure(deviceFreeBytes: 0)      // synthetic push
-```
-
-```kotlin
-val evicted = cache.checkStoragePressure()                        // StatFs on basePath volume
-val evicted = cache.checkStoragePressure(deviceFreeBytes = 0, signalled = true)
-```
-
-```dart
-final evicted = await cache.checkStoragePressure();               // -1 = self-measure
-```
-
-`deviceFreeBytes = -1` (the default) tells the native layer to measure free space itself. `signalled: true` marks the check as OS-signal-driven, bypassing the `thresholdBytes` gate (the OS trigger level may be lower than yours); the deficit math, aggressiveness cap, and cooldown still apply. Returns the number of bytes evicted (`0` = no pressure, cooldown active, or feature disabled).
-
-### Interactions
-
-- **`maxSizeBytes`** — unchanged; pressure may shrink the cache below it, and normal writes grow it back.
-- **Pinning** — pinned entries are never evicted by pressure rounds.
-- **TTL** — expired entries go first in every round (they were free wins anyway).
-- **Idle cache decay / proactive sweep** — independent and additive; all funnel through the same eviction machinery.
-- **`indexCoherence.shared`** — pressure eviction is force-disabled on secondary realms (one eviction owner per shared index).
-
----
-
-## Pinned Entries
-
-Pin individual cache entries to protect them from eviction policies, proactive sweeps, and idle cache decay. Pinned entries still respect TTL expiry and count towards the total cache size — they simply cannot be removed by eviction.
-
-Use pinning for critical assets that must remain cached regardless of storage pressure: offline-essential resources, user-selected downloads, license files, etc.
-
-### API
-
-| Method | Description |
-|--------|-------------|
-| `pin(key)` | Mark an entry as pinned — it survives all eviction and sweep operations |
-| `unpin(key)` | Remove the pin — the entry becomes eligible for eviction again |
-
-### Examples
-
-**TypeScript (Web / Node)**
-
-```ts
-const cache = createMediaCache({ storage, maxSizeBytes: 500 * 1024 * 1024 });
-
-await cache.put("https://cdn.example.com/critical-asset.json", response);
-await cache.pin("https://cdn.example.com/critical-asset.json");
-
-// Later, to allow eviction again:
-await cache.unpin("https://cdn.example.com/critical-asset.json");
-```
-
-**Swift (iOS)**
-
-```swift
-let cache = MediaCache(config: config)
-cache.pin("https://cdn.example.com/critical-asset.json")
-cache.unpin("https://cdn.example.com/critical-asset.json")
-```
-
-**Kotlin (Android)**
-
-```kotlin
-val cache = MediaCache(config)
-cache.pin("https://cdn.example.com/critical-asset.json")
-cache.unpin("https://cdn.example.com/critical-asset.json")
-```
-
-**C++ (libmediacache)**
-
-```cpp
-cache.pin("https://cdn.example.com/critical-asset.json");
-cache.unpin("https://cdn.example.com/critical-asset.json");
-```
-
-**C API**
-
-```c
-mc_pin(cache, "https://cdn.example.com/critical-asset.json");
-mc_unpin(cache, "https://cdn.example.com/critical-asset.json");
-```
-
-**Flutter (Dart)**
-
-```dart
-await cache.pin("https://cdn.example.com/critical-asset.json");
-await cache.unpin("https://cdn.example.com/critical-asset.json");
-```
-
-**React Native**
-
-```ts
-await cache.pin("https://cdn.example.com/critical-asset.json");
-await cache.unpin("https://cdn.example.com/critical-asset.json");
-```
-
-### Behavior
-
-- **Eviction policies** (LRU, LFU, Decay, custom): pinned entries are excluded from candidate selection
-- **Proactive sweep**: pinned entries are never swept, even when the cache is over the target percentage
-- **Idle cache decay**: pinned entries survive budget reduction during inactivity
-- **TTL expiry**: pinned entries **are** removed when their TTL expires — pinning does not override TTL
-- **Cache size**: pinned entries count towards `maxSizeBytes` / total cache size reporting
-- **Persistence**: the pinned flag is saved to the index and survives app restarts
-
----
-
-## Chunk-Level Video Eviction
-
-Store and manage video files at the chunk level, enabling fine-grained eviction of individual video segments while keeping frequently accessed parts cached.
-
-### How it works
-
-When video chunking is enabled, each video is represented by a **parent entry** (the video itself) and multiple **chunk entries** (segments of the video). Eviction policies operate on individual chunks rather than whole videos, so low-value segments can be reclaimed while popular segments (intros, favourite chapters) remain cached.
-
-- **Progressive video** (MP4, WebM): Synthetic fixed-size chunks based on `chunkSizeBytes`. Storage uses a single sparse file per video; chunk eviction removes byte ranges from the range map.
-- **HLS / DASH**: Segments ARE the chunks at their natural size. Each segment maps 1:1 to a chunk entry. No re-chunking needed.
-
-### Configuration
-
-```typescript
-// JS / Web
-const cache = createMediaCache({
-  storage,
-  videoChunking: {
-    enabled: true,
-    chunkSizeBytes: 2 * 1024 * 1024,          // 2MB per chunk (progressive only)
-    defaultEvictionGranularity: 'chunk',        // 'video' | 'chunk'
-  },
-});
-```
-
-```kotlin
-// Android (Kotlin)
-val cache = MediaCache(CacheConfig(
-    basePath = cacheDir.resolve("mediacache").absolutePath,
-    videoChunking = VideoChunkingConfig(
-        enabled = true,
-        chunkSizeBytes = 2L * 1024 * 1024,
-        defaultEvictionGranularity = "chunk",
-    ),
-))
-```
-
-```swift
-// iOS (Swift)
-let cache = MediaCache(config: CacheConfig(
-    videoChunking: VideoChunkingConfig(
-        enabled: true,
-        chunkSizeBytes: 2 * 1024 * 1024,
-        defaultEvictionGranularity: "chunk"
-    )
-))
-```
-
-```cpp
-// C++
-MediaCacheConfig cfg;
-cfg.videoChunking.enabled = true;
-cfg.videoChunking.chunkSizeBytes = 2 * 1024 * 1024;
-cfg.videoChunking.defaultEvictionGranularity = "chunk";
-```
-
-```dart
-// Flutter
-final cache = MediaCacheAndroid(config: CacheConfig(
-    videoChunking: VideoChunkingConfig(
-        enabled: true,
-        chunkSizeBytes: 2 * 1024 * 1024,
-        defaultEvictionGranularity: 'chunk',
-    ),
-));
-```
-
-```typescript
-// React Native
-const cache = new MediaCache({
-  name: 'my-cache',
-  videoChunking: {
-    enabled: true,
-    chunkSizeBytes: 2 * 1024 * 1024,
-    defaultEvictionGranularity: 'chunk',
-  },
-});
-```
-
-### Eviction granularity
-
-Two modes control how eviction policies treat video entries:
-
-- **`"video"`** (default): The entire video is evicted as a unit. All chunks are removed together. Use for short videos or when partial caching is not useful.
-- **`"chunk"`**: Individual chunks are evicted independently based on their access patterns. High-value chunks (frequently replayed intros, favourite chapters) survive while rarely accessed chunks are reclaimed.
-
-Override per video:
-
-```typescript
-// JS
-await cache.setEvictionGranularity('podcast-ep42.mp4', 'chunk');
-```
-
-```kotlin
-// Android
-cache.setEvictionGranularity("podcast-ep42.mp4", "chunk")
-```
-
-```swift
-// iOS
-cache.setEvictionGranularity("podcast-ep42.mp4", granularity: "chunk")
-```
-
-### Hierarchical listing
-
-The public listing APIs present a clean video-level view by default. Chunk entries are hidden from `listAll()` / `stats()` and can be inspected via `listChunks()`.
-
-```
-listAll()  ->  3 videos, 2 images (chunks hidden)
-├── podcast-ep42.mp4    [320 MB / 500 MB, 8/10 chunks cached]
-│   listChunks("podcast-ep42.mp4")  ->
-│   ├── chunk:0   2MB  accessCount: 47  lastAccessed: 2m ago
-│   ├── chunk:1   2MB  accessCount: 31  lastAccessed: 5m ago
-│   ├── chunk:2   2MB  accessCount: 2   lastAccessed: 3d ago
-│   ├── chunk:7   --   (evicted)
-│   └── chunk:9   2MB  accessCount: 5   lastAccessed: 1d ago
-├── tutorial.mp4        [100 MB, complete, 10/10 chunks]
-└── avatar.jpg          [45 KB, non-chunked]
-```
-
-```typescript
-// JS — list top-level entries
-const entries = await cache.list();         // videos + images, no chunks
-
-// Drill into a video's chunks
-const chunks = await cache.listChunks('podcast-ep42.mp4');
-for (const chunk of chunks) {
-  console.log(`  chunk:${chunk.chunkIndex}  ${chunk.size} bytes  accessed ${chunk.accessCount} times`);
-}
-```
-
-```kotlin
-// Android
-val entries = cache.listAll()              // top-level only
-val chunks = cache.listChunks("podcast-ep42.mp4")
-```
-
-```swift
-// iOS
-let entries = cache.entries                // top-level only
-let chunks = cache.listChunks("podcast-ep42.mp4")
-```
-
-### Real filenames
-
-Cached files use their actual filename and extension instead of a generic `data.bin`. This makes the cache directory human-inspectable and allows video players to serve files directly by path.
-
-```
-cache/data/a1b2c3d4e5f6/episode42.mp4      # progressive video
-cache/data/f6e5d4c3b2a1/segment_003.ts      # HLS segment
-cache/data/1a2b3c4d5e6f/chunk_004.m4s       # DASH segment
-```
-
-### Pinned parent protects chunks
-
-If a parent video entry is pinned, all its chunks are automatically protected from eviction. Individual chunks cannot be pinned independently.
-
-### Behaviour summary
-
-| Behaviour | Video mode | Chunk mode |
-|-----------|-----------|------------|
-| Eviction unit | Whole video + all chunks | Individual chunks |
-| `listAll()` shows | Parent entry (aggregated stats) | Parent entry (aggregated stats) |
-| `listChunks()` | Chunk details | Chunk details |
-| `stats().entryCount` | Counts parent as 1 entry | Counts parent as 1 entry |
-| Pinned parent | Protects whole video | Protects all chunks |
-| TTL on parent | Expires parent + all chunks | Expires parent + all chunks |
-| No chunks remaining | Parent auto-removed | Parent auto-removed |
-
----
-
-## Cache Invalidation
-
-```swift
-// iOS
-cache.invalidate("https://cdn.example.com/image.jpg")
-cache.invalidateByTag("user-avatars")
-cache.clear()
-```
-
-```kotlin
-// Android
-cache.invalidate("https://cdn.example.com/image.jpg")
-cache.invalidateByTag("user-avatars")
-cache.clear()
-```
-
----
-
-## Event System
-
-Every cache operation fires a typed event. Subscribe with `on(type, callback)` — or `on(type, callback, options)` to throttle a noisy subscription's delivery (see [Throttling events](#throttling-events)) — on any platform. The event types and numeric IDs are consistent across JS, C++, and all native SDKs.
-
-### All 18 Event Types
-
-| # | Event | Fired When | Extra Payload |
-|---|-------|-----------|---------------|
-| 0 | `mediaRequested` | `get()` is called for a URL. | — |
-| 1 | `downloadStarted` | A network download begins. | — |
-| 2 | `downloadProgress` | Bytes received during a download. Coalesced per key by default (~100 ms), so it stays cheap under high chunk rates — see [Throttling events](#throttling-events). | `bytesReceived`, `totalBytes`, `percent` |
-| 3 | `downloadCompleted` | A download finishes successfully. | `sizeBytes` |
-| 4 | `downloadFailed` | A download fails (network error, HTTP error). | `reason` |
-| 5 | `downloadCancelled` | A download is cancelled by the caller. | — |
-| 6 | `cacheHit` | A request is served from cache. | `sizeBytes`, `latencyMs` |
-| 7 | `cacheMiss` | A request is not found in cache (triggers download). | — |
-| 8 | `cacheStored` | A new entry is written to the cache index. | `sizeBytes` |
-| 9 | `cacheEvicted` | An entry is evicted (LRU, LFU, Decay, or TTL). | `reason`, `freedBytes` |
-| 10 | `cacheExpired` | An entry's TTL has expired. | — |
-| 11 | `cacheInvalidated` | An entry is explicitly invalidated (by key, pattern, or tag). | `mode`, `pattern?`, `tags?` |
-| 12 | `cacheCleared` | The entire cache is cleared. | — |
-| 13 | `cacheSyncOrphaned` | A sync operation found an orphaned entry or file. | `key` (orphan key or path) |
-| 14 | `cacheSyncCompleted` | A sync operation completed. | `sizeBytes` (orphan count), `freedBytes` (removed count) |
-| 15 | `error` | A generic error occurred. | — |
-| 16 | `entryRevalidated` | An SWR background revalidation completed — fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `key`, `url` |
-| 17 | `cacheProgress` | Streamed bytes/ranges grew for a key (video streaming). Gated on a live listener and coalesced per key by default (~100 ms), so it stays cheap under high chunk rates — see [Throttling events](#throttling-events). | `bytesReceived` (cachedBytes), `totalBytes` (totalSize), `percent`, `ranges` (**per-subscription opt-in** — `includeRanges` on the web `StreamHandle.on`, default on; `wantsRanges` on the native SDKs, default off; the `onCacheProgress` buffer-bar helpers opt in for you) |
-
-### Subscribing
-
-The basic form takes a type and a callback. Each `on(...)` also accepts an
-optional third argument to throttle *that* subscription's delivery — see
-[Throttling events](#throttling-events).
-
-```typescript
-// JS / Web / React Native / Capacitor
-const unsub = cache.on("downloadProgress", (event) => {
-  console.log(`${event.key}: ${event.percent}%`);
-});
-// later: unsub();
-
-// …or throttle this subscription (optional 3rd arg):
-const unsub2 = cache.on(
-  "downloadProgress",
-  (event) => console.log(`${event.key}: ${event.percent}%`),
-  { everyMs: 100, deltaPercent: 5 },
-);
-```
-
-```swift
-// iOS (MediaCacheKit)
-let cancel = cache.on(.downloadProgress) { event in
-    print("\(event.key): \(event.percent)%")
-}
-```
-
-```kotlin
-// Android (mediacache-android)
-cache.onEvent(EventType.DOWNLOAD_PROGRESS) { key, sizeBytes, percent ->
-    println("$key: $percent%")
-}
-```
-
-```dart
-// Flutter (polling-based event stream)
-cache.eventStream().listen((event) {
-  print('${event.type}: ${event.key}');
-});
-```
-
-```c
-// C API
-mc_on_event(cache, 2 /* DownloadProgress */, my_callback, user_data);
-```
-
-### Throttling events
-
-Some events fire far more often than a UI can consume — `downloadProgress` (per
-network chunk) and `cacheProgress` (per streamed range write) can emit hundreds
-of times per file. The cache throttles **event delivery** at two independent
-layers, with deliberately different defaults so the noisy events are tamed while
-discrete events are never silently dropped:
-
-- **Source-side coalescing — the defaults, always on for the two hot events.**
-  `downloadProgress` and `cacheProgress` are rate-limited *at the core*, per
-  key, before any bridge crossing, each defaulting to a **100 ms** interval
-  (config knobs `downloadProgressIntervalMs` / `cacheProgressIntervalMs`, plus
-  optional `downloadProgressMinBytes` / `cacheProgressMinBytes` byte gates). The
-  terminal tick (100 % / `downloadCompleted`) always flushes so the final value
-  is never lost. **Every other event type — `cacheStored`, `cacheEvicted`,
-  `downloadStarted`, `cacheHit`, … — is emitted immediately, never coalesced**,
-  so a consumer counting them sees *every* occurrence.
-- **Per-subscription `SubscribeOptions` — opt-in, off by default.** Any
-  `on(...)` / `handle.on(...)` subscription may additionally throttle its own
-  event delivery by passing
-  `{ everyMs, deltaPercent, deltaBytes, leading, trailing }`. This defaults to
-  **`everyMs: 0` (unthrottled) for every event type** and can be applied to
-  *any* event. Gates are OR-combined; terminal events
-  (`downloadCompleted` / `downloadFailed` / `downloadCancelled`) always bypass.
-- **Subscription-driven producer cadence — automatic, no config.** For the two
-  hot events, a subscription's **`everyMs`** doesn't just filter your callback —
-  it also *retunes the source*. The producer emits at the **finest `everyMs`
-  across all live observers** of that key (floored by the config default above),
-  and **relaxes back** as the fast observers unsubscribe. So a progress bar that
-  only needs ~2 fps (`{ everyMs: 500 }`) actually stops the core walking buffered
-  ranges / crossing the bridge 10× a second — not just a client-side drop. This
-  works from a plain `handle.on(...)` on every SDK (JS, React Native, Swift,
-  Kotlin, Capacitor, Flutter, and the web `StreamHandle` for `cacheProgress`) —
-  no C-ABI or native calls in your app code. Only `everyMs` feeds the producer;
-  `deltaPercent` / `deltaBytes` stay pure consumer-side filters.
-
-```typescript
-// Throttle THIS subscription's downloadProgress deliveries to ~10 fps,
-// or whenever the percentage jumps 5 points, whichever comes first.
-// `everyMs: 100` also retunes the producer down to ~10 fps for this key.
-const unsub = cache.on(
-  "downloadProgress",
-  (e) => setPercent(e.percent),
-  { everyMs: 100, deltaPercent: 5 },
-);
-```
-
-> **Throttling is latest-wins (lossy).** It suits progress bars, where you only
-> care about the most recent value. Applying it to a **discrete** event like
-> `cacheStored` drops intermediate occurrences — so only throttle an event when
-> that trade-off is what you want. By default, discrete events are unthrottled
-> (`everyMs: 0`) and every one is delivered.
-
-Net default: progress events arrive at ~10 fps, everything else is delivered in
-full — and you can tighten (or loosen) either via config or per subscription.
-
-### Awaiting a single event — `once()`
-
-Every SDK that has first-class async primitives exposes a Promise/coroutine/async companion to `on()` called `once()`. It resolves with the next matching event and auto-unsubscribes — so you can write linear "do X after Y happens" code without manual listener bookkeeping or timers.
-
-```typescript
-// JS / React Native / Capacitor
-try {
-  const event = await cache.once("downloadCompleted", { timeoutMs: 5_000 });
-  showToast(`Saved ${event.key}`);
-} catch (err) {
-  // Timed out or the AbortSignal fired.
-}
-
-// Optional AbortSignal — composes with the same controllers you use with fetch()
-const ctrl = new AbortController();
-const event = await cache.once("downloadCompleted", { signal: ctrl.signal });
-```
-
-```kotlin
-// Android (mediacache-android) — suspend fun, cooperative, non-blocking
-lifecycleScope.launch {
-    try {
-        val event = cache.once(
-            MediaCache.EventType.DOWNLOAD_COMPLETED,
-            timeoutMs = 5_000L
-        )
-        showToast("Saved ${event.key}")
-    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-        // No event within 5s
-    }
-}
-// Cancelling the coroutine (e.g. screen closed) also unsubscribes.
-```
-
-```swift
-// iOS (MediaCacheKit) — async throws, integrates with structured concurrency
-Task {
-    do {
-        let event = try await cache.once(.downloadCompleted, timeoutMs: 5_000)
-        print("Saved \(event.key)")
-    } catch MediaCacheError.timeout {
-        // No event within 5s
-    } catch is CancellationError {
-        // Task was cancelled; listener already unsubscribed
-    }
-}
-```
-
-```dart
-// Flutter — already Promise-shaped via Stream
-final event = await cache
-    .eventStream()
-    .firstWhere((e) => e.type == CacheEventType.downloadCompleted)
-    .timeout(const Duration(seconds: 5));
-```
-
-**Guarantees across all platforms:**
-- Non-blocking — JS/main-thread UI keeps running while awaiting.
-- Auto-unsubscribes on resolve, timeout, or cancellation. No listener leaks.
-- Uses the same native→SDK event bridge as `on()` — not a separate event source.
-- Cancellation is automatic: JS `AbortSignal`, Kotlin coroutine cancellation, and Swift `Task.cancel()` all unsubscribe the underlying listener.
-
-### Request Deduplication — and why events are **not** deduplicated
-
-The cache separates two concerns:
-
-1. **Work** (HTTP fetch, disk I/O): deduplicated. 5 concurrent `get()` calls for the same key trigger **1** network request and **1** disk write / read. Every caller shares the same in-flight promise/future and receives the same bytes. Cancellation is subscriber-aware — the fetch is only aborted when the last subscriber cancels.
-2. **Observability** (events, metrics): **not** deduplicated at the request/strategy level. 5 concurrent `get()` calls emit **5** `mediaRequested`, **5** `cacheHit`/`cacheMiss`, and `totalRequests` increments by 5.
-
-This split is deliberate. If a developer's UI accidentally requests the same image 3 times, they want their metrics and event stream to say "3 requests". Silently collapsing that to 1 event would hide the bug in their code while the cache was being helpful about the underlying work. Observability should reflect caller intent; work should reflect reality.
-
-Download-lifecycle events follow reality: **1** `downloadStarted`, **1** `downloadCompleted`, **1** `cacheStored` per actual HTTP round-trip, regardless of how many callers were waiting. So a burst of 5 concurrent misses on the same URL emits:
-
-```
-5× mediaRequested
-5× cacheMiss
-1× downloadStarted     ← one real fetch
-1× downloadCompleted   ← one real fetch
-1× cacheStored         ← one real disk write
-```
-
-Derived metrics (`totalRequests`, `cacheHits`, `cacheMisses`) follow the per-caller events automatically. `bytesDownloaded` follows the per-work events.
-
-> **Implementation status** (TEST_MATRIX §P1.5g): aligned.
-> - **Native C++** (`libmediacache`): `StrategyEngine::fetchAndStore` runs a shared-future leader gate per key — one HTTP fetch, one storage write, one `DownloadStarted`/`DownloadCompleted`/`CacheStored` event per real round-trip. `MediaRequested`, `CacheHit`, `CacheMiss` are emitted in the per-caller frame and stay K-counted.
-> - **JS core** (`packages/media-cache`): `MediaCache.get` emits `mediaRequested` before the queue, `resolveWithStrategy` runs per-caller for the cache-read / hit-miss decision, and `fetchAndStore` routes only its fetch-and-store body through `DownloadQueue.enqueue` for coalescing. K concurrent gets on a warm key emit K `cacheHit`. K concurrent gets on a cold key emit K `cacheMiss` + 1 `downloadStarted`/`downloadCompleted`/`cacheStored`.
-> - **Framework bridges** (React Native, Capacitor, Flutter) are thin pass-throughs — they surface whatever the native layer emits, refcounted so one native event delivers once per JS subscriber.
-
-### State Adapters (JS)
-
-The JS event system integrates with popular state management libraries via `CacheStore` — a framework-agnostic observable store that maintains an immutable snapshot updated on every event:
-
-| Adapter | Import | Integration |
-|---------|--------|-------------|
-| **React** | `media-cache/react` | `useCachedMedia()` hook, `useSyncExternalStore` compatible |
-| **Redux** | `state-adapters.ts` | `createReduxBinding()` — dispatches granular actions per event type, `mediaCacheReducer` |
-| **Zustand** | `state-adapters.ts` | `createZustandSlice()` — shallow-merges only changed fields |
-| **MobX** | `state-adapters.ts` | `createMobxBinding()` — updates individual observable properties |
-| **Vue / Vuex** | `media-cache/vue` | `createCachePlugin()`, `createVuexPlugin()` with namespaced mutations |
-| **Vue / Pinia** | `media-cache/vue` | `createPiniaCacheStore()` with computed getters |
-| **Svelte** | `media-cache/svelte` | `createCachedMediaStore()` readable store, `cachedSrc` action |
-| **Angular** | `media-cache/angular` | `MediaCacheService` with `CacheObservable<T>`, injection token |
-| **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `createVideoStream()`, `createCacheState()` reactive primitives, `CachedImage`, `CachedVideo`, `StreamingVideo`, `CacheBufferBar` components |
-| **Preact** | `media-cache/preact` | Preact-compatible hooks + `CachedImage`, `CachedVideo`, `StreamingVideo`, `CacheBufferBar` components |
-
-**Not yet bundled, but trivial to wire up via the generic `CacheStore` interface:** Jotai, Valtio, Recoil, Effector, XState, nano-stores. The pattern is the same as Redux/Zustand/MobX — subscribe to `cacheStore.subscribe(...)`, read from `cacheStore.getSnapshot()`, and mirror the snapshot (or a selected slice of it) into your target store. The adapters in `state-adapters.ts` are ~20–40 lines each and serve as reference implementations.
-
-On native platforms, the C++ `EventEmitter` fires the same events. Native SDKs expose `on(eventType, callback)` which bridges to Swift closures, Kotlin lambdas, Dart streams, or Capacitor plugin events.
-
-#### React Native + Native Backend
-
-When using the C++ native backend on iOS/Android, the cache index lives in native memory. `createBackendCacheStore()` bridges native events to the same `CacheStore` / `CacheSnapshot` contract used by all JS state adapters. Entries are keyed by cache key (`Record<string, StoreEntry>`) and updated incrementally via `getEntry(key)` on mutation events — only the affected entry crosses the bridge, not the full index.
-
-**`useCachedEntry` — smart resolve hook** (recommended for images/files):
-
-```tsx
-import { createNativeBackend } from "media-cache-react-native";
-import { createBackendCacheStore, useCachedEntry } from "media-cache/react-native";
-
-const backend = createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 });
-const store = createBackendCacheStore(backend);
-
-function CachedImage({ url }: { url: string }) {
-  const { uri, resolveStatus, progress, error } = useCachedEntry(store, url);
-
-  if (resolveStatus === "error") return <Text>{error}</Text>;
-  if (resolveStatus === "resolving") return <Progress value={progress} />;
-  if (uri) return <Image source={{ uri }} />;
-  return null;
-}
-```
-
-One `backend.get()` call per URL. Subsequent renders with the same URL return from the store with zero bridge crossings. The hook auto-triggers `store.resolve()` on mount — no manual fetching needed.
-
-**With signed URLs** (S3, CloudFront, etc.):
-
-```tsx
-function SecureImage({ assetKey }: { assetKey: string }) {
-  // assetKey is the cache key — e.g. "user-avatars/alice", "products/hero-banner"
-  const entry = useCachedEntry(store, assetKey, {
-    resolveSignedUrl: async (key) => {
-      const res = await fetch(`/api/signed-url?key=${key}`);
-      const { url, expiresAt } = await res.json();
-      return { url, expiresAt };
-    },
-  });
-
-  if (entry.src) return <Image source={{ uri: entry.src }} />;
-  return <ActivityIndicator />;
-}
-```
-
-The second argument to `useCachedEntry` is the cache key — any stable identifier for the asset. The `resolveSignedUrl` callback hits your backend to obtain a short-lived download URL from S3/CloudFront/GCS. On 403 errors, the resolver is called again automatically.
-
-**Plain hooks** (zero dependencies):
-
-```tsx
-import { useCacheState } from "media-cache/react-native";
-
-function CacheStats() {
-  const { metrics, entries, downloads } = useCacheState(store);
-  return (
-    <View>
-      <Text>Hit rate: {(metrics.hitRate * 100).toFixed(1)}%</Text>
-      <Text>Entries: {Object.keys(entries).length}</Text>
-      <Text>Active downloads: {Object.keys(downloads).length}</Text>
-    </View>
-  );
-}
-```
-
-**Zustand** — shallow-merges only changed fields:
-
-```ts
-import { create } from "zustand";
-import { createBackendCacheStore } from "media-cache/react-native";
-import { createZustandSlice } from "media-cache";
-
-const store = createBackendCacheStore(backend);
-
-const useAppStore = create((set) => ({
-  ...createZustandSlice(store)(set),
-  // ...other slices
-}));
-
-// In a component — only re-renders when entries change
-function EntryList() {
-  const entries = useAppStore((s) => s.cacheEntries);
-  return Object.values(entries).map((e) => <Text key={e.key}>{e.key} ({e.size} B)</Text>);
-}
-```
-
-**Redux Toolkit** — granular actions per event type:
-
-```ts
-import { configureStore, combineReducers } from "@reduxjs/toolkit";
-import { createBackendCacheStore } from "media-cache/react-native";
-import { createReduxBinding, mediaCacheReducer } from "media-cache";
-
-const store = createBackendCacheStore(backend);
-
-const reduxStore = configureStore({
-  reducer: combineReducers({
-    mediaCache: mediaCacheReducer,
-  }),
-});
-
-const binding = createReduxBinding(store);
-binding.syncToRedux(reduxStore.dispatch);
-```
-
-**Factory shorthand** — `createStore: true` returns both backend and store:
-
-```ts
-import { createReactNativeCache, createJSBackend } from "media-cache/react-native";
-import { createNativeBackend } from "media-cache-react-native";
-
-const { backend, store } = createReactNativeCache({
-  createStore: true,
-  backends: {
-    ios: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
-    android: createNativeBackend({ maxSizeBytes: 500 * 1024 * 1024 }),
-    default: createJSBackend({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
-  },
-});
-```
-
----
-
-## Metrics & Observability
-
-```swift
-// iOS
-let m = cache.metrics
-print("Hit rate: \(m.hitRate)")
-print("Bandwidth saved: \(m.bandwidthSaved) bytes")
-print("Avg cache latency: \(m.avgCacheLatencyMs)ms")
-```
-
-```kotlin
-// Android
-val m = cache.metrics()
-println("Hit rate: ${m.hitRate}")
-println("Bandwidth saved: ${m.bandwidthSaved}")
-```
-
----
-
-## Retry & Network Reconnect
-
-One `RetryConfig` at the cache level (`CacheConfig.retry`) or per request
-(`GetOptions.retry`), composed of two independent lane objects: `http` and
-`transport`. Item-level fields sparse-merge **per lane** onto the cache-level
-policy, so anything you leave `null` / `undefined` inherits the cache default
-for that lane.
-
-### Two-lane model
-
-Retry is split into two fully independent lanes so you never confuse "server
-returned an error" with "phone has no signal". Each lane has its own `enabled`
-switch, its own retry budget, and its own backoff curve:
-
-- **`http` lane** — status code `> 0` (e.g. `500`, `429`). **Disabled by
-  default**: server errors are **not** blindly retried. Opt in explicitly via
-  `http.enabled: true` (with `http.maxRetries`, default `3` once enabled) or
-  open individual codes via `http.perStatusCode`.
-- **`transport` lane** — status code `== 0` (DNS, TCP reset, timeout, offline).
-  **Enabled by default** with `waitForReconnect: true`, `reconnectWaitMs: -1`
-  (unbounded patience for an `online` event) and `maxRetries: 3` (bounded total
-  retry attempts). Downloads pause while offline and resume the instant the
-  network comes back, but a persistently failing transport (e.g. CORS refused,
-  dead host) can't spin an unbounded retry loop.
-
-Each lane carries its own backoff controls (`backoff`, `backoffDelayMs`,
-`maxBackoffDelayMs`, `backoffJitter`). Backoff sleeps and reconnect waits are fully
-interruptible — cancelling or destroying the cache unblocks every worker immediately.
-
-### How it works
-
-1. **`DownloadManager::executeDownload`** drives the HTTP lane: counts attempts,
-   consults `http.perStatusCode`, computes delay via
-   `RetryPolicy::computeBackoffDelay(policy.http, attempt, statusCode)`, then sleeps
-   on a shared condition variable so `cancel()` / `stop()` wakes it up.
-2. **`ConnectivityObserver`** drives the transport lane: on a status-zero failure
-   the worker optionally waits for an `online` event (`waitForOnline(timeoutMs,
-   isCancelled)`) before applying the backoff sleep. Platform bridges push real
-   connectivity into the observer (`NWPathMonitor` on iOS, `ConnectivityManager`
-   on Android, `navigator.onLine` on web).
-3. **Retry events** (`scheduled`, `reconnectWaiting`, `reconnectResumed`,
-   `reconnectTimeout`, `exhausted`) are emitted on every transition so your UI can
-   show "Waiting for network…" / "Retrying in 4 s" spinners without guesswork.
-
-#### Transport-lane decision matrix
-
-`transport.maxRetries` is the **single bound** for transport-lane retries.
-`transport.waitForReconnect` only controls whether the engine waits for an
-`online` event between retries; it never disables retries on its own. To
-disable the transport lane entirely, set `transport.enabled: false` or
-`transport.maxRetries: 0`.
-
-| `waitForReconnect` | observer wired? | runtime online? | behaviour                                         |
-|--------------------|-----------------|-----------------|---------------------------------------------------|
-| `true` (default)   | yes             | no (offline)    | wait for `online` (up to `reconnectWaitMs`) → backoff → retry |
-| `true`             | yes             | yes             | backoff → retry                                   |
-| `true`             | no              | n/a             | backoff → retry (no online-wait fallback)         |
-| `false`            | n/a             | n/a             | backoff → retry (skip online-wait)                |
-
-In every case the loop is bounded by `transport.maxRetries` (default `3`,
-`-1` for unbounded). The backoff sleep between retries uses the transport
-lane's own `backoff*` curve and prevents thundering on reconnect storms.
-
-### Configuration shape
-
-All platforms use the same field names (TypeScript style):
-
-**`retry.http`** — HTTP-error lane:
-
-| Field               | Type                                    | Default             |
-|---------------------|-----------------------------------------|---------------------|
-| `enabled`           | `boolean`                               | `false` (opt-in)    |
-| `maxRetries`        | `number`                                | `3` (once enabled)  |
-| `backoff`           | `'fixed' \| 'exponential' \| 'linear'`  | `'exponential'`     |
-| `backoffDelayMs`    | `number` (ms)                           | `1000`              |
-| `maxBackoffDelayMs` | `number` (ms)                           | `60_000`            |
-| `backoffJitter`     | `number` (0..1)                         | `0.2`               |
-| `perStatusCode`     | `Record<number, StatusCodeRetryConfig>` | `{}`                |
-
-**`retry.transport`** — connectivity lane:
-
-| Field               | Type                                    | Default             |
-|---------------------|-----------------------------------------|---------------------|
-| `enabled`           | `boolean`                               | `true`              |
-| `maxRetries`        | `number` (`-1` = unbounded, `0` = off)  | `3`                 |
-| `waitForReconnect`  | `boolean`                               | `true`              |
-| `reconnectWaitMs`   | `number` (ms, `-1` = unbounded)         | `-1`                |
-| `backoff`           | `'fixed' \| 'exponential' \| 'linear'`  | `'exponential'`     |
-| `backoffDelayMs`    | `number` (ms)                           | `1000`              |
-| `maxBackoffDelayMs` | `number` (ms)                           | `60_000`            |
-| `backoffJitter`     | `number` (0..1)                         | `0.2`               |
-
-### Examples
-
-**Swift (iOS)**
-
-```swift
-let config = CacheConfig(
-    retry: RetryConfig(
-        http: HttpRetryConfig(
-            enabled: true,
-            maxRetries: 5,
-            backoff: .exponential,
-            backoffDelayMs: 1000,
-            backoffJitter: 0.2,
-            perStatusCode: [
-                429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10),
-                403: StatusCodeRetryConfig(retry: true),
-                500: StatusCodeRetryConfig(retry: false),
-            ]
-        ),
-        transport: TransportRetryConfig(
-            waitForReconnect: true,
-            reconnectWaitMs: -1
-        )
-    )
-)
-let cache = MediaCache(config: config)
-
-// Per-request override (sparse-merged per lane onto the cache default)
-try cache.get(url, options: GetOptions(
-    retry: RetryConfig(http: HttpRetryConfig(maxRetries: 2))
-))
-```
-
-**Kotlin (Android)**
-
-```kotlin
-val config = CacheConfig(
-    basePath = basePath,
-    retry = RetryConfig(
-        http = HttpRetryConfig(
-            enabled = true,
-            maxRetries = 5,
-            backoff = RetryBackoff.EXPONENTIAL,
-            backoffDelayMs = 1000,
-            backoffJitter = 0.2,
-            perStatusCode = mapOf(
-                429 to StatusCodeRetryConfig(retry = true, backoffMs = 5000, maxRetries = 10),
-                500 to StatusCodeRetryConfig(retry = false),
-            ),
-        ),
-        transport = TransportRetryConfig(
-            waitForReconnect = true,
-            reconnectWaitMs = -1,
-        ),
-    ),
-)
-val cache = MediaCache(config)
-cache.get(url, GetOptions(retry = RetryConfig(http = HttpRetryConfig(maxRetries = 2))))
-```
-
-**TypeScript (JS / Web / Capacitor)**
-
-```ts
-const cache = createMediaCache({
-  retry: {
-    http: {
-      enabled: true,
-      maxRetries: 5,
-      backoff: 'exponential',
-      backoffDelayMs: 1000,
-      backoffJitter: 0.2,
-      perStatusCode: {
-        429: { retry: true, backoffMs: 5000, maxRetries: 10 },
-        403: { retry: true },
-        500: { retry: false },
-      },
-    },
-    transport: {
-      waitForReconnect: true,
-      reconnectWaitMs: -1,
-    },
-  },
-});
-
-await cache.get(url, { retry: { http: { maxRetries: 2 } } });
-```
-
-**TypeScript (React Native — `media-cache-react-native`)**
-
-The `RetryConfig` matches the web shape and `StatusCodeRetryConfig` is
-the same 3-field override (`retry` / `backoffMs` / `maxRetries`) used by every
-other binding — the C++ core only consumes those three keys per-status, so
-fields like `backoff` or `backoffJitter` only make sense on the parent
-`HttpRetryConfig`.
-
-```ts
-import { createNativeBackend } from "media-cache-react-native";
-
-createNativeBackend({
-  retry: {
-    http: {
-      enabled: true,
-      maxRetries: 5,
-      backoff: 'exponential',
-      backoffDelayMs: 1000,
-      backoffJitter: 0.2,
-      perStatusCode: {
-        "429": { retry: true, backoffMs: 5000, maxRetries: 10 },
-        "403": { retry: true },
-        "500": { retry: false },
-      },
-    },
-    transport: {
-      waitForReconnect: true,
-      reconnectWaitMs: -1,
-    },
-  },
-});
-```
-
-**Dart (Flutter)**
-
-`StatusCodeRetryConfig` is the same 3-field override used by every other
-binding (`retry`, `backoffMs`, `maxRetries`).
-
-```dart
-final cache = await MediaCache.init(CacheConfig(
-  basePath: path,
-  retry: RetryConfig(
-    http: HttpRetryConfig(
-      enabled: true,
-      maxRetries: 5,
-      backoff: RetryBackoff.exponential,
-      backoffDelayMs: 1000,
-      backoffJitter: 0.2,
-      perStatusCode: const {
-        429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10),
-        500: StatusCodeRetryConfig(retry: false),
-      },
-    ),
-    transport: TransportRetryConfig(
-      waitForReconnect: true,
-      reconnectWaitMs: -1,
-    ),
-  ),
-));
-```
-
-### Retry events
-
-Subscribe to structured lifecycle events for UI feedback:
-
-```ts
-await cache.get(url, {
-  retry: {
-    http: { enabled: true, maxRetries: 3 },
-    onEvent: (ev) => {
-      switch (ev.kind) {
-        case 'scheduled':          /* "Retrying in 4 s…" */ break;
-        case 'reconnectWaiting':   /* "Waiting for network…" */ break;
-        case 'reconnectResumed':   /* clear the banner */ break;
-        case 'reconnectTimeout':   /* `reconnectWaitMs` elapsed without an online event */ break;
-        case 'exhausted':          /* final failure (HTTP cap or `transport.maxRetries` reached) */ break;
-      }
-    },
-  },
-});
-```
-
-The same events fire through `DownloadManager::setRetryEventCallback` on native.
-
-### Bridge representation
-
-Complex retry configs cross the C ABI as a single JSON string
-(`mc_config_t::retry_config_json` / `mc_get_options_t::retry_config_json`),
-decoded by the shared helper `mediacache::parseRetryPolicyJson` in every native
-bridge. This keeps the C API ABI-stable as fields are added and lets every SDK
-round-trip the same schema.
-
----
-
-## Smart Resolve & Signed URLs
-
-The cross-platform primitive for fetching a cached file is **`cache.get()`**. It returns a `Handle` (`DownloadHandle` in TypeScript, `Handle` in Swift / Kotlin / Flutter) that is awaitable, observable, and cancellable — see [Handle — `cache.get(...)` cross-platform surface](#handle--cacheget-cross-platform-surface) for the full shape.
-
-```typescript
-const handle = cache.get("user-avatars/alice", { /* options */ });
-const media  = await handle;            // CachedMedia { src, metadata, … }
-const path   = handle.src;              // also live on the handle
-const off    = handle.on("downloadProgress", e => …);
-```
-
-The same call works on every platform, with the same options, and is the lowest-level primitive — everything below is built on top of it.
-
-### Architecture at a glance
-
-```
-                              ┌──────────────────────────────┐
-                              │   MetadataStore (C++ / JS)   │  source of truth
-                              │   Map<key, CacheEntry>       │  for what's cached
-                              └──────────────────────────────┘
-                                            │
-              ┌─────────────────────────────┼─────────────────────────────┐
-              │                             │                             │
-     cache.get(url, opts)            cache.list() / on(...)         cache.getEntrySync(key)
-              │                             │                             │
-              ▼                             ▼                             ▼
-       ┌─────────────┐             ┌──────────────────┐           ┌────────────────┐
-       │   Handle    │             │   CacheStore     │  optional │  framework     │
-       │ per-request │  observes   │   (JS only)      │ ────────► │  bindings      │
-       │ live state  │ ◄────────── │   reactive       │           │ (Redux, …)     │
-       └─────────────┘             │   projection     │           └────────────────┘
-                                   └──────────────────┘
-                                            │
-                                  store.resolve(url, opts)
-                                  (thin wrapper around cache.get)
-```
-
-- **`cache.get()`** is the universal fetch entry-point. The Handle it returns carries the live `src` / `status` / `loading` / `error` / `entry` for that one request.
-- **`CacheStore`** is an optional, JS-only reactive *projection* of the underlying index, intended for snapshot-style consumers (Redux, Zustand, MobX, `useSyncExternalStore`). Native platforms have a metadata index too but expose it through `cache.list()` / `cache.on(...)` / `cache.getEntry(...)` — there is no `CacheStore` equivalent on Swift / Kotlin / Flutter.
-- **`store.resolve()`** is a thin convenience over `cache.get()`. It calls `cache.get()`, returns the same handle, and lets the store observe events to keep its keyed `entries[key].src` populated. Use it from framework bindings; reach for `cache.get()` directly anywhere else.
-
-### Where each piece of state lives
-
-| State | Lives on | Why |
-|---|---|---|
-| Durable metadata (`url`, `key`, `etag`, `size`, `complete`, …) | `CacheEntry` (in `MetadataStore`, mirrored to `StoreEntry`) | The on-disk facts about a cached resource. |
-| Local file path | `Handle.src` (per-request) and `StoreEntry.src` (snapshot, JS only) | Same value, two reach paths — Handle is per-fetch, StoreEntry is keyed and survives renders. |
-| Loading / status / progress / cancel | `Handle` (`status`, `loading`, `on("downloadProgress")`, `cancel()`) | Transient and per-request — does not belong in a keyed snapshot. |
-| Last error for a key | `StoreEntry.error` (JS only) | Persists across renders so consumers can surface a sticky error banner. |
-| In-flight progress for a key | `CacheSnapshot.downloads[key]` (JS only) | Aggregated from `downloadStarted` / `downloadProgress` events. |
-
-`StoreEntry` is therefore `CacheEntry` decorated with two store-only fields: `src` and `error`. Live transient state (`loading`, `status`, `percent`, …) is **not** mirrored onto the entry — read it off the Handle, or off `snapshot.downloads[key]` if all you need is a percent.
-
-### Signed URLs
-
-For resources behind signed URLs (S3, CloudFront, GCS), pass a `resolveSignedUrl` callback. The cache key stays stable while the resolver produces short-lived fetch URLs on demand. The first argument to `cache.get()` is the **cache key** — any stable identifier; it does not have to be a URL.
-
-```typescript
-const handle = cache.get("user-avatars/alice", {
-  resolveSignedUrl: async (key) => {
-    // key === "user-avatars/alice" — call your backend to get a signed URL
-    const res = await fetch(`/api/signed-url?key=${key}`);
-    const { url, expiresAt } = await res.json();
-    return { url, expiresAt };
-  },
-});
-const media = await handle;
-console.log(media.src); // local/cached path
-```
-
-Config-level resolver — defined once, handles every `cache.get()` call:
-
-```typescript
-const cache = createMediaCache({
-  storage,
-  resolveSignedUrl: async (key) => {
-    const res = await fetch(`/api/signed-url?key=${key}`);
-    const { url, expiresAt } = await res.json();
-    return { url, expiresAt };
-  },
-});
-
-await cache.get("user-avatars/alice");
-await cache.get("products/hero-banner");
-```
-
-How the cache uses it:
-
-1. The first argument is the cache key (path / slug / UUID / …).
-2. `resolveSignedUrl(key)` is called; your backend returns a short-lived download URL.
-3. The file is fetched from the signed URL and stored under the stable cache key.
-4. Subsequent requests serve from storage without calling the resolver.
-5. If `signedUrlExpiresAt` lapses or the signed URL returns 403, the resolver is called again automatically.
-
-The same flow works through `store.resolve()` (which forwards `resolveSignedUrl` to `cache.get()` unchanged) and through every framework hook layered on top (`useCachedMedia`, `useCachedEntry`, the Capacitor / Flutter watchers, etc.). The resolver lives in JavaScript on every platform — on RN-native and Flutter the bridge invokes it from JS before crossing into the native cache.
-
-### Signed URLs for streamed video (`cache.stream()`)
-
-The same `resolveSignedUrl` shape works for **streamed** video too, but the
-plumbing differs (the SW does its own cross-thread serve-and-fill, so signed-URL
-state lives in the `RangeStore` manifest and is refreshed through a tiered
-resolver chain). See the dedicated section:
-[Custom Cache Keys & Signed URLs for Streamed Video](#custom-cache-keys--signed-urls-for-streamed-video).
-
----
-
-## Custom Cache Keys & Signed URLs for Streamed Video
-
-`cache.stream()` lets a streamed video's **cache key** be fully decoupled from its
-**URL** — essential when the URL is volatile, e.g. a signed S3/CloudFront URL whose
-signature (and possibly the whole URL) changes every request. You stream by a stable
-key; the library resolves the real fetch URL via a `resolveSignedUrl` callback,
-**resolves it once per key, caches it, and re-resolves only on expiry or `403`** —
-never once per byte range.
-
-This works on both playback paths, but the mechanics differ, so they're covered
-separately below.
-
-### Custom cache keys
-
-```typescript
-// Regular video with a custom key (URL known, but you want your own key):
-const h1 = cache.stream("https://cdn.example.com/v.mp4", { cacheKey: "video:abc" });
-
-// URL-less signed video — just a key + resolver (mirrors cache.get() overload 2):
-const h2 = cache.stream({
-  cacheKey: "video:abc",
-  resolveSignedUrl: async (key) => {
-    const { url, expiresAt } = await api.getSignedUrl(key); // your backend
-    return { url, expiresAt };
-  },
-});
-
-video.src = h2.src; // library-synthesized — the signed URL never appears in the DOM
-```
-
-`handle.src` is always generated by the library and stays **constant** as the
-signature rotates:
-
-- **MSE path** → a `MediaSource` object URL (no network URL in the DOM at all).
-- **SW path** → a stable, same-origin URL carrying the key in a `__mck` tag — a real
-  base when a `url` was given (`…/v.mp4?__mck=video%3Aabc`), or a synthetic
-  `/__mc-stream?__mck=video%3Aabc` when URL-less. The SW routes by `__mck`, so the
-  cache key works regardless of what the URL looks like.
-
-Resolver precedence mirrors `cache.get()`: a per-call `resolveSignedUrl` overrides a
-cache-level one set on `createMediaCache({ resolveSignedUrl })`. Define it once on the
-cache for the common case; override per item only when needed.
-
-### Without a Service Worker (MSE path)
-
-Everything runs on the main thread. `cache.stream()`'s probe, head-warm, and the MSE
-feed all call the resolver, reuse the cached signed URL, and re-resolve on
-expiry/`403`. No SW-side configuration exists or is needed.
-
-```typescript
-const cache = createMediaCache({
-  name: "mc",
-  storage,
-  // One resolver for every signed item (get() and stream() alike):
-  resolveSignedUrl: async (key) => {
-    const { url, expiresAt } = await api.getSignedUrl(key);
-    return { url, expiresAt };
-  },
-});
-
-const handle = cache.stream({ cacheKey: "video:abc", mimeType: "video/mp4" });
-video.src = handle.src; // MediaSource object URL
-```
-
-### With a Service Worker (serve-and-fill)
-
-The SW fetches missing ranges in its **own context**, where the page's resolver
-function isn't reachable (functions can't cross the page↔SW boundary) and the
-synthetic `/__mc-stream` src isn't fetchable. So:
-
-- The page resolves first (probe/warm) and **persists** the resolved `url` +
-  `expiresAt` + resolver *scope* into the shared `RangeStore` manifest.
-- On a serve-and-fill miss the SW **reuses that persisted URL** for every range while
-  it's valid — zero resolver calls.
-- Only when the persisted URL is missing/expired or returns `401`/`403` does the SW
-  **refresh**, walking a tiered resolver chain (most-specific → generic):
-
-  1. **SW per-key static map** — `resolveSignedUrlByKey[key]`. Explicit, SW-side,
-     works with no live client. For statically-known keys whose refresh *logic*
-     differs.
-  2. **Per-item page resolver, via client round-trip** — for an `item`-scoped key
-     (one that used a per-call `resolveSignedUrl`), the SW `postMessage`s the owning
-     page to re-run *that item's* resolver. Out-ranks cache-level so an item key never
-     gets the wrong URL.
-  3. **Cache-level**, two ways:
-     - **3a. SW-side `resolveSignedUrl(key)`** (preferred) — redefined in the SW
-       script; receives the key so it covers **dynamic keys** and refreshes with **no
-       client**.
-     - **3b. Page cache-level, via client round-trip** — if no SW-side resolver is
-       configured, the SW `postMessage`s the page to run its
-       `MediaCacheConfig.resolveSignedUrl`. Lets you define the resolver **once on the
-       page** at the cost of needing a live client.
-
-  If none can refresh, the SW falls through to the network.
-
-**SW entry file** — declare the resolvers you want to handle SW-side:
-
-```typescript
-import { createMediaCacheSWHandler } from "media-cache/sw";
-import { OPFSStorageAdapter } from "media-cache/web";
-
-createMediaCacheSWHandler({
-  cacheName: "mc",
-  rangeStorage: {
-    adapter: () => new OPFSStorageAdapter({ directoryName: "mc-video" }),
-    urlPatterns: [/\/__mc-stream/, /\.mp4$/], // match synthetic + real srcs
-
-    // Tier 3a — cache-level, dynamic keys. Same SignedUrlResolver shape as the page;
-    // point it at the same backend. Covers the common case with no live client.
-    resolveSignedUrl: async (key) => {
-      const { url, expiresAt } = await api.getSignedUrl(key);
-      return { url, expiresAt };
-    },
-
-    // Tier 1 — per-key static overrides (OPTIONAL, static keys only).
-    resolveSignedUrlByKey: {
-      "video:special": async (key) => signFromOtherBackend(key),
-    },
-
-    // Tiers 2 / 3b — OPT-IN: let the SW ask the page to resolve via postMessage
-    // instead of redefining resolvers here. Needs a live controlling client.
-    clientResolveFallback: true,
-  },
-});
-```
-
-**Page** — only needed if you use `clientResolveFallback` (tiers 2 / 3b):
-
-```typescript
-import { registerMediaCacheSW, connectSignedUrlBridge } from "media-cache/sw-register";
-
-await registerMediaCacheSW("/media-cache-sw.js");
-connectSignedUrlBridge(cache); // answers the SW's postMessage refresh requests
-```
-
-### Resolver tiers & trade-offs
-
-| Tier | Defined in | Needs a live client | Dynamic keys | Use when |
-|---|---|---|---|---|
-| Page-persisted URL (reuse) | written by the page | No | Yes | Always — the default fast path; no resolver call while valid |
-| 1. `resolveSignedUrlByKey` | SW script | No | No (static keys) | A few known keys whose refresh *logic* differs (different backend) |
-| 2. Per-item page resolver | page (`stream({ resolveSignedUrl })`) + bridge | **Yes** | Yes | Item-specific resolvers you don't want to duplicate in the SW |
-| 3a. `resolveSignedUrl` | SW script | No | Yes | The common case — one resolver, autonomous refresh, even for background/push fetches |
-| 3b. Cache-level page resolver | page (`config.resolveSignedUrl`) + bridge | **Yes** | Yes | You'd rather define the resolver only once, on the page |
-
-**Trade-offs:**
-
-- **SW-side resolvers (1, 3a)** refresh autonomously with **no client** — the only
-  option for clientless background/push fetches — but must be (re)declared in the SW
-  script (a function reference can't be `postMessage`d across the boundary).
-- **Client round-trip (2, 3b)** lets you define resolvers **only on the page**, but
-  needs a **live controlling client** (fine for `<video>` playback, impossible for
-  background/push), targets `event.clientId`, dedupes concurrent refreshes per key,
-  and times out after 5 s. The latency cost lands only on the rare refresh — never per
-  range — so throughput is unaffected; the real constraint is the live-client
-  requirement.
-- **Dynamic keys** are served from the page-persisted URL and refreshed by a
-  *cache-level* resolver (3a/3b, which receive the key) — **not** the static
-  `resolveSignedUrlByKey` map. With no cache-level SW resolver, a dynamic key is
-  served until its persisted URL expires, then falls through to the network.
-
-> **Streamed assets only.** This resolver machinery applies to assets registered via
-> `cache.stream()` (which have a `RangeStore` manifest the SW re-fetches from). Plain
-> `cache.get()` / `put()` files are downloaded whole by the page and served read-only
-> by the SW — their signed-URL state lives on the `CacheEntry` and the SW never
-> re-mints it (see [Smart Resolve & Signed URLs](#smart-resolve--signed-urls)).
+| **Precache arbitrary files** | Background-download full files at low priority. Not video-specific — goes through the strategy engine, so TTL/eviction/plugins all apply. | `cache.prefetch([url])` | C++ `MediaCache::prefetch()` |
+| **Prefetch first N of a video before playback** | Fetch the first N bytes (or seconds resolved via moov duration) before driving `"prefetching"` → `"prefetchReady"`. | `StreamOptions.prefetchSeconds` / `prefetchBytes` on `cache.stream()` (per-stream; internally `VideoSessionConfig`) with fallback to `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Precedence: stream bytes → stream seconds → cache bytes → cache seconds. | `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Per-session prefetch is a post-create call: `mc_session_prefetch_seconds(session, seconds)` — resolves via moov, calls `requestRange(0, bytes)` internally. |
+| **Download mode during/after prefetch** | `"progressive"` (default): fetch chunks within `bufferAheadMs` of the playhead, idle when buffer is sufficient, resume when playhead advances. `"full"`: start streaming immediately AND continue downloading the entire file in the background; does **not** block playback. | `StreamOptions.downloadMode` on `cache.stream()` (per-stream; internally `VideoSessionConfig`) / `MediaCacheConfig.videoPrefetch.downloadMode` (cache default). | C API session-creation `download_mode: MC_DOWNLOAD_MODE_PROGRESSIVE \| MC_DOWNLOAD_MODE_FULL \| MC_DOWNLOAD_MODE_DEFAULT`, plus cache-level `mc_config_t.default_download_mode`. |
+| **Playback buffer size (fetch-ahead window)** | How far ahead of the playhead to keep cached during active streaming. | Per-session `StreamingSessionOptions.fetchAheadSeconds` (seconds; web `StreamOptions.fetchAheadSeconds`), falling back to `MediaCacheConfig.videoPrefetch.fetchAheadSeconds` (seconds). Wired to MSE's `StreamingCacheConfig.prefetchWindowMs` (converted seconds→ms at the entry point). | Per-session `fetchAheadSeconds` (seconds) → C-API `mc_get_options_t.fetch_ahead_seconds` → C++ `StreamingConfig.prefetchWindowMs` (×1000), falling back to the cache-level `mc_config_t.fetch_ahead_seconds`. Android `CacheDataSource` window derives from `fetchAheadSeconds`; iOS maps it to `AVPlayerItem.preferredForwardBufferDuration`. **Default: 10s** on web/C++/Android. |
+
+Cache-level `videoPrefetch` defaults (`downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`) are configurable in every SDK — web `MediaCacheConfig.videoPrefetch`, RN/Capacitor config `videoPrefetch`, Flutter `CacheConfig.videoPrefetch`, Swift/Kotlin `videoPrefetch`/`VideoPrefetchConfig`. A per-session `StreamingSessionOptions` field always wins; when unset, the C++ core (`makeStreamingSession`) and the web SW/MSE paths fall back to the cache-level default, then to the 10s floor.
 
 ---
 
 ## C API Reference
+
+<!-- docs:platforms cpp -->
 
 The C API (`mediacache.h`) is the universal interface used by all platform bindings.
 
@@ -8610,121 +10388,13 @@ void mc_destroy_connectivity_observer(void* observer);
 void mc_set_online(void* observer, int online);
 ```
 
----
-
-## Repository Structure
-
-```
-media-cache/
-├── libmediacache/              C++17 core library
-│   ├── include/mediacache/       Public headers
-│   ├── src/                      Implementation
-│   └── tests/                    Unit tests
-│
-├── MediaCacheKit/              Swift Package (iOS / macOS)
-│   └── Sources/
-│       ├── CMediaCache/          C++ sources + URLSession HTTP + C API header
-│       └── MediaCacheKit/        Swift API, AVPlayer integration
-│
-├── mediacache-android/         Android library (Kotlin + JNI)
-│   └── src/main/
-│       ├── cpp/                  JNI bridge + OkHttp platform HTTP
-│       └── java/com/mediacache/  Kotlin API, ExoPlayer CacheDataSource
-│
-├── packages/
-│   └── media-cache/            Main npm package (single monolith)
-│       └── src/
-│           ├── index.ts            Core cache engine + createMediaCache()
-│           ├── web/                IndexedDB, Cache API, OPFS storage adapters
-│           ├── sw/                 SW fetch handler + shared keyToUrl
-│           ├── sw-register.ts      Main-thread SW registration helpers
-│           ├── node/               Node.js filesystem adapter
-│           ├── react/              React hooks, CacheProvider, Redux/Zustand
-│           ├── react-native/       RN hooks, storage adapters, backend interface
-│           │   ├── backend.ts        MediaCacheBackend interface
-│           │   ├── js-backend.ts     JsBackend (wraps JS engine)
-│           │   ├── factory.ts        createReactNativeCache() factory
-│           │   ├── backend-store.ts   CacheStore for NativeBackend (events → snapshot)
-│           │   ├── hooks.ts          useCachedVideo, useBackendEvents
-│           │   ├── storage/          BlobUtil, RNFS, Expo adapters
-│           │   └── adapters/         Player adapters (rn-video, expo-video)
-│           ├── vue/                Vue composables + Vuex/Pinia plugins
-│           ├── svelte/             Svelte stores
-│           ├── solid/              Solid reactive primitives + components
-│           ├── preact/             Preact hooks
-│           ├── angular/            Angular service + signals
-│           ├── video/              MSE sessions, streaming adapter
-│           ├── hls/                HLS manifest parser + hls.js cache loader
-│           ├── dash/               DASH manifest parser + dash.js cache interceptor
-│           └── shaka/              Shaka Player cache filter (HLS + DASH)
-│
-├── media-cache-react-native/   React Native native module (optional)
-│   ├── src/
-│   │   ├── index.ts              MediaCache class (NativeModules)
-│   │   ├── types.ts              NativeMediaCache interface + streaming types
-│   │   ├── native-backend.ts     NativeBackend implementing MediaCacheBackend
-│   │   ├── CachedVideo.native.tsx    Native simple tier (download-then-play, get→file)
-│   │   ├── CachedVideo.tsx           Web simple tier (download-then-play, get→<video>)
-│   │   ├── StreamingVideo.native.tsx Native streaming tier (range-stream via native view)
-│   │   └── StreamingVideo.tsx        Web streaming tier (cache.stream() MSE/SW)
-│   ├── ios/
-│   │   ├── MediaCacheModule.mm       NativeModule bridge (RCTEventEmitter)
-│   │   ├── CachedVideoView.mm       AVPlayer view (stream + plain-file playbackMode)
-│   │   ├── CachedVideoResourceLoader.h   AVAssetResourceLoaderDelegate header
-│   │   └── CachedVideoResourceLoader.mm  AVAssetResourceLoaderDelegate impl
-│   └── android/
-│       └── src/main/java/.../
-│           ├── MediaCacheModule.kt   NativeModule bridge + shared instance registry
-│           ├── MediaCachePackage.kt  RN package registration
-│           └── video/
-│               ├── CachedVideoView.kt         ExoPlayer (stream + plain-file playbackMode)
-│               └── CachedVideoViewManager.kt  RN ViewManager + seekTo + playbackMode
-│
-├── flutter_media_cache/        Flutter plugin (cache engine, delegates to native SDKs)
-│   ├── lib/src/
-│   │   ├── media_cache.dart       Dart MediaCache class (platform channels)
-│   │   └── types.dart             Dart types (CacheConfig, etc.)
-│   ├── android/                   Kotlin plugin wrapping mediacache-android NativeBridge
-│   └── ios/
-│       ├── flutter_media_cache.podspec  (depends on MediaCacheKit)
-│       └── Classes/               Swift/ObjC plugin wrapping MediaCacheKit
-│
-├── flutter_cached_video_player/ Flutter plugin (cache-backed video player)
-│   ├── lib/
-│   │   ├── flutter_cached_video_player.dart  Barrel export
-│   │   └── src/
-│   │       ├── cached_video_player_controller.dart  Controller + value types
-│   │       └── cached_video_player.dart             Widget (delegates to platform)
-│   └── pubspec.yaml               Delegates to cached_video_player_android/avfoundation
-│
-├── cached_video_player_android/   Forked video_player_android with cache support
-│   ├── lib/src/                   CachedAndroidVideoPlayer (Pigeon-generated)
-│   └── android/                   CacheVideoAsset + CacheDataSourceFactory integration
-│
-├── cached_video_player_avfoundation/  Forked video_player_avfoundation with cache support
-│   ├── lib/src/                   CachedAVFoundationVideoPlayer (Pigeon-generated)
-│   └── darwin/                    CacheResourceLoaderDelegate + mediacache:// URL scheme
-│
-├── capacitor-media-cache/     Capacitor plugin (Ionic)
-│   ├── src/                     TypeScript API + web implementation
-│   ├── android/                 Kotlin plugin wrapping mediacache-android
-│   └── ios/Plugin/              Swift plugin wrapping MediaCacheKit
-├── desktop_example/            C++ desktop usage example
-│
-├── test-app-ios/               iOS demo app (SwiftUI, 5 tabs)
-├── test-app-android/           Android demo app (Jetpack Compose, 5 tabs)
-├── test-app-rn/                React Native demo app (5 tabs, bridge indicator)
-├── test-app-flutter/           Flutter demo app
-├── test-app-ionic/             Ionic / Capacitor demo app (Maestro-driven e2e)
-├── tester-plugins/             Shared C++ demo CachePlugin factories (symlinked
-│                                 into every tester app — see §Cache Plugins)
-│
-└── docs/                       Additional documentation
-```
+<!-- docs:/platforms -->
 
 ---
 
 ## Building
+
+<!-- docs:tabs -->
 
 ### C++ Core
 
@@ -8805,6 +10475,8 @@ pnpm install
 pnpm build
 ```
 
+<!-- docs:/tabs -->
+
 ---
 
 ## Testing
@@ -8812,6 +10484,13 @@ pnpm build
 Every suite runs through the repo-root `Makefile` — it builds whatever the
 suite needs first (AAR, XCFramework, packed tarballs, tester plugins), boots
 the emulator/simulator if one isn't running, and starts the fixture server.
+
+The repo ships **five runnable tester apps** — `test-app-rn` (React
+Native), `test-app-flutter`, `test-app-ionic` (Capacitor), `test-app-ios`
+(SwiftUI), and `test-app-android` (Compose). The e2e suites below drive
+them, but they're equally useful as interactive playgrounds: each has
+screens for gets, streaming video, eviction, events, and plugins that you
+can poke at on a simulator/emulator while reading the code.
 
 ### Test suites
 
@@ -9287,143 +10966,113 @@ The `build-xcframework` target also unconditionally invalidates CocoaPods' auto-
 
 ---
 
-## Installing Cache Plugins in Your App
+## Repository Structure
 
-The plugin API and wire-format is covered under [Cache Plugins](#cache-plugins); this section focuses on **where the code lives** and **what you have to add to your native build** for each framework. The rule of thumb: JS plugins are a pure `npm install` + config change; native C++ plugins require compiling **your** `.cpp` file into the host app's native target alongside `libmediacache` — same story as [Custom C++ Eviction Policies](#custom-c-eviction-policies-ios--android).
-
-### Just JS plugins (web / JS core)
-
-No native build changes. Import, pass in config:
-
-```ts
-import { createMediaCache } from "media-cache";
-
-const cache = await createMediaCache({
-  name: "my-cache",
-  plugins: [myJsPlugin],   // see "JS Plugins" section
-});
 ```
-
-### Native C++ plugins on React Native
-
-1. **Drop the plugin source into the app's native targets.**
-
-   - iOS: add the `.cpp` to your app's Xcode target (or ship it via a local Podspec — see `test-app-rn/DemoPlugins.podspec` for the reference pattern, which declares `s.dependency "MediaCacheKit"` and compiles the `.cpp` directly into the app's static-lib graph).
-   - Android: add the `.cpp` to a `CMakeLists.txt` under `android/app/src/main/cpp/` and link it against the `mediacache_jni` prefab module exposed by the `mediacache-android` AAR:
-
-     ```cmake
-     find_package(mediacache-android REQUIRED CONFIG)
-     add_library(my_plugins SHARED my_plugin.cpp)
-     target_link_libraries(my_plugins PRIVATE mediacache-android::mediacache_jni)
-     ```
-
-     And in `android/app/build.gradle`:
-
-     ```gradle
-     android {
-         buildFeatures { prefab true }
-         defaultConfig {
-             externalNativeBuild {
-                 cmake { arguments "-DANDROID_STL=c++_shared" }
-             }
-         }
-         packagingOptions { jniLibs { useLegacyPackaging = true } }
-     }
-     ```
-
-2. **Reference the plugin by factory name from JS** — only the name + scalar config cross the bridge:
-
-   ```ts
-   await MediaCache.create({
-     name: "my-cache",
-     plugins: [{ type: "my-plugin", key: 0x42 }],
-   });
-   ```
-
-### Native C++ plugins on Flutter
-
-Same pattern, different build system — `test-app-flutter` is the reference:
-
-- iOS: add a local `DemoPlugins.podspec` (or extend your existing Flutter plugin's podspec) that `s.dependency "MediaCacheKit"` and `s.source_files` points at your `.cpp`.
-- Android: add a module-level `CMakeLists.txt` under `android/app/src/main/cpp/` as above (the prefab consumer pattern is identical to RN).
-- Declare plugins in Dart:
-
-  ```dart
-  final cache = await MediaCache.create(CacheConfig(
-    basePath: 'my-cache',
-    plugins: const [CachePluginConfig('my-plugin', {'key': 0x42})],
-  ));
-  ```
-
-### Native C++ plugins on Capacitor / Ionic
-
-Same `.cpp` + `CMakeLists.txt` + `DemoPlugins.podspec` pattern as RN — see `test-app-ionic` for the reference. One extra detail unique to Capacitor if your plugin ships a *companion* Capacitor plugin (e.g. for reading back counters):
-
-- **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local Podfile pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` — there's a worked example at [`test-app-ionic/ios/App/App/MainViewController.swift`](test-app-ionic/ios/App/App/MainViewController.swift).
-- **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` — see [`test-app-ionic/android/…/MainActivity.kt`](test-app-ionic/android/app/src/main/java/com/mediacache/demo/ionic/android/MainActivity.kt).
-
-The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end and are exercised by the e2e suites in every framework — they're the closest thing to copy-paste templates for writing your own.
-
----
-
-## Platform Feature Matrix
-
-| Feature | JS/Web | C++ Core | iOS (Swift) | Android (Kotlin) | React Native | Flutter (FFI) | Ionic/Capacitor |
-|---------|--------|----------|-------------|-------------------|--------------|---------------|-----------------|
-| **Cache Config** | | | | | | | |
-| `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes | Yes | Yes (all platforms) |
-| `layout` (`mirror` / `flat` / `hashed`) | Yes (FS, OPFS, Cache API, IDB) | Yes (`StorageLayout` enum on `MediaCacheConfig`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (config + per-platform overrides) |
-| `defaultNaming` (`original` / `uuid` / `custom`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (config + per-platform overrides) |
-| `defaultStrategy` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `defaultTTL` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `maxConcurrentDownloads` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `cleanupIntervalMs` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `debug` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `evictionPolicy` | Yes (LRU/LFU/Decay) | Yes | Yes | Yes | Yes | Yes | Yes |
-| `proactiveSweep` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `idleCacheDecay` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `storagePressure` (device-low-storage eviction) | No (native-only; browsers own origin storage) | Yes (`checkStoragePressure` + provider) | Yes (foreground check + BGTask + poll) | Yes (broadcast receiver + WorkManager + poll) | Yes (config + `checkStoragePressure`) | Yes (config + `checkStoragePressure`) | Yes (native; web resolves 0) |
-| `pin()` / `unpin()` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `getEntry(key)` | Yes | Yes (`mc_get_entry`) | Yes (`getEntry(for:)`) | Yes (`getEntryJSON`) | Yes (NM `getEntry`) | Yes (FFI + method channel) | Yes |
-| **Video Streaming** | | | | | | | |
-| Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Strategy: `full` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| **HLS** | Yes (hls.js / Shaka adapters) | Yes (`VideoMemberStore`) | Yes (local proxy) | Yes (`VideoMemberDataSource`) | Native yes; web via JS adapters | Native yes (Android + iOS) | Native yes; web via JS adapters |
-| **DASH** | Yes (dash.js / Shaka adapters) | Yes (`VideoMemberStore`) | No (AVPlayer has no DASH) | Yes (`VideoMemberDataSource`) | Native Android only; web via JS adapters | Native Android only | Native Android only; web via JS adapters |
-| One entry per video (`VideoMemberStore`) | Yes (composite entry) | Yes | Yes | Yes | Native (via SDK) | Native (via SDK) | Native (via SDK) |
-| Video byte-range `get({ range })` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Progressive-MP4 seconds `get({ range: { fromSec, toSec } })` | Yes (moov-resolved) | Yes (`range_from_sec`/`to_sec`) | Yes (`GetOptions.rangeSeconds`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSec, toSec }`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSec, toSec }`) |
-| Manifest seconds warm (`warmVideoSection`) | Yes (`get({ range, composite })`) | Yes (`mc_warm_video_section`) | Yes (`warmVideoSection`) | Yes (`warmVideoSection`) | Yes (`store.warmSection`) | Yes (`store.warmSection`) | Yes (`warmVideoSection`) |
-| HLS/DASH warm `bitrate` selection (highest / lowest / bits-sec cap) | Yes (`bitrate` string; `selectVariantIndex` predicate web-only) | Yes (`variant_preference` + `max_bitrate` wire) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) | Yes (`bitrate = "highest"/"lowest"/"2500k"`) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) |
-| Playback ABR cap (`bitrate`) | Yes (hls.js `autoLevelCapping` / dash.js `maxBitrate`) | n/a (control-plane) | Hint (`preferredPeakBitRate`) | Exact (`setMaxVideoBitrate`) | Android exact / iOS hint / web exact | Android exact / iOS hint | Android exact / iOS hint / web exact |
-| Composite Layer-1 chunks (`writeChunk`/`readChunk`/`ranges`/`evictChunk`) | Yes | Yes (`mc_composite_*_chunk`) | Yes (`CompositeEntry`) | Yes (`CompositeEntry`) | Yes (base64 bridge) | Yes (FFI) | Yes (base64 bridge) |
-| Videos indexed in cache | Via `onMetadataUpdate` callback | `ensureIndexEntry` in C API | Via C API | Via C API | Via C API (NM) | Via native SDKs | Via SDK |
-| **`get()` Options** | | | | | | | |
-| `strategy` + `ttl` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `cacheKey` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
-| `ignoreServerHeaders` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
-| `headers` / `tags` | Yes | Yes (`mc_get`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
-| `includeQueryString` | Yes (config + per-request) | Yes (`mc_config_t` + `mc_get_options_t`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (config + get) | Yes (`GetOptions`) | Yes (config + get) |
-| `priority` (per-`get()`) | Yes (`CacheRequestOptions.priority`) | Yes (`mc_get_options_t.priority`) | Yes (`GetOptions.priority`) | Yes (`GetOptions.priority`) | Yes (`BackendGetOptions.priority`) | Yes (`GetOptions.priority`) | Yes (`GetOptions.priority`) |
-| `pinned` (per-`get()`) | Yes (`CacheRequestOptions.pinned`) | Yes (`mc_get_options_t.pinned`) | Yes (`GetOptions.pinned`) | Yes (`GetOptions.pinned`) | Yes (`BackendGetOptions.pinned`) | Yes (`GetOptions.pinned`) | Yes (`GetOptions.pinned`) |
-| **Server Headers** | | | | | | | |
-| `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) | Via SDK |
-| `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
-| **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) | Via SDK |
-| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<StreamingVideo>` (with seekTo + shared cache) | `CachedVideoPlayer` (forked video_player) | ExoPlayer / AVPlayer overlay |
-
-### Video Prefetch — the three concerns
-
-Video prefetch is organized as three separate concerns, with consistent naming on JS and a largely parallel shape on native:
-
-| Concept | What it does | JS config | Native config |
-|---|---|---|---|
-| **Precache arbitrary files** | Background-download full files at low priority. Not video-specific — goes through the strategy engine, so TTL/eviction/plugins all apply. | `cache.prefetch([url])` | C++ `MediaCache::prefetch()` |
-| **Prefetch first N of a video before playback** | Fetch the first N bytes (or seconds resolved via moov duration) before driving `"prefetching"` → `"prefetchReady"`. | `StreamOptions.prefetchSeconds` / `prefetchBytes` on `cache.stream()` (per-stream; internally `VideoSessionConfig`) with fallback to `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Precedence: stream bytes → stream seconds → cache bytes → cache seconds. | `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Per-session prefetch is a post-create call: `mc_session_prefetch_seconds(session, seconds)` — resolves via moov, calls `requestRange(0, bytes)` internally. |
-| **Download mode during/after prefetch** | `"progressive"` (default): fetch chunks within `bufferAheadMs` of the playhead, idle when buffer is sufficient, resume when playhead advances. `"full"`: start streaming immediately AND continue downloading the entire file in the background; does **not** block playback. | `StreamOptions.downloadMode` on `cache.stream()` (per-stream; internally `VideoSessionConfig`) / `MediaCacheConfig.videoPrefetch.downloadMode` (cache default). | C API session-creation `download_mode: MC_DOWNLOAD_MODE_PROGRESSIVE \| MC_DOWNLOAD_MODE_FULL \| MC_DOWNLOAD_MODE_DEFAULT`, plus cache-level `mc_config_t.default_download_mode`. |
-| **Playback buffer size (fetch-ahead window)** | How far ahead of the playhead to keep cached during active streaming. | Per-session `StreamingSessionOptions.fetchAheadSeconds` (seconds; web `StreamOptions.fetchAheadSeconds`), falling back to `MediaCacheConfig.videoPrefetch.fetchAheadSeconds` (seconds). Wired to MSE's `StreamingCacheConfig.prefetchWindowMs` (converted seconds→ms at the entry point). | Per-session `fetchAheadSeconds` (seconds) → C-API `mc_get_options_t.fetch_ahead_seconds` → C++ `StreamingConfig.prefetchWindowMs` (×1000), falling back to the cache-level `mc_config_t.fetch_ahead_seconds`. Android `CacheDataSource` window derives from `fetchAheadSeconds`; iOS maps it to `AVPlayerItem.preferredForwardBufferDuration`. **Default: 10s** on web/C++/Android. |
-
-Cache-level `videoPrefetch` defaults (`downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`) are configurable in every SDK — web `MediaCacheConfig.videoPrefetch`, RN/Capacitor config `videoPrefetch`, Flutter `CacheConfig.videoPrefetch`, Swift/Kotlin `videoPrefetch`/`VideoPrefetchConfig`. A per-session `StreamingSessionOptions` field always wins; when unset, the C++ core (`makeStreamingSession`) and the web SW/MSE paths fall back to the cache-level default, then to the 10s floor.
+media-cache/
+├── libmediacache/              C++17 core library
+│   ├── include/mediacache/       Public headers
+│   ├── src/                      Implementation
+│   └── tests/                    Unit tests
+│
+├── MediaCacheKit/              Swift Package (iOS / macOS)
+│   └── Sources/
+│       ├── CMediaCache/          C++ sources + URLSession HTTP + C API header
+│       └── MediaCacheKit/        Swift API, AVPlayer integration
+│
+├── mediacache-android/         Android library (Kotlin + JNI)
+│   └── src/main/
+│       ├── cpp/                  JNI bridge + OkHttp platform HTTP
+│       └── java/com/mediacache/  Kotlin API, ExoPlayer CacheDataSource
+│
+├── packages/
+│   └── media-cache/            Main npm package (single monolith)
+│       └── src/
+│           ├── index.ts            Core cache engine + createMediaCache()
+│           ├── web/                IndexedDB, Cache API, OPFS storage adapters
+│           ├── sw/                 SW fetch handler + shared keyToUrl
+│           ├── sw-register.ts      Main-thread SW registration helpers
+│           ├── node/               Node.js filesystem adapter
+│           ├── react/              React hooks, CacheProvider, Redux/Zustand
+│           ├── react-native/       RN hooks, storage adapters, backend interface
+│           │   ├── backend.ts        MediaCacheBackend interface
+│           │   ├── js-backend.ts     JsBackend (wraps JS engine)
+│           │   ├── factory.ts        createReactNativeCache() factory
+│           │   ├── backend-store.ts   CacheStore for NativeBackend (events → snapshot)
+│           │   ├── hooks.ts          useCachedVideo, useBackendEvents
+│           │   ├── storage/          BlobUtil, RNFS, Expo adapters
+│           │   └── adapters/         Player adapters (rn-video, expo-video)
+│           ├── vue/                Vue composables + Vuex/Pinia plugins
+│           ├── svelte/             Svelte stores
+│           ├── solid/              Solid reactive primitives + components
+│           ├── preact/             Preact hooks
+│           ├── angular/            Angular service + signals
+│           ├── video/              MSE sessions, streaming adapter
+│           ├── hls/                HLS manifest parser + hls.js cache loader
+│           ├── dash/               DASH manifest parser + dash.js cache interceptor
+│           └── shaka/              Shaka Player cache filter (HLS + DASH)
+│
+├── media-cache-react-native/   React Native native module (optional)
+│   ├── src/
+│   │   ├── index.ts              MediaCache class (NativeModules)
+│   │   ├── types.ts              NativeMediaCache interface + streaming types
+│   │   ├── native-backend.ts     NativeBackend implementing MediaCacheBackend
+│   │   ├── CachedVideo.native.tsx    Native simple tier (download-then-play, get→file)
+│   │   ├── CachedVideo.tsx           Web simple tier (download-then-play, get→<video>)
+│   │   ├── StreamingVideo.native.tsx Native streaming tier (range-stream via native view)
+│   │   └── StreamingVideo.tsx        Web streaming tier (cache.stream() MSE/SW)
+│   ├── ios/
+│   │   ├── MediaCacheModule.mm       NativeModule bridge (RCTEventEmitter)
+│   │   ├── CachedVideoView.mm       AVPlayer view (stream + plain-file playbackMode)
+│   │   ├── CachedVideoResourceLoader.h   AVAssetResourceLoaderDelegate header
+│   │   └── CachedVideoResourceLoader.mm  AVAssetResourceLoaderDelegate impl
+│   └── android/
+│       └── src/main/java/.../
+│           ├── MediaCacheModule.kt   NativeModule bridge + shared instance registry
+│           ├── MediaCachePackage.kt  RN package registration
+│           └── video/
+│               ├── CachedVideoView.kt         ExoPlayer (stream + plain-file playbackMode)
+│               └── CachedVideoViewManager.kt  RN ViewManager + seekTo + playbackMode
+│
+├── flutter_media_cache/        Flutter plugin (cache engine, delegates to native SDKs)
+│   ├── lib/src/
+│   │   ├── media_cache.dart       Dart MediaCache class (platform channels)
+│   │   └── types.dart             Dart types (CacheConfig, etc.)
+│   ├── android/                   Kotlin plugin wrapping mediacache-android NativeBridge
+│   └── ios/
+│       ├── flutter_media_cache.podspec  (depends on MediaCacheKit)
+│       └── Classes/               Swift/ObjC plugin wrapping MediaCacheKit
+│
+├── flutter_cached_video_player/ Flutter plugin (cache-backed video player)
+│   ├── lib/
+│   │   ├── flutter_cached_video_player.dart  Barrel export
+│   │   └── src/
+│   │       ├── cached_video_player_controller.dart  Controller + value types
+│   │       └── cached_video_player.dart             Widget (delegates to platform)
+│   └── pubspec.yaml               Delegates to cached_video_player_android/avfoundation
+│
+├── cached_video_player_android/   Forked video_player_android with cache support
+│   ├── lib/src/                   CachedAndroidVideoPlayer (Pigeon-generated)
+│   └── android/                   CacheVideoAsset + CacheDataSourceFactory integration
+│
+├── cached_video_player_avfoundation/  Forked video_player_avfoundation with cache support
+│   ├── lib/src/                   CachedAVFoundationVideoPlayer (Pigeon-generated)
+│   └── darwin/                    CacheResourceLoaderDelegate + mediacache:// URL scheme
+│
+├── capacitor-media-cache/     Capacitor plugin (Ionic)
+│   ├── src/                     TypeScript API + web implementation
+│   ├── android/                 Kotlin plugin wrapping mediacache-android
+│   └── ios/Plugin/              Swift plugin wrapping MediaCacheKit
+├── desktop_example/            C++ desktop usage example
+│
+├── test-app-ios/               iOS demo app (SwiftUI, 5 tabs)
+├── test-app-android/           Android demo app (Jetpack Compose, 5 tabs)
+├── test-app-rn/                React Native demo app (5 tabs, bridge indicator)
+├── test-app-flutter/           Flutter demo app
+├── test-app-ionic/             Ionic / Capacitor demo app (Maestro-driven e2e)
+└── tester-plugins/             Shared C++ demo CachePlugin factories (symlinked
+                                  into every tester app — see §Cache Plugins)
+```
 
 ---
 

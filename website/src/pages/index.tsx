@@ -8,13 +8,13 @@ import styles from "./index.module.css";
 // Every card leads to the SAME quickstart page — the ?platform= param just
 // flips the global platform selection (see src/lib/platform-context.tsx).
 const PLATFORMS: Array<{ label: string; to: string; blurb: string }> = [
-  { label: "Web / JS", to: "/docs/quickstart?platform=react", blurb: "React, Vue, Angular, Svelte, Solid, Preact, or no framework at all" },
-  { label: "React Native", to: "/docs/quickstart?platform=react-native", blurb: "JS core on web, C++ core on iOS & Android — one API" },
-  { label: "Flutter", to: "/docs/quickstart?platform=flutter", blurb: "C++ core over FFI, plus a cache-backed video_player fork" },
-  { label: "Ionic / Capacitor", to: "/docs/quickstart?platform=ionic", blurb: "Web plugin on the JS core, native plugins on the C++ core" },
-  { label: "iOS", to: "/docs/quickstart?platform=ios", blurb: "MediaCacheKit — Swift API with AVPlayer integration" },
-  { label: "Android", to: "/docs/quickstart?platform=android", blurb: "mediacache-android — Kotlin API with ExoPlayer integration" },
-  { label: "C++ / Desktop", to: "/docs/quickstart?platform=desktop", blurb: "libmediacache — C++17 core with a stable C ABI" },
+  { label: "Web / JS", to: "/docs/getting-started/quick-start?platform=react", blurb: "React, Vue, Angular, Svelte, Solid, Preact, or no framework at all" },
+  { label: "React Native", to: "/docs/getting-started/quick-start?platform=react-native", blurb: "JS core on web, C++ core on iOS & Android — one API" },
+  { label: "Flutter", to: "/docs/getting-started/quick-start?platform=flutter", blurb: "C++ core over FFI, plus a cache-backed video_player fork" },
+  { label: "Ionic / Capacitor", to: "/docs/getting-started/quick-start?platform=ionic", blurb: "Web plugin on the JS core, native plugins on the C++ core" },
+  { label: "iOS", to: "/docs/getting-started/quick-start?platform=ios", blurb: "MediaCacheKit — Swift API with AVPlayer integration" },
+  { label: "Android", to: "/docs/getting-started/quick-start?platform=android", blurb: "mediacache-android — Kotlin API with ExoPlayer integration" },
+  { label: "C++ / Desktop", to: "/docs/getting-started/quick-start?platform=desktop", blurb: "libmediacache — C++17 core with a stable C ABI" },
 ];
 
 const FEATURES: Array<{ title: string; body: string; to: string }> = [
@@ -53,7 +53,7 @@ function Hero() {
           support, and offline-ready storage.
         </p>
         <div className={styles.heroButtons}>
-          <Link className="button button--primary button--lg" to="/docs/quickstart">
+          <Link className="button button--primary button--lg" to="/docs/getting-started/quick-start">
             Get Started
           </Link>
           <Link className="button button--secondary button--lg" to="/docs/">

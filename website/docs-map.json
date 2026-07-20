@@ -1,0 +1,171 @@
+{
+  "$comment": "Maps README.md H2 sections to docs-site pages. Consumed by scripts/sync-docs.mjs. `h2` values must match README headings exactly. Gates become sidebar_custom_props (page-level platform/version gating).",
+  "intro": {
+    "slug": "index",
+    "title": "Introduction",
+    "preamble": true,
+    "h2": ["Architecture", "Platforms & Bindings"]
+  },
+  "categories": [
+    {
+      "dir": "getting-started",
+      "label": "Getting Started",
+      "collapsed": false,
+      "pages": [
+        { "h2": "Quick Start", "slug": "quick-start" },
+        { "h2": "Configuration", "slug": "configuration" },
+        { "h2": "Per-Request Options", "slug": "per-request-options" },
+        { "h2": "Reading Cached Data", "slug": "reading-cached-data" }
+      ]
+    },
+    {
+      "dir": "core-concepts",
+      "label": "Core Concepts",
+      "pages": [
+        { "h2": "Cache Strategies", "slug": "cache-strategies" },
+        { "h2": "Pluggable Storage & Index", "slug": "pluggable-storage-index" },
+        { "h2": "TTL & Cache Headers", "slug": "ttl-and-cache-headers" },
+        { "h2": "Handle — `cache.get(...)` cross-platform surface", "slug": "the-handle", "title": "The Handle" },
+        { "h2": "Signed URLs & Custom Cache Keys", "slug": "signed-urls-custom-keys" },
+        { "h2": "Hook layering — picking the right reactive primitive", "slug": "hooks-and-reactivity", "title": "Hooks & Reactivity" },
+        { "h2": "Multi-Cache — One App, Several Caches", "slug": "multi-cache", "title": "Multi-Cache" },
+        { "h2": "Event System", "slug": "event-system" },
+        { "h2": "Retry & Network Reconnect", "slug": "retry-network-reconnect" },
+        { "h2": "Cache Invalidation", "slug": "cache-invalidation" },
+        { "h2": "Metrics & Observability", "slug": "metrics-observability" }
+      ]
+    },
+    {
+      "dir": "eviction-cleanup",
+      "label": "Eviction & Cleanup",
+      "pages": [
+        { "h2": "Eviction & Expiry", "slug": "eviction-expiry" },
+        { "h2": "Proactive Storage Sweep", "slug": "proactive-storage-sweep" },
+        { "h2": "Idle Cache Decay", "slug": "idle-cache-decay" },
+        { "h2": "Storage Pressure Eviction", "slug": "storage-pressure-eviction" },
+        { "h2": "Pinned Entries", "slug": "pinned-entries" }
+      ]
+    },
+    {
+      "dir": "storage",
+      "label": "Storage",
+      "pages": [
+        { "h2": "Storage Layout & Filenaming", "slug": "storage-layout-filenaming" },
+        { "h2": "The Metadata Index — Adapters, Capability Tiers & Persistence", "slug": "metadata-index", "title": "The Metadata Index" },
+        { "h2": "Inserting Entries Manually — `put()`", "slug": "inserting-entries-put", "title": "Inserting Entries — put()" },
+        { "h2": "Zero-Copy Mapped Reads", "slug": "zero-copy-mapped-reads" },
+        { "h2": "Cache maintenance & reconciliation", "slug": "maintenance-reconciliation", "title": "Maintenance & Reconciliation" }
+      ]
+    },
+    {
+      "dir": "web-serving",
+      "label": "Web & Serving",
+      "pages": [
+        { "h2": "Service Worker — Do You Need One?", "slug": "service-worker-do-you-need-one", "gate": { "platforms": ["web"] } },
+        { "h2": "Service Worker", "slug": "service-worker", "title": "Service Worker Setup & PWA", "gate": { "platforms": ["web"] } },
+        { "h2": "In-Memory Read Cache (Web / JS)", "slug": "in-memory-read-cache", "title": "In-Memory Read Cache", "gate": { "platforms": ["js"] } },
+        { "h2": "Electron Integration", "slug": "electron", "title": "Electron", "gate": { "platforms": ["electron"] } }
+      ]
+    },
+    {
+      "dir": "video",
+      "label": "Video",
+      "link": "video/overview",
+      "pages": [
+        { "h2": "Video & Streaming Overview", "slug": "overview", "title": "Video & Streaming Overview" },
+        { "h2": "Video Streaming", "slug": "video-streaming" },
+        { "h2": "Web Video Playback — Service Worker vs MSE", "slug": "web-playback-sw-vs-mse", "title": "Web Playback: SW vs MSE", "gate": { "platforms": ["web"] } },
+        { "h2": "Native Video Playback — DataSource & Resource Loader", "slug": "native-playback", "title": "Native Playback: DataSource & Resource Loader", "gate": { "platforms": ["native", "hybrid"] } },
+        { "h2": "Composite Entries & Byte-Range Caching", "slug": "composite-entries-byte-ranges" },
+        { "h2": "HLS & DASH Streaming", "slug": "hls-dash-streaming" },
+        { "h2": "Third-Party Video Players", "slug": "third-party-video-players" },
+        { "h2": "Video Prefetch Strategies", "slug": "video-prefetch-strategies" },
+        { "h2": "Inline Video Player (Capacitor / Ionic)", "slug": "inline-video-player", "title": "Inline Video Player", "gate": { "platforms": ["ionic"] } },
+        { "h2": "Chunk-Level Video Eviction", "slug": "chunk-level-video-eviction" },
+        { "h2": "Custom Cache Keys & Signed URLs for Streamed Video", "slug": "video-signed-urls", "title": "Signed URLs for Streamed Video" }
+      ]
+    },
+    {
+      "dir": "platform-integration",
+      "label": "Platform Integration",
+      "pages": [
+        { "h2": "Third-Party Image Library Integration", "slug": "third-party-image-libraries", "title": "Third-Party Image Libraries" },
+        { "h2": "Offline Mobile Apps", "slug": "offline-mobile-apps", "gate": { "platforms": ["hybrid", "native"] } },
+        { "h2": "Networking & HTTP Adapters", "slug": "networking-http-adapters" }
+      ]
+    },
+    {
+      "dir": "advanced",
+      "label": "Advanced & Extensibility",
+      "pages": [
+        { "h2": "Cache Plugins", "slug": "cache-plugins" },
+        { "h2": "C++ Core (libmediacache)", "slug": "cpp-core-internals", "title": "C++ Core Internals" }
+      ]
+    },
+    {
+      "dir": "reference",
+      "label": "Reference",
+      "pages": [
+        { "h2": "Platform Feature Matrix", "slug": "platform-feature-matrix" },
+        { "h2": "C API Reference", "slug": "c-api-reference", "gate": { "platforms": ["cpp"] } }
+      ]
+    },
+    {
+      "dir": "development",
+      "label": "Development",
+      "pages": [
+        { "h2": "Building", "slug": "building" },
+        { "h2": "Testing", "slug": "testing" },
+        {
+          "slug": "local-registry-publishing",
+          "title": "Local Registry Publishing",
+          "fromH2": "Packaging & Distribution",
+          "h3s": [
+            "Dev workflow — local registries for every layer",
+            "Local publish — the dev-loop equivalent of public publish",
+            "Same-version republish — the dev-loop reality",
+            "Re-publishing the C++ core only"
+          ],
+          "intro": "The dev loop installs the test apps from **real registries**, not symlinks — Verdaccio for npm, unpub (backed by MongoDB) for pub.dev. These sections cover the local-publish workflow; shipping to public registries lives in [Packaging & Releases](/docs/development/packaging-and-releases)."
+        },
+        { "h2": "Packaging & Distribution", "slug": "packaging-and-releases", "title": "Packaging & Releases" },
+        { "h2": "Repository Structure", "slug": "repository-structure" }
+      ]
+    }
+  ],
+  "skipH2s": ["License"],
+  "tabValueMap": {
+    "react": "react",
+    "vue": "vue",
+    "angular": "angular",
+    "svelte": "svelte",
+    "solid": "solid",
+    "preact": "preact",
+    "vanilla js / typescript": "vanilla",
+    "vanilla js": "vanilla",
+    "web / javascript": "vanilla",
+    "web / js": "vanilla",
+    "web": "vanilla",
+    "js": "vanilla",
+    "react native": "react-native",
+    "flutter": "flutter",
+    "ionic / capacitor": "ionic",
+    "ionic": "ionic",
+    "capacitor": "ionic",
+    "ios": "ios",
+    "ios / swift": "ios",
+    "swift": "ios",
+    "android": "android",
+    "android / kotlin": "android",
+    "kotlin": "android",
+    "c++ / desktop": "desktop",
+    "c++": "desktop",
+    "c++ core": "desktop",
+    "ios (swift package)": "ios",
+    "web (typescript)": "vanilla",
+    "desktop": "desktop",
+    "c api": "desktop",
+    "c": "desktop",
+    "electron": "electron"
+  }
+}

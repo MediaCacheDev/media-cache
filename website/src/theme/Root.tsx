@@ -5,7 +5,13 @@
  */
 import React, { type ReactNode } from "react";
 import { PlatformVersionProvider } from "@site/src/lib/platform-context";
+import TocGateSync from "@site/src/components/TocGateSync";
 
 export default function Root({ children }: { children: ReactNode }): ReactNode {
-  return <PlatformVersionProvider>{children}</PlatformVersionProvider>;
+  return (
+    <PlatformVersionProvider>
+      <TocGateSync />
+      {children}
+    </PlatformVersionProvider>
+  );
 }

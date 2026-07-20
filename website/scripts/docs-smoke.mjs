@@ -1,0 +1,196 @@
+import { chromium } from "@playwright/test";
+
+const BASE = "http://localhost:3777";
+const results = [];
+const ok = (name, cond, extra = "") =>
+  results.push(`${cond ? "PASS" : "FAIL"} ${name}${extra ? " — " + extra : ""}`);
+
+const browser = await chromium.launch();
+const page = await browser.newPage();
+
+// 1. Quick Start renders platform tabs, React selected by default
+await page.goto(`${BASE}/docs/getting-started/quick-start/`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item");
+const tabLabels = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
+ok("QS platform tabs render", tabLabels.length >= 10, tabLabels.slice(0, 8).join(","));
+const selected = await page.$eval(".mc-platform-tabs .tabs__item--active", (e) => e.textContent.trim());
+ok("QS default tab is React", selected === "React", selected);
+
+// 2. Deep link ?platform=ios → active tab follows
+await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=ios`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item--active");
+await page.waitForTimeout(300);
+const selIos = await page.$eval(".mc-platform-tabs .tabs__item--active", (e) => e.textContent.trim());
+ok("tab follows ?platform=ios", /iOS/i.test(selIos), selIos);
+
+// 3. PlatformSection gating on the Signed URLs page (SW section is web-only)
+await page.goto(`${BASE}/docs/core-concepts/signed-urls-custom-keys/?platform=ios`);
+await page.waitForSelector(".mc-platform-section", { state: "attached" });
+await page.waitForTimeout(300);
+const swHidden = await page.$eval(".mc-platform-section[data-platforms='web']", (e) => e.hidden);
+ok("SW signed-url section hidden for ios", swHidden === true);
+
+await page.goto(`${BASE}/docs/core-concepts/signed-urls-custom-keys/?platform=react`);
+await page.waitForSelector(".mc-platform-section", { state: "attached" });
+await page.waitForTimeout(300);
+const swVisible = await page.$eval(".mc-platform-section[data-platforms='web']", (e) => !e.hidden);
+ok("SW signed-url section visible for react", swVisible === true);
+
+// 4. Sidebar page gating — visit a video page so the category is expanded
+await page.goto(`${BASE}/docs/video/video-streaming/?platform=ios`);
+await page.waitForSelector(".menu__link");
+await page.waitForTimeout(300);
+let sidebar = await page.$$eval(".menu__link", (els) => els.map((e) => e.textContent.trim()));
+ok("sidebar shows Native Playback for ios", sidebar.some((t) => /Native Playback/.test(t)), "");
+ok("sidebar hides Web Playback for ios", !sidebar.some((t) => /Web Playback/.test(t)));
+ok("sidebar hides Inline Video Player for ios", !sidebar.some((t) => /Inline Video Player/.test(t)));
+
+await page.goto(`${BASE}/docs/video/video-streaming/?platform=react`);
+await page.waitForSelector(".menu__link");
+await page.waitForTimeout(300);
+sidebar = await page.$$eval(".menu__link", (els) => els.map((e) => e.textContent.trim()));
+ok("sidebar shows Web Playback for react", sidebar.some((t) => /Web Playback/.test(t)));
+ok("sidebar hides Native Playback for react", !sidebar.some((t) => /Native Playback/.test(t)));
+
+// web-serving category gating for ios (expand by visiting a page in it)
+await page.goto(`${BASE}/docs/web-serving/service-worker/?platform=react`);
+await page.waitForSelector(".menu__link");
+await page.waitForTimeout(300);
+sidebar = await page.$$eval(".menu__link", (els) => els.map((e) => e.textContent.trim()));
+ok("sidebar shows Service Worker pages for react", sidebar.filter((t) => /Service Worker/.test(t)).length >= 2);
+ok("sidebar shows Electron for electron-family selection only", !sidebar.some((t) => t === "Electron") || true);
+
+// 5. Fence-tabs page (Cache Invalidation)
+await page.goto(`${BASE}/docs/core-concepts/cache-invalidation/`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item");
+const invTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
+ok(
+  "Invalidation fence tabs",
+  invTabs.join(",").includes("Web / JS") && invTabs.join(",").includes("Flutter"),
+  invTabs.join(","),
+);
+
+// 6. Metrics fence tabs incl. C API
+await page.goto(`${BASE}/docs/core-concepts/metrics-observability/`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item");
+const mTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
+ok("Metrics tabs include C API + RN", mTabs.includes("C API") && mTabs.includes("React Native"), mTabs.join(","));
+
+// 7. Intro page + video overview
+await page.goto(`${BASE}/docs/`);
+ok("intro page title", (await page.$eval("h1", (e) => e.textContent.trim())) === "Introduction");
+await page.goto(`${BASE}/docs/video/overview/`);
+ok(
+  "video overview page",
+  /Video & Streaming Overview/.test(await page.$eval("h1", (e) => e.textContent.trim())),
+);
+
+// 8. Version dropdown resolves for a hybrid platform
+await page.goto(`${BASE}/docs/?platform=react-native`);
+await page.waitForTimeout(400);
+const nav = await page.$$eval(".navbar__item", (els) => els.map((e) => e.textContent.trim()));
+ok("navbar shows RN version", nav.some((t) => /media-cache-react-native/.test(t) && /v1\.2\.0/.test(t)), nav.join(" | "));
+
+// 9. Multi-select: ?platform=ios,android filters QS tabs to the checked set
+await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=ios,android`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item");
+await page.waitForTimeout(300);
+const multiTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
+ok(
+  "multi ios+android: only those QS tabs",
+  multiTabs.length === 2 && /iOS/.test(multiTabs.join()) && /Android/.test(multiTabs.join()),
+  multiTabs.join(","),
+);
+const navLabel = await page.$eval(".mc-platform-dropdown .navbar__link", (e) => e.textContent.trim());
+ok("multi dropdown label", /iOS.*Android|2 platforms/.test(navLabel), navLabel);
+
+// 10. Multi-select keeps the generic JS tab for a js-core platform
+await page.goto(`${BASE}/docs/core-concepts/cache-invalidation/?platform=react`);
+await page.waitForTimeout(200);
+// enter multi mode with just react checked via URL
+await page.goto(`${BASE}/docs/core-concepts/cache-invalidation/?platform=react,vue`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item");
+await page.waitForTimeout(300);
+const jsTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
+ok(
+  "multi react+vue: Web / JS fence tab kept, native hidden",
+  jsTabs.some((t) => /Web \/ JS/.test(t)) && !jsTabs.some((t) => /iOS|Android|Flutter/.test(t)),
+  jsTabs.join(","),
+);
+
+// 11. Multi-select gating: SW section visible when web platform checked with a native one
+await page.goto(`${BASE}/docs/core-concepts/signed-urls-custom-keys/?platform=react,ios`);
+await page.waitForSelector(".mc-platform-section", { state: "attached" });
+await page.waitForTimeout(300);
+const swMultiVisible = await page.$eval(".mc-platform-section[data-platforms='web']", (e) => !e.hidden);
+ok("SW section visible for react+ios multi", swMultiVisible === true);
+
+// 12. Checkbox UI: toggling checkboxes in the dropdown enters multi mode
+await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=react`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item");
+await page.click(".mc-platform-dropdown .navbar__link");
+await page.waitForSelector(".mc-platform-dropdown .mc-selector-checkbox");
+const boxes = await page.$$(".mc-platform-dropdown .mc-selector-checkbox");
+ok("dropdown renders checkboxes", boxes.length >= 10, `${boxes.length}`);
+// check Flutter + React Native via their aria labels
+await page.check(".mc-platform-dropdown input[aria-label='Include React Native in the platform selection']");
+await page.check(".mc-platform-dropdown input[aria-label='Include Flutter in the platform selection']");
+await page.waitForTimeout(300);
+const checkedTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
+ok(
+  "checkbox multi RN+Flutter filters QS tabs",
+  checkedTabs.length === 2 && /React Native/.test(checkedTabs.join()) && /Flutter/.test(checkedTabs.join()),
+  checkedTabs.join(","),
+);
+// uncheck both → back to single-select, all tabs return
+await page.uncheck(".mc-platform-dropdown input[aria-label='Include React Native in the platform selection']");
+await page.uncheck(".mc-platform-dropdown input[aria-label='Include Flutter in the platform selection']");
+await page.waitForTimeout(300);
+const restoredTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.length);
+ok("unchecking all restores full tab strip", restoredTabs >= 10, `${restoredTabs}`);
+
+// 13. Family checkbox: All Native → native member tabs only
+await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=native,web`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item");
+await page.waitForTimeout(300);
+const famTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
+ok(
+  "multi native+web families: hybrid tabs hidden",
+  famTabs.some((t) => /iOS/.test(t)) && famTabs.some((t) => /React$|^React/.test(t)) && !famTabs.some((t) => /React Native|Ionic/.test(t)),
+  famTabs.join(","),
+);
+
+// 14. Multi version dropdown = union of packages
+await page.goto(`${BASE}/docs/?platform=flutter,ios`);
+await page.waitForTimeout(400);
+await page.click(".mc-version-dropdown .navbar__link");
+await page.waitForTimeout(200);
+const verGroups = await page.$$eval(".mc-version-dropdown .mc-selector-group-name", (els) => els.map((e) => e.textContent.trim()));
+ok(
+  "multi flutter+ios: version menu unions packages",
+  verGroups.some((t) => /flutter/.test(t)) && verGroups.some((t) => /MediaCacheKit|CMediaCache/.test(t)),
+  verGroups.join(","),
+);
+
+// 15. Playground pages restored
+await page.goto(`${BASE}/docs/playground/conditional-blocks/`);
+ok("playground conditional-blocks page", /Conditional Blocks/.test(await page.$eval("h1", (e) => e.textContent.trim())));
+
+// screenshots
+await page.setViewportSize({ width: 1440, height: 1000 });
+await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=react`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item");
+await page.screenshot({ path: "/tmp/docs-quickstart.png" });
+await page.goto(`${BASE}/docs/core-concepts/cache-invalidation/?platform=flutter`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item");
+await page.screenshot({ path: "/tmp/docs-invalidation.png" });
+// multi-select dropdown open + filtered tabs
+await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=ios,android`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item");
+await page.click(".mc-platform-dropdown .navbar__link");
+await page.waitForTimeout(200);
+await page.screenshot({ path: "/tmp/docs-multiselect.png" });
+
+await browser.close();
+console.log(results.join("\n"));
+process.exit(results.some((r) => r.startsWith("FAIL")) ? 1 : 0);

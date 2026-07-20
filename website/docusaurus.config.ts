@@ -1,4 +1,5 @@
 import { themes as prismThemes } from "prism-react-renderer";
+import npm2yarn from "@docusaurus/remark-plugin-npm2yarn";
 import type { Config } from "@docusaurus/types";
 import type * as Preset from "@docusaurus/preset-classic";
 
@@ -65,6 +66,11 @@ const config: Config = {
           routeBasePath: "docs",
           sidebarPath: "./sidebars.ts",
           editUrl: undefined,
+          // ```bash npm2yarn fences (plain bash on GitHub) become synced
+          // npm / yarn / pnpm / bun tab groups on the site.
+          remarkPlugins: [
+            [npm2yarn, { sync: true, converters: ["yarn", "pnpm", "bun"] }],
+          ],
         },
         blog: false,
         theme: {
@@ -121,16 +127,16 @@ const config: Config = {
           title: "Docs",
           items: [
             { label: "Introduction", to: "/docs/" },
-            { label: "Quick Start", to: "/docs/quickstart" },
+            { label: "Quick Start", to: "/docs/getting-started/quick-start" },
           ],
         },
         {
           title: "Platforms",
           items: [
-            { label: "Web / JS", to: "/docs/quickstart?platform=react" },
-            { label: "React Native", to: "/docs/quickstart?platform=react-native" },
-            { label: "Flutter", to: "/docs/quickstart?platform=flutter" },
-            { label: "iOS / Android", to: "/docs/quickstart?platform=ios" },
+            { label: "Web / JS", to: "/docs/getting-started/quick-start?platform=react" },
+            { label: "React Native", to: "/docs/getting-started/quick-start?platform=react-native" },
+            { label: "Flutter", to: "/docs/getting-started/quick-start?platform=flutter" },
+            { label: "iOS / Android", to: "/docs/getting-started/quick-start?platform=ios" },
           ],
         },
         {

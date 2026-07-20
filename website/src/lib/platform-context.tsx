@@ -1,16 +1,26 @@
 /**
  * Global platform + version selection.
  *
- * The selected platform lives in the SAME storage slot Docusaurus `<Tabs
- * groupId="platform">` uses (`docusaurus.tab.platform`), so the navbar
- * dropdown, in-article platform tabs, and `<PlatformSection>` blocks all stay
- * in sync automatically — picking a tab updates the dropdown and vice versa.
+ * TWO selection modes, one context:
+ *
+ *   Single-select (classic): the selected platform lives in the SAME storage
+ *   slot Docusaurus `<Tabs groupId="platform">` uses
+ *   (`docusaurus.tab.platform`), so the navbar dropdown, in-article platform
+ *   tabs, and `<PlatformSection>` blocks stay in sync automatically.
+ *
+ *   Multi-select (navbar checkboxes): any mix of platform / family ids in a
+ *   second slot (`mediacache.platforms`, comma-separated). The effective
+ *   selection is the UNION of the checked platforms; `<PlatformTabs>` then
+ *   hides tabs irrelevant to the checked set. Un-checking everything drops
+ *   back to single-select mode. The primary slot keeps tracking the first
+ *   checked platform so tab auto-selection still works.
  *
  * Version selections are per publishable package (`mediacache.version.<pkg>`),
  * so switching platform remembers each package's chosen version.
  *
  * A `?platform=<id>` URL param (e.g. from homepage platform cards) overrides
- * the stored selection on navigation.
+ * the stored selection on navigation; `?platform=ios,android` selects a
+ * multi-set.
  */
 import React, {
   createContext,
@@ -26,47 +36,103 @@ import { useLocation } from "@docusaurus/router";
 import {
   DEFAULT_PLATFORM_ID,
   getPlatform,
+  multiSelection,
   versionsOf,
   type SelectionDef,
 } from "../platforms";
 
 /** Shared with `<Tabs groupId="platform">` — do not rename. */
 export const PLATFORM_STORAGE_KEY = "docusaurus.tab.platform";
+/** Comma-separated checked ids; empty/absent = single-select mode. */
+export const MULTI_STORAGE_KEY = "mediacache.platforms";
 
 const versionStorageKey = (pkgId: string) => `mediacache.version.${pkgId}`;
 
 interface PlatformContextValue {
-  /** A platform OR a whole-family selection ("All Web" etc.). */
+  /**
+   * The effective selection: a platform, a family superset ("All Web"), or —
+   * in multi-select mode — the union of the checked platforms.
+   */
   platform: SelectionDef;
+  /** True when the navbar checkboxes are driving the selection. */
+  multi: boolean;
+  /** Raw checked ids (platform and/or family ids); empty in single mode. */
+  checkedIds: string[];
+  /** Single-select: clears any multi-set and selects one id. */
   setPlatformId: (id: string) => void;
+  /** Checkbox toggle: enters/updates multi-select mode. */
+  toggleCheckedId: (id: string) => void;
 }
 
 const PlatformContext = createContext<PlatformContextValue | null>(null);
 
+const parseIds = (raw: string | null): string[] =>
+  (raw ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((id) => !!getPlatform(id));
+
 export function PlatformVersionProvider({ children }: { children: ReactNode }): ReactNode {
   const [storedId, slot] = useStorageSlot(PLATFORM_STORAGE_KEY);
-  const platform = getPlatform(storedId) ?? getPlatform(DEFAULT_PLATFORM_ID)!;
+  const [storedMulti, multiSlot] = useStorageSlot(MULTI_STORAGE_KEY);
+
+  const checkedIds = useMemo(() => parseIds(storedMulti), [storedMulti]);
+  const multi = checkedIds.length > 0;
+  const single = getPlatform(storedId) ?? getPlatform(DEFAULT_PLATFORM_ID)!;
+  const platform = multi ? (multiSelection(checkedIds) ?? single) : single;
 
   const setPlatformId = useCallback(
     (id: string) => {
-      if (getPlatform(id)) slot.set(id);
+      if (!getPlatform(id)) return;
+      multiSlot.set("");
+      slot.set(id);
     },
-    [slot],
+    [slot, multiSlot],
+  );
+
+  const toggleCheckedId = useCallback(
+    (id: string) => {
+      if (!getPlatform(id)) return;
+      const current = parseIds(multiSlot.get());
+      const next = current.includes(id)
+        ? current.filter((c) => c !== id)
+        : [...current, id];
+      multiSlot.set(next.join(","));
+      // keep the primary slot on a checked platform so <Tabs> auto-selects
+      // something relevant (first checked, resolving families to members)
+      if (next.length > 0) {
+        const first = getPlatform(next[0])!;
+        slot.set(first.members?.[0] ?? first.id);
+      }
+    },
+    [slot, multiSlot],
   );
 
   // Deep links: ?platform=flutter selects Flutter on every navigation that
-  // carries the param (homepage cards, external links, shared URLs).
+  // carries the param (homepage cards, external links, shared URLs);
+  // ?platform=ios,android checks a multi-set.
   const location = useLocation();
   useEffect(() => {
     const param = new URLSearchParams(location.search).get("platform");
-    if (param && getPlatform(param) && param !== storedId) {
-      slot.set(param);
+    if (!param) return;
+    const ids = parseIds(param);
+    if (ids.length > 1) {
+      if (param !== storedMulti) {
+        multiSlot.set(ids.join(","));
+        const first = getPlatform(ids[0])!;
+        slot.set(first.members?.[0] ?? first.id);
+      }
+    } else if (ids.length === 1 && (ids[0] !== storedId || multi)) {
+      multiSlot.set("");
+      slot.set(ids[0]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.search]);
 
   return (
-    <PlatformContext.Provider value={{ platform, setPlatformId }}>
+    <PlatformContext.Provider
+      value={{ platform, multi, checkedIds, setPlatformId, toggleCheckedId }}
+    >
       {children}
     </PlatformContext.Provider>
   );

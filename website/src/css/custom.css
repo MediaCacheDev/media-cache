@@ -132,6 +132,39 @@ button.mc-selector-group-btn--active::after {
   color: var(--ifm-color-primary);
 }
 
+/* Multi-select rows: checkbox sits beside the row button (a sibling, not a
+   child — inputs can't nest inside buttons). Toggling checkboxes composes an
+   exact platform set; clicking the row label stays single-select. */
+.mc-selector-row {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.mc-selector-row > .mc-selector-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.mc-selector-checkbox {
+  flex: none;
+  width: 0.85rem;
+  height: 0.85rem;
+  margin: 0 0.1rem 0 0.55rem;
+  accent-color: var(--ifm-color-primary);
+  cursor: pointer;
+}
+
+/* Group-header rows: keep the divider/typography on the row wrapper. */
+.mc-selector-group.mc-selector-row {
+  align-items: baseline;
+}
+
+.mc-selector-group.mc-selector-row > .mc-selector-checkbox {
+  align-self: center;
+  margin-left: 0;
+}
+
 /* Package headers keep their literal casing — they are the real npm/pub/
    SwiftPM identifiers users will type. Names never break mid-word: the
    longest token defines the column's minimum width (which is what makes

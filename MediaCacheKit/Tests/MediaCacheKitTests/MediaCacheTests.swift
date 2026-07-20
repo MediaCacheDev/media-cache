@@ -429,7 +429,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         // MediaCache is treated as intent to cache, so the response is
         // stored like any other. The second get is therefore a cache hit
         // and only one HTTP request is made. (Use the `network-only`
-        // strategy to opt out of storage.) See docs/ttl-and-cache-headers.md
+        // strategy to opt out of storage.) See README §TTL & Cache Headers
         // and strategy_engine.cpp.
         server.enqueue("no-store-1", headers: ["Cache-Control": "no-store"])
 
@@ -535,7 +535,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         // (false), `no-store` is still ignored. The flag governs whether
         // *freshness* headers (max-age/no-cache) are consulted — it is not
         // what makes no-store non-blocking. Only the `network-only` strategy
-        // opts out of storage. See docs/ttl-and-cache-headers.md.
+        // opts out of storage. See README §TTL & Cache Headers.
         server.enqueue("no-store-default-1", headers: ["Cache-Control": "no-store"])
 
         let r1 = try await fetchAssertOk("/ns-default.txt")

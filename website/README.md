@@ -1,18 +1,47 @@
 # MediaCache Documentation Site
 
-Docusaurus 3 site. The **repository README is the canonical source** — the
-docs pages here will be (re)generated from it by a sync script (phase 2);
-hand-edit only the framework code and site-only pages.
+Docusaurus 3 site. The **repository README is the canonical source** — every
+page under `docs/` is generated from it by `scripts/sync-docs.mjs` and carries
+a banner saying so. Never hand-edit generated pages: edit the README (or
+`docs-map.json` for structure/gates) and re-run the sync. Hand-written
+site-only pages without the banner coexist and are never touched.
 
 ## Commands
 
 ```bash
-npm install        # once
-npm start          # dev server on http://localhost:3000
-npm run build      # production build into build/ (fails on broken links)
-npm run serve      # serve the production build locally
-npm run typecheck  # tsc over the theme/component code
+npm install          # once
+npm run sync         # regenerate docs/ from ../README.md + docs-map.json
+npm run sync:check   # CI guard — fails if docs/ is out of date with the README
+npm start            # dev server on http://localhost:3000
+npm run build        # production build into build/ (fails on broken links)
+npm run serve        # serve the production build locally
+npm run typecheck    # tsc over the theme/component code
+node scripts/docs-smoke.mjs   # Playwright smoke of tabs/gating against a served build
 ```
+
+## README → docs sync
+
+`docs-map.json` maps README H2 sections to pages (route, sidebar order,
+optional page gates) and defines the tab-label → platform-value map. The
+README carries invisible HTML-comment markers the script understands:
+
+| Marker | Effect |
+|---|---|
+| `<!-- docs:skip -->` … `<!-- docs:/skip -->` | dropped (README-only matter: TOC, pitch) |
+| `<!-- docs:platforms ios android -->` … `<!-- docs:/platforms -->` | wrapped in `<PlatformSection>` |
+| `<!-- docs:tabs -->` … `<!-- docs:/tabs -->` | run of platform-suffixed H3s → `<PlatformTabs>` |
+| `<!-- docs:tabs fences -->` … `<!-- docs:/tabs -->` | run of code fences (labelled by first-line comment) → `<PlatformTabs>` |
+| ` ```bash npm2yarn ` fence | plain bash block on GitHub; on the site the `@docusaurus/remark-plugin-npm2yarn` plugin turns it into synced npm / yarn / pnpm / bun tabs |
+
+Intra-README anchors are rewritten to cross-page routes; repo-relative file
+links point at the GitHub tree. Marker-free pages are emitted as verbatim
+`.md`; pages using components become `.mdx` with conservative `<`/`{`
+escaping outside code.
+
+Version gates never live in the README (it always documents the latest
+release): confirmed behavior changes land as sidecar overlays in
+`version-overlays/*.json` (`{page, anchor, since, pkg?, previous}`), which the
+sync script merges into `<Version since/until>` branches at generation time.
 
 ## Architecture — ONE docs instance, platform + version as dimensions
 
