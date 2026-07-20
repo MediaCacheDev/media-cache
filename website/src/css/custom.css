@@ -132,37 +132,77 @@ button.mc-selector-group-btn--active::after {
   color: var(--ifm-color-primary);
 }
 
-/* Multi-select rows: checkbox sits beside the row button (a sibling, not a
-   child — inputs can't nest inside buttons). Toggling checkboxes composes an
-   exact platform set; clicking the row label stays single-select. */
+/* Multi-select rows: the checkbox zone sits beside the row button (a sibling,
+   not a child — inputs can't nest inside buttons). Toggling checkboxes
+   composes an exact platform set; clicking the row label stays single-select.
+
+   The checkbox zone and the label button are TWO independent hover targets
+   with a small gap between them, so it's always clear which one is under the
+   pointer. Family (web/hybrid/native) and platform rows share this geometry,
+   so their checkboxes and labels line up despite using different button
+   types. Only left/right padding is set here (longhands) so each row type
+   keeps its own vertical padding + the family divider. */
 .mc-selector-row {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 0.15rem;
+  padding-left: 0.3rem;
+  padding-right: 0.3rem;
 }
 
-.mc-selector-row > .mc-selector-item {
-  flex: 1;
-  min-width: 0;
+/* Checkbox hover zone: a padded pill centered on the box, big enough to be a
+   comfortable hit target and to show its own hover highlight. */
+.mc-selector-checkbox-zone {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.35rem;
+  margin: 0.12rem 0;
+  border-radius: var(--ifm-global-radius, 0.4rem);
+  cursor: pointer;
+}
+
+.mc-selector-checkbox-zone:hover {
+  background: var(--ifm-color-emphasis-200);
+}
+
+/* Empty stand-in for rows without a checkbox — same outer width as the zone
+   (checkbox + its horizontal padding) so their labels align, but inert. */
+.mc-selector-checkbox-spacer {
+  flex: none;
+  width: calc(0.9rem + 0.7rem);
 }
 
 .mc-selector-checkbox {
-  flex: none;
-  width: 0.85rem;
-  height: 0.85rem;
-  margin: 0 0.1rem 0 0.55rem;
+  display: block;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin: 0;
   accent-color: var(--ifm-color-primary);
   cursor: pointer;
 }
 
-/* Group-header rows: keep the divider/typography on the row wrapper. */
-.mc-selector-group.mc-selector-row {
-  align-items: baseline;
+/* The label button is the second hover zone: uniform padding on BOTH row
+   types (overrides Infima's dropdown__link padding and the family button's
+   zero padding) so labels align and the hover pill is consistent. */
+.mc-selector-row > .mc-selector-item {
+  flex: 1;
+  min-width: 0;
+  padding: 0.2rem 0.4rem;
+  margin: 0.12rem 0;
+  border-radius: var(--ifm-global-radius, 0.4rem);
 }
 
-.mc-selector-group.mc-selector-row > .mc-selector-checkbox {
-  align-self: center;
-  margin-left: 0;
+.mc-selector-row > .mc-selector-item:hover {
+  background: var(--ifm-color-emphasis-200);
+}
+
+/* Group-header rows: keep the divider/typography from .mc-selector-group;
+   the row's align-items:stretch lets both zones fill the row height and
+   center their contents (so the checkbox is truly vertically centered). */
+.mc-selector-group.mc-selector-row {
+  align-items: stretch;
 }
 
 /* Package headers keep their literal casing — they are the real npm/pub/

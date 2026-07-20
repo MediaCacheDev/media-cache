@@ -59,16 +59,27 @@ function RowCheckbox({
   entry: SelectorEntry;
   onToggle?: (id: string) => void;
 }): ReactNode {
-  if (!entry.checkbox) return null;
+  // Rows without a checkbox (e.g. "All Platforms") still reserve the column
+  // so their label lines up with every checkboxed row below.
+  if (!entry.checkbox)
+    return <span className="mc-selector-checkbox-spacer" aria-hidden="true" />;
   return (
-    <input
-      type="checkbox"
-      className="mc-selector-checkbox"
-      checked={!!entry.checked}
-      aria-label={`Include ${entry.label} in the platform selection`}
-      onChange={() => onToggle?.(entry.id)}
+    // The <label> is its own hover/click zone (bigger hit target than the
+    // tiny box) and is a sibling of the row button, so hovering the checkbox
+    // vs the label highlights each independently. stopPropagation keeps a
+    // toggle from bubbling into the row's single-select handler.
+    <label
+      className="mc-selector-checkbox-zone"
       onClick={(e) => e.stopPropagation()}
-    />
+    >
+      <input
+        type="checkbox"
+        className="mc-selector-checkbox"
+        checked={!!entry.checked}
+        aria-label={`Include ${entry.label} in the platform selection`}
+        onChange={() => onToggle?.(entry.id)}
+      />
+    </label>
   );
 }
 
