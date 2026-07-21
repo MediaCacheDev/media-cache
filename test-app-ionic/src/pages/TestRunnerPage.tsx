@@ -3089,12 +3089,12 @@ const TestRunnerPage: React.FC = () => {
     // (verdict {seekTarget:22.5, maxTime:13.436, rangeIslands:1}: playback
     // stayed linear). Root cause: createPlayer builds a 0×0 PlayerView; on a
     // zero-size surface the decoder stalls, so after seekTo ExoPlayer never
-    // re-buffers at the new position and never reopens the CacheDataSource at the
+    // re-buffers at the new position and never reopens the MediaCacheDataSource at the
     // seek offset — which is what calls StreamingSession.requestRange (the
     // refetch trigger; there is no explicit onSeek API by design). The
     // seek→refetch path IS correct on a real surface: proven by the native
     // Android E2E VideoPlaybackE2ETest.v1_7_midFileColdSeekJumpsRanges, which
-    // drives the identical CacheDataSource/requestRange path with a real
+    // drives the identical MediaCacheDataSource/requestRange path with a real
     // SurfaceTexture-backed Surface and asserts the ranged jump + sparse islands.
     // Capacitor V1.7 coverage would need the harness to attach a non-zero
     // surface (test-infra), not a fix. Not an event-push case → never gated V7.7.

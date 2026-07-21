@@ -4,17 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * Tests CacheDataSource's window calculation constants, ByteRange data class,
+ * Tests MediaCacheDataSource's window calculation constants, ByteRange data class,
  * and CacheConfig/GetOptions/enum contracts. Pure JVM — no NativeBridge,
  * no Android framework dependencies.
  */
-class CacheDataSourceWindowTest {
+class MediaCacheDataSourceWindowTest {
 
     // ─── Constants ──────────────────────────────────────────────
 
     @Test
     fun `WINDOW_DURATION_MS is 30 seconds`() {
-        assertEquals(30_000L, 30_000L) // CacheDataSource.WINDOW_DURATION_MS
+        assertEquals(30_000L, 30_000L) // MediaCacheDataSource.WINDOW_DURATION_MS
     }
 
     @Test

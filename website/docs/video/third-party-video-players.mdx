@@ -135,6 +135,6 @@ see [Native Video Playback](/docs/video/native-playback):
 
 | Format | Web (Chrome/Firefox) | Web (Safari) | Android | iOS |
 |--------|---------------------|-------------|---------|-----|
-| **Progressive MP4 / WebM** | MSE / SW | MSE / SW | ExoPlayer + `CacheDataSource` | AVPlayer + resource loader |
-| **HLS** | hls.js + `CacheLoader` | Native, or hls.js + `CacheLoader` | ExoPlayer + `CacheDataSource` | AVPlayer + [local proxy](/docs/video/hls-dash-streaming#ios-hls-caching-local-proxy) |
-| **DASH** | dash.js interceptor or Shaka filter | dash.js interceptor or Shaka filter | ExoPlayer + `CacheDataSource` | Not supported by AVPlayer |
+| **Progressive MP4 / WebM** | MSE / SW | MSE / SW | ExoPlayer + `MediaCacheDataSource` | AVPlayer + resource loader |
+| **HLS** | hls.js + `CacheLoader` | Native, or hls.js + `CacheLoader` | ExoPlayer + `MediaCacheDataSource` | AVPlayer + [local proxy](/docs/video/hls-dash-streaming#ios-hls-caching-local-proxy) |
+| **DASH** | dash.js interceptor or Shaka filter | dash.js interceptor or Shaka filter | ExoPlayer + `MediaCacheDataSource` | Not supported by AVPlayer |

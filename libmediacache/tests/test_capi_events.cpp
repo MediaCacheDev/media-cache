@@ -225,7 +225,7 @@ TEST_F(CapiEventsTest, RemoveAfterDestroyIsSafe) {
 }
 
 // mc_get_fetch_ahead_ms exposes the cache-level fetch-ahead default so platform
-// players (iOS preferredForwardBufferDuration, Android CacheDataSource window)
+// players (iOS preferredForwardBufferDuration, Android MediaCacheDataSource window)
 // can inherit it when a per-session override isn't supplied. Built-in = 10s.
 TEST(CapiFetchAheadTest, DefaultIsTenSeconds) {
     fs::path dir = fs::temp_directory_path() / "mc_capi_fetch_ahead_default";

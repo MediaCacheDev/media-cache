@@ -16,7 +16,7 @@ enum CachedVideoPlayerState { idle, initializing, ready, playing, paused, ended,
 /// `<StreamingVideo>`; Capacitor `<media-cache-player playback-mode>`):
 ///
 /// * [streaming] — stream-while-cache. The native player reads through the
-///   cache `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS),
+///   cache `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS),
 ///   downloading ranges on demand while playing. This is the existing default.
 /// * [download] — download-then-play (simple tier). `cache.get()` fully
 ///   downloads the file first, then the **stock** player plays the finished
@@ -131,7 +131,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
 
   /// Download-then-play (simple tier). Fully downloads [url] into the cache via
   /// `cache.get()`, then plays the finished local file with the **stock**
-  /// player — no `CacheDataSource` / resource-loader in the playback path.
+  /// player — no `MediaCacheDataSource` / resource-loader in the playback path.
   ///
   /// Mirrors React Native's `<CachedVideo>` and Capacitor's
   /// `<media-cache-player playback-mode="download">`. Routing the download

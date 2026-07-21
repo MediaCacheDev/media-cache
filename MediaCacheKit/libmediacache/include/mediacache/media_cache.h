@@ -50,7 +50,7 @@ struct VideoPrefetchDefaults {
  * size) — the caller should fall back to a probe-only prefetch in that case.
  *
  * Mirrors the JS `resolveSecondsToBytes()` helper in `mse-session.ts` so that
- * the per-platform adapters (Android CacheDataSource, iOS AVAssetResourceLoader,
+ * the per-platform adapters (Android MediaMediaCacheDataSource, iOS AVAssetResourceLoader,
  * etc.) can apply identical seconds→bytes semantics.
  */
 int64_t resolvePrefetchSecondsToBytes(int64_t prefetchSeconds,

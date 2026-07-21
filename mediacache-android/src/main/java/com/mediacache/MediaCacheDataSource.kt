@@ -10,7 +10,7 @@ import androidx.media3.datasource.DataSpec
 import kotlin.math.max
 import kotlin.math.min
 
-private const val TAG = "CacheDataSource"
+private const val TAG = "MediaCacheDataSource"
 
 /**
  * Create a native streaming session, threading the full per-request option
@@ -19,8 +19,8 @@ private const val TAG = "CacheDataSource"
  * an optional per-call eviction granularity. Falls back to the narrow
  * `createSession` (downloadMode + strategy only) when no options are given.
  *
- * Shared by [CacheDataSourceFactory] (background FULL session) and
- * [CacheDataSource] (read / seek / progressive sessions).
+ * Shared by [MediaCacheDataSourceFactory] (background FULL session) and
+ * [MediaCacheDataSource] (read / seek / progressive sessions).
  */
 internal fun createStreamingSessionNative(
     nativeCachePtr: Long, key: String, url: String, downloadMode: Int,
@@ -54,7 +54,7 @@ internal fun createStreamingSessionNative(
 }
 
 @UnstableApi
-class CacheDataSourceFactory @JvmOverloads constructor(
+class MediaCacheDataSourceFactory @JvmOverloads constructor(
     private val nativeCachePtr: Long,
     private val downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
     private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
@@ -70,7 +70,7 @@ class CacheDataSourceFactory @JvmOverloads constructor(
      */
     private val cacheKey: String? = null
 ) : DataSource.Factory {
-    @Volatile var activeDataSource: CacheDataSource? = null
+    @Volatile var activeDataSource: MediaCacheDataSource? = null
         private set
 
     // Persistent background session for FULL mode — survives seek close/open cycles
@@ -82,7 +82,7 @@ class CacheDataSourceFactory @JvmOverloads constructor(
         private set
 
     override fun createDataSource(): DataSource {
-        val ds = CacheDataSource(nativeCachePtr, downloadMode, cacheStrategy, this,
+        val ds = MediaCacheDataSource(nativeCachePtr, downloadMode, cacheStrategy, this,
                                  streamOptions, evictionGranularity, cacheKey)
         activeDataSource = ds
         return ds
@@ -113,11 +113,11 @@ class CacheDataSourceFactory @JvmOverloads constructor(
 }
 
 @UnstableApi
-class CacheDataSource(
+class MediaCacheDataSource(
     private val nativeCachePtr: Long,
     private val downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
     private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
-    private val factory: CacheDataSourceFactory? = null,
+    private val factory: MediaCacheDataSourceFactory? = null,
     /** Optional per-session streaming option bundle applied to the streamed entry. */
     private val streamOptions: StreamingSessionOptions? = null,
     /** Optional per-call eviction granularity ("chunk" | "video"). */

@@ -12,7 +12,7 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
-import com.mediacache.CacheDataSourceFactory;
+import com.mediacache.MediaCacheDataSourceFactory;
 import com.mediacache.CacheStrategy;
 import com.mediacache.GetOptions;
 import com.mediacache.MediaCache;
@@ -43,7 +43,7 @@ final class CacheVideoAsset extends VideoAsset {
     // into the streaming write/read path so a user-supplied key is honored for video
     // identically to get()/put(). null falls back to the URL (URL-keyed default).
     @Nullable private final String cacheKey;
-    @Nullable private CacheDataSourceFactory dsFactory;
+    @Nullable private MediaCacheDataSourceFactory dsFactory;
     // For HLS/DASH: the per-video member-store factory backing ExoPlayer. Owns a
     // VideoMemberStore (one cache entry per video) closed in destroyBackgroundSession().
     @Nullable private VideoMemberDataSourceFactory videoMemberDsFactory;
@@ -131,7 +131,7 @@ final class CacheVideoAsset extends VideoAsset {
                 streamOptions.getVideoStorageMode(),
                 evictionGranularity,
                 streamOptions.getBitrate());
-        dsFactory = new CacheDataSourceFactory(
+        dsFactory = new MediaCacheDataSourceFactory(
             cachePtr, strategy, cs, sessionOptions, evictionGranularity, cacheKey);
         return new ProgressiveMediaSource.Factory(dsFactory);
     }

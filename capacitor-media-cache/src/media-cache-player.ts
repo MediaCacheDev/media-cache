@@ -14,7 +14,7 @@ const PLAYER_TAG = 'media-cache-player';
  * - `playback-mode="stream"` (default) — **stream-while-cache**. On native
  *   (iOS/Android) the component positions a native AVPlayer / ExoPlayer overlay
  *   at the exact screen coordinates of this element and keeps it in sync with
- *   scrolling and resizing, feeding it from the cache `CacheDataSource` /
+ *   scrolling and resizing, feeding it from the cache `MediaCacheDataSource` /
  *   resource loader. On web, `cache.stream()` drives an embedded `<video>`
  *   (MSE feed or Service-Worker serve-and-fill).
  * - `playback-mode="download"` — **download-then-play** (simple tier). Runs

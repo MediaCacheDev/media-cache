@@ -48,9 +48,9 @@ This optimization is implemented in the shared C++ core, so all platforms (iOS, 
 | Platform | Component | Player | Data Path |
 |----------|-----------|--------|-----------|
 | **iOS** | `cache.playerItem(for:)` | AVPlayer | `AVAssetResourceLoaderDelegate` → BlockingReader → TeeBuffer / RangeStore |
-| **Android** | `cache.dataSourceFactory()` | ExoPlayer | `CacheDataSource` → BlockingReader → TeeBuffer / RangeStore |
+| **Android** | `cache.dataSourceFactory()` | ExoPlayer | `MediaCacheDataSource` → BlockingReader → TeeBuffer / RangeStore |
 | **React Native** | `<StreamingVideo>` | ExoPlayer / AVPlayer | Native views wrapping the above platform integrations |
-| **Flutter** | `CachedVideoPlayer` widget | ExoPlayer / AVPlayer (forked video_player) | `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
+| **Flutter** | `CachedVideoPlayer` widget | ExoPlayer / AVPlayer (forked video_player) | `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
 | **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` (auto-selected) | JS streaming cache → in-memory tee buffer / RangeStore → SourceBuffer (MSE) or SW `206` Range serving (serve-and-fill) |
 
 <PlatformSection platforms="web">
@@ -470,7 +470,7 @@ React Native mirrors the web naming — two components, two tiers:
 | Component | Tier | iOS / Android | Web |
 |-----------|------|---------------|-----|
 | **`<CachedVideo>`** | **Download-then-play** | JS `backend.get()` fully caches the file → local `file://` URI → plain ExoPlayer / AVPlayer (`playbackMode="file"`, no cache data source in the playback path) | `cache.get()` → blob URL in a plain `<video>` |
-| **`<StreamingVideo>`** | **Stream-while-cache** | AVPlayer (`AVAssetResourceLoaderDelegate`) / ExoPlayer (`CacheDataSource`) range-streaming via the C++ session | `cache.stream()` (MSE feed, or SW serve-and-fill) |
+| **`<StreamingVideo>`** | **Stream-while-cache** | AVPlayer (`AVAssetResourceLoaderDelegate`) / ExoPlayer (`MediaCacheDataSource`) range-streaming via the C++ session | `cache.stream()` (MSE feed, or SW serve-and-fill) |
 
 ```tsx
 import { useRef } from "react";
@@ -667,7 +667,7 @@ CachedVideoPlayer(controller: controller)
 controller.dispose();
 ```
 
-The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`cached_video_player_android` / `cached_video_player_avfoundation`). On Android, ExoPlayer reads through a `CacheDataSource` from `mediacache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
+The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`cached_video_player_android` / `cached_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `mediacache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
 
 
 </PlatformSection>

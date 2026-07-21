@@ -15,7 +15,7 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactContext
 import com.facebook.react.uimanager.events.RCTEventEmitter
 import com.mediacache.CacheConfig
-import com.mediacache.CacheDataSourceFactory
+import com.mediacache.MediaCacheDataSourceFactory
 import com.mediacache.MediaCache
 import com.mediacache.CacheStrategy
 import com.mediacache.VideoDownloadMode
@@ -40,7 +40,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     // Explicit adaptive format ("hls" | "dash") from JS; overrides URL-extension
     // sniffing so signed / extensionless manifests still route through VideoMemberStore.
     private var explicitFormat: String? = null
-    // "stream" = cache-backed progressive streaming (CacheDataSource).
+    // "stream" = cache-backed progressive streaming (MediaCacheDataSource).
     // "file"   = plain playback of an already-downloaded local file (no cache
     //            data source in the playback path — used by download-then-play).
     private var playbackMode = "stream"
@@ -165,7 +165,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
      * Detect an adaptive-streaming format from the URL extension (query/fragment
      * stripped): `.m3u8`/`.m3u` → "hls", `.mpd` → "dash", else `null`
      * (progressive). Drives whether the stream path uses the per-video
-     * VideoMemberStore instead of the progressive CacheDataSource.
+     * VideoMemberStore instead of the progressive MediaCacheDataSource.
      */
     private fun detectAdaptiveFormat(url: String): String? {
         val path = url.substringBefore('?').substringBefore('#').lowercase()
@@ -248,7 +248,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         val exo: ExoPlayer
         if (playbackMode == "file") {
             // Download-then-play: `url` is an already-cached local file. Play it
-            // with the default data source — no CacheDataSource in the path.
+            // with the default data source — no MediaCacheDataSource in the path.
             exo = ExoPlayer.Builder(context).build()
             streamCache = null
         } else {
@@ -295,7 +295,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                 // uses it verbatim (not the URL) — honoring a user-supplied
                 // `cacheKey` end-to-end, so writes land under the same key the
                 // CACHE_PROGRESS subscription (and JS) read from.
-                val dsFactory = CacheDataSourceFactory(
+                val dsFactory = MediaCacheDataSourceFactory(
                     mc.getNativePtr(), downloadMode, cacheStrategy, streamOptions,
                     evictionGranularity, currentKey)
                 ExoPlayer.Builder(context)

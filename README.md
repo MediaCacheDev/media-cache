@@ -201,7 +201,7 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
 | Platform | SDK | Player Integration | HTTP Backend |
 |----------|-----|-------------------|--------------|
 | **iOS / macOS** | `MediaCacheKit` (Swift Package) | AVPlayer via `AVAssetResourceLoaderDelegate` | NSURLSession |
-| **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `CacheDataSource` | OkHttp |
+| **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `MediaCacheDataSource` | OkHttp |
 | **Flutter** (Android / iOS) | `flutter_media_cache` + `flutter_cached_video_player` | — | C++ via MethodChannel (delegates to `mediacache-android` / `MediaCacheKit`) |
 | **Flutter** (macOS / Linux / Windows) | `flutter_media_cache` | — | C++ via `dart:ffi` → `libmediacache` |
 | **Desktop** | `libmediacache` (C++17) | Custom | Custom `PlatformHttp` |
@@ -853,7 +853,7 @@ player.prepare()
 player.play()
 ```
 
-The `CacheDataSource` implements ExoPlayer's `DataSource` interface, so every byte the player reads flows through the C++ core. Full mechanism — `open()`/`read()` flow, TeeBuffer/mmap paths, and the progressive sliding window: [Native Video Playback — DataSource & Resource Loader](#native-video-playback--datasource--resource-loader).
+The `MediaCacheDataSource` implements ExoPlayer's `DataSource` interface, so every byte the player reads flows through the C++ core. Full mechanism — `open()`/`read()` flow, TeeBuffer/mmap paths, and the progressive sliding window: [Native Video Playback — DataSource & Resource Loader](#native-video-playback--datasource--resource-loader).
 
 ### C++ / Desktop
 
@@ -7129,9 +7129,9 @@ This optimization is implemented in the shared C++ core, so all platforms (iOS, 
 | Platform | Component | Player | Data Path |
 |----------|-----------|--------|-----------|
 | **iOS** | `cache.playerItem(for:)` | AVPlayer | `AVAssetResourceLoaderDelegate` → BlockingReader → TeeBuffer / RangeStore |
-| **Android** | `cache.dataSourceFactory()` | ExoPlayer | `CacheDataSource` → BlockingReader → TeeBuffer / RangeStore |
+| **Android** | `cache.dataSourceFactory()` | ExoPlayer | `MediaCacheDataSource` → BlockingReader → TeeBuffer / RangeStore |
 | **React Native** | `<StreamingVideo>` | ExoPlayer / AVPlayer | Native views wrapping the above platform integrations |
-| **Flutter** | `CachedVideoPlayer` widget | ExoPlayer / AVPlayer (forked video_player) | `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
+| **Flutter** | `CachedVideoPlayer` widget | ExoPlayer / AVPlayer (forked video_player) | `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
 | **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` (auto-selected) | JS streaming cache → in-memory tee buffer / RangeStore → SourceBuffer (MSE) or SW `206` Range serving (serve-and-fill) |
 
 <!-- docs:platforms web -->
@@ -7544,7 +7544,7 @@ React Native mirrors the web naming — two components, two tiers:
 | Component | Tier | iOS / Android | Web |
 |-----------|------|---------------|-----|
 | **`<CachedVideo>`** | **Download-then-play** | JS `backend.get()` fully caches the file → local `file://` URI → plain ExoPlayer / AVPlayer (`playbackMode="file"`, no cache data source in the playback path) | `cache.get()` → blob URL in a plain `<video>` |
-| **`<StreamingVideo>`** | **Stream-while-cache** | AVPlayer (`AVAssetResourceLoaderDelegate`) / ExoPlayer (`CacheDataSource`) range-streaming via the C++ session | `cache.stream()` (MSE feed, or SW serve-and-fill) |
+| **`<StreamingVideo>`** | **Stream-while-cache** | AVPlayer (`AVAssetResourceLoaderDelegate`) / ExoPlayer (`MediaCacheDataSource`) range-streaming via the C++ session | `cache.stream()` (MSE feed, or SW serve-and-fill) |
 
 ```tsx
 import { useRef } from "react";
@@ -7737,7 +7737,7 @@ CachedVideoPlayer(controller: controller)
 controller.dispose();
 ```
 
-The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`cached_video_player_android` / `cached_video_player_avfoundation`). On Android, ExoPlayer reads through a `CacheDataSource` from `mediacache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
+The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`cached_video_player_android` / `cached_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `mediacache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
 
 <!-- docs:/platforms -->
 
@@ -7900,10 +7900,10 @@ reaches **ExoPlayer** on Android and **AVPlayer** on iOS. The two platforms
 expose opposite interception points, and that asymmetry explains every
 behavioral difference between them.
 
-### Android — `CacheDataSource` *is* the byte path
+### Android — `MediaCacheDataSource` *is* the byte path
 
 ExoPlayer (media3) loads media through a pluggable `DataSource`; MediaCache's
-`CacheDataSource` implements it, so **every byte the player consumes flows
+`MediaCacheDataSource` implements it, so **every byte the player consumes flows
 through the cache**:
 
 - `open(dataSpec)` → translates the player's request into a `requestRange`
@@ -7976,7 +7976,7 @@ Every framework binding reuses this same engine — there is exactly one native
 playback pipeline per platform:
 
 - **React Native** — `<StreamingVideo>` wraps `CachedVideoView`, which uses
-  `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS).
+  `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS).
 - **Flutter** — `CachedVideoPlayerController`'s forked `video_player` plugins
   read through the same two classes.
 - **Ionic / Capacitor** — the [`<media-cache-player>`](#inline-video-player-capacitor--ionic)
@@ -8583,9 +8583,9 @@ see [Native Video Playback](#native-video-playback--datasource--resource-loader)
 
 | Format | Web (Chrome/Firefox) | Web (Safari) | Android | iOS |
 |--------|---------------------|-------------|---------|-----|
-| **Progressive MP4 / WebM** | MSE / SW | MSE / SW | ExoPlayer + `CacheDataSource` | AVPlayer + resource loader |
-| **HLS** | hls.js + `CacheLoader` | Native, or hls.js + `CacheLoader` | ExoPlayer + `CacheDataSource` | AVPlayer + [local proxy](#ios-hls-caching-local-proxy) |
-| **DASH** | dash.js interceptor or Shaka filter | dash.js interceptor or Shaka filter | ExoPlayer + `CacheDataSource` | Not supported by AVPlayer |
+| **Progressive MP4 / WebM** | MSE / SW | MSE / SW | ExoPlayer + `MediaCacheDataSource` | AVPlayer + resource loader |
+| **HLS** | hls.js + `CacheLoader` | Native, or hls.js + `CacheLoader` | ExoPlayer + `MediaCacheDataSource` | AVPlayer + [local proxy](#ios-hls-caching-local-proxy) |
+| **DASH** | dash.js interceptor or Shaka filter | dash.js interceptor or Shaka filter | ExoPlayer + `MediaCacheDataSource` | Not supported by AVPlayer |
 
 ---
 
@@ -8631,7 +8631,7 @@ cache.stream(url, { downloadMode: "progressive" })  // sliding window ahead of p
 
 ### Progressive Window Sizing
 
-On Android, the progressive window size is duration-based rather than a fixed byte count. The `CacheDataSource` calculates the window using a 3-tier fallback:
+On Android, the progressive window size is duration-based rather than a fixed byte count. The `MediaCacheDataSource` calculates the window using a 3-tier fallback:
 
 1. **Duration + total size known** — `windowBytes = (totalSize / durationMs) * 30_000`
 2. **Bitrate estimate only** — `windowBytes = bitrate * 30`
@@ -8751,7 +8751,7 @@ architecturally not applicable on that path (use the alternative noted).
 |---|:--:|:--:|:--:|---|
 | **Web — MSE** (`cache.stream()` + `attach`) | ✅ | ✅ | ✅ | Page-side cache loop bounds fetches to `currentTime + window`. |
 | **Web — Service Worker** (serve-and-fill) | ✅ | ✅ | ⚠️ n/a | The *browser* issues the media element's `Range:` requests; the SW only serves-from-cache + fills misses. There is no page loop to bound a window. Use the MSE path for an exact window. |
-| **Android — ExoPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | ✅ | `CacheDataSource` sits in the byte path, so we compute an exact byte window (`bitrate × seconds`, clamped) and request precisely that far ahead. Cache-level default is honored when no per-session value is set. |
+| **Android — ExoPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | ✅ | `MediaCacheDataSource` sits in the byte path, so we compute an exact byte window (`bitrate × seconds`, clamped) and request precisely that far ahead. Cache-level default is honored when no per-session value is set. |
 | **iOS — AVPlayer** (RN / Flutter / Capacitor / native) | ✅ | ✅ | 🟡 hint | AVPlayer owns buffering; the only knob it exposes is `AVPlayerItem.preferredForwardBufferDuration`, a *hint*. There is no API for an exact byte/seconds window, so `fetchAheadSeconds` is passed as that hint (cache-level default honored when no per-session value is set). |
 | **Flutter desktop** (FFI, no bundled player) | ✅ | ✅ | ✅¹ | No built-in player, but the C++ session honors `fetchAheadSeconds` (`bufferAheadMs`) on `requestForTime`, so a caller-driven session gets an exact window. |
 | **Node** (`createStreamingSession`) | ✅ | ✅ | ✅¹ | Same session-level window as desktop; you drive `requestRange` / `requestForTime` yourself. |
@@ -8760,7 +8760,7 @@ architecturally not applicable on that path (use the alternative noted).
 platform player attached.
 
 **Why iOS is a hint and Android is exact — it's not an omission.** On Android
-our `CacheDataSource` is the thing that actually issues the network reads, so we
+our `MediaCacheDataSource` is the thing that actually issues the network reads, so we
 can (and do) enforce an exact `bitrate × fetchAheadSeconds` byte window. On iOS,
 `AVPlayer` reads through an `AVAssetResourceLoaderDelegate` but keeps ownership
 of *how far ahead* it buffers; the platform's only public control is
@@ -10300,7 +10300,7 @@ Video prefetch is organized as three separate concerns, with consistent naming o
 | **Precache arbitrary files** | Background-download full files at low priority. Not video-specific — goes through the strategy engine, so TTL/eviction/plugins all apply. | `cache.prefetch([url])` | C++ `MediaCache::prefetch()` |
 | **Prefetch first N of a video before playback** | Fetch the first N bytes (or seconds resolved via moov duration) before driving `"prefetching"` → `"prefetchReady"`. | `StreamOptions.prefetchSeconds` / `prefetchBytes` on `cache.stream()` (per-stream; internally `VideoSessionConfig`) with fallback to `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Precedence: stream bytes → stream seconds → cache bytes → cache seconds. | `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Per-session prefetch is a post-create call: `mc_session_prefetch_seconds(session, seconds)` — resolves via moov, calls `requestRange(0, bytes)` internally. |
 | **Download mode during/after prefetch** | `"progressive"` (default): fetch chunks within `bufferAheadMs` of the playhead, idle when buffer is sufficient, resume when playhead advances. `"full"`: start streaming immediately AND continue downloading the entire file in the background; does **not** block playback. | `StreamOptions.downloadMode` on `cache.stream()` (per-stream; internally `VideoSessionConfig`) / `MediaCacheConfig.videoPrefetch.downloadMode` (cache default). | C API session-creation `download_mode: MC_DOWNLOAD_MODE_PROGRESSIVE \| MC_DOWNLOAD_MODE_FULL \| MC_DOWNLOAD_MODE_DEFAULT`, plus cache-level `mc_config_t.default_download_mode`. |
-| **Playback buffer size (fetch-ahead window)** | How far ahead of the playhead to keep cached during active streaming. | Per-session `StreamingSessionOptions.fetchAheadSeconds` (seconds; web `StreamOptions.fetchAheadSeconds`), falling back to `MediaCacheConfig.videoPrefetch.fetchAheadSeconds` (seconds). Wired to MSE's `StreamingCacheConfig.prefetchWindowMs` (converted seconds→ms at the entry point). | Per-session `fetchAheadSeconds` (seconds) → C-API `mc_get_options_t.fetch_ahead_seconds` → C++ `StreamingConfig.prefetchWindowMs` (×1000), falling back to the cache-level `mc_config_t.fetch_ahead_seconds`. Android `CacheDataSource` window derives from `fetchAheadSeconds`; iOS maps it to `AVPlayerItem.preferredForwardBufferDuration`. **Default: 10s** on web/C++/Android. |
+| **Playback buffer size (fetch-ahead window)** | How far ahead of the playhead to keep cached during active streaming. | Per-session `StreamingSessionOptions.fetchAheadSeconds` (seconds; web `StreamOptions.fetchAheadSeconds`), falling back to `MediaCacheConfig.videoPrefetch.fetchAheadSeconds` (seconds). Wired to MSE's `StreamingCacheConfig.prefetchWindowMs` (converted seconds→ms at the entry point). | Per-session `fetchAheadSeconds` (seconds) → C-API `mc_get_options_t.fetch_ahead_seconds` → C++ `StreamingConfig.prefetchWindowMs` (×1000), falling back to the cache-level `mc_config_t.fetch_ahead_seconds`. Android `MediaCacheDataSource` window derives from `fetchAheadSeconds`; iOS maps it to `AVPlayerItem.preferredForwardBufferDuration`. **Default: 10s** on web/C++/Android. |
 
 Cache-level `videoPrefetch` defaults (`downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`) are configurable in every SDK — web `MediaCacheConfig.videoPrefetch`, RN/Capacitor config `videoPrefetch`, Flutter `CacheConfig.videoPrefetch`, Swift/Kotlin `videoPrefetch`/`VideoPrefetchConfig`. A per-session `StreamingSessionOptions` field always wins; when unset, the C++ core (`makeStreamingSession`) and the web SW/MSE paths fall back to the cache-level default, then to the 10s floor.
 
@@ -10983,7 +10983,7 @@ media-cache/
 ├── mediacache-android/         Android library (Kotlin + JNI)
 │   └── src/main/
 │       ├── cpp/                  JNI bridge + OkHttp platform HTTP
-│       └── java/com/mediacache/  Kotlin API, ExoPlayer CacheDataSource
+│       └── java/com/mediacache/  Kotlin API, ExoPlayer MediaCacheDataSource
 │
 ├── packages/
 │   └── media-cache/            Main npm package (single monolith)
@@ -11053,7 +11053,7 @@ media-cache/
 │
 ├── cached_video_player_android/   Forked video_player_android with cache support
 │   ├── lib/src/                   CachedAndroidVideoPlayer (Pigeon-generated)
-│   └── android/                   CacheVideoAsset + CacheDataSourceFactory integration
+│   └── android/                   CacheVideoAsset + MediaCacheDataSourceFactory integration
 │
 ├── cached_video_player_avfoundation/  Forked video_player_avfoundation with cache support
 │   ├── lib/src/                   CachedAVFoundationVideoPlayer (Pigeon-generated)

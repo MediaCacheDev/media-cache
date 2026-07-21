@@ -20,7 +20,7 @@ import androidx.media3.exoplayer.ExoPlayer
 @UnstableApi
 class ProgressiveBufferController(
     private val player: ExoPlayer,
-    private val factory: CacheDataSourceFactory,
+    private val factory: MediaCacheDataSourceFactory,
     private val cache: MediaCache,
     private val key: String,
 ) {
@@ -77,7 +77,7 @@ class ProgressiveBufferController(
         }
     }
 
-    private fun calibrateWindowIfNeeded(ds: CacheDataSource?) {
+    private fun calibrateWindowIfNeeded(ds: MediaCacheDataSource?) {
         if (windowCalibrated || ds == null) return
         val durationMs = player.duration
         if (durationMs <= 0) return
@@ -125,27 +125,27 @@ class ProgressiveBufferController(
         return totalBps
     }
 
-    private fun getEffectiveWindowBytes(ds: CacheDataSource): Long {
+    private fun getEffectiveWindowBytes(ds: MediaCacheDataSource): Long {
         val durationMs = player.duration
         val fileTotalSize = ds.currentTotalSize
 
         // Tier 1: exact calculation from file size + duration
         if (durationMs > 0 && fileTotalSize > 0) {
             val bytesPerMs = fileTotalSize.toDouble() / durationMs
-            return (bytesPerMs * CacheDataSource.WINDOW_DURATION_MS).toLong()
-                .coerceIn(CacheDataSource.MIN_WINDOW_BYTES, CacheDataSource.MAX_WINDOW_BYTES)
+            return (bytesPerMs * MediaCacheDataSource.WINDOW_DURATION_MS).toLong()
+                .coerceIn(MediaCacheDataSource.MIN_WINDOW_BYTES, MediaCacheDataSource.MAX_WINDOW_BYTES)
         }
 
         // Tier 2: container bitrate
         val bitrateEstimate = estimateBitrateFromPlayer()
         if (bitrateEstimate > 0) {
             val bytesPerMs = bitrateEstimate / 8.0 / 1000.0
-            return (bytesPerMs * CacheDataSource.WINDOW_DURATION_MS).toLong()
-                .coerceIn(CacheDataSource.MIN_WINDOW_BYTES, CacheDataSource.MAX_WINDOW_BYTES)
+            return (bytesPerMs * MediaCacheDataSource.WINDOW_DURATION_MS).toLong()
+                .coerceIn(MediaCacheDataSource.MIN_WINDOW_BYTES, MediaCacheDataSource.MAX_WINDOW_BYTES)
         }
 
         // Tier 3: fixed fallback
-        return CacheDataSource.DEFAULT_WINDOW_BYTES
+        return MediaCacheDataSource.DEFAULT_WINDOW_BYTES
     }
 
     companion object {

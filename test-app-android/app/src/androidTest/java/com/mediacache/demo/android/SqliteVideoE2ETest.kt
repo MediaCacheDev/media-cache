@@ -15,7 +15,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mediacache.CacheConfig
-import com.mediacache.CacheDataSourceFactory
+import com.mediacache.MediaCacheDataSourceFactory
 import com.mediacache.MediaCache
 import com.mediacache.ProactiveSweepConfig
 import com.mediacache.StreamingSessionOptions
@@ -289,7 +289,7 @@ class SqliteVideoE2ETest {
     private fun fullyCache(cache: MediaCache, url: String, totalBytes: Long) {
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
+        ) as MediaCacheDataSourceFactory
         val s = PlayerSession(factory, url)
         s.awaitPlayback(1_000)
         waitUntil(60_000, "FULL download complete (${cache.cachedBytes(url)}/$totalBytes)") {
@@ -433,7 +433,7 @@ class SqliteVideoE2ETest {
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL,
             options = StreamingSessionOptions(evictionGranularity = "chunk"),
-        ) as CacheDataSourceFactory
+        ) as MediaCacheDataSourceFactory
         val s = PlayerSession(factory, url)
         s.awaitPlayback(2_000)
 

@@ -14,7 +14,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mediacache.CacheConfig
-import com.mediacache.CacheDataSourceFactory
+import com.mediacache.MediaCacheDataSourceFactory
 import com.mediacache.MediaCache
 import com.mediacache.ProgressiveBufferController
 import com.mediacache.StreamingSessionOptions
@@ -38,7 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * V1 / V3 / V4 / V5) — real ExoPlayer decode against the Node test-server's
  * ffmpeg fixtures (`make start-test-server`, reached via 10.0.2.2:4567).
  *
- * Unlike CacheDataSourceInstrumentedTest (byte-level DataSource reads against
+ * Unlike MediaCacheDataSourceInstrumentedTest (byte-level DataSource reads against
  * MockWebServer), every test here proves *playback liveness*: ExoPlayer
  * decodes onto a headless SurfaceTexture and the playhead must advance
  * without a PlaybackException. Server-side truth comes from the test-server
@@ -268,7 +268,7 @@ class VideoPlaybackE2ETest {
     private fun fullyCache(url: String, totalBytes: Long) {
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
+        ) as MediaCacheDataSourceFactory
         val s = PlayerSession(factory, url)
         s.awaitPlayback(1_000)
         waitUntil(60_000, "FULL download complete (${cache.cachedBytes(url)}/$totalBytes)") {
@@ -404,7 +404,7 @@ class VideoPlaybackE2ETest {
         val url = media(LONG, "?__throttle_kbps=2000")
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.PROGRESSIVE
-        ) as CacheDataSourceFactory
+        ) as MediaCacheDataSourceFactory
 
         val s = PlayerSession(factory, url)
         val controller = ProgressiveBufferController(
@@ -446,7 +446,7 @@ class VideoPlaybackE2ETest {
         val url = media(LONG)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
+        ) as MediaCacheDataSourceFactory
 
         val s = PlayerSession(factory, url)
         s.awaitPlayback(1_000)

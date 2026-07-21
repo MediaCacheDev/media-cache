@@ -21,7 +21,7 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.mediacache.CacheConfig
-import com.mediacache.CacheDataSourceFactory
+import com.mediacache.MediaCacheDataSourceFactory
 import com.mediacache.CacheStrategy
 import com.mediacache.CachedMedia
 import com.mediacache.applyBitrate
@@ -1536,7 +1536,7 @@ class MediaCachePlugin : Plugin() {
         val isBehind = call.getString("playerPosition") == "behind"
         // Download-then-play (simple tier): caller already ran get(); `localSrc`
         // is the finished local file. Play it with a plain ExoPlayer (default
-        // data source) — no CacheDataSourceFactory — while reusing the same
+        // data source) — no MediaCacheDataSourceFactory — while reusing the same
         // overlay (hole-punch) stacking as streaming.
         val isDownload = call.getString("playbackMode") == "download"
         val localSrc = call.getString("localSrc")
@@ -1577,7 +1577,7 @@ class MediaCachePlugin : Plugin() {
         )
         // Adaptive-streaming format: explicit `options.format` ("hls" | "dash")
         // wins over URL-extension sniffing (signed manifest URLs often have no
-        // .m3u8/.mpd extension). null → progressive (CacheDataSource).
+        // .m3u8/.mpd extension). null → progressive (MediaCacheDataSource).
         val adaptiveFormat = if (isDownload) null else
             (opts?.optString("format", "")?.ifEmpty { null } ?: detectAdaptiveFormat(url))
 
@@ -1629,7 +1629,7 @@ class MediaCachePlugin : Plugin() {
                         prepare()
                     }
             } else {
-                val factory = CacheDataSourceFactory(
+                val factory = MediaCacheDataSourceFactory(
                     cache.getNativePtr(), strategy, cacheStrategy, streamOptions,
                     evictionGranularity, cacheKey)
                 ExoPlayer.Builder(context)

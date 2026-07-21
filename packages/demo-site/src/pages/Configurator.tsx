@@ -1270,7 +1270,7 @@ public:
     choices: [
       { id: "none", label: "None", isDefault: true },
       { id: "avplayer", label: "AVPlayer (iOS)", description: "AVAssetResourceLoaderDelegate" },
-      { id: "exoplayer", label: "ExoPlayer (Android)", description: "CacheDataSource integration" },
+      { id: "exoplayer", label: "ExoPlayer (Android)", description: "MediaCacheDataSource integration" },
       { id: "custom-video", label: "Custom Player", description: "Use StreamingSession API" },
     ],
   },

@@ -5,7 +5,7 @@
 //
 //  On iOS the sliding fetch-ahead window is expressed to AVPlayer via
 //  `AVPlayerItem.preferredForwardBufferDuration` (a hint — the platform doesn't
-//  expose an exact byte window like Android's CacheDataSource). These tests pin
+//  expose an exact byte window like Android's MediaCacheDataSource). These tests pin
 //  the resolution order without touching the network: constructing a player item
 //  only wires the resource-loader delegate; no bytes are fetched until playback.
 //

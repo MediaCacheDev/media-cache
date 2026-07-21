@@ -1458,7 +1458,7 @@ export interface MediaCachePlugin {
     /**
      * Which playback tier the native player runs:
      * - `'stream'` (default) — stream-while-cache. The player is fed from the
-     *   cache `CacheDataSource` / resource loader and plays progressively while
+     *   cache `MediaCacheDataSource` / resource loader and plays progressively while
      *   downloading.
      * - `'download'` — download-then-play. The caller has already run
      *   `MediaCache.get()` to fully download the file and passes its local path

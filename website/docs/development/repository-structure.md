@@ -20,7 +20,7 @@ media-cache/
 ├── mediacache-android/         Android library (Kotlin + JNI)
 │   └── src/main/
 │       ├── cpp/                  JNI bridge + OkHttp platform HTTP
-│       └── java/com/mediacache/  Kotlin API, ExoPlayer CacheDataSource
+│       └── java/com/mediacache/  Kotlin API, ExoPlayer MediaCacheDataSource
 │
 ├── packages/
 │   └── media-cache/            Main npm package (single monolith)
@@ -90,7 +90,7 @@ media-cache/
 │
 ├── cached_video_player_android/   Forked video_player_android with cache support
 │   ├── lib/src/                   CachedAndroidVideoPlayer (Pigeon-generated)
-│   └── android/                   CacheVideoAsset + CacheDataSourceFactory integration
+│   └── android/                   CacheVideoAsset + MediaCacheDataSourceFactory integration
 │
 ├── cached_video_player_avfoundation/  Forked video_player_avfoundation with cache support
 │   ├── lib/src/                   CachedAVFoundationVideoPlayer (Pigeon-generated)

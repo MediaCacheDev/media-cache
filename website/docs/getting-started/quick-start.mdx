@@ -656,7 +656,7 @@ player.prepare()
 player.play()
 ```
 
-The `CacheDataSource` implements ExoPlayer's `DataSource` interface, so every byte the player reads flows through the C++ core. Full mechanism — `open()`/`read()` flow, TeeBuffer/mmap paths, and the progressive sliding window: [Native Video Playback — DataSource & Resource Loader](/docs/video/native-playback).
+The `MediaCacheDataSource` implements ExoPlayer's `DataSource` interface, so every byte the player reads flows through the C++ core. Full mechanism — `open()`/`read()` flow, TeeBuffer/mmap paths, and the progressive sliding window: [Native Video Playback — DataSource & Resource Loader](/docs/video/native-playback).
 
 </TabItem>
 <TabItem value="desktop" label="C++ / Desktop">

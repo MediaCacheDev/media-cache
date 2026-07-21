@@ -1210,7 +1210,7 @@ class MediaCache private constructor(nativePtr: Long) {
         cacheKey: String? = null
     ): DataSource.Factory {
         checkNotDestroyed()
-        return CacheDataSourceFactory(
+        return MediaCacheDataSourceFactory(
             nativePtr, downloadMode, strategy,
             options, options?.evictionGranularity, cacheKey
         )

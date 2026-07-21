@@ -21,13 +21,13 @@ import java.io.File
 
 @UnstableApi
 @RunWith(AndroidJUnit4::class)
-class CacheDataSourceInstrumentedTest {
+class MediaCacheDataSourceInstrumentedTest {
 
     private lateinit var server: MockWebServer
     private lateinit var cache: MediaCache
     private lateinit var basePath: String
 
-    private val smallBody = "Hello-CacheDataSource-Test-Body!"  // 32 bytes
+    private val smallBody = "Hello-MediaCacheDataSource-Test-Body!"  // 32 bytes
     private val mediumBody = ByteArray(64 * 1024) { (it % 256).toByte() }  // 64KB deterministic
 
     @Before
@@ -63,7 +63,7 @@ class CacheDataSourceInstrumentedTest {
         server.enqueue(MockResponse().setBody(body).setResponseCode(200))
     }
 
-    private fun readAll(ds: CacheDataSource, bufSize: Int = 8192): ByteArray {
+    private fun readAll(ds: MediaCacheDataSource, bufSize: Int = 8192): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(bufSize)
         while (true) {
@@ -82,8 +82,8 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
-        val ds = factory.createDataSource() as CacheDataSource
+        ) as MediaCacheDataSourceFactory
+        val ds = factory.createDataSource() as MediaCacheDataSource
 
         val uri = Uri.parse(url())
         val spec = DataSpec(uri)
@@ -103,8 +103,8 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.PROGRESSIVE
-        ) as CacheDataSourceFactory
-        val ds = factory.createDataSource() as CacheDataSource
+        ) as MediaCacheDataSourceFactory
+        val ds = factory.createDataSource() as MediaCacheDataSource
 
         val spec = DataSpec(Uri.parse(url()))
         ds.open(spec)
@@ -122,8 +122,8 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(smallBody)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
-        val ds = factory.createDataSource() as CacheDataSource
+        ) as MediaCacheDataSourceFactory
+        val ds = factory.createDataSource() as MediaCacheDataSource
 
         ds.open(DataSpec(Uri.parse(url())))
         readAll(ds) // consume everything
@@ -143,8 +143,8 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(smallBody)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
-        val ds = factory.createDataSource() as CacheDataSource
+        ) as MediaCacheDataSourceFactory
+        val ds = factory.createDataSource() as MediaCacheDataSource
 
         val uri = Uri.parse(url("/asset.mp4"))
         ds.open(DataSpec(uri))
@@ -162,8 +162,8 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(smallBody)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
-        val ds = factory.createDataSource() as CacheDataSource
+        ) as MediaCacheDataSourceFactory
+        val ds = factory.createDataSource() as MediaCacheDataSource
 
         ds.open(DataSpec(Uri.parse(url())))
         ds.close()
@@ -183,14 +183,14 @@ class CacheDataSourceInstrumentedTest {
         // First, cache the full file
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
-        val ds1 = factory.createDataSource() as CacheDataSource
+        ) as MediaCacheDataSourceFactory
+        val ds1 = factory.createDataSource() as MediaCacheDataSource
         ds1.open(DataSpec(Uri.parse(url())))
         readAll(ds1)
         ds1.close()
 
         // Now open at offset 1024 — should read from cached data
-        val ds2 = factory.createDataSource() as CacheDataSource
+        val ds2 = factory.createDataSource() as MediaCacheDataSource
         val offset = 1024L
         val spec = DataSpec(Uri.parse(url()), offset, C.LENGTH_UNSET.toLong())
         val returned = ds2.open(spec)
@@ -210,8 +210,8 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
-        val ds = factory.createDataSource() as CacheDataSource
+        ) as MediaCacheDataSourceFactory
+        val ds = factory.createDataSource() as MediaCacheDataSource
 
         val wantLen = 4096L
         val spec = DataSpec(Uri.parse(url()), 0, wantLen)
@@ -234,22 +234,22 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
+        ) as MediaCacheDataSourceFactory
 
         // First open: cache the file
-        val ds1 = factory.createDataSource() as CacheDataSource
+        val ds1 = factory.createDataSource() as MediaCacheDataSource
         ds1.open(DataSpec(Uri.parse(url())))
         readAll(ds1)
         ds1.close()
 
         // Second open at different offset — no new server response needed
-        val ds2 = factory.createDataSource() as CacheDataSource
+        val ds2 = factory.createDataSource() as MediaCacheDataSource
         ds2.open(DataSpec(Uri.parse(url()), 2048, 1024))
         val data2 = readAll(ds2)
         ds2.close()
 
         // Third open at yet another offset
-        val ds3 = factory.createDataSource() as CacheDataSource
+        val ds3 = factory.createDataSource() as MediaCacheDataSource
         ds3.open(DataSpec(Uri.parse(url()), 0, 512))
         val data3 = readAll(ds3)
         ds3.close()
@@ -267,11 +267,11 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
+        ) as MediaCacheDataSourceFactory
 
         assertEquals("bgSessionPtr should be 0 before open", 0L, factory.bgSessionPtr)
 
-        val ds = factory.createDataSource() as CacheDataSource
+        val ds = factory.createDataSource() as MediaCacheDataSource
         ds.open(DataSpec(Uri.parse(url())))
 
         assertTrue("bgSessionPtr should be non-zero after open", factory.bgSessionPtr != 0L)
@@ -286,15 +286,15 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
+        ) as MediaCacheDataSourceFactory
 
-        val ds1 = factory.createDataSource() as CacheDataSource
+        val ds1 = factory.createDataSource() as MediaCacheDataSource
         ds1.open(DataSpec(Uri.parse(url())))
         val ptr1 = factory.bgSessionPtr
         ds1.close()
 
         // Reopen same key — bg session should be reused
-        val ds2 = factory.createDataSource() as CacheDataSource
+        val ds2 = factory.createDataSource() as MediaCacheDataSource
         ds2.open(DataSpec(Uri.parse(url())))
         val ptr2 = factory.bgSessionPtr
         ds2.close()
@@ -308,8 +308,8 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
-        val ds = factory.createDataSource() as CacheDataSource
+        ) as MediaCacheDataSourceFactory
+        val ds = factory.createDataSource() as MediaCacheDataSource
         ds.open(DataSpec(Uri.parse(url())))
         assertTrue(factory.bgSessionPtr != 0L)
         ds.close()
@@ -328,10 +328,10 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
+        ) as MediaCacheDataSourceFactory
 
         // First read — fetches from network
-        val ds1 = factory.createDataSource() as CacheDataSource
+        val ds1 = factory.createDataSource() as MediaCacheDataSource
         ds1.open(DataSpec(Uri.parse(url())))
         val data1 = readAll(ds1)
         ds1.close()
@@ -341,7 +341,7 @@ class CacheDataSourceInstrumentedTest {
         assertEquals("Should have made exactly 1 request", 1, server.requestCount)
 
         // Second read — no response enqueued, must come from cache
-        val ds2 = factory.createDataSource() as CacheDataSource
+        val ds2 = factory.createDataSource() as MediaCacheDataSource
         ds2.open(DataSpec(Uri.parse(url())))
         val data2 = readAll(ds2)
         ds2.close()
@@ -358,8 +358,8 @@ class CacheDataSourceInstrumentedTest {
 
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
-        val ds = factory.createDataSource() as CacheDataSource
+        ) as MediaCacheDataSourceFactory
+        val ds = factory.createDataSource() as MediaCacheDataSource
 
         ds.open(DataSpec(Uri.parse(url("/exact.bin"))))
         val data = readAll(ds)
@@ -379,8 +379,8 @@ class CacheDataSourceInstrumentedTest {
 
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.PROGRESSIVE
-        ) as CacheDataSourceFactory
-        val ds = factory.createDataSource() as CacheDataSource
+        ) as MediaCacheDataSourceFactory
+        val ds = factory.createDataSource() as MediaCacheDataSource
 
         ds.open(DataSpec(Uri.parse(url("/large.bin"))))
         val data = readAll(ds)
@@ -430,8 +430,8 @@ class CacheDataSourceInstrumentedTest {
 
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL
-        ) as CacheDataSourceFactory
-        val ds = factory.createDataSource() as CacheDataSource
+        ) as MediaCacheDataSourceFactory
+        val ds = factory.createDataSource() as MediaCacheDataSource
         ds.addTransferListener(listener)
 
         ds.open(DataSpec(Uri.parse(url())))
@@ -488,9 +488,9 @@ class CacheDataSourceInstrumentedTest {
         enqueueBody(mediumBody)
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.PROGRESSIVE
-        ) as CacheDataSourceFactory
+        ) as MediaCacheDataSourceFactory
 
-        val ds = factory.createDataSource() as CacheDataSource
+        val ds = factory.createDataSource() as MediaCacheDataSource
         ds.open(DataSpec(Uri.parse(url())))
 
         assertEquals("PROGRESSIVE should not create bg session", 0L, factory.bgSessionPtr)

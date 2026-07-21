@@ -100,7 +100,7 @@ extension MediaCache {
         // cache-level `fetchAheadSeconds` (bufferAheadMs). We skip the built-in
         // 10s default so AVPlayer keeps its automatic behaviour unless the app
         // deliberately configured a different window (mirrors Android, where the
-        // cache-level default now drives CacheDataSource's byte window too).
+        // cache-level default now drives MediaCacheDataSource's byte window too).
         if let fetchAheadSeconds = options?.fetchAheadSeconds, fetchAheadSeconds > 0 {
             item.preferredForwardBufferDuration = TimeInterval(fetchAheadSeconds)
         } else {

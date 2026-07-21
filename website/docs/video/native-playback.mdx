@@ -15,10 +15,10 @@ reaches **ExoPlayer** on Android and **AVPlayer** on iOS. The two platforms
 expose opposite interception points, and that asymmetry explains every
 behavioral difference between them.
 
-## Android — `CacheDataSource` *is* the byte path
+## Android — `MediaCacheDataSource` *is* the byte path
 
 ExoPlayer (media3) loads media through a pluggable `DataSource`; MediaCache's
-`CacheDataSource` implements it, so **every byte the player consumes flows
+`MediaCacheDataSource` implements it, so **every byte the player consumes flows
 through the cache**:
 
 - `open(dataSpec)` → translates the player's request into a `requestRange`
@@ -91,7 +91,7 @@ Every framework binding reuses this same engine — there is exactly one native
 playback pipeline per platform:
 
 - **React Native** — `<StreamingVideo>` wraps `CachedVideoView`, which uses
-  `CacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS).
+  `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS).
 - **Flutter** — `CachedVideoPlayerController`'s forked `video_player` plugins
   read through the same two classes.
 - **Ionic / Capacitor** — the [`<media-cache-player>`](/docs/video/inline-video-player)

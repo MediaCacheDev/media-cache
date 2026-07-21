@@ -110,7 +110,7 @@ native player:
 
 | `playback-mode` | Tier | What happens |
 |---|---|---|
-| `"stream"` (default) | stream-while-cache | Native overlay player fed by the cache `CacheDataSource` / resource loader — plays progressively while downloading. On web (no native layer), `cache.stream()` drives an embedded `<video>` (MSE or Service-Worker serve-and-fill). |
+| `"stream"` (default) | stream-while-cache | Native overlay player fed by the cache `MediaCacheDataSource` / resource loader — plays progressively while downloading. On web (no native layer), `cache.stream()` drives an embedded `<video>` (MSE or Service-Worker serve-and-fill). |
 | `"download"` | download-then-play | Runs `cache.get()` to fully download the file first, then hands the finished local file to the **same native overlay player** with no cache data source / resource loader in the playback path. Decoupled → instant/exact seek. On web (no native layer), the embedded `<video>` plays the local blob directly. |
 
 > Prefer a plain WebView `<video>` instead? Call `MediaCache.get(...)` yourself

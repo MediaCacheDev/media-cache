@@ -60,7 +60,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.mediacache.ByteRange
-import com.mediacache.CacheDataSourceFactory
+import com.mediacache.MediaCacheDataSourceFactory
 import com.mediacache.CacheStats
 import com.mediacache.GetOptions
 import com.mediacache.MediaCache
@@ -119,7 +119,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
     // ── Player + engines ──
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var bufferController by remember { mutableStateOf<ProgressiveBufferController?>(null) }
-    var streamFactory by remember { mutableStateOf<CacheDataSourceFactory?>(null) }
+    var streamFactory by remember { mutableStateOf<MediaCacheDataSourceFactory?>(null) }
     var hlsFactory by remember { mutableStateOf<VideoMemberDataSourceFactory?>(null) }
 
     // ── Playback + stats state ──
@@ -206,7 +206,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                     downloadMode = downloadMode,
                     options = options,
                     cacheKey = cacheKey,
-                ) as CacheDataSourceFactory
+                ) as MediaCacheDataSourceFactory
                 streamFactory = factory
                 val exo = ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
