@@ -893,6 +893,15 @@ class GetOptions {
   /// HLS/DASH seconds, warm via [MediaCache.warmVideoSection] instead.
   final SecondsRange? rangeSeconds;
 
+  /// Change-detection **re-render stamp** written onto the entry (web
+  /// `version`); `null` = unset. Not a version store and not part of the cache
+  /// key — the C++ core persists it via `applyRequestDefaultsToEntry` on every
+  /// resolve (hit or download), and the read side derives a stamp (ETag →
+  /// version → size) so reactive consumers re-render when the bytes change.
+  /// Full native parity with put(): accepted on both `get()` and `put()`. Use
+  /// a distinct [cacheKey] for genuinely different variants.
+  final String? version;
+
   const GetOptions({
     this.strategy = CacheStrategy.cacheFirst,
     this.ttl,
@@ -907,6 +916,7 @@ class GetOptions {
     this.priority = DownloadPriority.normal,
     this.range,
     this.rangeSeconds,
+    this.version,
   });
 }
 
@@ -966,6 +976,7 @@ class StreamingSessionOptions extends GetOptions {
     super.retry,
     super.pinned = false,
     super.priority = DownloadPriority.normal,
+    super.version,
     this.downloadMode = VideoDownloadMode.progressive,
     this.prefetchBytes = 0,
     this.prefetchSeconds = 0,

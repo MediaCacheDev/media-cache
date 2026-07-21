@@ -480,6 +480,7 @@ class MediaCache {
     optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
 
     Pointer<Utf8>? cacheKeyPtr;
+    Pointer<Utf8>? versionPtr;
     final tagPtrs = <Pointer<Utf8>>[];
     Pointer<Pointer<Utf8>>? tagsArray;
     final hkPtrs = <Pointer<Utf8>>[];
@@ -553,6 +554,15 @@ class MediaCache {
       // when no byte range is given — `mc_get` resolves it via the moov.
       optsPtr.ref.rangeFromSec = opts.rangeSeconds?.fromSec ?? -1.0;
       optsPtr.ref.rangeToSec = opts.rangeSeconds?.toSec ?? -1.0;
+      // Change-detection re-render stamp — accepted on get() for full parity
+      // with put(); the C++ core writes it onto the entry on every resolve.
+      // Freed in the finally block below.
+      if (opts.version != null) {
+        versionPtr = opts.version!.toNativeUtf8();
+        optsPtr.ref.version = versionPtr;
+      } else {
+        optsPtr.ref.version = nullptr;
+      }
 
       final result = b.get(_native, urlPtr, optsPtr);
 
@@ -584,6 +594,7 @@ class MediaCache {
     } finally {
       calloc.free(urlPtr);
       if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
+      if (versionPtr != null) calloc.free(versionPtr);
       for (final p in tagPtrs) calloc.free(p);
       if (tagsArray != null) calloc.free(tagsArray);
       for (final p in hkPtrs) calloc.free(p);
