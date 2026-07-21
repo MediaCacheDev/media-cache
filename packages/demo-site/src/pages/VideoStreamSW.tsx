@@ -254,6 +254,7 @@ export function VideoStreamSWPage() {
         <video
           ref={videoRef}
           controls
+          muted
           playsInline
           style={{
             width: "100%",

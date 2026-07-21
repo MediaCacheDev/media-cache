@@ -255,6 +255,9 @@ const VideoPage: React.FC = () => {
         playbackMode: effectiveTier,
         playerPosition: 'overlay',
         localSrc,
+        // Muted by default — this demo asserts caching/streaming behaviour, not
+        // audio, and keeps parity with the muted TestRunner e2e harness.
+        muted: true,
         options,
       });
 

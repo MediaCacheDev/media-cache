@@ -254,6 +254,9 @@ class SqliteVideoE2ETest {
                     builder.setTrackSelector(ts)
                 }
                 player = builder.build()
+                // Silence playback — asserts decode liveness + cache ranges, not
+                // audio. Mirrors the muted harnesses on the other frameworks.
+                player.volume = 0f
                 player.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         errors.add(error)

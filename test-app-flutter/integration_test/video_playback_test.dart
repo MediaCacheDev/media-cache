@@ -315,6 +315,10 @@ Future<T> _withVideo<T>(
   });
   try {
     await controller.initialize();
+    // Silence playback for e2e — these tests assert cache/playback *events* and
+    // byte ranges, never audio. Mirrors the muted `<video>` on web, `isMuted`
+    // on the iOS/Swift harness, and the `muted` prop on the RN/Ionic harnesses.
+    await controller.setVolume(0);
     controller.play();
     return await driver(events, controller);
   } finally {

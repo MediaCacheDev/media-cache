@@ -223,6 +223,10 @@ class VideoPlaybackE2ETest {
                     builder.setTrackSelector(ts)
                 }
                 player = builder.build()
+                // Silence playback — these tests assert decode/playback liveness
+                // and cache byte ranges, never audio. Mirrors the muted harnesses
+                // on web (`video.muted`), iOS (`isMuted`), RN, Ionic and Flutter.
+                player.volume = 0f
                 player.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         errors.add(error)

@@ -194,6 +194,9 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     });
 
     await controller.initialize();
+    // Muted by default — this demo screen asserts caching/streaming behaviour,
+    // not audio, and keeps parity with the muted e2e harness.
+    await controller.setVolume(0);
     controller.play();
 
     if (!mounted) {

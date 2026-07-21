@@ -174,6 +174,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                         try { cache.getBlocking(url, GetOptions(cacheKey = cacheKey)) } catch (_: Exception) { null }
                     } ?: return@launch
                     player = ExoPlayer.Builder(context).build().apply {
+                        volume = 0f // muted by default — demo asserts caching, not audio
                         setMediaItem(MediaItem.fromUri(entry.src))
                         playWhenReady = true
                         prepare()
@@ -189,6 +190,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                     .applyBitrate(context, bitrate.toOption())
                     .build()
                     .apply {
+                        volume = 0f // muted by default — demo asserts caching, not audio
                         setMediaItem(MediaItem.fromUri(url))
                         playWhenReady = true
                         prepare()
@@ -213,6 +215,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                     .applyBitrate(context, bitrate.toOption())
                     .build()
                     .apply {
+                        volume = 0f // muted by default — demo asserts caching, not audio
                         setMediaItem(MediaItem.fromUri(url))
                         playWhenReady = true
                         prepare()
