@@ -289,6 +289,10 @@ class MediaCacheChannel {
       // against the moov. Honoured only when no byte range is given.
       if (opts.rangeSeconds != null) 'rangeFromSec': opts.rangeSeconds!.fromSec,
       if (opts.rangeSeconds != null) 'rangeToSec': opts.rangeSeconds!.toSec,
+      // Change-detection re-render stamp — accepted on get() for full parity
+      // with put() (the FFI direct path already wires it). The platform
+      // plugin's handleGet maps it to mc_get_options_t.version.
+      if (opts.version != null) 'version': opts.version,
     });
     final map = jsonDecode(json!) as Map<String, dynamic>;
     // The C++ core reports failures on the wire `error` key (download

@@ -723,6 +723,11 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         // C++ core resolves it against the moov. Maps to range_from_sec/to_sec.
         val rangeFromSec = call.argument<Number>("rangeFromSec")?.toDouble() ?: -1.0
         val rangeToSec = call.argument<Number>("rangeToSec")?.toDouble() ?: -1.0
+        // Change-detection re-render stamp — trailing param on NativeBridge.get
+        // (matches the JNI signature in jni_bridge.cpp). Accepted on get() for
+        // full parity with put(); the C++ core writes it onto the entry on
+        // every resolve. Omitted ⇒ null ⇒ unset.
+        val version = call.argument<String>("version")
 
         runOffThread(result) {
             NativeBridge.get(
@@ -730,7 +735,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, null, pinned, includeQsInt,
                 retryConfigJson, priority, rangeStart, rangeEnd,
-                rangeFromSec, rangeToSec
+                rangeFromSec, rangeToSec, version
             )
         }
     }

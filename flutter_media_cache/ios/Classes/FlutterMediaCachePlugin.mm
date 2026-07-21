@@ -1137,6 +1137,13 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             opts.rangeToSec = [tsVal doubleValue];
         }
     }
+    // Change-detection re-render stamp — accepted on get() for full parity
+    // with put(). The C++ core writes it onto the entry on every resolve; not
+    // a cache-key discriminator. Omitted ⇒ unset.
+    if ([args[@"version"] isKindOfClass:[NSString class]] &&
+        [(NSString *)args[@"version"] length] > 0) {
+        opts.version = std::string([(NSString *)args[@"version"] UTF8String]);
+    }
 
     // Per-request retry override — shallow-merge cache-level policy with the
     // caller's JSON so missing fields fall through to the cache default.
