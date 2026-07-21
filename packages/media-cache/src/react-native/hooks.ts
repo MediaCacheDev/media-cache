@@ -61,6 +61,7 @@ export function useCachedVideo(
       ttl: options?.ttl,
       tags: options?.tags,
       cacheKey: options?.cacheKey,
+      version: options?.version,
       // Lazy: only forward progress when the consumer opted in. Otherwise the
       // backend skips computing/emitting it (no per-tick re-renders).
       onProgress: onProgressRef.current

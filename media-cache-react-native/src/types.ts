@@ -150,8 +150,6 @@ export interface PutOptions extends GetOptions {
   naming?: 'original' | 'uuid' | 'custom';
   /** Override the on-disk filename for this entry. */
   filename?: string;
-  /** Optional version stamp persisted on the entry. */
-  version?: string;
 }
 
 /**
@@ -245,6 +243,16 @@ export interface GetOptions {
    * seconds, warm via {@link VideoMemberStore.warmSection} instead.
    */
   range?: ByteRange | SecondsRange;
+  /**
+   * Change-detection **re-render stamp** written onto the entry (web
+   * `version`); `undefined` = unset. Not a version store and not part of the
+   * cache key — the native core persists it via `applyRequestDefaultsToEntry`
+   * on every resolve (hit or download), and the read side surfaces it
+   * (ETag → version → size). `useCachedMedia().version` / the `#v=` URI fragment
+   * flip so the image loader re-decodes the *same* on-disk bytes — no delete, no
+   * re-download. Use a distinct {@link cacheKey} to store variants side by side.
+   */
+  version?: string;
 }
 
 export interface SignedUrlResult {

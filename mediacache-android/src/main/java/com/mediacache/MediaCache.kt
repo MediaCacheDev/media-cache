@@ -1029,7 +1029,10 @@ class MediaCache private constructor(nativePtr: Long) {
             options.range?.start ?: -1L,
             options.range?.end ?: -1L,
             options.rangeSeconds?.fromSec ?: -1.0,
-            options.rangeSeconds?.toSec ?: -1.0
+            options.rangeSeconds?.toSec ?: -1.0,
+            // Change-detection re-render stamp (parity with put()); the C++ core
+            // writes it onto the entry on every resolve (hit or download).
+            options.version
         ))
     }
 

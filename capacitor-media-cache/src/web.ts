@@ -411,6 +411,9 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       retry: opts.retry,
       resolveSignedUrl: opts.resolveSignedUrl,
       priority: opts.priority,
+      // Change-detection re-render stamp on the entry (parity with the native
+      // plugins' get()); the JS core writes it via applyRequestDefaultsToEntry.
+      version: (opts as { version?: string }).version,
       // Slice get(): map Capacitor's byte `{start, end}` onto the JS-core
       // RangeRequest `{fromByte, toByte}` (both half-open, end exclusive), or
       // pass a `{fromSec, toSec}` seconds window straight through (the JS core

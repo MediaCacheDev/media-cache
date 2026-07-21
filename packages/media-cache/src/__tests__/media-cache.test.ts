@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { StorageBackedIndexAdapter } from "../index-storage.js";
+import { deriveVersion, stampSrc } from "../derive-version.js";
 import type { MediaCache, CacheEvent, CachedMedia } from "../types.js";
 
 function createMockFetcher(
@@ -77,6 +78,61 @@ describe("createMediaCache", () => {
 
     expect(result.status).toBe("cached");
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  // ─── version option (change-detection re-render stamp) ────────────────
+  //
+  // `version` is a change-detection stamp persisted on the entry. It is the
+  // manual fallback for change detection when the origin ships no ETag, and it
+  // is NOT part of the cache key — so it never forks storage into "v1"/"v2"
+  // entries (that is what a distinct cacheKey is for). It does not delete or
+  // re-download bytes; it only flips the derived stamp so the UI re-renders.
+  // These guard the docs' and configurator's framing against contract drift.
+  describe("version option (change-detection re-render stamp)", () => {
+    it("persists the version stamp on the entry and surfaces it as the #v= fragment (no ETag)", async () => {
+      const result = await cache.get("https://cdn.example.com/hero.jpg", { version: "v3" });
+
+      // The stamp lands on the entry metadata …
+      expect(result.metadata.version).toBe("v3");
+      // … and, with no server ETag, deriveVersion surfaces it verbatim …
+      expect(result.metadata.etag).toBeNull();
+      expect(deriveVersion(result.metadata)).toBe("v3");
+      // … becoming the #v= re-render fragment appended to the src (forces a
+      // decode-cache refresh; no delete, no re-download).
+      expect(stampSrc("https://cdn.example.com/hero.jpg", deriveVersion(result.metadata))).toBe(
+        "https://cdn.example.com/hero.jpg#v=v3"
+      );
+    });
+
+    it("is NOT a cache-key discriminator — a different version hits the same entry", async () => {
+      await cache.get("https://cdn.example.com/hero.jpg", { version: "v3" });
+      fetcher.mockClear();
+
+      // Same URL, a different version → still a cache hit. If `version` forked
+      // the key this would re-download. Use a distinct cacheKey to store
+      // variants side by side.
+      const result = await cache.get("https://cdn.example.com/hero.jpg", { version: "v9" });
+
+      expect(result.fromCache).toBe(true);
+      expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it("a server ETag takes precedence over the manual version stamp", async () => {
+      const etagFetcher = createMockFetcher("bytes", { ETag: 'W/"srv-1"' });
+      const etagCache = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: etagFetcher,
+        name: "__version_etag__",
+      });
+
+      const result = await etagCache.get("https://cdn.example.com/hero.jpg", { version: "v3" });
+
+      // Both are recorded on the entry …
+      expect(result.metadata.version).toBe("v3");
+      expect(result.metadata.etag).toBe('W/"srv-1"');
+      // … but the ETag wins for change detection.
+      expect(deriveVersion(result.metadata)).toBe('W/"srv-1"');
+    });
   });
 
   // ─── Strategies ──────────────────────────────────────────

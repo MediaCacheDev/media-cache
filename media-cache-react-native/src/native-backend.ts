@@ -96,6 +96,7 @@ export class NativeBackend implements MediaCacheBackend {
         cacheKey: options?.cacheKey,
         pinned: options?.pinned,
         resolveSignedUrl: options?.resolveSignedUrl,
+        version: options?.version,
         // Byte-range slice get (end EXCLUSIVE on both surfaces → 1:1 map).
         range: options?.range,
       })

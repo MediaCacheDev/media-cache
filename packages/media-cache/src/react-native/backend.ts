@@ -20,6 +20,15 @@ export interface BackendGetOptions {
    * (also end-exclusive) and the native `rangeStart/rangeEnd`.
    */
   range?: { start: number; end: number };
+  /**
+   * Change-detection **re-render stamp** written onto the entry. Not a version
+   * store and not part of the cache key: the core persists it on every resolve
+   * (hit or download) and the read side surfaces it (ETag → version → size), so
+   * `useCachedMedia().version` / the `#v=` URI fragment flip and the image
+   * loader re-decodes the *same* on-disk bytes — no delete, no re-download. Use
+   * a distinct {@link cacheKey} to store variants side by side.
+   */
+  version?: string;
 }
 
 /**
@@ -30,7 +39,8 @@ export interface BackendGetOptions {
  *
  * Kept deliberately wider than `BackendGetOptions` because `put()` is the
  * single entry point that seeds an entry with credentials / naming /
- * version metadata that has no place on a per-`get()` call.
+ * filename metadata that has no place on a per-`get()` call. (`version` lives
+ * on {@link BackendGetOptions} — it is valid on both `get()` and `put()`.)
  */
 export interface BackendPutOptions extends BackendGetOptions {
   ignoreServerHeaders?: boolean;
@@ -38,7 +48,6 @@ export interface BackendPutOptions extends BackendGetOptions {
   credentials?: 'include' | 'omit' | 'same-origin';
   naming?: 'original' | 'uuid' | 'custom';
   filename?: string;
-  version?: string;
   headers?: Record<string, string>;
 }
 

@@ -196,13 +196,45 @@ describe("MediaCacheWeb — real integration", () => {
       expect(globalFetchSpy).toHaveBeenCalledTimes(2);
     });
 
-    it("cache-only returns null for uncached entry", async () => {
-      const result = await plugin.get({
-        cacheId,
-        url: URL_A,
-        options: { strategy: "cache-only" },
-      });
-      expect(result).toBeNull();
+    it("cache-only throws (CACHE_ONLY_MISS) for uncached entry", async () => {
+      // `cache-only` is the strict no-network strategy: a miss is a hard
+      // failure, not a soft `null`. The JS engine rejects with a
+      // CacheOnlyMissError so consumers can branch on it (parity with the
+      // native SDKs). No fetch is attempted.
+      await expect(
+        plugin.get({ cacheId, url: URL_A, options: { strategy: "cache-only" } }),
+      ).rejects.toThrow(/is not cached/);
+      expect(globalFetchSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── version (change-detection re-render stamp) ─────────────
+  //
+  // `version` is a per-request stamp valid on BOTH get() and put(). It is not
+  // a cache-key discriminator and does not delete/re-download — the engine
+  // writes it onto the entry's requestDefaults on every resolve, and the read
+  // side derives the `#v=` stamp (ETag → version → size). These guard the
+  // web get() passthrough wired in `web.ts`.
+
+  describe("version (re-render stamp)", () => {
+    it("get() persists the version stamp onto the entry's requestDefaults", async () => {
+      const r = await plugin.get({ cacheId, url: URL_A, options: { version: "v3" } });
+      expect(r).not.toBeNull();
+      const entry = await plugin.getEntry({ cacheId, key: r!.key });
+      expect(entry!.requestDefaults!.version).toBe("v3");
+    });
+
+    it("a different version on the same URL is NOT a new cache entry (same key)", async () => {
+      const first = await plugin.get({ cacheId, url: URL_A, options: { version: "v1" } });
+      globalFetchSpy.mockClear();
+      // Same URL, bumped version → resolves to the SAME key (version is not a
+      // discriminator); cache-first serves the stored bytes without a refetch.
+      const second = await plugin.get({ cacheId, url: URL_A, options: { version: "v2" } });
+      expect(second!.key).toBe(first!.key);
+      expect(globalFetchSpy).not.toHaveBeenCalled();
+      // The later get() overwrites the stamp (last-write-wins).
+      const entry = await plugin.getEntry({ cacheId, key: second!.key });
+      expect(entry!.requestDefaults!.version).toBe("v2");
     });
   });
 

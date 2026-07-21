@@ -215,7 +215,8 @@ object NativeBridge {
         rangeStart: Long,
         rangeEnd: Long,
         rangeFromSec: Double,
-        rangeToSec: Double
+        rangeToSec: Double,
+        version: String?
     ): String
     external fun has(ptr: Long, key: String): Boolean
 

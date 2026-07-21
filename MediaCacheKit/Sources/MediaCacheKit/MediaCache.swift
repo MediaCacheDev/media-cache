@@ -731,6 +731,13 @@ public struct GetOptions: Sendable {
     public let resolveSignedUrl: SignedUrlResolver?
     public let pinned: Bool
     public let includeQueryString: Bool?
+    /// Change-detection **re-render stamp** written onto the entry (web
+    /// `version`); `nil` = unset. Not a version store and not part of the cache
+    /// key — the C++ core persists it via `applyRequestDefaultsToEntry` on every
+    /// resolve (hit or download), and the read side surfaces it
+    /// (ETag → version → size) so hooks re-decode without deleting or
+    /// re-downloading. Use a distinct ``cacheKey`` to store variants side by side.
+    public let version: String?
     /// Per-request retry override. Any field left `nil` inherits from the
     /// cache-level ``CacheConfig/retry`` (per-lane sparse merge performed in
     /// the native layer).
@@ -772,6 +779,7 @@ public struct GetOptions: Sendable {
         resolveSignedUrl: SignedUrlResolver? = nil,
         pinned: Bool = false,
         includeQueryString: Bool? = nil,
+        version: String? = nil,
         retry: RetryConfig? = nil,
         priority: DownloadPriority = .normal,
         range: Range<Int64>? = nil,
@@ -786,6 +794,7 @@ public struct GetOptions: Sendable {
         self.resolveSignedUrl = resolveSignedUrl
         self.pinned = pinned
         self.includeQueryString = includeQueryString
+        self.version = version
         self.retry = retry
         self.priority = priority
         self.range = range
@@ -1368,6 +1377,10 @@ public final class MediaCache: @unchecked Sendable {
         }
         mcOpts.retryConfigJson = options.retry?.toJsonString()
         mcOpts.priority = Int32(options.priority.rawValue)
+        // Change-detection re-render stamp — the C++ core writes it onto the
+        // entry via `applyRequestDefaultsToEntry` on every resolve (hit or
+        // download), and the read side surfaces it (ETag → version → size).
+        mcOpts.version = options.version
 
         if let resolver = options.resolveSignedUrl {
             mcOpts.resolveSignedUrl = { key in
@@ -2167,6 +2180,9 @@ public final class MediaCache: @unchecked Sendable {
         }
         mcOpts.retryConfigJson = options.retry?.toJsonString()
         mcOpts.priority = Int32(options.priority.rawValue)
+        // Change-detection re-render stamp (parity with `performBlockingGet`);
+        // carried through the streaming path too so a streamed entry re-stamps.
+        mcOpts.version = options.version
         if let resolver = options.resolveSignedUrl {
             mcOpts.resolveSignedUrl = { key in
                 bridgeAsyncResolver(resolver, key: key)

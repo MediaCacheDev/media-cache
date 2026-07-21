@@ -733,7 +733,8 @@ Java_com_mediacache_NativeBridge_get(
         jobject resolver, jint pinned, jint includeQueryString,
         jstring retryConfigJson, jint priority,
         jlong rangeStart, jlong rangeEnd,
-        jdouble rangeFromSec, jdouble rangeToSec) {
+        jdouble rangeFromSec, jdouble rangeToSec,
+        jstring version) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -742,6 +743,9 @@ Java_com_mediacache_NativeBridge_get(
     opts.ttl = ttl;
     if (cacheKey) opts.cacheKey = jstringToString(env, cacheKey);
     opts.ignoreServerHeaders = ignoreServerHeaders != 0;
+    // Change-detection re-render stamp — the C++ core writes it onto the entry
+    // via applyRequestDefaultsToEntry on every resolve (hit or download).
+    if (version) opts.version = jstringToString(env, version);
 
     if (tags) {
         int tagCount = env->GetArrayLength(tags);

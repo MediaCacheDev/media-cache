@@ -121,6 +121,22 @@ describe("useCachedVideo", () => {
     });
   });
 
+  it("forwards the version re-render stamp through to backend.get", async () => {
+    // `version` is accepted on get() (full native parity) — the hook must
+    // marshal it into the getOptions bundle so the native core writes it onto
+    // the entry for change detection (it is not a cache-key discriminator).
+    const { backend } = createMockBackend({ src: "/local/video.mp4", sizeBytes: 2048 });
+    renderHook(() =>
+      useCachedVideo(backend, "https://cdn.example.com/video.mp4", { version: "v3" }),
+    );
+    await vi.waitFor(() => {
+      expect(backend.get).toHaveBeenCalledWith(
+        "https://cdn.example.com/video.mp4",
+        expect.objectContaining({ version: "v3" }),
+      );
+    });
+  });
+
   it("returns idle state when url is null", () => {
     const { backend } = createMockBackend();
     const { result } = renderHook(() => useCachedVideo(backend, null));

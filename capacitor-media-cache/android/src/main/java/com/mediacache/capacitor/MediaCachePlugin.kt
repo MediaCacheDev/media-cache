@@ -470,6 +470,9 @@ class MediaCachePlugin : Plugin() {
                         includeQueryString = includeQs,
                         retry = parseRetryConfig(opts.optJSONObject("retry")),
                         priority = mapPriority(opts.optString("priority", "normal")),
+                        // Change-detection re-render stamp on the entry (parity with
+                        // put()); the C++ core persists it on every resolve.
+                        version = if (opts.has("version")) opts.getString("version") else null,
                         range = byteRange,
                         rangeSeconds = secondsRange,
                     ),

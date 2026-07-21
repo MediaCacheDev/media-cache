@@ -414,6 +414,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let includeQueryString = opts["includeQueryString"] as? Bool
         let retry = parseRetryConfig(opts["retry"])
         let priority = mapPriority(opts["priority"] as? String ?? "normal")
+        // Change-detection re-render stamp on the entry (parity with put()); the
+        // C++ core writes it via applyRequestDefaultsToEntry on every resolve.
+        let version = opts["version"] as? String
         // Byte-range slice get() — {start, end}, end exclusive. Absent ⇒ nil ⇒
         // whole-resource get. Routed into the C++ composite offset path
         // natively (bytes stay native-side; read back with readRange).
@@ -447,6 +450,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     headers: headers,
                     pinned: pinned,
                     includeQueryString: includeQueryString,
+                    version: version,
                     retry: retry,
                     priority: priority,
                     range: range,

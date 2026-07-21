@@ -92,6 +92,7 @@ export class JsBackend implements MediaCacheBackend {
       cacheKey: options?.cacheKey,
       pinned: options?.pinned,
       resolveSignedUrl: options?.resolveSignedUrl,
+      version: options?.version,
       // Byte-range slice get. The unified `{start, end}` and the JS-core
       // `{fromByte, toByte}` are both end-EXCLUSIVE, so this maps 1:1.
       range: options?.range

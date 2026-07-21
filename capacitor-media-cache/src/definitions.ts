@@ -613,6 +613,15 @@ export interface GetOptions {
   ttl?: number;
   cacheKey?: string;
   /**
+   * Change-detection re-render stamp, valid on BOTH get() and put() (full
+   * native parity). NOT a cache-key discriminator: a different `version` on
+   * the same URL resolves to the same entry and never deletes/re-downloads.
+   * The core writes it onto the entry and the read side derives a `#v=`
+   * fragment (ETag → version → size) so image loaders re-decode on change.
+   * Use `cacheKey` for genuinely distinct variants.
+   */
+  version?: string;
+  /**
    * When `true` and no explicit TTL is set, server Cache-Control / Expires
    * headers are ignored and content is cached indefinitely (Cache-Everything Mode).
    * Does NOT affect the fetching strategy.
@@ -747,8 +756,7 @@ export interface PutOptions extends GetOptions {
   naming?: 'original' | 'uuid' | 'custom';
   /** Override the on-disk filename for this entry. */
   filename?: string;
-  /** Optional version stamp persisted on the entry. */
-  version?: string;
+  // `version` is inherited from GetOptions — valid on both get() and put().
 }
 
 /**

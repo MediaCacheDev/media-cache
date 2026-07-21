@@ -551,6 +551,9 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                             options.getDouble("rangeToSec"),
                         )
                     } else null,
+                    // Change-detection re-render stamp on the entry (parity with
+                    // put()); the C++ core persists it on every resolve.
+                    version = if (options.hasKey("version")) options.getString("version") else null,
                 )
                 val result = getInstance(instanceId.toInt()).getBlocking(url, opts)
                 if (result == null) {
