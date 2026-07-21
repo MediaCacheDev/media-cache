@@ -1922,10 +1922,10 @@ const PER_ITEM_TEXT_OPTIONS: TextOption[] = [
     helper: "Replaces the leaf basename. Useful when the URL has no extension.",
   },
   {
-    id: "perItemVersion", label: "version (cache-buster)", icon: "\uD83D\uDD22",
+    id: "perItemVersion", label: "version (re-render stamp)", icon: "\uD83D\uDD22",
     placeholder: "v3",
     monospace: true,
-    helper: "Bumping this invalidates the existing entry without changing the URL.",
+    helper: "A change-detection stamp on the SAME entry, not a version store. Bumping it marks the entry as changed so hooks re-render / re-decode (a #v= fragment is added to src) without changing the URL. It does NOT delete the cached bytes or re-download - it just reloads the current bytes into the UI. A server ETag takes precedence over it, and to store variants side by side use a distinct cacheKey (e.g. photo@v1 / photo@v2).",
   },
   {
     id: "perItemTags", label: "tags (comma-separated)", icon: "\uD83C\uDFF7\uFE0F",
@@ -1956,14 +1956,17 @@ const PER_ITEM_BODY_OPTION: TextOption = {
  *
  * - Web JS core (`CacheRequestOptions`): the full surface.
  * - C ABI (`mc_get_options_t`): identity bucket (credentials / naming /
- *   filename / version) exists; method/body/onCancel do not.
+ *   filename) exists; method/body/onCancel do not.
  * - Swift / Kotlin / RN / Flutter / Capacitor `GetOptions`: neither bucket.
+ *
+ * `version` is its own bucket: a change-detection re-render stamp valid on
+ * `get()` on EVERY binding (web, RN, Flutter, Capacitor, iOS, Android, C ABI).
  */
-function perItemCaps(platform: string): { identity: boolean; methodBody: boolean; onCancel: boolean } {
+function perItemCaps(platform: string): { identity: boolean; version: boolean; methodBody: boolean; onCancel: boolean } {
   const webJs = ["react", "vue", "angular", "svelte", "solid", "preact", "vanilla"].includes(platform);
-  if (webJs) return { identity: true, methodBody: true, onCancel: true };
-  if (platform === "desktop-cpp") return { identity: true, methodBody: false, onCancel: false };
-  return { identity: false, methodBody: false, onCancel: false };
+  if (webJs) return { identity: true, version: true, methodBody: true, onCancel: true };
+  if (platform === "desktop-cpp") return { identity: true, version: true, methodBody: false, onCancel: false };
+  return { identity: false, version: true, methodBody: false, onCancel: false };
 }
 
 const PER_ITEM_METHOD: FeatureSection = {
@@ -3656,8 +3659,8 @@ handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(everyMs = 100)) { event 
     else if (verbose) lines.push(cppHint(`opts.naming = "original"; - default NULL - inherits config default_naming`));
     if (v.filename) lines.push(`opts.filename = ${JSON.stringify(v.filename)};`);
     else if (verbose) lines.push(cppHint(`opts.filename = "photo.jpg"; - default NULL - derived from URL basename`));
-    if (v.version) lines.push(`opts.version = ${JSON.stringify(v.version)};`);
-    else if (verbose) lines.push(cppHint(`opts.version = "v1"; - default NULL - no cache-buster`));
+    if (v.version) lines.push(`opts.version = ${JSON.stringify(v.version)}; // change-detection stamp on THIS entry: re-render, no delete/re-download (ETag wins) - use a distinct key for coexisting variants`);
+    else if (verbose) lines.push(cppHint(`opts.version = "v1"; - default NULL - change-detection re-render stamp, not a version store`));
     if (v.ignoreHeaders) lines.push(`opts.ignore_server_headers = 1;`);
     else if (verbose) lines.push(cppHint(`opts.ignore_server_headers = 0; - default`));
     if (v.pinned) lines.push(`opts.pinned = 1; // survives eviction & sweeps`);
@@ -3798,7 +3801,7 @@ print(entry?.src);`;
     );
   }
   if (caps.identity && v.filename) opts.push(`  filename: ${JSON.stringify(v.filename)},`);
-  if (caps.identity && v.version) opts.push(`  version: ${JSON.stringify(v.version)},`);
+  if (caps.version && v.version) opts.push(`  version: ${JSON.stringify(v.version)}, // change-detection stamp on THIS entry: re-renders UI, no delete/re-download (ETag wins) - use a distinct cacheKey for coexisting variants`);
   if (caps.identity && v.naming) opts.push(`  naming: "${v.naming}",`);
   if (v.priority) opts.push(`  priority: "${v.priority}",`);
   if (caps.identity && v.credentials) opts.push(`  credentials: "${v.credentials}",`);
@@ -3842,7 +3845,7 @@ print(entry?.src);`;
     if (!v.cacheKey && urlSrc !== "resolver") opts.push(jsHint(`cacheKey: "assets/photo.jpg",       // default - the URL is the key`));
     if (!perReqResolver) opts.push(jsHint(`resolveSignedUrl: undefined,        // default - inherits the config-level resolver (if any)`));
     if (caps.identity && !v.filename) opts.push(jsHint(`filename: "photo.jpg",              // default - derived from URL basename`));
-    if (caps.identity && !v.version) opts.push(jsHint(`version: "v1",                      // default - no cache-buster`));
+    if (caps.version && !v.version) opts.push(jsHint(`version: "v1",                      // default - change-detection re-render stamp, not a version store`));
     if (caps.identity && !v.naming) opts.push(jsHint(`naming: "original",                 // default - inherits cache.defaultNaming`));
     if (!v.priority) opts.push(jsHint(`priority: "normal",                 // default - scheduler decides`));
     if (caps.identity && !v.credentials) opts.push(jsHint(`credentials: "same-origin",         // default - platform default`));
@@ -8267,12 +8270,12 @@ export function ConfiguratorPage() {
               <span className="cfg-section-icon">{"\uD83D\uDD11"}</span>
               <div>
                 <h3 className="cfg-section-title">Identity Overrides &amp; Headers</h3>
-                <p className="cfg-section-desc">Custom cacheKey{itemCaps.identity ? ", filename, version cache-buster" : ""}, tags and request headers - leave blank to skip.</p>
+                <p className="cfg-section-desc">Custom cacheKey, a version re-render stamp{itemCaps.identity ? ", filename" : ""}, tags and request headers - leave blank to skip.</p>
               </div>
             </div>
             <div className="cfg-text-grid">
               {PER_ITEM_TEXT_OPTIONS
-                .filter((opt) => itemCaps.identity || (opt.id !== "perItemFilename" && opt.id !== "perItemVersion"))
+                .filter((opt) => itemCaps.identity || opt.id !== "perItemFilename")
                 .map((opt) => (
                   <TextInput
                     key={opt.id}

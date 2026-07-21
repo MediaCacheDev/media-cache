@@ -1716,7 +1716,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   cacheKey: undefined,                                 // override derived key (default: from URL)
   filename: undefined,                                 // explicit filename in storage
   naming: undefined,                                   // "original" | "uuid" | "custom"
-  version: undefined,                                  // bump to invalidate without changing the URL
+  version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use cacheKey for variants
   tags: [],                                            // for `invalidateByTag()` later
   pinned: false,                                       // survive eviction policies and sweeps
 
@@ -1763,6 +1763,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   strategy: "cache-first",                             // overrides defaultStrategy
   ttl: undefined,                                      // seconds; undefined = inherit
   cacheKey: undefined,                                 // override derived key
+  version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use cacheKey for variants
   ignoreServerHeaders: false,
   includeQueryString: undefined,
   pinned: false,                                       // survive eviction
@@ -1784,6 +1785,7 @@ final result = await cache.get(url, options: GetOptions(
   strategy: CacheStrategy.cacheFirst,                 // overrides defaultStrategy
   ttl: null,                                          // seconds; null = inherit
   cacheKey: null,                                     // override derived key
+  version: null,                                      // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
   ignoreServerHeaders: false,
   includeQueryString: null,
   tags: const [],
@@ -1808,6 +1810,7 @@ const result = await MediaCache.get({
     strategy: 'cache-first',                             // overrides defaultStrategy
     ttl: undefined,                                      // seconds; undefined = inherit
     cacheKey: undefined,                                 // override derived key
+    version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders: false,
     includeQueryString: undefined,
     pinned: false,
@@ -1829,6 +1832,7 @@ let result = try cache.get(url, options: GetOptions(
     strategy: .cacheFirst,                              // overrides CacheConfig.defaultStrategy
     ttl: nil,                                           // seconds; nil = inherit
     cacheKey: nil,                                      // override derived key
+    version: nil,                                       // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders: false,
     tags: [],
     headers: [:],
@@ -1850,6 +1854,7 @@ val result = cache.get(url, GetOptions(
     strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.defaultStrategy
     ttl = null,                                         // seconds; null = inherit
     cacheKey = null,                                    // override derived key
+    version = null,                                     // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders = false,
     tags = emptyList(),
     headers = emptyMap(),
@@ -1862,6 +1867,47 @@ val result = cache.get(url, GetOptions(
 ```
 
 <!-- docs:/tabs -->
+
+### The `version` option is a re-render stamp, not a version store
+
+`version` is a **change-detection stamp** written onto the entry. It does
+**not** keep historical copies, and — despite the "cache-buster" shorthand — it
+**does not delete the cached bytes or re-download from the network.** All it
+does is change the entry's stamp so the reactive layer knows the content
+changed and reloads the *current* cached bytes (re-decode / re-render). Two
+`get()` calls with the same key and different `version` values resolve to the
+*same* entry; the later call simply overwrites the stamp. Think "manual
+`ETag`", not "S3 object versioning".
+
+It feeds the change-detection stamp surfaced on the handle
+(`HandleState.version`), with this precedence:
+
+1. the server **`ETag`**, when present — the canonical "did the bytes change?"
+   signal, which **takes precedence over `version`**;
+2. your **`version`** — used only when there is no `ETag` (signed URLs, opaque
+   or static origins that don't send one);
+3. **`size:lastAccessedAt`** — a final fallback that flips on any byte swap or
+   TTL refresh.
+
+On the web, the framework hooks append the resolved stamp to the media URL as a
+`#v=<stamp>` fragment (e.g. `hero.jpg#v=v3`). The bytes are unchanged on disk;
+the fragment only makes the browser's in-memory **decode** cache re-decode the
+same resource (mobile behaves the same — RN's image loader keys on the full URI
+string, while the file path is opened with the fragment stripped). This is what
+lets a `<img>`/`<video>` visibly refresh after [stale-while-revalidate](#cache-strategies)
+lands fresh bytes on the same URL. The fragment never reaches the server (HTTP
+strips fragments before the request goes out, and the Service Worker normalises
+it off before cache lookup), so it is safe alongside `<video>` range requests.
+
+**To store variants side by side** — keep `v1` on disk while `v2` downloads and
+evict each independently — give them **different cache keys** instead, e.g.
+`cache.get(url, { cacheKey: "hero@v1" })` vs `{ cacheKey: "hero@v2" }`.
+`version` is the wrong tool for that.
+
+> `version` is accepted on both `get()` and `put()` on every binding
+> (web, React Native, Flutter, Capacitor/Ionic, iOS, Android). On the native
+> SDKs the core writes it onto the entry on every resolve; the read-side stamp
+> is then surfaced on the handle/hook state (`version`) for change detection.
 
 ---
 
