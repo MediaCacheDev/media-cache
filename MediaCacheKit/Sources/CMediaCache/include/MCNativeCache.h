@@ -275,6 +275,11 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 - (void)requestRangeFrom:(int64_t)start to:(int64_t)end;
 - (void)setTotalSize:(int64_t)totalSize;
 - (void)playerIdle;
+/// Teardown: cancel this session's in-flight download so its cached bytes stop
+/// being eviction-protected. Unlike -playerIdle (a no-op in full mode so a
+/// paused player keeps buffering), this stops the download outright. Call when
+/// the session is being retired (e.g. the resource-loader delegate deinits).
+- (void)abortSession;
 @end
 
 @interface MCNativeCache : NSObject

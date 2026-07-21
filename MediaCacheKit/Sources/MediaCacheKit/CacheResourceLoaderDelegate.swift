@@ -78,6 +78,14 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
 
     deinit {
         os_log(.info, log: log, "deinit key=%{public}@", key)
+        // Teardown: stop this session's download so its cached bytes are no
+        // longer eviction-protected. In full mode playerIdle() deliberately
+        // keeps the background download running (a paused player keeps
+        // buffering), so without an explicit abort here the whole-file fetch
+        // would stay registered in-flight and pin every byte of the key against
+        // the proactive sweep. One delegate == one session per key on iOS, so
+        // aborting here never disturbs another live session.
+        session.abortSession()
     }
 
     // MARK: - AVAssetResourceLoaderDelegate

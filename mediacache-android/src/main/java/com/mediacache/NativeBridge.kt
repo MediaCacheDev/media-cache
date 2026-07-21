@@ -152,6 +152,15 @@ object NativeBridge {
     external fun destroySession(sessionPtr: Long)
     external fun sessionRequestRange(sessionPtr: Long, start: Long, end: Long)
     external fun sessionPlayerIdle(sessionPtr: Long)
+    /**
+     * Abort a session's in-flight downloads (cancels the key's active fetch and
+     * clears its in-flight registration). Unlike [sessionPlayerIdle] — which is a
+     * no-op in FULL mode so a paused player keeps buffering in the background —
+     * this is teardown: it stops the download so the bytes stop being eviction-
+     * protected. Call before [destroySession] when a session is being retired
+     * (e.g. the persistent FULL background session).
+     */
+    external fun sessionAbort(sessionPtr: Long)
 
     // Query
     external fun getBufferedRanges(ptr: Long, key: String): LongArray

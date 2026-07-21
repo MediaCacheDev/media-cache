@@ -102,7 +102,13 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
 
     fun destroyBackgroundSession() {
         if (bgSessionPtr != 0L) {
-            NativeBridge.sessionPlayerIdle(bgSessionPtr)
+            // Abort (not just idle): retiring the persistent FULL background
+            // session must cancel its whole-file download. playerIdle() is a
+            // no-op in FULL mode by design (a paused player keeps buffering), so
+            // without this the download stays registered in-flight and every
+            // cached byte of the key remains eviction-protected forever —
+            // starving the proactive sweep of candidates.
+            NativeBridge.sessionAbort(bgSessionPtr)
             NativeBridge.destroySession(bgSessionPtr)
             bgSessionPtr = 0L
             bgKey = ""

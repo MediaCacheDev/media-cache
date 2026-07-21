@@ -366,6 +366,9 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 - (void)playerIdle {
     (*_sessionPtr)->playerIdle();
 }
+- (void)abortSession {
+    (*_sessionPtr)->abort();
+}
 @end
 
 // MARK: - MCVideoMemberStore

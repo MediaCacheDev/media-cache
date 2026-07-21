@@ -354,6 +354,15 @@ Java_com_mediacache_NativeBridge_sessionPlayerIdle(JNIEnv*, jobject, jlong sessi
     toSession(sessionPtr)->session->playerIdle();
 }
 
+JNIEXPORT void JNICALL
+Java_com_mediacache_NativeBridge_sessionAbort(JNIEnv*, jobject, jlong sessionPtr) {
+    // Teardown: cancel the session's in-flight download so its bytes stop being
+    // eviction-protected (isKeyInFlight → false). playerIdle() intentionally
+    // does NOT cancel in FULL mode (a paused player keeps buffering), so a
+    // retired FULL background session needs this explicit abort before destroy.
+    toSession(sessionPtr)->session->abort();
+}
+
 // --- Range queries ---
 
 JNIEXPORT jboolean JNICALL

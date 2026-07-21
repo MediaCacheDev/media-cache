@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <sstream>
 #include <iomanip>
+#include <unordered_set>
 #include <sys/stat.h>
 
 namespace mediacache {
@@ -707,8 +708,22 @@ void CacheIndex::setLastActiveAt(int64_t ms) {
 
 int64_t CacheIndex::getTotalCachedSize() const {
     std::lock_guard<std::mutex> lock(mutex_);
+    // Progressive video stores its bytes twice in the index: once on the parent
+    // row (cachedBytes == full coverage, set by the download-complete / range
+    // paths) and once across the `#chunk:N` child rows. Summing every row would
+    // count those bytes twice and inflate the budget check (the sweep could
+    // then never drive stats().totalSize below maxCacheSize). Mirror
+    // aggregateParent(): when a parent has child rows, its bytes are already
+    // represented by the children, so skip the parent. Composite parents
+    // (HLS/DASH/byte-range) carry a packed chunk table and NO child rows, so
+    // they fall through and are counted directly — as are plain leaf entries.
+    std::unordered_set<std::string> parentsWithChildRows;
+    for (const auto& [k, v] : entries_) {
+        if (!v.parentKey.empty()) parentsWithChildRows.insert(v.parentKey);
+    }
     int64_t total = 0;
     for (const auto& [k, v] : entries_) {
+        if (v.parentKey.empty() && parentsWithChildRows.count(k)) continue;
         total += v.cachedBytes;
     }
     return total;
