@@ -141,7 +141,10 @@ async function streamViaFacade(
       (video as any).playsInline = true;
       video.style.width = "320px";
       document.body.appendChild(video);
-      w.__ad = { cache, handle, video, url };
+      // `parentKey` is the composite identity the façade resolved for this
+      // stream (`handle.key` === resolveCacheKey(url) — the manifest URL when
+      // no explicit cacheKey is given). `memberUrls()` reads it.
+      w.__ad = { cache, handle, video, url, parentKey: handle.key ?? url };
       // Head warm (adaptive prefetch) completes before playback if requested.
       await handle.prefetched;
       if (attach) {
@@ -376,7 +379,9 @@ test.describe("V3 HLS adaptive — variants, live, signed, invalidate", () => {
         video.muted = true;
         (video as any).playsInline = true;
         document.body.appendChild(video);
-        w.__ad = { cache, hls, video, url };
+        // No explicit cacheKey here, so the composite parent identity is the
+        // manifest URL (what `memberUrls()` reads via `parentKey`).
+        w.__ad = { cache, hls, video, url, parentKey: url };
         hls.loadSource(url);
         hls.attachMedia(video);
         await video.play().catch(() => {});
