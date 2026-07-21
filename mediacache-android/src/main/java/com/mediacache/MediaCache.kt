@@ -644,6 +644,16 @@ data class GetOptions(
      * [MediaCache.warmVideoSection] instead. `null` (default) = whole resource.
      */
     val rangeSeconds: SecondsRange? = null,
+    /**
+     * Change-detection **re-render stamp** written onto the entry (web `version`);
+     * `null` = unset. Not a version store and not part of the cache key — the C++
+     * core persists it via `applyRequestDefaultsToEntry` on every resolve (hit or
+     * download), and the read side derives a stamp (ETag → version → size) so
+     * reactive consumers re-render when the bytes change. Full native parity
+     * with put(): accepted on both `get()` and `put()`. Use a distinct
+     * [cacheKey] for genuinely different variants.
+     */
+    val version: String? = null,
 ) {
     companion object {
         /**
@@ -690,6 +700,7 @@ data class GetOptions(
                     includeQueryString = includeQs,
                     priority = priority,
                     retry = if (o.has("retryConfigJson")) RetryConfig.fromJsonString(o.getString("retryConfigJson")) else null,
+                    version = if (o.has("version")) o.getString("version") else null,
                 )
             } catch (e: Exception) {
                 null
