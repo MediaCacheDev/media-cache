@@ -1,0 +1,465 @@
+/* Eviction playground — theme-aware (uses Infima CSS vars for light/dark). */
+
+.root {
+  --ev-evict: #e05252;
+  --ev-keep: var(--ifm-color-primary);
+  border: 1px solid var(--ifm-color-emphasis-200);
+  border-radius: 12px;
+  padding: 1rem 1.1rem 1.1rem;
+  background: var(--ifm-background-surface-color);
+  margin: 1.5rem 0;
+  font-size: 0.9rem;
+}
+
+/* ── strategy switch ─────────────────────────────────────────────────────── */
+.policyRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+}
+.policyBtn {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  text-align: left;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 9px;
+  background: var(--ifm-background-color);
+  color: var(--ifm-font-color-base);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+.policyBtn:hover {
+  border-color: var(--ifm-color-primary);
+}
+.policyBtnActive {
+  border-color: var(--ifm-color-primary);
+  background: var(--ifm-color-primary-contrast-background);
+  box-shadow: inset 0 0 0 1px var(--ifm-color-primary);
+}
+.policyIcon {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+.policyBtn strong {
+  display: block;
+  font-size: 0.95rem;
+}
+.policyBlurb {
+  display: block;
+  font-style: normal;
+  font-size: 0.72rem;
+  color: var(--ifm-color-emphasis-600);
+  line-height: 1.25;
+  margin-top: 2px;
+}
+
+/* ── knobs ───────────────────────────────────────────────────────────────── */
+.knobs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.2rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 9px;
+  background: var(--ifm-color-emphasis-100);
+  margin-bottom: 0.9rem;
+}
+.knob {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ifm-color-emphasis-700);
+}
+.knob em {
+  font-weight: 400;
+  color: var(--ifm-color-emphasis-500);
+}
+.knobDisabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* ── stepper ─────────────────────────────────────────────────────────────── */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.stepBtn {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 6px;
+  background: var(--ifm-background-color);
+  color: var(--ifm-font-color-base);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+.stepBtn:hover:not(:disabled) {
+  border-color: var(--ifm-color-primary);
+  color: var(--ifm-color-primary);
+}
+.stepBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.stepValue {
+  display: inline-block;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  padding: 0 1px;
+}
+.stepperDisabled {
+  opacity: 0.6;
+}
+
+/* ── decay explainer + formula ───────────────────────────────────────────── */
+.decayExplainer {
+  border: 1px solid var(--ifm-color-emphasis-200);
+  border-radius: 9px;
+  background: var(--ifm-color-emphasis-100);
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 0.9rem;
+}
+.formula {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding-bottom: 0.65rem;
+  margin-bottom: 0.65rem;
+  border-bottom: 1px solid var(--ifm-color-emphasis-200);
+}
+.formulaTitle {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  font-weight: 700;
+  color: var(--ifm-color-emphasis-600);
+}
+.formulaBody {
+  font-size: 0.95rem;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--ifm-font-color-base);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.formulaBody sub,
+.formulaBody sup {
+  font-size: 0.68em;
+}
+.formulaWhere {
+  font-size: 0.74rem;
+  color: var(--ifm-color-emphasis-600);
+}
+.knobHints {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--ifm-color-emphasis-800);
+}
+.knobHints strong {
+  color: var(--ifm-font-color-base);
+}
+
+/* ── time machine ────────────────────────────────────────────────────────── */
+.timeBar {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--ifm-color-emphasis-200);
+  border-radius: 9px;
+  background: var(--ifm-color-emphasis-100);
+  margin-bottom: 0.9rem;
+}
+.timeLabel {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.timeIcon {
+  font-size: 1.2rem;
+}
+.timeBtns {
+  display: flex;
+  gap: 0.4rem;
+  justify-content: flex-end;
+}
+.timeBtn {
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 7px;
+  background: var(--ifm-background-surface-color);
+  color: var(--ifm-font-color-base);
+  font-weight: 600;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.timeBtn:hover:not(:disabled) {
+  background: var(--ifm-color-emphasis-200);
+  border-color: var(--ifm-color-emphasis-400);
+}
+.timeBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.timeBtnPlaying,
+.timeBtnPlaying:hover:not(:disabled) {
+  background: var(--ifm-color-primary);
+  border-color: var(--ifm-color-primary);
+  color: #fff;
+}
+.timeBtnGhost {
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ifm-color-emphasis-700);
+  font-weight: 600;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.timeBtnGhost:hover:not(:disabled) {
+  border-color: var(--ifm-color-primary);
+  color: var(--ifm-color-primary);
+}
+.timeBtnGhost:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.timeHint {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--ifm-color-emphasis-700);
+}
+
+/* ── summary ─────────────────────────────────────────────────────────────── */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  font-size: 0.82rem;
+  margin-bottom: 0.5rem;
+}
+.summaryEvict {
+  color: var(--ev-evict);
+  font-weight: 600;
+}
+.summaryOk {
+  color: var(--ev-keep);
+  font-weight: 600;
+}
+
+/* ── table ───────────────────────────────────────────────────────────────── */
+.table {
+  overflow-x: auto;
+}
+.row {
+  display: grid;
+  grid-template-columns: 24px minmax(116px, 1fr) 92px 104px 82px 90px 76px 92px 26px;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.35rem;
+  border-radius: 7px;
+  min-width: 740px;
+}
+.rowHeader {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ifm-color-emphasis-600);
+  font-weight: 700;
+}
+.rowKeep {
+  background: var(--ifm-color-emphasis-100);
+}
+.rowKeep + .rowKeep,
+.rowEvict {
+  margin-top: 3px;
+}
+.rowEvict {
+  background: color-mix(in srgb, var(--ev-evict) 12%, transparent);
+  opacity: 0.9;
+}
+.rowKeep {
+  margin-top: 3px;
+}
+
+.cRank {
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.rowEvict .cRank {
+  color: var(--ev-evict);
+}
+.cName {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.fileIcon {
+  font-size: 1.05rem;
+}
+.fileName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.82rem;
+}
+.cNum {
+  display: flex;
+  justify-content: flex-start;
+}
+.cScore {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 22px;
+  overflow: hidden;
+}
+.scoreBar {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 16px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ev-keep) 30%, transparent);
+}
+.rowEvict .scoreBar {
+  background: color-mix(in srgb, var(--ev-evict) 30%, transparent);
+}
+.scoreVal {
+  position: relative;
+  z-index: 1;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  padding: 0 6px;
+  color: var(--ifm-color-emphasis-800);
+}
+.cDel {
+  display: flex;
+  justify-content: center;
+}
+.delBtn {
+  width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ifm-color-emphasis-500);
+  cursor: pointer;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.delBtn:hover {
+  border-color: var(--ev-evict);
+  color: var(--ev-evict);
+  background: color-mix(in srgb, var(--ev-evict) 10%, transparent);
+}
+
+.cutoff {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 5px 0;
+  min-width: 740px;
+}
+.cutoffLine {
+  flex: 1;
+  height: 0;
+  border-top: 1px dashed var(--ev-evict);
+}
+.cutoffLabel {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ev-evict);
+}
+
+.empty {
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--ifm-color-emphasis-500);
+}
+
+.caption {
+  margin: 0.6rem 0 0;
+  font-size: 0.76rem;
+  color: var(--ifm-color-emphasis-600);
+  font-style: italic;
+}
+
+/* ── actions ─────────────────────────────────────────────────────────────── */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-top: 0.9rem;
+  flex-wrap: wrap;
+}
+.addBtn {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--ifm-color-primary);
+  border-radius: 8px;
+  background: var(--ifm-color-primary);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.addBtn:hover {
+  background: var(--ifm-color-primary-dark);
+  border-color: var(--ifm-color-primary-dark);
+}
+.resetBtn {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 8px;
+  background: var(--ifm-background-color);
+  color: var(--ifm-font-color-base);
+  font-weight: 600;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.resetBtn:hover {
+  border-color: var(--ifm-color-primary);
+}
+.legend {
+  display: flex;
+  gap: 0.9rem;
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--ifm-color-emphasis-600);
+}
+.legendEvict {
+  color: var(--ev-evict);
+  font-weight: 700;
+}
+.legendKeep {
+  color: var(--ev-keep);
+  font-weight: 700;
+}
