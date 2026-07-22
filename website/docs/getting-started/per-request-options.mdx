@@ -48,14 +48,8 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   // "Per-handle events" below. This avoids paying for progress when nobody
   // listens, and supports throttling (every / deltaPercent / deltaBytes).
 
-  // ── Retry override (sparse-merged per lane onto cache.retry) ──────
-  retry: {
-    http: {
-      enabled: true,
-      maxRetries: 2,
-      perStatusCode: { 429: { retry: true, backoffMs: 5000 } },
-    },
-  },
+  // ── Retry override (sparse-merges per lane onto cache.retry) ──────
+  retry: undefined,                                    // inherit both lanes; transport lane ON by default, http lane OFF (opt in via retry.http.enabled)
 })
 ```
 
@@ -84,7 +78,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   headers: {},
   priority: "normal",                                  // "high" | "normal" | "low" | "background"
   resolveSignedUrl: undefined,
-  retry: { http: { enabled: true, maxRetries: 2 } },   // sparse-merge per lane onto cache.retry
+  retry: undefined,                                    // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
 })
 ```
 
@@ -105,7 +99,7 @@ final result = await cache.get(url, options: GetOptions(
   tags: const [],
   headers: const {},
   resolveSignedUrl: null,
-  retry: null,                                        // RetryConfig — sparse-merge per lane onto cache.retry
+  retry: null,                                        // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
   pinned: false,                                      // survive eviction
   priority: DownloadPriority.normal,                  // high | normal | low | background
 ));
@@ -132,7 +126,7 @@ const result = await MediaCache.get({
     tags: [],
     headers: {},
     resolveSignedUrl: undefined,                         // per-request signed-URL resolver
-    retry: { http: { enabled: true, maxRetries: 2 } },   // sparse-merge per lane onto cache.retry
+    retry: undefined,                                    // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
   },
 })
 ```
@@ -155,7 +149,7 @@ let result = try cache.get(url, options: GetOptions(
     resolveSignedUrl: nil,
     pinned: false,                                      // survive eviction
     includeQueryString: nil,
-    retry: nil,                                         // RetryConfig — sparse-merge per lane onto cache.retry
+    retry: nil,                                         // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
     priority: .normal                                   // .high | .normal | .low | .background
 ))
 ```
@@ -178,7 +172,7 @@ val result = cache.get(url, GetOptions(
     resolveSignedUrl = null,
     pinned = false,                                     // survive eviction
     includeQueryString = null,
-    retry = null,                                       // RetryConfig — sparse-merge per lane onto cache.retry
+    retry = null,                                       // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
     priority = DownloadPriority.NORMAL,                 // HIGH | NORMAL | LOW | BACKGROUND
 ))
 ```

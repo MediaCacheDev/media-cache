@@ -142,7 +142,7 @@ the `handle`:
 ```tsx
 const stream = useVideoStream(url, {
   mimeType: 'video/webm; codecs="vp9"',
-  retry: { http: { enabled: true, maxRetries: 3 } },  // full CacheRequestOptions passthrough
+  retry: { transport: { maxRetries: 5 } },            // full CacheRequestOptions passthrough (http lane is OFF by default)
   onProgress: (e) =>
     setPct(e.totalSize > 0 ? e.cachedBytes / e.totalSize : 0),
 })
@@ -486,7 +486,7 @@ function Clip() {
       source={{ key: "my-clip", url: "https://cdn.example.com/clip.mp4" }}
       // Full get() passthrough: retry / strategy / ttl / tags / priority /
       // pinned / headers / resolveSignedUrl / …
-      options={{ strategy: "cache-first", retry: { http: { enabled: true, maxRetries: 3 } } }}
+      options={{ strategy: "cache-first", retry: { transport: { maxRetries: 5 } } }}
       controls
     />
   );

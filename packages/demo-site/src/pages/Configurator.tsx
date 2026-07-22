@@ -1628,17 +1628,17 @@ function deriveTtlMode(ctx: ConfigContext): TtlMode {
 // objects (packages/media-cache/src/retry.ts), each with its own `enabled`
 // switch and its own backoff curve:
 //
-//   • `http` (HttpRetryConfig) - the request COMPLETED with a retryable
-//     error status (408 / 429 / 5xx by default; per-code overrides via
-//     `perStatusCode`). DISABLED by default.
-//     Fields: enabled, maxRetries, backoff, backoffDelayMs,
-//     maxBackoffDelayMs, backoffJitter, perStatusCode.
-//
 //   • `transport` (TransportRetryConfig) - the request NEVER completed
 //     (offline, DNS, TCP reset, timeout). ENABLED by default.
 //     Fields: enabled, maxRetries (-1 = unbounded), waitForReconnect,
 //     reconnectWaitMs (-1 = wait forever), backoff, backoffDelayMs,
 //     maxBackoffDelayMs, backoffJitter.
+//
+//   • `http` (HttpRetryConfig) - the request COMPLETED with a retryable
+//     error status (408 / 429 / 5xx by default; per-code overrides via
+//     `perStatusCode`). DISABLED by default.
+//     Fields: enabled, maxRetries, backoff, backoffDelayMs,
+//     maxBackoffDelayMs, backoffJitter, perStatusCode.
 //
 // Defaults below mirror DEFAULT_HTTP_RETRY / DEFAULT_TRANSPORT_RETRY in the
 // core (and the C++ RetryPolicy defaults).
@@ -2510,8 +2510,8 @@ function renderRetryEntryFromLanes(
       return rows;
     };
     const blocks: string[] = [];
-    if (http.length) blocks.push(`${inner}"http": {\n${jsonLane(http).join("\n")}\n${inner}}`);
     if (transport.length) blocks.push(`${inner}"transport": {\n${jsonLane(transport).join("\n")}\n${inner}}`);
+    if (http.length) blocks.push(`${inner}"http": {\n${jsonLane(http).join("\n")}\n${inner}}`);
     return `${indent}${cppReceiver}.retry_config_json = R"({\n${blocks.join(",\n")}\n${indent}})";`;
   }
 
@@ -2524,8 +2524,8 @@ function renderRetryEntryFromLanes(
       return rows;
     };
     const blocks: string[] = [];
-    if (http.length) blocks.push(`${inner}http: {\n${laneBody(http).join("\n")}\n${inner}},`);
     if (transport.length) blocks.push(`${inner}transport: {\n${laneBody(transport).join("\n")}\n${inner}},`);
+    if (http.length) blocks.push(`${inner}http: {\n${laneBody(http).join("\n")}\n${inner}},`);
     return `${indent}retry: {\n${blocks.join("\n")}\n${indent}},`;
   }
 
@@ -2553,8 +2553,8 @@ function renderRetryEntryFromLanes(
   if (target === "swift") {
     const fmt = (f: RetryLaneField) => `${inner2}${f.key}: ${renderValue(f)}`;
     const blocks: string[] = [];
-    if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
     if (transport.length) blocks.push(`${inner}transport: TransportRetryConfig(\n${ctorLane(transport, fmt)}\n${inner})`);
+    if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
     return `${indent}retry: RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
   }
 
@@ -2564,16 +2564,16 @@ function renderRetryEntryFromLanes(
       return `${inner2}${f.key} = ${renderValue(f)}${suffix}`;
     };
     const blocks: string[] = [];
-    if (http.length) blocks.push(`${inner}http = HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
     if (transport.length) blocks.push(`${inner}transport = TransportRetryConfig(\n${ctorLane(transport, fmt)}\n${inner})`);
+    if (http.length) blocks.push(`${inner}http = HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
     return `${indent}retry = RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
   }
 
   // dart
   const fmt = (f: RetryLaneField) => `${inner2}${f.key}: ${renderValue(f)}`;
   const blocks: string[] = [];
-  if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
   if (transport.length) blocks.push(`${inner}transport: TransportRetryConfig(\n${ctorLane(transport, fmt)}\n${inner})`);
+  if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
   return `${indent}retry: RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
 }
 
@@ -3511,8 +3511,8 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
         opts.push(hint(`retry: RetryConfig(...),            // default nil - inherit both cache-level lanes`));
       } else {
         const pr = resolvePerItemRetry(ctx);
-        if (!pr.httpOverride) opts.push(hint(`retry.http - inherited - the cache-level HTTP lane applies to this request`));
         if (!pr.transportOverride) opts.push(hint(`retry.transport - inherited - the cache-level transport lane applies to this request`));
+        if (!pr.httpOverride) opts.push(hint(`retry.http - inherited - the cache-level HTTP lane applies to this request`));
       }
     }
     if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
@@ -3582,8 +3582,8 @@ handle.on(.downloadProgress, options: SubscribeOptions(everyMs: 100)) { event in
         opts.push(hint(`retry = RetryConfig(...),                    // default null - inherit both cache-level lanes`));
       } else {
         const pr = resolvePerItemRetry(ctx);
-        if (!pr.httpOverride) opts.push(hint(`retry.http - inherited - the cache-level HTTP lane applies to this request`));
         if (!pr.transportOverride) opts.push(hint(`retry.transport - inherited - the cache-level transport lane applies to this request`));
+        if (!pr.httpOverride) opts.push(hint(`retry.http - inherited - the cache-level HTTP lane applies to this request`));
       }
     }
     if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
@@ -3698,8 +3698,8 @@ handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(everyMs = 100)) { event 
       lines.push(`// Per-request retry override - same JSON schema as the cache-level policy:`, cppRetry);
       if (verbose) {
         const pr = resolvePerItemRetry(ctx);
-        if (!pr.httpOverride) lines.push(cppHint(`"http" lane - inherited - the cache-level lane applies to this request`));
         if (!pr.transportOverride) lines.push(cppHint(`"transport" lane - inherited - the cache-level lane applies to this request`));
+        if (!pr.httpOverride) lines.push(cppHint(`"http" lane - inherited - the cache-level lane applies to this request`));
         lines.push(cppHint(`fields left out of the JSON doc inherit the cache-level value per-field`));
       }
     } else if (verbose) {
@@ -5702,63 +5702,15 @@ function RetrySection({
           <h3 className="cfg-section-title">Retry</h3>
           <p className="cfg-section-desc">
             Two fully independent retry objects, each with its own <code>enabled</code> switch and its own backoff
-            curve. <strong>HTTP</strong> (<code>retry.http</code>) covers requests that completed with a retryable
-            error status - <em>off by default</em>. <strong>Transport</strong> (<code>retry.transport</code>) covers
-            requests that never completed (offline / DNS / TCP reset) - <em>on by default</em>. Per-item retry
+            curve. <strong>Transport</strong> (<code>retry.transport</code>) covers requests that never completed
+            (offline / DNS / TCP reset) - <em>on by default</em>. <strong>HTTP</strong> (<code>retry.http</code>)
+            covers requests that completed with a retryable error status - <em>off by default</em>. Per-item retry
             settings merge per-lane, per-field onto these cache-level values.
           </p>
         </div>
       </div>
 
       <div className="cfg-retry-lanes">
-        {/* ── HTTP lane (retry.http) ─────────────────── */}
-        <div className="cfg-retry-lane">
-          <div className="cfg-retry-lane-header">
-            <span className="cfg-retry-lane-tag tag-http">retry.http</span>
-            <span className="cfg-retry-lane-default">off by default</span>
-          </div>
-          <p className="cfg-retry-lane-desc">
-            The request <em>completed</em> but returned a retryable error status. When enabled,
-            <code> 408 / 429 / 5xx</code> are retried; other 4xx are not (override per code
-            via <code>perStatusCode</code>).
-          </p>
-
-          <div className="cfg-toggle-inline" onClick={() => onToggle("httpRetryEnabled")}>
-            <div className={`cfg-switch small${httpEnabled ? " on" : ""}`}>
-              <div className="cfg-switch-thumb" />
-            </div>
-            <div>
-              <span><code>enabled</code> - retry HTTP error statuses</span>
-              <p className="cfg-toggle-desc">Off (default): 4xx / 5xx surface immediately on the first attempt.</p>
-            </div>
-          </div>
-
-          {httpEnabled && (
-            <>
-              <div className="cfg-numbers-grid">
-                <NumberStepper
-                  opt={{ id: "httpMaxRetries", label: "maxRetries - budget once enabled", icon: "#", value: HTTP_RETRY_DEFAULTS.maxRetries, min: 0, max: 20, step: 1 }}
-                  value={httpMaxRetries}
-                  onChange={(v) => onNumberChange("httpMaxRetries", v)}
-                />
-              </div>
-              {backoffEditor("http")}
-              <div className="cfg-toggle-inline" onClick={() => onToggle("httpPerStatusExample")}>
-                <div className={`cfg-switch small${httpPerStatus ? " on" : ""}`}>
-                  <div className="cfg-switch-thumb" />
-                </div>
-                <div>
-                  <span><code>perStatusCode</code> - include an example map</span>
-                  <p className="cfg-toggle-desc">
-                    Per-status overrides: each code takes <code>{"{ retry?, backoffMs?, maxRetries? }"}</code>.
-                    Adds an illustrative <code>429</code> / <code>404</code> entry to the generated config.
-                  </p>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-
         {/* ── Transport lane (retry.transport) ───────── */}
         <div className="cfg-retry-lane">
           <div className="cfg-retry-lane-header">
@@ -5812,6 +5764,54 @@ function RetrySection({
                   : "no online-wait - backoff sleeps only"}.
               </p>
               {backoffEditor("transport")}
+            </>
+          )}
+        </div>
+
+        {/* ── HTTP lane (retry.http) ─────────────────── */}
+        <div className="cfg-retry-lane">
+          <div className="cfg-retry-lane-header">
+            <span className="cfg-retry-lane-tag tag-http">retry.http</span>
+            <span className="cfg-retry-lane-default">off by default</span>
+          </div>
+          <p className="cfg-retry-lane-desc">
+            The request <em>completed</em> but returned a retryable error status. When enabled,
+            <code> 408 / 429 / 5xx</code> are retried; other 4xx are not (override per code
+            via <code>perStatusCode</code>).
+          </p>
+
+          <div className="cfg-toggle-inline" onClick={() => onToggle("httpRetryEnabled")}>
+            <div className={`cfg-switch small${httpEnabled ? " on" : ""}`}>
+              <div className="cfg-switch-thumb" />
+            </div>
+            <div>
+              <span><code>enabled</code> - retry HTTP error statuses</span>
+              <p className="cfg-toggle-desc">Off (default): 4xx / 5xx surface immediately on the first attempt.</p>
+            </div>
+          </div>
+
+          {httpEnabled && (
+            <>
+              <div className="cfg-numbers-grid">
+                <NumberStepper
+                  opt={{ id: "httpMaxRetries", label: "maxRetries - budget once enabled", icon: "#", value: HTTP_RETRY_DEFAULTS.maxRetries, min: 0, max: 20, step: 1 }}
+                  value={httpMaxRetries}
+                  onChange={(v) => onNumberChange("httpMaxRetries", v)}
+                />
+              </div>
+              {backoffEditor("http")}
+              <div className="cfg-toggle-inline" onClick={() => onToggle("httpPerStatusExample")}>
+                <div className={`cfg-switch small${httpPerStatus ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span><code>perStatusCode</code> - include an example map</span>
+                  <p className="cfg-toggle-desc">
+                    Per-status overrides: each code takes <code>{"{ retry?, backoffMs?, maxRetries? }"}</code>.
+                    Adds an illustrative <code>429</code> / <code>404</code> entry to the generated config.
+                  </p>
+                </div>
+              </div>
             </>
           )}
         </div>
@@ -5920,56 +5920,13 @@ function PerItemRetrySection({
           <h3 className="cfg-section-title">Per-Item Retry Override</h3>
           <p className="cfg-section-desc">
             <code>GetOptions.retry</code> has the same two-lane shape as the cache-level policy and merges
-            <strong> per-lane, per-field</strong> onto it - <code>{"{ http: { maxRetries: 5 } }"}</code> overrides only
+            <strong> per-lane, per-field</strong> onto it - <code>{"{ transport: { maxRetries: 5 } }"}</code> overrides only
             that field and inherits everything else. Lanes left on <em>Inherit</em> emit nothing.
           </p>
         </div>
       </div>
 
       <div className="cfg-retry-lanes">
-        {/* ── HTTP lane (retry.http) ─────────────────── */}
-        <div className="cfg-retry-lane">
-          <div className="cfg-retry-lane-header">
-            <span className="cfg-retry-lane-tag tag-http">retry.http</span>
-            <span className="cfg-retry-lane-default">{httpMode === "inherit" ? "inherits the cache-level lane" : "overridden for this request"}</span>
-          </div>
-          {modePills("perItemHttpRetryMode", httpMode)}
-          {httpMode === "override" && (
-            <>
-              <div className="cfg-toggle-inline" onClick={() => onToggle("perItemHttpRetryEnabled")}>
-                <div className={`cfg-switch small${httpEnabled ? " on" : ""}`}>
-                  <div className="cfg-switch-thumb" />
-                </div>
-                <div>
-                  <span><code>enabled</code> - retry HTTP error statuses for this request</span>
-                  <p className="cfg-toggle-desc">Always emitted when overriding - e.g. enable 408/429/5xx retries for just this call (or disable them when the cache has them on).</p>
-                </div>
-              </div>
-              {httpEnabled && (
-                <>
-                  <div className="cfg-numbers-grid">
-                    <NumberStepper
-                      opt={{ id: "perItemHttpMaxRetries", label: "maxRetries - budget once enabled", icon: "#", value: HTTP_RETRY_DEFAULTS.maxRetries, min: 0, max: 20, step: 1 }}
-                      value={numbers.perItemHttpMaxRetries ?? HTTP_RETRY_DEFAULTS.maxRetries}
-                      onChange={(v) => onNumberChange("perItemHttpMaxRetries", v)}
-                    />
-                  </div>
-                  {backoffEditor("perItemHttp")}
-                  <div className="cfg-toggle-inline" onClick={() => onToggle("perItemHttpPerStatusExample")}>
-                    <div className={`cfg-switch small${httpPerStatus ? " on" : ""}`}>
-                      <div className="cfg-switch-thumb" />
-                    </div>
-                    <div>
-                      <span><code>perStatusCode</code> - include an example map</span>
-                      <p className="cfg-toggle-desc">Adds the illustrative <code>429</code> / <code>404</code> per-status entries to this request's override.</p>
-                    </div>
-                  </div>
-                </>
-              )}
-            </>
-          )}
-        </div>
-
         {/* ── Transport lane (retry.transport) ───────── */}
         <div className="cfg-retry-lane">
           <div className="cfg-retry-lane-header">
@@ -6012,6 +5969,49 @@ function PerItemRetrySection({
                     />
                   </div>
                   {backoffEditor("perItemTransport")}
+                </>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* ── HTTP lane (retry.http) ─────────────────── */}
+        <div className="cfg-retry-lane">
+          <div className="cfg-retry-lane-header">
+            <span className="cfg-retry-lane-tag tag-http">retry.http</span>
+            <span className="cfg-retry-lane-default">{httpMode === "inherit" ? "inherits the cache-level lane" : "overridden for this request"}</span>
+          </div>
+          {modePills("perItemHttpRetryMode", httpMode)}
+          {httpMode === "override" && (
+            <>
+              <div className="cfg-toggle-inline" onClick={() => onToggle("perItemHttpRetryEnabled")}>
+                <div className={`cfg-switch small${httpEnabled ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span><code>enabled</code> - retry HTTP error statuses for this request</span>
+                  <p className="cfg-toggle-desc">Always emitted when overriding - e.g. enable 408/429/5xx retries for just this call (or disable them when the cache has them on).</p>
+                </div>
+              </div>
+              {httpEnabled && (
+                <>
+                  <div className="cfg-numbers-grid">
+                    <NumberStepper
+                      opt={{ id: "perItemHttpMaxRetries", label: "maxRetries - budget once enabled", icon: "#", value: HTTP_RETRY_DEFAULTS.maxRetries, min: 0, max: 20, step: 1 }}
+                      value={numbers.perItemHttpMaxRetries ?? HTTP_RETRY_DEFAULTS.maxRetries}
+                      onChange={(v) => onNumberChange("perItemHttpMaxRetries", v)}
+                    />
+                  </div>
+                  {backoffEditor("perItemHttp")}
+                  <div className="cfg-toggle-inline" onClick={() => onToggle("perItemHttpPerStatusExample")}>
+                    <div className={`cfg-switch small${httpPerStatus ? " on" : ""}`}>
+                      <div className="cfg-switch-thumb" />
+                    </div>
+                    <div>
+                      <span><code>perStatusCode</code> - include an example map</span>
+                      <p className="cfg-toggle-desc">Adds the illustrative <code>429</code> / <code>404</code> per-status entries to this request's override.</p>
+                    </div>
+                  </div>
                 </>
               )}
             </>
