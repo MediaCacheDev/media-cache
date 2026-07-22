@@ -328,3 +328,121 @@ button.mc-selector-item {
 .mc-platform-dropdown .navbar__link {
   white-space: nowrap;
 }
+
+/* ── Scrollable platform tab strip ─────────────────────────────────────────
+   When there are more platform tabs than fit, the row scrolls horizontally
+   with auto show/hide chevron arrows + edge fades instead of clipping or
+   wrapping. The native scrollbar is hidden so it can't collide with the
+   active-tab underline; the arrows are the affordance. See ScrollableTabStrip
+   in src/components/PlatformTabs.tsx. */
+.mc-tabscroll {
+  position: relative;
+  /* Infima defines --ifm-background-color as `transparent` in light mode, so a
+     gradient built on it is invisible. Pin the real page colours per theme. */
+  --mc-page-bg: #fff;
+}
+[data-theme="dark"] .mc-tabscroll {
+  --mc-page-bg: #1b1b1d;
+}
+
+/* Override Infima's wrapping tab row → single scrollable line (scoped to the
+   platform strip so npm2yarn / other tab groups are unaffected). */
+.mc-tabscroll .tabs.mc-platform-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* old Edge */
+  scroll-behavior: smooth;
+  scroll-padding: 0 2rem; /* keep tabs clear of the arrows when revealed */
+}
+.mc-tabscroll .tabs.mc-platform-tabs::-webkit-scrollbar {
+  display: none;
+}
+.mc-tabscroll .tabs.mc-platform-tabs .tabs__item {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+/* Edge fades — a gradient layer behind the round buttons, shown only when
+   there's hidden content on that side. Pointer-events off so clicks fall
+   through to the tabs underneath. */
+.mc-tabscroll::before,
+.mc-tabscroll::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  height: var(--mc-tabstrip-h, 2.6rem);
+  width: 3.5rem;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.mc-tabscroll::before {
+  left: 0;
+  background: linear-gradient(to right, var(--mc-page-bg) 40%, transparent 100%);
+}
+.mc-tabscroll::after {
+  right: 0;
+  background: linear-gradient(to left, var(--mc-page-bg) 40%, transparent 100%);
+}
+.mc-tabscroll--left::before {
+  opacity: 1;
+}
+.mc-tabscroll--right::after {
+  opacity: 1;
+}
+
+/* Round scroll buttons, vertically centered on the tab row (height is fed in
+   as --mc-tabstrip-h from JS; the default keeps it roughly centered before the
+   first measurement so it never flashes at the top). */
+.mc-tabscroll__arrow {
+  position: absolute;
+  top: calc(var(--mc-tabstrip-h, 2.6rem) / 2);
+  transform: translateY(-50%);
+  width: 1.85rem;
+  height: 1.85rem;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  /* A solid surface + real shadow so the button reads as a floating control
+     even on a same-colour page background (light mode is white-on-white). */
+  background: var(--ifm-background-surface-color);
+  color: var(--ifm-color-emphasis-800);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.2),
+    0 0 0 1px rgba(0, 0, 0, 0.04);
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 2;
+  transition: color 0.15s, border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+.mc-tabscroll__arrow:hover {
+  color: var(--ifm-color-primary);
+  border-color: var(--ifm-color-primary);
+  /* Tint toward the theme surface (NOT the page bg) so it darkens/pops on
+     hover instead of dissolving into the page. */
+  background: var(--ifm-color-emphasis-100);
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.26),
+    0 0 0 1px rgba(0, 0, 0, 0.04);
+}
+.mc-tabscroll__arrow--left {
+  left: 0.1rem;
+}
+.mc-tabscroll__arrow--right {
+  right: 0.1rem;
+}
+/* Reveal each arrow only when there is hidden content in that direction. */
+.mc-tabscroll--left .mc-tabscroll__arrow--left {
+  display: flex;
+}
+.mc-tabscroll--right .mc-tabscroll__arrow--right {
+  display: flex;
+}
