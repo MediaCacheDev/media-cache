@@ -23,6 +23,20 @@ await page.waitForTimeout(300);
 const selIos = await page.$eval(".mc-platform-tabs .tabs__item--active", (e) => e.textContent.trim());
 ok("tab follows ?platform=ios", /iOS/i.test(selIos), selIos);
 
+// 2b. Single vs one-item multi: ?platform=[ios] shows ONLY the iOS tab,
+// whereas ?platform=ios (bare) is single-select and shows the full strip.
+await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=[ios]`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item");
+await page.waitForTimeout(300);
+const oneItemMulti = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
+ok("?platform=[ios] shows only the iOS tab", oneItemMulti.length === 1 && /iOS/.test(oneItemMulti[0]), oneItemMulti.join(","));
+
+await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=ios`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item");
+await page.waitForTimeout(300);
+const singleAll = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.length);
+ok("?platform=ios (single) shows the full tab strip", singleAll >= 10, `${singleAll}`);
+
 // 3. PlatformSection gating on the Signed URLs page (SW section is web-only)
 await page.goto(`${BASE}/docs/core-concepts/signed-urls-custom-keys/?platform=ios`);
 await page.waitForSelector(".mc-platform-section", { state: "attached" });
@@ -142,6 +156,19 @@ ok(
   checkedTabs.length === 2 && /React Native/.test(checkedTabs.join()) && /Flutter/.test(checkedTabs.join()),
   checkedTabs.join(","),
 );
+// write-back: the multi selection is mirrored into ?platform= as a [..] array
+const multiPlatform = new URL(page.url()).searchParams.get("platform") ?? "";
+ok(
+  "checkbox multi writes ?platform=[...] array",
+  multiPlatform.replace(/^\[|\]$/g, "").split(",").filter(Boolean).sort().join(",") ===
+    "flutter,react-native",
+  page.url(),
+);
+ok(
+  "multi ?platform= uses literal commas (not %2C)",
+  page.url().includes("react-native,flutter"),
+  page.url(),
+);
 // uncheck both → back to single-select, all tabs return
 await page.uncheck(".mc-platform-dropdown input[aria-label='Include React Native in the platform selection']");
 await page.uncheck(".mc-platform-dropdown input[aria-label='Include Flutter in the platform selection']");
@@ -171,6 +198,35 @@ ok(
   verGroups.some((t) => /flutter/.test(t)) && verGroups.some((t) => /MediaCacheKit|CMediaCache/.test(t)),
   verGroups.join(","),
 );
+
+// 15b. URL write-back: clicking an in-article platform tab rewrites ?platform=
+await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=react`);
+await page.waitForSelector(".mc-platform-tabs .tabs__item--active");
+await page.waitForTimeout(200);
+await page.click(".mc-platform-tabs .tabs__item:has-text('iOS')");
+await page.waitForTimeout(300);
+ok(
+  "tab click writes ?platform=ios to URL",
+  new URL(page.url()).searchParams.get("platform") === "ios",
+  page.url(),
+);
+
+// 15c. The ?platform= param persists across in-app (sidebar) navigation.
+await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=flutter`);
+await page.waitForSelector(".theme-doc-sidebar-menu .menu__link");
+await page.waitForTimeout(200);
+await page.click(".theme-doc-sidebar-menu .menu__link:has-text('Configuration')");
+await page.waitForTimeout(500);
+ok(
+  "?platform= persists across sidebar navigation",
+  new URL(page.url()).searchParams.get("platform") === "flutter" &&
+    /\/configuration\/?/.test(new URL(page.url()).pathname),
+  page.url(),
+);
+// The write-back must not leave the top nprogress bar spinning: it updates the
+// URL via window.history (not the router), so no route-transition bar is shown.
+const nprogressStuck = await page.$("#nprogress");
+ok("no stuck nprogress bar after write-back navigation", nprogressStuck === null);
 
 // 15. Playground pages restored
 await page.goto(`${BASE}/docs/playground/conditional-blocks/`);

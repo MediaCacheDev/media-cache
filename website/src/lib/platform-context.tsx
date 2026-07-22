@@ -18,9 +18,20 @@
  * Version selections are per publishable package (`mediacache.version.<pkg>`),
  * so switching platform remembers each package's chosen version.
  *
- * A `?platform=<id>` URL param (e.g. from homepage platform cards) overrides
- * the stored selection on navigation; `?platform=ios,android` selects a
- * multi-set.
+ * A `?platform=` URL param overrides the stored selection on navigation and,
+ * since the sync is bidirectional, is rewritten whenever the user changes the
+ * selection (navbar dropdown, checkboxes, or an in-article platform tab) via
+ * `history.replace` — so the address bar always reflects and can share the
+ * active selection. The param distinguishes the two selection modes:
+ *
+ *   ?platform=react          single-select — shows every tab, React active
+ *   ?platform=[react]        multi-select of one — shows only that tab
+ *   ?platform=[react,ios]    multi-select of several
+ *   ?platform=[native,web]   multi-select of families
+ *   ?platform=ios,android    legacy bare-comma multi — still accepted on read
+ *
+ * Commas and brackets are written literally (not `%2C` / `%5B`) so the URL
+ * stays readable.
  */
 import React, {
   createContext,
@@ -28,6 +39,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -112,13 +124,43 @@ export function PlatformVersionProvider({ children }: { children: ReactNode }): 
   // carries the param (homepage cards, external links, shared URLs);
   // ?platform=ios,android checks a multi-set.
   const location = useLocation();
+  // The last `?platform=` value this provider itself wrote (or observed to be
+  // already in sync). Lets the reader below ignore its own write-back echo, so
+  // mirroring a single-item multi-set (e.g. `?platform=react-native`) is not
+  // misread as a fresh single-select that would collapse the checkbox set.
+  const syncedParamRef = useRef<string | null>(null);
+
+  // Mirror a selection into the URL *without* going through the router. A
+  // router `history.replace` would drive Docusaurus's `<PendingNavigation>`
+  // (preload + `onRouteUpdate`/`onRouteDidUpdate` → the top nprogress bar) on
+  // what is really just a cosmetic query-string edit. `window.history` updates
+  // the address bar silently; the router never sees it, so no progress bar and
+  // no extra route cycle. Reads from `window.location` (the live URL) since the
+  // router's `location` can lag a raw replaceState.
+  const writeParam = useCallback((value: string) => {
+    if (typeof window === "undefined" || !value) return;
+    const params = new URLSearchParams(window.location.search);
+    params.delete("platform");
+    const rest = params.toString();
+    const url =
+      `${window.location.pathname}?platform=${value}` +
+      `${rest ? `&${rest}` : ""}${window.location.hash}`;
+    syncedParamRef.current = value;
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
   useEffect(() => {
     const param = new URLSearchParams(location.search).get("platform");
     if (!param) return;
-    const ids = parseIds(param);
-    if (ids.length > 1) {
-      if (param !== storedMulti) {
-        multiSlot.set(ids.join(","));
+    if (param === syncedParamRef.current) return; // our own echo — ignore
+    // A bracketed value (`[a,b]`) or a bare comma list (`a,b`, legacy deep
+    // links) selects a multi-set — even for one id, which shows only that tab.
+    // A single bare id (`react`) is single-select and shows every tab.
+    const bracketed = param.startsWith("[") && param.endsWith("]");
+    const ids = parseIds(bracketed ? param.slice(1, -1) : param);
+    if (bracketed || param.includes(",")) {
+      const joined = ids.join(",");
+      if (joined && joined !== storedMulti) {
+        multiSlot.set(joined);
         const first = getPlatform(ids[0])!;
         slot.set(first.members?.[0] ?? first.id);
       }
@@ -126,8 +168,48 @@ export function PlatformVersionProvider({ children }: { children: ReactNode }): 
       multiSlot.set("");
       slot.set(ids[0]);
     }
+    syncedParamRef.current = param;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.search]);
+
+  // Canonical `?platform=` value for the current selection: a bracketed array
+  // in multi mode (so a one-item multi-set — which shows only that tab — is
+  // distinct from a single-select that shows all tabs), otherwise the bare
+  // single id. Empty when nothing has been chosen so we never pollute a
+  // pristine URL.
+  const selectionParam = multi
+    ? `[${checkedIds.join(",")}]`
+    : storedId && getPlatform(storedId)
+      ? storedId
+      : "";
+
+  // Write-back: mirror the active selection into the URL query string so the
+  // address bar is shareable. Keyed on `selectionParam` only, so it fires on a
+  // real selection change (dropdown / checkbox / tab click all flow through the
+  // storage slots above) but NOT on plain page navigation. Commas/brackets are
+  // kept literal so the value stays readable (`?platform=[react,vue]`).
+  useEffect(() => {
+    if (!selectionParam) return;
+    if (new URLSearchParams(window.location.search).get("platform") === selectionParam) {
+      syncedParamRef.current = selectionParam;
+      return;
+    }
+    writeParam(selectionParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectionParam]);
+
+  // Keep the `?platform=` param visible across in-app navigation: Docusaurus
+  // internal links drop the query string, so when we land on a new page that
+  // has no param (but a selection exists) re-attach it. Keyed on the router
+  // pathname and — crucially — only ADDS when the param is MISSING, so an
+  // explicit param on the destination (a homepage/deep link) is left untouched
+  // for the reader above and never clobbered by a stale selection mid-nav.
+  useEffect(() => {
+    if (typeof window === "undefined" || !selectionParam) return;
+    if (new URLSearchParams(window.location.search).has("platform")) return;
+    writeParam(selectionParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
 
   return (
     <PlatformContext.Provider
