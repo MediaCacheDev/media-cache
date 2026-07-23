@@ -923,7 +923,7 @@ For IPC bridging between main and renderer, hybrid patterns, and a full feature 
 The **complete configuration surface** for every platform — each block
 shows every field at its default value, annotated with what it does. Use
 them as a "lay of the land" reference: copy whatever you need into the
-quick-start examples above; everything you don't set falls back to these
+quick-start examples; everything you don't set falls back to these
 defaults.
 
 <!-- docs:tabs -->
@@ -932,8 +932,8 @@ defaults.
 
 This is the **complete `MediaCacheConfig`** as accepted by `createMediaCache()` —
 every field set to its default value, annotated with what it does. Use it as a
-"lay of the land" reference: copy whatever you need into the minimum example
-above; everything you don't set falls back to these defaults.
+"lay of the land" reference: copy whatever you need into your own
+`createMediaCache()` call; everything you don't set falls back to these defaults.
 
 ```typescript
 import { createMediaCache, DecayEvictionPolicy } from "media-cache"
@@ -1237,7 +1237,7 @@ const backend = createJSBackend({
 
 The complete `CacheConfig` from `flutter_media_cache/lib/src/types.dart`,
 with every field at its default and annotated. Copy the bits you need into
-the minimum example above; everything you omit falls back to these
+your own `MediaCache()` config; everything you omit falls back to these
 defaults.
 
 ```dart

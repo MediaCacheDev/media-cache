@@ -24,6 +24,7 @@ export default function TocGateSync(): null {
       const links = document.querySelectorAll<HTMLAnchorElement>(
         ".table-of-contents a[href*='#']",
       );
+      let anyVisible = false;
       links.forEach((a) => {
         const id = decodeURIComponent(a.hash.slice(1));
         const target = id ? document.getElementById(id) : null;
@@ -35,7 +36,17 @@ export default function TocGateSync(): null {
         const hidden = !target || !!target.closest("[hidden]");
         const li = a.closest("li");
         if (li) li.style.display = hidden ? "none" : "";
+        if (!hidden) anyVisible = true;
       });
+      // When every entry is hidden the <ul.table-of-contents__left-border>
+      // still paints its left border — a stray vertical line next to an empty
+      // menu. Hide the list itself so nothing shows when there's nothing to
+      // show. (Pure CSS can't reliably match "all children display:none".)
+      document
+        .querySelectorAll<HTMLElement>(".table-of-contents")
+        .forEach((ul) => {
+          ul.style.display = anyVisible ? "" : "none";
+        });
     };
 
     // Run now, and again next frame: the theme's <Tabs> flips panel `hidden`
