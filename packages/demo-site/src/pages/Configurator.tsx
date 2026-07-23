@@ -3454,6 +3454,14 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
   const perReqResolver = (ctx.singleSelections.perItemUrlSource ?? "inherit") === "resolver";
   const keyArg = v.cacheKey || SIGNED_KEY_EXAMPLE;
 
+  // Opt-in per-item file prefetch: when enabled we append a fire-and-forget
+  // `cache.prefetch(url, opts)` example that warms this entry ahead of first
+  // use (low priority, idempotent). It reuses the same options object the
+  // `get()` example built, so the warm and the eventual read stay in lock-step.
+  const wantPrefetch = ctx.toggles.perItemPrefetch ?? false;
+  // The download URL / stable key used as the first argument, matching each
+  // branch's `get()` example (a resolver source passes the cache key instead).
+
   // In verbose mode we surface every per-item field, even those left at
   // their default. Defaults are emitted as *commented-out hints* so the
   // generated snippet stays valid: a hint line shows the field name plus
@@ -3530,7 +3538,12 @@ print(result.fromCache)
 // Per-item progress + cancel - no key comparison runs in your code:
 handle.on(.downloadProgress, options: SubscribeOptions(everyMs: 100)) { event in
     print("\\(event.percent)% - \\(event.bytesReceived)/\\(event.totalBytes) bytes")
-}`;
+}${wantPrefetch ? `
+
+// ── Warm ahead of first use (opt-in) ─────────────────────────────
+// Fire-and-forget, low priority by default, idempotent (a no-op if the
+// entry is already fresh). Reuses the same GetOptions as the get() above.
+cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.example.com/photo.jpg"`}, options: options)` : ""}`;
   }
 
   // Android (Kotlin)
@@ -3601,7 +3614,12 @@ println(result.fromCache)
 // Per-item progress + cancel - no key comparison runs in your code:
 handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(everyMs = 100)) { event ->
     println("\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes")
-}`;
+}${wantPrefetch ? `
+
+// ── Warm ahead of first use (opt-in) ─────────────────────────────
+// Fire-and-forget, low priority by default, idempotent (a no-op if the
+// entry is already fresh). Reuses the same GetOptions as the get() above.
+cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.example.com/photo.jpg"`}, options)` : ""}`;
   }
 
   // Desktop C++ - the C ABI (mc_get_options_t + mc_get). Zero-init is a
@@ -3708,7 +3726,13 @@ handle.on(EventType.DOWNLOAD_PROGRESS, SubscribeOptions(everyMs = 100)) { event 
     return `${pre.length > 0 ? pre.join("\n") + "\n\n" : ""}${lines.join("\n")}
 
 mc_get_result_t result = mc_get(cache, ${urlSrc === "resolver" ? `${JSON.stringify(keyArg)} /* stable cache key - the resolver mints the URL */` : `"https://cdn.example.com/photo.jpg"`}, &opts);
-printf("URI: %s, from cache: %d\\n", result.uri, result.from_cache);`;
+printf("URI: %s, from cache: %d\\n", result.uri, result.from_cache);${wantPrefetch ? `
+
+/* ── Warm ahead of first use (opt-in) ────────────────────────────
+   Fire-and-forget, low priority by default, idempotent (a no-op if the
+   entry is already fresh). Reuses the same mc_get_options_t as above. */
+mc_prefetch_item_t warm = { ${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.example.com/photo.jpg"`}, &opts };
+mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
   }
 
   // Flutter (Dart)
@@ -3783,7 +3807,17 @@ handle.on(EventType.downloadProgress, (event) {
   print('\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes');
 }, options: const SubscribeOptions(everyMs: 100));
 final entry = await handle.asFuture;
-print(entry?.src);`;
+print(entry?.src);${wantPrefetch ? `
+
+// ── Warm ahead of first use (opt-in) ─────────────────────────────
+// Fire-and-forget, low priority by default, idempotent (a no-op if the
+// entry is already fresh). Reuses the same GetOptions as the get() above.
+await cache.prefetchUrl(
+  ${dartFirstArg}
+  options: GetOptions(
+${opts.join("\n").replace(/^/gm, "  ")}
+  ),
+);` : ""}`;
   }
 
   // JS / Hybrid (JS side) - used for vanilla JS, React, RN web/JS path, Ionic, etc.
@@ -3910,7 +3944,18 @@ const off = handle.on("downloadProgress", (event) => {
 
 const entry = await handle;    // Handle is thenable
 console.log(entry?.src);
-off();`;
+off();${wantPrefetch ? `
+
+// ── Warm ahead of first use (opt-in) ─────────────────────────────
+// Fire-and-forget, low priority by default, idempotent (a no-op if the
+// entry is already fresh). Same options object as the get() above.
+await MediaCache.prefetch({
+  cacheId,
+  input: ${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.example.com/photo.jpg"`},
+  sharedOptions: {
+${optsIndented}
+  },
+});` : ""}`;
   }
 
   let getCall: string;
@@ -3938,6 +3983,35 @@ ${opts.join("\n")}
 });`;
   }
 
+  // Opt-in file-prefetch example (web JS core + React Native share this path).
+  // `cache.prefetch(url, options)` warms one URL; the same options object the
+  // get() example built is reused so the warm and the read stay in lock-step.
+  let prefetchBlock = "";
+  if (wantPrefetch) {
+    const prefetchFirst = perReqResolver || urlSrc === "resolver"
+      ? JSON.stringify(keyArg)
+      : `"https://cdn.example.com/photo.jpg"`;
+    const prefetchOptLines = perReqResolver
+      ? [
+          `  // Per-request signed-URL resolver - wins over the config-level one:`,
+          `  resolveSignedUrl: async (key) => {`,
+          `    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(key));`,
+          `    return await res.json(); // { url, expiresAt? }`,
+          `  },`,
+          ...opts.filter((l) => !l.includes("(defaults inherited from cache config)")),
+        ]
+      : opts;
+    prefetchBlock = `
+
+// ── Warm ahead of first use (opt-in) ─────────────────────────────
+// Fire-and-forget, low priority by default, idempotent (a no-op if the
+// entry is already fresh). Same options as the get() above; prefetch also
+// accepts an array of URLs or { url, options } items for batch warming.
+await cache.prefetch(${prefetchFirst}, {
+${prefetchOptLines.join("\n")}
+});`;
+  }
+
   return `${getCall}
 
 const result = await handle;             // \u2190 Handle is thenable
@@ -3947,7 +4021,7 @@ console.log(result.src);                 // serveable URL
 // Per-item progress / cancel / setPriority - no listener-side key filtering:
 handle.on("downloadProgress", (event) => {
   console.log(\`\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes\`);
-}, { everyMs: 100 });`;
+}, { everyMs: 100 });${prefetchBlock}`;
 }
 
 function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): GeneratedCode {
@@ -6647,6 +6721,9 @@ export function buildDefaultToggles(): Record<string, boolean> {
   t.perItemPinned = false;
   t.perItemIgnoreHeaders = false;
   t.perItemIncludeQueryString = true;
+  // Opt-in: also emit a fire-and-forget `cache.prefetch(url, opts)` example
+  // that warms this URL ahead of first use (low priority, idempotent).
+  t.perItemPrefetch = false;
   // Per-item retry lane fields (only emitted when the lane is overridden).
   t.perItemHttpRetryEnabled = HTTP_RETRY_DEFAULTS.enabled;
   t.perItemHttpPerStatusExample = false;
@@ -6969,6 +7046,7 @@ export function ConfiguratorPage() {
           perItemHeaders: "(headers[: =])",
           perItemTtl: "(ttl[: =])",
           perItemPinned: "(pinned[: =])",
+          perItemPrefetch: "(prefetch|mc_prefetch)",
           perItemIgnoreHeaders: "(ignoreServerHeaders|ignore_server_headers)",
           perItemIncludeQueryString: "(includeQueryString|include_query_string)",
           perItemMethod: "(method[: =])",
@@ -8303,6 +8381,15 @@ export function ConfiguratorPage() {
               <div>
                 <span>Pin entry (exclude from eviction &amp; sweeps)</span>
                 <p className="cfg-toggle-desc">Pinned entries are kept regardless of size pressure.</p>
+              </div>
+            </div>
+            <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemPrefetch")}>
+              <div className={`cfg-switch small${toggles.perItemPrefetch ? " on" : ""}`}>
+                <div className="cfg-switch-thumb" />
+              </div>
+              <div>
+                <span>Prefetch this URL (warm ahead of first use)</span>
+                <p className="cfg-toggle-desc">Fetches the entry into the cache before it's first needed, fire-and-forget at low priority so it stays behind foreground requests. Idempotent - a no-op if it's already cached.</p>
               </div>
             </div>
             <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemIgnoreHeaders")}>
