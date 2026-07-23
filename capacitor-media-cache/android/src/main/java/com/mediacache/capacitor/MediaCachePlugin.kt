@@ -667,14 +667,27 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun warmVideoSection(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        val store = vmsOf(call) ?: return call.reject("store not found")
-        val url = call.getString("manifestUrl") ?: return call.reject("manifestUrl required")
+        // Canonical (Phase 4): `url` (or the legacy `manifestUrl` alias); the
+        // member store is optional — omit `storeId` for the implicit-store form.
+        val url = call.getString("url") ?: call.getString("manifestUrl")
+            ?: return call.reject("url (or manifestUrl) required")
+        val store = if (call.getString("storeId") != null) vmsOf(call) else null
         val fromSec = call.getDouble("fromSec") ?: -1.0
         val toSec = call.getDouble("toSec") ?: -1.0
         val bitrate = parseBitrate(call)
+        val format = call.getString("format")
         scope.launch(Dispatchers.IO) {
             try {
-                val r = cache.warmVideoSection(store, url, fromSec, toSec, bitrate)
+                val r = if (store != null) {
+                    cache.warmVideoSection(store, url, fromSec, toSec, bitrate)
+                } else {
+                    cache.warmVideoSection(
+                        url,
+                        com.mediacache.WarmVideoSectionOptions(
+                            fromSec = fromSec, toSec = toSec, bitrate = bitrate, format = format,
+                        ),
+                    )
+                }
                 call.resolve(
                     JSObject()
                         .put("membersWarmed", r.membersWarmed)
@@ -1433,8 +1446,13 @@ class MediaCachePlugin : Plugin() {
     fun prefetchStream(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
         val url = call.getString("url") ?: return call.reject("url required")
+        // Canonical (Phase 4): url-first. `key` (legacy) wins; else the key comes
+        // from options.cacheKey, falling back to the URL (as the core get() does).
+        val optsForKey = call.getObject("options") ?: JSObject()
+        val key = call.getString("key")
+            ?: optsForKey.optString("cacheKey", "").ifEmpty { null }
+            ?: url
 
         // Single streaming option bundle (StreamingSessionOptions). Head warm is
         // driven by `prefetchBytes` (preferred) / `prefetchSeconds`.

@@ -1029,23 +1029,21 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
   async prefetchStream(options: {
     cacheId: string;
-    key: string;
     url: string;
+    key?: string;
     options?: StreamingSessionOptions;
   }): Promise<void> {
     const cache = this.getCache(options.cacheId);
-    // On web, `cache.stream()` without `attach()` *is* prefetch-only: it
-    // registers the entry + warms the head, then stops. Mirror that here and
-    // discard the handle (the warm continues; the full fetch needs an attach).
-    // The streaming option bundle maps straight through — `prefetchBytes`/
-    // `prefetchSeconds`/`fetchAheadSeconds`/`downloadMode`/`videoStorageMode`/
-    // `evictionGranularity` plus the GetOptions request fields share the same
-    // names/units as the web core's `StreamOptions`.
     const opts = options.options ?? {};
-    cache.stream?.(options.url, {
-      ...opts,
-      cacheKey: options.key,
-    });
+    // Canonical verb on the JS core: register + warm the head + release. `key`
+    // (legacy) wins over `options.cacheKey` (canonical) when both are present.
+    const cacheKey = options.key ?? opts.cacheKey;
+    if (typeof cache.prefetchStream === 'function') {
+      await cache.prefetchStream(options.url, { ...opts, cacheKey });
+      return;
+    }
+    // Fallback for an older core: stream() without attach() is prefetch-only.
+    cache.stream?.(options.url, { ...opts, cacheKey });
   }
 
   async destroyStreamingSession(options: {
@@ -1673,26 +1671,40 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
   async warmVideoSection(options: {
     cacheId: string;
-    storeId: string;
-    manifestUrl: string;
+    url?: string;
+    manifestUrl?: string;
+    storeId?: string;
     fromSec?: number;
     toSec?: number;
     bitrate?: string;
+    format?: 'hls' | 'dash';
   }): Promise<{ membersWarmed: number; membersFailed: number }> {
     const cache = this.getCache(options.cacheId);
+    const url = options.url ?? options.manifestUrl;
+    if (!url) throw new Error('warmVideoSection: `url` (or `manifestUrl`) is required.');
     const hasWindow =
       typeof options.fromSec === 'number' &&
       typeof options.toSec === 'number' &&
       options.toSec > options.fromSec;
-    // The JS-core composite get parses the manifest, picks the rendition per
-    // `bitrate`, windows the segments and warms each member into one composite
-    // entry — the exact path the native warmVideoSection mirrors. `bitrate` (or a
-    // range) is what flips on segment warming.
+
+    // Canonical verb on the JS core (member store implicit): it parses the
+    // manifest, picks the `bitrate` rendition, windows the segments, and returns
+    // the member tallies directly.
+    if (typeof cache.warmVideoSection === 'function') {
+      const res = await cache.warmVideoSection(url, {
+        bitrate: options.bitrate ?? 'highest',
+        format: options.format,
+        ...(hasWindow ? { fromSec: options.fromSec, toSec: options.toSec } : {}),
+      });
+      return { membersWarmed: res.membersWarmed, membersFailed: res.membersFailed };
+    }
+
+    // Fallback for an older core: composite get + count present members.
     const getOpts: any = { composite: { bitrate: options.bitrate ?? 'highest' } };
     if (hasWindow) getOpts.range = { fromSec: options.fromSec, toSec: options.toSec };
     let membersWarmed = 0;
     try {
-      const result = await cache.get(options.manifestUrl, getOpts);
+      const result = await cache.get(url, getOpts);
       const key = result?.key;
       if (key && typeof cache.composite === 'function') {
         const members = await cache.composite(key).members().list();

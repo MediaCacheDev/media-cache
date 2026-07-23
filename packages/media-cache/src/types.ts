@@ -999,6 +999,19 @@ export interface CacheRequestOptions {
 }
 
 /**
+ * One entry in a {@link MediaCache.prefetch} batch — a URL plus its own
+ * per-URL options. This is the only form that can carry a per-URL
+ * {@link CacheRequestOptions.cacheKey} (or per-URL `headers`/`resolveSignedUrl`),
+ * since a batch's shared options can't set a `cacheKey` (every URL would collide
+ * onto the same key). Options are merged over the batch's `sharedOptions`
+ * (item wins per field; `tags` are unioned).
+ */
+export interface PrefetchItem {
+  url: string;
+  options?: CacheRequestOptions;
+}
+
+/**
  * Options for {@link MediaCache.stream} — the unified video-streaming verb.
  *
  * A streamed video is a first-class cache entry, so `StreamOptions` extends
@@ -1098,6 +1111,54 @@ export interface StreamOptions extends CacheRequestOptions {
 
   /** Override the cache's fetcher for this video only. */
   fetcher?: Fetcher;
+}
+
+/**
+ * Options for {@link MediaCache.warmVideoSection} — the canonical
+ * explicit-window adaptive (HLS/DASH) warm. A flat bag: the window + rendition
+ * knobs plus the full {@link CacheRequestOptions} (ttl/tags/headers/priority/
+ * strategy/`cacheKey`/pinned/`resolveSignedUrl`/…), mirroring the native SDKs'
+ * `cache.warmVideoSection(url, opts)`.
+ *
+ * Omitting `fromSec`/`toSec` warms the **whole** video (of the `bitrate`-selected
+ * rendition). `store` is a native-only concept (explicit member store) — it is
+ * accepted-and-ignored on web, where the composite entry is the store, so the
+ * same call site compiles across platforms.
+ */
+export interface WarmVideoSectionOptions extends CacheRequestOptions {
+  /** Window start in seconds (snaps outward to a segment boundary). Omit ⇒ 0. */
+  fromSec?: number;
+  /** Window end in seconds (snaps outward). Omit ⇒ end of video. */
+  toSec?: number;
+  /**
+   * Rendition selection for adaptive sources — `"highest"` (default) /
+   * `"lowest"` / `"2500000"` / `"2.5M"` (cap). No-op on a progressive source.
+   */
+  bitrate?: string;
+  /** Force the adaptive container; omit to sniff `.m3u8` → HLS / `.mpd` → DASH. */
+  format?: "hls" | "dash";
+  /** TTL (ms) for the manifest/playlist members. */
+  manifestTtl?: number;
+  /** TTL (ms) for segment members. */
+  segmentTtl?: number;
+  /** TTL (ms) for (HLS) AES key members. */
+  keyTtl?: number;
+}
+
+/**
+ * Result of {@link MediaCache.warmVideoSection}. `membersWarmed` counts the
+ * manifest/playlist/init/segment/key members that are now present;
+ * `membersFailed` counts members whose fetch errored (the warm is tolerant —
+ * one bad segment does not sink the section). Same shape as the native SDKs'
+ * `WarmSectionResult`, plus `parentKey`/`format`.
+ */
+export interface WarmVideoSectionResult {
+  /** The composite parent cache key the members were warmed under. */
+  parentKey: string;
+  /** The detected/forced adaptive container. */
+  format: "hls" | "dash";
+  membersWarmed: number;
+  membersFailed: number;
 }
 
 /**
@@ -1841,9 +1902,33 @@ export interface MediaCache {
     data: PutData,
     options?: CacheRequestOptions
   ): Promise<string>;
+  /**
+   * Warm the cache with one or more URLs, low priority, fire-and-forget.
+   *
+   * Each URL is fetched exactly like {@link MediaCache.get} (cache-first by
+   * default → **idempotent**: a no-op for already-fresh entries) at
+   * `priority: "low"` unless overridden. Resolves when the batch has been
+   * *enqueued*, never rejects per URL (internally `Promise.allSettled`), and
+   * always returns `void`.
+   *
+   * Three call forms (all lower to one per-URL list):
+   * - `prefetch(url, options?)` — a single URL; `options` are that URL's options
+   *   (a per-URL `cacheKey` is allowed here).
+   * - `prefetch(urls, sharedOptions?)` — a `string[]`; `sharedOptions` apply to
+   *   every URL. **`cacheKey` on `sharedOptions` is ignored** (with a dev-mode
+   *   warning) — it can't be shared across URLs without colliding.
+   * - `prefetch(items, sharedOptions?)` — a {@link PrefetchItem}[]; each item's
+   *   `options` override `sharedOptions` (item wins per field; `tags` are
+   *   unioned). The only form that can set a per-URL `cacheKey`.
+   *
+   * Note: passing an HLS/DASH **manifest** URL here caches only the manifest
+   * *text* (it's a plain `get()`), not the media — use `stream()` to warm video.
+   */
+  prefetch(url: string, options?: CacheRequestOptions): Promise<void>;
+  prefetch(urls: string[], sharedOptions?: CacheRequestOptions): Promise<void>;
   prefetch(
-    urls: string | string[],
-    options?: CacheRequestOptions
+    items: PrefetchItem[],
+    sharedOptions?: CacheRequestOptions
   ): Promise<void>;
   /**
    * Stream a video — the unified streaming verb. Registers a range manifest
@@ -1891,6 +1976,36 @@ export interface MediaCache {
    * no nesting. `get(manifestUrl, { composite })` is sugar that forwards here.
    */
   composite(parentKey: string, options?: CompositeOptions): CompositeEntry;
+  /**
+   * Warm a video head into the cache and release the session — the canonical
+   * everyday video-prefetch verb (the video counterpart of {@link prefetch},
+   * and the same verb name on every native/hybrid SDK). Registers a first-class
+   * cache entry, warms `[0 … prefetchBytes/prefetchSeconds]` (or a cheap head
+   * probe when neither is set), then tears the session down. A later
+   * {@link stream} for the same key resumes from the warmed head instantly.
+   *
+   * On web this is `stream(url, options)` **without** `attach()`. Fire-and-forget:
+   * resolves once the head is warmed (or immediately on failure) and **never
+   * rejects** per URL — same contract as {@link prefetch}. Routes adaptive
+   * (`.m3u8` / `.mpd`) URLs through the adaptive warm (`bitrate` picks the
+   * rendition, `prefetchSeconds` the window); progressive URLs warm bytes.
+   */
+  prefetchStream(url: string, options?: StreamOptions): Promise<void>;
+  /**
+   * Warm an explicit `[fromSec, toSec)` window of an adaptive (HLS/DASH) video
+   * into one composite entry — the advanced sibling of {@link prefetchStream}.
+   * Parses the manifest, selects the `bitrate` rendition, and warms init/map +
+   * the covering segments (+ HLS AES keys). Omit `fromSec`/`toSec` to warm the
+   * whole video. The member store is implicit (the composite entry owns it).
+   *
+   * Canonical sugar over `get(url, { composite: { bitrate }, range: { fromSec,
+   * toSec } })`, which stays valid as the low-level primitive. Tolerant: a
+   * single unreachable segment is tallied in `membersFailed`, not thrown.
+   */
+  warmVideoSection(
+    url: string,
+    options?: WarmVideoSectionOptions,
+  ): Promise<WarmVideoSectionResult>;
   invalidate(url: string, options?: { mode?: InvalidationMode }): Promise<void>;
   invalidateByPattern(pattern: string | RegExp): Promise<void>;
   /** Invalidate all entries matching a tag. Returns the number of entries invalidated. */

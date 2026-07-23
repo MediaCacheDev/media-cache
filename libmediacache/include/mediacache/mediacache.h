@@ -302,6 +302,32 @@ mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t
 int mc_has(mc_cache_t cache, const char* key);
 
 /*
+ * mc_prefetch — warm N whole files, low priority, fire-and-forget. The C-ABI
+ * surface for `MediaCache::prefetch`; every native/hybrid SDK's `prefetch(...)`
+ * lowers to this one call with a normalized per-item list.
+ *
+ * `items` is the canonical shape: each entry is a URL plus its own (nullable)
+ * `mc_get_options_t`. A NULL `options` means "inherit shared/cache defaults
+ * wholesale". This is the only form that can carry a per-URL `cache_key` — a
+ * `cache_key` on `shared_options` is IGNORED (it would collide across URLs).
+ *
+ * `shared_options` (nullable) is merged into each item, item-wins per field;
+ * `tags` are unioned; `priority` defaults to Low when unset on both. Each item
+ * runs the full `mc_get` path (idempotent cache-first, real key resolution,
+ * honors options) on a background thread. Returns immediately (never blocks on
+ * the transfers, never reports per-URL errors). The single-URL and `string[]`
+ * sugar lives in each SDK above this ABI (normalize to a 1- or N-element list).
+ */
+typedef struct {
+    const char* url;
+    const mc_get_options_t* options; /* nullable → inherit shared/cache defaults */
+} mc_prefetch_item_t;
+
+void mc_prefetch(mc_cache_t cache,
+                 const mc_prefetch_item_t* items, size_t count,
+                 const mc_get_options_t* shared_options /* nullable */);
+
+/*
  * mc_put — insert a fully-formed blob without going through the fetch path.
  * Mirrors `MediaCache::put` on the C++ side and `MediaCache.put` on every
  * other binding.

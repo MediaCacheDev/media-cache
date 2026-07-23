@@ -308,6 +308,14 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 }
 @end
 
+@implementation MCPrefetchItem
+- (instancetype)initWithUrl:(NSString *)url options:(MCGetOptions *)options {
+    self = [super init];
+    if (self) { _url = [url copy]; _options = options; }
+    return self;
+}
+@end
+
 @implementation MCCompositeMemberInfo
 - (instancetype)initWithMemberId:(NSString *)memberId
                           offset:(int64_t)offset
@@ -828,6 +836,26 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
 
 - (BOOL)has:(NSString *)key {
     return _cache->has(std::string(key.UTF8String));
+}
+
+- (void)prefetch:(NSArray<MCPrefetchItem *> *)items shared:(MCGetOptions *)shared {
+    if (items.count == 0) return;
+    mediacache::GetOptions sharedOpts = shared ? optsFromObjC(shared, _cache)
+                                               : mediacache::GetOptions{};
+    std::vector<mediacache::PrefetchItem> list;
+    list.reserve(items.count);
+    for (MCPrefetchItem *item in items) {
+        if (item.url.length == 0) continue;  // skip malformed entries
+        mediacache::PrefetchItem cItem;
+        cItem.url = std::string(item.url.UTF8String);
+        if (item.options) {
+            cItem.options = optsFromObjC(item.options, _cache);
+            cItem.optionsSet = true;
+        }
+        list.push_back(std::move(cItem));
+    }
+    if (list.empty()) return;
+    _cache->prefetch(list, sharedOpts);
 }
 
 - (void)invalidate:(NSString *)key {

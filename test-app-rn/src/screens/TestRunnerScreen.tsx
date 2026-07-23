@@ -754,6 +754,55 @@ export function TestRunnerScreen() {
       },
     },
     {
+      id: 'prefetch-batch',
+      label: 'prefetch (batch warms all)',
+      fn: async () => {
+        // Warm three URLs fire-and-forget through the unified backend, then
+        // confirm every one is present and resolves from cache. Shared tags
+        // apply to all three.
+        await backend.clear();
+        await backend.prefetch!([TEST_URL_A, TEST_URL_B, TEST_URL_C], {
+          tags: ['feed'],
+        });
+        const has = await Promise.all(
+          [TEST_URL_A, TEST_URL_B, TEST_URL_C].map((url) => backend.has(url)),
+        );
+        const a = await backend.get(TEST_URL_A);
+        return {
+          ok: has.every(Boolean) && a.fromCache === true,
+          data: { has, fromCache: a.fromCache },
+        };
+      },
+    },
+    {
+      id: 'prefetch-idempotent',
+      label: 'prefetch (idempotent over fresh)',
+      fn: async () => {
+        // Warm once, then warming again over the fresh entry is a no-op; the
+        // entry stays a cache hit throughout.
+        await backend.clear();
+        await backend.prefetch!(TEST_URL_A);
+        await backend.prefetch!([TEST_URL_A]);
+        const r = await backend.get(TEST_URL_A);
+        return { ok: r.fromCache === true, data: { fromCache: r.fromCache } };
+      },
+    },
+    {
+      id: 'prefetch-item-cachekey',
+      label: 'prefetch (per-item cacheKey)',
+      fn: async () => {
+        // A per-item cacheKey stores the URL under a custom key: present under
+        // the key, absent under the URL-derived key.
+        await backend.clear();
+        await backend.prefetch!([
+          { url: TEST_URL_A, options: { cacheKey: 'pf-custom-key' } },
+        ]);
+        const underKey = await backend.has('pf-custom-key');
+        const underUrl = await backend.has(TEST_URL_A);
+        return { ok: underKey && !underUrl, data: { underKey, underUrl } };
+      },
+    },
+    {
       id: 'stats',
       label: 'stats',
       fn: async () => {

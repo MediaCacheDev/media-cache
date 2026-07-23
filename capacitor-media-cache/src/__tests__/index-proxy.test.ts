@@ -1006,7 +1006,150 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       expect(mockNative.getStats).toHaveBeenCalledWith({ cacheId: 'x' });
     });
   });
+
+  // ── prefetch — JS proxy: normalize + merge + fan-out to get() ─────────────
+  //
+  // `prefetch` runs entirely in the JS proxy (loops `overrides.get`, which here
+  // resolves to `mockNative.get`), so we assert on the fanned-out native `get`
+  // calls: the three call forms, the shared/item merge (item wins, tags union,
+  // shared cacheKey dropped), the low-priority default, and the fire-and-forget
+  // contract. `overrides.get` normalises a native placeholder to null, so a
+  // default `{ key: '' }` mock is enough — the return value is discarded anyway.
+  describe('prefetch', () => {
+    beforeEach(async () => {
+      await createCache('cache-prefetch');
+      mockNative.get.mockResolvedValue({
+        src: 'file:///x',
+        key: 'k',
+        sizeBytes: 1,
+        fromCache: true,
+      });
+    });
+    afterEach(async () => {
+      try {
+        await MediaCache.destroy({ cacheId: 'cache-prefetch' });
+      } catch {}
+    });
+
+    /** All native get calls' forwarded `{ url, options }`. */
+    function getArgs(): Array<{ url: string; options: Record<string, unknown> }> {
+      return mockNative.get.mock.calls.map((c) => ({
+        url: c[0].url as string,
+        options: (c[0].options ?? {}) as Record<string, unknown>,
+      }));
+    }
+
+    it('single URL form: one low-priority get honoring this URL own cacheKey', async () => {
+      await MediaCache.prefetch({
+        cacheId: 'cache-prefetch',
+        input: 'https://cdn.test/a.mp4',
+        sharedOptions: { cacheKey: 'custom-a' },
+      });
+
+      const args = getArgs();
+      expect(args).toHaveLength(1);
+      expect(args[0].url).toBe('https://cdn.test/a.mp4');
+      expect(args[0].options.cacheKey).toBe('custom-a');
+      expect(args[0].options.priority).toBe('low');
+    });
+
+    it('does NOT warn about cacheKey on the single-URL form', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await MediaCache.prefetch({
+        cacheId: 'cache-prefetch',
+        input: 'https://cdn.test/a.mp4',
+        sharedOptions: { cacheKey: 'custom-a' },
+      });
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('URL-array form: warms every URL at low priority with shared tags', async () => {
+      await MediaCache.prefetch({
+        cacheId: 'cache-prefetch',
+        input: ['https://cdn.test/a.mp4', 'https://cdn.test/b.mp4'],
+        sharedOptions: { tags: ['feed'] },
+      });
+
+      const args = getArgs();
+      expect(args.map((a) => a.url).sort()).toEqual([
+        'https://cdn.test/a.mp4',
+        'https://cdn.test/b.mp4',
+      ]);
+      for (const a of args) {
+        expect(a.options.priority).toBe('low');
+        expect(a.options.tags).toEqual(['feed']);
+      }
+    });
+
+    it('per-item form: item wins per field, tags union, per-item cacheKey honored', async () => {
+      await MediaCache.prefetch({
+        cacheId: 'cache-prefetch',
+        input: [
+          { url: 'https://cdn.test/a.mp4' }, // inherits shared wholesale
+          {
+            url: 'https://cdn.test/b.mp4',
+            options: { cacheKey: 'key-b', tags: ['item-b'], priority: 'normal' },
+          },
+        ],
+        sharedOptions: { tags: ['shared'] },
+      });
+
+      const byUrl = Object.fromEntries(getArgs().map((a) => [a.url, a.options]));
+
+      expect(byUrl['https://cdn.test/a.mp4'].tags).toEqual(['shared']);
+      expect(byUrl['https://cdn.test/a.mp4'].priority).toBe('low');
+      expect(byUrl['https://cdn.test/a.mp4'].cacheKey).toBeUndefined();
+
+      expect((byUrl['https://cdn.test/b.mp4'].tags as string[]).sort()).toEqual([
+        'item-b',
+        'shared',
+      ]);
+      expect(byUrl['https://cdn.test/b.mp4'].priority).toBe('normal');
+      expect(byUrl['https://cdn.test/b.mp4'].cacheKey).toBe('key-b');
+    });
+
+    it('drops a shared cacheKey and warns (would collide across URLs)', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await MediaCache.prefetch({
+        cacheId: 'cache-prefetch',
+        input: [{ url: 'https://cdn.test/a.mp4' }, { url: 'https://cdn.test/b.mp4' }],
+        sharedOptions: { cacheKey: 'shared-key' } as GetOptionsLike,
+      });
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toMatch(/cacheKey/);
+      for (const a of getArgs()) {
+        expect(a.options.cacheKey).toBeUndefined();
+      }
+      warn.mockRestore();
+    });
+
+    it('is a no-op for an empty batch (no native gets)', async () => {
+      await MediaCache.prefetch({ cacheId: 'cache-prefetch', input: [] });
+      expect(mockNative.get).not.toHaveBeenCalled();
+    });
+
+    it('resolves (does not reject) even when a per-URL get fails', async () => {
+      mockNative.get.mockReset();
+      mockNative.get
+        .mockRejectedValueOnce(new Error('boom-500'))
+        .mockResolvedValueOnce({ src: 'file:///y', key: 'k2', sizeBytes: 1, fromCache: true });
+
+      await expect(
+        MediaCache.prefetch({
+          cacheId: 'cache-prefetch',
+          input: ['https://cdn.test/a.mp4', 'https://cdn.test/b.mp4'],
+        }),
+      ).resolves.toBeUndefined();
+      expect(mockNative.get).toHaveBeenCalledTimes(2);
+    });
+  });
 });
+
+// A loose GetOptions-ish shape for the "shared cacheKey" negative test, which
+// deliberately passes a field the public type discourages.
+type GetOptionsLike = Parameters<typeof MediaCache.get>[0]['options'];
 
 describe('attachBodyMethods (capacitor)', () => {
   let originalFetch: typeof fetch;

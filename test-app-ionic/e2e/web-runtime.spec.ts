@@ -93,6 +93,28 @@ test.describe('Capacitor Web — basic ops', () => {
     expect(r.ok, r.error).toBe(true);
   });
 
+  test('prefetch warms a batch — every URL becomes a cache hit', async ({ page }) => {
+    const r = await run(page, 'prefetch-batch');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as { has: boolean[]; fromCache: boolean };
+    expect(d.has.every(Boolean)).toBe(true);
+    expect(d.fromCache).toBe(true);
+  });
+
+  test('prefetch is idempotent over an already-fresh entry', async ({ page }) => {
+    const r = await run(page, 'prefetch-idempotent');
+    expect(r.ok, r.error).toBe(true);
+    expect((r.data as { fromCache: boolean }).fromCache).toBe(true);
+  });
+
+  test('prefetch honors a per-item cacheKey', async ({ page }) => {
+    const r = await run(page, 'prefetch-item-cachekey');
+    expect(r.ok, r.error).toBe(true);
+    const d = r.data as { underKey: boolean; underUrl: boolean };
+    expect(d.underKey).toBe(true);
+    expect(d.underUrl).toBe(false);
+  });
+
   test('stats reports entryCount > 0 after a get', async ({ page }) => {
     const r = await run(page, 'stats');
     expect(r.ok, r.error).toBe(true);

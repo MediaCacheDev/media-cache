@@ -802,6 +802,20 @@ public struct GetOptions: Sendable {
     }
 }
 
+/// One entry in a batch ``MediaCache/prefetch(_:shared:)`` — a URL plus its own
+/// per-URL ``GetOptions``. The only prefetch form that can carry a per-URL
+/// ``GetOptions/cacheKey`` (a batch's shared options can't set one — every URL
+/// would collide). Per-item options are merged over the batch's `shared`
+/// options (item wins per field; `tags` are unioned).
+public struct PrefetchItem: Sendable {
+    public let url: String
+    public let options: GetOptions?
+    public init(_ url: String, options: GetOptions? = nil) {
+        self.url = url
+        self.options = options
+    }
+}
+
 /// Options for the streaming verbs (``MediaCache/createSession(key:url:options:)``,
 /// ``MediaCache/stream(key:url:options:)``, ``MediaCache/prefetchStream(key:url:options:)``).
 ///
@@ -1342,6 +1356,55 @@ public final class MediaCache: @unchecked Sendable {
 
     public func has(_ key: String) -> Bool {
         native.has(key)
+    }
+
+    // MARK: Prefetch
+
+    /// Warm the cache with N whole files, low priority, fire-and-forget. Each
+    /// URL is fetched exactly like ``get(_:options:)`` (cache-first by default →
+    /// **idempotent**, a no-op for already-fresh entries) at
+    /// ``DownloadPriority/low`` unless the caller sets another priority
+    /// explicitly. Returns immediately; failures never surface (fire-and-forget).
+    ///
+    /// - Single URL: `prefetch(url, options:)` — `options` are that URL's own
+    ///   (a per-URL ``GetOptions/cacheKey`` is allowed).
+    /// - Shared batch: `prefetch(urls, options:)` — `options` apply to every
+    ///   URL. A ``GetOptions/cacheKey`` on shared options is **ignored** (it
+    ///   would collide across URLs).
+    /// - Per-item batch: `prefetch(items, shared:)` — each ``PrefetchItem``'s
+    ///   `options` override `shared` (item wins per field; `tags` are unioned).
+    ///   The only form that can set a per-URL `cacheKey`.
+    public func prefetch(_ url: String, options: GetOptions = .init()) {
+        prefetch([PrefetchItem(url, options: options)], shared: nil)
+    }
+
+    public func prefetch(_ url: URL, options: GetOptions = .init()) {
+        prefetch(url.absoluteString, options: options)
+    }
+
+    public func prefetch(_ urls: [String], options: GetOptions = .init()) {
+        prefetch(urls.map { PrefetchItem($0) }, shared: options)
+    }
+
+    public func prefetch(_ items: [PrefetchItem], shared: GetOptions? = nil) {
+        let mcItems = items.map { item -> MCPrefetchItem in
+            MCPrefetchItem(url: item.url,
+                           options: item.options.map { makePrefetchMCOptions($0) })
+        }
+        native.prefetch(mcItems, shared: shared.map { makePrefetchMCOptions($0) })
+    }
+
+    /// Build the ObjC bridge options for a prefetch layer. Same as
+    /// ``makeMCGetOptions(_:strategySet:)`` but defaults the download priority to
+    /// ``DownloadPriority/low`` (prefetch's natural background priority) unless
+    /// the caller explicitly picked a non-default one. A non-`.cacheFirst`
+    /// strategy is marked explicit so it's honored.
+    private func makePrefetchMCOptions(_ options: GetOptions) -> MCGetOptions {
+        let mc = makeMCGetOptions(options, strategySet: options.strategy != .cacheFirst)
+        if options.priority == .normal {
+            mc.priority = DownloadPriority.low.rawValue
+        }
+        return mc
     }
 
     /// Cache-level fetch-ahead default (`VideoPrefetchDefaults.bufferAheadMs`,
@@ -2146,6 +2209,16 @@ public final class MediaCache: @unchecked Sendable {
     /// `options.prefetchSeconds` of the start — then forgets it. No session is
     /// kept open; a later ``createSession`` for the same key resumes from the
     /// cached head. Ideal for warming many near-viewport feed items cheaply.
+    /// Canonical (Phase 4) url-first form: the cache key comes from
+    /// `options.request.cacheKey` (falling back to the URL), matching
+    /// `cache.get`/`prefetch` and the JS core `cache.prefetchStream(url, options)`.
+    /// The `prefetchStream(key:url:options:)` form stays as a backward-compatible
+    /// alias.
+    public func prefetchStream(_ url: String,
+                               options: StreamingSessionOptions = .init()) {
+        prefetchStream(key: options.request.cacheKey ?? url, url: url, options: options)
+    }
+
     public func prefetchStream(key: String, url: String,
                                options: StreamingSessionOptions = .init()) {
         let mcOpts = makeMCStreamingOptions(options)
@@ -2688,6 +2761,64 @@ extension MediaCache {
         return WarmSectionResult(
             membersWarmed: r.count > 0 ? r[0].intValue : 0,
             membersFailed: r.count > 1 ? r[1].intValue : 0)
+    }
+
+    /// Canonical (Phase 4) explicit-window adaptive warm on the **cache** — the
+    /// member store is implicit (auto-created from `options`, used, and released
+    /// when it goes out of scope), matching `cache.warmVideoSection(url, opts)`
+    /// on the JS core and the other SDKs. Pass `options.store` to reuse a member
+    /// store across sections/renditions; the positional
+    /// ``warmVideoSection(_:url:fromSec:toSec:bitrate:)`` overload stays available.
+    @discardableResult
+    public func warmVideoSection(_ url: String,
+                                 options: WarmVideoSectionOptions = .init())
+        -> WarmSectionResult {
+        let req = options.request
+        let store = options.store ?? createVideoMemberStore(
+            VideoMemberStoreConfig(
+                strategy: req.strategy,
+                headers: req.headers,
+                includeQueryString: req.includeQueryString ?? true,
+                cacheKey: req.cacheKey,
+                format: options.format,
+                resolveSignedUrl: req.resolveSignedUrl,
+                ttl: req.ttl,
+                tags: req.tags,
+                pinned: req.pinned,
+                priority: req.priority,
+                version: req.version,
+                ignoreServerHeaders: req.ignoreServerHeaders,
+                retry: req.retry))
+        return warmVideoSection(store, url: url,
+                                fromSec: options.fromSec, toSec: options.toSec,
+                                bitrate: options.bitrate)
+    }
+}
+
+/// Options for the canonical ``MediaCache/warmVideoSection(_:options:)`` — the
+/// explicit `[fromSec, toSec)` adaptive (HLS/DASH) warm on the cache. Bundles
+/// the window + rendition knobs with the full ``GetOptions`` request set; omit
+/// the window to warm the whole video. Pass `store` to reuse an explicit member
+/// store (default: implicit, auto-created/released).
+public struct WarmVideoSectionOptions: Sendable {
+    public var fromSec: Double
+    public var toSec: Double
+    public var bitrate: String
+    /// Force the adaptive container; `nil` sniffs `.m3u8` → HLS / `.mpd` → DASH.
+    public var format: String?
+    /// Optional explicit member store (reuse across sections). Default implicit.
+    public var store: VideoMemberStore?
+    public var request: GetOptions
+
+    public init(fromSec: Double = -1, toSec: Double = -1,
+                bitrate: String = "highest", format: String? = nil,
+                store: VideoMemberStore? = nil, request: GetOptions = .init()) {
+        self.fromSec = fromSec
+        self.toSec = toSec
+        self.bitrate = bitrate
+        self.format = format
+        self.store = store
+        self.request = request
     }
 }
 

@@ -32,6 +32,18 @@ export interface BackendGetOptions {
 }
 
 /**
+ * One entry in a per-item {@link MediaCacheBackend.prefetch} batch: a URL plus
+ * its own optional {@link BackendGetOptions}. Item options win over the batch's
+ * `sharedOptions` (except `tags`, which union), and a per-item `cacheKey` is
+ * the ONLY place a prefetch cache key may be set — a shared `cacheKey` would
+ * collide across URLs and is ignored.
+ */
+export interface BackendPrefetchItem {
+  url: string;
+  options?: BackendGetOptions;
+}
+
+/**
  * Options for a backend `put()` call. Mirrors the persistable subset of
  * `CacheRequestOptions` from the JS core — fields here are written onto the
  * resulting entry's request defaults and replayed on later refetches via
@@ -248,6 +260,24 @@ export interface BackendVideoSource {
 export interface MediaCacheBackend {
   /** Fetch a resource — from cache or network based on strategy. */
   get(url: string, options?: BackendGetOptions): Promise<BackendCachedMedia> & { cancel?: () => void };
+
+  /**
+   * Warm one or more entries into the cache ahead of first use. Fire-and-forget:
+   * resolves once every request has been *enqueued* (not downloaded), never
+   * rejects on a per-URL failure, and is a no-op over an already-fresh entry.
+   * Requests default to `priority: "low"` unless an item/shared option overrides.
+   *
+   * Three call forms:
+   *  - `prefetch(url, options?)` — a single URL (`options` are that URL's own, so
+   *    a `cacheKey` is allowed here).
+   *  - `prefetch(urls[], sharedOptions?)` — many URLs sharing one option set.
+   *  - `prefetch(items[], sharedOptions?)` — per-URL {@link BackendPrefetchItem}
+   *    options; item wins over shared (tags union), shared `cacheKey` ignored.
+   */
+  prefetch?(
+    input: string | string[] | BackendPrefetchItem[],
+    sharedOptions?: BackendGetOptions,
+  ): Promise<void>;
 
   /**
    * Insert or replace a cache entry from caller-provided bytes. Mirrors

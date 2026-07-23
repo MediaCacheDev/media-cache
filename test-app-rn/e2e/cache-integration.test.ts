@@ -105,6 +105,29 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.count, 0);
   });
 
+  it("prefetch: batch warms every URL to a cache hit", async () => {
+    const r = await tapAndWaitForResult("prefetch-batch");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.ok(
+      Array.isArray(r.data?.has) && r.data.has.every(Boolean),
+      `every URL should be cached, got: ${JSON.stringify(r.data?.has)}`,
+    );
+    assert.strictEqual(r.data?.fromCache, true);
+  });
+
+  it("prefetch: idempotent over an already-fresh entry", async () => {
+    const r = await tapAndWaitForResult("prefetch-idempotent");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, true);
+  });
+
+  it("prefetch: per-item cacheKey stores under the custom key", async () => {
+    const r = await tapAndWaitForResult("prefetch-item-cachekey");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.underKey, true);
+    assert.strictEqual(r.data?.underUrl, false);
+  });
+
   it("stats: reflect cached data", async () => {
     const r = await tapAndWaitForResult("stats");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);

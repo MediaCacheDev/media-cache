@@ -280,8 +280,17 @@ public:
                             bool move = false);
 
     bool has(const std::string& key);
+    /**
+     * Warm the cache with N URLs, low priority, fire-and-forget. See
+     * {@link StrategyEngine::prefetch}: each item runs the full `get()` path
+     * (idempotent cache-first, real key resolution, honors merged options),
+     * `shared` merges into each item (item wins; `tags` unioned; `cacheKey`
+     * per-item only), and `priority` defaults to `Low`.
+     */
+    void prefetch(const std::vector<PrefetchItem>& items,
+                  const GetOptions& shared = {});
     void prefetch(const std::vector<std::string>& urls,
-                  DownloadPriority priority = DownloadPriority::Low);
+                  const GetOptions& shared = {});
 
     // Invalidation
     void invalidate(const std::string& key,

@@ -610,6 +610,33 @@ static GetOptions optsFromCWithRetry(MediaCache* cache, const mc_get_options_t* 
     return opts;
 }
 
+void mc_prefetch(mc_cache_t cache,
+                 const mc_prefetch_item_t* items, size_t count,
+                 const mc_get_options_t* shared) {
+    if (!cache || !items || count == 0) return;
+    MediaCache* c = cast(cache);
+
+    // Shared layer (nullable). Its cache_key — if any — is dropped inside the
+    // core's prefetch merge, so no collision even if a host passes one.
+    GetOptions sharedOpts = shared ? optsFromCWithRetry(c, shared) : GetOptions{};
+
+    std::vector<PrefetchItem> list;
+    list.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        const mc_prefetch_item_t& in = items[i];
+        if (!in.url || !*in.url) continue;  // skip malformed entries
+        PrefetchItem item;
+        item.url = in.url;
+        if (in.options) {
+            item.options = optsFromCWithRetry(c, in.options);
+            item.optionsSet = true;
+        }
+        list.push_back(std::move(item));
+    }
+    if (list.empty()) return;
+    c->prefetch(list, sharedOpts);
+}
+
 int mc_put(mc_cache_t cache, const char* url, const uint8_t* data, int64_t size,
            const mc_get_options_t* c, char* key_out, int key_out_size) {
     if (!cache) return -1;

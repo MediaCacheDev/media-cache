@@ -99,6 +99,16 @@ class MediaCache {
   Future<void> prefetchStream(String key, String url,
           {StreamingSessionOptions? options}) async =>
       throw UnsupportedError(_kUnsupported);
+  Future<WarmSectionResult> warmVideoSection(String url,
+          {WarmVideoSectionOptions options =
+              const WarmVideoSectionOptions()}) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<void> prefetch(List<PrefetchItem> items, {GetOptions? shared}) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<void> prefetchUrl(String url, {GetOptions? options}) async =>
+      throw UnsupportedError(_kUnsupported);
+  Future<void> prefetchUrls(List<String> urls, {GetOptions? options}) async =>
+      throw UnsupportedError(_kUnsupported);
   Future<Uint8List> readBlocking(String key, int start, int end) async =>
       throw UnsupportedError(_kUnsupported);
   Future<int> getTotalSize(String key) async =>

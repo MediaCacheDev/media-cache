@@ -682,9 +682,14 @@ bool MediaCache::has(const std::string& key) {
     return index_->has(key);
 }
 
+void MediaCache::prefetch(const std::vector<PrefetchItem>& items,
+                          const GetOptions& shared) {
+    strategy_->prefetch(items, shared);
+}
+
 void MediaCache::prefetch(const std::vector<std::string>& urls,
-                          DownloadPriority priority) {
-    strategy_->prefetch(urls, priority);
+                          const GetOptions& shared) {
+    strategy_->prefetch(urls, shared);
 }
 
 // --- Invalidation ---

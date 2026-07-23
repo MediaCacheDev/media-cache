@@ -18,7 +18,7 @@ import { Platform } from 'react-native';
   Platform.OS;
 
 export * from './types';
-export { MediaCache, serializeConfig } from './MediaCache';
+export { MediaCache, serializeConfig, mergePrefetchOptions } from './MediaCache';
 export { Handle } from './Handle';
 export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
 export { NativeBackend, createNativeBackend } from './native-backend';

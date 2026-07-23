@@ -7,6 +7,7 @@ import 'package:ffi/ffi.dart';
 
 import 'bindings.dart';
 import 'media_cache_channel.dart';
+import 'prefetch.dart';
 import 'progress_cadence.dart';
 import 'types.dart';
 import 'watch_stream.dart';
@@ -331,6 +332,39 @@ class MediaCache {
   }
 
   Future<CachedMedia?> getAsync(String url, {GetOptions? options}) => get(url, options: options);
+
+  // Prefetch ────────────────────────────────────────────────────────────
+
+  /// Warm the cache with N whole files, low priority, fire-and-forget. Each URL
+  /// is fetched exactly like [get] (cache-first by default → **idempotent**, a
+  /// no-op for already-fresh entries) at [DownloadPriority.low] unless the
+  /// caller sets another priority explicitly. Returns immediately once the
+  /// batch is dispatched; per-URL failures are swallowed (fire-and-forget).
+  ///
+  /// [items] is the canonical shape: each [PrefetchItem]'s `options` override
+  /// [shared] (item wins per field; `tags` are unioned). It is the only form
+  /// that can set a per-URL [GetOptions.cacheKey] — a `cacheKey` on [shared] is
+  /// ignored (it would collide across URLs). See [prefetchUrl] / [prefetchUrls]
+  /// for the single-URL and shared-batch sugar.
+  Future<void> prefetch(List<PrefetchItem> items, {GetOptions? shared}) async {
+    _checkDisposed();
+    for (final item in items) {
+      final merged = mergePrefetchOptions(shared, item.options);
+      // Fire-and-forget: kick each get() off and swallow failures so an
+      // unreachable URL can't surface as an unhandled async error.
+      unawaited(get(item.url, options: merged).catchError((_) => null));
+    }
+  }
+
+  /// Single-URL sugar — `options` are that URL's own (a per-URL
+  /// [GetOptions.cacheKey] is allowed here).
+  Future<void> prefetchUrl(String url, {GetOptions? options}) =>
+      prefetch([PrefetchItem(url, options: options)]);
+
+  /// Shared-batch sugar — `options` apply to every URL. A [GetOptions.cacheKey]
+  /// on `options` is ignored (it would collide across URLs).
+  Future<void> prefetchUrls(List<String> urls, {GetOptions? options}) =>
+      prefetch([for (final u in urls) PrefetchItem(u)], shared: options);
 
   /// Resolve the cache key for `(url, opts)` *without* dispatching a
   /// fetch. `opts.cacheKey` (when set) wins; otherwise the URL is
@@ -1674,6 +1708,42 @@ class MediaCache {
   /// keep bytes native-side; bytes only cross the bridge on explicit
   /// `read`/`write`/`readChunk`/`writeChunk`.
   CompositeEntry composite(String parentKey) => CompositeEntry._(this, parentKey);
+
+  /// Canonical (Phase 4) explicit-window adaptive warm on the **cache** — the
+  /// member store is implicit (auto-created from [options], used, and closed
+  /// internally), matching `cache.warmVideoSection(url, opts)` on the JS core
+  /// and the other SDKs. Parses the manifest, selects the `bitrate` rendition,
+  /// windows the segments to `[fromSec, toSec)` (omit to warm the whole video),
+  /// and warms init/map + segments (+ HLS keys) — bytes never cross the bridge.
+  /// To reuse a member store across sections/renditions, call
+  /// [VideoMemberStore.warmSection] directly instead.
+  Future<WarmSectionResult> warmVideoSection(String url,
+      {WarmVideoSectionOptions options = const WarmVideoSectionOptions()}) async {
+    _checkDisposed();
+    final req = options.request;
+    final store = await createVideoMemberStore(
+      config: VideoMemberStoreConfig(
+        strategy: req.strategy,
+        ttl: req.ttl,
+        cacheKey: req.cacheKey,
+        headers: req.headers,
+        includeQueryString: req.includeQueryString ?? true,
+        tags: req.tags,
+        pinned: req.pinned,
+        priority: req.priority,
+        version: req.version,
+        ignoreServerHeaders: req.ignoreServerHeaders,
+        retry: req.retry,
+        format: options.format,
+      ),
+    );
+    try {
+      return await store.warmSection(url,
+          fromSec: options.fromSec, toSec: options.toSec, bitrate: options.bitrate);
+    } finally {
+      await store.close();
+    }
+  }
 
   /// Per-video member store ("one cache entry per video") — the control-plane
   /// for HLS/DASH section warming + offline. Borrows the cache's storage + HTTP

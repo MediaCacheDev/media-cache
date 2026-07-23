@@ -61,6 +61,9 @@ const mockNm: Record<string, any> = {
     { id: "seg-0", offset: 0, length: 2, present: true },
   ]),
   compositeEvictMember: vi.fn().mockResolvedValue(undefined),
+  // Feed-style video prefetch + explicit-window adaptive warm.
+  prefetchStream: vi.fn().mockResolvedValue(undefined),
+  warmVideoSection: vi.fn().mockResolvedValue({ membersWarmed: 4, membersFailed: 0 }),
   // Per-video member store (stateful native handle).
   createVideoMemberStore: vi.fn().mockResolvedValue(7),
   destroyVideoMemberStore: vi.fn().mockResolvedValue(undefined),

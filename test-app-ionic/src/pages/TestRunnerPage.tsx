@@ -587,6 +587,63 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
+      id: 'prefetch-batch',
+      label: 'prefetch (batch warms all)',
+      fn: async (): Promise<Result> => {
+        // Warm three URLs fire-and-forget, then confirm every one is a hit and
+        // resolves from cache without a re-fetch. Shared tags apply to all.
+        await MediaCache.clear({ cacheId });
+        await MediaCache.prefetch({
+          cacheId,
+          input: [TEST_URL_A, TEST_URL_B, TEST_URL_C],
+          sharedOptions: { tags: ['feed'] },
+        });
+        const has = await Promise.all(
+          [TEST_URL_A, TEST_URL_B, TEST_URL_C].map((url) =>
+            MediaCache.has({ cacheId, key: url }).then((r) => r.value),
+          ),
+        );
+        const a = await MediaCache.get({ cacheId, url: TEST_URL_A });
+        return {
+          ok: has.every(Boolean) && a?.fromCache === true,
+          data: { has, fromCache: a?.fromCache },
+        };
+      },
+    },
+    {
+      id: 'prefetch-idempotent',
+      label: 'prefetch (idempotent over fresh)',
+      fn: async (): Promise<Result> => {
+        // Warm once, then warming again over the fresh entry is a no-op; the
+        // entry stays a cache hit throughout.
+        await MediaCache.clear({ cacheId });
+        await MediaCache.prefetch({ cacheId, input: TEST_URL_A });
+        await MediaCache.prefetch({ cacheId, input: [TEST_URL_A] });
+        const r = await MediaCache.get({ cacheId, url: TEST_URL_A });
+        return { ok: r?.fromCache === true, data: { fromCache: r?.fromCache } };
+      },
+    },
+    {
+      id: 'prefetch-item-cachekey',
+      label: 'prefetch (per-item cacheKey)',
+      fn: async (): Promise<Result> => {
+        // A per-item cacheKey stores the URL under a custom key: present under
+        // the key, absent under the URL-derived key.
+        await MediaCache.clear({ cacheId });
+        await MediaCache.prefetch({
+          cacheId,
+          input: [{ url: TEST_URL_A, options: { cacheKey: 'pf-custom-key' } }],
+        });
+        const underKey = (await MediaCache.has({ cacheId, key: 'pf-custom-key' }))
+          .value;
+        const underUrl = (await MediaCache.has({ cacheId, key: TEST_URL_A })).value;
+        return {
+          ok: underKey && !underUrl,
+          data: { underKey, underUrl },
+        };
+      },
+    },
+    {
       id: 'stats',
       label: 'stats',
       fn: async (): Promise<Result> => {

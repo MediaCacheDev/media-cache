@@ -8,6 +8,7 @@ import type {
   CachedMedia,
   EventType,
   GetOptions,
+  PrefetchItem,
   PutOptions,
   SignedUrlResolver,
 } from './definitions';
@@ -148,6 +149,27 @@ async function callResolver(
   if (!raw) return null;
   if (typeof raw === 'string') return { url: raw };
   return raw;
+}
+
+/**
+ * Merge a prefetch batch's `shared` options with one item's `options`: shallow,
+ * item-wins per field — except `tags`, which are UNIONED (deduped) so a shared
+ * batch tag survives alongside per-item tags. `priority` defaults to `'low'`
+ * when neither layer set it. Mirrors the JS-core / C++ / Swift / Kotlin / RN /
+ * Flutter merge so every platform warms with identical semantics.
+ */
+export function mergePrefetchOptions(
+  shared: GetOptions,
+  item: GetOptions = {},
+): GetOptions {
+  const merged: GetOptions = { ...shared, ...item };
+  if (shared.tags || item.tags) {
+    merged.tags = Array.from(
+      new Set([...(shared.tags ?? []), ...(item.tags ?? [])]),
+    );
+  }
+  merged.priority = merged.priority ?? 'low';
+  return merged;
 }
 
 // Overridden methods that need JS-side orchestration for resolveSignedUrl
@@ -344,6 +366,78 @@ const overrides = {
   },
 
   /**
+   * Warm one or more entries ahead of first use — the cross-platform file
+   * prefetch verb. Runs entirely in the JS proxy: it normalizes the three call
+   * forms, merges shared+item options, and loops `get(...)` fire-and-forget, so
+   * it works identically on web and on device (each `get` bridges to the native
+   * plugin / JS core respectively). Resolves once every request has been
+   * *enqueued* (never rejects per URL); warming an already-fresh entry is a
+   * cheap no-op (the engine short-circuits fresh hits). Requests default to
+   * `priority: 'low'` unless an item/shared option overrides.
+   *
+   * Three call forms via the `input` field:
+   *  - `string` — a single URL (`sharedOptions` are that URL's own, so a
+   *    `cacheKey` is allowed here).
+   *  - `string[]` — many URLs sharing one option set.
+   *  - `PrefetchItem[]` — per-URL options; item wins over shared (tags union),
+   *    a shared `cacheKey` is ignored (would collide across URLs; dev-mode warn).
+   */
+  async prefetch(options: {
+    cacheId: string;
+    input: string | string[] | PrefetchItem[];
+    sharedOptions?: GetOptions;
+  }): Promise<void> {
+    const { cacheId, input } = options;
+
+    // Normalize the three call forms to one per-URL entry list.
+    let items: PrefetchItem[];
+    let shared = options.sharedOptions ?? {};
+    if (typeof input === 'string') {
+      // Single URL: `sharedOptions` are *this URL's* options (cacheKey allowed).
+      items = [{ url: input, options: shared }];
+      shared = {};
+    } else if (input.length === 0) {
+      return; // nothing to warm
+    } else if (typeof input[0] === 'string') {
+      items = (input as string[]).map((url) => ({ url }));
+    } else {
+      items = input as PrefetchItem[];
+    }
+
+    // `cacheKey` can't be shared across a batch — every URL would collide onto
+    // the same key. Strip it from the shared layer (dev-mode warn); per-item
+    // `cacheKey` is honored via the merge below.
+    if (shared.cacheKey !== undefined) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[media-cache] prefetch: 'cacheKey' cannot be set on shared options — ` +
+          `it would collide across URLs. Ignoring it. Set a per-item cacheKey ` +
+          `via prefetch({ input: [{ url, options: { cacheKey } }] }).`,
+      );
+      const { cacheKey: _ignored, ...rest } = shared;
+      shared = rest;
+    }
+
+    const doGet = overrides.get as (o: {
+      cacheId: string;
+      url: string;
+      options?: GetOptions;
+    }) => Promise<CachedMedia | null>;
+
+    // Fire-and-forget: never reject per URL; resolve once every request has
+    // been enqueued.
+    await Promise.allSettled(
+      items.map((item) =>
+        doGet({
+          cacheId,
+          url: item.url,
+          options: mergePrefetchOptions(shared, item.options),
+        }),
+      ),
+    );
+  },
+
+  /**
    * Awaitable + observable {@link Handle} for an in-flight cache
    * request. Mirrors `cache.get(...)` returning a Handle on Swift /
    * Kotlin / RN / JS, but exposed under a different name so the
@@ -475,6 +569,20 @@ export type MediaCacheClient = Omit<MediaCachePlugin, 'put'> & {
     url: string;
     options?: GetOptions;
   }): Handle;
+
+  /**
+   * Warm one or more entries ahead of first use (fire-and-forget). See the
+   * `overrides.prefetch` implementation for the full contract: three call forms
+   * via `input` (`string` | `string[]` | `PrefetchItem[]`), shared+item option
+   * merge (item wins, tags union, shared `cacheKey` ignored), `priority`
+   * defaulting to `'low'`, and idempotency over already-fresh entries. Runs in
+   * the JS proxy so it behaves identically on web and device.
+   */
+  prefetch(options: {
+    cacheId: string;
+    input: string | string[] | PrefetchItem[];
+    sharedOptions?: GetOptions;
+  }): Promise<void>;
 };
 
 // Wrap the Capacitor plugin proxy so unknown methods pass through to the native

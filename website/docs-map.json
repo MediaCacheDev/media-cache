@@ -23,6 +23,7 @@
       "label": "Core Concepts",
       "pages": [
         { "h2": "Cache Strategies", "slug": "cache-strategies" },
+        { "h2": "Prefetching", "slug": "prefetching" },
         { "h2": "Pluggable Storage & Index", "slug": "pluggable-storage-index" },
         { "h2": "TTL & Cache Headers", "slug": "ttl-and-cache-headers" },
         { "h2": "Handle — `cache.get(...)` cross-platform surface", "slug": "the-handle", "title": "The Handle" },

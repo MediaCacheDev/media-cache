@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -54,6 +55,18 @@ enum class DownloadPriority(val value: Int) {
     LOW(2),
     BACKGROUND(3)
 }
+
+/**
+ * One entry in a batch [MediaCache.prefetch] — a URL plus its own per-URL
+ * [GetOptions]. The only prefetch form that can carry a per-URL
+ * [GetOptions.cacheKey] (a batch's shared options can't set one — every URL
+ * would collide). Per-item options are merged over the batch's shared options
+ * (item wins per field; `tags` are unioned).
+ */
+data class PrefetchItem(
+    val url: String,
+    val options: GetOptions? = null,
+)
 
 enum class InvalidationMode { HARD, SOFT }
 
@@ -1067,6 +1080,88 @@ class MediaCache private constructor(nativePtr: Long) {
     fun has(key: String): Boolean {
         checkNotDestroyed()
         return NativeBridge.has(nativePtr, key)
+    }
+
+    // Prefetch ───────────────────────────────────────────────────────────
+
+    /**
+     * Warm the cache with N whole files, low priority, fire-and-forget. Each
+     * URL is fetched exactly like [get] (cache-first by default →
+     * **idempotent**, a no-op for already-fresh entries) at
+     * [DownloadPriority.LOW] unless the caller sets another priority explicitly.
+     * Returns immediately; per-URL failures are swallowed (fire-and-forget).
+     *
+     * Single URL — `options` are that URL's own (a per-URL [GetOptions.cacheKey]
+     * is allowed here).
+     */
+    @JvmOverloads
+    fun prefetch(url: String, options: GetOptions = GetOptions()) {
+        prefetch(listOf(PrefetchItem(url, options)), null)
+    }
+
+    /**
+     * Shared batch — `options` apply to every URL. A [GetOptions.cacheKey] on
+     * shared options is **ignored** (it would collide across URLs).
+     */
+    @JvmName("prefetchUrls")
+    @JvmOverloads
+    fun prefetch(urls: List<String>, options: GetOptions = GetOptions()) {
+        prefetch(urls.map { PrefetchItem(it) }, options)
+    }
+
+    /**
+     * Per-item batch (canonical) — each [PrefetchItem]'s `options` override
+     * `shared` (item wins per field; `tags` are unioned). The only form that can
+     * set a per-URL [GetOptions.cacheKey].
+     */
+    @JvmName("prefetchItems")
+    @JvmOverloads
+    fun prefetch(items: List<PrefetchItem>, shared: GetOptions? = null) {
+        checkNotDestroyed()
+        if (items.isEmpty()) return
+        // Fire-and-forget on a background scope: each item runs the full get()
+        // path (idempotent cache-first, real key resolution, honors options) and
+        // enqueues on the shared native download queue (concurrency cap + dedup
+        // preserved). Never awaited; per-URL failures are swallowed.
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        for (item in items) {
+            val merged = mergePrefetchOptions(shared, item.options)
+            scope.launch { runCatching { performBlockingGet(item.url, merged) } }
+        }
+    }
+
+    /**
+     * Merge a batch's [shared] options with one item's [options]: item wins per
+     * field, `tags` are UNIONED, `cacheKey` is taken ONLY from the item (a
+     * shared cacheKey would collide across the batch, so it is dropped), and
+     * `priority` defaults to [DownloadPriority.LOW] when neither layer set a
+     * non-default one. Mirrors the JS/C++ core merge.
+     */
+    private fun mergePrefetchOptions(shared: GetOptions?, item: GetOptions?): GetOptions {
+        val s = shared ?: GetOptions()
+        val i = item
+        val tags = (s.tags + (i?.tags ?: emptyList())).distinct()
+        val strategy =
+            if (i != null && i.strategy != CacheStrategy.CACHE_FIRST) i.strategy else s.strategy
+        var priority =
+            if (i != null && i.priority != DownloadPriority.NORMAL) i.priority else s.priority
+        if (priority == DownloadPriority.NORMAL) priority = DownloadPriority.LOW
+        return GetOptions(
+            strategy = strategy,
+            ttl = i?.ttl ?: s.ttl,
+            cacheKey = i?.cacheKey,  // item-only (shared cacheKey dropped)
+            ignoreServerHeaders = (i?.ignoreServerHeaders ?: false) || s.ignoreServerHeaders,
+            tags = tags,
+            headers = s.headers + (i?.headers ?: emptyMap()),
+            resolveSignedUrl = i?.resolveSignedUrl ?: s.resolveSignedUrl,
+            pinned = (i?.pinned ?: false) || s.pinned,
+            includeQueryString = i?.includeQueryString ?: s.includeQueryString,
+            priority = priority,
+            retry = i?.retry ?: s.retry,
+            range = i?.range ?: s.range,
+            rangeSeconds = i?.rangeSeconds ?: s.rangeSeconds,
+            version = i?.version ?: s.version,
+        )
     }
 
     /**
@@ -2164,6 +2259,44 @@ class MediaCache private constructor(nativePtr: Long) {
         )
     }
 
+    /**
+     * Canonical (Phase 4) explicit-window adaptive warm on the **cache** — the
+     * member store is implicit (auto-created from [options], used, and closed
+     * internally), matching `cache.warmVideoSection(url, opts)` on the JS core
+     * and the other SDKs. Pass [WarmVideoSectionOptions.store] to reuse a member
+     * store across sections/renditions; the positional
+     * [warmVideoSection] (store-first) overload stays available.
+     */
+    fun warmVideoSection(
+        url: String,
+        options: WarmVideoSectionOptions = WarmVideoSectionOptions(),
+    ): WarmSectionResult {
+        checkNotDestroyed()
+        val req = options.request
+        val store = options.store ?: createVideoMemberStore(
+            VideoMemberStoreConfig(
+                strategy = req.strategy,
+                headers = req.headers,
+                includeQueryString = req.includeQueryString ?: true,
+                cacheKey = req.cacheKey,
+                format = options.format,
+                resolveSignedUrl = req.resolveSignedUrl,
+                ttl = req.ttl,
+                tags = req.tags,
+                pinned = req.pinned,
+                priority = req.priority,
+                version = req.version,
+                ignoreServerHeaders = req.ignoreServerHeaders,
+                retry = req.retry,
+            )
+        )
+        try {
+            return warmVideoSection(store, url, options.fromSec, options.toSec, options.bitrate)
+        } finally {
+            if (options.store == null) store.close()
+        }
+    }
+
     private fun parseGetResult(jsonStr: String): CachedMedia? {
         val json = JSONObject(jsonStr)
         // The C++ core reports failures on `GetResult.error` (download
@@ -2563,6 +2696,24 @@ data class VideoMemberStoreConfig(
 
 /** Outcome of [MediaCache.warmVideoSection]: per-class member tallies. */
 data class WarmSectionResult(val membersWarmed: Int, val membersFailed: Int)
+
+/**
+ * Options for the canonical [MediaCache.warmVideoSection] (url-first) — the
+ * explicit `[fromSec, toSec)` adaptive (HLS/DASH) warm on the cache. Bundles the
+ * window + rendition knobs with the full [GetOptions] request set; omit the
+ * window to warm the whole video. Pass [store] to reuse an explicit member store
+ * (default: implicit, auto-created/closed). Mirrors the JS core + native SDKs.
+ */
+data class WarmVideoSectionOptions(
+    val fromSec: Double = -1.0,
+    val toSec: Double = -1.0,
+    val bitrate: String = "highest",
+    /** Force the adaptive container; null sniffs `.m3u8` → HLS / `.mpd` → DASH. */
+    val format: String? = null,
+    /** Optional explicit member store (reuse across sections). Default implicit. */
+    val store: VideoMemberStore? = null,
+    val request: GetOptions = GetOptions(),
+)
 
 /** Thrown by [VideoMemberStore.fetchThrough] on a cache-only miss / network error. */
 class VideoMemberException(message: String) : RuntimeException(message)

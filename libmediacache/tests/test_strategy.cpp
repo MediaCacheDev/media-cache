@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <thread>
 #include <chrono>
+#include <algorithm>
+#include <vector>
 
 namespace fs = std::filesystem;
 using namespace mediacache;
@@ -239,6 +241,95 @@ TEST_F(StrategyTest, Prefetch) {
     for (const auto& url : urls) {
         EXPECT_GE(mockHttp->getRequestCount(url), 1) << "prefetch missed " << url;
     }
+}
+
+TEST_F(StrategyTest, Prefetch_Idempotent) {
+    // A fresh cached entry must NOT be re-fetched (cache-first → idempotent).
+    std::string url = "https://example.com/warm.mp4";
+    populateCache(url, {1, 2, 3});
+    setMockResponse(url, {4, 5, 6, 7});
+
+    engine->prefetch(std::vector<std::string>{url});
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+
+    EXPECT_EQ(mockHttp->getRequestCount(url), 0) << "prefetch re-fetched a fresh entry";
+}
+
+TEST_F(StrategyTest, Prefetch_PerItemCacheKey) {
+    // The entry-list form lets each URL land on its OWN distinct key.
+    std::string urlA = "https://example.com/a.mp4";
+    std::string urlB = "https://example.com/b.mp4";
+    setMockResponse(urlA, {1, 2, 3});
+    setMockResponse(urlB, {4, 5, 6});
+
+    PrefetchItem itemA;
+    itemA.url = urlA;
+    itemA.optionsSet = true;
+    itemA.options.cacheKey = "key-a";
+
+    PrefetchItem itemB;
+    itemB.url = urlB;
+    itemB.optionsSet = true;
+    itemB.options.cacheKey = "key-b";
+
+    engine->prefetch(std::vector<PrefetchItem>{itemA, itemB});
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+    EXPECT_TRUE(index->has("key-a")) << "per-item cacheKey 'key-a' not stored";
+    EXPECT_TRUE(index->has("key-b")) << "per-item cacheKey 'key-b' not stored";
+    auto a = index->get("key-a");
+    ASSERT_TRUE(a.has_value());
+    EXPECT_EQ(a->url, urlA);
+}
+
+TEST_F(StrategyTest, Prefetch_SharedCacheKeyIgnored) {
+    // A cacheKey on the SHARED layer must be ignored (it would collide across
+    // every URL). Both URLs must land on their own URL-derived keys instead.
+    std::string urlA = "https://example.com/c1.mp4";
+    std::string urlB = "https://example.com/c2.mp4";
+    setMockResponse(urlA, {1});
+    setMockResponse(urlB, {2});
+
+    GetOptions shared;
+    shared.cacheKey = "collision-key";
+    engine->prefetch(std::vector<std::string>{urlA, urlB}, shared);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+    EXPECT_FALSE(index->has("collision-key")) << "shared cacheKey was wrongly applied";
+    EXPECT_TRUE(index->has(urlA));
+    EXPECT_TRUE(index->has(urlB));
+}
+
+TEST_F(StrategyTest, Prefetch_SharedOptions_ItemWins_TagsUnion) {
+    // shared tags apply to all; a per-item tag is UNIONED (not replaced).
+    std::string urlShared = "https://example.com/s.mp4";
+    std::string urlItem = "https://example.com/i.mp4";
+    setMockResponse(urlShared, {1});
+    setMockResponse(urlItem, {2});
+
+    PrefetchItem plain;
+    plain.url = urlShared;  // optionsSet=false → inherits shared wholesale
+
+    PrefetchItem tagged;
+    tagged.url = urlItem;
+    tagged.optionsSet = true;
+    tagged.options.tags = {"item-only"};
+
+    GetOptions shared;
+    shared.tags = {"shared"};
+
+    engine->prefetch(std::vector<PrefetchItem>{plain, tagged}, shared);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+    auto s = index->get(urlShared);
+    auto i = index->get(urlItem);
+    ASSERT_TRUE(s.has_value());
+    ASSERT_TRUE(i.has_value());
+    // Inherited entry: shared tag only.
+    EXPECT_NE(std::find(s->tags.begin(), s->tags.end(), "shared"), s->tags.end());
+    // Overriding entry: BOTH the shared tag and its own tag (union).
+    EXPECT_NE(std::find(i->tags.begin(), i->tags.end(), "shared"), i->tags.end());
+    EXPECT_NE(std::find(i->tags.begin(), i->tags.end(), "item-only"), i->tags.end());
 }
 
 TEST_F(StrategyTest, DefaultStrategy) {

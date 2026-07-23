@@ -31,6 +31,7 @@ Two parallel engines power every platform: a **JavaScript core** for web framewo
 - [Per-Request Options](#per-request-options)
 - [Reading Cached Data](#reading-cached-data)
 - [Cache Strategies](#cache-strategies)
+- [Prefetching](#prefetching)
 - [Pluggable Storage & Index](#pluggable-storage--index)
 - [TTL & Cache Headers](#ttl--cache-headers)
 - [Handle — `cache.get(...)` cross-platform surface](#handle--cacheget-cross-platform-surface)
@@ -2357,6 +2358,122 @@ Task {
 ```
 
 <!-- docs:/platforms -->
+
+---
+
+## Prefetching
+
+Prefetching means **warming the cache before the bytes are needed** — so the
+first `get()`, image render, or video frame is an instant cache hit instead of a
+network round-trip. MediaCache has **two distinct prefetch surfaces**; pick by
+*what* you're warming:
+
+| You want to warm… | Use | Section |
+|---|---|---|
+| **Whole files, in a batch** (app shell, image lists, API payloads, offline seeding) | `cache.prefetch(...)` | this section |
+| **The head of one streaming video** (feed autoplay, tap-to-play) | `prefetchStream(...)` / `stream({ prefetchBytes })` | [Video Prefetch Strategies](#video-prefetch-strategies) |
+
+Both are **low-priority, fire-and-forget, and idempotent** — they never block a
+foreground `get()`, never reject on a single bad URL, and skip anything already
+fresh in the cache.
+
+### `cache.prefetch(...)` — batch file warm
+
+`prefetch` warms **N whole files** through the same strategy-aware, deduplicated,
+retry-backed path as `get()`, but at [`DownloadPriority.low`](#per-request-options)
+by default. It returns once the batch is *dispatched* (`void` / resolved
+`Promise`); individual URL failures are swallowed. Re-prefetching a fresh entry
+is a **no-op**.
+
+There are **three call forms**, and the per-item list is canonical:
+
+1. **`prefetch(url, options?)`** — a single URL. `options` are *that URL's* own
+   options (a per-URL `cacheKey` is allowed here).
+2. **`prefetch(urls[], sharedOptions?)`** — many URLs that share one option set.
+3. **`prefetch(items[], sharedOptions?)`** — a list of `{ url, options }` where
+   each item carries its **own** options (the only form that can set a distinct
+   `cacheKey` per URL).
+
+**Option merging** (forms 2 & 3): `cache config → sharedOptions → per-item
+options`, exactly like `get()`'s precedence plus one shared batch layer. Per-item
+fields **win** over shared; `tags` are **unioned** (deduplicated), not replaced;
+`priority` defaults to `low` if unset. A `cacheKey` on `sharedOptions` is
+**ignored with a warning** — it would collide every URL onto one key; set it
+per-item instead.
+
+<!-- docs:tabs fences -->
+
+```typescript
+// Web / JS — three call forms
+await cache.prefetch("https://cdn.example.com/a.jpg");                  // single URL
+await cache.prefetch(["/app.js", "/style.css"], { tags: ["shell"] });  // shared-batch
+await cache.prefetch(                                                    // per-item batch
+  [
+    { url: "/v1.bin", options: { cacheKey: "v1", ttl: 3_600_000 } },
+    { url: "/v2.bin", options: { tags: ["large"] } },
+  ],
+  { tags: ["boot"] },  // shared: unioned into every item's tags
+);
+```
+
+```typescript
+// React Native — identical surface; runs on the JS core (web) or the native
+// bridge (device), fire-and-forget either way.
+await cache.prefetch(["https://cdn/a.jpg", "https://cdn/b.jpg"], { tags: ["feed"] });
+await cache.prefetch([{ url: "https://cdn/v1.bin", options: { cacheKey: "v1" } }]);
+```
+
+```dart
+// Flutter — items[] is canonical; prefetchUrl / prefetchUrls are the sugar.
+await cache.prefetchUrls(['/a.bin', '/b.bin'], options: GetOptions(tags: ['shell']));
+await cache.prefetch([
+  PrefetchItem('/v1.bin', options: GetOptions(cacheKey: 'v1')),
+  PrefetchItem('/v2.bin'),
+], shared: GetOptions(tags: ['boot']));
+```
+
+```swift
+// iOS / Swift — sync, fire-and-forget (warms on the download queue).
+cache.prefetch(["https://cdn/a.jpg", "https://cdn/b.jpg"], options: GetOptions(tags: ["feed"]))
+cache.prefetch([
+    PrefetchItem("https://cdn/v1.bin", options: GetOptions(cacheKey: "v1")),
+    PrefetchItem("https://cdn/v2.bin"),
+], shared: GetOptions(tags: ["boot"]))
+```
+
+```kotlin
+// Android / Kotlin — item wins over shared, tags union; enqueues at low priority.
+cache.prefetch(listOf("https://cdn/a.jpg", "https://cdn/b.jpg"), GetOptions(tags = listOf("feed")))
+cache.prefetch(listOf(
+    PrefetchItem("https://cdn/v1.bin", GetOptions(cacheKey = "v1")),
+    PrefetchItem("https://cdn/v2.bin"),
+), shared = GetOptions(tags = listOf("boot")))
+```
+
+```typescript
+// Ionic / Capacitor — through the plugin proxy (cacheId targets the instance).
+await MediaCache.prefetch({
+  cacheId,
+  input: [{ url: "/v1.bin", options: { cacheKey: "v1" } }, { url: "/v2.bin" }],
+  sharedOptions: { tags: ["boot"] },
+});
+```
+
+<!-- docs:/tabs -->
+
+> **Concurrency.** Prefetched downloads share the cache's normal priority queue,
+> so a large batch won't starve foreground `get()`s — low-priority work yields to
+> `normal`/`high` requests and fills in behind them.
+
+### Video head-warming
+
+Whole-file `prefetch` is the wrong tool for a large streaming video — you rarely
+want the entire file, just enough of the **head** for playback to start
+instantly. That is a streaming concern with its own verb, `prefetchStream(...)`
+(and the `prefetchBytes` / `prefetchSeconds` session options), covered in
+[Video Prefetch Strategies](#video-prefetch-strategies). It registers a
+first-class cache entry, warms only the head, and releases the session — so a
+later player for the same key resumes from cache instantly.
 
 ---
 
@@ -8070,7 +8187,7 @@ play". `downloadMode` / `fetchAheadSeconds` bound how much the cache pulls,
 and the player signals `playerIdle()` to cancel downloads once its buffer is
 full. For exact head-warming *before* a player attaches, use
 `prefetchStream()` /
-[head warming](#head-warming--auto-prefetch--prefetchstream-feed-parity),
+[head warming](#head-warming--prefetchstream-the-everyday-video-prefetch-verb),
 which is precise on every platform. The full per-platform exactness table
 lives in
 [Prefetch / fetch-ahead support by platform](#prefetch--fetch-ahead-support-by-platform).
@@ -8696,6 +8813,27 @@ see [Native Video Playback](#native-video-playback--datasource--resource-loader)
 
 ## Video Prefetch Strategies
 
+> **File prefetch vs. video prefetch.** To warm *whole files* in a batch (images,
+> app shell, API payloads) use [`cache.prefetch(...)`](#prefetching). This section
+> is about *streaming video*: controlling how much of a video is downloaded and
+> **when** — the sliding download window during playback (`downloadMode`),
+> one-shot **head-warming** so playback starts instantly
+> (`cache.prefetchStream(url, options?)`),
+> and **explicit-window adaptive warming** of an HLS/DASH rendition
+> (`cache.warmVideoSection(url, options?)`).
+>
+> **Two verbs, one shape everywhere.** `prefetchStream(url, options?)` (everyday,
+> progressive *and* adaptive) and `warmVideoSection(url, options?)` (explicit
+> `[fromSec, toSec)` window of an adaptive rendition) take the **same url-first
+> shape and an options bundle** on every platform — web/JS core, React Native,
+> Flutter, iOS/Swift, Android/Kotlin, and Ionic/Capacitor.
+>
+> > **Gotcha — a manifest URL is "just a file" to `cache.prefetch(...)`.** Passing
+> > an `.m3u8`/`.mpd` URL to the *file* `prefetch` verb caches only the **manifest
+> > text**, not the media (it's a plain `get()` with no `composite`). To warm
+> > HLS/DASH *media* you must use the **video** verbs (`prefetchStream` /
+> > `warmVideoSection`).
+
 All platforms support configurable prefetch behaviour:
 
 | Strategy | Behaviour | Use Case |
@@ -8744,41 +8882,139 @@ On Android, the progressive window size is duration-based rather than a fixed by
 
 On iOS, AVPlayer manages its own buffer window natively. The cache responds to AVPlayer's range requests and cancel events — progressive mode simply stops downloading when the player signals it has enough data.
 
-### Head warming — auto-prefetch & `prefetchStream` (feed parity)
+### Head warming — `prefetchStream`, the everyday video-prefetch verb
 
 Beyond the download mode, every streaming entry can be **head-warmed** so the
-first frames are already on disk before playback starts. This is the native
-parity for web `cache.stream()` and brings the same social-feed warming model to
-React Native, Flutter, Capacitor, and the native SDKs.
+first frames are already on disk before playback starts. `cache.prefetchStream`
+is the video counterpart of [`cache.prefetch`](#prefetching) — the same
+**url-first, fire-and-forget** shape on every platform (web/JS core included):
 
-- **Auto-warm on session create** — pass `prefetchBytes` (preferred) or
-  `prefetchSeconds` to `createStreamingSession` / `stream()` and the head is
-  fetched automatically when the session is created. `prefetchSeconds` is
-  resolved to bytes natively via a cheap probe + `moov` parse. `prefetchBytes`
-  wins if both are set.
-- **`prefetchStream(key, url, …)`** — fire-and-forget feed warming. It
-  **registers a first-class cache entry** (TTL / tags / eviction / manifest —
-  never orphaned bytes), warms just the head, then **releases the session**. A
-  later `createStreamingSession` / player for the same key resumes from the
-  cached head instantly. On web this is `cache.stream()` *without* `attach()`.
+```
+cache.prefetchStream(url, options?)   // options carries cacheKey, prefetchBytes/Seconds, bitrate, tags, …
+```
+
+It **registers a first-class cache entry** (TTL / tags / eviction / manifest —
+never orphaned bytes), warms just the head — `options.prefetchBytes` (preferred)
+or `options.prefetchSeconds`, resolved to bytes natively via a cheap probe +
+`moov` parse — then **releases the session**. A later `stream()` /
+`createStreamingSession` / player for the same key resumes from the cached head
+instantly. On web this is `cache.stream()` *without* `attach()`. It routes an
+adaptive (`.m3u8`/`.mpd`) URL through the adaptive warm (`bitrate` picks the
+rendition, `prefetchSeconds` the window); a progressive URL warms bytes.
+
+You can also **auto-warm on session create** — pass `prefetchBytes`/
+`prefetchSeconds` to `createStreamingSession` / `stream()` and the head is
+fetched when the session is created.
+
+<!-- docs:tabs fences -->
 
 ```typescript
-// React Native — options bundle carries the head size:
-await cache.prefetchStream(key, url, { prefetchBytes: 1_000_000, tags: ["feed"] });
+// Web / JS — url-first, fire-and-forget (resolves once the head is warmed).
+await cache.prefetchStream("https://cdn/feed/clip.mp4", { prefetchBytes: 1_000_000, tags: ["feed"] });
+```
 
-// Capacitor — explicit bytes/seconds + requestOptions:
-await MediaCache.prefetchStream({ cacheId, key, url, bytes: 1_000_000 });
+```typescript
+// React Native — identical url-first shape (cacheKey lives in options).
+await cache.prefetchStream("https://cdn/feed/clip.mp4", { prefetchBytes: 1_000_000, tags: ["feed"] });
+// Legacy (still supported): explicit leading key.
+await cache.prefetchStream("feed-key", "https://cdn/feed/clip.mp4", { prefetchSeconds: 4 });
 ```
 
 ```dart
-// Flutter — explicit args plus the same GetOptions as a session:
-await cache.prefetchStream(key, url, bytes: 1000000, options: GetOptions(tags: ['feed']));
+// Flutter — key-first (Dart has no overloading); the head size rides in options.
+await cache.prefetchStream(key, url, options: StreamingSessionOptions(prefetchBytes: 1000000, request: GetOptions(tags: ['feed'])));
 ```
 
-Precedence is uniform across platforms: explicit `bytes`/`seconds` args (where
-the API exposes them) override the options-bundle values; `prefetchBytes` wins
-over `prefetchSeconds`; with neither set the entry is still registered and only
-a cheap head probe runs.
+```swift
+// iOS / Swift — url-first; the key comes from options.request.cacheKey (else the URL).
+cache.prefetchStream("https://cdn/feed/clip.mp4", options: StreamingSessionOptions(prefetchBytes: 1_000_000))
+```
+
+```kotlin
+// Android / Kotlin — already url-first.
+cache.prefetchStream("https://cdn/feed/clip.mp4", StreamingSessionOptions(prefetchBytes = 1_000_000))
+```
+
+```typescript
+// Ionic / Capacitor — url-first wire form (key optional; cacheId targets the instance).
+await MediaCache.prefetchStream({ cacheId, url: "https://cdn/feed/clip.mp4", options: { prefetchBytes: 1_000_000 } });
+```
+
+<!-- docs:/tabs -->
+
+Precedence is uniform across platforms: `prefetchBytes` wins over
+`prefetchSeconds`; with neither set the entry is still registered and only a
+cheap head probe runs.
+
+### Adaptive (HLS/DASH) warming — `warmVideoSection`
+
+For an **adaptive** source you rarely want the whole file — you want a specific
+**rendition** and a **window**. `cache.warmVideoSection(url, options?)` is the
+explicit-window sibling of `prefetchStream`: it parses the manifest, selects the
+`bitrate` rendition, and warms init/map + the covering segments (+ HLS AES keys)
+into **one composite cache entry**. The member store is **implicit** — created,
+used, and released internally (pass an explicit store on the native SDKs, or use
+`store.warmSection(...)`, to reuse one across sections/renditions).
+
+```
+cache.warmVideoSection(url, { fromSec?, toSec?, bitrate?, ...request })
+```
+
+- **`bitrate` — the primary adaptive knob.** `"highest"` (default) / `"lowest"` /
+  a cap (`"2500000"` / `"2.5M"`). Selects the rendition to warm; no-op on a
+  progressive source.
+- **`fromSec` / `toSec` — the window.** Omit both to warm the **whole** video;
+  boundaries snap **outward** to whole segments.
+- **`prefetchBytes` and `downloadMode` are N/A for adaptive** (segment/time-based,
+  not byte-based) — the seconds window applies instead.
+- **`ttl` / `tags` / `headers` / `priority` / `pinned` / `cacheKey` apply to the
+  composite parent** and propagate to its members. A per-call `cacheKey` matters
+  for **signed manifest URLs** (a stable key across expiring links).
+- It's **tolerant** — a single unreachable segment is counted in
+  `membersFailed`, not thrown — and returns per-class member tallies.
+
+On the JS core it's sugar over `get(url, { composite: { bitrate }, range: {
+fromSec, toSec } })`, which stays valid as the low-level primitive.
+
+<!-- docs:tabs fences -->
+
+```typescript
+// Web / JS — warm the first 30s of the lowest rendition into one entry.
+const res = await cache.warmVideoSection("https://cdn/vod/master.m3u8", {
+  fromSec: 0, toSec: 30, bitrate: "lowest", tags: ["vod"],
+});
+// { parentKey, format: "hls", membersWarmed, membersFailed }
+```
+
+```typescript
+// React Native — cache-level (member store implicit).
+await cache.warmVideoSection("https://cdn/vod/master.m3u8", { fromSec: 0, toSec: 30, bitrate: "lowest" });
+```
+
+```dart
+// Flutter — cache-level; reuse a store via store.warmSection(...) for advanced cases.
+await cache.warmVideoSection('https://cdn/vod/master.m3u8',
+    options: WarmVideoSectionOptions(fromSec: 0, toSec: 30, bitrate: 'lowest'));
+```
+
+```swift
+// iOS / Swift — url-first; pass options.store to reuse a member store.
+cache.warmVideoSection("https://cdn/vod/master.m3u8",
+    options: WarmVideoSectionOptions(fromSec: 0, toSec: 30, bitrate: "lowest"))
+```
+
+```kotlin
+// Android / Kotlin — url-first; store implicit unless you pass options.store.
+cache.warmVideoSection("https://cdn/vod/master.m3u8",
+    WarmVideoSectionOptions(fromSec = 0.0, toSec = 30.0, bitrate = "lowest"))
+```
+
+```typescript
+// Ionic / Capacitor — url-first wire form (storeId optional).
+await MediaCache.warmVideoSection({ cacheId, url: "https://cdn/vod/master.m3u8", fromSec: 0, toSec: 30, bitrate: "lowest" });
+```
+
+<!-- docs:/tabs -->
 
 ### Controlling *when* a stream caches — prefetch, fetch-ahead, and `autoStart`
 

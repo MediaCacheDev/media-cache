@@ -1,6 +1,7 @@
 import type {
   MediaCacheBackend,
   BackendGetOptions,
+  BackendPrefetchItem,
   BackendPutOptions,
   BackendCachedMedia,
   BackendCacheStats,
@@ -15,7 +16,13 @@ import type {
   BackendVideoMemberStoreConfig,
 } from "media-cache/react-native";
 import { MediaCache } from "./MediaCache";
-import type { MediaCacheConfig, EventType, CacheEvent } from "./types";
+import type {
+  MediaCacheConfig,
+  EventType,
+  CacheEvent,
+  GetOptions,
+  PrefetchItem,
+} from "./types";
 
 const BACKEND_TO_NATIVE_EVENT: Record<BackendEventType, EventType> = {
   mediaRequested: "mediaRequested",
@@ -110,6 +117,53 @@ export class NativeBackend implements MediaCacheBackend {
       ) as Promise<BackendCachedMedia> & { cancel?: () => void };
 
     return promise;
+  }
+
+  /**
+   * Widen a {@link BackendGetOptions} to the native `GetOptions`. The two share
+   * the same field shapes (including the end-EXCLUSIVE `range: {start,end}`), so
+   * this is a straight pick of the prefetch-relevant fields.
+   */
+  private _toNativeOptions(options?: BackendGetOptions): GetOptions | undefined {
+    if (!options) return undefined;
+    return {
+      strategy: options.strategy,
+      priority: options.priority,
+      ttl: options.ttl,
+      tags: options.tags,
+      cacheKey: options.cacheKey,
+      pinned: options.pinned,
+      resolveSignedUrl: options.resolveSignedUrl,
+      version: options.version,
+      range: options.range,
+    };
+  }
+
+  /**
+   * Delegate to the native `MediaCache.prefetch`, which owns the three-form
+   * normalization + shared/item merge (item wins, tags union, shared `cacheKey`
+   * ignored, `priority` defaults to "low"). We only widen the backend option
+   * shapes to the native `GetOptions`/`PrefetchItem`.
+   */
+  async prefetch(
+    input: string | string[] | BackendPrefetchItem[],
+    sharedOptions?: BackendGetOptions,
+  ): Promise<void> {
+    const shared = this._toNativeOptions(sharedOptions) ?? {};
+    if (typeof input === "string") {
+      await this._cache.prefetch(input, shared);
+      return;
+    }
+    if (input.length === 0) return;
+    if (typeof input[0] === "string") {
+      await this._cache.prefetch(input as string[], shared);
+      return;
+    }
+    const items: PrefetchItem[] = (input as BackendPrefetchItem[]).map((it) => ({
+      url: it.url,
+      options: this._toNativeOptions(it.options),
+    }));
+    await this._cache.prefetch(items, shared);
   }
 
   put(

@@ -1448,20 +1448,77 @@ void StrategyEngine::getAsync(const std::string& url, const GetOptions& opts,
     }).detach();
 }
 
-void StrategyEngine::prefetch(const std::vector<std::string>& urls, DownloadPriority priority) {
-    GetOptions emptyOpts;
-    for (const auto& url : urls) {
-        DownloadRequest req;
-        req.key = url;
-        req.url = url;
-        req.rangeStart = -1;
-        req.rangeEnd = -1;
-        req.priority = priority;
-        // Set the on-disk filename now so prefetched bytes follow the same
-        // naming rules (`defaultNaming` -> URL basename) as a regular get().
-        ensureDownloadFilename(req.key, url, emptyOpts);
-        downloads_.enqueue(req);
+// Merge a batch's `shared` options with one item's `options`: item wins per
+// field, `tags` are UNIONED, and `cacheKey` is taken ONLY from the item (a
+// shared cacheKey would collide across every URL in the batch, so it is
+// dropped here regardless). Ranges are per-item only (whole-file prefetch keeps
+// the item's defaults). Mirrors the JS core's `mergePrefetchOptions`.
+static GetOptions mergePrefetchOptions(const GetOptions& shared,
+                                       const PrefetchItem& item) {
+    GetOptions m = shared;
+    // Never inherit a shared cacheKey — it can't be shared without colliding.
+    m.cacheKey.clear();
+
+    if (!item.optionsSet) return m;
+    const GetOptions& it = item.options;
+
+    if (it.strategySet) { m.strategy = it.strategy; m.strategySet = true; }
+    if (it.ttl != kTtlUnset) m.ttl = it.ttl;
+    // tags: shared first, then any item tags not already present (dedup, union).
+    for (const auto& t : it.tags) {
+        if (std::find(m.tags.begin(), m.tags.end(), t) == m.tags.end()) {
+            m.tags.push_back(t);
+        }
     }
+    if (it.prioritySet) { m.priority = it.priority; m.prioritySet = true; }
+    if (!it.cacheKey.empty()) m.cacheKey = it.cacheKey;  // per-item only
+    for (const auto& kv : it.headers) m.headers[kv.first] = kv.second;
+    if (it.ignoreServerHeadersTri != -1) {
+        m.ignoreServerHeadersTri = it.ignoreServerHeadersTri;
+        m.ignoreServerHeaders = it.ignoreServerHeaders;
+    }
+    if (it.resolveSignedUrl) m.resolveSignedUrl = it.resolveSignedUrl;
+    if (it.pinned) m.pinned = true;
+    if (it.includeQueryString != -1) m.includeQueryString = it.includeQueryString;
+    if (it.retry.has_value()) m.retry = it.retry;
+    if (!it.credentials.empty()) m.credentials = it.credentials;
+    if (!it.naming.empty()) m.naming = it.naming;
+    if (!it.filename.empty()) m.filename = it.filename;
+    if (!it.version.empty()) m.version = it.version;
+    m.rangeStart = it.rangeStart;
+    m.rangeEnd = it.rangeEnd;
+    m.rangeFromSec = it.rangeFromSec;
+    m.rangeToSec = it.rangeToSec;
+    if (it.staleIfError != kStaleIfErrorUnset) m.staleIfError = it.staleIfError;
+    return m;
+}
+
+void StrategyEngine::prefetch(const std::vector<PrefetchItem>& items,
+                              const GetOptions& shared) {
+    for (const auto& item : items) {
+        GetOptions opts = mergePrefetchOptions(shared, item);
+        // Fire-and-forget, low priority unless the caller pinned one explicitly.
+        if (!opts.prioritySet) {
+            opts.priority = DownloadPriority::Low;
+            opts.prioritySet = true;
+        }
+        // Loop the full get() path (idempotent cache-first, real key resolution,
+        // honors opts) on a detached thread — never throws back to the caller.
+        getAsync(item.url, opts, nullptr, nullptr);
+    }
+}
+
+void StrategyEngine::prefetch(const std::vector<std::string>& urls,
+                              const GetOptions& shared) {
+    std::vector<PrefetchItem> items;
+    items.reserve(urls.size());
+    for (const auto& url : urls) {
+        PrefetchItem it;
+        it.url = url;
+        it.optionsSet = false;  // inherit shared/cache defaults wholesale
+        items.push_back(std::move(it));
+    }
+    prefetch(items, shared);
 }
 
 void StrategyEngine::setDefaultStrategy(CacheStrategy strategy) {

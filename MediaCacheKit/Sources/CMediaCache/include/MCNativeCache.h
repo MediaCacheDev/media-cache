@@ -170,6 +170,16 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic) double rangeToSec;
 @end
 
+/// One entry in a batch `prefetch:` call — a URL plus its own (nullable)
+/// per-URL options. Mirror of C++ `mediacache::PrefetchItem`. `options` nil ⇒
+/// inherit the shared/cache defaults wholesale; a per-URL `cacheKey` (the only
+/// place one can be set for a batch) lives on `options`.
+@interface MCPrefetchItem : NSObject
+@property (nonatomic, copy) NSString *url;
+@property (nonatomic, strong, nullable) MCGetOptions *options;
+- (instancetype)initWithUrl:(NSString *)url options:(nullable MCGetOptions *)options;
+@end
+
 /// One member of a composite entry (mirror of C++ `mediacache::MemberInfo`).
 @interface MCCompositeMemberInfo : NSObject
 @property (nonatomic, copy, readonly) NSString *memberId;
@@ -367,6 +377,15 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
 
 - (MCGetResult *)get:(NSString *)url options:(nullable MCGetOptions *)opts;
 - (BOOL)has:(NSString *)key;
+
+/// Warm N whole files, low priority, fire-and-forget. Each item runs the full
+/// `get:` path (idempotent cache-first, real key resolution, honors options) on
+/// a background thread; `shared` merges into each item (item wins per field,
+/// `tags` unioned, `cacheKey` per-item only — a `cacheKey` on `shared` is
+/// ignored). Returns immediately. Mirror of C++ `MediaCache::prefetch`.
+- (void)prefetch:(NSArray<MCPrefetchItem *> *)items
+          shared:(nullable MCGetOptions *)shared
+NS_SWIFT_NAME(prefetch(_:shared:));
 
 /// Insert a fully-formed blob into the cache. `url` may be nil for URL-less
 /// puts — in that case `opts.cacheKey` is REQUIRED and the call returns nil

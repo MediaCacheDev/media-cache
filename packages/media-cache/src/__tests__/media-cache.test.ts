@@ -1359,6 +1359,124 @@ describe("createMediaCache", () => {
       await cache.prefetch([]);
       expect(fetcher).not.toHaveBeenCalled();
     });
+
+    // ── per-item entry list: prefetch([{ url, options }, …]) ──
+
+    it("accepts a per-item entry list and warms each URL", async () => {
+      await cache.prefetch([
+        { url: "https://cdn.example.com/e1.jpg" },
+        { url: "https://cdn.example.com/e2.jpg" },
+      ]);
+
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      fetcher.mockClear();
+      for (const url of [
+        "https://cdn.example.com/e1.jpg",
+        "https://cdn.example.com/e2.jpg",
+      ]) {
+        const r = await cache.get(url);
+        expect(r.fromCache).toBe(true);
+      }
+      expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it("honors a per-item cacheKey so each URL lands on its own distinct entry", async () => {
+      await cache.prefetch([
+        { url: "https://cdn.example.com/a.jpg", options: { cacheKey: "key-a" } },
+        { url: "https://cdn.example.com/b.jpg", options: { cacheKey: "key-b" } },
+      ]);
+
+      const a = cache.getEntrySync("key-a");
+      const b = cache.getEntrySync("key-b");
+      expect(a).not.toBeNull();
+      expect(b).not.toBeNull();
+      expect(a!.url).toBe("https://cdn.example.com/a.jpg");
+      expect(b!.url).toBe("https://cdn.example.com/b.jpg");
+
+      // Re-getting with the same cacheKey is a cache hit (proves the key stuck).
+      fetcher.mockClear();
+      const r = await cache.get("https://cdn.example.com/a.jpg", {
+        cacheKey: "key-a",
+      });
+      expect(r.fromCache).toBe(true);
+      expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it("merges sharedOptions with per-item options — item wins per field", async () => {
+      await cache.prefetch(
+        [
+          // Item overrides the shared ttl; inherits shared priority.
+          { url: "https://cdn.example.com/m1.jpg", options: { ttl: 111 } },
+          // Item inherits both shared ttl and priority.
+          { url: "https://cdn.example.com/m2.jpg" },
+        ],
+        { ttl: 999, priority: "high" },
+      );
+
+      const m1 = cache.getMetadataSync("https://cdn.example.com/m1.jpg");
+      const m2 = cache.getMetadataSync("https://cdn.example.com/m2.jpg");
+      expect(m1!.ttl).toBe(111); // item wins
+      expect(m2!.ttl).toBe(999); // inherited from shared
+    });
+
+    it("unions tags from sharedOptions and per-item options", async () => {
+      await cache.prefetch(
+        [
+          {
+            url: "https://cdn.example.com/t1.jpg",
+            options: { tags: ["item-only"] },
+          },
+        ],
+        { tags: ["shared"] },
+      );
+
+      const meta = cache.getMetadataSync("https://cdn.example.com/t1.jpg");
+      expect(meta!.tags.sort()).toEqual(["item-only", "shared"]);
+
+      // Both tags independently address the entry.
+      expect(await cache.invalidateByTag("shared")).toBe(1);
+    });
+
+    it("warns and ignores cacheKey on sharedOptions (URLs keep their own keys, no collision)", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      await cache.prefetch(
+        [
+          "https://cdn.example.com/c1.jpg",
+          "https://cdn.example.com/c2.jpg",
+        ],
+        { cacheKey: "shared-collision-key" },
+      );
+
+      // The bogus shared key must NOT exist…
+      expect(cache.getEntrySync("shared-collision-key")).toBeNull();
+      // …and both URLs are cached under their own (URL-derived) keys.
+      expect(cache.getMetadataSync("https://cdn.example.com/c1.jpg")).not.toBeNull();
+      expect(cache.getMetadataSync("https://cdn.example.com/c2.jpg")).not.toBeNull();
+
+      expect(warnSpy).toHaveBeenCalled();
+      expect(
+        warnSpy.mock.calls.some((c) => c.join(" ").includes("cacheKey")),
+      ).toBe(true);
+
+      warnSpy.mockRestore();
+    });
+
+    it("does not warn about cacheKey when it is set on a single-URL call", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      // Single-URL form: cacheKey is that URL's own option, perfectly valid.
+      await cache.prefetch("https://cdn.example.com/single-key.jpg", {
+        cacheKey: "single-ok",
+      });
+
+      expect(cache.getEntrySync("single-ok")).not.toBeNull();
+      expect(
+        warnSpy.mock.calls.some((c) => c.join(" ").includes("cacheKey")),
+      ).toBe(false);
+
+      warnSpy.mockRestore();
+    });
   });
 
   // ─── defaultStrategy ────────────────────────────────────

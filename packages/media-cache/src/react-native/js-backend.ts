@@ -6,12 +6,15 @@ import type {
   CacheEntry,
   PutData,
   CompositeOptions,
+  CacheRequestOptions,
+  PrefetchItem,
 } from "../types.js";
 import { createMediaCache } from "../media-cache.js";
 import { VideoMemberStore as CoreVideoMemberStore } from "../video/video-member-store.js";
 import type {
   MediaCacheBackend,
   BackendGetOptions,
+  BackendPrefetchItem,
   BackendPutOptions,
   BackendCachedMedia,
   BackendCacheStats,
@@ -122,6 +125,58 @@ export class JsBackend implements MediaCacheBackend {
 
     promise.cancel = () => handle.cancel();
     return promise;
+  }
+
+  /**
+   * Widen a {@link BackendGetOptions} to the JS core's `CacheRequestOptions`,
+   * translating the unified end-EXCLUSIVE `range: {start,end}` to the core's
+   * `{fromByte,toByte}`. Shared by `get()` and `prefetch()`; `undefined` in →
+   * `undefined` out so the core's own defaulting applies.
+   */
+  private _toCoreOptions(
+    options?: BackendGetOptions,
+  ): CacheRequestOptions | undefined {
+    if (!options) return undefined;
+    return {
+      strategy: options.strategy,
+      priority: options.priority,
+      ttl: options.ttl,
+      tags: options.tags,
+      cacheKey: options.cacheKey,
+      pinned: options.pinned,
+      resolveSignedUrl: options.resolveSignedUrl,
+      version: options.version,
+      range: options.range
+        ? { fromByte: options.range.start, toByte: options.range.end }
+        : undefined,
+    };
+  }
+
+  /**
+   * Delegate to the JS core's `prefetch`, which owns the three-form
+   * normalization + shared/item option merge (item wins, tags union, shared
+   * `cacheKey` ignored, `priority` defaults to "low"). We only widen the
+   * backend option shapes to the core's `CacheRequestOptions`/`PrefetchItem`.
+   */
+  async prefetch(
+    input: string | string[] | BackendPrefetchItem[],
+    sharedOptions?: BackendGetOptions,
+  ): Promise<void> {
+    const shared = this._toCoreOptions(sharedOptions) ?? {};
+    if (typeof input === "string") {
+      await this._cache.prefetch(input, shared);
+      return;
+    }
+    if (input.length === 0) return;
+    if (typeof input[0] === "string") {
+      await this._cache.prefetch(input as string[], shared);
+      return;
+    }
+    const items: PrefetchItem[] = (input as BackendPrefetchItem[]).map((it) => ({
+      url: it.url,
+      options: this._toCoreOptions(it.options),
+    }));
+    await this._cache.prefetch(items, shared);
   }
 
   put(

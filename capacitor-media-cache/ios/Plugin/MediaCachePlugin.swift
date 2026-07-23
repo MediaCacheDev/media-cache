@@ -1100,13 +1100,19 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func prefetchStream(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let key = call.getString("key"),
               let url = call.getString("url") else {
-            call.reject("cacheId, key, and url required")
+            call.reject("cacheId and url required")
             return
         }
         let opts = call.getObject("options") ?? [:]
-        cache.prefetchStream(key: key, url: url, options: buildStreamingOptions(opts))
+        let streamOpts = buildStreamingOptions(opts)
+        // Canonical (Phase 4): url-first, key from options.cacheKey. `key`
+        // (legacy) still wins when present.
+        if let key = call.getString("key") {
+            cache.prefetchStream(key: key, url: url, options: streamOpts)
+        } else {
+            cache.prefetchStream(url, options: streamOpts)
+        }
         call.resolve()
     }
 
@@ -1861,17 +1867,26 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId] else {
             call.reject("cacheId required"); return
         }
-        guard let store = videoStores[call.getString("storeId") ?? ""],
-              let url = call.getString("manifestUrl") else {
-            call.reject("storeId, manifestUrl required"); return
+        // Canonical (Phase 4): `url` (or the legacy `manifestUrl` alias); the
+        // member store is optional — omit `storeId` for the implicit-store form.
+        guard let url = call.getString("url") ?? call.getString("manifestUrl") else {
+            call.reject("url (or manifestUrl) required"); return
         }
         let fromSec = call.getDouble("fromSec") ?? -1
         let toSec = call.getDouble("toSec") ?? -1
         let bitrate = Self.parseBitrate(call.getString("bitrate"),
                                         cap: call.getDouble("bitrate"))
+        let format = call.getString("format")
+        let store = call.getString("storeId").flatMap { videoStores[$0] }
         DispatchQueue.global(qos: .userInitiated).async {
-            let r = cache.warmVideoSection(store, url: url, fromSec: fromSec,
+            let r: WarmSectionResult
+            if let store = store {
+                r = cache.warmVideoSection(store, url: url, fromSec: fromSec,
                                            toSec: toSec, bitrate: bitrate)
+            } else {
+                r = cache.warmVideoSection(url, options: WarmVideoSectionOptions(
+                    fromSec: fromSec, toSec: toSec, bitrate: bitrate, format: format))
+            }
             call.resolve([
                 "membersWarmed": r.membersWarmed,
                 "membersFailed": r.membersFailed,

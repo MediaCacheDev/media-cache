@@ -920,6 +920,17 @@ class GetOptions {
   });
 }
 
+/// One entry in a batch [MediaCache.prefetch] — a URL plus its own per-URL
+/// [GetOptions]. The only prefetch form that can carry a per-URL
+/// [GetOptions.cacheKey] (a batch's shared options can't set one — every URL
+/// would collide). Per-item options are merged over the batch's `shared`
+/// options (item wins per field; `tags` are unioned).
+class PrefetchItem {
+  final String url;
+  final GetOptions? options;
+  const PrefetchItem(this.url, {this.options});
+}
+
 /// Options for the streaming verbs ([MediaCache.createStreamingSession],
 /// [MediaCache.stream], [MediaCache.prefetchStream]). Extends [GetOptions]
 /// with the streaming-only knobs that don't make sense on `get()`/`put()`,
@@ -1414,6 +1425,37 @@ class WarmSectionResult {
   final int membersFailed;
 
   const WarmSectionResult(this.membersWarmed, this.membersFailed);
+}
+
+/// Options for the canonical [MediaCache.warmVideoSection] (url-first) — the
+/// explicit `[fromSec, toSec)` adaptive (HLS/DASH) warm on the cache, with the
+/// member store implicit (created/used/closed internally). Bundles the window +
+/// rendition knobs with the full [GetOptions] request set; omit the window to
+/// warm the whole video. To reuse a member store across sections/renditions,
+/// call [VideoMemberStore.warmSection] directly. Mirrors the JS core + SDKs.
+class WarmVideoSectionOptions {
+  /// Window start in seconds (snaps outward to a segment boundary). Omit ⇒ 0.
+  final double? fromSec;
+
+  /// Window end in seconds (snaps outward). Omit ⇒ end of video.
+  final double? toSec;
+
+  /// Rendition selection: `'highest'` (default) / `'lowest'` / `'2500000'`.
+  final String bitrate;
+
+  /// Force the adaptive container; `null` sniffs `.m3u8` → HLS / `.mpd` → DASH.
+  final String? format;
+
+  /// The full request option set (ttl/tags/headers/priority/strategy/cacheKey/…).
+  final GetOptions request;
+
+  const WarmVideoSectionOptions({
+    this.fromSec,
+    this.toSec,
+    this.bitrate = 'highest',
+    this.format,
+    this.request = const GetOptions(),
+  });
 }
 
 /// Internal: the native wire pair a public `bitrate` string resolves to, for

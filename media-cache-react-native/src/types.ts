@@ -255,6 +255,43 @@ export interface GetOptions {
   version?: string;
 }
 
+/**
+ * One entry in a per-item {@link MediaCache.prefetch} batch: a URL plus its own
+ * optional {@link GetOptions}. Item options win over the batch's shared options
+ * (except `tags`, which union), and a per-item `cacheKey` is the ONLY place a
+ * prefetch cache key may be set — a shared `cacheKey` would collide across URLs
+ * and is ignored (dev-mode warning).
+ */
+export interface PrefetchItem {
+  url: string;
+  options?: GetOptions;
+}
+
+/**
+ * Options for the canonical `cache.warmVideoSection(url, opts)` — the explicit
+ * `[fromSec, toSec)` adaptive (HLS/DASH) warm on the cache (member store
+ * implicit). Flat: window + rendition knobs plus the full {@link GetOptions}.
+ * Omitting the window warms the whole video. Mirrors the JS core + native SDKs.
+ */
+export interface WarmVideoSectionOptions extends GetOptions {
+  /** Window start in seconds (snaps outward to a segment boundary). Omit ⇒ 0. */
+  fromSec?: number;
+  /** Window end in seconds (snaps outward). Omit ⇒ end of video. */
+  toSec?: number;
+  /** Rendition selection: `'highest'` (default) / `'lowest'` / `'2500000'`. */
+  bitrate?: string;
+  /** Force the adaptive container; omit to sniff `.m3u8` → HLS / `.mpd` → DASH. */
+  format?: 'hls' | 'dash';
+}
+
+/** Result of `cache.warmVideoSection(url, opts)`. */
+export interface WarmVideoSectionResult {
+  parentKey: string;
+  format: 'hls' | 'dash';
+  membersWarmed: number;
+  membersFailed: number;
+}
+
 export interface SignedUrlResult {
   url: string;
   expiresAt?: number;

@@ -675,6 +675,19 @@ export interface GetOptions {
 }
 
 /**
+ * One entry in a per-item [MediaCacheClient.prefetch] batch: a URL plus its own
+ * optional [GetOptions]. Item options win over the batch's shared options
+ * (except `tags`, which union), and a per-item `cacheKey` is the ONLY place a
+ * prefetch cache key may be set — a shared `cacheKey` would collide across URLs
+ * and is ignored (dev-mode warning). Mirrors the `PrefetchItem` type on the RN /
+ * Swift / Kotlin / Flutter bindings.
+ */
+export interface PrefetchItem {
+  url: string;
+  options?: GetOptions;
+}
+
+/**
  * Options for the streaming verbs ([MediaCachePlugin.createStreamingSession],
  * [MediaCachePlugin.prefetchStream], and [MediaCachePlugin.createPlayer]'s
  * streaming tier). A strict superset of [GetOptions] — the streamed video is a
@@ -1391,8 +1404,19 @@ export interface MediaCachePlugin {
    */
   warmVideoSection(options: {
     cacheId: string;
-    storeId: string;
-    manifestUrl: string;
+    /**
+     * Canonical (Phase 4): the manifest URL. `manifestUrl` is kept as a
+     * backward-compatible alias — pass either.
+     */
+    url?: string;
+    /** @deprecated alias of `url`. */
+    manifestUrl?: string;
+    /**
+     * Optional explicit member store. Omit for the canonical
+     * `cache.warmVideoSection(url, opts)` shape (the store is implicit — created,
+     * used, and released internally).
+     */
+    storeId?: string;
     fromSec?: number;
     toSec?: number;
     /**
@@ -1402,6 +1426,8 @@ export interface MediaCachePlugin {
      * or below the cap. Same form as {@link StreamingSessionOptions.bitrate}.
      */
     bitrate?: string;
+    /** Force the adaptive container; omit to sniff `.m3u8` → HLS / `.mpd` → DASH. */
+    format?: 'hls' | 'dash';
   }): Promise<{ membersWarmed: number; membersFailed: number }>;
 
   // Streaming
@@ -1431,8 +1457,13 @@ export interface MediaCachePlugin {
    */
   prefetchStream(options: {
     cacheId: string;
-    key: string;
     url: string;
+    /**
+     * Optional explicit cache key. Canonical (Phase 4) callers set the key via
+     * `options.cacheKey` instead; `key` is kept as a backward-compatible alias
+     * and wins when both are present.
+     */
+    key?: string;
     /** Full streaming option bundle. See [StreamingSessionOptions]. */
     options?: StreamingSessionOptions;
   }): Promise<void>;

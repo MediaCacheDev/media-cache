@@ -19,6 +19,7 @@ import type {
   GetOptions,
   PutOptions,
   PutData,
+  PrefetchItem,
   CacheStrategy,
   DownloadPriority,
   EventType,
@@ -33,6 +34,8 @@ import type {
   MemberKind,
   VideoMemberStore,
   VideoMemberStoreConfig,
+  WarmVideoSectionOptions,
+  WarmVideoSectionResult,
   StreamHandle,
   StreamingSessionInfo,
   StreamingSessionOptions,
@@ -73,6 +76,28 @@ function mapBitrate(bitrate: string | undefined): {
   }
   return { variantPreference: 0, maxBitrate: -1 };
 }
+
+/**
+ * Merge a prefetch batch's `shared` options with one item's `options`: shallow,
+ * item-wins per field — except `tags`, which are UNIONED (deduped) so a shared
+ * batch tag survives alongside per-item tags. `priority` defaults to `'low'`
+ * when neither layer set it. Mirrors the JS-core / C++ / Swift / Kotlin merge
+ * so every platform warms with identical semantics.
+ */
+export function mergePrefetchOptions(
+  shared: GetOptions,
+  item: GetOptions = {},
+): GetOptions {
+  const merged: GetOptions = { ...shared, ...item };
+  if (shared.tags || item.tags) {
+    merged.tags = Array.from(
+      new Set([...(shared.tags ?? []), ...(item.tags ?? [])]),
+    );
+  }
+  merged.priority = merged.priority ?? 'low';
+  return merged;
+}
+
 export { Handle } from './Handle';
 export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
 
@@ -877,6 +902,66 @@ export class MediaCache {
     return result;
   }
 
+  /**
+   * Warm one or more whole-resource entries ahead of first use — the native
+   * analogue of web `cache.prefetch()`. Fire-and-forget: resolves once every
+   * request has been *enqueued* (each underlying `get` runs detached), never
+   * rejects on a per-URL failure, and is a no-op over an already-fresh entry
+   * (the native engine de-dupes / short-circuits fresh hits). Requests default
+   * to `priority: 'low'` unless an item/shared option overrides.
+   *
+   * Three call forms, matching the cross-platform contract:
+   *  - `prefetch(url, options?)` — a single URL (`options` are that URL's own,
+   *    so a `cacheKey` is allowed here).
+   *  - `prefetch(urls[], sharedOptions?)` — many URLs sharing one option set.
+   *  - `prefetch(items[], sharedOptions?)` — per-URL {@link PrefetchItem}
+   *    options; item wins over shared (tags union), a shared `cacheKey` is
+   *    ignored (would collide across URLs; dev-mode warning).
+   */
+  async prefetch(
+    input: string | string[] | PrefetchItem[],
+    sharedOptions: GetOptions = {},
+  ): Promise<void> {
+    this.ensureAlive();
+
+    // Normalize the three call forms to one per-URL entry list.
+    let items: PrefetchItem[];
+    let shared = sharedOptions;
+    if (typeof input === 'string') {
+      // Single URL: `sharedOptions` are *this URL's* options (cacheKey allowed).
+      items = [{ url: input, options: sharedOptions }];
+      shared = {};
+    } else if (input.length === 0) {
+      return; // nothing to warm
+    } else if (typeof input[0] === 'string') {
+      items = (input as string[]).map((url) => ({ url }));
+    } else {
+      items = input as PrefetchItem[];
+    }
+
+    // `cacheKey` can't be shared across a batch — every URL would collide onto
+    // the same key. Strip it from the shared layer (dev-mode warn); per-item
+    // `cacheKey` is honored via the merge below.
+    if (shared.cacheKey !== undefined) {
+      console.warn(
+        `[media-cache] prefetch: 'cacheKey' cannot be set on shared options — ` +
+          `it would collide across URLs. Ignoring it. Set a per-item cacheKey ` +
+          `via prefetch([{ url, options: { cacheKey } }]).`,
+      );
+      const { cacheKey: _ignored, ...rest } = shared;
+      shared = rest;
+    }
+
+    // Fire-and-forget: never reject per URL; resolve once every request has
+    // been enqueued. `_performGet` de-dupes fresh hits natively, so warming an
+    // already-cached entry is a cheap no-op.
+    await Promise.allSettled(
+      items.map((item) =>
+        this._performGet(item.url, mergePrefetchOptions(shared, item.options)),
+      ),
+    );
+  }
+
   async has(key: string): Promise<boolean> {
     this.ensureAlive();
     return this._nm.has(this._instanceId, key);
@@ -1179,6 +1264,66 @@ export class MediaCache {
     );
   }
 
+  /**
+   * Canonical (Phase 4) explicit-window adaptive warm on the **cache** — the
+   * member store is implicit (created, used, and closed internally), matching
+   * `cache.warmVideoSection(url, opts)` on the JS core and the other SDKs.
+   * `store.warmSection(...)` stays available for callers who want to reuse a
+   * member store across sections/renditions.
+   */
+  async warmVideoSection(
+    url: string,
+    options: WarmVideoSectionOptions = {},
+  ): Promise<WarmVideoSectionResult> {
+    this.ensureAlive();
+    const { fromSec = -1, toSec = -1, bitrate = 'highest', format, ...request } =
+      options;
+
+    const kind =
+      format ??
+      (/\.m3u8(\?|#|$)/i.test(url)
+        ? 'hls'
+        : /\.mpd(\?|#|$)/i.test(url)
+          ? 'dash'
+          : undefined);
+    if (!kind) {
+      throw new Error(
+        'MediaCache.warmVideoSection: expected an HLS/DASH manifest URL ' +
+          '(.m3u8 / .mpd) or options.format. For a progressive video use ' +
+          'prefetchStream().',
+      );
+    }
+
+    // Derive a member-store config from the request options so the warmed
+    // members obey the same TTL/tags/strategy/cacheKey rules as a get().
+    const store = await this.createVideoMemberStore({
+      strategy: request.strategy,
+      ttl: request.ttl,
+      cacheKey: request.cacheKey,
+      headers: request.headers,
+      tags: request.tags,
+      pinned: request.pinned,
+      priority: request.priority,
+      version: request.version,
+      ignoreServerHeaders: request.ignoreServerHeaders,
+      includeQueryString: request.includeQueryString,
+      retry: request.retry,
+      resolveSignedUrl: request.resolveSignedUrl,
+      format,
+    });
+    try {
+      const r = await store.warmSection(url, fromSec, toSec, bitrate);
+      return {
+        parentKey: request.cacheKey ?? url,
+        format: kind,
+        membersWarmed: r.membersWarmed,
+        membersFailed: r.membersFailed,
+      };
+    } finally {
+      await store.close();
+    }
+  }
+
   async invalidate(key: string): Promise<void> {
     this.ensureAlive();
     await this._nm.invalidate(this._instanceId, key);
@@ -1372,12 +1517,37 @@ export class MediaCache {
    * later `createStreamingSession` for the same key resumes from the cached
    * head. Ideal for warming many near-viewport feed items cheaply.
    */
-  async prefetchStream(
+  // Canonical (Phase 4): url-first, `cacheKey` lives in options — parity with
+  // `cache.get`/`prefetch` and the JS core `cache.prefetchStream(url, options)`.
+  prefetchStream(url: string, options?: StreamingSessionOptions): Promise<void>;
+  // Legacy: explicit leading key. Kept as a backward-compatible alias.
+  prefetchStream(
     key: string,
     url: string,
     options?: StreamingSessionOptions,
+  ): Promise<void>;
+  async prefetchStream(
+    a: string,
+    b?: string | StreamingSessionOptions,
+    c?: StreamingSessionOptions,
   ): Promise<void> {
     this.ensureAlive();
+
+    // Disambiguate the two call shapes: a string `b` ⇒ legacy (key, url,
+    // options); otherwise canonical (url, options) with the key derived from
+    // `options.cacheKey` (falling back to the URL, as the native get() does).
+    let key: string;
+    let url: string;
+    let options: StreamingSessionOptions | undefined;
+    if (typeof b === 'string') {
+      key = a;
+      url = b;
+      options = c;
+    } else {
+      url = a;
+      options = b;
+      key = options?.cacheKey ?? a;
+    }
 
     const { evictionGranularity, resolveSignedUrl, ...getOpts } = options ?? {};
     let fetchUrl = url;

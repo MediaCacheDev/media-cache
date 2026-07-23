@@ -6,6 +6,7 @@ import type {
   CacheEntry,
   CacheMetrics,
   CacheRequestOptions,
+  PrefetchItem,
   CachedMedia,
   CacheStats,
   CacheStrategy,
@@ -24,6 +25,8 @@ import type {
   StorageAdapter,
   StreamHandle,
   StreamOptions,
+  WarmVideoSectionOptions,
+  WarmVideoSectionResult,
   SignedUrlResolver,
   SignedUrlResult,
   SyncResult,
@@ -963,6 +966,11 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     key: string,
     kind: ManifestKind,
     options: CacheRequestOptions,
+    // When present, member warms are tolerant (per-member try/catch) and the
+    // warmed/failed tallies are written here. Used by `warmVideoSection`, which
+    // returns a `WarmVideoSectionResult`; a plain `get()` leaves this undefined
+    // and keeps its fail-fast behavior.
+    warm?: { warmed: number; failed: number },
   ): DownloadHandle {
     const outerAbort = new AbortController();
     const onCallerAbort = () => outerAbort.abort();
@@ -1011,6 +1019,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       const manifestBytes = manifest.data;
       const manifestText = new TextDecoder().decode(manifestBytes);
       let downloaded = manifest.fetched;
+      if (warm) warm.warmed++;
 
       // 2. Warm segments only when variant/range asks for them.
       if (wantsSegments) {
@@ -1023,11 +1032,26 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
           baseCtx,
         );
         for (const p of plans) {
-          const res = await warmMember(entry, p, {
-            ...baseCtx,
-            ttl: p.kind === "key" ? keyTtl : p.kind === "manifest" || p.kind === "playlist" ? manifestTtl : segmentTtl,
-          });
-          if (res.fetched) downloaded = true;
+          const ttl =
+            p.kind === "key"
+              ? keyTtl
+              : p.kind === "manifest" || p.kind === "playlist"
+                ? manifestTtl
+                : segmentTtl;
+          if (warm) {
+            // Tolerant warm: a single unreachable segment shouldn't sink the
+            // whole section — tally it and keep warming the rest.
+            try {
+              const res = await warmMember(entry, p, { ...baseCtx, ttl });
+              if (res.fetched) downloaded = true;
+              warm.warmed++;
+            } catch {
+              warm.failed++;
+            }
+          } else {
+            const res = await warmMember(entry, p, { ...baseCtx, ttl });
+            if (res.fetched) downloaded = true;
+          }
         }
       }
 
@@ -1269,18 +1293,61 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     return { size: ab.byteLength, basename };
   }
 
-  async function prefetch(
-    urls: string | string[],
-    options: CacheRequestOptions = {}
-  ): Promise<void> {
-    const urlList = Array.isArray(urls) ? urls : [urls];
-    const prefetchOptions = {
-      ...options,
-      priority: options.priority ?? ("low" as const),
-    };
+  /**
+   * Merge a batch's `sharedOptions` with one item's `options`: shallow,
+   * item-wins per field — except `tags`, which are UNIONED (deduped) so a
+   * shared batch tag survives alongside per-item tags. `priority` defaults to
+   * `"low"` when neither layer set it.
+   */
+  function mergePrefetchOptions(
+    shared: CacheRequestOptions,
+    item: CacheRequestOptions = {}
+  ): CacheRequestOptions {
+    const merged: CacheRequestOptions = { ...shared, ...item };
+    if (shared.tags || item.tags) {
+      merged.tags = Array.from(
+        new Set([...(shared.tags ?? []), ...(item.tags ?? [])])
+      );
+    }
+    merged.priority = merged.priority ?? "low";
+    return merged;
+  }
 
+  async function prefetch(
+    input: string | string[] | PrefetchItem[],
+    sharedOptions: CacheRequestOptions = {}
+  ): Promise<void> {
+    // Normalize the three call forms to one per-URL entry list.
+    let items: PrefetchItem[];
+    let shared = sharedOptions;
+    if (typeof input === "string") {
+      // Single URL: `sharedOptions` are *this URL's* options (cacheKey allowed).
+      items = [{ url: input, options: sharedOptions }];
+      shared = {};
+    } else if (input.length === 0) {
+      return; // nothing to warm
+    } else if (typeof input[0] === "string") {
+      items = (input as string[]).map((url) => ({ url }));
+    } else {
+      items = input as PrefetchItem[];
+    }
+
+    // `cacheKey` can't be shared across a batch — every URL would collide onto
+    // the same key. Strip it from the shared layer (dev-mode warn); per-item
+    // `cacheKey` is honored below.
+    if (shared.cacheKey !== undefined) {
+      logger.warn(
+        `prefetch: 'cacheKey' cannot be set on shared options — it would ` +
+          `collide across URLs. Ignoring it. Set a per-item cacheKey via ` +
+          `prefetch([{ url, options: { cacheKey } }]).`
+      );
+      const { cacheKey: _ignored, ...rest } = shared;
+      shared = rest;
+    }
+
+    // Fire-and-forget: never reject per URL; resolve once all are settled.
     await Promise.allSettled(
-      urlList.map((url) => get(url, prefetchOptions))
+      items.map((item) => get(item.url, mergePrefetchOptions(shared, item.options)))
     );
   }
 
@@ -1718,6 +1785,90 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     },
     composite(parentKey, options) {
       return compositeManager.composite(parentKey, options ?? {});
+    },
+    async prefetchStream(
+      url: string,
+      options?: StreamOptions,
+    ): Promise<void> {
+      // Canonical everyday video-prefetch verb (parity with the native SDKs and
+      // the file `prefetch`): register the entry + warm the head, then release
+      // the session. A later `stream()` for the same key resumes from the warmed
+      // head. On web this is `stream()` without `attach()`. Fire-and-forget —
+      // never throws (mirrors `prefetch`'s `allSettled` contract).
+      const handle = cache.stream(url, options);
+      try {
+        await handle.ready;
+        await handle.prefetched;
+      } catch {
+        // swallow — an unreachable head must not surface as an unhandled reject
+      } finally {
+        handle.cancel();
+      }
+    },
+    async warmVideoSection(
+      url: string,
+      options: WarmVideoSectionOptions = {},
+    ): Promise<WarmVideoSectionResult> {
+      // Canonical explicit-window adaptive warm: sugar over
+      // `get(url, { composite: { bitrate }, range: { fromSec, toSec } })`, with
+      // the member store implicit (the composite entry owns its members). The
+      // low-level `get({ composite })` primitive stays valid.
+      const {
+        fromSec,
+        toSec,
+        bitrate = "highest",
+        format,
+        manifestTtl,
+        segmentTtl,
+        keyTtl,
+        // `store` exists only on the native SDKs (explicit member store). On
+        // web the composite entry is the store, so it's accepted-and-ignored
+        // for cross-platform source compatibility.
+        store: _ignoredStore,
+        ...request
+      } = options as WarmVideoSectionOptions & { store?: unknown };
+
+      const kind: ManifestKind | null = format ?? detectManifestKind(url);
+      if (!kind) {
+        throw new ConfigError(
+          "cache.warmVideoSection() expects an HLS/DASH manifest URL " +
+            "(.m3u8 / .mpd) or an explicit options.format. For a progressive " +
+            "(single-file) video use cache.prefetchStream().",
+        );
+      }
+
+      const key = resolveCacheKey(url, request, config);
+      const range =
+        fromSec !== undefined || toSec !== undefined
+          ? { fromSec: fromSec ?? 0, toSec: toSec ?? Number.POSITIVE_INFINITY }
+          : undefined;
+
+      const warm = { warmed: 0, failed: 0 };
+      const handle = getManifest(
+        url,
+        key,
+        kind,
+        {
+          ...request,
+          composite: { bitrate, format: kind, manifestTtl, segmentTtl, keyTtl },
+          range,
+        },
+        warm,
+      );
+      try {
+        await handle;
+      } catch {
+        // A hard failure (e.g. the manifest itself is unreachable) — surface it
+        // as a failed member rather than throwing; per-segment failures are
+        // already tallied inside getManifest.
+        if (warm.warmed === 0 && warm.failed === 0) warm.failed++;
+      }
+      return {
+        parentKey: key,
+        format: kind,
+        membersWarmed: warm.warmed,
+        membersFailed: warm.failed,
+      };
     },
     _registerStream(
       key: string,

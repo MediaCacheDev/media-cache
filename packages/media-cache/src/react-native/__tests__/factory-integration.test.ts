@@ -143,6 +143,73 @@ describe("createReactNativeCache — real integration", () => {
     });
   });
 
+  // ── prefetch through the JS backend ────────────────────────
+
+  describe("prefetch (JsBackend delegation)", () => {
+    it("warms an array of URLs — one fetch each, entries persisted", async () => {
+      const fetcher = spyFetcher();
+      const webBackend = new JsBackend({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+      });
+      const backend = await createReactNativeCache({ backends: { web: webBackend } });
+      backendsToCleanup.push(webBackend);
+
+      await backend.prefetch!([URL_A, URL_B], { tags: ["feed"] });
+
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      // Both entries are now fresh cache hits (idempotent re-warm = no fetch).
+      const a = await backend.get(URL_A);
+      const b = await backend.get(URL_B);
+      expect(a.fromCache).toBe(true);
+      expect(b.fromCache).toBe(true);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    });
+
+    it("is idempotent over an already-fresh entry (no second fetch)", async () => {
+      const fetcher = spyFetcher();
+      const webBackend = new JsBackend({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+      });
+      const backend = await createReactNativeCache({ backends: { web: webBackend } });
+      backendsToCleanup.push(webBackend);
+
+      await backend.get(URL_A); // 1 fetch
+      await backend.prefetch!(URL_A); // fresh → no-op
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    });
+
+    it("honors a per-item cacheKey so a URL stores under a custom key", async () => {
+      const fetcher = spyFetcher();
+      const webBackend = new JsBackend({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+      });
+      const backend = await createReactNativeCache({ backends: { web: webBackend } });
+      backendsToCleanup.push(webBackend);
+
+      await backend.prefetch!([{ url: URL_A, options: { cacheKey: "custom-a" } }]);
+
+      const entry = await backend.getEntry("custom-a");
+      expect(entry).not.toBeNull();
+      expect(entry!.key).toBe("custom-a");
+    });
+
+    it("is a no-op for an empty batch (no fetches)", async () => {
+      const fetcher = spyFetcher();
+      const webBackend = new JsBackend({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+      });
+      const backend = await createReactNativeCache({ backends: { web: webBackend } });
+      backendsToCleanup.push(webBackend);
+
+      await backend.prefetch!([]);
+      expect(fetcher).not.toHaveBeenCalled();
+    });
+  });
+
   // ── createStore: true ──────────────────────────────────────
 
   describe("createStore: true", () => {

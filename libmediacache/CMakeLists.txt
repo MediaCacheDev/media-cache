@@ -110,6 +110,7 @@ if(MC_BUILD_TESTS)
         tests/test_composite_store.cpp
         tests/test_composite_eviction_budget.cpp
         tests/test_composite_capi.cpp
+        tests/test_prefetch_capi.cpp
         tests/test_storage_layout.cpp
         tests/test_cache_index.cpp
         tests/test_event_emitter.cpp

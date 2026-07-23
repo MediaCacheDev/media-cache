@@ -128,6 +128,21 @@ struct GetResult {
     std::string error;
 };
 
+/**
+ * One entry in a {@link StrategyEngine::prefetch} batch — a URL plus its own
+ * per-URL {@link GetOptions}. This is the canonical prefetch shape and the only
+ * form that can carry a per-URL `cacheKey` (a batch's shared options can't set a
+ * `cacheKey` — every URL would collide onto the same key). Per-item options are
+ * merged over the batch's `shared` options (item wins per field; `tags` are
+ * unioned; `cacheKey` comes only from the item). `optionsSet == false` means
+ * "inherit shared/cache defaults wholesale" (the `string[]` sugar sets this).
+ */
+struct PrefetchItem {
+    std::string url;
+    GetOptions options;
+    bool optionsSet = false;
+};
+
 class StrategyEngine {
 public:
     StrategyEngine(CacheIndex& index, RangeStore& store,
@@ -152,8 +167,21 @@ public:
                   std::function<void(GetResult)> onComplete,
                   std::function<void(std::string error)> onError = nullptr);
 
+    /**
+     * Warm the cache with N URLs, low priority, fire-and-forget.
+     *
+     * Each item runs the full {@link get} path on a detached thread: it resolves
+     * the real cache key (honoring per-item `cacheKey` / `includeQueryString` /
+     * signed-URL resolver), runs **cache-first by default → idempotent** (fresh
+     * entries are skipped), honors the merged {@link GetOptions}, and never
+     * throws per item. `shared` is merged into each item (item wins per field;
+     * `tags` unioned; `cacheKey` is taken only from the item — a `cacheKey` on
+     * `shared` is ignored). `priority` defaults to `Low` when unset on both.
+     */
+    void prefetch(const std::vector<PrefetchItem>& items,
+                  const GetOptions& shared = {});
     void prefetch(const std::vector<std::string>& urls,
-                  DownloadPriority priority = DownloadPriority::Low);
+                  const GetOptions& shared = {});
 
     void setDefaultStrategy(CacheStrategy strategy);
     void setDefaultTTL(int64_t seconds);
