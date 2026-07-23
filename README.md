@@ -7899,17 +7899,18 @@ for the same key resumes from the cached head instantly.
 ```typescript
 // As feed items scroll near-viewport — warm heads cheaply, fire-and-forget:
 for (const item of visibleItems) {
-  await cache.prefetchStream(item.key, item.url, {
+  await cache.prefetchStream(item.url, {
+    cacheKey: item.key,            // optional — defaults to the URL
     prefetchBytes: 1_000_000,      // ~1 MB head (preferred for feeds)
     strategy: "stale-while-revalidate",
     tags: ["feed"],
   });
 }
 // or by seconds (resolved natively via probe + moov):
-await cache.prefetchStream(key, url, { prefetchSeconds: 3 });
+await cache.prefetchStream(url, { prefetchSeconds: 3 });
 ```
 
-`prefetchStream(key, url, options?)` takes the **same options bundle** as
+`prefetchStream(url, options?)` takes the **same options bundle** as
 `stream()`/`createStreamingSession` (strategy/ttl/tags/headers/priority/retry/
 pinned/`videoStorageMode`/`evictionGranularity`); the head size is the
 `prefetchBytes`/`prefetchSeconds` part of it. The only difference from
@@ -8001,10 +8002,11 @@ the same key resumes from the cached head:
 
 ```dart
 // Same StreamingSessionOptions bundle as a session; head size comes from
-// prefetchBytes (preferred) / prefetchSeconds:
-await cache.prefetchStream(key, url,
-    options: StreamingSessionOptions(prefetchBytes: 1000000, tags: ['feed']));
-await cache.prefetchStream(key, url,
+// prefetchBytes (preferred) / prefetchSeconds. The cache key comes from
+// options.cacheKey (falling back to the URL):
+await cache.prefetchStream(url,
+    options: StreamingSessionOptions(cacheKey: key, prefetchBytes: 1000000, tags: ['feed']));
+await cache.prefetchStream(url,
     options: StreamingSessionOptions(prefetchSeconds: 3));
 // prefetchBytes wins over prefetchSeconds.
 ```
@@ -8916,13 +8918,11 @@ await cache.prefetchStream("https://cdn/feed/clip.mp4", { prefetchBytes: 1_000_0
 ```typescript
 // React Native — identical url-first shape (cacheKey lives in options).
 await cache.prefetchStream("https://cdn/feed/clip.mp4", { prefetchBytes: 1_000_000, tags: ["feed"] });
-// Legacy (still supported): explicit leading key.
-await cache.prefetchStream("feed-key", "https://cdn/feed/clip.mp4", { prefetchSeconds: 4 });
 ```
 
 ```dart
-// Flutter — key-first (Dart has no overloading); the head size rides in options.
-await cache.prefetchStream(key, url, options: StreamingSessionOptions(prefetchBytes: 1000000, request: GetOptions(tags: ['feed'])));
+// Flutter — url-first; the head size + cacheKey ride in options.
+await cache.prefetchStream("https://cdn/feed/clip.mp4", options: StreamingSessionOptions(prefetchBytes: 1000000, request: GetOptions(tags: ['feed'])));
 ```
 
 ```swift
@@ -8936,7 +8936,7 @@ cache.prefetchStream("https://cdn/feed/clip.mp4", StreamingSessionOptions(prefet
 ```
 
 ```typescript
-// Ionic / Capacitor — url-first wire form (key optional; cacheId targets the instance).
+// Ionic / Capacitor — url-first wire form (cacheKey lives in options; cacheId targets the instance).
 await MediaCache.prefetchStream({ cacheId, url: "https://cdn/feed/clip.mp4", options: { prefetchBytes: 1_000_000 } });
 ```
 
@@ -9318,10 +9318,10 @@ warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/
 ```typescript
 await MediaCache.prefetchStream({
   cacheId,
-  key: 'feed-item-1',
   url: 'https://cdn.example.com/video.mp4',
   // Same StreamingSessionOptions bundle; head size from prefetchBytes/prefetchSeconds:
   options: {
+    cacheKey: 'feed-item-1',        // optional — defaults to the URL
     prefetchBytes: 1_000_000,       // ~1 MB head (or `prefetchSeconds: 3`)
     strategy: 'stale-while-revalidate',
     tags: ['feed'],

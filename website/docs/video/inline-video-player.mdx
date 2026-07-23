@@ -207,10 +207,10 @@ warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/
 ```typescript
 await MediaCache.prefetchStream({
   cacheId,
-  key: 'feed-item-1',
   url: 'https://cdn.example.com/video.mp4',
   // Same StreamingSessionOptions bundle; head size from prefetchBytes/prefetchSeconds:
   options: {
+    cacheKey: 'feed-item-1',        // optional — defaults to the URL
     prefetchBytes: 1_000_000,       // ~1 MB head (or `prefetchSeconds: 3`)
     strategy: 'stale-while-revalidate',
     tags: ['feed'],

@@ -262,7 +262,7 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
 
         var options = StreamingSessionOptions()
         options.prefetchBytes = head
-        cache.prefetchStream(key: url, url: url, options: options)
+        cache.prefetchStream(url, options: options)
         waitUntil(30, "head warm (\(cachedBytes(cache, url))B)") {
             cachedBytes(cache, url) >= head
         }
@@ -289,7 +289,7 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
             let (first, _) = makeCache(cfg, dir: dir)
             var options = StreamingSessionOptions()
             options.prefetchBytes = head
-            first.prefetchStream(key: url, url: url, options: options)
+            first.prefetchStream(url, options: options)
             waitUntil(30, "head warm (\(cachedBytes(first, url))B)") {
                 cachedBytes(first, url) >= head
             }

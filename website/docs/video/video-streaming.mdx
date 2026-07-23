@@ -605,17 +605,18 @@ for the same key resumes from the cached head instantly.
 ```typescript
 // As feed items scroll near-viewport — warm heads cheaply, fire-and-forget:
 for (const item of visibleItems) {
-  await cache.prefetchStream(item.key, item.url, {
+  await cache.prefetchStream(item.url, {
+    cacheKey: item.key,            // optional — defaults to the URL
     prefetchBytes: 1_000_000,      // ~1 MB head (preferred for feeds)
     strategy: "stale-while-revalidate",
     tags: ["feed"],
   });
 }
 // or by seconds (resolved natively via probe + moov):
-await cache.prefetchStream(key, url, { prefetchSeconds: 3 });
+await cache.prefetchStream(url, { prefetchSeconds: 3 });
 ```
 
-`prefetchStream(key, url, options?)` takes the **same options bundle** as
+`prefetchStream(url, options?)` takes the **same options bundle** as
 `stream()`/`createStreamingSession` (strategy/ttl/tags/headers/priority/retry/
 pinned/`videoStorageMode`/`evictionGranularity`); the head size is the
 `prefetchBytes`/`prefetchSeconds` part of it. The only difference from
@@ -711,10 +712,11 @@ the same key resumes from the cached head:
 
 ```dart
 // Same StreamingSessionOptions bundle as a session; head size comes from
-// prefetchBytes (preferred) / prefetchSeconds:
-await cache.prefetchStream(key, url,
-    options: StreamingSessionOptions(prefetchBytes: 1000000, tags: ['feed']));
-await cache.prefetchStream(key, url,
+// prefetchBytes (preferred) / prefetchSeconds. The cache key comes from
+// options.cacheKey (falling back to the URL):
+await cache.prefetchStream(url,
+    options: StreamingSessionOptions(cacheKey: key, prefetchBytes: 1000000, tags: ['feed']));
+await cache.prefetchStream(url,
     options: StreamingSessionOptions(prefetchSeconds: 3));
 // prefetchBytes wins over prefetchSeconds.
 ```

@@ -1517,43 +1517,21 @@ export class MediaCache {
    * later `createStreamingSession` for the same key resumes from the cached
    * head. Ideal for warming many near-viewport feed items cheaply.
    */
-  // Canonical (Phase 4): url-first, `cacheKey` lives in options — parity with
-  // `cache.get`/`prefetch` and the JS core `cache.prefetchStream(url, options)`.
-  prefetchStream(url: string, options?: StreamingSessionOptions): Promise<void>;
-  // Legacy: explicit leading key. Kept as a backward-compatible alias.
-  prefetchStream(
-    key: string,
+  // Url-first: `cacheKey` lives in options — parity with `cache.get`/`prefetch`
+  // and the JS core `cache.prefetchStream(url, options)`. The key is derived
+  // from `options.cacheKey` (falling back to the URL, as the native get() does).
+  async prefetchStream(
     url: string,
     options?: StreamingSessionOptions,
-  ): Promise<void>;
-  async prefetchStream(
-    a: string,
-    b?: string | StreamingSessionOptions,
-    c?: StreamingSessionOptions,
   ): Promise<void> {
     this.ensureAlive();
 
-    // Disambiguate the two call shapes: a string `b` ⇒ legacy (key, url,
-    // options); otherwise canonical (url, options) with the key derived from
-    // `options.cacheKey` (falling back to the URL, as the native get() does).
-    let key: string;
-    let url: string;
-    let options: StreamingSessionOptions | undefined;
-    if (typeof b === 'string') {
-      key = a;
-      url = b;
-      options = c;
-    } else {
-      url = a;
-      options = b;
-      key = options?.cacheKey ?? a;
-    }
-
+    const key = options?.cacheKey ?? url;
     const { evictionGranularity, resolveSignedUrl, ...getOpts } = options ?? {};
     let fetchUrl = url;
     const resolver = resolveSignedUrl ?? this._configResolver;
     if (resolver) {
-      const resolved = await resolver(options?.cacheKey ?? key);
+      const resolved = await resolver(key);
       if (resolved?.url) fetchUrl = resolved.url;
     }
 

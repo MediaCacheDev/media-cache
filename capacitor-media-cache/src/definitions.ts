@@ -1404,13 +1404,8 @@ export interface MediaCachePlugin {
    */
   warmVideoSection(options: {
     cacheId: string;
-    /**
-     * Canonical (Phase 4): the manifest URL. `manifestUrl` is kept as a
-     * backward-compatible alias — pass either.
-     */
-    url?: string;
-    /** @deprecated alias of `url`. */
-    manifestUrl?: string;
+    /** The manifest URL (HLS `.m3u8` / DASH `.mpd`). */
+    url: string;
     /**
      * Optional explicit member store. Omit for the canonical
      * `cache.warmVideoSection(url, opts)` shape (the store is implicit — created,
@@ -1458,13 +1453,7 @@ export interface MediaCachePlugin {
   prefetchStream(options: {
     cacheId: string;
     url: string;
-    /**
-     * Optional explicit cache key. Canonical (Phase 4) callers set the key via
-     * `options.cacheKey` instead; `key` is kept as a backward-compatible alias
-     * and wins when both are present.
-     */
-    key?: string;
-    /** Full streaming option bundle. See [StreamingSessionOptions]. */
+    /** Full streaming option bundle. The cache key comes from `options.cacheKey` (falling back to the URL). See [StreamingSessionOptions]. */
     options?: StreamingSessionOptions;
   }): Promise<void>;
   destroyStreamingSession(options: { cacheId: string; sessionId: string }): Promise<void>;

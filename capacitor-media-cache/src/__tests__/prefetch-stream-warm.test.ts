@@ -1,8 +1,7 @@
 /**
- * Phase 4 — canonical video-prefetch wire forms on the Capacitor web plugin:
- *   - prefetchStream({ cacheId, url, options? })          canonical (key optional)
- *   - warmVideoSection({ cacheId, url, ... })             canonical (storeId optional)
- *   - warmVideoSection({ cacheId, manifestUrl, ... })     legacy alias still works
+ * Canonical video-prefetch wire forms on the Capacitor web plugin:
+ *   - prefetchStream({ cacheId, url, options? })   key from options.cacheKey
+ *   - warmVideoSection({ cacheId, url, ... })      storeId optional
  *
  * Real createMediaCache via MediaCacheWeb; global fetch serves an HLS fixture.
  */
@@ -130,10 +129,10 @@ describe("Capacitor web — prefetchStream + warmVideoSection (canonical)", () =
     expect(fetchSpy.seen).not.toContain(`${HLS_BASE}seg1.m4s`);
   });
 
-  it("warmVideoSection({ manifestUrl }) — legacy alias still routes", async () => {
+  it("warmVideoSection({ url, bitrate: 'lowest' }) — selects the low rendition", async () => {
     const res = await plugin.warmVideoSection({
       cacheId,
-      manifestUrl: MASTER,
+      url: MASTER,
       bitrate: "lowest",
       fromSec: 0,
       toSec: 4,
@@ -154,13 +153,12 @@ describe("Capacitor web — prefetchStream + warmVideoSection (canonical)", () =
     expect(fetchSpy.seen.some((u) => u.includes("clip"))).toBe(true);
   });
 
-  it("prefetchStream honors a legacy explicit key", async () => {
+  it("prefetchStream keys off options.cacheKey when provided", async () => {
     await expect(
       plugin.prefetchStream({
         cacheId,
-        key: "feed-1",
         url: MP4,
-        options: { prefetchBytes: 8 * 1024 },
+        options: { cacheKey: "feed-1", prefetchBytes: 8 * 1024 },
       }),
     ).resolves.toBeUndefined();
   });

@@ -1,7 +1,6 @@
 /**
- * Phase 4 — canonical video-prefetch shapes on the RN `MediaCache`:
- *   - prefetchStream(url, options?)   canonical, url-first (key from cacheKey)
- *   - prefetchStream(key, url, opts?) legacy alias, still works
+ * Canonical video-prefetch shapes on the RN `MediaCache`:
+ *   - prefetchStream(url, options?)   url-first (key from cacheKey)
  *   - warmVideoSection(url, options?) cache-level (member store implicit)
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -43,15 +42,6 @@ describe("MediaCache.prefetchStream (RN)", () => {
     expect(call[4]).toBe(4);
   });
 
-  it("legacy (key, url, options): still supported", async () => {
-    await cache.prefetchStream("feed-key", "https://cdn/v.mp4", {
-      prefetchBytes: 1024,
-    });
-    const call = __mockNm.prefetchStream.mock.calls[0];
-    expect(call[1]).toBe("feed-key");
-    expect(call[2]).toBe("https://cdn/v.mp4");
-    expect(call[3]).toBe(1024);
-  });
 });
 
 describe("MediaCache.warmVideoSection (RN)", () => {

@@ -5183,7 +5183,7 @@ export function TestRunnerScreen() {
         const url = assetUrl(id);
         const fileBytes = VIDEO_ASSETS[id].bytes ?? 0;
         const TARGET = 256 * 1024;
-        await mc.prefetchStream(key, url, { prefetchBytes: TARGET });
+        await mc.prefetchStream(url, { cacheKey: key, prefetchBytes: TARGET });
         const cached = await waitCachedBytes(mc, key, TARGET);
         const ranges = (await mc.getBufferedRanges?.(key)) ?? [];
         const settled = await assertRequestsSettled(mediaPath(id));
@@ -5229,7 +5229,7 @@ export function TestRunnerScreen() {
         const SECONDS = 5;
         // Lower bound: a quarter of the naive proportional estimate (native formula).
         const minExpected = Math.floor((fileBytes * SECONDS) / durationSec / 4);
-        await mc.prefetchStream(key, url, { prefetchSeconds: SECONDS });
+        await mc.prefetchStream(url, { cacheKey: key, prefetchSeconds: SECONDS });
         const cached = await waitCachedBytes(mc, key, minExpected);
         const ranges = (await mc.getBufferedRanges?.(key)) ?? [];
         const settled = await assertRequestsSettled(mediaPath(id));
@@ -5322,7 +5322,7 @@ export function TestRunnerScreen() {
         const key = 'v5-6';
         const url = assetUrl(id);
         const HEAD = 512 * 1024;
-        await mc.prefetchStream(key, url, { prefetchBytes: HEAD });
+        await mc.prefetchStream(url, { cacheKey: key, prefetchBytes: HEAD });
         const warmed = await waitCachedBytes(mc, key, HEAD);
         await sleep(500);
         await ctlReset(); // count only requests issued DURING play

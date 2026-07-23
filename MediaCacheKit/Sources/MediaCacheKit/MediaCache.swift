@@ -817,7 +817,7 @@ public struct PrefetchItem: Sendable {
 }
 
 /// Options for the streaming verbs (``MediaCache/createSession(key:url:options:)``,
-/// ``MediaCache/stream(key:url:options:)``, ``MediaCache/prefetchStream(key:url:options:)``).
+/// ``MediaCache/stream(key:url:options:)``, ``MediaCache/prefetchStream(_:options:)``).
 ///
 /// Swift structs can't inherit, so streaming composes a per-request ``GetOptions``
 /// bundle (`request`) with the streaming-only knobs that used to pollute
@@ -2209,18 +2209,12 @@ public final class MediaCache: @unchecked Sendable {
     /// `options.prefetchSeconds` of the start — then forgets it. No session is
     /// kept open; a later ``createSession`` for the same key resumes from the
     /// cached head. Ideal for warming many near-viewport feed items cheaply.
-    /// Canonical (Phase 4) url-first form: the cache key comes from
-    /// `options.request.cacheKey` (falling back to the URL), matching
-    /// `cache.get`/`prefetch` and the JS core `cache.prefetchStream(url, options)`.
-    /// The `prefetchStream(key:url:options:)` form stays as a backward-compatible
-    /// alias.
+    /// Url-first form: the cache key comes from `options.request.cacheKey`
+    /// (falling back to the URL), matching `cache.get`/`prefetch` and the JS
+    /// core `cache.prefetchStream(url, options)`.
     public func prefetchStream(_ url: String,
                                options: StreamingSessionOptions = .init()) {
-        prefetchStream(key: options.request.cacheKey ?? url, url: url, options: options)
-    }
-
-    public func prefetchStream(key: String, url: String,
-                               options: StreamingSessionOptions = .init()) {
+        let key = options.request.cacheKey ?? url
         let mcOpts = makeMCStreamingOptions(options)
         // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
         // selects — parse `bitrate` to the native (preference, maxBitrate) wire

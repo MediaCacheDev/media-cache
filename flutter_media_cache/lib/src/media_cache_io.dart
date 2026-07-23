@@ -1449,8 +1449,10 @@ class MediaCache {
   }) =>
       createStreamingSession(key, url, options: options);
 
+  /// Feed-style stream prefetch — url-first: the cache key comes from
+  /// `options.cacheKey` (falling back to the URL), matching `cache.get` and the
+  /// JS core `cache.prefetchStream(url, options)`.
   Future<void> prefetchStream(
-    String key,
     String url, {
     StreamingSessionOptions? options,
   }) async {
@@ -1459,7 +1461,8 @@ class MediaCache {
     final opts = options ?? const StreamingSessionOptions();
     final resolver = opts.resolveSignedUrl ?? _configResolver;
     var fetchUrl = url;
-    final cacheKey = opts.cacheKey ?? key;
+    final key = opts.cacheKey ?? url;
+    final cacheKey = key;
     if (resolver != null) {
       final resolved = await resolver(cacheKey);
       if (resolved.url.isNotEmpty) fetchUrl = resolved.url;

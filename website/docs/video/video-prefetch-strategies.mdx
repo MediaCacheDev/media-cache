@@ -123,16 +123,14 @@ await cache.prefetchStream("https://cdn/feed/clip.mp4", { prefetchBytes: 1_000_0
 ```typescript
 // React Native — identical url-first shape (cacheKey lives in options).
 await cache.prefetchStream("https://cdn/feed/clip.mp4", { prefetchBytes: 1_000_000, tags: ["feed"] });
-// Legacy (still supported): explicit leading key.
-await cache.prefetchStream("feed-key", "https://cdn/feed/clip.mp4", { prefetchSeconds: 4 });
 ```
 
 </TabItem>
 <TabItem value="flutter" label="Flutter">
 
 ```dart
-// Flutter — key-first (Dart has no overloading); the head size rides in options.
-await cache.prefetchStream(key, url, options: StreamingSessionOptions(prefetchBytes: 1000000, request: GetOptions(tags: ['feed'])));
+// Flutter — url-first; the head size + cacheKey ride in options.
+await cache.prefetchStream("https://cdn/feed/clip.mp4", options: StreamingSessionOptions(prefetchBytes: 1000000, request: GetOptions(tags: ['feed'])));
 ```
 
 </TabItem>
@@ -155,7 +153,7 @@ cache.prefetchStream("https://cdn/feed/clip.mp4", StreamingSessionOptions(prefet
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```typescript
-// Ionic / Capacitor — url-first wire form (key optional; cacheId targets the instance).
+// Ionic / Capacitor — url-first wire form (cacheKey lives in options; cacheId targets the instance).
 await MediaCache.prefetchStream({ cacheId, url: "https://cdn/feed/clip.mp4", options: { prefetchBytes: 1_000_000 } });
 ```
 

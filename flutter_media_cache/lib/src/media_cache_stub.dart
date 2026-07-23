@@ -96,7 +96,7 @@ class MediaCache {
   Future<StreamingSession> stream(String key, String url,
           {StreamingSessionOptions? options}) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<void> prefetchStream(String key, String url,
+  Future<void> prefetchStream(String url,
           {StreamingSessionOptions? options}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<WarmSectionResult> warmVideoSection(String url,

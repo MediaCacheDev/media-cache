@@ -5063,7 +5063,7 @@ import { StreamingVideo } from "media-cache-react-native";
 ${opts.verbose ? `
 // Headless warm (no player yet) - a later <StreamingVideo> / session for the
 // same key resumes from the cached head:
-await cache.prefetchStream("movie", "https://cdn.example.com/movie.mp4", { prefetchSeconds: ${rnVnum.prefetch} });
+await cache.prefetchStream("https://cdn.example.com/movie.mp4", { cacheKey: "movie", prefetchSeconds: ${rnVnum.prefetch} });
 ` : ""}
 // Video, download-then-play \u2014 useCachedVideo caches the whole file, then
 // plays from the local src. Best for short clips:
@@ -5483,8 +5483,8 @@ await MediaCache.playerPlay({ playerId });
 
 // Feed warm without keeping a session open (native cache.stream() analogue):
 await MediaCache.prefetchStream({
-  cacheId, key: 'movie', url: 'https://cdn.example.com/movie.mp4',
-  options: { prefetchSeconds: ${ionVnum.prefetch} },
+  cacheId, url: 'https://cdn.example.com/movie.mp4',
+  options: { cacheKey: 'movie', prefetchSeconds: ${ionVnum.prefetch} },
 });`,
       perItem: generatePerItemCode(ctx, opts),
       sw: ionicSwFile,

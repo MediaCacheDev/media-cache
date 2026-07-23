@@ -1030,20 +1030,12 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   async prefetchStream(options: {
     cacheId: string;
     url: string;
-    key?: string;
     options?: StreamingSessionOptions;
   }): Promise<void> {
     const cache = this.getCache(options.cacheId);
-    const opts = options.options ?? {};
-    // Canonical verb on the JS core: register + warm the head + release. `key`
-    // (legacy) wins over `options.cacheKey` (canonical) when both are present.
-    const cacheKey = options.key ?? opts.cacheKey;
-    if (typeof cache.prefetchStream === 'function') {
-      await cache.prefetchStream(options.url, { ...opts, cacheKey });
-      return;
-    }
-    // Fallback for an older core: stream() without attach() is prefetch-only.
-    cache.stream?.(options.url, { ...opts, cacheKey });
+    // Canonical verb on the JS core: register + warm the head + release. The
+    // cache key comes from `options.cacheKey` (falling back to the URL).
+    await cache.prefetchStream(options.url, options.options ?? {});
   }
 
   async destroyStreamingSession(options: {
@@ -1671,8 +1663,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
   async warmVideoSection(options: {
     cacheId: string;
-    url?: string;
-    manifestUrl?: string;
+    url: string;
     storeId?: string;
     fromSec?: number;
     toSec?: number;
@@ -1680,8 +1671,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     format?: 'hls' | 'dash';
   }): Promise<{ membersWarmed: number; membersFailed: number }> {
     const cache = this.getCache(options.cacheId);
-    const url = options.url ?? options.manifestUrl;
-    if (!url) throw new Error('warmVideoSection: `url` (or `manifestUrl`) is required.');
+    const { url } = options;
+    if (!url) throw new Error('warmVideoSection: `url` is required.');
     const hasWindow =
       typeof options.fromSec === 'number' &&
       typeof options.toSec === 'number' &&
@@ -1690,30 +1681,12 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // Canonical verb on the JS core (member store implicit): it parses the
     // manifest, picks the `bitrate` rendition, windows the segments, and returns
     // the member tallies directly.
-    if (typeof cache.warmVideoSection === 'function') {
-      const res = await cache.warmVideoSection(url, {
-        bitrate: options.bitrate ?? 'highest',
-        format: options.format,
-        ...(hasWindow ? { fromSec: options.fromSec, toSec: options.toSec } : {}),
-      });
-      return { membersWarmed: res.membersWarmed, membersFailed: res.membersFailed };
-    }
-
-    // Fallback for an older core: composite get + count present members.
-    const getOpts: any = { composite: { bitrate: options.bitrate ?? 'highest' } };
-    if (hasWindow) getOpts.range = { fromSec: options.fromSec, toSec: options.toSec };
-    let membersWarmed = 0;
-    try {
-      const result = await cache.get(url, getOpts);
-      const key = result?.key;
-      if (key && typeof cache.composite === 'function') {
-        const members = await cache.composite(key).members().list();
-        membersWarmed = members.filter((m: any) => m.present).length;
-      }
-    } catch {
-      // Best-effort parity with native (soft miss / unreachable manifest).
-    }
-    return { membersWarmed, membersFailed: 0 };
+    const res = await cache.warmVideoSection(url, {
+      bitrate: options.bitrate ?? 'highest',
+      format: options.format,
+      ...(hasWindow ? { fromSec: options.fromSec, toSec: options.toSec } : {}),
+    });
+    return { membersWarmed: res.membersWarmed, membersFailed: res.membersFailed };
   }
 
   private getCache(cacheId: string): any {

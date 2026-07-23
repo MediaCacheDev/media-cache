@@ -164,7 +164,6 @@ async function compositeMemberIds(cacheId: string, parentKey: string): Promise<s
 type CapPrefetch = {
   prefetchStream(o: {
     cacheId: string;
-    key: string;
     url: string;
     options?: Record<string, unknown>;
   }): Promise<void>;
@@ -3206,7 +3205,7 @@ const TestRunnerPage: React.FC = () => {
         const key = url;
         const fileBytes = MEDIA.long.bytes;
         const TARGET = 256 * 1024;
-        await capMc().prefetchStream({ cacheId, key, url, options: { prefetchBytes: TARGET } });
+        await capMc().prefetchStream({ cacheId, url, options: { prefetchBytes: TARGET } });
         const cached = await waitCachedBytes(cacheId, key, TARGET);
         const { ranges } = await capMc().getBufferedRanges({ cacheId, key });
         const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
@@ -3239,7 +3238,7 @@ const TestRunnerPage: React.FC = () => {
         const SECONDS = 5;
         // Lower bound: a quarter of the naive proportional estimate (native formula).
         const minExpected = Math.floor((fileBytes * SECONDS) / durationSec / 4);
-        await capMc().prefetchStream({ cacheId, key, url, options: { prefetchSeconds: SECONDS } });
+        await capMc().prefetchStream({ cacheId, url, options: { prefetchSeconds: SECONDS } });
         const cached = await waitCachedBytes(cacheId, key, minExpected);
         const { ranges } = await capMc().getBufferedRanges({ cacheId, key });
         const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
@@ -3275,7 +3274,7 @@ const TestRunnerPage: React.FC = () => {
           const key = url;
           const fileBytes = MEDIA.long.bytes;
           // No per-call opts → inherit the cache-level default.
-          await capMc().prefetchStream({ cacheId: cfgId, key, url });
+          await capMc().prefetchStream({ cacheId: cfgId, url });
           const cached = await waitCachedBytes(cfgId, key, TARGET);
           const { ranges } = await capMc().getBufferedRanges({ cacheId: cfgId, key });
           const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
@@ -3306,7 +3305,7 @@ const TestRunnerPage: React.FC = () => {
         const url = mediaUrl(MEDIA.long.file);
         const key = url;
         const HEAD = 512 * 1024;
-        await capMc().prefetchStream({ cacheId, key, url, options: { prefetchBytes: HEAD } });
+        await capMc().prefetchStream({ cacheId, url, options: { prefetchBytes: HEAD } });
         const warmed = await waitCachedBytes(cacheId, key, HEAD);
         await sleep(500);
         await ctlReset(); // count only requests issued DURING play

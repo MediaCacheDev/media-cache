@@ -667,10 +667,8 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun warmVideoSection(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        // Canonical (Phase 4): `url` (or the legacy `manifestUrl` alias); the
-        // member store is optional — omit `storeId` for the implicit-store form.
-        val url = call.getString("url") ?: call.getString("manifestUrl")
-            ?: return call.reject("url (or manifestUrl) required")
+        // The member store is optional — omit `storeId` for the implicit-store form.
+        val url = call.getString("url") ?: return call.reject("url required")
         val store = if (call.getString("storeId") != null) vmsOf(call) else null
         val fromSec = call.getDouble("fromSec") ?: -1.0
         val toSec = call.getDouble("toSec") ?: -1.0
@@ -1447,11 +1445,10 @@ class MediaCachePlugin : Plugin() {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val url = call.getString("url") ?: return call.reject("url required")
-        // Canonical (Phase 4): url-first. `key` (legacy) wins; else the key comes
-        // from options.cacheKey, falling back to the URL (as the core get() does).
+        // Url-first: the key comes from options.cacheKey, falling back to the
+        // URL (as the core get() does).
         val optsForKey = call.getObject("options") ?: JSObject()
-        val key = call.getString("key")
-            ?: optsForKey.optString("cacheKey", "").ifEmpty { null }
+        val key = optsForKey.optString("cacheKey", "").ifEmpty { null }
             ?: url
 
         // Single streaming option bundle (StreamingSessionOptions). Head warm is

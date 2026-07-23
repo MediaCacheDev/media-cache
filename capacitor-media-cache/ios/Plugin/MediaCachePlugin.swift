@@ -1106,13 +1106,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let opts = call.getObject("options") ?? [:]
         let streamOpts = buildStreamingOptions(opts)
-        // Canonical (Phase 4): url-first, key from options.cacheKey. `key`
-        // (legacy) still wins when present.
-        if let key = call.getString("key") {
-            cache.prefetchStream(key: key, url: url, options: streamOpts)
-        } else {
-            cache.prefetchStream(url, options: streamOpts)
-        }
+        // Url-first: the cache key comes from options.cacheKey (falling back
+        // to the URL).
+        cache.prefetchStream(url, options: streamOpts)
         call.resolve()
     }
 
@@ -1867,10 +1863,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId] else {
             call.reject("cacheId required"); return
         }
-        // Canonical (Phase 4): `url` (or the legacy `manifestUrl` alias); the
-        // member store is optional — omit `storeId` for the implicit-store form.
-        guard let url = call.getString("url") ?? call.getString("manifestUrl") else {
-            call.reject("url (or manifestUrl) required"); return
+        // The member store is optional — omit `storeId` for the implicit-store form.
+        guard let url = call.getString("url") else {
+            call.reject("url required"); return
         }
         let fromSec = call.getDouble("fromSec") ?? -1
         let toSec = call.getDouble("toSec") ?? -1

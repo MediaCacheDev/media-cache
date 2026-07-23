@@ -530,7 +530,7 @@ void main() {
       await _ctlReset();
       final url = _mediaUrl(_long);
       const target = 256 * 1024;
-      await cache.prefetchStream(url, url,
+      await cache.prefetchStream(url,
           options: const StreamingSessionOptions(prefetchBytes: target));
       final cached = await _waitCachedBytes(cache, url, target);
       final ranges = await cache.bufferedRanges(url);
@@ -556,7 +556,7 @@ void main() {
       const seconds = 5;
       // Lower bound: a quarter of the naive proportional estimate (native formula).
       final minExpected = (_longBytes * seconds) ~/ _longDurationSec ~/ 4;
-      await cache.prefetchStream(url, url,
+      await cache.prefetchStream(url,
           options: const StreamingSessionOptions(prefetchSeconds: seconds));
       final cached = await _waitCachedBytes(cache, url, minExpected);
       final ranges = await cache.bufferedRanges(url);
@@ -590,7 +590,7 @@ void main() {
         await cfgCache.clear();
         final url = _mediaUrl(_long);
         // No per-call opts → inherit the cache-level default.
-        await cfgCache.prefetchStream(url, url);
+        await cfgCache.prefetchStream(url);
         final cached = await _waitCachedBytes(cfgCache, url, target);
         final ranges = await cfgCache.bufferedRanges(url);
         final settled = await _assertRequestsSettled(_mediaPath(_long));
@@ -614,7 +614,7 @@ void main() {
       await _ctlReset();
       final url = _mediaUrl(_long);
       const head = 512 * 1024;
-      await cache.prefetchStream(url, url,
+      await cache.prefetchStream(url,
           options: const StreamingSessionOptions(prefetchBytes: head));
       final warmed = await _waitCachedBytes(cache, url, head);
       expect(warmed, greaterThanOrEqualTo(head), reason: 'head not warmed');

@@ -397,7 +397,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
 
         var options = StreamingSessionOptions()
         options.prefetchBytes = head
-        cache.prefetchStream(key: url, url: url, options: options)
+        cache.prefetchStream(url, options: options)
 
         waitUntil(30, "head warm reaches \(head)B (now \(cachedBytes(url))B)") {
             cachedBytes(url) >= head
@@ -421,7 +421,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
 
         var options = StreamingSessionOptions()
         options.prefetchSeconds = seconds
-        cache.prefetchStream(key: url, url: url, options: options)
+        cache.prefetchStream(url, options: options)
 
         // ~5s of a 30s / 4.8MB file ≈ 800KB; accept a generous window that
         // still proves "proportional, not whole-file".
@@ -441,7 +441,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
 
         var options = StreamingSessionOptions()
         options.prefetchBytes = head
-        cache.prefetchStream(key: url, url: url, options: options)
+        cache.prefetchStream(url, options: options)
         waitUntil(30, "head warm (\(cachedBytes(url))B)") {
             cachedBytes(url) >= head
         }
