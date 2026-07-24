@@ -56,26 +56,26 @@ test-app-android/local.properties
 test-app-android/.cxx/
 
 # Flutter
-media_cache/.dart_tool/
-media_cache/build/
-media_cache/.flutter-plugins
-media_cache/.flutter-plugins-dependencies
-media_cache/android/.cxx/
-media_cache/android/.gradle/
-media_cache/android/build/
+dart/media_cache/.dart_tool/
+dart/media_cache/build/
+dart/media_cache/.flutter-plugins
+dart/media_cache/.flutter-plugins-dependencies
+dart/media_cache/android/.cxx/
+dart/media_cache/android/.gradle/
+dart/media_cache/android/build/
 # Library packages (published to pub.dev) — per Dart guidance the
 # lockfile is for application packages only; consumers resolve their
 # own from `dependencies:` constraints, so tracking it just creates
 # sha256 churn on every local republish to the unpub registry.
-media_cache/pubspec.lock
-media_cache_video_player/.dart_tool/
-media_cache_video_player/build/
-media_cache_video_player/.flutter-plugins
-media_cache_video_player/.flutter-plugins-dependencies
-media_cache_video_player/android/.cxx/
-media_cache_video_player/android/.gradle/
-media_cache_video_player/android/build/
-media_cache_video_player/pubspec.lock
+dart/media_cache/pubspec.lock
+dart/media_cache_video_player/.dart_tool/
+dart/media_cache_video_player/build/
+dart/media_cache_video_player/.flutter-plugins
+dart/media_cache_video_player/.flutter-plugins-dependencies
+dart/media_cache_video_player/android/.cxx/
+dart/media_cache_video_player/android/.gradle/
+dart/media_cache_video_player/android/build/
+dart/media_cache_video_player/pubspec.lock
 test-app-flutter/.dart_tool/
 test-app-flutter/build/
 test-app-flutter/.flutter-plugins
@@ -162,7 +162,7 @@ tools/unpub_local/pubspec.lock
 # during local-publish dry-runs (and by `flutter test` if anyone runs it
 # in-package). Library packages don't ship lockfiles to consumers; only
 # application packages (test-app-flutter) commit theirs.
-media_cache_video_player_android/.dart_tool/
-media_cache_video_player_android/pubspec.lock
-media_cache_video_player_avfoundation/.dart_tool/
-media_cache_video_player_avfoundation/pubspec.lock
+dart/media_cache_video_player_android/.dart_tool/
+dart/media_cache_video_player_android/pubspec.lock
+dart/media_cache_video_player_avfoundation/.dart_tool/
+dart/media_cache_video_player_avfoundation/pubspec.lock

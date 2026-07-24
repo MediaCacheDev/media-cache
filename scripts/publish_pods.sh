@@ -230,7 +230,7 @@ echo "📝  Wrote $PODSPECS_DIR/{CMediaCache,MediaCacheKit}.podspec"
 # "Vendored framework with no source files of its own", which is the
 # correct shape for a pre-built distribution).
 #
-# Note: `media_cache/ios/media_cache.podspec` is NOT in
+# Note: `dart/media_cache/ios/media_cache.podspec` is NOT in
 # this list. Flutter plugin podspecs are consumed via the Flutter
 # plugin embedding mechanism (Flutter's `pub get` sets up a `:path`
 # reference automatically when a Flutter app builds its iOS target),
@@ -273,7 +273,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "    pod trunk push $PODSPECS_DIR/MediaCacheKit.podspec --allow-warnings --synchronous"
   echo "    pod trunk push js/react-native/media-cache-react-native.podspec --allow-warnings"
   echo "    pod trunk push js/capacitor/MediaCacheCapacitor.podspec --allow-warnings"
-  echo "    pod trunk push media_cache/ios/media_cache.podspec --allow-warnings"
+  echo "    pod trunk push dart/media_cache/ios/media_cache.podspec --allow-warnings"
   exit 0
 fi
 

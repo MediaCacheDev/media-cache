@@ -196,15 +196,15 @@ wait_for_pub_index() {
 echo ""
 echo "📦  Publishing Dart/Flutter packages to: $PUB_HOSTED_URL"
 
-publish_one media_cache              media_cache              "$MEDIA_CACHE_FLUTTER_VERSION"
+publish_one dart/media_cache              media_cache              "$MEDIA_CACHE_FLUTTER_VERSION"
 [ "$DRY_RUN" -eq 0 ] && wait_for_pub_index   media_cache              "$MEDIA_CACHE_FLUTTER_VERSION"
 
-publish_one media_cache_video_player_android      media_cache_video_player_android      "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
-publish_one media_cache_video_player_avfoundation media_cache_video_player_avfoundation "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
+publish_one dart/media_cache_video_player_android      media_cache_video_player_android      "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
+publish_one dart/media_cache_video_player_avfoundation media_cache_video_player_avfoundation "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
 [ "$DRY_RUN" -eq 0 ] && wait_for_pub_index   media_cache_video_player_android      "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
 [ "$DRY_RUN" -eq 0 ] && wait_for_pub_index   media_cache_video_player_avfoundation "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
 
-publish_one media_cache_video_player      media_cache_video_player      "$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
+publish_one dart/media_cache_video_player      media_cache_video_player      "$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
 
 # ── Summary ─────────────────────────────────────────────────────────
 

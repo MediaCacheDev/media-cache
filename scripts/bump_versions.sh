@@ -22,11 +22,11 @@
 #   Package.swift                                                  ← MEDIA_CACHE_NATIVE_VERSION
 #   apple/MediaCacheKit/MediaCacheKit.podspec                            ← MEDIA_CACHE_NATIVE_VERSION
 #   js/react-native/media-cache-react-native.podspec      ← MEDIA_CACHE_RN_VERSION
-#   media_cache/ios/media_cache.podspec            ← MEDIA_CACHE_FLUTTER_VERSION
-#   media_cache/pubspec.yaml                               ← MEDIA_CACHE_FLUTTER_VERSION
-#   media_cache_video_player/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_VERSION
-#   media_cache_video_player_android/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
-#   media_cache_video_player_avfoundation/pubspec.yaml                  ← MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
+#   dart/media_cache/ios/media_cache.podspec            ← MEDIA_CACHE_FLUTTER_VERSION
+#   dart/media_cache/pubspec.yaml                               ← MEDIA_CACHE_FLUTTER_VERSION
+#   dart/media_cache_video_player/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_VERSION
+#   dart/media_cache_video_player_android/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
+#   dart/media_cache_video_player_avfoundation/pubspec.yaml                  ← MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
 #   android/media-cache/build.gradle                                ← MEDIA_CACHE_NATIVE_VERSION
 #   js/core/package.json                              ← MEDIA_CACHE_JS_VERSION
 #   js/react-native/package.json                          ← MEDIA_CACHE_RN_VERSION
@@ -207,26 +207,26 @@ write_inplace "js/react-native/media-cache-react-native.podspec" \
   "^  s\.version      = \"$MEDIA_CACHE_RN_VERSION\"$" \
   "s|^  s\.version      = \".*\"\$|  s.version      = \"$MEDIA_CACHE_RN_VERSION\"|"
 
-write_inplace "media_cache/ios/media_cache.podspec" \
+write_inplace "dart/media_cache/ios/media_cache.podspec" \
   "media_cache s.version → $MEDIA_CACHE_FLUTTER_VERSION" \
   "^  s\.version          = '$MEDIA_CACHE_FLUTTER_VERSION'$" \
   "s|^  s\.version          = '.*'\$|  s.version          = '$MEDIA_CACHE_FLUTTER_VERSION'|"
 
 # ── 3. Flutter pubspecs (4 packages: core + 3 video-player) ──────────
 
-bump_pubspec "media_cache/pubspec.yaml" \
+bump_pubspec "dart/media_cache/pubspec.yaml" \
   "$MEDIA_CACHE_FLUTTER_VERSION" \
   "media_cache pubspec"
 
-bump_pubspec "media_cache_video_player/pubspec.yaml" \
+bump_pubspec "dart/media_cache_video_player/pubspec.yaml" \
   "$MEDIA_CACHE_VIDEO_PLAYER_VERSION" \
   "media_cache_video_player pubspec"
 
-bump_pubspec "media_cache_video_player_android/pubspec.yaml" \
+bump_pubspec "dart/media_cache_video_player_android/pubspec.yaml" \
   "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION" \
   "media_cache_video_player_android pubspec"
 
-bump_pubspec "media_cache_video_player_avfoundation/pubspec.yaml" \
+bump_pubspec "dart/media_cache_video_player_avfoundation/pubspec.yaml" \
   "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION" \
   "media_cache_video_player_avfoundation pubspec"
 

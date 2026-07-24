@@ -258,11 +258,11 @@ git add \
   "$PKG_SWIFT" \
   apple/MediaCacheKit/MediaCacheKit.podspec \
   js/react-native/media-cache-react-native.podspec \
-  media_cache/ios/media_cache.podspec \
-  media_cache/pubspec.yaml \
-  media_cache_video_player/pubspec.yaml \
-  media_cache_video_player_android/pubspec.yaml \
-  media_cache_video_player_avfoundation/pubspec.yaml \
+  dart/media_cache/ios/media_cache.podspec \
+  dart/media_cache/pubspec.yaml \
+  dart/media_cache_video_player/pubspec.yaml \
+  dart/media_cache_video_player_android/pubspec.yaml \
+  dart/media_cache_video_player_avfoundation/pubspec.yaml \
   android/media-cache/build.gradle \
   js/core/package.json \
   js/react-native/package.json \
