@@ -162,8 +162,12 @@ export const PACKAGES: Record<string, PackageDef> = {
     releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
   },
   "media-cache-android": {
+    // Internal key stays "media-cache-android" (referenced across dependency
+    // maps and PLATFORMS); the published Maven artifact is dev.mediacache:media-cache.
+    // Label uses the full coordinate so it's unambiguous next to the npm
+    // "media-cache" core it sits beside in hybrid dependency trees.
     id: "media-cache-android",
-    label: "media-cache-android",
+    label: "dev.mediacache:media-cache",
     registry: "Maven Central",
     // The AAR embeds the C++ core directly — no published dependency.
     releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
