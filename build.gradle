@@ -2,8 +2,8 @@
 // test-app-android's top-level build.gradle.kts so the AAR produced here
 // compiles with the same AGP/Kotlin toolchain used by consumers.
 plugins {
-    id 'com.android.application' version '8.2.0' apply false
-    id 'com.android.library' version '8.2.0' apply false
+    id 'com.android.application' version '8.4.0' apply false
+    id 'com.android.library' version '8.4.0' apply false
     id 'org.jetbrains.kotlin.android' version '1.9.22' apply false
 
     // Vanniktech's plugin owns the Maven Central publish flow end-to-end:
