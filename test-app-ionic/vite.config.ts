@@ -2,7 +2,7 @@ import { defineConfig, build as viteBuild, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
-const mediaCacheDist = path.resolve(__dirname, '../packages/media-cache/dist');
+const mediaCacheDist = path.resolve(__dirname, '../js/core/dist');
 const swEntry = path.resolve(__dirname, 'src/media-cache-sw.ts');
 
 const aliases: Record<string, string> = {

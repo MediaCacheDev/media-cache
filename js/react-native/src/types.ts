@@ -1,0 +1,1349 @@
+export type CacheStrategy =
+  | 'cache-first'
+  | 'network-first'
+  | 'stale-while-revalidate'
+  | 'cache-only'
+  | 'network-only';
+
+export type DownloadPriority = 'high' | 'normal' | 'low' | 'background';
+
+export type InvalidationMode = 'hard' | 'soft';
+
+export type RetryBackoff = 'fixed' | 'exponential' | 'linear';
+
+/**
+ * Per-HTTP-status-code retry override (HTTP lane only).
+ *
+ * Sparse override that lets you change the **retry decision**, the
+ * **base backoff delay**, and the **retry cap** for a specific HTTP
+ * status code (e.g. opt `429` into the retry lane while keeping the
+ * cache-level `maxRetries: 0` default for everything else). Anything
+ * left `undefined` inherits from the parent `RetryConfig`.
+ *
+ * Only HTTP-lane fields exist here — the transport lane fires when
+ * `httpStatus == 0` (DNS, TCP reset, offline) so per-status-code
+ * overrides are conceptually meaningless there and the C++ engine
+ * doesn't honour them.
+ *
+ * Aligned with `StatusCodeRetryConfig` on every binding (web,
+ * Capacitor, Swift, Kotlin, Flutter) and with the 3-field
+ * `StatusCodeRetryPolicy` in
+ * `libmediacache/include/mediacache/retry_policy.h`. The wire format
+ * is `{ retry, backoffMs, maxRetries }` and `retry_policy_json.cpp`
+ * silently drops every other key.
+ */
+export interface StatusCodeRetryConfig {
+  /** Whether to retry on this status code. When `false`, fail immediately. */
+  retry?: boolean;
+  /** Override the base backoff delay for this status code (ms). */
+  backoffMs?: number;
+  /** Override the HTTP-lane `maxRetries` for this status code. */
+  maxRetries?: number;
+}
+
+/**
+ * HTTP-lane retry policy — retries for requests that **completed** but
+ * came back with a retryable HTTP error status (5xx / 408 / 429 by
+ * default, per-code overrides via `perStatusCode`).
+ *
+ * **Disabled by default** — the engine never blindly retries HTTP error
+ * codes unless you opt in with `enabled: true`.
+ */
+export interface HttpRetryConfig {
+  /** Lane switch. Default `false`. */
+  enabled?: boolean;
+  /** Max retries once the lane is enabled. Default `3`. */
+  maxRetries?: number;
+  /** Backoff curve. Default `'exponential'`. */
+  backoff?: RetryBackoff;
+  /** Base backoff in ms. Default `1000`. */
+  backoffDelayMs?: number;
+  /** Upper bound on any single backoff delay, in ms. Default `60000`. */
+  maxBackoffDelayMs?: number;
+  /** ±jitter fraction applied on top of backoff (0 = off, 1 = ±100%). Default `0.2`. */
+  backoffJitter?: number;
+  /** Per-HTTP-status-code overrides, keyed by stringified status code. */
+  perStatusCode?: Record<string, StatusCodeRetryConfig>;
+}
+
+/**
+ * Transport-lane retry policy — retries for requests that **never
+ * completed** (offline, DNS, TCP reset, timeout).
+ *
+ * **Enabled by default** with `waitForReconnect: true`, so a download
+ * automatically resumes when connectivity returns, while `maxRetries: 3`
+ * keeps a persistently failing transport from spinning forever.
+ */
+export interface TransportRetryConfig {
+  /** Lane switch. Default `true`. */
+  enabled?: boolean;
+  /** Total cap on transport-lane retries. `-1` = unlimited; `0` = none. Default `3`. */
+  maxRetries?: number;
+  /**
+   * When `true` (default), transport failures wait for an `online` event
+   * between retries (bounded by `reconnectWaitMs`). When `false`, retries
+   * just sleep the backoff curve.
+   */
+  waitForReconnect?: boolean;
+  /** Milliseconds to wait for one `online` event. `-1` = unbounded (default). */
+  reconnectWaitMs?: number;
+  /** Backoff curve. Default `'exponential'`. */
+  backoff?: RetryBackoff;
+  /** Base backoff in ms. Default `1000`. */
+  backoffDelayMs?: number;
+  /** Upper bound on any single backoff delay, in ms. Default `60000`. */
+  maxBackoffDelayMs?: number;
+  /** ±jitter fraction applied on top of backoff (0 = off, 1 = ±100%). Default `0.2`. */
+  backoffJitter?: number;
+}
+
+/**
+ * Two-lane retry policy. Serialised as JSON and forwarded to the native
+ * core. See the schema in `libmediacache/include/mediacache/mediacache.h`.
+ *
+ * The lanes are fully independent — each has its own `enabled` switch,
+ * retry cap, and backoff curve:
+ * - `http` — retryable HTTP error statuses (5xx / 408 / 429). **Off by default.**
+ * - `transport` — connectivity failures (offline / DNS / timeout) with
+ *   optional wait-for-online. **On by default.**
+ *
+ * Item-level overrides are sparse-merged per lane on top of the
+ * cache-level policy: any field left `undefined` inherits from the
+ * cache default.
+ */
+export interface RetryConfig {
+  http?: HttpRetryConfig;
+  transport?: TransportRetryConfig;
+}
+
+export type EventType =
+  | 'mediaRequested'
+  | 'downloadStarted'
+  | 'downloadProgress'
+  | 'downloadCompleted'
+  | 'downloadFailed'
+  | 'downloadCancelled'
+  | 'cacheHit'
+  | 'cacheMiss'
+  | 'cacheStored'
+  | 'cacheEvicted'
+  | 'cacheExpired'
+  | 'cacheInvalidated'
+  | 'cacheCleared'
+  | 'cacheSyncOrphaned'
+  | 'cacheSyncCompleted'
+  | 'error'
+  | 'entryRevalidated';
+
+/**
+ * Options accepted by {@link MediaCache.put}. Strict superset of
+ * {@link GetOptions} — every persistable field is written onto the resulting
+ * entry as a "request default" and replayed on later refetches via the
+ * 3-tier resolver (call > entry > cache config).
+ *
+ * URL-less puts (`url == null` on `MediaCache.put`) require {@link cacheKey}.
+ */
+export interface PutOptions extends GetOptions {
+  /** "include" | "omit" | "same-origin" — undefined = inherit cache config. */
+  credentials?: 'include' | 'omit' | 'same-origin';
+  /** "original" | "uuid" | "custom" — undefined = inherit cache config. */
+  naming?: 'original' | 'uuid' | 'custom';
+  /** Override the on-disk filename for this entry. */
+  filename?: string;
+}
+
+/**
+ * Tagged-object form of {@link PutData} that adopts an existing on-disk
+ * file rather than transferring bytes across the bridge. The native side
+ * either renames the file into the cache (`move = true`; `rename(2)`,
+ * atomic on the same filesystem, copy + unlink across filesystems) or
+ * copies it (`move = false`, default). The bytes never enter user space.
+ *
+ * `path` MUST be an absolute path to a regular file outside of the
+ * cache's storage tree.
+ */
+export interface PutFilePath {
+  path: string;
+  move?: boolean;
+}
+
+/**
+ * Discriminated input accepted by {@link MediaCache.put}:
+ *
+ * - `ArrayBuffer` / `Uint8Array` → binary payload (most efficient when
+ *   the bytes are already in JS memory).
+ * - `string` → base64-encoded payload. Plain string is always interpreted
+ *   as base64 — to put from a filesystem path use the `{ path }` form.
+ * - `{ path, move? }` → file-install (no bytes on the bridge). Native-only;
+ *   web throws.
+ *
+ * Optional filename / extension overrides live on {@link PutOptions.filename}.
+ */
+export type PutData = ArrayBuffer | Uint8Array | string | PutFilePath;
+
+/**
+ * Internal type guard — narrows {@link PutData} to its file-path variant.
+ * Exported so adapters and tests can share the same predicate.
+ */
+export function isPutFilePath(data: PutData): data is PutFilePath {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    !(data instanceof ArrayBuffer) &&
+    !ArrayBuffer.isView(data) &&
+    typeof (data as PutFilePath).path === 'string'
+  );
+}
+
+export interface GetOptions {
+  strategy?: CacheStrategy;
+  /**
+   * TTL in seconds for this request. Overrides config-level `defaultTTL`.
+   *
+   * - `undefined` (default) — fall through to `defaultTTL`, then headers.
+   * - `0` — expire immediately.
+   * - `> 0` — explicit TTL. Server headers are completely ignored.
+   */
+  ttl?: number;
+  tags?: string[];
+  priority?: DownloadPriority;
+  cacheKey?: string;
+  /**
+   * When `true` and no explicit TTL is set, server Cache-Control / Expires
+   * headers are ignored and content is cached indefinitely (Cache-Everything Mode).
+   * Does NOT affect the fetching strategy — `network-first` still fetches from network.
+   */
+  ignoreServerHeaders?: boolean;
+  /** Additional HTTP headers to send with the request. */
+  headers?: Record<string, string>;
+  /** When `true`, the entry is pinned on fetch — it survives eviction until explicitly unpinned. */
+  pinned?: boolean;
+  /** Include query-string parameters in the derived cache key for this request. */
+  includeQueryString?: boolean;
+  /** Resolve a fresh signed URL for the given cache key. Resolution runs in JS; the resolved URL is passed to native. */
+  resolveSignedUrl?: SignedUrlResolver;
+  /**
+   * Per-request retry override. Shallow-merged into the cache-level
+   * `MediaCacheConfig.retry` by the native core.
+   */
+  retry?: RetryConfig;
+  /**
+   * Optional BYTE range for a slice `get()`, `{start, end}` with `end`
+   * EXCLUSIVE (matching {@link ByteRange}). Mirrors the cross-platform
+   * top-level `range` option. When set, the get serves the slice from cached
+   * bytes, gap-fills the missing sub-ranges over a ranged HTTP request, and
+   * persists them under the same key — enabling offline / partial playback and
+   * section warming. Read the bytes back with {@link MediaCache.readRange}
+   * (spans segments). Omitted = whole-resource get.
+   *
+   * A {@link SecondsRange} (`{ fromSec, toSec }`) is also accepted for a
+   * progressive (single-file) MP4: native probes the head, parses the moov and
+   * converts the window to bytes proportionally before running the byte path
+   * (soft-misses to `null` for non-MP4 / unreachable moov). For HLS/DASH
+   * seconds, warm via {@link VideoMemberStore.warmSection} instead.
+   */
+  range?: ByteRange | SecondsRange;
+  /**
+   * Change-detection **re-render stamp** written onto the entry (web
+   * `version`); `undefined` = unset. Not a version store and not part of the
+   * cache key — the native core persists it via `applyRequestDefaultsToEntry`
+   * on every resolve (hit or download), and the read side surfaces it
+   * (ETag → version → size). `useCachedMedia().version` / the `#v=` URI fragment
+   * flip so the image loader re-decodes the *same* on-disk bytes — no delete, no
+   * re-download. Use a distinct {@link cacheKey} to store variants side by side.
+   */
+  version?: string;
+}
+
+/**
+ * One entry in a per-item {@link MediaCache.prefetch} batch: a URL plus its own
+ * optional {@link GetOptions}. Item options win over the batch's shared options
+ * (except `tags`, which union), and a per-item `cacheKey` is the ONLY place a
+ * prefetch cache key may be set — a shared `cacheKey` would collide across URLs
+ * and is ignored (dev-mode warning).
+ */
+export interface PrefetchItem {
+  url: string;
+  options?: GetOptions;
+}
+
+/**
+ * Options for the canonical `cache.warmVideoSection(url, opts)` — the explicit
+ * `[fromSec, toSec)` adaptive (HLS/DASH) warm on the cache (member store
+ * implicit). Flat: window + rendition knobs plus the full {@link GetOptions}.
+ * Omitting the window warms the whole video. Mirrors the JS core + native SDKs.
+ */
+export interface WarmVideoSectionOptions extends GetOptions {
+  /** Window start in seconds (snaps outward to a segment boundary). Omit ⇒ 0. */
+  fromSec?: number;
+  /** Window end in seconds (snaps outward). Omit ⇒ end of video. */
+  toSec?: number;
+  /** Rendition selection: `'highest'` (default) / `'lowest'` / `'2500000'`. */
+  bitrate?: string;
+  /** Force the adaptive container; omit to sniff `.m3u8` → HLS / `.mpd` → DASH. */
+  format?: 'hls' | 'dash';
+}
+
+/** Result of `cache.warmVideoSection(url, opts)`. */
+export interface WarmVideoSectionResult {
+  parentKey: string;
+  format: 'hls' | 'dash';
+  membersWarmed: number;
+  membersFailed: number;
+}
+
+export interface SignedUrlResult {
+  url: string;
+  expiresAt?: number;
+}
+
+/**
+ * Resolver function for signed URLs (S3, CloudFront, GCS, …). Called by
+ * `MediaCache.get()` (per-request `resolveSignedUrl` first, then the cache-
+ * level config-level resolver) before each native fetch. Receives a logical
+ * key (typically the cacheKey) and returns a {@link SignedUrlResult} either
+ * synchronously or as a `Promise`.
+ *
+ * Aligned with the resolver signature on every other binding (web /
+ * Capacitor: `SignedUrlResult | Promise<SignedUrlResult>`; Flutter:
+ * `Future<SignedUrlResult>`; Swift: `@Sendable (String) async throws ->
+ * SignedUrlResult`). The plain-string overload was removed in 2026-04-29
+ * (Bucket B4) — wrap a bare URL with `{ url }`.
+ */
+export type SignedUrlResolver = (
+  key: string,
+) => Promise<SignedUrlResult> | SignedUrlResult;
+
+/**
+ * Wire-format shape returned by the native module before the
+ * JS-side wrapper attaches body-reader methods. Internal type — call
+ * sites should consume {@link CachedMedia}.
+ */
+export interface CachedMediaWire {
+  src: string;
+  fromCache: boolean;
+  sizeBytes: number;
+  key: string;
+}
+
+export interface CachedMedia extends CachedMediaWire {
+  /**
+   * Local file path (or web blob/object URL) for the cached entry.
+   *
+   * Renamed from `uri` → `src` (April 2026) to match the canonical field
+   * name used by the cross-platform `useCachedMedia` hooks (web React/Vue/
+   * Solid/Svelte/Preact/Angular, Capacitor, Flutter) and the Swift/Kotlin
+   * bindings. Pass straight to `<Image source={{ uri: src }} />` (RN's
+   * `Image` still calls the prop `uri`, but our field is `src` everywhere
+   * for cross-platform parity).
+   */
+  src: string;
+  fromCache: boolean;
+  sizeBytes: number;
+  key: string;
+
+  /**
+   * Read the cached body as raw bytes (like `Response.arrayBuffer()`).
+   *
+   * Implemented in JS via `fetch(src)`, which natively supports
+   * `file://` URIs on iOS and Android (April 2026). Avoids crossing the
+   * native bridge twice — bytes go straight from the file system to JS
+   * via React Native's networking layer.
+   */
+  data(): Promise<ArrayBuffer>;
+  /** Read the cached body as a UTF-8 string (like `Response.text()`). */
+  text(): Promise<string>;
+  /** Read and JSON-parse the cached body (like `Response.json()`). */
+  json<T = unknown>(): Promise<T>;
+}
+
+export interface CacheStats {
+  totalSize: number;
+  maxSize: number;
+  entryCount: number;
+  usagePercent: number;
+  activeDownloads: number;
+  queuedDownloads: number;
+}
+
+/**
+ * Metadata describing a cached entry on disk.
+ *
+ * Mirrors the cross-platform `CacheEntry` interface used by the
+ * web `media-cache` core, the Capacitor plugin, and the Flutter plugin.
+ * Surfaces from `listAll`, `getEntry`, `listChunks`, and the SWR
+ * revalidation events.
+ */
+/**
+ * Persistable subset of {@link GetOptions} / {@link PutOptions} stored on a
+ * {@link CacheEntry} last-write-wins by every successful `put()` and
+ * `get()`. Replayed on later refetches by the 3-tier resolver. All fields
+ * are optional — `undefined` means "unset, fall through to cache config at
+ * resolve time".
+ */
+export interface RequestDefaults {
+  strategy?: CacheStrategy;
+  priority?: DownloadPriority;
+  ignoreServerHeaders?: boolean;
+  includeQueryString?: boolean;
+  credentials?: 'include' | 'omit' | 'same-origin';
+  naming?: 'original' | 'uuid' | 'custom';
+  headers?: Record<string, string>;
+  retry?: RetryConfig;
+  /** True iff the entry stores a non-empty refetch URL. */
+  refetchable?: boolean;
+}
+
+export interface CacheEntry {
+  key: string;
+  url: string;
+  totalSize: number;
+  cachedBytes: number;
+  complete: boolean;
+  createdAt: number;
+  lastAccessedAt: number;
+  expiresAt: number;
+  pinned?: boolean;
+  chunkIndex?: number;
+  chunkCount?: number;
+  cachedChunkCount?: number;
+  evictionGranularity?: string;
+  filename?: string;
+  /** Persisted request defaults populated by `put()`/`get()`. */
+  requestDefaults?: RequestDefaults;
+}
+
+export interface CacheMetrics {
+  totalRequests: number;
+  cacheHits: number;
+  cacheMisses: number;
+  hitRate: number;
+  totalBytesDownloaded: number;
+  totalBytesServedFromCache: number;
+  bandwidthSaved: number;
+  bandwidthSavedPercent: number;
+  avgCacheLatencyMs: number;
+  avgNetworkLatencyMs: number;
+  totalErrors: number;
+  totalRetries: number;
+  failedDownloads: number;
+  activeDownloads: number;
+  queuedDownloads: number;
+  completedDownloads: number;
+}
+
+export interface ByteRange {
+  start: number;
+  end: number;
+}
+
+/**
+ * Half-open SECONDS window `[fromSec, toSec)` for a slice `get()` of a
+ * progressive (single-file) MP4. Mirrors the cross-platform
+ * `range: { fromSec, toSec }`. Native resolves it against the asset's moov.
+ */
+export interface SecondsRange {
+  fromSec: number;
+  toSec: number;
+}
+
+/**
+ * One member of a composite entry (mirror of the cross-platform `MemberInfo` /
+ * C++ `mediacache::MemberInfo`). Surfaced from {@link CompositeCache.list}.
+ */
+export interface CompositeMemberInfo {
+  id: string;
+  offset: number;
+  length: number;
+  /** `true` when the parent's byte coverage fully spans this member's slot. */
+  present: boolean;
+}
+
+/**
+ * Fluent handle for the members of one composite entry (`one cache entry per
+ * video`), returned by {@link MediaCache.composite}. Mirrors the web
+ * `cache.composite(parent).members()` shape — sub-resources are id-addressed
+ * and stored under a single parent key. Binary reads/writes use the JSI
+ * zero-copy fast path on new arch and a base64 bridge fallback on old arch,
+ * exactly like {@link MediaCache.get}/`put`.
+ */
+export interface CompositeCache {
+  readonly parentKey: string;
+  /** Persist a member's bytes. `ttlSec` `-1` (default) = inherit cache default. */
+  write(memberId: string, data: ArrayBuffer | Uint8Array, ttlSec?: number): Promise<void>;
+  /** Member bytes, or `null` if unknown / not fully present. */
+  read(memberId: string): Promise<ArrayBuffer | null>;
+  has(memberId: string): Promise<boolean>;
+  list(): Promise<CompositeMemberInfo[]>;
+  evict(memberId: string): Promise<void>;
+
+  // ── Layer-1 offset chunks ──────────────────────────────────────────
+  // Low-level, offset-addressed mirror of the web `cache.composite(parent)`
+  // Layer-1 surface. Unlike id-addressed members (offsets auto-allocated), the
+  // caller chooses byte offsets — useful for tiled assets / model shards / any
+  // "one entry, many offset-addressed chunks" layout. Bytes cross the bridge
+  // (base64 on old arch); for HLS/DASH prefer the members / VideoMemberStore
+  // control-plane so bytes stay native-side.
+
+  /** Write `data` at a caller-chosen byte `offset` (`[offset, offset+len)`). */
+  writeChunk(offset: number, data: ArrayBuffer | Uint8Array): Promise<void>;
+  /** Non-blocking present-or-`null` read of `[offset, offset+length)`. */
+  readChunk(offset: number, length: number): Promise<ArrayBuffer | null>;
+  /** Cached byte ranges (`[start, end)`) under the parent key. */
+  ranges(): Promise<ByteRange[]>;
+  /** Drop the bytes in `[offset, offset+length)`. */
+  evictChunk(offset: number, length: number): Promise<void>;
+}
+
+/**
+ * What a cached request is — drives per-class TTL on a
+ * {@link VideoMemberStore}. Mirrors C++ `mediacache::MemberKind`, Swift
+ * `MemberKind`, and Kotlin `MemberKind`.
+ */
+export type MemberKind = 'manifest' | 'segment' | 'key';
+
+/**
+ * Configuration for a per-video member store ({@link MediaCache.createVideoMemberStore}).
+ * Mirrors the cross-platform `VideoMemberStoreConfig` (C++ / Swift / Kotlin).
+ * Any TTL left `undefined` inherits the cache default; an omitted
+ * `resolveSignedUrl` inherits the cache-level resolver (passed to `create`).
+ */
+export interface VideoMemberStoreConfig {
+  /** Fetch strategy for member reads/fetches. Default: `'cache-first'`. */
+  strategy?: CacheStrategy;
+  /** TTL (s) for the master manifest member; omitted = cache default. */
+  manifestTtl?: number;
+  /** TTL (s) for media segment members; omitted = cache default. */
+  segmentTtl?: number;
+  /** TTL (s) for key/license members; omitted = cache default. */
+  keyTtl?: number;
+  /** Extra headers sent with every member fetch. */
+  headers?: Record<string, string>;
+  /** Include query-string params in the derived member id. Default: true. */
+  includeQueryString?: boolean;
+  /**
+   * Explicit composite parent identity (the "cache key"). Omitted → derive the
+   * parent key from the first manifest/segment URL (legacy). Set → group
+   * distinct manifest/segment URLs under one video entry while the URLs are
+   * still used for fetches + member ids. Mirrors `GetOptions.cacheKey`.
+   */
+  cacheKey?: string;
+  /** Physical storage shape for the video's bytes (set on the parent key). */
+  storageMode?: 'sparse' | 'segmented';
+  /** Segment-file size (bytes) for `'segmented'` storage; 0 = default. */
+  segmentSize?: number;
+  /** Manifest format (`'hls'` | `'dash'` | `''`), informational. */
+  format?: string;
+  // ── Parent-entry request defaults (mirror CacheRequestOptions) ───────
+  // Applied to the single parent cache entry the first time a member lands, so
+  // the video obeys the same TTL / tag / pin / priority / retry / credentials
+  // rules as `get`. Same 3-tier inheritance (per-call > entry > cache config).
+  /** Parent-entry TTL (s); omitted = inherit the cache default. */
+  ttl?: number;
+  /** Tags stamped on the parent entry. */
+  tags?: string[];
+  /** Pin the parent entry — survives eviction sweeps (offline downloads). */
+  pinned?: boolean;
+  /** Download priority for the parent entry; omitted = inherit. */
+  priority?: DownloadPriority;
+  /** Credentials mode; omitted = inherit. */
+  credentials?: 'include' | 'omit' | 'same-origin';
+  /** Content version stamp on the parent entry (web `version`); omitted = unset. */
+  version?: string;
+  /** Ignore server cache-control headers; omitted = inherit. */
+  ignoreServerHeaders?: boolean;
+  /** Per-video retry override; omitted = inherit the cache policy. */
+  retry?: RetryConfig;
+  /**
+   * Resolve a fresh signed URL for a member's logical key. Unlike `get()`'s
+   * resolver (which resolves in JS *before* the native fetch), this resolver
+   * is driven **from native**: the native member store owns the signed-URL
+   * lifecycle (reuse-until-expiry, sidecar persistence, one re-sign on a
+   * 401/403) and calls back into JS for a fresh signature only when needed,
+   * via a bridge round-trip. Inherits the cache-level resolver when omitted.
+   */
+  resolveSignedUrl?: SignedUrlResolver;
+}
+
+/**
+ * Stateful per-video member store — the RN mirror of the C++/Swift/Kotlin
+ * `VideoMemberStore` (and the web `VideoMemberStore`). One per video: it
+ * captures the parent key from the first manifest/segment request and
+ * serves / writes every other request as a **member** under a single
+ * composite entry, so a section warmed by `get({range})` and a section
+ * played by the player share storage and replay offline.
+ *
+ * Built on the native Phase-2 primitives (composite member bytes +
+ * signed-URL session). The native side owns the network fetch and the
+ * signed-URL lifecycle; JS only supplies fresh signatures on demand
+ * through the `resolveSignedUrl` callback bridge.
+ *
+ * Release with {@link close} before the owning {@link MediaCache} — it
+ * borrows the cache's storage + HTTP client and unregisters the
+ * resolver listener.
+ */
+export interface VideoMemberStore {
+  /**
+   * Note a request so the parent key / master manifest can be established.
+   * The first manifest seen becomes the master (its bytes → `"manifest"`);
+   * the parent key is taken from the first request of any kind.
+   */
+  note(url: string, isManifest?: boolean): Promise<void>;
+  /** Resolved parent key (empty string until the first note/fetch). */
+  getParentKey(): Promise<string>;
+  /** Member id for `url` (+ optional half-open `[start,end)` byte range). */
+  memberId(url: string, range?: ByteRange): Promise<string>;
+  /** Cache read honouring strategy; `null` on miss / network-first|only gate. */
+  read(url: string, range?: ByteRange): Promise<ArrayBuffer | null>;
+  /** Persist a member (no-op for cache-only strategy). */
+  write(
+    url: string,
+    data: ArrayBuffer | Uint8Array,
+    kind?: MemberKind,
+    range?: ByteRange,
+  ): Promise<void>;
+  /**
+   * Read-or-fetch a member honouring strategy. Fetches over the network on a
+   * miss (re-signing + retrying once on a 401/403, writing fetched bytes
+   * back). Rejects on a cache-only miss / network error.
+   */
+  fetchThrough(url: string, kind?: MemberKind, range?: ByteRange): Promise<ArrayBuffer>;
+  /**
+   * Warm a time SECTION of an HLS/DASH video into this store's single composite
+   * entry — the native control-plane. Bytes NEVER cross the bridge: native
+   * parses the manifest, picks a rendition per `bitrate` (default `'highest'`),
+   * windows its segments to `[fromSec, toSec)` (omit both, or pass
+   * `toSec <= fromSec`, to warm the whole video) and fetch-throughs the init/map
+   * + distinct keys + windowed segments as members. A later native player /
+   * `get({ range })` on the same video reuses them. Returns the per-class member
+   * tallies. Best-effort: a single failed segment is counted in `membersFailed`,
+   * not fatal.
+   *
+   * `bitrate` is the same string form as {@link StreamingSessionOptions.bitrate}:
+   * `'highest'` (default) / `'lowest'` / `'auto'`, or a bits/sec cap
+   * (`'2500000'`/`'2500k'`/`'2.5M'`).
+   */
+  warmSection(
+    manifestUrl: string,
+    fromSec?: number,
+    toSec?: number,
+    bitrate?: string,
+  ): Promise<{ membersWarmed: number; membersFailed: number }>;
+  /**
+   * Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
+   * `url` unchanged when no resolver is configured. `forceRefresh`
+   * re-resolves after an auth failure.
+   */
+  signUrl(url: string, forceRefresh?: boolean): Promise<string>;
+  /** Drop any cached signed URL for `url` so the next sign re-resolves. */
+  invalidateSignedUrl(url: string): Promise<void>;
+  /**
+   * Release the native store and unregister the resolver listener. Call
+   * before disposing the owning cache. Idempotent.
+   */
+  close(): Promise<void>;
+}
+
+/**
+ * Payload for the `<StreamingVideo>` / `<CachedVideo>` `onCacheProgress` push
+ * event — **cache** progress (cached bytes / percent / byte ranges), distinct
+ * from the `onProgress` prop which reports **playback** position. Mirrors the
+ * web `cacheProgress` event so a cross-platform buffer bar can be driven the
+ * same way on both web and native.
+ */
+export interface VideoCacheProgressEvent {
+  cachedBytes: number;
+  totalSize: number;
+  /** Cached percentage (0–100). */
+  percent: number;
+  ranges: ByteRange[];
+}
+
+export interface SyncResult {
+  orphanedEntries: number;
+  orphanedFiles: number;
+  removedFiles: number;
+}
+
+export interface CacheEvent {
+  type: EventType;
+  key: string;
+  sizeBytes: number;
+  percent: number;
+  /**
+   * Bytes received so far for the in-flight download. Populated for
+   * `downloadProgress`; zero on every other event type. Mirrors the
+   * field on the canonical JS `CacheEvent` (`js/core`)
+   * and the C++ `mediacache::CacheEvent`. Carried over the bridge so
+   * `Handle.on(...)` and its throttler can byte-delta gate without a
+   * second round-trip.
+   */
+  bytesReceived?: number;
+  /**
+   * Total bytes expected for the download (from `Content-Length`).
+   * Zero when the server didn't advertise a size — Handle consumers
+   * should therefore treat zero as "unknown total". Same parity
+   * rationale as `bytesReceived`.
+   */
+  totalBytes?: number;
+  /**
+   * Merged cached byte ranges at emit time. Populated only on `cacheProgress`
+   * events whose bridge attaches them (payload-driven buffer bar with no
+   * `getBufferedRanges` round-trip); empty / undefined on every other event.
+   * Mirrors the C++ `mediacache::CacheEvent.ranges` and the web `cacheProgress`
+   * `ranges` payload.
+   */
+  ranges?: ByteRange[];
+}
+
+/** Where on the device the cache directory should live. */
+export type CacheLocation = 'cache' | 'files' | 'documents';
+
+export interface MediaCacheConfig {
+  /** Instance name — becomes a subdirectory under the resolved location. */
+  name: string;
+  /** Storage location on device. Default: 'cache'. */
+  location?: CacheLocation;
+  /** Full filesystem base path — overrides location+name if provided. */
+  basePath?: string;
+  /** Maximum cache size in bytes (default: 500 MB). */
+  maxSizeBytes?: number;
+  /** Default cache strategy (default: 'cache-first'). */
+  defaultStrategy?: CacheStrategy;
+  /**
+   * Default TTL in seconds.
+   *
+   * Your explicit settings always win — server headers are only consulted
+   * when no TTL is set.
+   *
+   * - `undefined` (default) — use server Cache-Control / Expires headers.
+   *   If no headers, content lives until evicted by size/policy.
+   * - `0` — expire immediately (forces revalidation every time).
+   * - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
+   */
+  defaultTTL?: number;
+  /**
+   * Cap on concurrent in-flight downloads.
+   *
+   * `undefined` / `0` / `-1` (the default) means "unlimited" — the underlying
+   * C++ `DownloadManager` applies an internal safety ceiling (currently 64) so
+   * the worker pool stays bounded on memory-constrained devices. HTTP/2
+   * multiplexes over one connection per host anyway, so the OS HTTP stack
+   * throttles long before this cap is reached. Set a positive integer to
+   * impose a strict app-level cap (e.g. `2` on metered connections).
+   */
+  maxConcurrentDownloads?: number;
+  /** Cleanup interval in milliseconds (default: 3600000 = 1 hour). */
+  cleanupIntervalMs?: number;
+  /**
+   * Emit-side coalescing for `downloadProgress` events — per-key minimum
+   * interval (ms) between deliveries. Terminal (100%) always flushes. Default
+   * 100. Set `0` to emit every HTTP chunk. Independent of `cacheProgress*`.
+   * Mirrors the web / native config knob of the same name.
+   */
+  downloadProgressIntervalMs?: number;
+  /**
+   * Emit-side coalescing for `downloadProgress` events — minimum byte advance
+   * between deliveries. Default 0 (disabled). OR-combined with the interval.
+   */
+  downloadProgressMinBytes?: number;
+  /**
+   * Emit-side coalescing for `cacheProgress` (streamed-write) events — per-key
+   * minimum interval (ms) between deliveries. Default 100. Mirrors the web /
+   * native `cacheProgressIntervalMs`.
+   */
+  cacheProgressIntervalMs?: number;
+  /**
+   * Emit-side coalescing for `cacheProgress` events — minimum byte advance
+   * between deliveries. Default 0 (disabled).
+   */
+  cacheProgressMinBytes?: number;
+  /** Enable debug logging. */
+  debug?: boolean;
+  /**
+   * Unified retry policy (two-lane: HTTP + transport).
+   * `undefined` uses the native defaults. See {@link RetryConfig}.
+   */
+  retry?: RetryConfig;
+  /**
+   * Eviction policy — string shorthand, object, or class instance.
+   *
+   * String: `'lru'`, `'lfu'`, `'decay'` (default), or a custom C++ factory name.
+   *
+   * Object or class with parameters (`type` is **required** — the C++ factory name):
+   * ```ts
+   * evictionPolicy: { type: 'priority', threshold: 0.5 }
+   * evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5 })
+   * ```
+   */
+  evictionPolicy?: 'lru' | 'lfu' | 'decay' | (string & {}) | { type: string; [param: string]: number | string | boolean };
+  /** Half-life for decay scoring in milliseconds (default: 604800000 = 7 days). */
+  decayHalfLifeMs?: number;
+  /** Weight given to entry size in decay scoring (default: 0). */
+  sizeWeight?: number;
+  /** Weight given to entry age in decay scoring (default: 0). */
+  ageWeight?: number;
+
+  /** Proactive sweep: periodically trim cache to a target percentage. */
+  proactiveSweep?: {
+    enabled?: boolean;
+    targetPercent?: number;
+    intervalHours?: number;
+  };
+  /** Idle cache decay: shrink cache budget during inactivity. */
+  idleCacheDecay?: {
+    enabled?: boolean;
+    halfLifeDays?: number;
+    minBudgetBytes?: number;
+    sweepIntervalHours?: number;
+  };
+  /** Include query-string parameters in derived cache keys. Default: true. */
+  includeQueryString?: boolean;
+  /**
+   * Stale-if-error (RFC 5861): serve EXPIRED cached bytes as a last resort
+   * after a FAILED network fetch. `true` / omitted = unlimited window (the
+   * default), `false` = never serve expired content, a number = only within
+   * N seconds past the entry's expiry.
+   */
+  staleIfError?: boolean | number;
+  /**
+   * On-disk layout for cached entries inside the resolved cache directory.
+   * - `"mirror"` (default): cacheKey path segments preserved as folders
+   *    (e.g. `<dir>/cdn.example.com/team/img.png`). Matches the JS Node
+   *    adapter byte-for-byte.
+   * - `"flat"`: every entry shares one directory; basename becomes the
+   *    file (collision-resolved with an `-<8-hex(key)>` suffix).
+   * - `"hashed"`: legacy opaque shape (`<dir>/<fnv1a64-hex(key)>/<file>`).
+   *
+   * The `name`/`location`/`basePath` config fields decide *where the cache
+   * root lives*; `layout` decides *how each entry is laid out below it*.
+   */
+  layout?: 'mirror' | 'flat' | 'hashed';
+  /**
+   * Default {@link CacheRequestOptions.naming} applied when no per-call
+   * override is supplied. Defaults to `"original"` (URL basename).
+   */
+  defaultNaming?: 'original' | 'uuid' | 'custom';
+  /**
+   * When `true` and no explicit TTL is set, server Cache-Control / Expires
+   * headers are ignored and content is cached indefinitely (Cache-Everything Mode).
+   */
+  ignoreServerHeaders?: boolean;
+  /** Config-level signed URL resolver. Called when `get()` has no per-request resolver. Resolution runs in JS. */
+  resolveSignedUrl?: SignedUrlResolver;
+  /** Video chunking: split cached videos into evictable chunks. */
+  videoChunking?: VideoChunkingConfig;
+  /**
+   * Cache-level default streaming behaviour for video sessions. A per-session
+   * `StreamingSessionOptions` field always wins; these apply when it is unset.
+   * Mirrors the web `MediaCacheConfig.videoPrefetch`.
+   */
+  videoPrefetch?: VideoPrefetchConfig;
+  /**
+   * Native C++ cache plugins registered via `registerCachePluginFactory()`
+   * in your app's native code.
+   *
+   * Plugin hook logic (encryption / hashing / signing / compression / …)
+   * runs entirely in C++ — **no cache data ever crosses the JS bridge**
+   * for plugin execution. Only the plugin's **string type name** and
+   * optional **scalar config** cross the bridge once during cache
+   * construction.
+   *
+   * String shorthand: `'my-encrypt'` — resolves to the factory named
+   * `"my-encrypt"` with default (empty) config.
+   *
+   * Object: `{ type: 'my-encrypt', key: 42, mode: 'xor' }` — forwards
+   * the scalar params to the factory.
+   *
+   * See README § "Cache Plugins" for how to register plugin factories
+   * in your native code.
+   */
+  plugins?: Array<
+    | string
+    | { type: string; [param: string]: number | string | boolean }
+  >;
+  /**
+   * Host-swappable raw-bytes backend selected by type name (design §11).
+   * `'sqlite'` selects the bundled SQLite store; any other name resolves to a
+   * backend your app registered via `registerStorageAdapterFactory()` in its own
+   * native C++. Omitted = the default filesystem store. `storageAdapterConfig`
+   * forwards small scalar params to the factory — **no bytes cross the bridge**;
+   * `basePath` is injected natively.
+   */
+  storageAdapterType?: string;
+  storageAdapterConfig?: Record<string, number | string | boolean>;
+  /**
+   * Host-swappable metadata-index backend selected by type name (design §11).
+   * `'sqlite'` selects the bundled SQLite index; omitted = the default
+   * filesystem index. `indexAdapterConfig` forwards scalar params to a custom
+   * factory.
+   */
+  indexAdapterType?: string;
+  indexAdapterConfig?: Record<string, number | string | boolean>;
+  /**
+   * Index write cadence (index-persistence design §5). Mirrors the web/C++
+   * `indexPersistence` group. Omitted = coalesced write-back defaults.
+   */
+  indexPersistence?: IndexPersistenceConfig;
+  /**
+   * Cross-realm index coherence (index-persistence design §5). Mirrors the
+   * web/C++ `indexCoherence` group. Omitted = off (memory-only reads).
+   */
+  indexCoherence?: IndexCoherenceConfig;
+  /**
+   * Opt-in storage-pressure eviction (storage-pressure design). When the
+   * device runs low on free space, the cache evicts its least important
+   * entries via the configured eviction policy — instead of the OS deleting
+   * files blindly. Omitted = disabled. On Android the SDK reacts to the OS
+   * low-storage broadcast and the native background poll; iOS is
+   * polling-based (foreground checks + background poll + BGTask sweep).
+   */
+  storagePressure?: StoragePressureConfig;
+}
+
+/**
+ * Index write cadence — when in-memory index mutations reach the backing
+ * store. `mode: 'auto'` (default) resolves to coalesced; `'through'` writes
+ * every mutation's record immediately (O(1) per key on every native backend).
+ */
+export interface IndexPersistenceConfig {
+  mode?: 'auto' | 'coalesced' | 'through';
+  /** Coalesce window in ms before a write-back fires. Default 100. */
+  debounceMs?: number;
+  /** Cap so a steady write stream still flushes at least this often. Default 1000. */
+  maxDelayMs?: number;
+  /** Flush after this many pending changes regardless of the timer. Default 256. */
+  maxBatch?: number;
+}
+
+/**
+ * Cross-realm index coherence — for sharing one backing index across
+ * processes (app + extension). `shared` marks this holder as a secondary
+ * realm: implies `readThrough` and turns local periodic sweeps OFF (the
+ * designated eviction owner uses `readThrough: true` WITHOUT `shared`).
+ * `staleMs` gates re-read frequency (0 = every read).
+ */
+export interface IndexCoherenceConfig {
+  shared?: boolean;
+  readThrough?: boolean;
+  staleMs?: number;
+}
+
+/**
+ * Opt-in storage-pressure eviction. Disabled unless `enabled: true`.
+ */
+export interface StoragePressureConfig {
+  enabled?: boolean;
+  /** React when device free space drops below this. Default 1 GiB. */
+  thresholdBytes?: number;
+  /** Evict until the device has at least this much free. Default 2 GiB. */
+  targetFreeBytes?: number;
+  /** Never shrink the cache below this. Default 10 MiB. */
+  minBudgetBytes?: number;
+  /**
+   * Per-round eviction cap: `'gentle'` (25% of the cache), `'moderate'`
+   * (50%, default), `'aggressive'` (everything above `minBudgetBytes`).
+   */
+  aggressiveness?: 'gentle' | 'moderate' | 'aggressive';
+  /** At most one eviction round per this many ms. Default 60000. */
+  cooldownMs?: number;
+}
+
+export interface VideoChunkingConfig {
+  enabled?: boolean;
+  chunkSizeBytes?: number;
+  defaultEvictionGranularity?: string;
+  /**
+   * Cache-level default physical storage shape for single-source video:
+   * `'sparse'` (default — one file, chunk eviction is index-only) or
+   * `'segmented'` (fixed-size segment files, chunk eviction reclaims real disk
+   * per segment). Per-session `StreamingSessionOptions.videoStorageMode` wins.
+   */
+  defaultStorageMode?: 'sparse' | 'segmented';
+  /**
+   * Segment-file size in bytes for `'segmented'` storage; omitted/0 = use
+   * `chunkSizeBytes` (one segment file per eviction chunk).
+   */
+  segmentSizeBytes?: number;
+}
+
+/**
+ * Cache-level default streaming behaviour, applied when the matching
+ * `StreamingSessionOptions` field is left unset. Mirrors the web
+ * `MediaCacheConfig.videoPrefetch`.
+ */
+export interface VideoPrefetchConfig {
+  /** Default sequential head-first (`'progressive'`) vs whole-file (`'full'`). Default: `'progressive'`. */
+  downloadMode?: 'progressive' | 'full';
+  /** One-shot head warm in bytes. `0` = none. Wins over `prefetchSeconds`. */
+  prefetchBytes?: number;
+  /** One-shot head warm in seconds. `0` = none. Ignored when `prefetchBytes` > 0. */
+  prefetchSeconds?: number;
+  /** Sliding window kept buffered AHEAD of the playhead, in SECONDS. `0` = native default (10s). */
+  fetchAheadSeconds?: number;
+}
+
+export interface VideoSource {
+  uri: string;
+  type?: string;
+  headers?: Record<string, string>;
+}
+
+export type DownloadMode = 'progressive' | 'full';
+
+export interface StreamingSessionInfo {
+  sessionId: number;
+  key: string;
+}
+
+/**
+ * Handle returned by {@link MediaCache.stream} — the native counterpart of the
+ * web `cache.stream()` `StreamHandle`. Wraps a live streaming session and
+ * exposes the same query/control surface: inspect what's cached
+ * ({@link getBufferedRanges}/{@link getTotalSize}), extend the warm
+ * ({@link requestRange}), back off ({@link cancel}, progressive mode), and tear
+ * down ({@link destroy}). Unlike web there is no `attach(video)` — the native
+ * video components own playback and resume from this session's cached bytes.
+ */
+export interface StreamHandle {
+  readonly sessionId: number;
+  readonly key: string;
+  getBufferedRanges(): Promise<ByteRange[]>;
+  getTotalSize(): Promise<number>;
+  requestRange(start: number, end: number): void;
+  /** Signal the player has enough buffered; cancels active downloads (progressive). */
+  cancel(): void;
+  destroy(): Promise<void>;
+}
+
+/**
+ * Per-request options for {@link MediaCache.createStreamingSession} — the same
+ * `GetOptions` set used by `get()` (strategy/ttl/tags/headers/priority/retry/
+ * pinned/resolveSignedUrl/...), making the streamed video a first-class cache
+ * entry, plus an optional per-call eviction granularity.
+ */
+export interface StreamingSessionOptions extends GetOptions {
+  /**
+   * Sequential head-first (`'progressive'`) vs whole-file (`'full'`) download.
+   * Defaults to `'progressive'`. Mirrors web `StreamOptions.downloadMode`.
+   */
+  downloadMode?: DownloadMode;
+  /**
+   * Sliding fetch-ahead window kept buffered AHEAD of the playhead, in
+   * **seconds**. Distinct from the one-shot head warm
+   * `prefetchBytes`/`prefetchSeconds`. Omitted = platform default (10s).
+   * Mirrors web `StreamOptions.fetchAheadSeconds`.
+   */
+  fetchAheadSeconds?: number;
+  /**
+   * Per-call eviction granularity override:
+   * - `'chunk'` — reclaim individual chunks under disk pressure.
+   * - `'video'` — evict the whole video as one unit.
+   * Empty/undefined inherits the cache-level `videoChunking` default.
+   */
+  evictionGranularity?: 'chunk' | 'video';
+  /**
+   * Initial head-prefetch warmed at session creation, mirroring web
+   * `cache.stream()`'s `prefetchBytes`/`prefetchSeconds`. Omitted/0 = no
+   * per-session prefetch → fall back to the cache-level video prefetch
+   * defaults. Explicit `prefetchBytes` wins over `prefetchSeconds`; seconds
+   * are resolved natively (probe + moov) so they work even on a cold cache.
+   */
+  prefetchBytes?: number;
+  prefetchSeconds?: number;
+  /**
+   * Per-session physical storage shape override (`'sparse'` | `'segmented'`).
+   * Omitted = inherit the cache-level `videoChunking.defaultStorageMode`.
+   * `'segmented'` stores the video as fixed-size segment files so chunk
+   * eviction reclaims real disk per segment. Mirrors the web
+   * `StreamOptions.videoStorageMode`.
+   */
+  videoStorageMode?: 'sparse' | 'segmented';
+  /**
+   * Rendition / bitrate selection for adaptive (HLS/DASH) sources — caps player
+   * ABR (ExoPlayer `setMaxVideoBitrate` / AVPlayer `preferredPeakBitRate`).
+   * `'highest'`/`'auto'` (default) = uncapped; `'lowest'`; or a bits/sec cap
+   * (`'2500000'`/`'2500k'`/`'2.5M'`). No-op for a progressive source. Mirrors web
+   * `StreamOptions.bitrate`.
+   */
+  bitrate?: string;
+}
+
+/** Serialized config passed to the native create() call. */
+export interface NativeCreateConfig {
+  name: string;
+  location: string;
+  basePath?: string;
+  maxSizeBytes: number;
+  defaultStrategy: number;
+  defaultTTL: number;
+  maxConcurrentDownloads: number;
+  cleanupIntervalMs: number;
+  downloadProgressIntervalMs: number;
+  downloadProgressMinBytes: number;
+  cacheProgressIntervalMs: number;
+  cacheProgressMinBytes: number;
+  debug: boolean;
+  /**
+   * JSON-serialised {@link RetryConfig}. `null` / undefined = native defaults.
+   * Keeps the bridge payload small and lets the native core own the parse step.
+   */
+  retryConfigJson: string | null;
+  evictionPolicy: string | { type: string; [param: string]: number | string | boolean };
+  decayHalfLifeMs: number;
+  sizeWeight: number;
+  ageWeight: number;
+  proactiveSweepEnabled: boolean;
+  proactiveSweepTargetPct: number;
+  proactiveSweepIntervalHours: number;
+  idleDecayEnabled: boolean;
+  idleDecayHalfLifeDays: number;
+  idleDecayMinBudgetBytes: number;
+  idleDecaySweepIntervalHours: number;
+  includeQueryString: boolean;
+  /**
+   * Stale-if-error window, C-ABI encoded: `-1` = unlimited (default),
+   * `0` = never, `>0` = seconds past expiry.
+   */
+  staleIfError: number;
+  /** Storage layout — string form of `MediaCacheConfig.layout`. */
+  layout: 'mirror' | 'flat' | 'hashed';
+  /** Cache-level default naming strategy. */
+  defaultNaming: 'original' | 'uuid' | 'custom';
+  ignoreServerHeaders: boolean;
+  videoChunkingEnabled: boolean;
+  videoChunkSizeBytes: number;
+  videoChunkDefaultEvictionGranularity: string;
+  videoDefaultStorageMode: string;
+  videoSegmentSizeBytes: number;
+  videoPrefetchBytes: number;
+  videoPrefetchSeconds: number;
+  videoFetchAheadSeconds: number;
+  videoDefaultDownloadMode: string;
+  /** Plugins, serialized as an array of `{ type, ...scalarParams }` objects.
+   *  Only string factory names + scalar config values cross the bridge. */
+  plugins: Array<{ type: string; [param: string]: number | string | boolean }>;
+  /** Pluggable storage/index backends (design §11). Type names select a native
+   *  factory ('sqlite' or an app-registered C++ type); the *ConfigJson is a JSON
+   *  object string of scalar params (null when none). Only a name + scalars
+   *  cross the bridge — never bytes. */
+  storageAdapterType: string | null;
+  storageAdapterConfigJson: string | null;
+  indexAdapterType: string | null;
+  indexAdapterConfigJson: string | null;
+  /** Index write cadence (canonical JSON shape parsed natively). Null = defaults. */
+  indexPersistence: {
+    mode: string;
+    debounceMs: number;
+    maxDelayMs: number;
+    maxBatch: number;
+  } | null;
+  /** Cross-realm index coherence (canonical JSON shape). Null = off. */
+  indexCoherence: {
+    shared: boolean;
+    readThrough: boolean;
+    staleMs: number;
+  } | null;
+  /** Storage-pressure eviction (canonical JSON shape). Null = disabled. */
+  storagePressure: {
+    enabled: boolean;
+    thresholdBytes: number;
+    targetFreeBytes: number;
+    minBudgetBytes: number;
+    aggressiveness: string;
+    cooldownMs: number;
+  } | null;
+}
+
+/**
+ * Low-level NativeModule / TurboModule bridge contract.
+ * All methods take an instanceId as the first argument to identify which
+ * cache instance to operate on.
+ *
+ * Every method that previously blocked the JS thread is now Promise-based.
+ * Fire-and-forget commands remain void.
+ */
+export interface NativeMediaCache {
+  create(config: NativeCreateConfig): Promise<number>;
+  destroy(instanceId: number): Promise<void>;
+
+  /**
+   * Installs the JSI fast path for `CachedMedia` body methods. Synchronous;
+   * may be absent on old-arch / pre-3.x builds, in which case JS body methods
+   * fall back to `fetch(src)`. See {@link tryInstallJSI}.
+   */
+  installJSI?: () => boolean;
+
+  /**
+   * Bridge fallback for body-method reads when JSI isn't available.
+   * Returns the cached entry's bytes as a base64 string. Optional because
+   * older native module builds (or non-RN test mocks) may not implement it.
+   * See {@link readCachedBytes} for the priority chain.
+   */
+  readBytes?: (instanceId: number, key: string) => Promise<string>;
+
+  get(instanceId: number, url: string, options: Record<string, unknown>): Promise<CachedMediaWire | null>;
+  /**
+   * Insert a fully-formed blob into the cache. `dataBase64` is the raw
+   * bytes encoded as base64 — keeping the bridge payload language-neutral
+   * across new arch (TurboModule) and old arch (legacy bridge). `url` may
+   * be null for URL-less puts (in which case `options.cacheKey` is
+   * required). Returns the canonical cache key on success.
+   */
+  put(
+    instanceId: number,
+    url: string | null,
+    dataBase64: string,
+    options: Record<string, unknown>,
+  ): Promise<string>;
+  /**
+   * File-install variant of {@link put}. Adopts an existing on-disk file
+   * at `srcPath` rather than transferring bytes across the bridge. Native
+   * either renames the file into the cache (`move = true`; `rename(2)`,
+   * atomic on same FS, copy + unlink across FS) or copies it.
+   */
+  putFromPath(
+    instanceId: number,
+    url: string | null,
+    srcPath: string,
+    move: boolean,
+    options: Record<string, unknown>,
+  ): Promise<string>;
+  has(instanceId: number, key: string): Promise<boolean>;
+  invalidate(instanceId: number, key: string): Promise<void>;
+  pin(instanceId: number, key: string): Promise<void>;
+  unpin(instanceId: number, key: string): Promise<void>;
+  /** Flush coalesced index changes to the backing store now (§5.6). */
+  flushIndex(instanceId: number): Promise<void>;
+  /**
+   * Push a storage-pressure check. `deviceFreeBytes < 0` = let the native
+   * layer measure free space itself; `signalled` = the host has its own
+   * authoritative low-storage signal (bypasses the threshold gate). Returns
+   * bytes evicted (0 unless `storagePressure.enabled`).
+   */
+  checkStoragePressure(
+    instanceId: number,
+    deviceFreeBytes: number,
+    signalled: boolean,
+  ): Promise<number>;
+  invalidateByTag(instanceId: number, tag: string): Promise<number>;
+  clear(instanceId: number): Promise<void>;
+  stats(instanceId: number): Promise<CacheStats>;
+  metrics(instanceId: number): Promise<CacheMetrics>;
+  resetMetrics(instanceId: number): Promise<void>;
+  listAll(instanceId: number): Promise<CacheEntry[]>;
+  getEntry(instanceId: number, key: string): Promise<CacheEntry | null>;
+  listChunks(instanceId: number, key: string): Promise<CacheEntry[]>;
+  setEvictionGranularity(instanceId: number, key: string, granularity: string): Promise<void>;
+  sync(instanceId: number, removeOrphans: boolean): Promise<SyncResult>;
+  cancelDownload(instanceId: number, key: string): Promise<void>;
+  cancelAllDownloads(instanceId: number): Promise<void>;
+  /**
+   * Reprioritise an in-flight download (added with the unified
+   * `Handle` API). No-op if the key has no in-flight download.
+   * Optional in the runtime type so older native modules without
+   * the symbol don't trip a hard crash — the JS `Handle.setPriority`
+   * silently no-ops when this is missing.
+   */
+  setPriority?(instanceId: number, key: string, priority: number): Promise<void>;
+  /**
+   * Resolve the cache key for `(url, options)` *without* dispatching
+   * a fetch. Optional for the same reason as `setPriority` — JS falls
+   * back to URL-as-key when the bridge is older than the Handle API.
+   */
+  resolveCacheKey?(instanceId: number, url: string, options: Record<string, unknown>): Promise<string>;
+  createVideoSource(instanceId: number, key: string, url: string): Promise<VideoSource>;
+  on(instanceId: number, eventType: number): Promise<number>;
+  removeListener(instanceId: number, id: number): void;
+
+  /**
+   * Retune the *producer* cadence of a progress event stream (design §10).
+   * `kind` selects the stream (`0` = downloadProgress, `1` = cacheProgress),
+   * `key` is the cache key or `"*"` for a global floor, `intervalMs` is the
+   * resolved emit interval and `minBytes` the resolved byte-advance (`-1`
+   * inherits the configured default). Fire-and-forget. Optional so older native
+   * module builds (without cadence support) degrade gracefully — the JS layer
+   * calls it through `?.` and the per-subscriber JS throttle still applies.
+   */
+  setProgressCadence?(instanceId: number, kind: number, key: string, intervalMs: number, minBytes: number): void;
+  /** Remove a cadence override set via {@link setProgressCadence}; relaxes to the default. */
+  clearProgressCadence?(instanceId: number, kind: number, key: string): void;
+
+  createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: number): Promise<number>;
+  createStreamingSessionWithOptions(instanceId: number, key: string, url: string, downloadMode: number, options: Record<string, unknown>): Promise<number>;
+  /**
+   * Feed-style stream prefetch (native analogue of web `cache.stream()` without
+   * `attach()`): registers `key` as a first-class entry and warms just its head,
+   * then forgets it — no session handle is returned. Optional so older native
+   * modules without the symbol degrade gracefully.
+   */
+  prefetchStream?(instanceId: number, key: string, url: string, bytes: number, seconds: number, options: Record<string, unknown>): Promise<void>;
+  destroyStreamingSession(instanceId: number, sessionId: number): Promise<void>;
+  getBufferedRanges(instanceId: number, key: string): Promise<ByteRange[]>;
+  getTotalSize(instanceId: number, key: string): Promise<number>;
+  requestRange(instanceId: number, sessionId: number, start: number, end: number): void;
+  sessionPlayerIdle(instanceId: number, sessionId: number): void;
+
+  // ── Byte-range read + composite members (base64 bridge fallback path) ──
+  // Optional so older native modules without the symbols degrade gracefully;
+  // the new-arch JSI host fns (`__mc_readRange` / `__mc_compositeReadMember` /
+  // `__mc_compositeWriteMember`) are the zero-copy fast path checked first.
+
+  /** Base64 bytes of `[start,end)` from `key`, or `""` when not fully present. */
+  readRange?(instanceId: number, key: string, start: number, end: number): Promise<string>;
+  compositeWriteMember?(
+    instanceId: number,
+    parentKey: string,
+    memberId: string,
+    dataBase64: string,
+    ttlSec: number,
+  ): Promise<void>;
+  /** Base64 member bytes, or `""` when unknown / not fully present. */
+  compositeReadMember?(instanceId: number, parentKey: string, memberId: string): Promise<string>;
+  compositeHasMember?(instanceId: number, parentKey: string, memberId: string): Promise<boolean>;
+  compositeListMembers?(instanceId: number, parentKey: string): Promise<CompositeMemberInfo[]>;
+  compositeEvictMember?(instanceId: number, parentKey: string, memberId: string): Promise<void>;
+  // Layer-1 offset chunks. Optional so older native modules degrade gracefully.
+  compositeWriteChunk?(instanceId: number, key: string, offset: number, dataBase64: string): Promise<void>;
+  /** Base64 bytes of `[offset, offset+length)`, or `""` when not fully present. */
+  compositeReadChunk?(instanceId: number, key: string, offset: number, length: number): Promise<string>;
+  /** Flat `[start0, end0, start1, end1, …]` of cached byte ranges. */
+  compositeGetRanges?(instanceId: number, key: string): Promise<number[]>;
+  compositeEvictChunk?(instanceId: number, key: string, offset: number, length: number): Promise<void>;
+
+  // ── Per-video member store (stateful native handle) ──
+  // Optional so older native modules without the symbols degrade gracefully.
+  // `config.hasResolver` tells native to install the native→JS signed-URL
+  // resolver round-trip (emits a `MediaCacheSignedUrlRequest` event keyed by
+  // `{instanceId, storeId, requestId}`; JS replies via `resolveSignedUrlReply`
+  // / `resolveSignedUrlReplyError`). All binary payloads cross as base64.
+
+  /** Create a native member store; resolves with its `storeId`. */
+  createVideoMemberStore?(instanceId: number, config: Record<string, unknown>): Promise<number>;
+  destroyVideoMemberStore?(instanceId: number, storeId: number): Promise<void>;
+  videoMemberNote?(instanceId: number, storeId: number, url: string, isManifest: boolean): Promise<void>;
+  videoMemberParentKey?(instanceId: number, storeId: number): Promise<string>;
+  /** `rangeStart`/`rangeEnd` of `-1` mean "no range". */
+  videoMemberMemberId?(instanceId: number, storeId: number, url: string, rangeStart: number, rangeEnd: number): Promise<string>;
+  /** Base64 member bytes, or `""` on miss / strategy gate. */
+  videoMemberRead?(instanceId: number, storeId: number, url: string, rangeStart: number, rangeEnd: number): Promise<string>;
+  videoMemberWrite?(instanceId: number, storeId: number, url: string, dataBase64: string, kind: number, rangeStart: number, rangeEnd: number): Promise<void>;
+  /** Base64 fetched/served member bytes. Rejects on cache-only miss / net error. */
+  videoMemberFetchThrough?(instanceId: number, storeId: number, url: string, kind: number, rangeStart: number, rangeEnd: number): Promise<string>;
+  videoMemberSignUrl?(instanceId: number, storeId: number, url: string, forceRefresh: boolean): Promise<string>;
+  videoMemberInvalidateSignedUrl?(instanceId: number, storeId: number, url: string): Promise<void>;
+  /** Warm a section of an HLS/DASH video natively; bytes never cross the bridge. */
+  warmVideoSection?(
+    instanceId: number,
+    storeId: number,
+    manifestUrl: string,
+    fromSec: number,
+    toSec: number,
+    variantPreference: number,
+    maxBitrate: number,
+  ): Promise<{ membersWarmed: number; membersFailed: number }>;
+
+  // Signed-URL resolver round-trip replies (native waits on these).
+  resolveSignedUrlReply?(instanceId: number, requestId: number, url: string, expiresAtMs: number): void;
+  resolveSignedUrlReplyError?(instanceId: number, requestId: number, message: string): void;
+}

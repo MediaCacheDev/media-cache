@@ -93,9 +93,9 @@ test-app-flutter/web/
 test-app-flutter/test/
 
 # React Native
-media-cache-react-native/android/build/
-media-cache-react-native/ios/build/
-media-cache-react-native/ios/Pods/
+js/react-native/android/build/
+js/react-native/ios/build/
+js/react-native/ios/Pods/
 test-app-rn/.expo/
 test-app-rn/android/app/debug.keystore
 test-app-rn/android/.gradle/
@@ -107,8 +107,8 @@ test-app-rn/ios/Pods/
 test-app-rn/ios/MediaCacheDemo.xcworkspace/
 
 # Capacitor / Ionic
-media-cache-capacitor/dist/
-media-cache-capacitor/node_modules/
+js/capacitor/dist/
+js/capacitor/node_modules/
 test-app-ionic/node_modules/
 test-app-ionic/dist/
 test-app-ionic/android/app/build/

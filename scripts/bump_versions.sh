@@ -21,16 +21,16 @@
 # ──────────────────────────────────────────────────────────────
 #   Package.swift                                                  ← MEDIA_CACHE_NATIVE_VERSION
 #   MediaCacheKit/MediaCacheKit.podspec                            ← MEDIA_CACHE_NATIVE_VERSION
-#   media-cache-react-native/media-cache-react-native.podspec      ← MEDIA_CACHE_RN_VERSION
+#   js/react-native/media-cache-react-native.podspec      ← MEDIA_CACHE_RN_VERSION
 #   media_cache/ios/media_cache.podspec            ← MEDIA_CACHE_FLUTTER_VERSION
 #   media_cache/pubspec.yaml                               ← MEDIA_CACHE_FLUTTER_VERSION
 #   media_cache_video_player/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_VERSION
 #   media_cache_video_player_android/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
 #   media_cache_video_player_avfoundation/pubspec.yaml                  ← MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
 #   media-cache-android/build.gradle                                ← MEDIA_CACHE_NATIVE_VERSION
-#   packages/media-cache/package.json                              ← MEDIA_CACHE_JS_VERSION
-#   media-cache-react-native/package.json                          ← MEDIA_CACHE_RN_VERSION
-#   media-cache-capacitor/package.json                             ← MEDIA_CACHE_CAPACITOR_VERSION
+#   js/core/package.json                              ← MEDIA_CACHE_JS_VERSION
+#   js/react-native/package.json                          ← MEDIA_CACHE_RN_VERSION
+#   js/capacitor/package.json                             ← MEDIA_CACHE_CAPACITOR_VERSION
 #                                                                    (also drives MediaCacheCapacitor.podspec
 #                                                                     which reads version from package.json)
 #   Makefile                                                       ← MEDIA_CACHE_JS_VERSION + RN + CAPACITOR
@@ -202,7 +202,7 @@ write_inplace "MediaCacheKit/MediaCacheKit.podspec" \
   "^  s\.version          = '$MEDIA_CACHE_NATIVE_VERSION'$" \
   "s|^  s\.version          = '.*'\$|  s.version          = '$MEDIA_CACHE_NATIVE_VERSION'|"
 
-write_inplace "media-cache-react-native/media-cache-react-native.podspec" \
+write_inplace "js/react-native/media-cache-react-native.podspec" \
   "media-cache-react-native s.version → $MEDIA_CACHE_RN_VERSION" \
   "^  s\.version      = \"$MEDIA_CACHE_RN_VERSION\"$" \
   "s|^  s\.version      = \".*\"\$|  s.version      = \"$MEDIA_CACHE_RN_VERSION\"|"
@@ -239,9 +239,9 @@ write_inplace "media-cache-android/build.gradle" \
 
 # ── 5. JS package.json files ─────────────────────────────────────────
 
-bump_pkg_json "packages/media-cache/package.json"     "$MEDIA_CACHE_JS_VERSION"        "media-cache (JS core)"
-bump_pkg_json "media-cache-react-native/package.json" "$MEDIA_CACHE_RN_VERSION"        "media-cache-react-native"
-bump_pkg_json "media-cache-capacitor/package.json"    "$MEDIA_CACHE_CAPACITOR_VERSION" "media-cache-capacitor"
+bump_pkg_json "js/core/package.json"     "$MEDIA_CACHE_JS_VERSION"        "media-cache (JS core)"
+bump_pkg_json "js/react-native/package.json" "$MEDIA_CACHE_RN_VERSION"        "media-cache-react-native"
+bump_pkg_json "js/capacitor/package.json"    "$MEDIA_CACHE_CAPACITOR_VERSION" "media-cache-capacitor"
 
 # ── 6. Makefile constants ────────────────────────────────────────────
 

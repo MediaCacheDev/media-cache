@@ -1,0 +1,60 @@
+{
+  "name": "media-cache-react-native",
+  "version": "1.0.0",
+  "description": "React Native bindings for libmediacache — native media caching for iOS and Android",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "react-native": "src/index.ts",
+  "browser": "src/index.web.ts",
+  "files": [
+    "src/",
+    "cpp/",
+    "android/src/",
+    "android/build.gradle",
+    "ios/",
+    "media-cache-react-native.podspec",
+    "react-native.config.js"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "Daniel Kasprowicz",
+    "email": "9932671+danielkpl2@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/danielkpl2/media-cache/tree/main/js/react-native",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/danielkpl2/media-cache.git",
+    "directory": "js/react-native"
+  },
+  "bugs": {
+    "url": "https://github.com/danielkpl2/media-cache/issues"
+  },
+  "peerDependencies": {
+    "media-cache": ">=0.1.0",
+    "react": ">=18.0.0",
+    "react-native": ">=0.71.0"
+  },
+  "peerDependenciesMeta": {
+    "media-cache": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "codegenConfig": {
+    "name": "MediaCacheNativeSpec",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "dev.mediacache.reactnative"
+    }
+  },
+  "devDependencies": {
+    "media-cache": "workspace:*",
+    "react": "^18.0.0",
+    "react-native": "^0.74.0",
+    "typescript": "^5.0.0",
+    "vitest": "^3.0.0"
+  }
+}

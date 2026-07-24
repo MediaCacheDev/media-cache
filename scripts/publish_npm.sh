@@ -154,8 +154,8 @@ pnpm install --frozen-lockfile=false --silent
 # via tsc + rollup → dist/ ; media-cache-react-native ships src/
 # directly, so there's no build step (its package.json `main` /
 # `react-native` fields point at `src/index.ts`).
-( cd packages/media-cache && pnpm run build )
-( cd media-cache-capacitor && pnpm run build )
+( cd js/core && pnpm run build )
+( cd js/capacitor && pnpm run build )
 
 # ── Helpers ─────────────────────────────────────────────────────────
 
@@ -243,21 +243,21 @@ publish_one() {
 echo ""
 echo "🚀  Publishing to npm in dependency order..."
 
-publish_one packages/media-cache     "$MEDIA_CACHE_JS_VERSION"
+publish_one js/core     "$MEDIA_CACHE_JS_VERSION"
 [ "$DRY_RUN" -eq 0 ] && wait_for_npm_index "media-cache" "$MEDIA_CACHE_JS_VERSION"
 
 # These two are independent of each other but both peerDep `media-cache`,
 # so they can run in parallel-ish — we just publish sequentially for
 # simpler error attribution.
-publish_one media-cache-react-native "$MEDIA_CACHE_RN_VERSION"
-publish_one media-cache-capacitor    "$MEDIA_CACHE_CAPACITOR_VERSION"
+publish_one js/react-native "$MEDIA_CACHE_RN_VERSION"
+publish_one js/capacitor    "$MEDIA_CACHE_CAPACITOR_VERSION"
 
 # ── Summary ─────────────────────────────────────────────────────────
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo ""
   echo "🟡  --dry-run complete. No artifacts uploaded."
-  echo "   Tarballs would be: $(ls packages/media-cache/*.tgz media-cache-react-native/*.tgz media-cache-capacitor/*.tgz 2>/dev/null || echo '<not packed>')"
+  echo "   Tarballs would be: $(ls js/core/*.tgz js/react-native/*.tgz js/capacitor/*.tgz 2>/dev/null || echo '<not packed>')"
   exit 0
 fi
 

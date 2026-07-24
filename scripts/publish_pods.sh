@@ -240,8 +240,8 @@ echo "📝  Wrote $PODSPECS_DIR/{CMediaCache,MediaCacheKit}.podspec"
 LINT_SPECS=(
   "$PODSPECS_DIR/CMediaCache.podspec"
   "$PODSPECS_DIR/MediaCacheKit.podspec"
-  "$REPO_ROOT/media-cache-react-native/media-cache-react-native.podspec"
-  "$REPO_ROOT/media-cache-capacitor/MediaCacheCapacitor.podspec"
+  "$REPO_ROOT/js/react-native/media-cache-react-native.podspec"
+  "$REPO_ROOT/js/capacitor/MediaCacheCapacitor.podspec"
 )
 
 echo ""
@@ -271,8 +271,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "  Manually push when ready:"
   echo "    pod trunk push $PODSPECS_DIR/CMediaCache.podspec --allow-warnings --synchronous"
   echo "    pod trunk push $PODSPECS_DIR/MediaCacheKit.podspec --allow-warnings --synchronous"
-  echo "    pod trunk push media-cache-react-native/media-cache-react-native.podspec --allow-warnings"
-  echo "    pod trunk push media-cache-capacitor/MediaCacheCapacitor.podspec --allow-warnings"
+  echo "    pod trunk push js/react-native/media-cache-react-native.podspec --allow-warnings"
+  echo "    pod trunk push js/capacitor/MediaCacheCapacitor.podspec --allow-warnings"
   echo "    pod trunk push media_cache/ios/media_cache.podspec --allow-warnings"
   exit 0
 fi
@@ -343,11 +343,11 @@ else push_pod_retrying "$PODSPECS_DIR/MediaCacheKit.podspec"
 fi
 
 if skip media-cache-react-native; then echo "↪️  skip media-cache-react-native"
-else push_pod_retrying "$REPO_ROOT/media-cache-react-native/media-cache-react-native.podspec"
+else push_pod_retrying "$REPO_ROOT/js/react-native/media-cache-react-native.podspec"
 fi
 
 if skip MediaCacheCapacitor; then echo "↪️  skip MediaCacheCapacitor"
-else push_pod_retrying "$REPO_ROOT/media-cache-capacitor/MediaCacheCapacitor.podspec"
+else push_pod_retrying "$REPO_ROOT/js/capacitor/MediaCacheCapacitor.podspec"
 fi
 
 # ── Summary ─────────────────────────────────────────────────────────

@@ -29,9 +29,9 @@
 # Maintenance:
 #   make sync-cpp             # copy libmediacache C++ sources to all SDK targets
 #   make verify-tester-plugins # sanity-check tester-plugins symlinks in every test app
-#   make pack-core            # build + npm pack media-cache              → packages/media-cache/*.tgz
-#   make pack-rn              # npm pack media-cache-react-native         → media-cache-react-native/*.tgz
-#   make pack-capacitor       # build + npm pack media-cache-capacitor    → media-cache-capacitor/*.tgz
+#   make pack-core            # build + npm pack media-cache              → js/core/*.tgz
+#   make pack-rn              # npm pack media-cache-react-native         → js/react-native/*.tgz
+#   make pack-capacitor       # build + npm pack media-cache-capacitor    → js/capacitor/*.tgz
 #   make pack-all             # all three of the above
 #   make install-test-app-rn      # pack-core + pack-rn + npm install <tgz> in test-app-rn
 #   make install-test-app-ionic   # pack-core + pack-capacitor + npm install <tgz> in test-app-ionic
@@ -161,9 +161,9 @@ QUIET := scripts/quiet-build.sh
 MEDIA_CACHE_VERSION := 1.0.0
 RN_SDK_VERSION      := 1.0.0
 CAPACITOR_VERSION   := 1.0.0
-MEDIA_CACHE_TGZ := packages/media-cache/media-cache-$(MEDIA_CACHE_VERSION).tgz
-RN_SDK_TGZ      := media-cache-react-native/media-cache-react-native-$(RN_SDK_VERSION).tgz
-CAPACITOR_TGZ   := media-cache-capacitor/media-cache-capacitor-$(CAPACITOR_VERSION).tgz
+MEDIA_CACHE_TGZ := js/core/media-cache-$(MEDIA_CACHE_VERSION).tgz
+RN_SDK_TGZ      := js/react-native/media-cache-react-native-$(RN_SDK_VERSION).tgz
+CAPACITOR_TGZ   := js/capacitor/media-cache-capacitor-$(CAPACITOR_VERSION).tgz
 
 # ── JS unit tests (vitest) ────────────────────────────────────
 
@@ -173,7 +173,7 @@ test-js:
 # ── JS browser e2e tests (Playwright) ────────────────────────
 
 test-js-e2e:
-	cd packages/media-cache && pnpm exec playwright test
+	cd js/core && pnpm exec playwright test
 
 # ── C++ unit tests (GTest) ───────────────────────────────────
 
@@ -688,21 +688,21 @@ bump-versions:
 
 pack-core:
 	@echo "📦 Building media-cache (tsup)..."
-	@cd packages/media-cache && pnpm run build >/dev/null
+	@cd js/core && pnpm run build >/dev/null
 	@echo "📦 Packing media-cache → $(MEDIA_CACHE_TGZ)..."
-	@cd packages/media-cache && npm pack --pack-destination . >/dev/null 2>&1
+	@cd js/core && npm pack --pack-destination . >/dev/null 2>&1
 	@echo "✅ $(MEDIA_CACHE_TGZ)"
 
 pack-rn: sync-cpp
 	@echo "📦 Packing media-cache-react-native → $(RN_SDK_TGZ)..."
-	@cd media-cache-react-native && npm pack --pack-destination . >/dev/null 2>&1
+	@cd js/react-native && npm pack --pack-destination . >/dev/null 2>&1
 	@echo "✅ $(RN_SDK_TGZ)"
 
 pack-capacitor:
 	@echo "📦 Building media-cache-capacitor..."
-	@cd media-cache-capacitor && npm run build >/dev/null
+	@cd js/capacitor && pnpm run build >/dev/null
 	@echo "📦 Packing media-cache-capacitor → $(CAPACITOR_TGZ)..."
-	@cd media-cache-capacitor && npm pack --pack-destination . >/dev/null 2>&1
+	@cd js/capacitor && npm pack --pack-destination . >/dev/null 2>&1
 	@echo "✅ $(CAPACITOR_TGZ)"
 
 pack-all: pack-core pack-rn pack-capacitor
@@ -956,14 +956,14 @@ clean:
 	-rm -rf test-app-android/.gradle test-app-android/app/build test-app-android/build
 	-rm -rf test-app-ionic/android/.gradle test-app-ionic/android/app/build test-app-ionic/android/capacitor-cordova-android-plugins/build
 	-rm -rf media-cache-android/build media-cache-android/.cxx
-	-rm -rf media-cache-capacitor/android/build
+	-rm -rf js/capacitor/android/build
 	@# Flutter
 	-rm -rf test-app-flutter/.dart_tool test-app-flutter/build
 	@# Metro / RN cache
 	-rm -rf /tmp/metro-* /tmp/haste-map-*
 	-rm -rf test-app-rn/node_modules/.cache
 	@# RN native module SDK build artifacts
-	-rm -rf media-cache-react-native/android/build
+	-rm -rf js/react-native/android/build
 	@# Generated tarballs from `make pack-*`
 	-rm -f $(MEDIA_CACHE_TGZ) $(RN_SDK_TGZ) $(CAPACITOR_TGZ)
 	@# iOS distribution artifacts (xcframeworks, zips, flat headers)

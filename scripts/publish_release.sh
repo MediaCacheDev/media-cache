@@ -257,16 +257,16 @@ git add \
   versions.env \
   "$PKG_SWIFT" \
   MediaCacheKit/MediaCacheKit.podspec \
-  media-cache-react-native/media-cache-react-native.podspec \
+  js/react-native/media-cache-react-native.podspec \
   media_cache/ios/media_cache.podspec \
   media_cache/pubspec.yaml \
   media_cache_video_player/pubspec.yaml \
   media_cache_video_player_android/pubspec.yaml \
   media_cache_video_player_avfoundation/pubspec.yaml \
   media-cache-android/build.gradle \
-  packages/media-cache/package.json \
-  media-cache-react-native/package.json \
-  media-cache-capacitor/package.json \
+  js/core/package.json \
+  js/react-native/package.json \
+  js/capacitor/package.json \
   Makefile
 
 git commit -m "chore(release): v$VERSION
@@ -413,6 +413,6 @@ echo "    • MediaCacheKit.xcframework.zip ($(du -h "$MCK_ZIP" | cut -f1))"
 echo ""
 echo "  Next:"
 echo "    • CocoaPods:  pod trunk push CMediaCache.podspec && pod trunk push MediaCacheKit.podspec"
-echo "    • npm:        cd packages/media-cache && npm publish"
+echo "    • npm:        cd js/core && npm publish"
 echo "    • Maven:      ./gradlew :media-cache-android:publishToMavenCentral"
 echo "══════════════════════════════════════════════════════════════"

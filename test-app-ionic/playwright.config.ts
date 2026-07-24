@@ -20,7 +20,7 @@
  *      port.
  *
  * The Capacitor app's `vite.config.ts` aliases `media-cache/*` to the
- * local `packages/media-cache/dist`, so this suite always pins to the
+ * local `js/core/dist`, so this suite always pins to the
  * just-built JS core — same model the Maestro flows use after `cap sync`.
  */
 import { defineConfig } from '@playwright/test';
