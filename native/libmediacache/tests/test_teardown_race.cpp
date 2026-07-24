@@ -160,6 +160,65 @@ TEST_F(TeardownRaceTest, DestroyWaitsForInFlightSyncGet) {
     EXPECT_TRUE(destroyDone.load());
 }
 
+// Regression: cancelDownload() must wake a leader parked in `future.get()`.
+//
+// The RN Android e2e case `handle.cancel(): non-blocking, flips status` hung
+// for 30s after the drain barrier landed: `DownloadManager::cancel()` erased
+// the key's inFlight_ entry (dropping the leader's completion callback), so
+// the worker's cancelled-completion fan-out found nothing to call and the
+// leader slept in `future.get()` forever — which Barrier 1 then converted
+// into an indefinite ~MediaCache hang. Pin the fix: cancel while the entry is
+// still QUEUED (worker busy), and the leader must still be completed.
+TEST_F(TeardownRaceTest, CancelQueuedDownloadWakesParkedLeader) {
+    // Single download worker: the first get() occupies it, guaranteeing the
+    // second get()'s queue entry is still queued when the cancel lands.
+    MediaCacheConfig cfg;
+    cfg.basePath = tmpDir.string();
+    cfg.maxCacheSize = 100 * 1024 * 1024;
+    cfg.http = http;
+    cfg.maxConcurrentDownloads = 1;
+    auto cache = std::make_unique<MediaCache>(cfg);
+
+    GetOptions opts;
+    opts.strategy = CacheStrategy::CacheFirst;
+    opts.ignoreServerHeaders = true;
+
+    std::thread occupier([&] {
+        cache->get("https://example.test/occupier.bin", opts);
+    });
+    while (http->requestsReceived.load() == 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    const std::string url = "https://example.test/cancelled.bin";
+    std::atomic<bool> getterReturned{false};
+    std::thread getter([&] {
+        cache->get(url, opts);
+        getterReturned.store(true);
+    });
+
+    // Let the getter enqueue its DownloadRequest and park in future.get().
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_FALSE(getterReturned.load());
+
+    cache->cancelDownload(url);
+
+    // Release the occupier: the worker finishes it, dequeues the cancelled
+    // entry, and must fan the "Cancelled" completion out to the parked leader.
+    http->release();
+
+    for (int i = 0; i < 500 && !getterReturned.load(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    EXPECT_TRUE(getterReturned.load())
+        << "cancelDownload() dropped the leader's completion callback; "
+           "get() never returned (teardown would hang on Barrier 1)";
+
+    occupier.join();
+    getter.join();
+    cache.reset();  // must not hang: no in-flight ops remain
+}
+
 // Barrier 2: destroying the cache while a fire-and-forget prefetch() batch is
 // still running its detached getAsync worker threads must block until those
 // threads drain, then complete cleanly (no use-after-free on the subsystems

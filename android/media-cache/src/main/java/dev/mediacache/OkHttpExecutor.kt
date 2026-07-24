@@ -1,6 +1,7 @@
 package dev.mediacache
 
 import android.util.Log
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -16,31 +17,63 @@ class OkHttpExecutor {
         .followRedirects(true)
         .build()
 
-    private val openStreams = ConcurrentHashMap<Long, Response>()
+    // Every in-flight Call, keyed by an internal id, retained from *before*
+    // `execute()` until the request is fully done. This is what makes cancel
+    // reliable: `cancel(url)` scans these Calls and cancels them directly.
+    //
+    // Why not just scan `client.dispatcher.{queued,running}Calls()`? A
+    // *synchronous* OkHttp Call is removed from the Dispatcher's running list
+    // the instant `execute()` returns the response headers — i.e. before the
+    // body is drained (streaming) or read (`body.bytes()`). So the Dispatcher
+    // scan can only see the connect/header phase; a Call parked reading a
+    // delayed body is invisible to it and would park until the 60s readTimeout.
+    // Holding the Call ourselves closes that window in every phase.
+    private class Holder(val call: Call, val url: String) {
+        @Volatile var response: Response? = null
+    }
+
+    private val inFlight = ConcurrentHashMap<Long, Holder>()
+    private val nextCallId = AtomicLong(1)
+
+    // streamId → callId, so readChunk/closeStream can reach the retained Holder.
+    private val streams = ConcurrentHashMap<Long, Long>()
     private val nextStreamId = AtomicLong(1)
 
     @Suppress("unused") // Called from JNI
     fun execute(url: String, method: String, headers: Map<String, String>): Array<Any?> {
+        val callId = nextCallId.getAndIncrement()
+        val call = client.newCall(buildRequest(url, method, headers))
+        inFlight[callId] = Holder(call, url)
         return try {
-            val request = buildRequest(url, method, headers)
-            val response = client.newCall(request).execute()
+            val response = call.execute()
             val respHeaders = extractHeaders(response)
             val body = response.body?.use { it.bytes() } ?: ByteArray(0)
             arrayOf(Integer.valueOf(response.code), respHeaders, body, null)
         } catch (e: Exception) {
             arrayOf(Integer.valueOf(0), HashMap<String, String>(), ByteArray(0), e.message)
+        } finally {
+            inFlight.remove(callId)
         }
     }
 
     @Suppress("unused") // Called from JNI — opens HTTP connection, returns metadata without reading body
     fun openStream(url: String, method: String, headers: Map<String, String>): Array<Any?> {
+        val callId = nextCallId.getAndIncrement()
+        val call = client.newCall(buildRequest(url, method, headers))
+        val holder = Holder(call, url)
+        // Register BEFORE execute() so a cancel arriving while we're parked
+        // waiting for response headers (e.g. a server-side pre-header delay)
+        // can still abort this Call — it isn't in the Dispatcher's running
+        // list yet from our perspective, and won't be there at all once the
+        // body starts streaming.
+        inFlight[callId] = holder
         return try {
-            val request = buildRequest(url, method, headers)
-            val response = client.newCall(request).execute()
+            val response = call.execute()
+            holder.response = response
             val respHeaders = extractHeaders(response)
             val contentLength = response.body?.contentLength() ?: -1L
             val streamId = nextStreamId.getAndIncrement()
-            openStreams[streamId] = response
+            streams[streamId] = callId
             arrayOf(
                 Integer.valueOf(response.code),
                 respHeaders,
@@ -49,21 +82,28 @@ class OkHttpExecutor {
                 null
             )
         } catch (e: Exception) {
+            inFlight.remove(callId)
             arrayOf(Integer.valueOf(0), HashMap<String, String>(), java.lang.Long.valueOf(-1L), java.lang.Long.valueOf(0L), e.message)
         }
     }
 
     @Suppress("unused") // Called from JNI — reads next chunk from an open stream
     fun readChunk(streamId: Long, maxBytes: Int): ByteArray {
-        val response = openStreams[streamId] ?: return ByteArray(0)
+        val holder = streams[streamId]?.let { inFlight[it] } ?: return ByteArray(0)
+        // A cancel may have landed between chunks; bail before parking on read.
+        if (holder.call.isCanceled()) return ByteArray(0)
         return try {
-            val source = response.body?.source() ?: return ByteArray(0)
+            val source = holder.response?.body?.source() ?: return ByteArray(0)
             val buf = ByteArray(maxBytes)
             val read = source.read(buf, 0, maxBytes)
             if (read <= 0) ByteArray(0)
             else if (read == maxBytes) buf
             else buf.copyOfRange(0, read)
         } catch (e: Exception) {
+            // Includes the "Socket closed" / "Canceled" thrown when cancel(url)
+            // aborts this stream mid-read. Surfaced to the native streaming loop
+            // as an empty chunk (end-of-stream), which unblocks the parked
+            // blocking get() so teardown's drain barrier can proceed.
             Log.w(TAG, "readChunk error for stream $streamId: ${e.message}")
             ByteArray(0)
         }
@@ -71,14 +111,26 @@ class OkHttpExecutor {
 
     @Suppress("unused") // Called from JNI — closes an open stream
     fun closeStream(streamId: Long) {
-        val response = openStreams.remove(streamId)
+        val callId = streams.remove(streamId) ?: return
+        val holder = inFlight.remove(callId)
         try {
-            response?.close()
+            holder?.response?.close()
         } catch (_: Exception) {}
     }
 
     @Suppress("unused") // Called from JNI
     fun cancel(url: String) {
+        // Primary path: cancel the retained Call(s) for this URL directly. This
+        // works in every phase — waiting for headers inside execute(), or
+        // parked in a streaming body read — because we own the Call reference
+        // regardless of where OkHttp's Dispatcher thinks it is.
+        for (holder in inFlight.values) {
+            if (holder.url == url) {
+                try { holder.call.cancel() } catch (_: Exception) {}
+            }
+        }
+        // Belt-and-braces: also sweep the Dispatcher in case a Call was created
+        // by a path that didn't register above (future call sites).
         client.dispatcher.queuedCalls()
             .filter { it.request().url.toString() == url }
             .forEach { it.cancel() }

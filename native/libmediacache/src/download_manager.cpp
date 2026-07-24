@@ -655,21 +655,16 @@ void DownloadManager::cancel(const std::string& key) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
 
-        // Decrement subscribers for all in-flight entries matching this base key.
-        // Erase any whose subscriber count drops to zero.
-        std::string prefix = key + "|";
-        for (auto it = inFlight_.begin(); it != inFlight_.end(); ) {
-            if (it->second.baseKey == key) {
-                it->second.subscribers--;
-                if (it->second.subscribers <= 0) {
-                    it = inFlight_.erase(it);
-                } else {
-                    ++it;
-                }
-            } else {
-                ++it;
-            }
-        }
+        // NOTE: do NOT touch inFlight_ here. Cancelling by base key cancels the
+        // download for *every* subscriber (`cancelled_[key] = true` below is
+        // unconditional), so each registered completion callback must still be
+        // invoked — with the "Cancelled" result — by the worker's cancel paths
+        // (dequeue fast-path / per-iteration gate / mid-stream abort), all of
+        // which fan out through the inFlight_ entry and erase it afterwards.
+        // Erasing the entry here orphaned those callbacks: a leader parked in
+        // `future.get()` inside fetchAndStoreLeader was never woken, which the
+        // ~MediaCache drain barrier then turned into an indefinite teardown
+        // hang (observed as a 30s e2e timeout on handle.cancel()).
 
         cancelled_[key] = true;
         auto it = activeUrls_.find(key);

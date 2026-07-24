@@ -5,6 +5,7 @@
 #include <mediacache/mediacache.h>
 #include <algorithm>
 #include <functional>
+#include <mutex>
 
 // Delegate that forwards each received NSData chunk to a C++ callback,
 // keeping zero bytes buffered in memory beyond the current chunk.
@@ -60,6 +61,23 @@ namespace mediacache {
 
 class URLSessionPlatformHttp : public PlatformHttp {
     NSURLSession* session_;
+    // Every in-flight task, retained from before `[task resume]` until it
+    // completes. This is what makes cancel reliable: the streaming path below
+    // runs each download on its OWN per-call NSURLSession (needed for the
+    // delegate-based chunk callback), so `session_` never owns the streaming
+    // task and cannot cancel it. Holding the task directly lets `cancel(url)`
+    // reach it regardless of which session it belongs to.
+    NSMutableSet<NSURLSessionTask*>* activeTasks_;
+    std::mutex tasksMutex_;
+
+    void trackTask(NSURLSessionTask* task) {
+        std::lock_guard<std::mutex> lk(tasksMutex_);
+        [activeTasks_ addObject:task];
+    }
+    void untrackTask(NSURLSessionTask* task) {
+        std::lock_guard<std::mutex> lk(tasksMutex_);
+        [activeTasks_ removeObject:task];
+    }
 
 public:
     URLSessionPlatformHttp() {
@@ -69,6 +87,7 @@ public:
         config.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
         config.URLCache = nil;
         session_ = [NSURLSession sessionWithConfiguration:config];
+        activeTasks_ = [NSMutableSet set];
     }
 
     ~URLSessionPlatformHttp() override {
@@ -114,8 +133,10 @@ public:
                     }
                     dispatch_semaphore_signal(sem);
                 }];
+            trackTask(task);
             [task resume];
             dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+            untrackTask(task);
 
             return response;
         }
@@ -174,8 +195,10 @@ public:
                                                                    delegateQueue:delegateQueue];
 
             NSURLSessionDataTask* task = [streamSession dataTaskWithRequest:req];
+            trackTask(task);
             [task resume];
             dispatch_semaphore_wait(delegate.completionSemaphore, DISPATCH_TIME_FOREVER);
+            untrackTask(task);
 
             HttpResponse finalResponse;
             finalResponse.statusCode = delegate.statusCode;
@@ -202,16 +225,22 @@ public:
 
     void cancel(const std::string& url) override {
         NSString* nsUrl = @(url.c_str());
-        [session_ getTasksWithCompletionHandler:
-            ^(NSArray<NSURLSessionDataTask*>* dataTasks,
-              NSArray<NSURLSessionUploadTask*>*,
-              NSArray<NSURLSessionDownloadTask*>*) {
-                for (NSURLSessionTask* task in dataTasks) {
-                    if ([task.originalRequest.URL.absoluteString isEqualToString:nsUrl]) {
-                        [task cancel];
-                    }
-                }
-            }];
+        // Primary path: cancel the retained task(s) for this URL directly.
+        // Covers BOTH the shared-session `execute()` tasks and the per-call
+        // streaming sessions used by downloads — a plain `getTasksWith...` on
+        // `session_` would miss every streaming task (they live on their own
+        // session) and is async/best-effort besides. Snapshot under the lock,
+        // then cancel outside it (`-cancel` is non-blocking).
+        NSArray<NSURLSessionTask*>* snapshot;
+        {
+            std::lock_guard<std::mutex> lk(tasksMutex_);
+            snapshot = [activeTasks_ allObjects];
+        }
+        for (NSURLSessionTask* task in snapshot) {
+            if ([task.originalRequest.URL.absoluteString isEqualToString:nsUrl]) {
+                [task cancel];
+            }
+        }
     }
 };
 
