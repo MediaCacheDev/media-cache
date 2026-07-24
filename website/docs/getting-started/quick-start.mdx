@@ -374,7 +374,7 @@ The native backend wraps the same Android (`media-cache-android`) and iOS (`Medi
 | **New Architecture — bridgeless** (Fabric + TurboModules, no `RCTBridge`) | JSI via codegen spec + `CallInvoker`-installed body fast-path | Same TurboModule dispatch as bridge mode. `CachedMedia.data() / .text() / .json()` reads — which need a `jsi::Runtime *` to register a host function — install eagerly from `getTurboModule:` via `params.jsInvoker->invokeAsync` (the only bridgeless-safe path; `RCTBridge.runtime` and `javaScriptContextHolder` are unavailable). Falls back to a base64-encoded TurboModule call (`readBytes`) for the microsecond between module construction and async install landing. |
 | **Old Architecture** (Paper + Bridge) | Async JSON bridge | Falls back to `NativeModules.MediaCacheNative` automatically when TurboModules are unavailable. Body-method fast path uses the synchronous blocking `installJSI()` method to grab `RCTBridge.runtime`. |
 
-No configuration is needed — `media-cache-react-native` checks `TurboModuleRegistry` first and falls back to `NativeModules` transparently. All methods are fully async (Promise-based) on both architectures, so the JS thread is never blocked. Multiple independent cache instances are supported. The body-method fast path is exercised end-to-end by the Detox cases `body methods: actually dispatch through JSI (not fetch fallback)` and `body methods: native bridge fallback path also returns correct bytes` in `test-app-rn/e2e/cache-integration.test.ts`.
+No configuration is needed — `media-cache-react-native` checks `TurboModuleRegistry` first and falls back to `NativeModules` transparently. All methods are fully async (Promise-based) on both architectures, so the JS thread is never blocked. Multiple independent cache instances are supported. The body-method fast path is exercised end-to-end by the Detox cases `body methods: actually dispatch through JSI (not fetch fallback)` and `body methods: native bridge fallback path also returns correct bytes` in `examples/rn/e2e/cache-integration.test.ts`.
 
 ### Installation
 
@@ -455,7 +455,7 @@ export default function App() {
 > guarantees Metro / Hermes never attempt to evaluate browser modules on
 > iOS / Android, and that webpack / vite can split it cleanly on the web
 > side. If you'd rather use a static import, `import { CacheApiStorageAdapter } from "media-cache/web"` at the top of your file works on every
-> bundler we test against — see `test-app-rn` for the require-style
+> bundler we test against — see `examples/rn` for the require-style
 > reference implementation.
 
 > **Storage adapter choice on web.** `CacheApiStorageAdapter` (browser

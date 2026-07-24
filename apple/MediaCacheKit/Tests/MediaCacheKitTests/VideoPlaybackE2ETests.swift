@@ -2,7 +2,7 @@
 // V1 / V3 / V5) — real AVFoundation decode against the Node test-server's
 // ffmpeg fixtures (`make start-test-server`, reached via localhost:4567).
 //
-// The iOS-flavoured mirror of test-app-android's VideoPlaybackE2ETest.kt:
+// The iOS-flavoured mirror of examples/android's VideoPlaybackE2ETest.kt:
 // every test proves *playback liveness* (AVPlayerItem reaches .readyToPlay
 // and the playhead advances without an error) while server-side truth comes
 // from the test-server control plane: `/_counts` (per-URL request counts),

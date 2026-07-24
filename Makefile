@@ -33,8 +33,8 @@
 #   make pack-rn              # npm pack media-cache-react-native         → js/react-native/*.tgz
 #   make pack-capacitor       # build + npm pack media-cache-capacitor    → js/capacitor/*.tgz
 #   make pack-all             # all three of the above
-#   make install-test-app-rn      # pack-core + pack-rn + npm install <tgz> in test-app-rn
-#   make install-test-app-ionic   # pack-core + pack-capacitor + npm install <tgz> in test-app-ionic
+#   make install-test-app-rn      # pack-core + pack-rn + npm install <tgz> in examples/rn
+#   make install-test-app-ionic   # pack-core + pack-capacitor + npm install <tgz> in examples/ionic
 #   make install-test-apps    # both of the above
 #   make reset-rn-metro       # clear Metro / watchman / haste-map caches (fixes TreeFS errors)
 #   make clean                # wipe all build caches (iOS, Android, C++, Flutter)
@@ -67,7 +67,7 @@
 #   To watch a build live while it's running:   tail -f .build-logs/<step>.log
 #
 # Prerequisites:
-#   - Metro bundler running for RN tests (cd test-app-rn && npm start)
+#   - Metro bundler running for RN tests (cd examples/rn && npm start)
 #   - lcov + genhtml for coverage reports (brew install lcov)
 #
 # The emulator/simulator will be auto-launched if not already running.
@@ -348,54 +348,54 @@ sync-cpp:
 # they already live in a single canonical location and every test app
 # just points at it.
 PLUGIN_LINKS := \
-	test-app-ios/DemoPlugins/demo_plugins.cpp \
-	test-app-ios/DemoPlugins/demo_plugins.h \
-	test-app-ios/DemoPlugins/demo_eviction_policies.cpp \
-	test-app-ios/DemoPlugins/demo_eviction_policies.h \
-	test-app-android/app/src/main/cpp/demo_plugins.cpp \
-	test-app-android/app/src/main/cpp/demo_plugins.h \
-	test-app-android/app/src/main/cpp/demo_eviction_policies.cpp \
-	test-app-android/app/src/main/cpp/demo_eviction_policies.h \
-	test-app-rn/ios/DemoPlugins/demo_plugins.cpp \
-	test-app-rn/ios/DemoPlugins/demo_plugins.h \
-	test-app-rn/ios/DemoPlugins/demo_eviction_policies.cpp \
-	test-app-rn/ios/DemoPlugins/demo_eviction_policies.h \
-	test-app-rn/android/app/src/main/cpp/demo_plugins.cpp \
-	test-app-rn/android/app/src/main/cpp/demo_plugins.h \
-	test-app-rn/android/app/src/main/cpp/demo_eviction_policies.cpp \
-	test-app-rn/android/app/src/main/cpp/demo_eviction_policies.h \
-	test-app-flutter/ios/DemoPlugins/demo_plugins.cpp \
-	test-app-flutter/ios/DemoPlugins/demo_plugins.h \
-	test-app-flutter/ios/DemoPlugins/demo_eviction_policies.cpp \
-	test-app-flutter/ios/DemoPlugins/demo_eviction_policies.h \
-	test-app-flutter/android/app/src/main/cpp/demo_plugins.cpp \
-	test-app-flutter/android/app/src/main/cpp/demo_plugins.h \
-	test-app-flutter/android/app/src/main/cpp/demo_eviction_policies.cpp \
-	test-app-flutter/android/app/src/main/cpp/demo_eviction_policies.h \
-	test-app-ionic/ios/DemoPlugins/demo_plugins.cpp \
-	test-app-ionic/ios/DemoPlugins/demo_plugins.h \
-	test-app-ionic/ios/DemoPlugins/demo_eviction_policies.cpp \
-	test-app-ionic/ios/DemoPlugins/demo_eviction_policies.h \
-	test-app-ionic/android/app/src/main/cpp/demo_plugins.cpp \
-	test-app-ionic/android/app/src/main/cpp/demo_plugins.h \
-	test-app-ionic/android/app/src/main/cpp/demo_eviction_policies.cpp \
-	test-app-ionic/android/app/src/main/cpp/demo_eviction_policies.h \
-	test-app-ios/DemoPlugins/sqlite_adapters_example.cpp \
-	test-app-ios/DemoPlugins/sqlite_adapters_example.h \
-	test-app-android/app/src/main/cpp/sqlite_adapters_example.cpp \
-	test-app-android/app/src/main/cpp/sqlite_adapters_example.h \
-	test-app-rn/ios/DemoPlugins/sqlite_adapters_example.cpp \
-	test-app-rn/ios/DemoPlugins/sqlite_adapters_example.h \
-	test-app-rn/android/app/src/main/cpp/sqlite_adapters_example.cpp \
-	test-app-rn/android/app/src/main/cpp/sqlite_adapters_example.h \
-	test-app-flutter/ios/DemoPlugins/sqlite_adapters_example.cpp \
-	test-app-flutter/ios/DemoPlugins/sqlite_adapters_example.h \
-	test-app-flutter/android/app/src/main/cpp/sqlite_adapters_example.cpp \
-	test-app-flutter/android/app/src/main/cpp/sqlite_adapters_example.h \
-	test-app-ionic/ios/DemoPlugins/sqlite_adapters_example.cpp \
-	test-app-ionic/ios/DemoPlugins/sqlite_adapters_example.h \
-	test-app-ionic/android/app/src/main/cpp/sqlite_adapters_example.cpp \
-	test-app-ionic/android/app/src/main/cpp/sqlite_adapters_example.h
+	examples/ios/DemoPlugins/demo_plugins.cpp \
+	examples/ios/DemoPlugins/demo_plugins.h \
+	examples/ios/DemoPlugins/demo_eviction_policies.cpp \
+	examples/ios/DemoPlugins/demo_eviction_policies.h \
+	examples/android/app/src/main/cpp/demo_plugins.cpp \
+	examples/android/app/src/main/cpp/demo_plugins.h \
+	examples/android/app/src/main/cpp/demo_eviction_policies.cpp \
+	examples/android/app/src/main/cpp/demo_eviction_policies.h \
+	examples/rn/ios/DemoPlugins/demo_plugins.cpp \
+	examples/rn/ios/DemoPlugins/demo_plugins.h \
+	examples/rn/ios/DemoPlugins/demo_eviction_policies.cpp \
+	examples/rn/ios/DemoPlugins/demo_eviction_policies.h \
+	examples/rn/android/app/src/main/cpp/demo_plugins.cpp \
+	examples/rn/android/app/src/main/cpp/demo_plugins.h \
+	examples/rn/android/app/src/main/cpp/demo_eviction_policies.cpp \
+	examples/rn/android/app/src/main/cpp/demo_eviction_policies.h \
+	examples/flutter/ios/DemoPlugins/demo_plugins.cpp \
+	examples/flutter/ios/DemoPlugins/demo_plugins.h \
+	examples/flutter/ios/DemoPlugins/demo_eviction_policies.cpp \
+	examples/flutter/ios/DemoPlugins/demo_eviction_policies.h \
+	examples/flutter/android/app/src/main/cpp/demo_plugins.cpp \
+	examples/flutter/android/app/src/main/cpp/demo_plugins.h \
+	examples/flutter/android/app/src/main/cpp/demo_eviction_policies.cpp \
+	examples/flutter/android/app/src/main/cpp/demo_eviction_policies.h \
+	examples/ionic/ios/DemoPlugins/demo_plugins.cpp \
+	examples/ionic/ios/DemoPlugins/demo_plugins.h \
+	examples/ionic/ios/DemoPlugins/demo_eviction_policies.cpp \
+	examples/ionic/ios/DemoPlugins/demo_eviction_policies.h \
+	examples/ionic/android/app/src/main/cpp/demo_plugins.cpp \
+	examples/ionic/android/app/src/main/cpp/demo_plugins.h \
+	examples/ionic/android/app/src/main/cpp/demo_eviction_policies.cpp \
+	examples/ionic/android/app/src/main/cpp/demo_eviction_policies.h \
+	examples/ios/DemoPlugins/sqlite_adapters_example.cpp \
+	examples/ios/DemoPlugins/sqlite_adapters_example.h \
+	examples/android/app/src/main/cpp/sqlite_adapters_example.cpp \
+	examples/android/app/src/main/cpp/sqlite_adapters_example.h \
+	examples/rn/ios/DemoPlugins/sqlite_adapters_example.cpp \
+	examples/rn/ios/DemoPlugins/sqlite_adapters_example.h \
+	examples/rn/android/app/src/main/cpp/sqlite_adapters_example.cpp \
+	examples/rn/android/app/src/main/cpp/sqlite_adapters_example.h \
+	examples/flutter/ios/DemoPlugins/sqlite_adapters_example.cpp \
+	examples/flutter/ios/DemoPlugins/sqlite_adapters_example.h \
+	examples/flutter/android/app/src/main/cpp/sqlite_adapters_example.cpp \
+	examples/flutter/android/app/src/main/cpp/sqlite_adapters_example.h \
+	examples/ionic/ios/DemoPlugins/sqlite_adapters_example.cpp \
+	examples/ionic/ios/DemoPlugins/sqlite_adapters_example.h \
+	examples/ionic/android/app/src/main/cpp/sqlite_adapters_example.cpp \
+	examples/ionic/android/app/src/main/cpp/sqlite_adapters_example.h
 
 # The fetched SQLite amalgamation (sqlite3.{c,h}) is symlinked into the same
 # dirs but is intentionally NOT verified here — those targets live in the
@@ -567,8 +567,8 @@ publish-pub:
 #
 # Pushes every package to its local-registry equivalent. Use this in
 # the dev loop — test apps install by name from these registries (see
-# test-app-rn/.npmrc, test-app-ionic/.npmrc, and the unpub instructions
-# in test-app-flutter/pubspec.yaml). Local mirrors per ecosystem:
+# examples/rn/.npmrc, examples/ionic/.npmrc, and the unpub instructions
+# in examples/flutter/pubspec.yaml). Local mirrors per ecosystem:
 #
 #   SwiftPM      ← path-based binaryTarget in apple/MediaCacheKit/Package.swift
 #                  (in-repo dist/ — already populated by build-xcframework)
@@ -684,7 +684,7 @@ bump-versions:
 # from these tarballs (see install-test-app-* below). This guarantees every consumer
 # install path matches a real `npm install` from a registry — devDeps stripped, only
 # files in `package.json:"files"` shipped, no leaks from the source workspace's
-# node_modules (notably @types/react@19, which clobbers the test-app-rn's React 18).
+# node_modules (notably @types/react@19, which clobbers the examples/rn's React 18).
 
 pack-core:
 	@echo "📦 Building media-cache (tsup)..."
@@ -716,8 +716,8 @@ pack-all: pack-core pack-rn pack-capacitor
 # lockfile.
 
 install-test-app-rn: publish-local-npm
-	@echo "📥 Installing media-cache + media-cache-react-native into test-app-rn from Verdaccio..."
-	@# `npm install` inside test-app-rn reads test-app-rn/.npmrc, which
+	@echo "📥 Installing media-cache + media-cache-react-native into examples/rn from Verdaccio..."
+	@# `npm install` inside examples/rn reads examples/rn/.npmrc, which
 	@# points at the local Verdaccio registry. No tarball paths here —
 	@# packages resolve by name + version range, just like a public
 	@# consumer would write.
@@ -737,32 +737,32 @@ install-test-app-rn: publish-local-npm
 	@# extra `npm install` work per run (Verdaccio is local, no
 	@# network), which is worth it for "republish == reinstall"
 	@# semantics that actually work.
-	@if [ -f test-app-rn/package-lock.json ]; then \
+	@if [ -f examples/rn/package-lock.json ]; then \
 		if grep -q '"resolved":[[:space:]]*"file:.*\(media-cache\|media-cache-react-native\)' \
-			test-app-rn/package-lock.json 2>/dev/null; then \
-			echo "🧹 Legacy file: refs in test-app-rn/package-lock.json — wiping lockfile + node_modules..."; \
-			rm -f test-app-rn/package-lock.json; \
-			rm -rf test-app-rn/node_modules/media-cache test-app-rn/node_modules/media-cache-react-native; \
+			examples/rn/package-lock.json 2>/dev/null; then \
+			echo "🧹 Legacy file: refs in examples/rn/package-lock.json — wiping lockfile + node_modules..."; \
+			rm -f examples/rn/package-lock.json; \
+			rm -rf examples/rn/node_modules/media-cache examples/rn/node_modules/media-cache-react-native; \
 		else \
 			echo "🧹 Invalidating Verdaccio-resolved entries (force re-fetch of republished tarballs)..."; \
-			rm -f test-app-rn/package-lock.json; \
-			rm -rf test-app-rn/node_modules/media-cache test-app-rn/node_modules/media-cache-react-native; \
+			rm -f examples/rn/package-lock.json; \
+			rm -rf examples/rn/node_modules/media-cache examples/rn/node_modules/media-cache-react-native; \
 		fi; \
 	fi
 	@# Drop npm's content-addressed cache for our two packages so it
 	@# can't serve a stale tarball that matches the old integrity hash
 	@# even when the lockfile is gone.
-	@cd test-app-rn && npm cache clean --force media-cache media-cache-react-native >/dev/null 2>&1 || true
-	@cd test-app-rn && npm install --no-audit --no-fund >/dev/null
+	@cd examples/rn && npm cache clean --force media-cache media-cache-react-native >/dev/null 2>&1 || true
+	@cd examples/rn && npm install --no-audit --no-fund >/dev/null
 	@# Metro caches transformer output keyed by `(absolute path, mtime,
 	@# transform options)`. When npm replaces node_modules/<pkg>/, mtime
 	@# updates so the cache is *usually* invalidated — but the
 	@# persistent metro-file-map and watchman state can lag. Cheaper to
 	@# just blow them away than to debug "old JS in fresh IPA" again.
 	@$(MAKE) -s reset-rn-metro
-	@echo "✅ test-app-rn installed (Verdaccio @ http://localhost:4873):"
-	@echo "   • media-cache              → $$(node -e "console.log(require('./test-app-rn/node_modules/media-cache/package.json').version)")"
-	@echo "   • media-cache-react-native → $$(node -e "console.log(require('./test-app-rn/node_modules/media-cache-react-native/package.json').version)")"
+	@echo "✅ examples/rn installed (Verdaccio @ http://localhost:4873):"
+	@echo "   • media-cache              → $$(node -e "console.log(require('./examples/rn/node_modules/media-cache/package.json').version)")"
+	@echo "   • media-cache-react-native → $$(node -e "console.log(require('./examples/rn/node_modules/media-cache-react-native/package.json').version)")"
 
 # Clears Metro / watchman / metro-file-map disk caches.
 #
@@ -782,28 +782,28 @@ install-test-app-rn: publish-local-npm
 # stale JS, run this target, then restart `npm start` yourself.
 reset-rn-metro:
 	@echo "🧹 Resetting Metro / watchman / metro-file-map disk caches..."
-	@rm -rf test-app-rn/node_modules/.cache
+	@rm -rf examples/rn/node_modules/.cache
 	@rm -rf /tmp/metro-* /tmp/haste-map-* 2>/dev/null || true
 	@command -v watchman >/dev/null 2>&1 && watchman watch-del-all >/dev/null 2>&1 || true
 	@echo "✅ Disk caches cleared. If Metro is currently running, stop it and"
-	@echo "   restart \`cd test-app-rn && npm start\` to rebuild the file map."
+	@echo "   restart \`cd examples/rn && npm start\` to rebuild the file map."
 
 install-test-app-ionic: publish-local-npm
-	@echo "📥 Installing media-cache + media-cache-capacitor into test-app-ionic from Verdaccio..."
+	@echo "📥 Installing media-cache + media-cache-capacitor into examples/ionic from Verdaccio..."
 	@# See install-test-app-rn for the full rationale on why we always
 	@# scrub the lockfile + node_modules + npm content cache for our
 	@# packages: same-version republish doesn't update the integrity
 	@# hash, so npm short-circuits and never re-fetches.
-	@if [ -f test-app-ionic/package-lock.json ]; then \
+	@if [ -f examples/ionic/package-lock.json ]; then \
 		echo "🧹 Invalidating Verdaccio-resolved entries (force re-fetch of republished tarballs)..."; \
-		rm -f test-app-ionic/package-lock.json; \
-		rm -rf test-app-ionic/node_modules/media-cache test-app-ionic/node_modules/media-cache-capacitor; \
+		rm -f examples/ionic/package-lock.json; \
+		rm -rf examples/ionic/node_modules/media-cache examples/ionic/node_modules/media-cache-capacitor; \
 	fi
-	@cd test-app-ionic && npm cache clean --force media-cache media-cache-capacitor >/dev/null 2>&1 || true
-	@cd test-app-ionic && npm install --no-audit --no-fund >/dev/null
-	@echo "✅ test-app-ionic installed (Verdaccio @ http://localhost:4873):"
-	@echo "   • media-cache           → $$(node -e "console.log(require('./test-app-ionic/node_modules/media-cache/package.json').version)")"
-	@echo "   • media-cache-capacitor → $$(node -e "console.log(require('./test-app-ionic/node_modules/media-cache-capacitor/package.json').version)")"
+	@cd examples/ionic && npm cache clean --force media-cache media-cache-capacitor >/dev/null 2>&1 || true
+	@cd examples/ionic && npm install --no-audit --no-fund >/dev/null
+	@echo "✅ examples/ionic installed (Verdaccio @ http://localhost:4873):"
+	@echo "   • media-cache           → $$(node -e "console.log(require('./examples/ionic/node_modules/media-cache/package.json').version)")"
+	@echo "   • media-cache-capacitor → $$(node -e "console.log(require('./examples/ionic/node_modules/media-cache-capacitor/package.json').version)")"
 
 # Flutter test app: same model as RN/Ionic but with unpub instead of npm.
 # `flutter pub get` with PUB_HOSTED_URL set redirects every `hosted:`
@@ -811,7 +811,7 @@ install-test-app-ionic: publish-local-npm
 # packages it doesn't have). The pubspec is identical to a public
 # consumer's — by-name with version ranges.
 install-test-app-flutter: publish-local-pub
-	@echo "📥 Installing media_cache + media_cache_video_player into test-app-flutter from unpub..."
+	@echo "📥 Installing media_cache + media_cache_video_player into examples/flutter from unpub..."
 	@# Flutter's `pubspec.lock` pins each dep's `source` (hosted/path/
 	@# sdk) AND a content hash. Same problem as npm: republishing the
 	@# same version with new content doesn't change the version pin,
@@ -820,15 +820,15 @@ install-test-app-flutter: publish-local-pub
 	@# wipe the lockfile + dart_tool resolution to force a fresh
 	@# resolve. The legacy `path:` refs check below stays for cleanups
 	@# of the older path-based workflow.
-	@if [ -f test-app-flutter/pubspec.lock ]; then \
+	@if [ -f examples/flutter/pubspec.lock ]; then \
 		if grep -E '^[[:space:]]*path:[[:space:]]*"\.\.\/(media_cache|media_cache_video_player|cached_video_player_(android|avfoundation))"' \
-			test-app-flutter/pubspec.lock >/dev/null 2>&1; then \
-			echo "🧹 Legacy path: refs in test-app-flutter/pubspec.lock — wiping lockfile..."; \
+			examples/flutter/pubspec.lock >/dev/null 2>&1; then \
+			echo "🧹 Legacy path: refs in examples/flutter/pubspec.lock — wiping lockfile..."; \
 		else \
 			echo "🧹 Invalidating unpub-resolved entries (force re-fetch of republished tarballs)..."; \
 		fi; \
-		rm -f test-app-flutter/pubspec.lock; \
-		rm -rf test-app-flutter/.dart_tool/package_config.json; \
+		rm -f examples/flutter/pubspec.lock; \
+		rm -rf examples/flutter/.dart_tool/package_config.json; \
 	fi
 	@# Drop pub's cached tarballs for our four packages so it can't
 	@# serve stale bytes. pub stores each hosted registry under a
@@ -843,8 +843,8 @@ install-test-app-flutter: publish-local-pub
 		rm -rf "$$HOME/.pub-cache/hosted/"localhost*"/$${pkg}"-* 2>/dev/null || true; \
 		rm -f "$$HOME/.pub-cache/hosted-hashes/"localhost*"/$${pkg}"-*.sha256 2>/dev/null || true; \
 	done
-	@cd test-app-flutter && PUB_HOSTED_URL=http://localhost:4000 flutter pub get
-	@echo "✅ test-app-flutter installed (unpub @ http://localhost:4000):"
+	@cd examples/flutter && PUB_HOSTED_URL=http://localhost:4000 flutter pub get
+	@echo "✅ examples/flutter installed (unpub @ http://localhost:4000):"
 	@echo "   • media_cache         (see pubspec.lock for pinned version)"
 	@echo "   • media_cache_video_player (see pubspec.lock for pinned version)"
 
@@ -874,70 +874,70 @@ install-test-apps: install-test-app-rn install-test-app-ionic install-test-app-f
 # ── Native Android (Jetpack Compose) ──
 launch-test-app-android: build-aar verify-tester-plugins ensure-android-emulator start-test-server
 	@$(QUIET) native-android-launch-build -- \
-		bash -c "cd test-app-android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:installDebug"
+		bash -c "cd examples/android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:installDebug"
 	@echo "🚀 Launching dev.mediacache.demo.android on the emulator..."
 	@adb shell monkey -p dev.mediacache.demo.android -c android.intent.category.LAUNCHER 1 >/dev/null
-	@echo "✅ test-app-android launched. Test server on :4567 (stop with 'make stop-test-server')."
+	@echo "✅ examples/android launched. Test server on :4567 (stop with 'make stop-test-server')."
 
 # ── Native iOS (SwiftUI) ──
 launch-test-app-ios: build-xcframework verify-tester-plugins ensure-ios-simulator start-test-server
-	@$(QUIET) native-ios-launch-xcodegen -- bash -c "cd test-app-ios && xcodegen generate"
+	@$(QUIET) native-ios-launch-xcodegen -- bash -c "cd examples/ios && xcodegen generate"
 	@$(QUIET) native-ios-launch-build -- \
-		bash -c "cd test-app-ios && xcodebuild -project MediaCacheDemo.xcodeproj -scheme MediaCacheDemo -sdk iphonesimulator -configuration Debug -derivedDataPath build -quiet build"
+		bash -c "cd examples/ios && xcodebuild -project MediaCacheDemo.xcodeproj -scheme MediaCacheDemo -sdk iphonesimulator -configuration Debug -derivedDataPath build -quiet build"
 	@echo "🚀 Installing + launching dev.mediacache.demo.ios on the simulator..."
-	@xcrun simctl install booted test-app-ios/build/Build/Products/Debug-iphonesimulator/MediaCacheDemo.app
+	@xcrun simctl install booted examples/ios/build/Build/Products/Debug-iphonesimulator/MediaCacheDemo.app
 	@xcrun simctl launch booted dev.mediacache.demo.ios
-	@echo "✅ test-app-ios launched. Test server on :4567 (stop with 'make stop-test-server')."
+	@echo "✅ examples/ios launched. Test server on :4567 (stop with 'make stop-test-server')."
 
 # ── React Native (Expo run — builds, installs, launches, starts Metro) ──
 # expo run:* boots the app AND runs the Metro dev server in the foreground.
 launch-test-app-rn-android: build-aar install-test-app-rn verify-tester-plugins ensure-android-emulator start-test-server
-	@echo "🚀 Building + launching test-app-rn on Android (Metro runs in the foreground; Ctrl-C to stop)..."
-	cd test-app-rn && npx expo run:android
+	@echo "🚀 Building + launching examples/rn on Android (Metro runs in the foreground; Ctrl-C to stop)..."
+	cd examples/rn && npx expo run:android
 
 launch-test-app-rn-ios: build-xcframework install-test-app-rn verify-tester-plugins ensure-ios-simulator start-test-server
 	@$(QUIET) rn-ios-launch-pods -- \
-		bash -c "cd test-app-rn/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install"
-	@echo "🚀 Building + launching test-app-rn on iOS (Metro runs in the foreground; Ctrl-C to stop)..."
-	cd test-app-rn && npx expo run:ios
+		bash -c "cd examples/rn/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install"
+	@echo "🚀 Building + launching examples/rn on iOS (Metro runs in the foreground; Ctrl-C to stop)..."
+	cd examples/rn && npx expo run:ios
 
 # RN-Web: `npm run web` starts the CORS proxy + `expo start --web` (foreground).
 launch-test-app-rn-web: install-test-app-rn start-test-server
-	@echo "🚀 Launching test-app-rn on Web (Expo dev server + CORS proxy in the foreground; Ctrl-C to stop)..."
-	cd test-app-rn && npm run web
+	@echo "🚀 Launching examples/rn on Web (Expo dev server + CORS proxy in the foreground; Ctrl-C to stop)..."
+	cd examples/rn && npm run web
 
 # ── Ionic / Capacitor ──
 launch-test-app-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure-android-emulator start-test-server
 	@$(QUIET) ionic-android-launch-build -- \
-		bash -c "cd test-app-ionic && npm run build && npx cap sync android && cd android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew installDebug"
+		bash -c "cd examples/ionic && npm run build && npx cap sync android && cd android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew installDebug"
 	@echo "🚀 Launching dev.mediacache.demo.ionic.android on the emulator..."
 	@adb shell monkey -p dev.mediacache.demo.ionic.android -c android.intent.category.LAUNCHER 1 >/dev/null
-	@echo "✅ test-app-ionic launched. Test server on :4567 (stop with 'make stop-test-server')."
+	@echo "✅ examples/ionic launched. Test server on :4567 (stop with 'make stop-test-server')."
 
 launch-test-app-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins ensure-ios-simulator start-test-server
 	@$(QUIET) ionic-ios-launch-build -- \
-		bash -c "cd test-app-ionic && npm run build && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 npx cap sync ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath ios/build -quiet build"
+		bash -c "cd examples/ionic && npm run build && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 npx cap sync ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath ios/build -quiet build"
 	@echo "🚀 Installing + launching dev.mediacache.demo.ionic.ios on the simulator..."
-	@xcrun simctl install booted test-app-ionic/ios/build/Build/Products/Debug-iphonesimulator/App.app
+	@xcrun simctl install booted examples/ionic/ios/build/Build/Products/Debug-iphonesimulator/App.app
 	@xcrun simctl launch booted dev.mediacache.demo.ionic.ios
-	@echo "✅ test-app-ionic launched. Test server on :4567 (stop with 'make stop-test-server')."
+	@echo "✅ examples/ionic launched. Test server on :4567 (stop with 'make stop-test-server')."
 
 # Ionic-Web: Vite dev server (foreground).
 launch-test-app-ionic-web: install-test-app-ionic start-test-server
-	@echo "🚀 Launching test-app-ionic on Web (Vite dev server in the foreground; Ctrl-C to stop)..."
-	cd test-app-ionic && npm run dev
+	@echo "🚀 Launching examples/ionic on Web (Vite dev server in the foreground; Ctrl-C to stop)..."
+	cd examples/ionic && npm run dev
 
 # ── Flutter (flutter run — builds, installs, launches, hot reload) ──
 launch-test-app-flutter-android: build-aar install-test-app-flutter verify-tester-plugins ensure-android-emulator start-test-server
 	@device_id=$$(adb devices | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1); \
-	echo "🚀 Building + launching test-app-flutter on Android ($$device_id; hot reload in the foreground; Ctrl-C to stop)..."; \
-	cd test-app-flutter && PUB_HOSTED_URL=http://localhost:4000 flutter run -d "$$device_id"
+	echo "🚀 Building + launching examples/flutter on Android ($$device_id; hot reload in the foreground; Ctrl-C to stop)..."; \
+	cd examples/flutter && PUB_HOSTED_URL=http://localhost:4000 flutter run -d "$$device_id"
 
 launch-test-app-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugins ensure-ios-simulator start-test-server
 	@$(QUIET) flutter-ios-launch-pods -- \
-		bash -c "cd test-app-flutter/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install"
-	@echo "🚀 Building + launching test-app-flutter on iOS ($(IOS_SIMULATOR); hot reload in the foreground; Ctrl-C to stop)..."
-	cd test-app-flutter && PUB_HOSTED_URL=http://localhost:4000 flutter run -d "$(IOS_SIMULATOR)"
+		bash -c "cd examples/flutter/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install"
+	@echo "🚀 Building + launching examples/flutter on iOS ($(IOS_SIMULATOR); hot reload in the foreground; Ctrl-C to stop)..."
+	cd examples/flutter && PUB_HOSTED_URL=http://localhost:4000 flutter run -d "$(IOS_SIMULATOR)"
 
 # ── Clean all build caches ────────────────────────────────────
 
@@ -948,20 +948,20 @@ clean:
 	@# SwiftPM
 	-rm -rf apple/MediaCacheKit/.build
 	@# iOS Pods & build artifacts
-	-rm -rf test-app-rn/ios/Pods test-app-rn/ios/build
-	-rm -rf test-app-flutter/ios/Pods
-	-rm -rf test-app-ionic/ios/App/Pods test-app-ionic/ios/build
+	-rm -rf examples/rn/ios/Pods examples/rn/ios/build
+	-rm -rf examples/flutter/ios/Pods
+	-rm -rf examples/ionic/ios/App/Pods examples/ionic/ios/build
 	@# Android build / gradle / cxx caches
-	-rm -rf test-app-rn/android/.gradle test-app-rn/android/app/build test-app-rn/android/build test-app-rn/android/app/.cxx
-	-rm -rf test-app-android/.gradle test-app-android/app/build test-app-android/build
-	-rm -rf test-app-ionic/android/.gradle test-app-ionic/android/app/build test-app-ionic/android/capacitor-cordova-android-plugins/build
+	-rm -rf examples/rn/android/.gradle examples/rn/android/app/build examples/rn/android/build examples/rn/android/app/.cxx
+	-rm -rf examples/android/.gradle examples/android/app/build examples/android/build
+	-rm -rf examples/ionic/android/.gradle examples/ionic/android/app/build examples/ionic/android/capacitor-cordova-android-plugins/build
 	-rm -rf android/media-cache/build android/media-cache/.cxx
 	-rm -rf js/capacitor/android/build
 	@# Flutter
-	-rm -rf test-app-flutter/.dart_tool test-app-flutter/build
+	-rm -rf examples/flutter/.dart_tool examples/flutter/build
 	@# Metro / RN cache
 	-rm -rf /tmp/metro-* /tmp/haste-map-*
-	-rm -rf test-app-rn/node_modules/.cache
+	-rm -rf examples/rn/node_modules/.cache
 	@# RN native module SDK build artifacts
 	-rm -rf js/react-native/android/build
 	@# Generated tarballs from `make pack-*`
@@ -1061,16 +1061,16 @@ e2e-native-android: build-aar verify-tester-plugins ensure-android-emulator star
 		bash -c "GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache:connectedDebugAndroidTest"
 	$(call android-test-summary,android/media-cache/build/outputs/androidTest-results/connected/debug)
 
-# ── Native ExoPlayer video playback E2E (test-app-android) ───
+# ── Native ExoPlayer video playback E2E (examples/android) ───
 # Real-decode playback suite (video-e2e-test-plan.md V1/V3/V4/V5) against the
 # Node test-server fixtures via 10.0.2.2:4567. Lives in the demo app because it
 # needs an APK with media3 HLS/DASH on the classpath.
 
 e2e-android-playback: build-aar verify-tester-plugins ensure-android-emulator start-test-server
 	@$(QUIET) android-playback-gradle -- \
-		bash -c "cd test-app-android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:connectedDebugAndroidTest \
+		bash -c "cd examples/android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:connectedDebugAndroidTest \
 			-Pandroid.testInstrumentationRunnerArguments.class=dev.mediacache.demo.android.VideoPlaybackE2ETest,dev.mediacache.demo.android.SqliteVideoE2ETest"
-	$(call android-test-summary,test-app-android/app/build/outputs/androidTest-results/connected/debug)
+	$(call android-test-summary,examples/android/app/build/outputs/androidTest-results/connected/debug)
 
 # ── Native AVPlayer video playback E2E (MediaCacheKit) ───────
 # Real-decode playback suite (video-e2e-test-plan.md V1/V3/V5) against the
@@ -1093,20 +1093,20 @@ e2e-native-ios: sync-cpp verify-tester-plugins ensure-ios-simulator start-test-s
 
 e2e-rn-android: build-aar install-test-app-rn verify-tester-plugins ensure-android-emulator start-test-server
 	@$(QUIET) rn-android-build -- \
-		bash -c "cd test-app-rn && npm run e2e:build:android"
+		bash -c "cd examples/rn && npm run e2e:build:android"
 	@# Clear leftover `adb reverse` bindings from previous runs. Detox picks
 	@# a random host port for the Metro bundler and binds it via `adb reverse`;
 	@# if a prior (cancelled) detox session left the port bound, every test in
 	@# the current run fails with `cannot bind listener: Address already in use`.
 	@adb reverse --remove-all 2>/dev/null || true
-	cd test-app-rn && npm run e2e:test:android
+	cd examples/rn && npm run e2e:test:android
 
 e2e-rn-ios: build-xcframework install-test-app-rn verify-tester-plugins ensure-ios-simulator start-test-server
 	@$(QUIET) rn-ios-pod-install -- \
-		bash -c "cd test-app-rn/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install"
+		bash -c "cd examples/rn/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install"
 	@$(QUIET) rn-ios-build -- \
-		bash -c "cd test-app-rn && npm run e2e:build:ios"
-	cd test-app-rn && npm run e2e:test:ios
+		bash -c "cd examples/rn && npm run e2e:build:ios"
+	cd examples/rn && npm run e2e:test:ios
 
 # ── Flutter (integration_test) ────────────────────────────────
 
@@ -1122,7 +1122,7 @@ e2e-flutter-android: build-aar install-test-app-flutter verify-tester-plugins en
 		echo "   Emulator restarted ($$device_id)."; \
 	fi && \
 	echo "📱 Using device: $$device_id" && \
-	cd test-app-flutter && flutter test \
+	cd examples/flutter && flutter test \
 		integration_test/media_cache_test.dart \
 		integration_test/plugins_test.dart \
 		integration_test/eviction_policy_test.dart \
@@ -1136,8 +1136,8 @@ e2e-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugin
 	@# pod the pbxproj can drift silently — forcing `pod install` here
 	@# keeps the Runner's Pods.xcodeproj in sync with the symlinked
 	@# tester-plugins/ tree on every e2e run.
-	cd test-app-flutter/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
-	cd test-app-flutter && flutter test \
+	cd examples/flutter/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
+	cd examples/flutter && flutter test \
 		integration_test/media_cache_test.dart \
 		integration_test/plugins_test.dart \
 		integration_test/eviction_policy_test.dart \
@@ -1153,7 +1153,7 @@ e2e-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure
 	@# every test app resolves the SDK through mavenLocal, so there's no
 	@# shared mutable `:media-cache-android` build dir to collide on.
 	@$(QUIET) ionic-android-assemble -- \
-		bash -c "cd test-app-ionic && npm run e2e:assemble:android"
+		bash -c "cd examples/ionic && npm run e2e:assemble:android"
 	@# Emulator may have died during the long gradle build – ensure it is healthy
 	@device_id=$$(adb devices 2>/dev/null | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1); \
 	if [ -z "$$device_id" ] || [ "$$(adb -s $$device_id shell getprop sys.boot_completed 2>/dev/null)" != "1" ]; then \
@@ -1165,8 +1165,8 @@ e2e-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure
 		echo "   Emulator restarted."; \
 	fi
 	@$(QUIET) ionic-android-install -- \
-		adb install -r test-app-ionic/android/app/build/outputs/apk/debug/app-debug.apk
-	cd test-app-ionic && npm run e2e:test:android
+		adb install -r examples/ionic/android/app/build/outputs/apk/debug/app-debug.apk
+	cd examples/ionic && npm run e2e:test:android
 
 e2e-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins ensure-ios-simulator start-test-server
 	@# `cap sync` only re-runs `pod install` when Podfile.lock diverges from
@@ -1174,10 +1174,10 @@ e2e-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins en
 	@# `:path`-based pod (like DemoPlugins) leaves the Runner's Pods
 	@# xcodeproj stale. Force it here so every e2e run rediscovers the
 	@# symlinked tester-plugins/ tree.
-	cd test-app-ionic/ios/App && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
+	cd examples/ionic/ios/App && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
 	@$(QUIET) ionic-ios-build -- \
-		bash -c "cd test-app-ionic && npm run e2e:build:ios"
-	cd test-app-ionic && npm run e2e:test:ios
+		bash -c "cd examples/ionic && npm run e2e:build:ios"
+	cd examples/ionic && npm run e2e:test:ios
 
 # ── Web e2e (Playwright) ──────────────────────────────────────
 #
@@ -1198,20 +1198,20 @@ e2e-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins en
 
 e2e-ionic-web: install-test-app-ionic
 	@echo "🌐 Building Capacitor web bundle..."
-	@cd test-app-ionic && npx vite build >/dev/null
+	@cd examples/ionic && npx vite build >/dev/null
 	@# Free the ports Playwright's webServer will bind so a stale dev
 	@# server from a previous run doesn't make `reuseExistingServer`
 	@# attach to the wrong process.
 	@lsof -ti:4173,4567 2>/dev/null | xargs kill -9 2>/dev/null || true
 	@echo "🎭 Running Playwright (Capacitor Web) ..."
-	cd test-app-ionic && npx playwright test --reporter=list
+	cd examples/ionic && npx playwright test --reporter=list
 
 e2e-rn-web: install-test-app-rn
 	@echo "🌐 Building RN-Web bundle (expo export -p web)..."
-	@cd test-app-rn && rm -rf dist && npx expo export --platform web --output-dir dist >/dev/null
+	@cd examples/rn && rm -rf dist && npx expo export --platform web --output-dir dist >/dev/null
 	@lsof -ti:4174,4567,3999 2>/dev/null | xargs kill -9 2>/dev/null || true
 	@echo "🎭 Running Playwright (RN Web) ..."
-	cd test-app-rn && npx playwright test --reporter=list
+	cd examples/rn && npx playwright test --reporter=list
 
 e2e-web:
 	@failed=""; \

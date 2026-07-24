@@ -19,7 +19,7 @@ make -j$(nproc)
 <TabItem value="ios" label="Swift Package">
 
 ```bash
-cd test-app-ios
+cd examples/ios
 xcodegen generate
 xcodebuild -project MediaCacheDemo.xcodeproj \
   -scheme MediaCacheDemo \
@@ -33,7 +33,7 @@ Or open `MediaCacheKit/Package.swift` in Xcode directly.
 <TabItem value="android" label="Android">
 
 ```bash
-cd test-app-android
+cd examples/android
 ./gradlew :app:assembleDebug
 ```
 
@@ -41,7 +41,7 @@ cd test-app-android
 <TabItem value="react-native" label="React Native">
 
 ```bash
-cd test-app-rn
+cd examples/rn
 npm install
 
 # iOS
@@ -58,7 +58,7 @@ The native module (`media-cache-react-native`) wraps the Android (`media-cache-a
 <TabItem value="flutter" label="Flutter">
 
 ```bash
-cd test-app-flutter
+cd examples/flutter
 flutter pub get
 
 # Android

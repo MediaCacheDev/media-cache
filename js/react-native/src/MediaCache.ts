@@ -871,7 +871,7 @@ export class MediaCache {
     // omitted it lets a cache created with `defaultStrategy: 'network-first'`
     // actually drive bare `get()`s — see the
     // `defaultStrategy: network-first at cache-creation applies to bare gets`
-    // e2e case in test-app-rn.
+    // e2e case in examples/rn.
     if (resolver) {
       nativeOpts.cacheKey = cacheKey;
     } else if (opts?.cacheKey) {

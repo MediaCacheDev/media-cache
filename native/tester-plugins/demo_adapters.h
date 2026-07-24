@@ -1,6 +1,6 @@
 // Demo custom C++ index adapter used by the end-to-end tester apps
 // (MediaCacheKit native iOS tests, media-cache-android instrumented tests,
-// test-app-rn Detox, test-app-flutter integration_test, test-app-ionic
+// examples/rn Detox, examples/flutter integration_test, examples/ionic
 // Maestro). Same shape as demo_plugins.{h,cpp} / demo_eviction_policies.{h,cpp}
 // but for the host-swappable index-adapter factory registry (see
 // `mediacache::registerIndexAdapterFactory` in `index_adapter.h`, design §11).

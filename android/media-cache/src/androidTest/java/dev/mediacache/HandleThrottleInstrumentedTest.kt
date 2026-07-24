@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit
  *   • iOS Swift: `MediaCacheKit/.../MediaCacheTests.swift`
  *                (`testProgressThrottle_*`,
  *                 `testTerminalEventsBypassThrottle`)
- *   • Flutter:   `test-app-flutter/integration_test/handle_test.dart`
+ *   • Flutter:   `examples/flutter/integration_test/handle_test.dart`
  *                (`every:200 caps the rate of progress deliveries`)
  *   • JS:        `packages/media-cache/e2e/handle-events.spec.ts`
  *                (`every: ms coalesces rapid progress emissions`,

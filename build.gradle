@@ -1,5 +1,5 @@
 // Root build file for the SDK-only Gradle build. Plugin versions mirror
-// test-app-android's top-level build.gradle.kts so the AAR produced here
+// examples/android's top-level build.gradle.kts so the AAR produced here
 // compiles with the same AGP/Kotlin toolchain used by consumers.
 plugins {
     id 'com.android.application' version '8.4.0' apply false

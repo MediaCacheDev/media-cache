@@ -36,7 +36,7 @@
 // downloads a real, verifiable artefact. When working against an
 // in-repo checkout, contributors point at `MediaCacheKit/Package.swift`
 // (source form, no binary download) — see the test apps under
-// `test-app-ios/` for an example.
+// `examples/ios/` for an example.
 //
 // ── Pre-1.0.0 placeholders ────────────────────────────────────────
 //

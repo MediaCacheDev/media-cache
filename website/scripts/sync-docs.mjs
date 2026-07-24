@@ -34,7 +34,7 @@ const OVERLAYS_DIR = path.join(SITE, "version-overlays");
 const MAP = JSON.parse(fs.readFileSync(path.join(SITE, "docs-map.json"), "utf8"));
 
 const CHECK = process.argv.includes("--check");
-/** Repo-relative README links (test-app-rn/, scripts/foo.sh, …) resolve on
+/** Repo-relative README links (examples/rn/, scripts/foo.sh, …) resolve on
  *  GitHub but not on the site — point them at the repo tree instead.
  *  TODO: swap in the real repo URL before deploying. */
 const REPO_TREE_URL = "https://github.com/media-cache/media-cache/tree/main";

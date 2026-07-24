@@ -6,11 +6,11 @@ import { test, expect, type Page } from "@playwright/test";
  * `/cdn/*` origin. Mirrors the native-binding suites added in the same
  * change set:
  *
- *   - `test-app-rn/e2e/cache-integration.test.ts` (Detox)
- *   - `test-app-ionic/.maestro/57-/58-` (Maestro)
+ *   - `examples/rn/e2e/cache-integration.test.ts` (Detox)
+ *   - `examples/ionic/.maestro/57-/58-` (Maestro)
  *   - `MediaCacheKit/Tests/.../MediaCacheTests.swift` (XCTest)
  *   - `media-cache-android/.../MediaCacheInstrumentedTest.kt` (Espresso)
- *   - `test-app-flutter/integration_test/get_options_test.dart`
+ *   - `examples/flutter/integration_test/get_options_test.dart`
  *
  * The web/JS engine's `DownloadQueue` (`src/queue.ts`) sorts by the same
  * `PRIORITY_ORDER` mapping the C++ engine uses — `high=0`, `normal=1`,

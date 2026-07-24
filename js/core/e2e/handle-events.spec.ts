@@ -16,9 +16,9 @@ import { test, expect, type Page } from "@playwright/test";
  *   - iOS:      `MediaCacheKit/Tests/MediaCacheKitTests/HandleSurfaceTests.swift`
  *   - iOS:      `MediaCacheKit/Tests/MediaCacheKitTests/HandleTests.swift`
  *   - Android:  `media-cache-android/src/androidTest/.../HandleEventsTest.kt`
- *   - RN:       `test-app-rn/e2e/cache-integration.test.ts` (handle.* groups)
- *   - Capacitor:`test-app-ionic/.maestro/...`
- *   - Flutter:  `test-app-flutter/integration_test/handle_test.dart`
+ *   - RN:       `examples/rn/e2e/cache-integration.test.ts` (handle.* groups)
+ *   - Capacitor:`examples/ionic/.maestro/...`
+ *   - Flutter:  `examples/flutter/integration_test/handle_test.dart`
  *
  * The web/JS engine implements the same contract on top of `cache.events`
  * (a hash-indexed `CacheEventEmitter`) and the streaming `getReader()` body

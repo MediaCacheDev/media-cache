@@ -3,7 +3,7 @@
 # Build CMediaCache.xcframework + MediaCacheKit.xcframework and publish
 # them to both:
 #   (a) dist/ at the repo root — consumed by SwiftPM .binaryTarget
-#       (test-app-ios) and as the physical location of the xcframework
+#       (examples/ios) and as the physical location of the xcframework
 #       zips that CocoaPods downloads from.
 #   (b) ~/.cocoapods/repos/media-cache-local/ — a private CocoaPods
 #       spec repo that acts as the iOS equivalent of Gradle's
@@ -224,7 +224,7 @@ make_xcframework MediaCacheKit
 # SPM's .binaryTarget doesn't expose a framework's Headers/ as a plain
 # header search path to dependent C++ targets — it's only surfaced via
 # the -F (framework search) path for Swift/Clang module imports.
-# The DemoPlugins target in test-app-ios writes
+# The DemoPlugins target in examples/ios writes
 # `#include <CMediaCache/mediacache/cache_plugin.h>` in plain-C++ land,
 # so we also drop a flat copy of the public headers at
 # dist/mediacache-headers/CMediaCache/... and point the target's
