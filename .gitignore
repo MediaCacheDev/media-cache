@@ -166,3 +166,6 @@ dart/media_cache_video_player_android/.dart_tool/
 dart/media_cache_video_player_android/pubspec.lock
 dart/media_cache_video_player_avfoundation/.dart_tool/
 dart/media_cache_video_player_avfoundation/pubspec.lock
+
+# Local design/session docs (kept out of git; see RENAME_PLAN restructure §12)
+/docs/
