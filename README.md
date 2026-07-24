@@ -12,6 +12,7 @@ Two parallel engines power every platform: a **JavaScript core** for web framewo
 
 - [Architecture](#architecture)
 - [Platforms & Bindings](#platforms--bindings)
+- [Anatomy of MediaCache](#anatomy-of-mediacache)
 - [Quick Start](#quick-start)
   - [React](#react)
   - [Vue](#vue)
@@ -208,6 +209,534 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
 | **Desktop** | `libmediacache` (C++17) | Custom | Custom `PlatformHttp` |
 
 > **Flutter Web is not supported.** If you need media caching in a web build, target the `media-cache` npm package directly from your web entry point.
+
+---
+
+## Anatomy of MediaCache
+
+MediaCache exposes an idiomatic API in every ecosystem — React hooks, a Swift
+`Handle`, a Dart `Future`, a Kotlin coroutine — but underneath, a request
+follows the same shape everywhere: it crosses from your app's runtime into a
+shared engine, is deduplicated and resolved against cache or network, streams
+bytes to storage, and unwinds back with a result. This page traces that
+journey end to end, and shows exactly where each binding crosses a language
+boundary.
+
+The diagrams are [Mermaid](https://mermaid.js.org/). In the sequence diagrams,
+participants left → right are the layers; an arrow crossing between
+participants in different runtimes (JS ↔ native bridge, JNI, C ABI,
+MethodChannel) is a **boundary crossing**. `->>` is a synchronous call (caller
+blocked); `-->>` is a return or async completion; notes call out **which
+thread, queue, or executor** each stretch runs on — the detail that explains
+cancellation and teardown behaviour.
+
+### Overview — one core, many front doors
+
+Every platform funnels into one of two engines that implement the same
+semantics: a TypeScript engine (`js/core`) for the web, and a
+C++17 engine (`native/libmediacache`) for everything else. Native and hybrid
+bindings are thin facades over the C++ core.
+
+```mermaid
+flowchart LR
+    subgraph apps ["App code"]
+        A_web["Web app (TS/JS)"]
+        A_rn["React Native app (TS/JS)"]
+        A_ion["Ionic / Capacitor app (TS/JS)"]
+        A_flu["Flutter app (Dart)"]
+        A_and["Android app (Kotlin)"]
+        A_ios["iOS app (Swift)"]
+    end
+
+    subgraph js ["JS packages"]
+        P_web["js/core<br/>(pure TS, no native)"]
+        P_rn["js/react-native<br/>MediaCache.ts + Handle.ts"]
+        P_ion["js/capacitor<br/>index.ts + Handle.ts"]
+    end
+
+    subgraph darts ["Dart package"]
+        P_flu["dart/media_cache<br/>MediaCacheChannel"]
+    end
+
+    subgraph natives ["Platform SDKs"]
+        SDK_and["android/media-cache<br/>dev.mediacache.MediaCache (Kotlin)<br/>+ NativeBridge (JNI)"]
+        SDK_ios["apple/MediaCacheKit<br/>MediaCache.swift + MCNativeCache (ObjC++)"]
+    end
+
+    CORE["native/libmediacache<br/>mediacache::MediaCache (C++)<br/>StrategyEngine · DownloadManager ·<br/>RangeStore · CacheIndex · EventEmitter"]
+
+    A_web --> P_web
+    A_rn --> P_rn
+    A_ion --> P_ion
+    A_flu --> P_flu
+    A_and --> SDK_and
+    A_ios --> SDK_ios
+
+    P_rn -- "TurboModule / bridge" --> RNM_and["RN MediaCacheModule.kt"]
+    P_rn -- "TurboModule / bridge" --> RNM_ios["RN MediaCacheModule.mm"]
+    P_ion -- "Capacitor PluginCall" --> CAP_and["MediaCachePlugin.kt"]
+    P_ion -- "Capacitor PluginCall" --> CAP_ios["MediaCachePlugin.swift"]
+    P_flu -- "MethodChannel" --> FLU_and["FlutterMediaCachePlugin.kt"]
+    P_flu -- "MethodChannel" --> FLU_ios["FlutterMediaCachePlugin.mm"]
+
+    RNM_and --> SDK_and
+    CAP_and --> SDK_and
+    FLU_and -- "NativeBridge directly<br/>(skips Kotlin facade)" --> CORE
+    RNM_ios -- "cppHandle directly<br/>(skips Swift facade)" --> CORE
+    CAP_ios --> SDK_ios
+    FLU_ios -- "C++ headers directly<br/>(skips Swift facade)" --> CORE
+
+    SDK_and -- "JNI" --> CORE
+    SDK_ios -- "ObjC++ / C ABI" --> CORE
+```
+
+Two structural facts explain most of what follows:
+
+1. **Not every binding goes through the platform SDK facade.** Flutter's
+   Android plugin calls `NativeBridge` (the JNI class) directly, its iOS plugin
+   includes the C++ headers directly, and the React Native iOS module holds a
+   raw `cppHandle`. The Kotlin `MediaCache` / Swift `MediaCacheKit` classes are
+   facades for *native app developers*; cross-platform bindings mostly bypass
+   them. Behaviour implemented in the C++ core is therefore shared by every
+   binding, while facade-level behaviour applies only to its direct callers.
+2. **`MediaCache::get` in C++ is blocking.** Every binding parks one of *its
+   own* threads for the duration of a cold get — a Kotlin `Dispatchers.IO`
+   thread, a GCD `.userInitiated` thread, a React Native `newCachedThreadPool`
+   thread, a Flutter plugin worker, a Capacitor `Task.detached` thread. The
+   async surface the app sees is manufactured by the binding, one layer above
+   native. This is why disposal has to *drain* those threads — see
+   [Disposal & teardown](#disposal--teardown).
+
+### The request lifecycle
+
+The chain below is the C++ core, shared by every native and hybrid binding —
+only the caller thread differs. The web engine mirrors the same stages
+(strategy resolution → leader/follower dedup → streamed fetch → storage) in a
+single JS runtime; see the **Web** tab under
+[Boundary crossings by platform](#boundary-crossings-by-platform).
+
+```mermaid
+sequenceDiagram
+    participant B as Caller thread<br/>(binding-owned)
+    participant MC as MediaCache::get<br/>media_cache.cpp
+    participant SE as StrategyEngine<br/>strategy_engine.cpp
+    participant DM as DownloadManager<br/>download_manager.cpp
+    participant W as DM worker thread
+    participant H as PlatformHttp<br/>(OkHttp / URLSession / curl)
+    participant ST as RangeStore + CacheIndex
+
+    B->>MC: get(url, opts)
+    Note over MC: OpGuard: ++inflightOps_<br/>(destroy barrier counts from here)
+    MC->>SE: StrategyEngine::get
+    Note over SE: emit MediaRequested<br/>pick strategy (CacheFirst, …)
+    SE->>ST: index lookup
+    alt fresh cache hit
+        ST-->>SE: entry
+        SE-->>B: GetResult (no network)
+    else miss → leader election
+        Note over SE: fetchAndStore: first caller for key<br/>becomes LEADER, creates leaderPromise
+        SE->>SE: fetchAndStoreLeader
+        SE->>DM: enqueue(req, onComplete → promise)
+        Note over DM: inFlight_ registry: dedup by key+range,<br/>completion callbacks stored for fan-out
+        SE->>SE: future.get() — LEADER PARKS HERE
+        DM-->>W: cv_.notify_one
+        Note over W: dequeue · cancel gate ·<br/>retry/backoff loop
+        W->>H: executeStreaming(req)
+        H-->>W: chunks (streamed)
+        W->>ST: RangeStore::writeRange per chunk
+        Note over W: emit DownloadProgress<br/>(throttled per key)
+        H-->>W: complete
+        W->>DM: completion fan-out (inFlight_ callbacks)
+        DM-->>SE: promise.set_value → future.get() wakes
+        SE->>ST: CacheIndex::put, assembleFile
+        Note over SE: emit DownloadCompleted, CacheStored
+        SE->>SE: leaderPromise->set_value
+        SE-->>B: GetResult
+    end
+    Note over MC: ~OpGuard: --inflightOps_, notify opsCv_
+```
+
+#### Leader / follower dedup
+
+Concurrent requests for the same key never fetch twice. Dedup exists at **two
+levels**: `StrategyEngine::fetchAndStore` (whole-get level — followers share
+the leader's `GetResult`) and `DownloadManager::enqueue` (transfer level — the
+same key+range subscribes to the in-flight download rather than enqueuing a
+second one).
+
+```mermaid
+sequenceDiagram
+    participant C1 as Caller 1 thread
+    participant C2 as Caller 2 thread
+    participant SE as StrategyEngine
+    participant DM as DownloadManager
+
+    C1->>SE: get(url) — miss
+    Note over SE: no leader for key →<br/>C1 becomes leader,<br/>creates leaderPromise / shared_future
+    SE->>DM: enqueue (network fetch starts)
+    C2->>SE: get(url) — same key while in flight
+    Note over SE: leader exists →<br/>C2 becomes FOLLOWER
+    SE->>SE: C2 parks on shared.get()
+    DM-->>SE: download complete
+    SE-->>C1: GetResult (leader builds entry)
+    Note over SE: leaderPromise->set_value
+    SE-->>C2: same GetResult (shared future)
+```
+
+#### Prefetch batches
+
+`MediaCache::prefetch` → `StrategyEngine::prefetch` → one `getAsync` per URL:
+`++inflightAsync_`, a **detached `std::thread`** running the normal blocking
+`get`, then `--inflightAsync_` + `asyncCv_.notify` on exit. It is
+fire-and-forget; the only feedback is events. `stopAsync()` (teardown) sets
+`asyncShuttingDown_` and waits for `inflightAsync_ == 0`.
+
+> Android's Kotlin `prefetch()` differs: it launches `Dispatchers.IO`
+> coroutines running `performBlockingGet` per item (drained by
+> `backgroundJob.cancelAndJoin` on destroy) and never touches
+> `StrategyEngine::prefetch`. iOS `prefetch()` uses the native path above.
+
+#### Strategies
+
+The strategy chosen for a `get` decides whether — and in what order — cache and
+network are consulted.
+
+| `CacheStrategy` | Behaviour |
+| --- | --- |
+| `CacheFirst` | Fresh hit → serve; else fetch and store |
+| `NetworkFirst` | Fetch; fall back to cache / stale-if-error |
+| `StaleWhileRevalidate` | Serve immediately (even stale) + revalidate in background |
+| `CacheOnly` | Hit, or miss-error; never touches network |
+| `NetworkOnly` | Always fetch fresh |
+
+#### Events
+
+`EventEmitter::emit` runs **on the emitting thread** (usually a DownloadManager
+worker): it snapshots cache-level and per-key listeners under the lock, then
+invokes them outside it. Each binding registers one native listener per
+(instance, type) and fans out in its own runtime — see the per-platform tabs.
+
+### Cancellation
+
+`handle.cancel()` is non-blocking: the binding settles its own
+promise/deferred immediately, and the native cancel propagates independently to
+unblock the parked leader.
+
+```mermaid
+sequenceDiagram
+    participant App as App code
+    participant BH as Binding Handle<br/>(JS/Kotlin/Swift/Dart)
+    participant DM as DownloadManager::cancel
+    participant W as DM worker<br/>(parked in HTTP)
+    participant H as Platform HTTP
+    participant L as Leader thread<br/>(parked in future.get)
+
+    App->>BH: handle.cancel()
+    Note over BH: non-blocking: binding resolves its own<br/>promise/deferred as cancelled immediately
+    BH->>DM: cancelDownload(key)  [boundary crossing]
+    Note over DM: cancelled_[key] = true<br/>wake retryCv_ + connectivity waiters<br/>completion callbacks stay registered<br/>for the cancelled-completion fan-out
+    DM->>H: http_->cancel(url) if key is active
+    Note over H: OkHttp: cancel retained Call (any phase)<br/>URLSession: cancel retained task<br/>(per-call streaming sessions included)
+    H-->>W: read aborts / task errors NSURLErrorCancelled
+    W->>W: cancel gates → result "Cancelled"
+    W->>DM: completion fan-out (inFlight_ callbacks)
+    DM-->>L: promise set → future.get() wakes
+    L-->>App: get() unwinds with cancelled result
+```
+
+A cancel can land while the transfer is in any of three phases; each has its
+own mechanism for delivering the cancelled completion to the parked leader:
+
+| Cancel lands while… | What unblocks the leader |
+| --- | --- |
+| request still **queued** | the worker's dequeue fast-path fires the cancelled completion; the `inFlight_` callbacks remain registered until that fan-out delivers them |
+| worker **between attempts** (backoff / reconnect wait) | `retryCv_` / connectivity waiter wake-up, then the per-iteration gate fires the cancelled completion |
+| request **on the wire** | the platform HTTP layer retains its own handle per request (OkHttp `Call`, `NSURLSessionTask`) and cancels it directly, aborting the transfer in any phase — waiting for headers or mid body-stream |
+
+### Disposal & teardown
+
+Because a blocking `get` parks a caller thread deep in native code, disposal
+cannot simply free the cache — it must drain in-flight work first. The C++
+destructor runs an ordered set of barriers:
+
+```mermaid
+flowchart LR
+    A["binding pre-drain<br/>(Android: backgroundJob<br/>cancelAndJoin;<br/>Flutter Android:<br/>drainBackgroundWork)"] --> B["downloads_->cancelAll()"]
+    B --> C["wait opsCv_:<br/>inflightOps_ == 0<br/>(OpGuard drain)"]
+    C --> D["strategy_->stopAsync():<br/>inflightAsync_ == 0"]
+    D --> E["wait warmCv_:<br/>prefetch warms == 0"]
+    E --> F["stop eviction +<br/>periodic sync"]
+    F --> G["downloads_->stop()<br/>(join workers)"]
+    G --> H["index_->persist()"]
+```
+
+`cancelAll()` runs **first** so the OpGuard wait can make progress: a leader
+parked in `future.get()` counts as an in-flight op, and cancellation (see
+[Cancellation](#cancellation)) is what unblocks it.
+
+### Boundary crossings by platform
+
+Pick your platform to see the `get` boundary crossings, followed by how cancel,
+disposal, and events behave there. The `C++ core` box in each diagram expands
+to [The request lifecycle](#the-request-lifecycle).
+
+<!-- docs:tabs -->
+
+#### Request path (Web)
+
+`js/core` runs entirely in one JS runtime — no boundary crossings.
+
+```mermaid
+sequenceDiagram
+    participant App as App code
+    participant MC as media-cache.ts<br/>createMediaCache().get
+    participant S as strategies.ts<br/>resolveWithStrategy
+    participant Q as queue.ts<br/>DownloadQueue
+    participant F as fetch + ReadableStream
+    participant SA as Storage adapter<br/>(Cache API / OPFS / IndexedDB)
+
+    App->>MC: get(url) → DownloadHandle (thenable)
+    MC->>S: resolveWithStrategy
+    S->>Q: enqueue — leader/follower dedup<br/>(inFlight map + subscriber count)
+    Q->>F: leader: fetch(url), stream body
+    F->>SA: write chunks + index entry
+    F-->>Q: complete → fan out to subscribers
+    Q-->>App: handle resolves with entry
+```
+
+Everything is Promises/microtasks on the main JS event loop (plus browser
+internals for fetch/streams). There is no worker in the core get path; the
+optional Service Worker is a separate serving realm, not part of `get()`.
+
+- **cancel** — `handle.cancel()` aborts the caller's `AbortController` and
+  decrements the queue subscriber count; the leader's fetch is aborted only
+  when the *last* subscriber cancels (mirror of the C++ dedup semantics).
+- **destroy** — `cache.destroy()`: stop eviction timers → remove listeners →
+  dispose metadata → unregister namespace. No threads to drain.
+- **events** — direct in-process `CacheEventEmitter` callbacks.
+
+#### Request path (React Native)
+
+The app sees a JS `Handle`; native work runs on a thread-pool thread (Android)
+or a concurrent GCD queue (iOS).
+
+```mermaid
+sequenceDiagram
+    participant App as App code [JS thread]
+    participant JS as MediaCache.ts +<br/>Handle.ts
+    participant BR as TurboModule / bridge
+    participant M as MediaCacheModule.kt<br/>[newCachedThreadPool]
+    participant K as MediaCache.kt<br/>getBlocking
+    participant CPP as C++ core
+
+    App->>JS: mc.get(url) → Handle (status: loading)
+    Note over JS: Handle = Promise.race(work, cancelDeferred)
+    JS->>BR: nm.get(instanceId, url, opts)  [async Promise]
+    BR->>M: get() — work posted to pool thread
+    M->>K: getBlocking → performBlockingGet
+    K->>CPP: NativeBridge.get [JNI — pool thread parks]
+    CPP-->>K: GetResult
+    K-->>M: return
+    M-->>BR: promise.resolve
+    BR-->>JS: JS promise resolves
+    JS-->>App: await handle → CachedMedia
+```
+
+iOS mirror: `MediaCacheModule.mm` → `dispatch_async` on the **concurrent**
+`dev.mediacache.reactnative.get` queue → `cppHandle->get` directly (bypasses
+Swift MediaCacheKit).
+
+- **JSI** — used only for the byte fast paths (`__mc_readBytes`,
+  `__mc_writeBytes`, `__mc_readRange`, composite/index helpers), not for
+  get/cancel/destroy/events.
+- **cancel** — `Handle.cancel()` resolves the JS cancel-deferred *immediately*
+  (non-blocking by design) and fire-and-forgets `nm.cancelDownload` → module →
+  SDK → C++ cancel. The JS handle settles before native finishes unwinding; a
+  `destroy()` issued right after `cancel()` is sequenced safely by the teardown
+  barriers.
+- **destroy** — module `destroy` on the pool: unregister JSI instance → close
+  video sessions → remove event subs → Kotlin `MediaCache.destroy()`
+  (`cancelAndJoin` + `destroyCache`). iOS: unsubscribe, unregister, release
+  `MCKitCache` → C++ destructor barriers do the draining.
+- **events** — one native listener per (instance, type) →
+  `RCTDeviceEventEmitter.emit("MediaCacheEvent")` (Android) /
+  `sendEventWithName:` (iOS) → a single `NativeEventEmitter` stream, filtered in
+  JS by instanceId/type/key.
+
+#### Request path (Ionic / Capacitor)
+
+A Capacitor `PluginCall` crosses into the native plugin, which uses the
+platform SDK facade on both platforms.
+
+```mermaid
+sequenceDiagram
+    participant App as App code [JS/WebView]
+    participant JS as index.ts proxy +<br/>Handle.ts (getLive)
+    participant BR as Capacitor PluginCall
+    participant P as MediaCachePlugin.kt<br/>[Dispatchers.IO]
+    participant K as MediaCache.kt (SDK)
+    participant CPP as C++ core
+
+    App->>JS: mc.get(url)  (or getLive → Handle)
+    JS->>BR: rawPlugin.get({cacheId, url, options})
+    BR->>P: get() → scope.launch(Dispatchers.IO)
+    P->>K: MediaCache.get → Handle.await()
+    K->>CPP: performBlockingGet → JNI [IO thread parks]
+    CPP-->>K: GetResult
+    K-->>P: resume
+    P-->>BR: call.resolve
+    BR-->>App: Promise resolves
+```
+
+iOS mirror: `MediaCachePlugin.swift` → `Task.detached(.userInitiated)` →
+MediaCacheKit `MediaCache.get(...).value` — Capacitor **does** use the Swift
+facade (unlike React Native and Flutter).
+
+- **cancel** — `Handle.cancel()` (from `getLive`) → `cancelDownload` plugin
+  call → SDK cancel → C++.
+- **destroy** — plugin `destroy`: remove listeners → Android: SDK `destroy()`
+  (`cancelAndJoin` + `destroyCache`); iOS: drop from the `caches` map → ARC
+  dealloc → C++ teardown barriers.
+- **events** — native listener → `notifyListeners("MediaCacheEvent")` →
+  WebView; the JS `Handle` filters by key/cacheId.
+
+#### Request path (Flutter)
+
+A `MethodChannel` carries the call to the plugin, which reaches native
+**directly** — skipping the Kotlin/Swift facades.
+
+```mermaid
+sequenceDiagram
+    participant App as App code [Dart isolate]
+    participant D as MediaCache +<br/>MediaCacheChannel (Dart)
+    participant MC as MethodChannel<br/>'media_cache'
+    participant P as FlutterMediaCachePlugin.kt<br/>[platform thread]
+    participant W as plugin work pool<br/>[newCachedThreadPool]
+    participant CPP as C++ core
+
+    App->>D: MediaCache.get(url)
+    D->>MC: invokeMethod('get', args)
+    MC->>P: onMethodCall [main/platform thread]
+    P->>W: runOffThread — never block platform thread
+    W->>CPP: NativeBridge.get [JNI — worker parks]<br/>(skips Kotlin MediaCache facade)
+    CPP-->>W: GetResult (JSON)
+    W-->>P: Handler(mainLooper).post
+    P-->>MC: result.success
+    MC-->>App: Dart Future completes
+```
+
+iOS mirror: `FlutterMediaCachePlugin.mm` [main] → `dispatch_async` on the
+concurrent `dev.mediacache.flutter.work` queue → `mediacache::MediaCache::get`
+directly via C++ headers (skips Swift MediaCacheKit) → result hopped back to
+main for `FlutterResult`.
+
+- **cancel** — `DownloadHandle.cancel` (from `getLive`/`download`) →
+  MethodChannel `cancelDownload` → `NativeBridge.cancelDownload` (Android, sync
+  on the platform thread) / `cache->cancelDownload` (iOS, main).
+- **dispose** — Dart `dispose()` → remove event registrations → MethodChannel
+  `destroy` → Android `handleDestroy`: `cancelAllDownloads` →
+  **`drainBackgroundWork()`** (plugin-level barrier: waits `inflightWork == 0`
+  on the work pool) → `destroyCache`. iOS: `delete cache` — no plugin-side
+  drain; the C++ teardown barriers do the work.
+- **events** — C++ emitter → (Android) JNI callback → main-thread post →
+  `EventChannel('media_cache/events')` sink / (iOS) `dispatch_async(main)` →
+  `eventSink` → one broadcast stream in Dart, filtered per cache/handle.
+- **video players** — `media_cache_video_player*` sit *above* this package: the
+  controller uses `MediaCache` for the caching tiers and hands cached paths /
+  native pointers into the platform `video_player` forks via their own
+  channels.
+
+#### Request path (iOS)
+
+An iOS app uses the Swift `MediaCacheKit` facade, which bridges through
+ObjC++ (`MCNativeCache`) into the C++ core.
+
+```mermaid
+sequenceDiagram
+    participant App as App (any thread)
+    participant SW as MediaCache.swift
+    participant T as Task.detached +<br/>GCD global(.userInitiated)
+    participant ON as MCNativeCache.mm<br/>(ObjC++ boundary)
+    participant CPP as C++ core
+    participant US as URLSessionPlatformHttp
+
+    App->>SW: get(url) → Handle
+    SW->>T: Handle.runBlocking on detached Task
+    App-->>App: … continues — await handle.value suspends
+    T->>ON: performBlockingGet → MCNativeCache.get
+    ON->>CPP: _cache->get [GCD thread parks in native]
+    CPP->>US: DM worker → executeStreaming<br/>per-call NSURLSession + delegate,<br/>semaphore-blocked
+    US-->>CPP: streamed body
+    CPP-->>ON: GetResult
+    ON-->>T: return crosses ObjC++ back
+    T-->>App: Handle resolves
+```
+
+There is also a plain **C ABI** (`mediacache_capi.cpp`: `mc_get`, `mc_on_event`,
+`mc_destroy`, …) used by desktop/FFI consumers — the same core underneath.
+
+- **cancel** — `Handle.cancel()`: `task.cancel()` + `cancelDownload` →
+  `MCNativeCache` → `DownloadManager::cancel` →
+  `URLSessionPlatformHttp::cancel` (cancels retained tasks — including the
+  per-call streaming sessions the shared session can't see).
+- **destroy** — `deinit`: cancel `activeCancellables` → `MCNativeCache.dealloc`
+  → `delete _cache` → C++ teardown barriers. No Kotlin-style pre-drain; the
+  native barriers are the drain.
+- **events** — `_cache->on(...)` lambdas → ObjC/Swift blocks on the emitting
+  thread.
+
+#### Request path (Android)
+
+An Android app uses the Kotlin `MediaCache` facade, which returns a coroutine
+`Handle` and crosses into the C++ core via `NativeBridge` (JNI).
+
+```mermaid
+sequenceDiagram
+    participant App as App (any thread)
+    participant K as MediaCache.kt
+    participant IO as Dispatchers.IO<br/>coroutine
+    participant NB as NativeBridge<br/>(JNI boundary)
+    participant CPP as C++ core
+    participant OK as OkHttpExecutor.kt<br/>(JNI upcall)
+
+    App->>K: get(url) → Handle
+    K->>IO: async(SupervisorJob(backgroundJob)) [Deferred]
+    App-->>App: … continues — Handle.await() suspends
+    IO->>NB: performBlockingGet → NativeBridge.get
+    NB->>CPP: Java_dev_mediacache_NativeBridge_get<br/>[IO thread parks in native]
+    CPP->>OK: DM worker upcalls execute /<br/>openStream / readChunk / closeStream
+    OK-->>CPP: streamed body
+    CPP-->>NB: GetResult
+    NB-->>IO: return crosses JNI back
+    IO-->>App: Deferred completes → Handle.await resumes
+```
+
+- **cancel** — `Handle.cancel()`: cancel the `Deferred` + `cancelDownload(key)`
+  → JNI → `DownloadManager::cancel` → JNI *upcall* → `OkHttpExecutor.cancel`
+  (cancels retained `Call`s in any phase).
+- **destroy** — `destroy()`: set `destroyed` → `runBlocking {
+  backgroundJob.cancelAndJoin() }` (drains every get/prefetch coroutine — the
+  binding-level barrier) → `NativeBridge.destroyCache` → C++ teardown barriers.
+- **events** — C++ emitter → JNI `AttachCurrentThread` → Kotlin
+  `EventCallback.onEvent` on the emitting native thread.
+
+<!-- docs:/tabs -->
+
+### At a glance
+
+| | boundary into native | thread parked during `get` | binding pre-drain on destroy | cancel reaches HTTP via |
+| --- | --- | --- | --- | --- |
+| Web | — (pure JS) | — (async fetch) | — | `AbortController` |
+| Android SDK | JNI (`NativeBridge`) | `Dispatchers.IO` coroutine | `backgroundJob.cancelAndJoin()` | JNI upcall → retained OkHttp `Call` |
+| iOS SDK | ObjC++ (`MCNativeCache`) / C ABI | GCD `.userInitiated` | — (native barriers only) | retained `NSURLSessionTask` |
+| React Native | RN bridge/TurboModule → JNI / `cppHandle` | RN module pool / `MCGetQueue` | Android: SDK `cancelAndJoin` · iOS: none | same as SDKs |
+| Capacitor | PluginCall → SDK facades | `Dispatchers.IO` / `Task.detached` | Android: SDK `cancelAndJoin` · iOS: ARC dealloc | same as SDKs |
+| Flutter | MethodChannel → JNI / C++ direct | plugin work pool / work queue | Android: `drainBackgroundWork()` · iOS: none | same as SDKs |
+
+Together the last three columns describe the teardown contract: every thread a
+binding parks during a blocking call is unblocked by cancellation before the
+C++ destructor proceeds through its barriers (see
+[Disposal & teardown](#disposal--teardown)).
 
 ---
 

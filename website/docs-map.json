@@ -6,6 +6,9 @@
     "preamble": true,
     "h2": ["Architecture", "Platforms & Bindings"]
   },
+  "topPages": [
+    { "h2": "Anatomy of MediaCache", "slug": "anatomy-of-mediacache" }
+  ],
   "categories": [
     {
       "dir": "getting-started",

@@ -47,6 +47,9 @@ const config: Config = {
     // .md files parse as CommonMark (GitHub-style), .mdx as MDX. This lets
     // README-derived content (raw `<`, `{`, HTML comments) migrate verbatim.
     format: "detect",
+    // ```mermaid fenced blocks (rendered natively on GitHub) become live
+    // diagrams on the site via @docusaurus/theme-mermaid.
+    mermaid: true,
     hooks: {
       onBrokenMarkdownLinks: "throw",
     },
@@ -81,6 +84,7 @@ const config: Config = {
   ],
 
   themes: [
+    "@docusaurus/theme-mermaid",
     [
       "@easyops-cn/docusaurus-search-local",
       {

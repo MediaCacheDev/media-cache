@@ -135,7 +135,7 @@ The store still materializes an immutable `Record<key, StoreEntry>` snapshot —
 
 **Install timing.** Like the body fast path, install is **eager on iOS** (synchronous `installJSI()` + `CallInvoker` from `getTurboModule:`) but **lazy on Android** (it lands on the first body read / put). To stay correct regardless, the store **re-probes `globalThis.__mc_index` on every read** rather than binding once at construction — so a store created before the first trigger transparently adopts the fast path the moment JSI lands, instead of being pinned to the bridge fallback. `getBoundIndex(instanceId)` is the helper that wraps the raw host object into an `instanceId`-bound view; it returns `null` (→ bridge fallback) when the object is absent or the `instanceId` is unknown.
 
-You can verify the fast path is live in JS via `typeof globalThis.__mc_index?.get === 'function'`. It's exercised end-to-end by the Detox case `tier3 jsi index: zero-copy index is installed and matches the bridge` in `examples/rn/e2e/cache-integration.test.ts`, which asserts that entries, `keys()`/`size()`, **and** `stats()` / `metrics()` read through `__mc_index` match the bridge byte-for-byte.
+You can verify the fast path is live in JS via `typeof globalThis.__mc_index?.get === 'function'`. It's exercised end-to-end by the Detox case `tier3 jsi index: zero-copy index is installed and matches the bridge` in `test-app-rn/e2e/cache-integration.test.ts`, which asserts that entries, `keys()`/`size()`, **and** `stats()` / `metrics()` read through `__mc_index` match the bridge byte-for-byte.
 
 > `__mc_index` is an internal transport, not application API. App code should use `cache.get()` / the hooks / your state manager — those pick the fast path automatically.
 

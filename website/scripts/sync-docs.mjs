@@ -370,8 +370,13 @@ const pages = []; // {route, file, title, position, gate, lines, usesJsx, localS
 function buildPage(page, dir, position) {
   const src = pageSource(page);
   const { lines: transformed, usesJsx, consumedSlugs } = applyMarkers(src);
-  const slugless = dir === null;
-  const route = slugless ? "/docs/" : `/docs/${dir}/${page.slug}`;
+  const slugless = dir === null; // intro → docs root index
+  const isRoot = dir === ""; // top-level page (no category folder)
+  const route = slugless
+    ? "/docs/"
+    : isRoot
+      ? `/docs/${page.slug}`
+      : `/docs/${dir}/${page.slug}`;
 
   // compute page-local anchors (Docusaurus restarts slug numbering per page)
   const localCounts = new Map();
@@ -395,7 +400,7 @@ function buildPage(page, dir, position) {
 
   pages.push({
     route,
-    file: slugless ? "index" : `${dir}/${page.slug}`,
+    file: slugless ? "index" : isRoot ? page.slug : `${dir}/${page.slug}`,
     title: page.title ?? (typeof page.h2 === "string" ? cleanTitle(page.h2) : "Introduction"),
     position,
     gate: page.gate,
@@ -410,10 +415,16 @@ function cleanTitle(h2) {
   return h2.split(SLUG_MARK)[0];
 }
 
+// Top-level pages (no category folder) live between the intro and the
+// categories; each renders as a bare sidebar link at /docs/<slug>.
+const topPages = MAP.topPages ?? [];
+
 // flat list of page defs, parallel to the `pages` array built below
-const pageDefs = [MAP.intro, ...MAP.categories.flatMap((c) => c.pages)];
+const pageDefs = [MAP.intro, ...topPages, ...MAP.categories.flatMap((c) => c.pages)];
 
 buildPage(MAP.intro, null, 1);
+let topPos = 2;
+for (const p of topPages) buildPage(p, "", topPos++);
 for (const cat of MAP.categories) {
   let pagePos = 1;
   for (const p of cat.pages) buildPage(p, cat.dir, pagePos++);
@@ -564,7 +575,7 @@ for (const p of pages) {
   const { file, content } = renderPage(p);
   outputs.set(file, content);
 }
-let catIndex = 2;
+let catIndex = 2 + topPages.length;
 for (const cat of MAP.categories) {
   const meta = {
     label: cat.label,

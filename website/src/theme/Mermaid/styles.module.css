@@ -1,0 +1,146 @@
+/* The whole inline diagram is the click target for maximising. */
+.inlineWrap {
+  position: relative;
+  cursor: zoom-in;
+  border-radius: 8px;
+  transition: box-shadow 0.15s ease;
+}
+
+.inlineWrap:hover {
+  box-shadow: 0 0 0 1px var(--ifm-color-emphasis-300);
+}
+
+.inlineWrap:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+/* Decorative "expand" affordance, top-right. Non-interactive: the wrapper
+   handles the click. Subtle until hover. */
+.expandBadge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  color: var(--ifm-color-emphasis-700);
+  background: var(--ifm-background-surface-color);
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 6px;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.inlineWrap:hover .expandBadge,
+.inlineWrap:focus-visible .expandBadge {
+  opacity: 1;
+  color: var(--ifm-color-primary);
+  border-color: var(--ifm-color-primary);
+}
+
+/* Always give a faint affordance on touch devices (no hover). */
+@media (hover: none) {
+  .expandBadge {
+    opacity: 0.55;
+  }
+}
+
+/* Dimmed full-viewport backdrop — darkens the page behind the lightbox. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 4vh, 48px) clamp(16px, 4vw, 64px);
+  background: rgba(10, 12, 16, 0.72);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+/* The lightbox panel — a distinct surface, clearly separated from the page. */
+.panel {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  max-width: 1280px;
+  overflow: hidden;
+  background: var(--ifm-background-surface-color);
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+/* A subtly distinct panel tint so the chart area reads as its own surface. */
+[data-theme="light"] .panel {
+  background: #fbfcfe;
+}
+[data-theme="dark"] .panel {
+  background: #21262d;
+}
+
+.toolbar {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  gap: 6px;
+  z-index: 2;
+}
+
+.toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--ifm-color-emphasis-800);
+  background: var(--ifm-background-surface-color);
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.toolbar button:hover {
+  color: var(--ifm-color-primary);
+  border-color: var(--ifm-color-primary);
+}
+
+.closeBtn {
+  color: var(--ifm-color-emphasis-600);
+}
+
+.diagramHost {
+  padding: 24px;
+}
+
+/* Let the SVG grow past the theme's inline max-width so zoom is meaningful. */
+.diagramHost :global(svg) {
+  max-width: none !important;
+  height: auto;
+}
+
+.hint {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--ifm-color-emphasis-600);
+  background: var(--ifm-background-surface-color);
+  border: 1px solid var(--ifm-color-emphasis-200);
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 2;
+}
