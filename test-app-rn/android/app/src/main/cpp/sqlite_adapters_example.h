@@ -1,1 +1,1 @@
-../../../../../../tester-plugins/sqlite_adapters_example.h
+../../../../../../native/tester-plugins/sqlite_adapters_example.h

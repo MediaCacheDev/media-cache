@@ -170,7 +170,7 @@ inject_mediacache_headers() {
   fi
 
   mkdir -p "$dest"
-  cp "$REPO_ROOT"/libmediacache/include/mediacache/*.h "$dest/"
+  cp "$REPO_ROOT"/native/libmediacache/include/mediacache/*.h "$dest/"
 
   # URLSessionPlatformHttp.h is kept at project-visibility in the xcodegen
   # spec (so it doesn't get promoted into the Swift-visible Clang module
@@ -239,7 +239,7 @@ cp "$REPO_ROOT/MediaCacheKit/Sources/CMediaCache/include/CMediaCache.h"   "$HEAD
 cp "$REPO_ROOT/MediaCacheKit/Sources/CMediaCache/include/MCNativeCache.h" "$HEADERS_OUT/"
 
 # Public C++ plugin-author headers
-cp "$REPO_ROOT"/libmediacache/include/mediacache/*.h "$HEADERS_OUT/mediacache/"
+cp "$REPO_ROOT"/native/libmediacache/include/mediacache/*.h "$HEADERS_OUT/mediacache/"
 
 header_count=$(find "$HEADERS_OUT" -name '*.h' | wc -l | tr -d ' ')
 echo "📄  Flat header copy → $HEADERS_OUT ($header_count headers)"
@@ -316,7 +316,7 @@ Pod::Spec.new do |s|
   s.name             = 'CMediaCache'
   s.version          = '$SDK_VERSION'
   s.summary          = 'libmediacache C++/ObjC++ core — binary xcframework'
-  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/libmediacache'
+  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/native/libmediacache'
   s.license          = { :type => 'MIT' }
   s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
   s.ios.deployment_target = '15.0'

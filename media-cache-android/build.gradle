@@ -67,7 +67,7 @@ android {
 
     prefab {
         mediacache_jni {
-            headers '../libmediacache/include'
+            headers '../native/libmediacache/include'
         }
     }
 

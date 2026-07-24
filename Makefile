@@ -178,8 +178,8 @@ test-js-e2e:
 # ── C++ unit tests (GTest) ───────────────────────────────────
 
 test-cpp:
-	@mkdir -p libmediacache/build
-	cd libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug && cmake --build . -j$$(sysctl -n hw.ncpu) && ctest --output-on-failure
+	@mkdir -p native/libmediacache/build
+	cd native/libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug && cmake --build . -j$$(sysctl -n hw.ncpu) && ctest --output-on-failure
 
 # ── All unit tests ───────────────────────────────────────────
 
@@ -210,12 +210,12 @@ coverage-js:
 # ── Coverage: C++ (gcov + lcov) ─────────────────────────────
 
 coverage-cpp:
-	@mkdir -p coverage/cpp libmediacache/build-cov
-	cd libmediacache/build-cov && \
+	@mkdir -p coverage/cpp native/libmediacache/build-cov
+	cd native/libmediacache/build-cov && \
 		cmake .. -DCMAKE_BUILD_TYPE=Debug -DMC_COVERAGE=ON && \
 		cmake --build . -j$$(sysctl -n hw.ncpu 2>/dev/null || nproc) && \
 		(ctest --output-on-failure || echo "⚠️  Some tests failed — collecting coverage anyway")
-	lcov --capture --directory libmediacache/build-cov \
+	lcov --capture --directory native/libmediacache/build-cov \
 		--output-file coverage/cpp/raw.info \
 		--ignore-errors $(LCOV_IGNORE_ALL)
 	lcov --remove coverage/cpp/raw.info \
@@ -438,7 +438,7 @@ AAR_PATH := $(HOME)/.m2/repository/dev/mediacache/media-cache/1.0.0/media-cache-
 
 build-aar:
 	@if [ -f "$(AAR_PATH)" ] && \
-	   [ -z "$$(find libmediacache/src libmediacache/include media-cache-android/src media-cache-android/build.gradle media-cache-android/CMakeLists.txt build.gradle settings.gradle -newer $(AAR_PATH) 2>/dev/null | head -1)" ]; then \
+	   [ -z "$$(find native/libmediacache/src native/libmediacache/include media-cache-android/src media-cache-android/build.gradle media-cache-android/CMakeLists.txt build.gradle settings.gradle -newer $(AAR_PATH) 2>/dev/null | head -1)" ]; then \
 		echo "✅ media-cache-android AAR up-to-date → $(AAR_PATH)"; \
 	else \
 		echo "📦 Building & publishing media-cache-android AAR → mavenLocal (dev.mediacache:media-cache:1.0.0)..."; \
@@ -470,7 +470,7 @@ build-xcframework:
 	   [ -f "$(COCOAPODS_LOCAL_REPO)/MediaCacheKit/1.0.0/MediaCacheKit.podspec" ] && \
 	   [ -f "dist/CMediaCache.xcframework/Info.plist" ] && \
 	   [ -f "dist/MediaCacheKit.xcframework/Info.plist" ] && \
-	   [ -z "$$(find libmediacache/src libmediacache/include \
+	   [ -z "$$(find native/libmediacache/src native/libmediacache/include \
 	                  MediaCacheKit/Sources MediaCacheKit/Package.swift \
 	                  scripts/build_xcframework.sh scripts/xcframework.project.yml \
 	                  -newer $(XCFRAMEWORK_STAMP) 2>/dev/null | head -1)" ]; then \
@@ -944,7 +944,7 @@ launch-test-app-flutter-ios: build-xcframework install-test-app-flutter verify-t
 clean:
 	@echo "🧹 Cleaning build caches..."
 	@# C++ / CMake
-	-rm -rf libmediacache/build libmediacache/build-cov
+	-rm -rf native/libmediacache/build native/libmediacache/build-cov
 	@# SwiftPM
 	-rm -rf MediaCacheKit/.build
 	@# iOS Pods & build artifacts
@@ -1083,8 +1083,8 @@ e2e-ios-playback: sync-cpp start-test-server
 		swift test --filter VideoPlaybackE2ETests 2>&1 | tee /dev/stderr | tail -5
 
 e2e-native-ios: sync-cpp verify-tester-plugins ensure-ios-simulator start-test-server
-	@# nlohmann/json is symlinked from libmediacache/build/_deps; ensure CMake has fetched it
-	@mkdir -p libmediacache/build && cd libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug >/dev/null 2>&1
+	@# nlohmann/json is symlinked from native/libmediacache/build/_deps; ensure CMake has fetched it
+	@mkdir -p native/libmediacache/build && cd native/libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug >/dev/null 2>&1
 	@$(QUIET) native-ios-swift-resolve -- bash -c "cd MediaCacheKit && swift package resolve"
 	cd MediaCacheKit && set -o pipefail && swift test 2>&1 | tee /dev/stderr | tail -5
 

@@ -161,7 +161,7 @@ Pod::Spec.new do |s|
   s.version          = '$VERSION'
   s.summary          = 'libmediacache C++/ObjC++ core — binary xcframework distribution'
   s.description      = 'Cross-platform streaming media cache C++ core. Direct consumers are rare; most users pull this transitively via MediaCacheKit.'
-  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/libmediacache'
+  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/native/libmediacache'
   s.license          = { :type => 'MIT', :text => 'See https://github.com/danielkpl2/media-cache/blob/main/LICENSE' }
   s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
   s.ios.deployment_target = '15.0'
