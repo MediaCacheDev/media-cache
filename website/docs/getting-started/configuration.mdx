@@ -321,7 +321,7 @@ const backend = createJSBackend({
 </TabItem>
 <TabItem value="flutter" label="Flutter">
 
-The complete `CacheConfig` from `flutter_media_cache/lib/src/types.dart`,
+The complete `CacheConfig` from `media_cache/lib/src/types.dart`,
 with every field at its default and annotated. Copy the bits you need into
 your own `MediaCache()` config; everything you omit falls back to these
 defaults.
@@ -423,7 +423,7 @@ them for that platform (resolution: shared ← native ← ios|android, and
 shared ← web).
 
 ```typescript
-import { MediaCache } from 'capacitor-media-cache'
+import { MediaCache } from 'media-cache-capacitor'
 // import { IndexedDBStorageAdapter, DecayEvictionPolicy } from 'media-cache/web'
 
 const { cacheId } = await MediaCache.create({
@@ -625,11 +625,11 @@ let cache = MediaCache(config: CacheConfig(
 </TabItem>
 <TabItem value="android" label="Android / Kotlin">
 
-The complete `CacheConfig` from `mediacache-android/.../MediaCache.kt`, with
+The complete `CacheConfig` from `media-cache-android/.../MediaCache.kt`, with
 every field at its default and annotated.
 
 ```kotlin
-import com.mediacache.*
+import dev.mediacache.*
 
 val cache = MediaCache(CacheConfig(
     // ── Identity & location ─────────────────────────────────────────
@@ -745,7 +745,7 @@ Resolution order:
 - **Android**: shared ← `native` ← `android`
 
 ```typescript
-import { MediaCache } from 'capacitor-media-cache';
+import { MediaCache } from 'media-cache-capacitor';
 
 const { cacheId } = await MediaCache.create({
   config: {

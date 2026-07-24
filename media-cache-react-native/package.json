@@ -47,7 +47,7 @@
     "type": "modules",
     "jsSrcsDir": "src",
     "android": {
-      "javaPackageName": "com.mediacache.reactnative"
+      "javaPackageName": "dev.mediacache.reactnative"
     }
   },
   "devDependencies": {

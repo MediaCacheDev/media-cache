@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:media_cache/media_cache.dart';
 import '../demo_config.dart';
 
 class BasicCacheScreen extends StatefulWidget {

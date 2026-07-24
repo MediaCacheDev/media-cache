@@ -68,7 +68,7 @@ On iOS / Android / desktop both surfaces live in the C++ core and are **swappabl
 On native platforms (Android/iOS), storage is handled by the C++ core's filesystem layer. On **web**, storage is pluggable — you pass a `WebStorageAdapter` in the `web` config section. If omitted, IndexedDB is used by default.
 
 ```typescript
-import { MediaCache } from 'capacitor-media-cache';
+import { MediaCache } from 'media-cache-capacitor';
 import { CacheAPIStorageAdapter } from 'media-cache/web';
 
 const { cacheId } = await MediaCache.create({

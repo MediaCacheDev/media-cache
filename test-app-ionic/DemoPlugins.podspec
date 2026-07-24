@@ -29,12 +29,12 @@ Pod::Spec.new do |s|
   s.source_files = "ios/DemoPlugins/**/*.{swift,h,m,mm,cpp,c}"
 
   s.dependency "Capacitor"
-  # CapacitorMediaCache depends on MediaCacheKit, which transitively
+  # MediaCacheCapacitor depends on MediaCacheKit, which transitively
   # pulls in CMediaCache.xcframework (the C++/ObjC++ core). Our plugin
   # .cpp sources `#include <CMediaCache/mediacache/...>` — CocoaPods
   # adds the framework to the -F search path so the framework-qualified
   # include resolves without extra HEADER_SEARCH_PATHS here.
-  s.dependency "CapacitorMediaCache"
+  s.dependency "MediaCacheCapacitor"
   s.dependency "MediaCacheKit"
 
   # Matches MediaCacheKit / CMediaCache linkage — see their podspecs.

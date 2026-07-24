@@ -19,7 +19,7 @@ static FlutterMethodChannel *gDemoPluginCountersChannel = nil;
 extern "C" void DemoPluginCountersChannelRegister(
     NSObject<FlutterBinaryMessenger> *messenger) {
     gDemoPluginCountersChannel = [FlutterMethodChannel
-        methodChannelWithName:@"com.mediacache.demo.flutter/plugin_counters"
+        methodChannelWithName:@"dev.mediacache.demo.flutter/plugin_counters"
               binaryMessenger:messenger];
     [gDemoPluginCountersChannel setMethodCallHandler:^(
         FlutterMethodCall *call, FlutterResult result) {

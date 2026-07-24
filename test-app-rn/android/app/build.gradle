@@ -86,9 +86,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace 'com.mediacache.demo.rn.android'
+    namespace 'dev.mediacache.demo.rn.android'
     defaultConfig {
-        applicationId 'com.mediacache.demo.rn.android'
+        applicationId 'dev.mediacache.demo.rn.android'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -101,7 +101,7 @@ android {
         // CMake flags for `libappmodules.so` + `libtester_plugins.so`. RN's
         // `ReactNative-application.cmake` sets CMAKE_CXX_STANDARD=20 internally
         // for appmodules; c++_shared is required so it matches prefab
-        // `mediacache-android::mediacache_jni` (also c++_shared).
+        // `media-cache-android::mediacache_jni` (also c++_shared).
         externalNativeBuild {
             cmake {
                 arguments '-DANDROID_STL=c++_shared'
@@ -120,8 +120,8 @@ android {
     }
 
     buildFeatures {
-        // Consume prefab metadata from :mediacache-android (so
-        // find_package(mediacache-android) resolves + libtester_plugins.so
+        // Consume prefab metadata from :media-cache-android (so
+        // find_package(media-cache-android) resolves + libtester_plugins.so
         // can dynamically link against libmediacache_jni.so).
         prefab true
     }
@@ -182,13 +182,13 @@ dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
 
-    // Direct dep on the published mediacache-android AAR so prefab metadata
+    // Direct dep on the published media-cache-android AAR so prefab metadata
     // is available to this app's CMake build (autolinking through
     // media-cache-react-native transitively pulls in the same AAR, but
     // declaring it here explicitly ensures Gradle extracts the prefab
     // module before externalNativeBuild configures). This is the exact
     // install path downstream RN apps will use.
-    implementation 'com.mediacache:mediacache-android:1.0.0'
+    implementation 'dev.mediacache:media-cache:1.0.0'
 
     def isGifEnabled = (findProperty('expo.gif.enabled') ?: "") == "true";
     def isWebpEnabled = (findProperty('expo.webp.enabled') ?: "") == "true";

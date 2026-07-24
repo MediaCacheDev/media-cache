@@ -921,7 +921,7 @@ void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* key);
 // mc_has_cache_plugin_factory, mc_destroy_cache_plugin_handle,
 // mc_create_cache_plugin_from_factory_with_dict) are defined per-platform:
 //  - MediaCacheKit/Sources/CMediaCache/MCNativeCache.mm   (iOS / macOS — NSDictionary)
-//  - mediacache-android/src/main/cpp/jni_bridge.cpp        (Android — jobject/JSON)
+//  - media-cache-android/src/main/cpp/jni_bridge.cpp        (Android — jobject/JSON)
 //  - flutter bindings (when added)                         (Dart — JSON)
 //
 // This keeps ObjC / JNI shims isolated to their own translation units

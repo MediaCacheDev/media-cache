@@ -5,7 +5,7 @@
 # Why we run a real registry locally
 # ───────────────────────────────────
 # Same reason as Verdaccio for npm: public consumers add Flutter
-# packages by name with `flutter pub add flutter_media_cache`; we want
+# packages by name with `flutter pub add media_cache`; we want
 # our test-app pubspecs to look identical. `path: ../...` references
 # are by-path, not by-name, and break the parity invariant.
 #

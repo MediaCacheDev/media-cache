@@ -3,6 +3,7 @@
 #include "download_manager.h"
 #include "event_emitter.h"
 #include "retry_policy.h"
+#include <condition_variable>
 #include <future>
 #include <mutex>
 #include <optional>
@@ -168,6 +169,17 @@ public:
                   std::function<void(std::string error)> onError = nullptr);
 
     /**
+     * Teardown barrier for the detached `getAsync`/`prefetch` worker threads.
+     * Stops admitting new async work, then blocks until every already-spawned
+     * detached thread has returned. Called by `~MediaCache` (before the
+     * subsystems those threads reference are destroyed) so a `prefetch()`
+     * still in flight when the cache is freed can't run `get()` against
+     * half-destroyed state — the native analogue of the Kotlin binding's
+     * `backgroundJob.cancelAndJoin()`. Idempotent.
+     */
+    void stopAsync();
+
+    /**
      * Warm the cache with N URLs, low priority, fire-and-forget.
      *
      * Each item runs the full {@link get} path on a detached thread: it resolves
@@ -325,6 +337,16 @@ private:
     // fetchAndStore and stays per-caller.
     std::mutex inflightFetchMutex_;
     std::unordered_map<std::string, std::shared_future<GetResult>> inflightFetches_;
+
+    // Drain gate for detached `getAsync`/`prefetch` worker threads. `getAsync`
+    // increments `inflightAsync_` before spawning and the thread decrements it
+    // on exit; `stopAsync()` flips `asyncShuttingDown_` (so no new threads are
+    // admitted) and waits for the count to reach 0. Guards against a fire-and-
+    // forget prefetch outliving cache teardown (use-after-free).
+    std::mutex asyncMutex_;
+    std::condition_variable asyncCv_;
+    int inflightAsync_ = 0;
+    bool asyncShuttingDown_ = false;
 };
 
 /**

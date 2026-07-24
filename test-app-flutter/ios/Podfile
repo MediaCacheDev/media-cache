@@ -31,7 +31,7 @@ flutter_ios_podfile_setup
 
 # ── CocoaPods sources ──────────────────────────────────────────
 # media-cache-local = iOS analog of mavenLocal() (see
-# scripts/build_xcframework.sh). flutter_media_cache.podspec
+# scripts/build_xcframework.sh). media_cache.podspec
 # declares `s.dependency 'MediaCacheKit'` which resolves through
 # this local spec repo — zero explicit MediaCacheKit reference in
 # the consumer Podfile, matching the downstream-user experience.

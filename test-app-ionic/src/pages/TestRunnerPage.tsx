@@ -16,7 +16,7 @@ import {
   IonButton,
   IonText,
 } from '@ionic/react';
-import { MediaCache, watchMedia, type CachedMediaState } from 'capacitor-media-cache';
+import { MediaCache, watchMedia, type CachedMediaState } from 'media-cache-capacitor';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { useCacheId } from '../App';
 import { testRegistry } from '../testRegistry';
@@ -260,11 +260,11 @@ function callCreatePlayer(args: {
 }
 
 /**
- * Minimal local mirror of `capacitor-media-cache`'s `Handle` so the
+ * Minimal local mirror of `media-cache-capacitor`'s `Handle` so the
  * Handle E2E ops below compile against whatever version of the package
  * the test app is currently pinned to from Verdaccio. The runtime
  * shape is the canonical `Handle` (see
- * `capacitor-media-cache/src/Handle.ts`); this interface is *only*
+ * `media-cache-capacitor/src/Handle.ts`); this interface is *only*
  * here to stop `tsc` from complaining when the installed `.d.ts` lags
  * behind the local source. After `make install-test-app-ionic`
  * republishes the package, the cast becomes redundant but harmless.
@@ -1905,7 +1905,7 @@ const TestRunnerPage: React.FC = () => {
         // so the index flushes to disk.
         // `as any`: indexAdapterType/storageAdapterType land in CacheConfig
         // after the next `make install-test-app-ionic` repack of
-        // capacitor-media-cache (whose source already declares them).
+        // media-cache-capacitor (whose source already declares them).
         const { cacheId: id1 } = await MediaCache.create({
           config: { name, indexAdapterType: 'sqlite' } as any,
         });
@@ -2062,7 +2062,7 @@ const TestRunnerPage: React.FC = () => {
     //
     // Mirrors the Playwright (web), Detox (RN) and Flutter integration
     // suites. Exercises the `retry: RetryConfig` field end-to-end through
-    // the Capacitor plugin → native MediaCacheKit / mediacache-android →
+    // the Capacitor plugin → native MediaCacheKit / media-cache-android →
     // C++ libmediacache. The transport lane (status==0 + waitForReconnect)
     // is covered by Swift / Kotlin instrumented suites that can drive
     // ConnectivityObserver state directly.
@@ -2633,7 +2633,7 @@ const TestRunnerPage: React.FC = () => {
     // keeps its `Promise<CachedMedia | null>` shape (idiomatic
     // Capacitor convention) and the Handle is exposed via
     // `MediaCache.getLive(...)`. These ops exercise the JS-side Handle
-    // class (`capacitor-media-cache/src/Handle.ts`); on iOS / Android
+    // class (`media-cache-capacitor/src/Handle.ts`); on iOS / Android
     // the Handle's `cancel` / `setPriority` / per-key event filtering
     // is forwarded through the native plugin. On web (Playwright) it
     // delegates to the JS-core's `DownloadHandle`.
@@ -2773,7 +2773,7 @@ const TestRunnerPage: React.FC = () => {
         });
         // No-throw across all four priorities. On web, this routes
         // through the JS core's `DownloadHandle.setPriority` (in-flight
-        // index lookup, see `capacitor-media-cache/src/web.ts`); on
+        // index lookup, see `media-cache-capacitor/src/web.ts`); on
         // iOS / Android it goes through the bridge `setPriority`
         // method to the native SDK. What we pin here is non-throw
         // across every Capacitor platform.

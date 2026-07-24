@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.mediacache.ionicdemo',
+  appId: 'dev.mediacache.ionicdemo',
   appName: 'MediaCache Demo',
   webDir: 'dist',
   server: {

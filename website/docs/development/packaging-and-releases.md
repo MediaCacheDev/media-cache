@@ -13,10 +13,10 @@ Running `make build-sdks` (or any `make e2e-*` which depends on it) produces fou
 
 | SDK | Artifact | Module/import name |
 |-----|----------|--------------------|
-| Android core | `mediacache-android-<version>.aar` (+ Maven POM with `prefab` publish config) | `com.mediacache:mediacache-android` |
+| Android core | `media-cache-<version>.aar` (+ Maven POM with `prefab` publish config) | `dev.mediacache:media-cache` |
 | iOS C++/ObjC++ layer | `CMediaCache.xcframework` (device + simulator) | `CMediaCache` (CocoaPods / SwiftPM binaryTarget) |
 | iOS Swift layer | `MediaCacheKit.xcframework` (depends on `CMediaCache`) | `MediaCacheKit` (CocoaPods / SwiftPM binaryTarget) |
-| JS core & framework wrappers | `media-cache-*.tgz` (tsup → CJS + ESM) | `media-cache`, `media-cache-react-native`, `capacitor-media-cache`, `flutter_media_cache` |
+| JS core & framework wrappers | `media-cache-*.tgz` (tsup → CJS + ESM) | `media-cache`, `media-cache-react-native`, `media-cache-capacitor`, `media_cache` |
 
 The C++ headers that user-authored plugins / eviction policies need (`<mediacache/cache_plugin.h>`, `<mediacache/eviction_policy.h>`, `<mediacache/scalar_config.h>`, …) are **bundled inside the AAR (via `prefab`) and inside `CMediaCache.xcframework/Headers/`**, so consumer apps can `#include` them without a separate header-only package.
 
@@ -27,11 +27,11 @@ At ship time, the same artifacts are pushed to public registries:
 | SDK | Public registry | Consumer-facing install |
 |-----|-----------------|-------------------------|
 | `media-cache` (JS core) | npm | `npm install media-cache` |
-| `media-cache-react-native` | npm + CocoaPods Trunk (iOS source-form podspec references `CMediaCache` + `MediaCacheKit`) + Maven Central (transitive `mediacache-android`) | `npm install media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively |
-| `capacitor-media-cache` | npm + CocoaPods Trunk + Maven Central | `npm install capacitor-media-cache && npx cap sync` |
-| `flutter_media_cache` | pub.dev (metadata + iOS podspec embedded) + Maven Central (transitive) | `flutter pub add flutter_media_cache` |
-| `flutter_cached_video_player` (federated) | pub.dev — app-facing API + 2 implementation packages (`_android` + `_avfoundation`) | `flutter pub add flutter_cached_video_player` (impls pulled in transitively) |
-| `mediacache-android` | Maven Central (`com.mediacache:mediacache-android`) | `implementation 'com.mediacache:mediacache-android:<v>'` |
+| `media-cache-react-native` | npm + CocoaPods Trunk (iOS source-form podspec references `CMediaCache` + `MediaCacheKit`) + Maven Central (transitive `media-cache-android`) | `npm install media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively |
+| `media-cache-capacitor` | npm + CocoaPods Trunk + Maven Central | `npm install media-cache-capacitor && npx cap sync` |
+| `media_cache` | pub.dev (metadata + iOS podspec embedded) + Maven Central (transitive) | `flutter pub add media_cache` |
+| `media_cache_video_player` (federated) | pub.dev — app-facing API + 2 implementation packages (`_android` + `_avfoundation`) | `flutter pub add media_cache_video_player` (impls pulled in transitively) |
+| `media-cache-android` | Maven Central (`dev.mediacache:media-cache`) | `implementation 'dev.mediacache:media-cache:<v>'` |
 | `CMediaCache` / `MediaCacheKit` | CocoaPods Trunk + SwiftPM (binaryTarget to GitHub Release zip) | `pod 'MediaCacheKit'` / SPM URL |
 
 **The npm package never bundles the native SDKs.** The iOS / Android SDKs are resolved by CocoaPods / Gradle from their respective registries at install time. This keeps the JS package small, honours Apple / Google's guidance against redistributing prebuilt third-party binaries inside app bundles, and makes version upgrades work like every other hybrid framework the community is used to.
@@ -102,7 +102,7 @@ Both install paths resolve to the **same xcframework binaries** hosted on GitHub
 
 Modern greenfield projects tend to prefer SwiftPM (no extra tool, native Xcode integration). Existing apps with a Podfile usually stay on CocoaPods to keep one tool. We publish to **both** every release so neither half of the ecosystem is locked out — there's no preferred channel from media-cache's side.
 
-Cross-platform consumers don't see this choice: React Native, Capacitor, and Flutter all route their iOS dependency layer through CocoaPods (it integrates better with their generated Xcode projects), so installing `media-cache-react-native` / `capacitor-media-cache` / `flutter_media_cache` automatically pulls in the CocoaPods variant of `MediaCacheKit` + `CMediaCache`. Consumers writing pure-Swift iOS apps pick whichever channel they prefer.
+Cross-platform consumers don't see this choice: React Native, Capacitor, and Flutter all route their iOS dependency layer through CocoaPods (it integrates better with their generated Xcode projects), so installing `media-cache-react-native` / `media-cache-capacitor` / `media_cache` automatically pulls in the CocoaPods variant of `MediaCacheKit` + `CMediaCache`. Consumers writing pure-Swift iOS apps pick whichever channel they prefer.
 
 ## Versioning model — `versions.env`
 
@@ -112,12 +112,12 @@ A media-cache release pushes to **five public registries** (SwiftPM, CocoaPods T
 # versions.env
 MEDIA_CACHE_JS_VERSION=1.0.0                            # media-cache (npm)
 MEDIA_CACHE_RN_VERSION=1.0.0                            # media-cache-react-native (npm + CocoaPods)
-MEDIA_CACHE_CAPACITOR_VERSION=1.0.0                     # capacitor-media-cache (npm + CocoaPods)
-MEDIA_CACHE_NATIVE_VERSION=1.0.0                        # CMediaCache + MediaCacheKit + mediacache-android (lockstep)
-MEDIA_CACHE_FLUTTER_VERSION=1.0.0                       # flutter_media_cache (pub.dev)
-MEDIA_CACHE_VIDEO_PLAYER_VERSION=2.0.0                  # flutter_cached_video_player (pub.dev)
-MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION=0.1.0          # cached_video_player_android (pub.dev)
-MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION=0.1.0     # cached_video_player_avfoundation (pub.dev)
+MEDIA_CACHE_CAPACITOR_VERSION=1.0.0                     # media-cache-capacitor (npm + CocoaPods)
+MEDIA_CACHE_NATIVE_VERSION=1.0.0                        # CMediaCache + MediaCacheKit + media-cache-android (lockstep)
+MEDIA_CACHE_FLUTTER_VERSION=1.0.0                       # media_cache (pub.dev)
+MEDIA_CACHE_VIDEO_PLAYER_VERSION=2.0.0                  # media_cache_video_player (pub.dev)
+MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION=0.1.0          # media_cache_video_player_android (pub.dev)
+MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION=0.1.0     # media_cache_video_player_avfoundation (pub.dev)
 ```
 
 The dev decides which package moves and by how much — edit `versions.env`, then run:
@@ -128,7 +128,7 @@ make bump-versions ARGS=--check          # CI guard: exit non-zero if any derive
 make bump-versions ARGS=--dry-run        # show diffs without writing
 ```
 
-`scripts/bump_versions.sh` is the **only** writer of the derived files (Package.swift, the 4 podspecs, mediacache-android/build.gradle, the 4 pubspec.yamls, the 3 package.jsons, Makefile). Hand-edits to those files get clobbered on the next bump — they are derived state, not authority.
+`scripts/bump_versions.sh` is the **only** writer of the derived files (Package.swift, the 4 podspecs, media-cache-android/build.gradle, the 4 pubspec.yamls, the 3 package.jsons, Makefile). Hand-edits to those files get clobbered on the next bump — they are derived state, not authority.
 
 ## Cutting a public release
 
@@ -138,7 +138,7 @@ Three setup-once concerns govern who can publish:
 |----------|----------------|------------------|
 | **SwiftPM** | `gh auth login` (the GitHub CLI authenticates against your account; the SDK ships as a binary `.zip` attached to a tagged GitHub Release). | None — the `gh` session token covers the lifetime of the publish. |
 | **CocoaPods Trunk** | `pod trunk register your-email@example.com 'Your Name' --description=laptop` once; click the email confirmation link. Writes a session token to `~/.netrc`. | None — Trunk session is long-lived. Verify with `pod trunk me`. |
-| **Maven Central** | (1) Create a Sonatype Central Portal account at [central.sonatype.com](https://central.sonatype.com); (2) verify the `com.mediacache` namespace via DNS TXT record on `mediacache.com`; (3) generate a User Token (publisher username/password); (4) generate a GPG key, upload to `keys.openpgp.org`, set `ORG_GRADLE_PROJECT_signingInMemoryKey` + …`Password`. Full walkthrough at the top of `scripts/publish_maven.sh`. | Env vars `ORG_GRADLE_PROJECT_mavenCentralUsername` + `…Password` + signing key in scope. |
+| **Maven Central** | (1) Create a Sonatype Central Portal account at [central.sonatype.com](https://central.sonatype.com); (2) verify the `dev.mediacache` namespace via DNS TXT record on `mediacache.com`; (3) generate a User Token (publisher username/password); (4) generate a GPG key, upload to `keys.openpgp.org`, set `ORG_GRADLE_PROJECT_signingInMemoryKey` + …`Password`. Full walkthrough at the top of `scripts/publish_maven.sh`. | Env vars `ORG_GRADLE_PROJECT_mavenCentralUsername` + `…Password` + signing key in scope. |
 | **npm** | `npm login` once on this machine (or set `NPM_TOKEN` env var with a granular automation token). Recommend enabling 2FA in `auth-only` mode so automation tokens skip OTP prompts. | None for `npm login`; for token, env var visible to the shell. |
 | **pub.dev** | `dart pub login` once — opens a browser, signs in via Google OAuth, writes a refresh token to `~/Library/Application Support/dart/pub-credentials.json`. The first publisher of a brand-new package becomes its owner. | None — refresh token is persistent. |
 
@@ -171,7 +171,7 @@ Pass extra flags via `ARGS=`:
 make publish-spm   ARGS=--dry-run    # write checksums, don't tag/push
 make publish-spm   ARGS=--no-push    # local commit + tag only (review then push)
 make publish-spm   ARGS=--rebuild    # force fresh xcframework build
-make publish-pods  ARGS="--skip CapacitorMediaCache"
+make publish-pods  ARGS="--skip MediaCacheCapacitor"
 make publish-maven ARGS=--no-wait    # don't poll Central index after publish
 make publish-npm   ARGS="--tag next"
 make publish-pub   ARGS=--dry-run    # validate every pubspec without uploading
@@ -196,22 +196,22 @@ make publish-pub   ARGS=--dry-run    # validate every pubspec without uploading
 1. Verifies `pod trunk me` succeeds (one-time `pod trunk register` setup).
 2. Generates `dist/podspecs/{CMediaCache,MediaCacheKit}.podspec` from a template — these are the *trunk-shape* binary podspecs (`s.vendored_frameworks` + `s.source = { :http => 'https://github.com/.../v<X>/<artifact>.xcframework.zip', :sha256 => … }`). The source-form `MediaCacheKit/MediaCacheKit.podspec` is left untouched (still used by in-repo dev).
 3. `pod spec lint` against each podspec locally (best-effort — source-form pods that depend on `MediaCacheKit` will fail lint at this stage because Trunk doesn't have v$VERSION yet; that's expected).
-4. Pushes to Trunk in dep order with retry/backoff: `CMediaCache` → `MediaCacheKit` → `media-cache-react-native` / `CapacitorMediaCache`. Trunk's CDN takes 30–120 s to propagate; the script polls between dependent pushes for the "Unable to find a specification for `<dep>`" error and retries.
+4. Pushes to Trunk in dep order with retry/backoff: `CMediaCache` → `MediaCacheKit` → `media-cache-react-native` / `MediaCacheCapacitor`. Trunk's CDN takes 30–120 s to propagate; the script polls between dependent pushes for the "Unable to find a specification for `<dep>`" error and retries.
 
-`flutter_media_cache.podspec` is **not** pushed to Trunk — Flutter plugin podspecs ship inside the Dart package on pub.dev and are consumed by the Flutter plugin embedding mechanism (Flutter's `pub get` sets up a `:path` reference to the iOS bridge automatically when an iOS target builds). See `publish_pub.sh` for that path.
+`media_cache.podspec` is **not** pushed to Trunk — Flutter plugin podspecs ship inside the Dart package on pub.dev and are consumed by the Flutter plugin embedding mechanism (Flutter's `pub get` sets up a `:path` reference to the iOS bridge automatically when an iOS target builds). See `publish_pub.sh` for that path.
 
 **`publish_maven.sh` (Maven Central via Sonatype Central Portal)** — single-artifact publish:
 
 1. Verifies all four required env vars (`ORG_GRADLE_PROJECT_mavenCentralUsername` + `…Password` + `…signingInMemoryKey` + `…signingInMemoryKeyPassword`) are present.
 2. Verifies Java 17+ is available (required by AGP 8.x and Vanniktech's plugin).
-3. Runs `./gradlew :mediacache-android:publishAndReleaseToMavenCentral` — Vanniktech's all-in-one task that builds AAR + sources jar + javadoc jar, GPG-signs every artifact, creates a Sonatype deployment, uploads, waits for server-side validation (POM completeness, signatures, sources/javadoc presence — typical 30–120 s), and auto-promotes the deployment to Maven Central.
-4. Polls `https://repo.maven.apache.org/maven2/com/mediacache/mediacache-android/<v>/...` until the new version is visible on the Maven repo (typically <2 min after release). The Maven Central *search index* (`search.maven.org`) lags 15–60 min, but most consumers pull from the repo directly which is live immediately.
+3. Runs `./gradlew :media-cache-android:publishAndReleaseToMavenCentral` — Vanniktech's all-in-one task that builds AAR + sources jar + javadoc jar, GPG-signs every artifact, creates a Sonatype deployment, uploads, waits for server-side validation (POM completeness, signatures, sources/javadoc presence — typical 30–120 s), and auto-promotes the deployment to Maven Central.
+4. Polls `https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/<v>/...` until the new version is visible on the Maven repo (typically <2 min after release). The Maven Central *search index* (`search.maven.org`) lags 15–60 min, but most consumers pull from the repo directly which is live immediately.
 
 **`publish_npm.sh` (npm)** — runs after the natives because the JS packages reference the iOS pods + Android AAR via runtime install hooks; if a user `npm install`s before the natives are live, `pod install` / Gradle sync will 404. Sequencing npm after natives keeps a clean install path from the moment npm is updated.
 
 1. Verifies `npm whoami` succeeds (skipped when targeting a custom registry like Verdaccio — local registries usually allow anonymous publishes).
-2. Runs `pnpm install --frozen-lockfile=false` to refresh the workspace, then `pnpm run build` in `packages/media-cache` and `capacitor-media-cache` (the RN package ships `src/` directly — no build step).
-3. Publishes in dep order: `media-cache` (no deps) first, then waits for it to be visible on the npm index, then publishes `media-cache-react-native` and `capacitor-media-cache` (both peerDep `media-cache`). Re-published versions are silently treated as success — partial-failure recovery is just "fix it and re-run".
+2. Runs `pnpm install --frozen-lockfile=false` to refresh the workspace, then `pnpm run build` in `packages/media-cache` and `media-cache-capacitor` (the RN package ships `src/` directly — no build step).
+3. Publishes in dep order: `media-cache` (no deps) first, then waits for it to be visible on the npm index, then publishes `media-cache-react-native` and `media-cache-capacitor` (both peerDep `media-cache`). Re-published versions are silently treated as success — partial-failure recovery is just "fix it and re-run".
 
 The `--registry <url>` flag redirects the entire publish to a custom registry — used by `publish_local_npm.sh` to target Verdaccio, but you can also point it at any private npm registry your org runs.
 
@@ -219,6 +219,6 @@ The `--registry <url>` flag redirects the entire publish to a custom registry �
 
 1. Verifies `dart` CLI is available.
 2. Re-aligns derived files with `versions.env` (idempotent re-bump).
-3. Publishes in dep order: `flutter_media_cache` first (no deps), then `cached_video_player_android` + `cached_video_player_avfoundation` (federated implementations), then `flutter_cached_video_player` (depends on all three). `wait_for_pub_index` polls the registry between dependent publishes — pub.dev typically takes a few seconds to make a freshly-published version visible to the validator.
+3. Publishes in dep order: `media_cache` first (no deps), then `media_cache_video_player_android` + `media_cache_video_player_avfoundation` (federated implementations), then `media_cache_video_player` (depends on all three). `wait_for_pub_index` polls the registry between dependent publishes — pub.dev typically takes a few seconds to make a freshly-published version visible to the validator.
 
 The `--hosted-url <url>` flag (or `PUB_HOSTED_URL` env var) redirects the publish to a custom registry — used by `publish_local_pub.sh` to target unpub.

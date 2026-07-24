@@ -1,0 +1,412 @@
+package dev.mediacache
+
+interface EventCallback {
+    fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double)
+}
+
+/**
+ * Extended event callback used by per-key listeners (`onEventForKey`).
+ * Carries `bytesReceived` and `totalBytes` so subscribers built on top —
+ * notably the [Handle] facade — can render byte-level progress without
+ * a second native round-trip.
+ *
+ * `bytesReceived` is the running byte count for `DownloadProgress`
+ * events (and 0 on others). `totalBytes` is the resolved Content-Length;
+ * 0 means unknown (chunked transfer / server omitted Content-Length).
+ */
+interface KeyedEventCallback {
+    fun onEvent(
+        type: Int,
+        key: String,
+        sizeBytes: Long,
+        percent: Double,
+        bytesReceived: Long,
+        totalBytes: Long
+    )
+}
+
+/**
+ * Per-key event callback that additionally carries the merged cached byte
+ * `ranges` in the payload (flattened `[start0, end0, start1, end1, …]`), so a
+ * buffer bar can render straight from the event with no `getBufferedRanges`
+ * round-trip. Populated only on `CACHE_PROGRESS` subscriptions that opted in
+ * via `wantsRanges` (see [NativeBridge.onEventForKeyRanges]); empty otherwise.
+ * Mirrors the iOS `MCCacheEvent.ranges` field and the web `cacheProgress`
+ * `ranges` payload.
+ */
+interface KeyedRangeEventCallback {
+    fun onEvent(
+        type: Int,
+        key: String,
+        sizeBytes: Long,
+        percent: Double,
+        bytesReceived: Long,
+        totalBytes: Long,
+        ranges: LongArray
+    )
+}
+
+object NativeBridge {
+    init { System.loadLibrary("mediacache_jni") }
+
+    // Lifecycle
+    /**
+     * Create a native cache from a single JSON config document (the canonical
+     * config shape parsed by the shared C++ `parseMediaCacheConfigJson`). The
+     * Kotlin bridge serialises [CacheConfig]'s plain-data + factory fields into
+     * [configJson]; the params below carry the things JSON can't express and are
+     * injected native-side after parsing:
+     *   - [httpExecutor]              the OkHttp executor (platform HTTP).
+     *   - [connectivityPtr]          a `ConnectivityObserver*` (0 = none).
+     *   - [customEvictionPolicyPtr]  an in-process `shared_ptr<IEvictionPolicy>*`
+     *                                override (0 = use the JSON's built-in). When
+     *                                non-zero, the JSON omits the eviction keys.
+     *   - [cachePluginPtrs]          in-process `shared_ptr<CachePlugin>*` handles
+     *                                (ownership transfers to native; 0 skipped).
+     *   - [resolver]                 a [SignedUrlResolver] callback (null = none).
+     * Returns 0 if [configJson] is not a parseable object.
+     */
+    external fun createCacheFromJson(
+        configJson: String,
+        httpExecutor: Any,
+        connectivityPtr: Long,
+        customEvictionPolicyPtr: Long,
+        cachePluginPtrs: LongArray,
+        resolver: Any?
+    ): Long
+    external fun destroyCache(ptr: Long)
+
+    external fun flushIndex(ptr: Long)
+
+    // Sweep & Activity
+    external fun markActive(ptr: Long)
+    // deviceFreeBytes < 0 = "measure it yourself" via the native provider.
+    external fun checkStoragePressure(ptr: Long, deviceFreeBytes: Long, signalled: Boolean): Long
+    external fun runProactiveSweep(ptr: Long): Int
+    external fun runIdleSweep(ptr: Long): Int
+    external fun runBackgroundSweep(ptr: Long): Int
+
+    // Pin / Unpin
+    external fun pin(ptr: Long, key: String)
+    external fun unpin(ptr: Long, key: String)
+    external fun setEvictionGranularity(ptr: Long, key: String, granularity: String)
+    external fun listChunksJSON(ptr: Long, key: String): String
+
+    // Connectivity
+    external fun createConnectivityObserver(): Long
+    external fun destroyConnectivityObserver(ptr: Long)
+    external fun setOnline(observerPtr: Long, online: Boolean)
+
+    // Data path
+    external fun readBlocking(ptr: Long, key: String, offset: Long,
+                              buffer: ByteArray, bufferOffset: Int, length: Int): Int
+    external fun getTotalSize(ptr: Long, key: String): Long
+
+    // Zero-copy mmap
+    external fun mapFile(ptr: Long, key: String): Long
+    external fun getMapBuffer(handle: Long): java.nio.ByteBuffer?
+    external fun unmapFile(handle: Long)
+    external fun requestRange(ptr: Long, key: String, start: Long, end: Long)
+    external fun hasRange(ptr: Long, key: String, start: Long, end: Long): Boolean
+
+    // Streaming sessions (strategy-aware)
+    external fun createSession(ptr: Long, key: String, url: String, downloadMode: Int, cacheStrategy: Int = 0): Long
+
+    /**
+     * Streaming session with the full per-request option bundle — makes the
+     * streamed video a first-class cache entry honouring the same options as
+     * [get] (ttl/tags/headers/credentials/priority/retry/resolveSignedUrl),
+     * plus an optional per-call [evictionGranularity] ("chunk" | "video" |
+     * null = inherit the cache-level video-chunking default).
+     */
+    external fun createSessionOpts(
+        ptr: Long, key: String, url: String, downloadMode: Int,
+        strategy: Int, ttl: Long,
+        cacheKey: String?, ignoreServerHeaders: Int,
+        tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
+        resolver: Any?,
+        pinned: Int, includeQueryString: Int,
+        retryConfigJson: String?, priority: Int,
+        credentials: String?, version: String?,
+        evictionGranularity: String?,
+        prefetchBytes: Long, prefetchSeconds: Long,
+        videoStorageMode: String?,
+        fetchAheadSeconds: Long
+    ): Long
+    // Detached feed-warm — registers the entry + warms the head, no handle.
+    external fun prefetchStream(
+        ptr: Long, key: String, url: String,
+        strategy: Int, ttl: Long,
+        cacheKey: String?, ignoreServerHeaders: Int,
+        tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
+        resolver: Any?,
+        pinned: Int, includeQueryString: Int,
+        retryConfigJson: String?, priority: Int,
+        credentials: String?, version: String?,
+        evictionGranularity: String?,
+        prefetchBytes: Long, prefetchSeconds: Long,
+        videoStorageMode: String?,
+        fetchAheadSeconds: Long,
+        variantPreference: Int, maxBitrate: Long
+    )
+    external fun destroySession(sessionPtr: Long)
+    external fun sessionRequestRange(sessionPtr: Long, start: Long, end: Long)
+    external fun sessionPlayerIdle(sessionPtr: Long)
+    /**
+     * Abort a session's in-flight downloads (cancels the key's active fetch and
+     * clears its in-flight registration). Unlike [sessionPlayerIdle] — which is a
+     * no-op in FULL mode so a paused player keeps buffering in the background —
+     * this is teardown: it stops the download so the bytes stop being eviction-
+     * protected. Call before [destroySession] when a session is being retired
+     * (e.g. the persistent FULL background session).
+     */
+    external fun sessionAbort(sessionPtr: Long)
+
+    // Query
+    external fun getBufferedRanges(ptr: Long, key: String): LongArray
+    external fun getCachedBytes(ptr: Long, key: String): Long
+    external fun isComplete(ptr: Long, key: String, totalSize: Long): Boolean
+    external fun deleteKey(ptr: Long, key: String)
+    external fun deleteAll(ptr: Long)
+    external fun getIndexJSON(ptr: Long): String
+    external fun getEntryJSON(ptr: Long, key: String): String?
+
+    // Downloads
+    external fun enqueueDownload(ptr: Long, key: String, url: String,
+                                  rangeStart: Long, rangeEnd: Long, priority: Int)
+    external fun cancelDownload(ptr: Long, key: String)
+    external fun cancelAllDownloads(ptr: Long)
+
+    /**
+     * Reprioritize an in-flight download. Maps to
+     * `MediaCache::setPriority` on the C++ side — re-orders the request
+     * inside the priority queue so a higher-priority caller can jump
+     * ahead. No-op if the key has no in-flight download.
+     */
+    external fun setPriority(ptr: Long, key: String, priority: Int)
+
+    /**
+     * Subscription-driven producer cadence (design §10). `kind` 0=download,
+     * 1=cache; `key` is the cache key or `"*"` for a global floor; `intervalMs`
+     * / `minBytes` are the resolved values (`-1` inherits the configured
+     * default). The JS/Kotlin layer computes the min across live subscribers.
+     */
+    external fun setProgressCadence(ptr: Long, kind: Int, key: String, intervalMs: Int, minBytes: Long)
+    external fun clearProgressCadence(ptr: Long, kind: Int, key: String)
+
+    // Stats / Metrics
+    external fun getStatsJSON(ptr: Long): String
+    /** Cache-level fetch-ahead default (`VideoPrefetchDefaults.bufferAheadMs`, ms). 0/unset → use 10s. */
+    external fun getVideoBufferAheadMs(ptr: Long): Long
+    external fun getMetricsJSON(ptr: Long): String
+    external fun resetMetrics(ptr: Long)
+
+    // Main API
+    external fun get(
+        ptr: Long, url: String,
+        strategy: Int, ttl: Long,
+        cacheKey: String?, ignoreServerHeaders: Int,
+        tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
+        resolver: Any?,
+        pinned: Int,
+        includeQueryString: Int,
+        retryConfigJson: String?,
+        priority: Int,
+        rangeStart: Long,
+        rangeEnd: Long,
+        rangeFromSec: Double,
+        rangeToSec: Double,
+        version: String?
+    ): String
+    external fun has(ptr: Long, key: String): Boolean
+
+    /**
+     * Insert a fully-formed blob (no fetch). Mirrors `MediaCache::put` in
+     * libmediacache and `MediaCache.put` on every other binding. URL-less
+     * puts (`url == null`) require [cacheKey] — the JNI returns `null`
+     * otherwise. The persistable subset of options is stored on the entry
+     * as request defaults and replayed by the 3-tier resolver on later
+     * refetches.
+     */
+    external fun put(
+        ptr: Long, url: String?, data: ByteArray?, ttl: Long,
+        cacheKey: String?, ignoreServerHeaders: Int,
+        tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
+        pinned: Int, includeQueryString: Int,
+        retryConfigJson: String?,
+        strategy: Int, priority: Int,
+        credentials: String?, naming: String?, filename: String?, version: String?
+    ): String?
+
+    /**
+     * Variant of [put] that adopts an existing on-disk file. The native side
+     * either renames the file into the cache (`move = true`, atomic when the
+     * source and cache live on the same filesystem; copy + unlink fallback
+     * across filesystems) or copies it (`move = false`, default).
+     *
+     * `srcPath` MUST be an absolute path to a regular file outside of the
+     * cache's storage tree. Default storage filename is the basename of
+     * `srcPath` unless [filename] is set.
+     */
+    external fun putFromPath(
+        ptr: Long, url: String?, srcPath: String, move: Boolean, ttl: Long,
+        cacheKey: String?, ignoreServerHeaders: Int,
+        tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
+        pinned: Int, includeQueryString: Int,
+        retryConfigJson: String?,
+        strategy: Int, priority: Int,
+        credentials: String?, naming: String?, filename: String?, version: String?
+    ): String?
+
+    external fun invalidate(ptr: Long, key: String)
+    external fun invalidateByTag(ptr: Long, tag: String): Int
+    external fun syncCache(ptr: Long, removeOrphans: Boolean): String
+
+    // Events
+    external fun onEvent(ptr: Long, eventType: Int, callback: EventCallback): Int
+
+    /**
+     * Cache-level subscription that receives the *full* event shape —
+     * including `bytesReceived` / `totalBytes` for `downloadProgress`.
+     * Functionally equivalent to [onEvent] (single hash lookup; no
+     * per-key fan-out), but reuses the [KeyedEventCallback] payload so
+     * downstream code (notably the React Native bridge and [Handle]
+     * facade) doesn't need a parallel cache-level path.
+     */
+    external fun onEventKeyed(ptr: Long, eventType: Int, callback: KeyedEventCallback): Int
+
+    external fun removeEvent(ptr: Long, listenerId: Int)
+
+    /**
+     * Per-key event subscription. Backed by the C++ `EventEmitter`'s
+     * `Map<type, Map<key, listeners>>` index — emit fan-out is a single
+     * hash lookup, no key comparison runs in the hot path. Returns a
+     * listener id that maps to the same `removeEvent` table as `onEvent`.
+     */
+    external fun onEventForKey(
+        ptr: Long,
+        key: String,
+        eventType: Int,
+        callback: KeyedEventCallback
+    ): Int
+
+    /**
+     * Per-key subscription that also delivers the merged cached byte `ranges`
+     * in the payload (see [KeyedRangeEventCallback]). When [wantsRanges] is
+     * true the native side attaches the current range list to every emit (gated
+     * at the C++ `EventEmitter` so ranges are only materialised for opted-in
+     * keys); when false `ranges` is always empty. Used by [MediaCache.onCacheProgress]
+     * to drive a buffer bar without a `getBufferedRanges` round-trip. Returns a
+     * listener id that maps to the same `removeEvent` table as [onEventForKey].
+     */
+    external fun onEventForKeyRanges(
+        ptr: Long,
+        key: String,
+        eventType: Int,
+        wantsRanges: Boolean,
+        callback: KeyedRangeEventCallback
+    ): Int
+
+    /**
+     * Producer-side gate: returns `true` when at least one cache-level
+     * OR per-key listener is registered for `(eventType, key)`. Lets host
+     * code skip building expensive event payloads when nobody is watching.
+     */
+    external fun hasListenersForKey(ptr: Long, key: String, eventType: Int): Boolean
+
+    /**
+     * Resolve the cache key for `(url, options)` *without* dispatching a
+     * fetch. `cacheKey` (when non-null) wins; otherwise the URL is
+     * normalised, honouring `includeQueryString` (`-1` = inherit cache
+     * default, `0` = false, `1` = true). Used by [Handle] to subscribe to
+     * per-key events before calling `get()`.
+     */
+    external fun resolveCacheKey(
+        ptr: Long,
+        url: String,
+        cacheKey: String?,
+        includeQueryString: Int
+    ): String
+
+    // Tee buffer
+    external fun computeTeeCapacity(totalSize: Long, durationMs: Double): Long
+    external fun resizeTee(ptr: Long, key: String, capacity: Long)
+
+    // OkHttp platform HTTP
+    external fun createOkHttpPlatformHttp(httpExecutor: Any): Long
+    external fun destroyOkHttpPlatformHttp(ptr: Long)
+
+    // Custom eviction policy
+    external fun createCustomEvictionPolicy(rawPtr: Long): Long
+    external fun destroyCustomEvictionPolicy(handle: Long)
+
+    // Eviction policy factory registry
+    external fun createEvictionPolicyFromFactory(typeName: String): Long
+    external fun createEvictionPolicyFromFactory(typeName: String, configJson: String): Long
+    external fun hasEvictionPolicyFactory(typeName: String): Boolean
+
+    // Cache plugin factory registry — mirrors the eviction policy surface.
+    // Plugin instances are constructed in C++ via the user's registered
+    // factory; nothing about per-hook execution crosses the JNI bridge.
+    external fun createCachePluginFromFactory(typeName: String): Long
+    external fun createCachePluginFromFactory(typeName: String, configJson: String): Long
+    external fun hasCachePluginFactory(typeName: String): Boolean
+    // Dispose a handle that was never consumed by createCacheFromJson().
+    external fun destroyCachePluginHandle(handle: Long)
+
+    // ── Composite members (one cache entry, many parts) ────────────────
+    external fun compositeWriteMember(
+        ptr: Long, parentKey: String, memberId: String, data: ByteArray, ttlSec: Long
+    )
+    external fun compositeReadMember(ptr: Long, parentKey: String, memberId: String): ByteArray?
+    external fun compositeHasMember(ptr: Long, parentKey: String, memberId: String): Boolean
+    /** JSON array of `{id, offset, len, present}`. */
+    external fun compositeListMembers(ptr: Long, parentKey: String): String
+    external fun compositeEvictMember(ptr: Long, parentKey: String, memberId: String)
+    external fun compositeByteRangeMemberId(url: String, start: Long, end: Long): String
+
+    // ── Composite Layer-1 offset chunks (opt-in byte read/write) ───────────
+    external fun compositeWriteChunk(ptr: Long, key: String, offset: Long, data: ByteArray)
+    /** Non-blocking present-or-null read of `[offset, offset+length)`. */
+    external fun compositeReadChunk(ptr: Long, key: String, offset: Long, length: Long): ByteArray?
+    /** Flat `[start0, end0, start1, end1, …]` of cached byte ranges. */
+    external fun compositeGetRanges(ptr: Long, key: String): LongArray
+    external fun compositeEvictChunk(ptr: Long, key: String, offset: Long, length: Long)
+
+    // ── VideoMemberStore (per-video) ───────────────────────────────────
+    // `resolver` is a [SignedUrlResolver] (or null to inherit the cache-level
+    // resolver). Returns an opaque native handle; release with
+    // [destroyVideoMemberStore] BEFORE destroying the owning cache.
+    external fun createVideoMemberStore(
+        ptr: Long, strategy: Int, resolver: Any?,
+        manifestTtl: Long, segmentTtl: Long, keyTtl: Long,
+        headerKeys: Array<String>, headerValues: Array<String>,
+        includeQueryString: Int, cacheKey: String?, storageMode: String?, segmentSize: Long,
+        format: String?, ttl: Long, tags: Array<String>, pinned: Int,
+        priority: Int, credentials: String?, version: String?, ignoreServerHeaders: Int,
+        retryConfigJson: String?
+    ): Long
+    external fun destroyVideoMemberStore(storePtr: Long)
+    external fun videoMemberNote(storePtr: Long, url: String, isManifest: Boolean)
+    external fun videoMemberParentKey(storePtr: Long): String
+    external fun videoMemberId(storePtr: Long, url: String, rangeStart: Long, rangeEnd: Long): String
+    external fun videoMemberRead(storePtr: Long, url: String, rangeStart: Long, rangeEnd: Long): ByteArray?
+    external fun videoMemberWrite(
+        storePtr: Long, url: String, data: ByteArray, kind: Int, rangeStart: Long, rangeEnd: Long
+    )
+    /** Returns null on a cache-only miss / network error. */
+    external fun videoMemberFetchThrough(
+        storePtr: Long, url: String, kind: Int, rangeStart: Long, rangeEnd: Long
+    ): ByteArray?
+    external fun videoMemberSignUrl(storePtr: Long, url: String, forceRefresh: Boolean): String
+    external fun videoMemberInvalidateSignedUrl(storePtr: Long, url: String)
+
+    /**
+     * Warm a SECTION of an HLS/DASH video into [storePtr]'s composite entry.
+     * Returns int[2] = {membersWarmed, membersFailed}.
+     */
+    external fun warmVideoSection(
+        cachePtr: Long, storePtr: Long, url: String, fromSec: Double, toSec: Double,
+        variantPreference: Int, maxBitrate: Long
+    ): IntArray
+}

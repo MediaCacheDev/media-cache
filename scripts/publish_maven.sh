@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
-# Publish mediacache-android (the AAR + sources jar + javadoc jar) to
+# Publish media-cache-android (the AAR + sources jar + javadoc jar) to
 # Maven Central via Sonatype's Central Portal API.
 #
 # This is the analogue of `pod trunk push` for the Android consumer
 # surface — once it lands, downstream consumers resolve the SDK with
-# `implementation 'com.mediacache:mediacache-android:<v>'` from
+# `implementation 'dev.mediacache:media-cache:<v>'` from
 # `mavenCentral()`, no extra repository declarations required.
 #
 # What this script does
@@ -13,7 +13,7 @@
 #  1. Verifies the build is reproducible from a clean tree.
 #  2. Verifies env-var-based credentials + signing material are present.
 #  3. Bumps versions (delegates to scripts/bump_versions.sh).
-#  4. Runs `./gradlew :mediacache-android:publishAndReleaseToMavenCentral`
+#  4. Runs `./gradlew :media-cache-android:publishAndReleaseToMavenCentral`
 #     — the Vanniktech plugin's all-in-one task. It:
 #       (a) builds AAR + sources jar + javadoc jar,
 #       (b) GPG-signs every artifact,
@@ -34,10 +34,10 @@
 #    OSSRH (oss.sonatype.org) was retired in mid-2025. This script
 #    targets Central Portal exclusively.
 #
-# 2. Verify ownership of the `com.mediacache` namespace. Two paths:
+# 2. Verify ownership of the `dev.mediacache` namespace. Two paths:
 #
 #    (a) DNS verification on `mediacache.com`. In the Central Portal:
-#        Account → Namespaces → Add Namespace → "com.mediacache" →
+#        Account → Namespaces → Add Namespace → "dev.mediacache" →
 #        copy the verification key → add a TXT record on `mediacache.com`:
 #          Type: TXT
 #          Name: @
@@ -47,7 +47,7 @@
 #    (b) Switch to a `io.github.danielkpl2` namespace (no DNS
 #        verification needed — Sonatype just confirms you own the
 #        GitHub username `danielkpl2`). If choosing this path, edit
-#        mediacache-android/build.gradle to change the coordinates +
+#        media-cache-android/build.gradle to change the coordinates +
 #        update the package coordinates in README.md and dependent
 #        projects' `implementation '…'` lines.
 #
@@ -123,7 +123,7 @@ done
 
 # shellcheck source=/dev/null
 . "$REPO_ROOT/versions.env"
-# mediacache-android shares the native version (one C++ source tree).
+# media-cache-android shares the native version (one C++ source tree).
 VERSION="${MEDIA_CACHE_NATIVE_VERSION:?versions.env did not set MEDIA_CACHE_NATIVE_VERSION}"
 
 # ── Pre-flight ────────────────────────────────────────────────────────
@@ -180,21 +180,21 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo ""
   echo "🟡  --dry-run: building, signing, but NOT uploading."
   echo "   This catches POM/sources/javadoc/signature issues before they hit Sonatype."
-  ./gradlew :mediacache-android:publishAllPublicationsToMavenLocal --console=plain
+  ./gradlew :media-cache-android:publishAllPublicationsToMavenLocal --console=plain
   echo ""
-  echo "🟡  Artifacts in ~/.m2/repository/com/mediacache/mediacache-android/$VERSION/:"
-  ls -la "$HOME/.m2/repository/com/mediacache/mediacache-android/$VERSION/" 2>/dev/null || true
+  echo "🟡  Artifacts in ~/.m2/repository/dev/mediacache/media-cache/$VERSION/:"
+  ls -la "$HOME/.m2/repository/dev/mediacache/media-cache/$VERSION/" 2>/dev/null || true
   exit 0
 fi
 
 echo ""
-echo "🚀  Publishing com.mediacache:mediacache-android:$VERSION to Maven Central..."
+echo "🚀  Publishing dev.mediacache:media-cache:$VERSION to Maven Central..."
 echo "    (Vanniktech's publishAndReleaseToMavenCentral handles upload,"
 echo "    validation poll, and auto-release in one go — typical 60–180 s.)"
 echo ""
 
 ./gradlew \
-  :mediacache-android:publishAndReleaseToMavenCentral \
+  :media-cache-android:publishAndReleaseToMavenCentral \
   --no-configuration-cache \
   --console=plain
 
@@ -206,7 +206,7 @@ echo "✅  Sonatype accepted + released the deployment."
 # `publishAndReleaseToMavenCentral` returns once Sonatype has promoted
 # the staged deployment to Maven Central. Sonatype's "promoted" state
 # means the artifact is live in the central.sonatype.com search and
-# `https://repo.maven.apache.org/maven2/com/mediacache/...` ; HOWEVER
+# `https://repo.maven.apache.org/maven2/dev/mediacache/...` ; HOWEVER
 # the Maven Central *search index* (search.maven.org / Maven IDE
 # autocomplete) is rebuilt asynchronously and can lag 15–60 minutes.
 # Most consumers pull from `repo.maven.apache.org` which is live
@@ -216,13 +216,13 @@ if [ "$WAIT_FOR_INDEX" -eq 0 ]; then
   echo ""
   echo "🟡  --no-wait: skipping search-index poll. The artifact is live in"
   echo "   the Maven repo immediately — only the search index lags."
-  echo "   Verify with:  curl -fI https://repo.maven.apache.org/maven2/com/mediacache/mediacache-android/$VERSION/mediacache-android-$VERSION.aar"
+  echo "   Verify with:  curl -fI https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/$VERSION/media-cache-android-$VERSION.aar"
   exit 0
 fi
 
 echo ""
 echo "⏳  Polling Maven Central repo for the new version (typically <2 min after release)..."
-ARTIFACT_URL="https://repo.maven.apache.org/maven2/com/mediacache/mediacache-android/$VERSION/mediacache-android-$VERSION.aar"
+ARTIFACT_URL="https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/$VERSION/media-cache-android-$VERSION.aar"
 attempt=1
 max_attempts=30   # 30 × 10 s = 5 min
 while [ "$attempt" -le "$max_attempts" ]; do
@@ -248,12 +248,12 @@ fi
 
 echo ""
 echo "══════════════════════════════════════════════════════════════"
-echo "  com.mediacache:mediacache-android:$VERSION published"
+echo "  dev.mediacache:media-cache:$VERSION published"
 echo "──────────────────────────────────────────────────────────────"
 echo "  Maven repo:    $ARTIFACT_URL"
-echo "  Search index:  https://search.maven.org/artifact/com.mediacache/mediacache-android/$VERSION/aar  (lags ~15-60 min)"
+echo "  Search index:  https://search.maven.org/artifact/dev.mediacache/media-cache-android/$VERSION/aar  (lags ~15-60 min)"
 echo ""
 echo "  Consumer install:"
 echo "    repositories { mavenCentral() }"
-echo "    dependencies { implementation 'com.mediacache:mediacache-android:$VERSION' }"
+echo "    dependencies { implementation 'dev.mediacache:media-cache:$VERSION' }"
 echo "══════════════════════════════════════════════════════════════"

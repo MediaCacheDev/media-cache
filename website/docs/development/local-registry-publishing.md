@@ -13,7 +13,7 @@ When building from this repo, every package is published to a per-user local reg
 
 | Layer | Local registry | Where it lives on disk | Daemon? |
 |-------|----------------|------------------------|---------|
-| Android AAR | `mavenLocal()` | `~/.m2/repository/com/mediacache/mediacache-android/<v>/` | no (file-system) |
+| Android AAR | `mavenLocal()` | `~/.m2/repository/dev/mediacache/media-cache/<v>/` | no (file-system) |
 | iOS XCFrameworks | local **CocoaPods spec repo** | `~/.cocoapods/repos/media-cache-local/` | no (file-system) |
 | SwiftPM | path-based binaryTarget | `dist/{CMediaCache,MediaCacheKit}.xcframework` | no (file-system) |
 | JS packages | **Verdaccio** local npm registry | `.local-registries/verdaccio/storage/` | yes — `make verdaccio-{start,stop,status}` |
@@ -41,7 +41,7 @@ and the Android side just adds `mavenLocal()` to its repositories block:
 // test-app-*/android/build.gradle
 allprojects {
     repositories {
-        mavenLocal()                // ← resolves mediacache-android from ~/.m2
+        mavenLocal()                // ← resolves media-cache-android from ~/.m2
         google()
         mavenCentral()
     }
@@ -126,10 +126,10 @@ Test apps then install by name — **identical** to a public consumer's install:
 # RN test app — picks up media-cache + media-cache-react-native from Verdaccio.
 make install-test-app-rn
 
-# Capacitor / Ionic test app — picks up media-cache + capacitor-media-cache from Verdaccio.
+# Capacitor / Ionic test app — picks up media-cache + media-cache-capacitor from Verdaccio.
 make install-test-app-ionic
 
-# Flutter test app — picks up flutter_media_cache + flutter_cached_video_player from unpub.
+# Flutter test app — picks up media_cache + media_cache_video_player from unpub.
 make install-test-app-flutter
 
 # All three at once:
@@ -150,8 +150,8 @@ The test apps' `package.json` / `pubspec.yaml` look exactly like a public consum
 ```yaml
 # test-app-flutter/pubspec.yaml
 dependencies:
-  flutter_media_cache: ^1.0.0
-  flutter_cached_video_player: ^2.0.0
+  media_cache: ^1.0.0
+  media_cache_video_player: ^2.0.0
   ...
 ```
 

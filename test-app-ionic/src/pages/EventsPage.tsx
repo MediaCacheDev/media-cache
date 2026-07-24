@@ -7,8 +7,8 @@ import {
   IonContent,
   IonButton,
 } from '@ionic/react';
-import { MediaCache } from 'capacitor-media-cache';
-import type { EventType } from 'capacitor-media-cache';
+import { MediaCache } from 'media-cache-capacitor';
+import type { EventType } from 'media-cache-capacitor';
 import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
 

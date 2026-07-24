@@ -259,7 +259,7 @@ const PLATFORMS: { id: string; label: string; icon: string; group: string; descr
   { id: "flutter", label: "Flutter", icon: "\uD83E\uDC36", group: "Hybrid", description: "Dart on iOS + Android via FFI/channels (no web target)" },
   { id: "ionic", label: "Ionic / Capacitor", icon: "\u26A1", group: "Hybrid", description: "Web + native bridge" },
   { id: "ios", label: "iOS (Swift)", icon: "\uD83C\uDF4F", group: "Native", description: "MediaCacheKit + AVPlayer" },
-  { id: "android", label: "Android (Kotlin)", icon: "\uD83E\uDD16", group: "Native", description: "mediacache-android + ExoPlayer" },
+  { id: "android", label: "Android (Kotlin)", icon: "\uD83E\uDD16", group: "Native", description: "media-cache-android + ExoPlayer" },
   { id: "desktop-cpp", label: "Desktop C++", icon: "\uD83D\uDDA5\uFE0F", group: "Native", description: "libmediacache C++17" },
 ];
 
@@ -4403,12 +4403,12 @@ player.play()`,
     `
         : "downloadMode = VideoDownloadMode.PROGRESSIVE";
     return {
-      install: '// Add to build.gradle.kts:\nimplementation("com.mediacache:mediacache-android:1.0.0")',
-      init: `import com.mediacache.MediaCache
-import com.mediacache.CacheConfig
-import com.mediacache.CacheStrategy
-import com.mediacache.StorageLayout
-import com.mediacache.NamingStrategy
+      install: '// Add to build.gradle.kts:\nimplementation("dev.mediacache:media-cache:1.0.0")',
+      init: `import dev.mediacache.MediaCache
+import dev.mediacache.CacheConfig
+import dev.mediacache.CacheStrategy
+import dev.mediacache.StorageLayout
+import dev.mediacache.NamingStrategy
 
 val config = CacheConfig(
 ${ktLines.join("\n")}
@@ -5227,12 +5227,12 @@ function Player({ url }) {
     flutterLines.push(...buildIndexTuningEntry(ctx, "dart", 4, opts));
     const dartRetry = buildRetryEntry(ctx, "dart", 4, opts);
     if (dartRetry) flutterLines.push(dartRetry + ",");
-    const flutterImports = ["import 'package:flutter_media_cache/flutter_media_cache.dart';"];
+    const flutterImports = ["import 'package:media_cache/media_cache.dart';"];
     if (!mobileLocationAtDefault) {
       flutterImports.push("import 'package:path_provider/path_provider.dart';");
     }
-    const flutterDeps = ["  flutter_media_cache: ^1.0.0"];
-    flutterDeps.push("  flutter_cached_video_player: ^1.0.0  # cache-backed video playback");
+    const flutterDeps = ["  media_cache: ^1.0.0"];
+    flutterDeps.push("  media_cache_video_player: ^1.0.0  # cache-backed video playback");
     if (!mobileLocationAtDefault) flutterDeps.push("  path_provider: ^2.1.0");
     return {
       install: `# pubspec.yaml
@@ -5252,7 +5252,7 @@ print(result?.fromCache);
 print(result?.src);
 
 // Video, stream-while-cache \u2014 all bytes flow through libmediacache.
-// Add flutter_cached_video_player to pubspec.yaml.
+// Add media_cache_video_player to pubspec.yaml.
 final controller = CachedVideoPlayerController(
   cache,
   'https://cdn.example.com/movie.mp4',${opts.verbose ? `
@@ -5424,15 +5424,15 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`
       : undefined;
     return {
-      install: "npm install capacitor-media-cache",
+      install: "npm install media-cache-capacitor",
       // The Capacitor binding follows the plugin convention: every
       // method returns a Promise. Cache instances are created via
       // `MediaCache.create({ config })` and routed by `cacheId`. On
       // iOS / Android this delegates to the native SDKs
-      // (MediaCacheKit / mediacache-android); on the web (PWA, Android
+      // (MediaCacheKit / media-cache-android); on the web (PWA, Android
       // WebView, browser preview) it delegates to the `media-cache`
       // JS core via the bundled `MediaCacheWeb` adapter.
-      init: `import { MediaCache } from 'capacitor-media-cache';
+      init: `import { MediaCache } from 'media-cache-capacitor';
 
 const { cacheId } = await MediaCache.create({
   config: {

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:media_cache/media_cache.dart';
 import 'screens/basic_cache_screen.dart';
 import 'screens/strategies_screen.dart';
 import 'screens/downloads_screen.dart';

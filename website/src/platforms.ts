@@ -80,7 +80,7 @@ export const FAMILIES: Array<{ id: Family; label: string }> = [
  *
  * Dependency versions are pinned per release: e.g. installing
  * media-cache-react-native@1.2.0 gets you exactly the media-cache /
- * mediacache-android / MediaCacheKit versions its release declared. The
+ * media-cache-android / MediaCacheKit versions its release declared. The
  * dummy history intentionally includes a JS-side-only bump
  * (media-cache-react-native 1.1.0 kept the 1.0.0 native SDKs) to exercise
  * independent streams.
@@ -101,7 +101,7 @@ export const PACKAGES: Record<string, PackageDef> = {
         version: "1.2.0",
         dependencies: {
           "media-cache": "1.1.0",
-          "mediacache-android": "1.1.0",
+          "media-cache-android": "1.1.0",
           MediaCacheKit: "1.1.0",
         },
       },
@@ -109,7 +109,7 @@ export const PACKAGES: Record<string, PackageDef> = {
         version: "1.1.0",
         dependencies: {
           "media-cache": "1.1.0",
-          "mediacache-android": "1.0.0",
+          "media-cache-android": "1.0.0",
           MediaCacheKit: "1.0.0",
         },
       },
@@ -117,22 +117,22 @@ export const PACKAGES: Record<string, PackageDef> = {
         version: "1.0.0",
         dependencies: {
           "media-cache": "1.0.0",
-          "mediacache-android": "1.0.0",
+          "media-cache-android": "1.0.0",
           MediaCacheKit: "1.0.0",
         },
       },
     ],
   },
-  "capacitor-media-cache": {
-    id: "capacitor-media-cache",
-    label: "capacitor-media-cache",
+  "media-cache-capacitor": {
+    id: "media-cache-capacitor",
+    label: "media-cache-capacitor",
     registry: "npm",
     releases: [
       {
         version: "1.1.0",
         dependencies: {
           "media-cache": "1.1.0",
-          "mediacache-android": "1.1.0",
+          "media-cache-android": "1.1.0",
           MediaCacheKit: "1.1.0",
         },
       },
@@ -140,7 +140,7 @@ export const PACKAGES: Record<string, PackageDef> = {
         version: "1.0.0",
         dependencies: {
           "media-cache": "1.0.0",
-          "mediacache-android": "1.0.0",
+          "media-cache-android": "1.0.0",
           MediaCacheKit: "1.0.0",
         },
       },
@@ -161,22 +161,22 @@ export const PACKAGES: Record<string, PackageDef> = {
     registry: "CocoaPods (binary xcframework)",
     releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
   },
-  "mediacache-android": {
-    id: "mediacache-android",
-    label: "mediacache-android",
+  "media-cache-android": {
+    id: "media-cache-android",
+    label: "media-cache-android",
     registry: "Maven Central",
     // The AAR embeds the C++ core directly — no published dependency.
     releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
   },
-  flutter_media_cache: {
-    id: "flutter_media_cache",
-    label: "flutter_media_cache",
+  media_cache: {
+    id: "media_cache",
+    label: "media_cache",
     registry: "pub.dev",
     releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
   },
-  flutter_cached_video_player: {
-    id: "flutter_cached_video_player",
-    label: "flutter_cached_video_player",
+  media_cache_video_player: {
+    id: "media_cache_video_player",
+    label: "media_cache_video_player",
     registry: "pub.dev",
     releases: [
       {
@@ -184,22 +184,22 @@ export const PACKAGES: Record<string, PackageDef> = {
         // implementation packages.
         version: "2.0.0",
         dependencies: {
-          cached_video_player_android: "0.1.0",
-          cached_video_player_avfoundation: "0.1.0",
+          media_cache_video_player_android: "0.1.0",
+          media_cache_video_player_avfoundation: "0.1.0",
         },
       },
       { version: "1.0.0" },
     ],
   },
-  cached_video_player_android: {
-    id: "cached_video_player_android",
-    label: "cached_video_player_android",
+  media_cache_video_player_android: {
+    id: "media_cache_video_player_android",
+    label: "media_cache_video_player_android",
     registry: "pub.dev",
     releases: [{ version: "0.1.0" }],
   },
-  cached_video_player_avfoundation: {
-    id: "cached_video_player_avfoundation",
-    label: "cached_video_player_avfoundation",
+  media_cache_video_player_avfoundation: {
+    id: "media_cache_video_player_avfoundation",
+    label: "media_cache_video_player_avfoundation",
     registry: "pub.dev",
     releases: [{ version: "0.1.0" }],
   },
@@ -226,16 +226,16 @@ export const PLATFORMS: PlatformDef[] = [
   // ── Hybrid (JS core on web, C++ core on native) — ONE top package whose
   //    releases pin the JS core AND the native SDKs it wraps. ──
   { id: "react-native", label: "React Native", family: "hybrid", cores: ["js", "cpp"], packages: ["media-cache-react-native"] },
-  { id: "ionic", label: "Ionic / Capacitor", family: "hybrid", cores: ["js", "cpp"], packages: ["capacitor-media-cache"] },
+  { id: "ionic", label: "Ionic / Capacitor", family: "hybrid", cores: ["js", "cpp"], packages: ["media-cache-capacitor"] },
   // ── Native (C++ core) ──
   // iOS installs MediaCacheKit (Swift API), which pins CMediaCache (the C
   // core binary pod) as a dependency. Android's AAR embeds the core.
   { id: "ios", label: "iOS", family: "native", cores: ["cpp"], packages: ["MediaCacheKit"] },
-  { id: "android", label: "Android", family: "native", cores: ["cpp"], packages: ["mediacache-android"] },
+  { id: "android", label: "Android", family: "native", cores: ["cpp"], packages: ["media-cache-android"] },
   // Flutter has two INDEPENDENT installables (cache plugin + video player).
   {
     id: "flutter", label: "Flutter", family: "native", cores: ["cpp"],
-    packages: ["flutter_media_cache", "flutter_cached_video_player"],
+    packages: ["media_cache", "media_cache_video_player"],
   },
   // NOTE: id is "desktop", NOT "cpp" — "cpp" is the CORE id, and platform ids
   // must not collide with core/family ids (targeting "cpp" means "everything

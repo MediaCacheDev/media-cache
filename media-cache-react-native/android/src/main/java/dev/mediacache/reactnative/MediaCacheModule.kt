@@ -1,0 +1,1984 @@
+package dev.mediacache.reactnative
+
+import android.os.Environment
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.WritableMap
+import com.facebook.react.bridge.ReadableType
+import com.facebook.react.modules.core.DeviceEventManagerModule
+import dev.mediacache.ByteRange
+import dev.mediacache.CacheConfig
+import dev.mediacache.CacheStrategy
+import dev.mediacache.DecayEvictionConfig
+import dev.mediacache.DecayEvictionPolicy
+import dev.mediacache.DownloadPriority
+import dev.mediacache.EvictionPolicy
+import dev.mediacache.EventCallback
+import dev.mediacache.GetOptions
+import dev.mediacache.IdleCacheDecayConfig
+import dev.mediacache.MediaCacheException
+import dev.mediacache.KeyedEventCallback
+import dev.mediacache.LFUEvictionPolicy
+import dev.mediacache.LRUEvictionPolicy
+import dev.mediacache.MediaCache
+import dev.mediacache.NativeBridge
+import dev.mediacache.NativeCustomCachePlugin
+import dev.mediacache.NativeCustomEvictionPolicy
+import dev.mediacache.ProactiveSweepConfig
+import dev.mediacache.RetryConfig
+import dev.mediacache.SecondsRange
+import dev.mediacache.VideoChunkingConfig
+import dev.mediacache.VideoDownloadMode
+import dev.mediacache.VideoPrefetchConfig
+import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModuleSpec(reactContext) {
+
+    companion object {
+        const val NAME = "MediaCacheNative"
+
+        private val sharedInstances = mutableMapOf<Int, MediaCache>()
+
+        fun getCacheInstance(instanceId: Int): MediaCache? = sharedInstances[instanceId]
+
+        // The JNI library that hosts `nativeInstallJSI`. The library is built
+        // alongside (and packaged with) the codegen-generated TurboModule lib
+        // in `android/src/main/jni/CMakeLists.txt`. Loaded lazily on first
+        // `installJSI()` call so the rest of the module works even when
+        // android.os.Process is missing the symbol (extremely rare — would
+        // mean an incompatible RN version with no Hermes JSI).
+        @Volatile private var jniLoaded = false
+        private val jniLoadLock = Any()
+
+        @JvmStatic external fun nativeInstallJSI(jsiRuntimePtr: Long): Boolean
+
+        // Pump the (instanceId → MediaCache*) registry that the JSI
+        // `__mc_writeBytes` host fn reads. Called from `create()` and
+        // `destroy()` below so the JS-thread fast path can resolve a
+        // cache pointer without re-entering JNI/Kotlin. Defined in
+        // `mediacache_jsi.cpp` next to the JSI installer.
+        //
+        // Tolerates the JNI library not being loaded (best-effort) so a
+        // build that skipped CMake (e.g. unit tests, mocked native
+        // module) still works for everything except the JSI fast path.
+        @JvmStatic external fun nativeRegisterInstance(instanceId: Int, nativePtr: Long)
+        @JvmStatic external fun nativeUnregisterInstance(instanceId: Int)
+
+        private fun ensureJniLoaded(): Boolean {
+            if (jniLoaded) return true
+            synchronized(jniLoadLock) {
+                if (jniLoaded) return true
+                return try {
+                    System.loadLibrary("react_codegen_mediacache")
+                    jniLoaded = true
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+        }
+    }
+
+    override fun getName() = NAME
+
+    private val instances = mutableMapOf<Int, MediaCache>()
+    private var nextInstanceId = 1
+
+    // One native `EventCallback` is registered per (instanceId, eventType) and
+    // reference-counted across all JS-side subscribers. Without refcounting,
+    // each `on()` call would install its own native callback, and every C++
+    // event would be emitted K times to the RN bridge (K = JS subscribers to
+    // that type) — every JS handler would then fire K times per real event.
+    private data class SharedEventSub(val nativeId: Int, var refCount: Int)
+    private val sharedSubs = mutableMapOf<Int, MutableMap<Int, SharedEventSub>>()
+    private val listenerTypeMap = mutableMapOf<Int, MutableMap<Int, Int>>()
+    private val instanceSessions = mutableMapOf<Int, MutableMap<Int, Long>>()
+    private var nextListenerId = 1
+    private var nextSessionId = 1
+
+    // ── Per-video member stores (stateful handles) + signed-URL round-trip ──
+    private val videoStores = java.util.concurrent.ConcurrentHashMap<Int, dev.mediacache.VideoMemberStore>()
+    private val videoStoreInstance = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    private val nextVideoStoreId = java.util.concurrent.atomic.AtomicInteger(1)
+
+    /** A reply pushed by JS for a parked native resolver call. */
+    private data class SignedUrlReply(val url: String?, val expiresAt: Long, val failed: Boolean)
+    private val pendingSignedUrls =
+        java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.ArrayBlockingQueue<SignedUrlReply>>()
+    private val nextSignedUrlRequestId = java.util.concurrent.atomic.AtomicInteger(1)
+
+    private val executor: ExecutorService = Executors.newCachedThreadPool()
+
+    private fun resolveBasePath(name: String, location: String): String {
+        val base = when (location) {
+            "files" -> reactApplicationContext.filesDir
+            "documents" -> reactApplicationContext.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
+                ?: reactApplicationContext.filesDir
+            else -> reactApplicationContext.cacheDir
+        }
+        return File(base, name).apply { mkdirs() }.absolutePath
+    }
+
+    private fun getInstance(instanceId: Int): MediaCache {
+        return instances[instanceId]
+            ?: throw IllegalArgumentException("No cache instance with id $instanceId")
+    }
+
+    // --- JSI fast path for CachedMedia.data()/.text()/.json() ---
+    //
+    // Synchronous (mirrors the sync TurboModule method on iOS). Resolves the
+    // active `jsi::Runtime *` via `javaScriptContextHolder` and hands it to
+    // the JNI side, which installs `globalThis.__mc_readBytes`.
+    //
+    // Returns `false` (and JS falls back to `fetch(src)`) when:
+    //   - the JNI library failed to load (e.g. unbundled prebuilt mismatch),
+    //   - no JS context is available (catalyst instance not running),
+    //   - we're invoked off the JS thread (installing host fns off-thread is
+    //     undefined behaviour — better to fall back than crash later).
+    //
+    // Idempotent at the native layer: repeat installs replace the existing
+    // global with an equivalent host fn.
+    @Volatile private var jsiInstalled = false
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    override fun installJSI(): Boolean {
+        if (jsiInstalled) return true
+        if (!ensureJniLoaded()) return false
+
+        val ctx = reactApplicationContext ?: return false
+        val holder = ctx.javaScriptContextHolder ?: return false
+        val runtimePtr = holder.get()
+        if (runtimePtr == 0L) return false
+
+        // Sync TurboModule methods run on the JS thread on new arch; on old
+        // arch the React method queue is *not* the JS thread. We refuse to
+        // install off-thread to keep the JSI contract intact.
+        if (!ctx.isOnJSQueueThread) return false
+
+        return try {
+            val ok = nativeInstallJSI(runtimePtr)
+            if (ok) jsiInstalled = true
+            ok
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    // --- Lifecycle ---
+
+    @ReactMethod
+    override fun create(config: ReadableMap, promise: Promise) {
+        executor.execute {
+            try {
+                val name = config.getString("name") ?: "mediacache"
+                val location = config.getString("location") ?: "cache"
+                val basePath = if (config.hasKey("basePath") && !config.isNull("basePath")) {
+                    config.getString("basePath")!!
+                } else {
+                    resolveBasePath(name, location)
+                }
+                val maxSizeBytes = if (config.hasKey("maxSizeBytes")) config.getDouble("maxSizeBytes").toLong()
+                    else 500L * 1024 * 1024
+                val defaultStrategy = if (config.hasKey("defaultStrategy")) {
+                    CacheStrategy.entries.getOrElse(config.getInt("defaultStrategy")) { CacheStrategy.CACHE_FIRST }
+                } else CacheStrategy.CACHE_FIRST
+                val defaultTTL: Long? = if (config.hasKey("defaultTTL")) config.getDouble("defaultTTL").toLong() else null
+                val maxConcurrentDownloads = if (config.hasKey("maxConcurrentDownloads"))
+                    config.getInt("maxConcurrentDownloads") else 0
+                val cleanupIntervalMs = if (config.hasKey("cleanupIntervalMs"))
+                    config.getDouble("cleanupIntervalMs").toLong() else 3_600_000L
+                val downloadProgressIntervalMs = if (config.hasKey("downloadProgressIntervalMs"))
+                    config.getInt("downloadProgressIntervalMs") else 100
+                val downloadProgressMinBytes = if (config.hasKey("downloadProgressMinBytes"))
+                    config.getDouble("downloadProgressMinBytes").toLong() else 0L
+                val cacheProgressIntervalMs = if (config.hasKey("cacheProgressIntervalMs"))
+                    config.getInt("cacheProgressIntervalMs") else 100
+                val cacheProgressMinBytes = if (config.hasKey("cacheProgressMinBytes"))
+                    config.getDouble("cacheProgressMinBytes").toLong() else 0L
+                val debug = config.hasKey("debug") && config.getBoolean("debug")
+                val ignoreServerHeaders = config.hasKey("ignoreServerHeaders") && config.getBoolean("ignoreServerHeaders")
+                val includeQueryString = if (config.hasKey("includeQueryString")) config.getBoolean("includeQueryString") else true
+                // Stale-if-error window (C-ABI encoding: -1 unlimited / 0 never / >0 s).
+                val staleIfError: Long? = if (config.hasKey("staleIfError"))
+                    config.getDouble("staleIfError").toLong() else null
+
+                val decayHalfLifeMs = if (config.hasKey("decayHalfLifeMs"))
+                    config.getDouble("decayHalfLifeMs").toLong() else 604_800_000L
+                val sizeWeight = if (config.hasKey("sizeWeight")) config.getDouble("sizeWeight") else 0.0
+                val ageWeight = if (config.hasKey("ageWeight")) config.getDouble("ageWeight") else 0.0
+
+                val evictionPolicy: EvictionPolicy
+                if (config.hasKey("evictionPolicy") && config.getType("evictionPolicy") == ReadableType.Map) {
+                    val epMap = config.getMap("evictionPolicy")!!
+                    val policyType = if (epMap.hasKey("type")) epMap.getString("type") ?: "decay" else "decay"
+                    val policyConfig = mutableMapOf<String, Any>()
+                    val iter = epMap.keySetIterator()
+                    while (iter.hasNextKey()) {
+                        val key = iter.nextKey()
+                        if (key != "type") {
+                            when (epMap.getType(key)) {
+                                ReadableType.Boolean -> policyConfig[key] = epMap.getBoolean(key)
+                                ReadableType.Number -> policyConfig[key] = epMap.getDouble(key)
+                                ReadableType.String -> policyConfig[key] = epMap.getString(key)!!
+                                else -> {}
+                            }
+                        }
+                    }
+                    evictionPolicy = when (policyType) {
+                        "lru" -> LRUEvictionPolicy()
+                        "lfu" -> LFUEvictionPolicy()
+                        "decay" -> DecayEvictionPolicy(
+                            DecayEvictionConfig(
+                                decayHalfLifeMs = (policyConfig["decayHalfLifeMs"] as? Number)?.toLong() ?: decayHalfLifeMs,
+                                sizeWeight = (policyConfig["sizeWeight"] as? Number)?.toDouble() ?: sizeWeight,
+                                ageWeight = (policyConfig["ageWeight"] as? Number)?.toDouble() ?: ageWeight,
+                            )
+                        )
+                        else -> {
+                            if (NativeBridge.hasEvictionPolicyFactory(policyType))
+                                NativeCustomEvictionPolicy(policyType, policyConfig)
+                            else DecayEvictionPolicy()
+                        }
+                    }
+                } else {
+                    val evictionPolicyStr = if (config.hasKey("evictionPolicy")) config.getString("evictionPolicy") ?: "decay" else "decay"
+                    evictionPolicy = when (evictionPolicyStr) {
+                        "lru" -> LRUEvictionPolicy()
+                        "lfu" -> LFUEvictionPolicy()
+                        "decay" -> DecayEvictionPolicy(
+                            DecayEvictionConfig(
+                                decayHalfLifeMs = decayHalfLifeMs,
+                                sizeWeight = sizeWeight,
+                                ageWeight = ageWeight,
+                            )
+                        )
+                        else -> {
+                            if (NativeBridge.hasEvictionPolicyFactory(evictionPolicyStr))
+                                NativeCustomEvictionPolicy(evictionPolicyStr)
+                            else DecayEvictionPolicy(
+                                DecayEvictionConfig(
+                                    decayHalfLifeMs = decayHalfLifeMs,
+                                    sizeWeight = sizeWeight,
+                                    ageWeight = ageWeight,
+                                )
+                            )
+                        }
+                    }
+                }
+
+                val pSweepEnabled = config.hasKey("proactiveSweepEnabled") && config.getBoolean("proactiveSweepEnabled")
+                val pSweepTarget = if (config.hasKey("proactiveSweepTargetPct")) config.getDouble("proactiveSweepTargetPct") else 50.0
+                val pSweepInterval = if (config.hasKey("proactiveSweepIntervalHours")) config.getDouble("proactiveSweepIntervalHours") else 24.0
+                val idEnabled = config.hasKey("idleDecayEnabled") && config.getBoolean("idleDecayEnabled")
+                val idHalfLife = if (config.hasKey("idleDecayHalfLifeDays")) config.getDouble("idleDecayHalfLifeDays") else 7.0
+                val idMinBudget = if (config.hasKey("idleDecayMinBudgetBytes")) config.getDouble("idleDecayMinBudgetBytes").toLong() else 0L
+                val idSweepInterval = if (config.hasKey("idleDecaySweepIntervalHours")) config.getDouble("idleDecaySweepIntervalHours") else 12.0
+
+                val plugins = mutableListOf<NativeCustomCachePlugin>()
+                if (config.hasKey("plugins") && config.getType("plugins") == ReadableType.Array) {
+                    val pluginArr = config.getArray("plugins")
+                    if (pluginArr != null) {
+                        for (i in 0 until pluginArr.size()) {
+                            if (pluginArr.getType(i) != ReadableType.Map) continue
+                            val pMap = pluginArr.getMap(i) ?: continue
+                            val pType = if (pMap.hasKey("type")) pMap.getString("type") else null
+                            if (pType.isNullOrBlank()) continue
+                            val pConfig = mutableMapOf<String, Any>()
+                            val pIter = pMap.keySetIterator()
+                            while (pIter.hasNextKey()) {
+                                val key = pIter.nextKey()
+                                if (key == "type") continue
+                                when (pMap.getType(key)) {
+                                    ReadableType.Boolean -> pConfig[key] = pMap.getBoolean(key)
+                                    ReadableType.Number -> pConfig[key] = pMap.getDouble(key)
+                                    ReadableType.String -> pConfig[key] = pMap.getString(key)!!
+                                    else -> {}
+                                }
+                            }
+                            plugins.add(NativeCustomCachePlugin(pType, pConfig))
+                        }
+                    }
+                }
+
+                val retryConfig = if (config.hasKey("retryConfigJson") && !config.isNull("retryConfigJson"))
+                    RetryConfig.fromJsonString(config.getString("retryConfigJson")) else null
+
+                // Pluggable storage/index backends (design §11). The JS layer
+                // sends a type name + a scalar JSON object string; flatten it to
+                // a Map for CacheConfig. Only scalars cross — never bytes.
+                fun adapterTypeOf(key: String): String? =
+                    if (config.hasKey(key) && !config.isNull(key))
+                        config.getString(key)?.takeIf { it.isNotBlank() } else null
+                fun adapterConfigOf(key: String): Map<String, Any>? {
+                    if (!config.hasKey(key) || config.isNull(key)) return null
+                    val json = config.getString(key)?.takeIf { it.isNotBlank() } ?: return null
+                    return try {
+                        val obj = org.json.JSONObject(json)
+                        buildMap {
+                            obj.keys().forEach { k -> obj.opt(k)?.let { put(k, it) } }
+                        }
+                    } catch (_: Exception) { null }
+                }
+                val storageAdapterType = adapterTypeOf("storageAdapterType")
+                val storageAdapterConfig = adapterConfigOf("storageAdapterConfigJson")
+                val indexAdapterType = adapterTypeOf("indexAdapterType")
+                val indexAdapterConfig = adapterConfigOf("indexAdapterConfigJson")
+
+                // Index write cadence + cross-realm coherence (index-persistence §5).
+                val indexPersistence = if (config.hasKey("indexPersistence") &&
+                    config.getType("indexPersistence") == ReadableType.Map
+                ) {
+                    val m = config.getMap("indexPersistence")!!
+                    dev.mediacache.IndexPersistenceConfig(
+                        mode = m.getString("mode") ?: "auto",
+                        debounceMs = if (m.hasKey("debounceMs")) m.getDouble("debounceMs").toLong() else 100L,
+                        maxDelayMs = if (m.hasKey("maxDelayMs")) m.getDouble("maxDelayMs").toLong() else 1000L,
+                        maxBatch = if (m.hasKey("maxBatch")) m.getInt("maxBatch") else 256,
+                    )
+                } else null
+                val indexCoherence = if (config.hasKey("indexCoherence") &&
+                    config.getType("indexCoherence") == ReadableType.Map
+                ) {
+                    val m = config.getMap("indexCoherence")!!
+                    dev.mediacache.IndexCoherenceConfig(
+                        shared = m.hasKey("shared") && m.getBoolean("shared"),
+                        readThrough = m.hasKey("readThrough") && m.getBoolean("readThrough"),
+                        staleMs = if (m.hasKey("staleMs")) m.getDouble("staleMs").toLong() else 0L,
+                    )
+                } else null
+                // Storage-pressure eviction (storage-pressure design §2.1).
+                val storagePressure = if (config.hasKey("storagePressure") &&
+                    config.getType("storagePressure") == ReadableType.Map
+                ) {
+                    val m = config.getMap("storagePressure")!!
+                    dev.mediacache.StoragePressureConfig(
+                        enabled = m.hasKey("enabled") && m.getBoolean("enabled"),
+                        thresholdBytes = if (m.hasKey("thresholdBytes")) m.getDouble("thresholdBytes").toLong() else 1024L * 1024 * 1024,
+                        targetFreeBytes = if (m.hasKey("targetFreeBytes")) m.getDouble("targetFreeBytes").toLong() else 2L * 1024 * 1024 * 1024,
+                        minBudgetBytes = if (m.hasKey("minBudgetBytes")) m.getDouble("minBudgetBytes").toLong() else 10L * 1024 * 1024,
+                        aggressiveness = m.getString("aggressiveness") ?: "moderate",
+                        cooldownMs = if (m.hasKey("cooldownMs")) m.getDouble("cooldownMs").toLong() else 60_000L,
+                    )
+                } else dev.mediacache.StoragePressureConfig()
+
+                val cache = MediaCache(CacheConfig(
+                    basePath = basePath,
+                    maxSizeBytes = maxSizeBytes,
+                    defaultStrategy = defaultStrategy,
+                    defaultTTL = defaultTTL,
+                    maxConcurrentDownloads = maxConcurrentDownloads,
+                    cleanupIntervalMs = cleanupIntervalMs,
+                    downloadProgressIntervalMs = downloadProgressIntervalMs,
+                    downloadProgressMinBytes = downloadProgressMinBytes,
+                    cacheProgressIntervalMs = cacheProgressIntervalMs,
+                    cacheProgressMinBytes = cacheProgressMinBytes,
+                    debug = debug,
+                    ignoreServerHeaders = ignoreServerHeaders,
+                    retry = retryConfig,
+                    evictionPolicy = evictionPolicy,
+                    proactiveSweep = ProactiveSweepConfig(pSweepEnabled, pSweepTarget, pSweepInterval),
+                    idleCacheDecay = IdleCacheDecayConfig(idEnabled, idHalfLife, idMinBudget, idSweepInterval),
+                    videoChunking = VideoChunkingConfig(
+                        enabled = config.getBoolean("videoChunkingEnabled"),
+                        chunkSizeBytes = config.getDouble("videoChunkSizeBytes").toLong(),
+                        defaultEvictionGranularity = config.getString("videoChunkDefaultEvictionGranularity") ?: "video",
+                        defaultStorageMode = if (config.hasKey("videoDefaultStorageMode")) config.getString("videoDefaultStorageMode") ?: "sparse" else "sparse",
+                        segmentSizeBytes = if (config.hasKey("videoSegmentSizeBytes")) config.getDouble("videoSegmentSizeBytes").toLong() else 0L,
+                    ),
+                    videoPrefetch = VideoPrefetchConfig(
+                        downloadMode = if (config.getString("videoDefaultDownloadMode") == "full")
+                            VideoDownloadMode.FULL else VideoDownloadMode.PROGRESSIVE,
+                        prefetchBytes = if (config.hasKey("videoPrefetchBytes")) config.getDouble("videoPrefetchBytes").toLong() else 0L,
+                        prefetchSeconds = if (config.hasKey("videoPrefetchSeconds")) config.getDouble("videoPrefetchSeconds").toLong() else 0L,
+                        fetchAheadSeconds = if (config.hasKey("videoFetchAheadSeconds")) config.getDouble("videoFetchAheadSeconds").toLong() else 0L,
+                    ),
+                    includeQueryString = includeQueryString,
+                    staleIfError = staleIfError,
+                    plugins = plugins,
+                    storageAdapterType = storageAdapterType,
+                    storageAdapterConfig = storageAdapterConfig,
+                    indexAdapterType = indexAdapterType,
+                    indexAdapterConfig = indexAdapterConfig,
+                    indexPersistence = indexPersistence,
+                    indexCoherence = indexCoherence,
+                    storagePressure = storagePressure,
+                ))
+                // Event-driven trigger: the OS low-storage broadcast feeds the
+                // check directly (Android is the only platform with a real
+                // signal — storage-pressure design §4). No-op when disabled.
+                if (storagePressure.enabled) {
+                    cache.registerStoragePressureReceiver(reactApplicationContext)
+                }
+                val id = synchronized(this) {
+                    val id = nextInstanceId++
+                    instances[id] = cache
+                    sharedInstances[id] = cache
+                    sharedSubs[id] = mutableMapOf()
+                    listenerTypeMap[id] = mutableMapOf()
+                    instanceSessions[id] = mutableMapOf()
+                    id
+                }
+                // Publish to the JSI fast-path registry so JS can call
+                // `cache.put(url, ArrayBuffer, opts)` and skip the
+                // base64-over-bridge round-trip. Best-effort — if the
+                // JNI library failed to load, the JSI write path stays
+                // disabled but the bridge fallback still works. Paired
+                // with `nativeUnregisterInstance` in `destroy()`.
+                if (ensureJniLoaded()) {
+                    try {
+                        nativeRegisterInstance(id, cache.getNativePtr())
+                    } catch (_: Throwable) {
+                        // Swallow — bridge fallback still functions.
+                    }
+                }
+                promise.resolve(id)
+            } catch (e: Exception) {
+                promise.reject("CREATE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun destroy(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val id = instanceId.toInt()
+                // Pull the cache out of the JSI registry *before* the
+                // Kotlin `cache.destroy()` call frees the C++ pointer.
+                // The registry mutex serialises with any racing JSI put
+                // on the JS thread, so once unregister returns no host
+                // fn invocation can resolve a freed pointer.
+                if (jniLoaded) {
+                    try { nativeUnregisterInstance(id) } catch (_: Throwable) {}
+                }
+                instanceSessions.remove(id)?.values?.forEach { NativeBridge.destroySession(it) }
+                // Release any per-video member stores owned by this instance
+                // BEFORE the cache pointer is freed — they borrow its storage.
+                videoStoreInstance.entries
+                    .filter { it.value == id }
+                    .map { it.key }
+                    .forEach { storeId ->
+                        videoStoreInstance.remove(storeId)
+                        videoStores.remove(storeId)?.let { try { it.close() } catch (_: Throwable) {} }
+                    }
+                sharedInstances.remove(id)
+                instances.remove(id)?.let { cache ->
+                    val ptr = cache.getNativePtr()
+                    sharedSubs.remove(id)?.values?.forEach { NativeBridge.removeEvent(ptr, it.nativeId) }
+                    listenerTypeMap.remove(id)
+                    cache.destroy()
+                }
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("DESTROY_ERROR", e.message, e)
+            }
+        }
+    }
+
+    // --- Core API ---
+
+    @ReactMethod
+    override fun has(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                promise.resolve(getInstance(instanceId.toInt()).has(key))
+            } catch (e: Exception) {
+                promise.reject("HAS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun get(instanceId: Double, url: String, options: ReadableMap, promise: Promise) {
+        executor.execute {
+            try {
+                val strategyEnum = CacheStrategy.entries.getOrElse(
+                    if (options.hasKey("strategy")) options.getInt("strategy") else 0
+                ) { CacheStrategy.CACHE_FIRST }
+                val opts = GetOptions(
+                    strategy = strategyEnum,
+                    ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else null,
+                    cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null,
+                    ignoreServerHeaders = options.hasKey("ignoreServerHeaders") && options.getBoolean("ignoreServerHeaders"),
+                    tags = if (options.hasKey("tags")) {
+                        val arr = options.getArray("tags")
+                        (0 until (arr?.size() ?: 0)).mapNotNull { arr?.getString(it) }
+                    } else emptyList(),
+                    headers = if (options.hasKey("headers")) {
+                        val hMap = options.getMap("headers")
+                        val iter = hMap?.keySetIterator()
+                        val result = mutableMapOf<String, String>()
+                        while (iter?.hasNextKey() == true) {
+                            val k = iter.nextKey()
+                            hMap?.getString(k)?.let { result[k] = it }
+                        }
+                        result
+                    } else emptyMap(),
+                    pinned = options.hasKey("pinned") && options.getBoolean("pinned"),
+                    includeQueryString = if (options.hasKey("includeQueryString")) options.getBoolean("includeQueryString") else null,
+                    retry = if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
+                        RetryConfig.fromJsonString(options.getString("retryConfigJson")) else null,
+                    // Per-request download priority (Bucket B5 — closes the gap
+                    // where the JS layer was sending an int but the bridge
+                    // wasn't reading it). JS maps 'high'/'normal'/'low'/'background'
+                    // → 0/1/2/3 (see PRIORITY_MAP in MediaCache.ts), matching the
+                    // C++ DownloadPriority enum order. Anything outside 0..3 falls
+                    // through to NORMAL — matches the JNI bridge's range check.
+                    priority = if (options.hasKey("priority")) {
+                        DownloadPriority.entries.getOrElse(options.getInt("priority")) {
+                            DownloadPriority.NORMAL
+                        }
+                    } else DownloadPriority.NORMAL,
+                    // Byte-range slice get (end EXCLUSIVE). Both keys must be
+                    // present; mirrors the iOS/JS `range` → rangeStart/rangeEnd.
+                    range = if (options.hasKey("rangeStart") && options.hasKey("rangeEnd")) {
+                        ByteRange(
+                            options.getDouble("rangeStart").toLong(),
+                            options.getDouble("rangeEnd").toLong(),
+                        )
+                    } else null,
+                    // Seconds window (progressive-MP4 slice get). Honoured only
+                    // when no byte range is given; native resolves it via the
+                    // moov. Mirrors the iOS/JS `range: { fromSec, toSec }`.
+                    rangeSeconds = if (options.hasKey("rangeFromSec") && options.hasKey("rangeToSec")) {
+                        SecondsRange(
+                            options.getDouble("rangeFromSec"),
+                            options.getDouble("rangeToSec"),
+                        )
+                    } else null,
+                    // Change-detection re-render stamp on the entry (parity with
+                    // put()); the C++ core persists it on every resolve.
+                    version = if (options.hasKey("version")) options.getString("version") else null,
+                )
+                val result = getInstance(instanceId.toInt()).getBlocking(url, opts)
+                if (result == null) {
+                    // Soft miss (no error) — e.g. an unresolvable seconds-range
+                    // window. Hard failures throw MediaCacheException below.
+                    promise.resolve(null)
+                } else {
+                    val map = Arguments.createMap()
+                    map.putString("src", result.src)
+                    map.putBoolean("fromCache", result.fromCache)
+                    map.putDouble("sizeBytes", result.sizeBytes.toDouble())
+                    map.putString("key", result.key)
+                    promise.resolve(map)
+                }
+            } catch (e: MediaCacheException) {
+                // Real failure from the C++ core (download failure with nothing
+                // servable, or a cache-only miss). Reject with the parity code so
+                // JS consumers can branch on CACHE_ONLY_MISS / GET_FAILED.
+                promise.reject(e.code, e.message, e)
+            } catch (e: Exception) {
+                promise.reject("CACHE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun readBytes(instanceId: Double, key: String, promise: Promise) {
+        // Bridge fallback for `CachedMedia.data()/.text()/.json()` when the
+        // JSI host fn isn't installed. Returns base64; JS decodes to
+        // ArrayBuffer.
+        //
+        // We mmap the complete cached file, then base64-encode straight
+        // from the ByteBuffer. The +33% string overhead is unavoidable on
+        // RN's old-arch JSON bridge — see jsi-bridge.ts for the priority
+        // chain.
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("READ_BYTES_ERROR", "Invalid instance")
+                    return@execute
+                }
+                cache.mapFile(key).use { mapped ->
+                    if (mapped == null) {
+                        promise.reject(
+                            "READ_BYTES_NOT_FOUND",
+                            "No complete cached entry for key '$key'",
+                        )
+                        return@execute
+                    }
+                    val buf = mapped.buffer
+                    // Base64.encodeToString needs a contiguous byte[].
+                    // Direct ByteBuffers don't expose .array(), so copy
+                    // through a duplicate slice without disturbing the
+                    // source buffer's position.
+                    val view = buf.duplicate()
+                    val bytes = ByteArray(view.remaining())
+                    view.get(bytes)
+                    val b64 = android.util.Base64.encodeToString(
+                        bytes,
+                        android.util.Base64.NO_WRAP,
+                    )
+                    promise.resolve(b64)
+                }
+            } catch (e: Exception) {
+                promise.reject("READ_BYTES_ERROR", e.message, e)
+            }
+        }
+    }
+
+    // ── Byte-range read + composite members (base64 bridge fallback) ─────
+    // Back the old-arch path of `cache.readRange` / `cache.composite(...)`.
+    // The new-arch zero-copy fast path is the JSI host fns; JS prefers those
+    // and only falls through to these when the host fns aren't installed.
+
+    @ReactMethod
+    override fun readRange(instanceId: Double, key: String, start: Double, end: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("READ_RANGE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                // Canonical cross-mode read (spans segments in Segmented mode).
+                // `null` → "" so JS maps it to null (no implicit network fetch).
+                val bytes = cache.readRange(key, start.toLong(), end.toLong())
+                if (bytes == null || bytes.isEmpty()) {
+                    promise.resolve("")
+                } else {
+                    promise.resolve(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                }
+            } catch (e: Exception) {
+                promise.reject("READ_RANGE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeWriteMember(instanceId: Double, parentKey: String, memberId: String, dataBase64: String, ttlSec: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("COMPOSITE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                val bytes = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT)
+                cache.composite(parentKey).write(memberId, bytes, ttlSec.toLong())
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeReadMember(instanceId: Double, parentKey: String, memberId: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("COMPOSITE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                val bytes = cache.composite(parentKey).read(memberId)
+                if (bytes == null || bytes.isEmpty()) {
+                    promise.resolve("")
+                } else {
+                    promise.resolve(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                }
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeHasMember(instanceId: Double, parentKey: String, memberId: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.resolve(false)
+                    return@execute
+                }
+                promise.resolve(cache.composite(parentKey).has(memberId))
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeListMembers(instanceId: Double, parentKey: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.resolve(Arguments.createArray())
+                    return@execute
+                }
+                val out = Arguments.createArray()
+                for (m in cache.composite(parentKey).list()) {
+                    val map = Arguments.createMap()
+                    map.putString("id", m.id)
+                    map.putDouble("offset", m.offset.toDouble())
+                    map.putDouble("length", m.length.toDouble())
+                    map.putBoolean("present", m.present)
+                    out.pushMap(map)
+                }
+                promise.resolve(out)
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeEvictMember(instanceId: Double, parentKey: String, memberId: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("COMPOSITE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                cache.composite(parentKey).evict(memberId)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    // ── Composite Layer-1 offset chunks (base64 bridge) ─────────────────
+
+    @ReactMethod
+    override fun compositeWriteChunk(instanceId: Double, key: String, offset: Double, dataBase64: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("COMPOSITE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                val bytes = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT)
+                cache.composite(key).writeChunk(offset.toLong(), bytes)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeReadChunk(instanceId: Double, key: String, offset: Double, length: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.resolve("")
+                    return@execute
+                }
+                val bytes = cache.composite(key).readChunk(offset.toLong(), length.toLong())
+                if (bytes == null || bytes.isEmpty()) {
+                    promise.resolve("")
+                } else {
+                    promise.resolve(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                }
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeGetRanges(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.resolve(Arguments.createArray())
+                    return@execute
+                }
+                val out = Arguments.createArray()
+                for (r in cache.composite(key).ranges()) {
+                    out.pushDouble(r.start.toDouble())
+                    out.pushDouble(r.end.toDouble())
+                }
+                promise.resolve(out)
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun compositeEvictChunk(instanceId: Double, key: String, offset: Double, length: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                if (cache == null) {
+                    promise.reject("COMPOSITE_ERROR", "Invalid instance")
+                    return@execute
+                }
+                cache.composite(key).evictChunk(offset.toLong(), length.toLong())
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("COMPOSITE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    // ── Per-video member store ──────────────────────────────────────────
+
+    /** `(rangeStart, rangeEnd)` → [ByteRange] or null when `rangeStart < 0`. */
+    private fun rangeFromArgs(rangeStart: Double, rangeEnd: Double): ByteRange? {
+        if (rangeStart < 0) return null
+        return ByteRange(rangeStart.toLong(), rangeEnd.toLong())
+    }
+
+    @ReactMethod
+    override fun createVideoMemberStore(instanceId: Double, config: ReadableMap, promise: Promise) {
+        executor.execute {
+            try {
+                val instId = instanceId.toInt()
+                val cache = instances[instId]
+                if (cache == null) {
+                    promise.reject("VMS_ERROR", "Invalid instance")
+                    return@execute
+                }
+
+                val headers = mutableMapOf<String, String>()
+                if (config.hasKey("headerKeys") && config.hasKey("headerValues")) {
+                    val keys = config.getArray("headerKeys")
+                    val values = config.getArray("headerValues")
+                    if (keys != null && values != null) {
+                        val n = minOf(keys.size(), values.size())
+                        for (i in 0 until n) headers[keys.getString(i) ?: ""] = values.getString(i) ?: ""
+                    }
+                }
+
+                // Reserve the id BEFORE the resolver is built so the round-trip
+                // event can carry it (the resolver only fires after creation).
+                val storeId = nextVideoStoreId.getAndIncrement()
+
+                val resolver: dev.mediacache.SignedUrlResolver? =
+                    if (config.hasKey("hasResolver") && config.getBoolean("hasResolver")) {
+                        dev.mediacache.SignedUrlResolver { key -> resolveSignedUrlViaJs(instId, storeId, key) }
+                    } else null
+
+                val vmsConfig = dev.mediacache.VideoMemberStoreConfig(
+                    strategy = CacheStrategy.entries.getOrElse(
+                        if (config.hasKey("strategy")) config.getInt("strategy") else 0,
+                    ) { CacheStrategy.CACHE_FIRST },
+                    manifestTtl = if (config.hasKey("manifestTtl")) config.getDouble("manifestTtl").toLong().takeIf { it >= 0 } else null,
+                    segmentTtl = if (config.hasKey("segmentTtl")) config.getDouble("segmentTtl").toLong().takeIf { it >= 0 } else null,
+                    keyTtl = if (config.hasKey("keyTtl")) config.getDouble("keyTtl").toLong().takeIf { it >= 0 } else null,
+                    headers = headers,
+                    includeQueryString = if (config.hasKey("includeQueryString")) config.getBoolean("includeQueryString") else true,
+                    cacheKey = if (config.hasKey("cacheKey")) config.getString("cacheKey") else null,
+                    storageMode = if (config.hasKey("storageMode")) config.getString("storageMode") else null,
+                    segmentSize = if (config.hasKey("segmentSize")) config.getDouble("segmentSize").toLong() else 0L,
+                    format = if (config.hasKey("format")) config.getString("format") else null,
+                    resolveSignedUrl = resolver,
+                    ttl = if (config.hasKey("ttl")) config.getDouble("ttl").toLong().takeIf { it > 0 } else null,
+                    tags = if (config.hasKey("tags")) {
+                        config.getArray("tags")?.let { arr ->
+                            (0 until arr.size()).mapNotNull { arr.getString(it) }
+                        } ?: emptyList()
+                    } else emptyList(),
+                    pinned = if (config.hasKey("pinned")) config.getBoolean("pinned") else false,
+                    priority = if (config.hasKey("priority")) {
+                        val p = config.getInt("priority")
+                        dev.mediacache.DownloadPriority.entries.firstOrNull { it.value == p }
+                    } else null,
+                    credentials = if (config.hasKey("credentials")) config.getString("credentials") else null,
+                    version = if (config.hasKey("version")) config.getString("version") else null,
+                    ignoreServerHeaders = if (config.hasKey("ignoreServerHeaders")) config.getBoolean("ignoreServerHeaders") else null,
+                    retry = if (config.hasKey("retryConfigJson")) {
+                        config.getString("retryConfigJson")?.let { dev.mediacache.RetryConfig.fromJsonString(it) }
+                    } else null,
+                )
+
+                val store = cache.createVideoMemberStore(vmsConfig)
+                videoStores[storeId] = store
+                videoStoreInstance[storeId] = instId
+                promise.resolve(storeId.toDouble())
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    /**
+     * Native resolver round-trip: emit `MediaCacheSignedUrlRequest` and park the
+     * (executor) fetch thread until JS replies via `resolveSignedUrlReply` /
+     * `resolveSignedUrlReplyError`. Degrades to the original key (unsigned) on a
+     * missing listener / timeout / error so the fetch can still proceed.
+     */
+    private fun resolveSignedUrlViaJs(instanceId: Int, storeId: Int, key: String): dev.mediacache.SignedUrlResult {
+        val requestId = nextSignedUrlRequestId.getAndIncrement()
+        val queue = java.util.concurrent.ArrayBlockingQueue<SignedUrlReply>(1)
+        pendingSignedUrls[requestId] = queue
+        try {
+            val params = Arguments.createMap().apply {
+                putInt("instanceId", instanceId)
+                putInt("storeId", storeId)
+                putInt("requestId", requestId)
+                putString("key", key)
+            }
+            try {
+                reactApplicationContext
+                    .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                    .emit("MediaCacheSignedUrlRequest", params)
+            } catch (_: Exception) {
+                return dev.mediacache.SignedUrlResult(key)
+            }
+            val reply = queue.poll(30, java.util.concurrent.TimeUnit.SECONDS)
+            return if (reply == null || reply.failed || reply.url == null) {
+                dev.mediacache.SignedUrlResult(key)
+            } else {
+                dev.mediacache.SignedUrlResult(reply.url, reply.expiresAt)
+            }
+        } finally {
+            pendingSignedUrls.remove(requestId)
+        }
+    }
+
+    @ReactMethod
+    override fun resolveSignedUrlReply(instanceId: Double, requestId: Double, url: String, expiresAtMs: Double) {
+        pendingSignedUrls[requestId.toInt()]?.offer(SignedUrlReply(url, expiresAtMs.toLong(), false))
+    }
+
+    @ReactMethod
+    override fun resolveSignedUrlReplyError(instanceId: Double, requestId: Double, message: String) {
+        pendingSignedUrls[requestId.toInt()]?.offer(SignedUrlReply(null, 0L, true))
+    }
+
+    @ReactMethod
+    override fun destroyVideoMemberStore(instanceId: Double, storeId: Double, promise: Promise) {
+        executor.execute {
+            val id = storeId.toInt()
+            videoStoreInstance.remove(id)
+            videoStores.remove(id)?.let { try { it.close() } catch (_: Throwable) {} }
+            promise.resolve(null)
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberNote(instanceId: Double, storeId: Double, url: String, isManifest: Boolean, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.reject("VMS_ERROR", "Invalid store")
+                store.note(url, isManifest)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberParentKey(instanceId: Double, storeId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve("")
+                promise.resolve(store.parentKey)
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberMemberId(instanceId: Double, storeId: Double, url: String, rangeStart: Double, rangeEnd: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve("")
+                promise.resolve(store.memberId(url, rangeFromArgs(rangeStart, rangeEnd)))
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberRead(instanceId: Double, storeId: Double, url: String, rangeStart: Double, rangeEnd: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve("")
+                val bytes = store.read(url, rangeFromArgs(rangeStart, rangeEnd))
+                if (bytes == null || bytes.isEmpty()) {
+                    promise.resolve("")
+                } else {
+                    promise.resolve(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                }
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberWrite(instanceId: Double, storeId: Double, url: String, dataBase64: String, kind: Double, rangeStart: Double, rangeEnd: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.reject("VMS_ERROR", "Invalid store")
+                val bytes = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT)
+                val memberKind = dev.mediacache.MemberKind.entries.getOrElse(kind.toInt()) { dev.mediacache.MemberKind.SEGMENT }
+                store.write(url, bytes, memberKind, rangeFromArgs(rangeStart, rangeEnd))
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberFetchThrough(instanceId: Double, storeId: Double, url: String, kind: Double, rangeStart: Double, rangeEnd: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.reject("VMS_ERROR", "Invalid store")
+                val memberKind = dev.mediacache.MemberKind.entries.getOrElse(kind.toInt()) { dev.mediacache.MemberKind.SEGMENT }
+                val bytes = store.fetchThrough(url, memberKind, rangeFromArgs(rangeStart, rangeEnd))
+                if (bytes.isEmpty()) {
+                    promise.resolve("")
+                } else {
+                    promise.resolve(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                }
+            } catch (e: Exception) {
+                promise.reject("VMS_FETCH_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberSignUrl(instanceId: Double, storeId: Double, url: String, forceRefresh: Boolean, promise: Promise) {
+        executor.execute {
+            try {
+                val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve(url)
+                promise.resolve(store.signUrl(url, forceRefresh))
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    // Warm a SECTION of an HLS/DASH video into the store's composite entry — the
+    // native control-plane. Bytes never cross the bridge.
+    @ReactMethod
+    override fun warmVideoSection(instanceId: Double, storeId: Double, manifestUrl: String, fromSec: Double, toSec: Double, variantPreference: Double, maxBitrate: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()]
+                    ?: return@execute promise.reject("VMS_ERROR", "Invalid instance")
+                val store = videoStores[storeId.toInt()]
+                    ?: return@execute promise.reject("VMS_ERROR", "Invalid store")
+                // The JS bridge sends the parsed wire pair; rebuild the `bitrate`
+                // string the public warmVideoSection now takes.
+                val bitrate = when (variantPreference.toInt()) {
+                    1 -> "lowest"
+                    2 -> maxBitrate.toLong().toString()
+                    else -> "highest"
+                }
+                val r = cache.warmVideoSection(store, manifestUrl, fromSec, toSec, bitrate)
+                val map = com.facebook.react.bridge.Arguments.createMap()
+                map.putInt("membersWarmed", r.membersWarmed)
+                map.putInt("membersFailed", r.membersFailed)
+                promise.resolve(map)
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun videoMemberInvalidateSignedUrl(instanceId: Double, storeId: Double, url: String, promise: Promise) {
+        executor.execute {
+            try {
+                videoStores[storeId.toInt()]?.invalidateSignedUrl(url)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("VMS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun invalidate(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                getInstance(instanceId.toInt()).invalidate(key)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("INVALIDATE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun pin(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()] ?: return@execute promise.reject("NOT_FOUND", "Cache not found")
+                cache.pin(key)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun flushIndex(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()] ?: return@execute promise.reject("NOT_FOUND", "Cache not found")
+                cache.flushIndex()
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("FLUSH_INDEX_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun checkStoragePressure(
+        instanceId: Double,
+        deviceFreeBytes: Double,
+        signalled: Boolean,
+        promise: Promise,
+    ) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()] ?: return@execute promise.reject("NOT_FOUND", "Cache not found")
+                val evicted = cache.checkStoragePressure(deviceFreeBytes.toLong(), signalled)
+                promise.resolve(evicted.toDouble())
+            } catch (e: Exception) {
+                promise.reject("STORAGE_PRESSURE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun unpin(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()] ?: return@execute promise.reject("NOT_FOUND", "Cache not found")
+                cache.unpin(key)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun setEvictionGranularity(instanceId: Double, key: String, granularity: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()] ?: throw Exception("Instance not found")
+                cache.setEvictionGranularity(key, granularity)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("ERR_SET_EVICTION_GRANULARITY", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun listChunks(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = instances[instanceId.toInt()] ?: throw Exception("Instance not found")
+                val entries = cache.listChunks(key)
+                val arr = Arguments.createArray()
+                for (e in entries) {
+                    val obj = Arguments.createMap()
+                    obj.putString("key", e.key)
+                    obj.putString("url", e.url)
+                    obj.putDouble("totalSize", e.totalSize.toDouble())
+                    obj.putDouble("cachedBytes", e.cachedBytes.toDouble())
+                    obj.putBoolean("complete", e.complete)
+                    obj.putDouble("createdAt", e.createdAt.toDouble())
+                    obj.putDouble("lastAccessedAt", e.lastAccessedAt.toDouble())
+                    obj.putDouble("expiresAt", e.expiresAt.toDouble())
+                    obj.putBoolean("pinned", e.pinned)
+                    obj.putDouble("chunkIndex", e.chunkIndex.toDouble())
+                    e.filename?.let { obj.putString("filename", it) }
+                    arr.pushMap(obj)
+                }
+                promise.resolve(arr)
+            } catch (e: Exception) {
+                promise.reject("ERR_LIST_CHUNKS", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun invalidateByTag(instanceId: Double, tag: String, promise: Promise) {
+        executor.execute {
+            try {
+                promise.resolve(getInstance(instanceId.toInt()).invalidateByTag(tag))
+            } catch (e: Exception) {
+                promise.reject("INVALIDATE_TAG_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun clear(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                getInstance(instanceId.toInt()).clear()
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("CLEAR_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun stats(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val s = getInstance(instanceId.toInt()).stats()
+                val map = Arguments.createMap()
+                map.putDouble("totalSize", s.totalSize.toDouble())
+                map.putDouble("maxSize", s.maxSize.toDouble())
+                map.putInt("entryCount", s.entryCount)
+                map.putDouble("usagePercent", s.usagePercent)
+                map.putInt("activeDownloads", s.activeDownloads)
+                map.putInt("queuedDownloads", s.queuedDownloads)
+                promise.resolve(map)
+            } catch (e: Exception) {
+                promise.reject("STATS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun metrics(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val m = getInstance(instanceId.toInt()).metrics()
+                val map = Arguments.createMap()
+                map.putDouble("totalRequests", m.totalRequests.toDouble())
+                map.putDouble("cacheHits", m.cacheHits.toDouble())
+                map.putDouble("cacheMisses", m.cacheMisses.toDouble())
+                map.putDouble("hitRate", m.hitRate)
+                map.putDouble("totalBytesDownloaded", m.totalBytesDownloaded.toDouble())
+                map.putDouble("totalBytesServedFromCache", m.totalBytesServedFromCache.toDouble())
+                map.putDouble("bandwidthSaved", m.bandwidthSaved.toDouble())
+                map.putDouble("bandwidthSavedPercent", m.bandwidthSavedPercent)
+                map.putDouble("avgCacheLatencyMs", m.avgCacheLatencyMs)
+                map.putDouble("avgNetworkLatencyMs", m.avgNetworkLatencyMs)
+                map.putDouble("totalErrors", m.totalErrors.toDouble())
+                map.putDouble("totalRetries", m.totalRetries.toDouble())
+                map.putDouble("failedDownloads", m.failedDownloads.toDouble())
+                map.putDouble("activeDownloads", m.activeDownloads.toDouble())
+                map.putDouble("queuedDownloads", m.queuedDownloads.toDouble())
+                map.putDouble("completedDownloads", m.completedDownloads.toDouble())
+                promise.resolve(map)
+            } catch (e: Exception) {
+                promise.reject("METRICS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun resetMetrics(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                getInstance(instanceId.toInt()).resetMetrics()
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("RESET_METRICS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun listAll(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val entries = getInstance(instanceId.toInt()).listAll()
+                val arr = Arguments.createArray()
+                for (e in entries) arr.pushMap(entryToMap(e))
+                promise.resolve(arr)
+            } catch (e: Exception) {
+                promise.reject("LIST_ALL_ERROR", e.message, e)
+            }
+        }
+    }
+
+    // Marshals a [dev.mediacache.CacheEntry] (the index/listing metadata
+    // record — `key`, `url`, `totalSize`, `cachedBytes`, `pinned`, etc.)
+    // into the JS-side wire format. NOT to be confused with
+    // [dev.mediacache.CachedMedia] which is the *resolved* result of
+    // `cache.get()` and only carries `{ src, fromCache, sizeBytes, key }`.
+    private fun entryToMap(entry: dev.mediacache.CacheEntry): WritableMap {
+        val obj = Arguments.createMap()
+        obj.putString("key", entry.key)
+        obj.putString("url", entry.url)
+        obj.putDouble("totalSize", entry.totalSize.toDouble())
+        obj.putDouble("cachedBytes", entry.cachedBytes.toDouble())
+        obj.putBoolean("complete", entry.complete)
+        obj.putDouble("createdAt", entry.createdAt.toDouble())
+        obj.putDouble("lastAccessedAt", entry.lastAccessedAt.toDouble())
+        obj.putDouble("expiresAt", entry.expiresAt.toDouble())
+        obj.putBoolean("pinned", entry.pinned)
+        obj.putDouble("chunkIndex", entry.chunkIndex.toDouble())
+        obj.putInt("chunkCount", entry.chunkCount)
+        obj.putInt("cachedChunkCount", entry.cachedChunkCount)
+        entry.evictionGranularity?.let { obj.putString("evictionGranularity", it) }
+        entry.filename?.let { obj.putString("filename", it) }
+        // Surface persisted request defaults so JS callers can introspect
+        // `entry.requestDefaults.{strategy, priority, headers, ...}` —
+        // mirrors the Swift / Kotlin / web `RequestDefaults` shape.
+        val rd = entry.requestDefaults
+        val rdMap = Arguments.createMap()
+        rd.strategy?.let { rdMap.putString("strategy", strategyToString(it)) }
+        rd.priority?.let { rdMap.putString("priority", priorityToString(it)) }
+        rd.ignoreServerHeaders?.let { rdMap.putBoolean("ignoreServerHeaders", it) }
+        rd.includeQueryString?.let { rdMap.putBoolean("includeQueryString", it) }
+        rd.credentials?.let { rdMap.putString("credentials", it) }
+        rd.naming?.let { rdMap.putString("naming", it) }
+        rd.version?.let { rdMap.putString("version", it) }
+        rd.headers?.let { hMap ->
+            val w = Arguments.createMap()
+            for ((k, v) in hMap) w.putString(k, v)
+            rdMap.putMap("headers", w)
+        }
+        rdMap.putBoolean("refetchable", rd.refetchable)
+        obj.putMap("requestDefaults", rdMap)
+        return obj
+    }
+
+    private fun strategyToString(s: CacheStrategy): String = when (s) {
+        CacheStrategy.CACHE_FIRST -> "cache-first"
+        CacheStrategy.NETWORK_FIRST -> "network-first"
+        CacheStrategy.STALE_WHILE_REVALIDATE -> "stale-while-revalidate"
+        CacheStrategy.CACHE_ONLY -> "cache-only"
+        CacheStrategy.NETWORK_ONLY -> "network-only"
+    }
+
+    private fun priorityToString(p: DownloadPriority): String = when (p) {
+        DownloadPriority.HIGH -> "high"
+        DownloadPriority.NORMAL -> "normal"
+        DownloadPriority.LOW -> "low"
+        DownloadPriority.BACKGROUND -> "background"
+    }
+
+    // Build a Kotlin [PutOptions] from the JS bridge's `ReadableMap`. Mirrors
+    // the field set marshalled by `serializeRequestOptions` in MediaCache.ts.
+    private fun putOptionsFromMap(options: ReadableMap?): dev.mediacache.PutOptions {
+        if (options == null) return dev.mediacache.PutOptions()
+        val strategy = if (options.hasKey("strategy")) {
+            CacheStrategy.entries.getOrElse(options.getInt("strategy")) { CacheStrategy.CACHE_FIRST }
+        } else CacheStrategy.CACHE_FIRST
+        val priority = if (options.hasKey("priority")) {
+            DownloadPriority.entries.getOrElse(options.getInt("priority")) { DownloadPriority.NORMAL }
+        } else DownloadPriority.NORMAL
+        val tags = if (options.hasKey("tags")) {
+            val arr = options.getArray("tags")
+            (0 until (arr?.size() ?: 0)).mapNotNull { arr?.getString(it) }
+        } else emptyList()
+        val headers = if (options.hasKey("headers")) {
+            val hMap = options.getMap("headers")
+            val iter = hMap?.keySetIterator()
+            val result = mutableMapOf<String, String>()
+            while (iter?.hasNextKey() == true) {
+                val k = iter.nextKey()
+                hMap?.getString(k)?.let { result[k] = it }
+            }
+            result
+        } else emptyMap()
+        return dev.mediacache.PutOptions(
+            strategy = strategy,
+            ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else null,
+            cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null,
+            ignoreServerHeaders = options.hasKey("ignoreServerHeaders") && options.getBoolean("ignoreServerHeaders"),
+            tags = tags,
+            headers = headers,
+            pinned = options.hasKey("pinned") && options.getBoolean("pinned"),
+            includeQueryString = if (options.hasKey("includeQueryString")) options.getBoolean("includeQueryString") else null,
+            priority = priority,
+            retry = if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
+                RetryConfig.fromJsonString(options.getString("retryConfigJson")) else null,
+            credentials = if (options.hasKey("credentials")) options.getString("credentials") else null,
+            naming = if (options.hasKey("naming")) options.getString("naming") else null,
+            filename = if (options.hasKey("filename")) options.getString("filename") else null,
+            version = if (options.hasKey("version")) options.getString("version") else null,
+        )
+    }
+
+    @ReactMethod
+    override fun put(instanceId: Double, url: String?, dataBase64: String, options: ReadableMap, promise: Promise) {
+        executor.execute {
+            try {
+                val cache = getInstance(instanceId.toInt())
+                val opts = putOptionsFromMap(options)
+                val bytes = android.util.Base64.decode(dataBase64, android.util.Base64.NO_WRAP)
+                val key = cache.putBlocking(if (url.isNullOrEmpty()) null else url, bytes, opts)
+                promise.resolve(key)
+            } catch (e: IllegalArgumentException) {
+                promise.reject("PUT_INVALID", e.message, e)
+            } catch (e: Exception) {
+                promise.reject("PUT_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun putFromPath(instanceId: Double, url: String?, srcPath: String,
+                             move: Boolean, options: ReadableMap, promise: Promise) {
+        executor.execute {
+            try {
+                if (srcPath.isEmpty()) {
+                    promise.reject("PUT_INVALID", "putFromPath() requires a non-empty srcPath")
+                    return@execute
+                }
+                val cache = getInstance(instanceId.toInt())
+                val opts = putOptionsFromMap(options)
+                val key = cache.putFileBlocking(
+                    if (url.isNullOrEmpty()) null else url,
+                    srcPath, move, opts,
+                )
+                promise.resolve(key)
+            } catch (e: IllegalArgumentException) {
+                promise.reject("PUT_INVALID", e.message, e)
+            } catch (e: Exception) {
+                promise.reject("PUT_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun getEntry(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                val entry = getInstance(instanceId.toInt()).getEntry(key)
+                promise.resolve(entry?.let { entryToMap(it) })
+            } catch (e: Exception) {
+                promise.reject("GET_ENTRY_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun sync(instanceId: Double, removeOrphans: Boolean, promise: Promise) {
+        executor.execute {
+            try {
+                val result = getInstance(instanceId.toInt()).sync(removeOrphans)
+                val map = Arguments.createMap()
+                map.putInt("orphanedEntries", result.orphanedEntries)
+                map.putInt("orphanedFiles", result.orphanedFiles)
+                map.putInt("removedFiles", result.removedFiles)
+                promise.resolve(map)
+            } catch (e: Exception) {
+                promise.reject("SYNC_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun cancelDownload(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                getInstance(instanceId.toInt()).cancelDownload(key)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("CANCEL_DOWNLOAD_ERROR", e.message, e)
+            }
+        }
+    }
+
+    /**
+     * Reprioritise an in-flight download. JS maps the same
+     * `0=high / 1=normal / 2=low / 3=background` integers as the rest
+     * of the binding (`PRIORITY_MAP` in MediaCache.ts → C++
+     * `DownloadPriority`). Out-of-range integers fall through to
+     * `NORMAL` to mirror the bridge's existing `priority` parsing on
+     * the get path.
+     */
+    @ReactMethod
+    override fun setPriority(instanceId: Double, key: String, priority: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val prio = DownloadPriority.entries.getOrElse(priority.toInt()) {
+                    DownloadPriority.NORMAL
+                }
+                getInstance(instanceId.toInt()).setPriority(key, prio)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("SET_PRIORITY_ERROR", e.message, e)
+            }
+        }
+    }
+
+    /**
+     * Resolve the cache key for `(url, options)` *without* dispatching
+     * a fetch. Lets the JS `Handle` install per-key listeners *before*
+     * calling `get()` so a fast cache-hit can't fire events between
+     * the two calls. Mirrors `MediaCache.cacheKey(url, opts)` exactly,
+     * including the explicit-cacheKey precedence and the
+     * `includeQueryString` cache-default fallback.
+     */
+    @ReactMethod
+    override fun resolveCacheKey(instanceId: Double, url: String, options: ReadableMap, promise: Promise) {
+        executor.execute {
+            try {
+                val opts = GetOptions(
+                    cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null,
+                    includeQueryString = if (options.hasKey("includeQueryString")) options.getBoolean("includeQueryString") else null,
+                )
+                val resolved = getInstance(instanceId.toInt()).cacheKey(url, opts)
+                promise.resolve(resolved)
+            } catch (e: Exception) {
+                promise.reject("RESOLVE_CACHE_KEY_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun cancelAllDownloads(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                getInstance(instanceId.toInt()).cancelAllDownloads()
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("CANCEL_ALL_DOWNLOADS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun createVideoSource(instanceId: Double, key: String, url: String, promise: Promise) {
+        executor.execute {
+            try {
+                val result = getInstance(instanceId.toInt()).getBlocking(url)
+                    ?: return@execute promise.reject("VIDEO_SOURCE_ERROR", "get() returned null for $url")
+                val map = Arguments.createMap()
+                // BackendVideoSource keeps `uri` as the wire-format key — RN's
+                // `<Video source={{ uri, type, headers }} />` prop literally
+                // expects `uri`, so this object is shaped for direct binding.
+                map.putString("uri", result.src)
+                val ext = result.src.substringAfterLast('.', "")
+                when (ext) {
+                    "mp4", "m4v" -> map.putString("type", "video/mp4")
+                    "webm" -> map.putString("type", "video/webm")
+                }
+                promise.resolve(map)
+            } catch (e: Exception) {
+                promise.reject("VIDEO_SOURCE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    // --- Streaming sessions ---
+
+    @ReactMethod
+    override fun createStreamingSession(instanceId: Double, key: String, url: String, downloadMode: Double, cacheStrategy: Double, promise: Promise) {
+        executor.execute {
+            try {
+                val ptr = getInstance(instanceId.toInt()).getNativePtr()
+                val sessionPtr = NativeBridge.createSession(ptr, key, url, downloadMode.toInt(), cacheStrategy.toInt())
+                val id = synchronized(this) {
+                    val id = nextSessionId++
+                    instanceSessions.getOrPut(instanceId.toInt()) { mutableMapOf() }[id] = sessionPtr
+                    id
+                }
+                promise.resolve(id)
+            } catch (e: Exception) {
+                promise.reject("SESSION_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun createStreamingSessionWithOptions(
+        instanceId: Double, key: String, url: String, downloadMode: Double,
+        options: ReadableMap, promise: Promise
+    ) {
+        executor.execute {
+            try {
+                val ptr = getInstance(instanceId.toInt()).getNativePtr()
+
+                val strategy = if (options.hasKey("strategy")) options.getInt("strategy")
+                               else CacheStrategy.CACHE_FIRST.value
+                val ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L
+                val cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
+                val ignoreServerHeaders =
+                    if (options.hasKey("ignoreServerHeaders") && options.getBoolean("ignoreServerHeaders")) 1 else 0
+
+                val tags = if (options.hasKey("tags")) {
+                    val arr = options.getArray("tags")
+                    Array((arr?.size() ?: 0)) { arr?.getString(it) ?: "" }
+                } else emptyArray()
+
+                val headerKeys = mutableListOf<String>()
+                val headerValues = mutableListOf<String>()
+                if (options.hasKey("headers")) {
+                    val hMap = options.getMap("headers")
+                    val iter = hMap?.keySetIterator()
+                    while (iter?.hasNextKey() == true) {
+                        val k = iter.nextKey()
+                        hMap.getString(k)?.let { headerKeys.add(k); headerValues.add(it) }
+                    }
+                }
+
+                val pinned = if (options.hasKey("pinned") && options.getBoolean("pinned")) 1 else 0
+                val includeQueryString = when {
+                    !options.hasKey("includeQueryString") -> -1
+                    options.getBoolean("includeQueryString") -> 1
+                    else -> 0
+                }
+                val retryConfigJson =
+                    if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
+                        options.getString("retryConfigJson") else null
+                val priority = if (options.hasKey("priority")) options.getInt("priority")
+                               else DownloadPriority.NORMAL.value
+                val credentials = if (options.hasKey("credentials")) options.getString("credentials") else null
+                val version = if (options.hasKey("version")) options.getString("version") else null
+                val evictionGranularity =
+                    if (options.hasKey("evictionGranularity")) options.getString("evictionGranularity") else null
+                val prefetchBytes =
+                    if (options.hasKey("prefetchBytes")) options.getDouble("prefetchBytes").toLong() else 0L
+                val prefetchSeconds =
+                    if (options.hasKey("prefetchSeconds")) options.getDouble("prefetchSeconds").toLong() else 0L
+                val videoStorageMode =
+                    if (options.hasKey("videoStorageMode")) options.getString("videoStorageMode") else null
+                val fetchAheadSeconds =
+                    if (options.hasKey("fetchAheadSeconds")) options.getDouble("fetchAheadSeconds").toLong() else 0L
+
+                // Signed-URL resolution runs in JS (resolved URL passed as `url`),
+                // matching the get() path — so no resolver is sent across the bridge.
+                val sessionPtr = NativeBridge.createSessionOpts(
+                    ptr, key, url, downloadMode.toInt(),
+                    strategy, ttl, cacheKey, ignoreServerHeaders,
+                    tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
+                    /* resolver */ null, pinned, includeQueryString,
+                    retryConfigJson, priority, credentials, version, evictionGranularity,
+                    prefetchBytes, prefetchSeconds, videoStorageMode, fetchAheadSeconds
+                )
+                val id = synchronized(this) {
+                    val id = nextSessionId++
+                    instanceSessions.getOrPut(instanceId.toInt()) { mutableMapOf() }[id] = sessionPtr
+                    id
+                }
+                promise.resolve(id)
+            } catch (e: Exception) {
+                promise.reject("SESSION_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun prefetchStream(
+        instanceId: Double, key: String, url: String,
+        bytes: Double, seconds: Double, options: ReadableMap, promise: Promise
+    ) {
+        executor.execute {
+            try {
+                val ptr = getInstance(instanceId.toInt()).getNativePtr()
+
+                val strategy = if (options.hasKey("strategy")) options.getInt("strategy")
+                               else CacheStrategy.CACHE_FIRST.value
+                val ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L
+                val cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
+                val ignoreServerHeaders =
+                    if (options.hasKey("ignoreServerHeaders") && options.getBoolean("ignoreServerHeaders")) 1 else 0
+
+                val tags = if (options.hasKey("tags")) {
+                    val arr = options.getArray("tags")
+                    Array((arr?.size() ?: 0)) { arr?.getString(it) ?: "" }
+                } else emptyArray()
+
+                val headerKeys = mutableListOf<String>()
+                val headerValues = mutableListOf<String>()
+                if (options.hasKey("headers")) {
+                    val hMap = options.getMap("headers")
+                    val iter = hMap?.keySetIterator()
+                    while (iter?.hasNextKey() == true) {
+                        val k = iter.nextKey()
+                        hMap.getString(k)?.let { headerKeys.add(k); headerValues.add(it) }
+                    }
+                }
+
+                val pinned = if (options.hasKey("pinned") && options.getBoolean("pinned")) 1 else 0
+                val includeQueryString = when {
+                    !options.hasKey("includeQueryString") -> -1
+                    options.getBoolean("includeQueryString") -> 1
+                    else -> 0
+                }
+                val retryConfigJson =
+                    if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
+                        options.getString("retryConfigJson") else null
+                val priority = if (options.hasKey("priority")) options.getInt("priority")
+                               else DownloadPriority.NORMAL.value
+                val credentials = if (options.hasKey("credentials")) options.getString("credentials") else null
+                val version = if (options.hasKey("version")) options.getString("version") else null
+                val evictionGranularity =
+                    if (options.hasKey("evictionGranularity")) options.getString("evictionGranularity") else null
+                val optBytes =
+                    if (options.hasKey("prefetchBytes")) options.getDouble("prefetchBytes").toLong() else 0L
+                val optSeconds =
+                    if (options.hasKey("prefetchSeconds")) options.getDouble("prefetchSeconds").toLong() else 0L
+                val videoStorageMode =
+                    if (options.hasKey("videoStorageMode")) options.getString("videoStorageMode") else null
+                val fetchAheadSeconds =
+                    if (options.hasKey("fetchAheadSeconds")) options.getDouble("fetchAheadSeconds").toLong() else 0L
+                // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR
+                // cap selects — parse `bitrate` to the native wire pair. No-op
+                // for progressive URLs (the core ignores it).
+                val bitrate = dev.mediacache.BitrateOption.parse(
+                    if (options.hasKey("bitrate")) options.getString("bitrate") else null)
+
+                NativeBridge.prefetchStream(
+                    ptr, key, url,
+                    strategy, ttl, cacheKey, ignoreServerHeaders,
+                    tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
+                    /* resolver */ null, pinned, includeQueryString,
+                    retryConfigJson, priority, credentials, version, evictionGranularity,
+                    if (bytes > 0.0) bytes.toLong() else optBytes,
+                    if (seconds > 0.0) seconds.toLong() else optSeconds,
+                    videoStorageMode, fetchAheadSeconds,
+                    bitrate.preference, bitrate.maxBitrate
+                )
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("PREFETCH_STREAM_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun destroyStreamingSession(instanceId: Double, sessionId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                instanceSessions[instanceId.toInt()]?.remove(sessionId.toInt())?.let { NativeBridge.destroySession(it) }
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("DESTROY_SESSION_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun getBufferedRanges(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                val id = instanceId.toInt()
+                val ptr = getInstance(id).getNativePtr()
+                val raw = NativeBridge.getBufferedRanges(ptr, key)
+                android.util.Log.d("MediaCacheDebug", "getBufferedRanges id=$id ptr=$ptr key=${key.take(60)} rawLen=${raw.size}")
+                val arr = Arguments.createArray()
+                for (i in raw.indices step 2) {
+                    val range = Arguments.createMap()
+                    range.putDouble("start", raw[i].toDouble())
+                    range.putDouble("end", raw[i + 1].toDouble())
+                    arr.pushMap(range)
+                }
+                promise.resolve(arr)
+            } catch (e: Exception) {
+                promise.reject("BUFFERED_RANGES_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun getTotalSize(instanceId: Double, key: String, promise: Promise) {
+        executor.execute {
+            try {
+                val id = instanceId.toInt()
+                val ptr = getInstance(id).getNativePtr()
+                val size = NativeBridge.getTotalSize(ptr, key)
+                android.util.Log.d("MediaCacheDebug", "getTotalSize id=$id ptr=$ptr key=${key.take(60)} size=$size")
+                promise.resolve(size.toDouble())
+            } catch (e: Exception) {
+                promise.reject("TOTAL_SIZE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun requestRange(instanceId: Double, sessionId: Double, start: Double, end: Double) {
+        instanceSessions[instanceId.toInt()]?.get(sessionId.toInt())?.let {
+            NativeBridge.sessionRequestRange(it, start.toLong(), end.toLong())
+        }
+    }
+
+    @ReactMethod
+    override fun sessionPlayerIdle(instanceId: Double, sessionId: Double) {
+        instanceSessions[instanceId.toInt()]?.get(sessionId.toInt())?.let { NativeBridge.sessionPlayerIdle(it) }
+    }
+
+    // Subscription-driven producer cadence (design §10). Fire-and-forget; the
+    // JS layer resolves the min across live subscribers and pushes only diffs.
+    // A missing instance is a safe no-op (the cache is gone / being torn down).
+    @ReactMethod
+    override fun setProgressCadence(instanceId: Double, kind: Double, key: String, intervalMs: Double, minBytes: Double) {
+        instances[instanceId.toInt()]?.setProgressCadence(kind.toInt(), key, intervalMs.toInt(), minBytes.toLong())
+    }
+
+    @ReactMethod
+    override fun clearProgressCadence(instanceId: Double, kind: Double, key: String) {
+        instances[instanceId.toInt()]?.clearProgressCadence(kind.toInt(), key)
+    }
+
+    // --- Events ---
+
+    @ReactMethod
+    override fun on(instanceId: Double, eventType: Double, promise: Promise) {
+        // CRITICAL: listener registration runs synchronously on the React
+        // Native modules queue thread (no `executor.execute`). If we punted
+        // this work to the executor, it would race with subsequent
+        // `get()` calls (also on the executor) — and the C++ side would
+        // start emitting `mediaRequested` / `downloadStarted` / `cacheMiss`
+        // before our native callback was registered, silently dropping
+        // events. `NativeBridge.onEvent` is a cheap in-memory map insert,
+        // so blocking the queue thread for it is fine and guarantees
+        // ordering: when this `@ReactMethod` returns, every downstream
+        // JS call is processed AFTER the listener is live.
+        try {
+            val instId = instanceId.toInt()
+            val typeInt = eventType.toInt()
+            val ptr = getInstance(instId).getNativePtr()
+
+            // Decide under the lock whether we're the first subscriber
+            // for this (instance, type) pair. Only the first subscriber
+            // registers a native callback; subsequent subscribers just
+            // bump the refcount and share the existing one. This keeps
+            // every real C++ event to a single `emit("MediaCacheEvent")`
+            // regardless of how many JS listeners are attached — the
+            // JS-side `NativeEventEmitter` filter fans back out to each
+            // subscriber exactly once.
+            var needsNativeRegistration = false
+            val listenerId: Int
+            synchronized(this) {
+                val typeMap = sharedSubs.getOrPut(instId) { mutableMapOf() }
+                val existing = typeMap[typeInt]
+                if (existing != null) {
+                    existing.refCount++
+                } else {
+                    needsNativeRegistration = true
+                }
+                listenerId = nextListenerId++
+                listenerTypeMap.getOrPut(instId) { mutableMapOf() }[listenerId] = typeInt
+            }
+
+            if (needsNativeRegistration) {
+                // Use the keyed callback shape on every subscription — even
+                // cache-level ones — so the JS Handle gets `bytesReceived` and
+                // `totalBytes` for free without a second cache-level path.
+                // Same JNI cost as the legacy `EventCallback`; the C++ side
+                // populates the extra fields zero-cost.
+                val nativeId = NativeBridge.onEventKeyed(ptr, typeInt, object : KeyedEventCallback {
+                    override fun onEvent(
+                        type: Int,
+                        key: String,
+                        sizeBytes: Long,
+                        percent: Double,
+                        bytesReceived: Long,
+                        totalBytes: Long,
+                    ) {
+                        val params = Arguments.createMap()
+                        params.putInt("instanceId", instId)
+                        params.putInt("type", type)
+                        params.putString("key", key)
+                        params.putDouble("sizeBytes", sizeBytes.toDouble())
+                        params.putDouble("percent", percent)
+                        params.putDouble("bytesReceived", bytesReceived.toDouble())
+                        params.putDouble("totalBytes", totalBytes.toDouble())
+                        // Attach the merged byte ranges on cacheProgress so a JS
+                        // buffer bar renders straight from the single bridge event
+                        // (no JS→native `getBufferedRanges` round-trip). Resolved
+                        // natively here on the emit thread; cheap RangeStore read.
+                        if (type == MediaCache.EventType.CACHE_PROGRESS) {
+                            val raw = NativeBridge.getBufferedRanges(ptr, key)
+                            val arr = Arguments.createArray()
+                            var i = 0
+                            while (i + 1 < raw.size) {
+                                val r = Arguments.createMap()
+                                r.putDouble("start", raw[i].toDouble())
+                                r.putDouble("end", raw[i + 1].toDouble())
+                                arr.pushMap(r)
+                                i += 2
+                            }
+                            params.putArray("ranges", arr)
+                        }
+                        try {
+                            reactApplicationContext
+                                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                                .emit("MediaCacheEvent", params)
+                        } catch (_: Exception) {}
+                    }
+                })
+                synchronized(this) {
+                    // Another thread may have raced us (e.g. via a parallel
+                    // @ReactMethod dispatch if an app overrides the module
+                    // queue). Fall back to the existing sub.
+                    val typeMap = sharedSubs.getOrPut(instId) { mutableMapOf() }
+                    val winner = typeMap[typeInt]
+                    if (winner == null) {
+                        typeMap[typeInt] = SharedEventSub(nativeId, 1)
+                    } else {
+                        winner.refCount++
+                        NativeBridge.removeEvent(ptr, nativeId)
+                    }
+                }
+            }
+
+            promise.resolve(listenerId)
+        } catch (e: Exception) {
+            promise.reject("ON_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    override fun removeListener(instanceId: Double, id: Double) {
+        val instId = instanceId.toInt()
+        val lid = id.toInt()
+        val ptr = getInstance(instId).getNativePtr()
+        var nativeIdToRemove: Int? = null
+        synchronized(this) {
+            val typeInt = listenerTypeMap[instId]?.remove(lid) ?: return
+            val typeMap = sharedSubs[instId] ?: return
+            val sub = typeMap[typeInt] ?: return
+            sub.refCount--
+            if (sub.refCount <= 0) {
+                nativeIdToRemove = sub.nativeId
+                typeMap.remove(typeInt)
+            }
+        }
+        nativeIdToRemove?.let { NativeBridge.removeEvent(ptr, it) }
+    }
+
+    @ReactMethod
+    override fun addListener(@Suppress("UNUSED_PARAMETER") eventName: String) {
+        // Required for NativeEventEmitter
+    }
+
+    @ReactMethod
+    override fun removeListeners(@Suppress("UNUSED_PARAMETER") count: Double) {
+        // Required for NativeEventEmitter
+    }
+
+    // --- Cleanup ---
+
+    override fun onCatalystInstanceDestroy() {
+        for ((id, _) in instances.toMap()) {
+            instanceSessions.remove(id)?.values?.forEach { NativeBridge.destroySession(it) }
+            sharedInstances.remove(id)
+            instances.remove(id)?.let { cache ->
+                val ptr = cache.getNativePtr()
+                sharedSubs.remove(id)?.values?.forEach { NativeBridge.removeEvent(ptr, it.nativeId) }
+                listenerTypeMap.remove(id)
+                cache.destroy()
+            }
+        }
+        instances.clear()
+        executor.shutdown()
+        super.onCatalystInstanceDestroy()
+    }
+}

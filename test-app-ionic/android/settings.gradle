@@ -4,8 +4,8 @@ project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor
 
 apply from: 'capacitor.settings.gradle'
 
-// mediacache-android is consumed as a published AAR from mavenLocal (see
+// media-cache-android is consumed as a published AAR from mavenLocal (see
 // build.gradle's allprojects repositories). `make build-aar` stages
-// `com.mediacache:mediacache-android:1.0.0` in ~/.m2 before every
+// `dev.mediacache:media-cache:1.0.0` in ~/.m2 before every
 // e2e-*-android run — the same install path a downstream Ionic app will
 // use after the package is released.

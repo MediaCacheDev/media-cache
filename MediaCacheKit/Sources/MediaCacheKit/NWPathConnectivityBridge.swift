@@ -13,7 +13,7 @@ public final class NWPathConnectivityBridge: @unchecked Sendable {
     ///   - nativeCache: The `MCNativeCache` instance whose connectivity state should be updated.
     ///   - queue: Dispatch queue for path updates. Defaults to a dedicated serial queue.
     public init(nativeCache: MCNativeCache,
-                queue: DispatchQueue = DispatchQueue(label: "com.mediacache.connectivity")) {
+                queue: DispatchQueue = DispatchQueue(label: "dev.mediacache.connectivity")) {
         self.nativeCache = nativeCache
         self.queue = queue
         self.monitor = NWPathMonitor()
@@ -26,7 +26,7 @@ public final class NWPathConnectivityBridge: @unchecked Sendable {
     /// Convenience initializer that pulls the native wrapper directly from a `MediaCache`.
     /// Returns `nil` if the cache was created without retry/connectivity support.
     public convenience init?(cache: MediaCache,
-                             queue: DispatchQueue = DispatchQueue(label: "com.mediacache.connectivity")) {
+                             queue: DispatchQueue = DispatchQueue(label: "dev.mediacache.connectivity")) {
         guard cache.hasConnectivityObserver else { return nil }
         self.init(nativeCache: cache.nativeWrapper, queue: queue)
     }

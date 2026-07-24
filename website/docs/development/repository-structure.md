@@ -17,10 +17,10 @@ media-cache/
 │       ├── CMediaCache/          C++ sources + URLSession HTTP + C API header
 │       └── MediaCacheKit/        Swift API, AVPlayer integration
 │
-├── mediacache-android/         Android library (Kotlin + JNI)
+├── media-cache-android/         Android library (Kotlin + JNI)
 │   └── src/main/
 │       ├── cpp/                  JNI bridge + OkHttp platform HTTP
-│       └── java/com/mediacache/  Kotlin API, ExoPlayer MediaCacheDataSource
+│       └── java/dev/mediacache/  Kotlin API, ExoPlayer MediaCacheDataSource
 │
 ├── packages/
 │   └── media-cache/            Main npm package (single monolith)
@@ -71,34 +71,34 @@ media-cache/
 │               ├── CachedVideoView.kt         ExoPlayer (stream + plain-file playbackMode)
 │               └── CachedVideoViewManager.kt  RN ViewManager + seekTo + playbackMode
 │
-├── flutter_media_cache/        Flutter plugin (cache engine, delegates to native SDKs)
+├── media_cache/        Flutter plugin (cache engine, delegates to native SDKs)
 │   ├── lib/src/
 │   │   ├── media_cache.dart       Dart MediaCache class (platform channels)
 │   │   └── types.dart             Dart types (CacheConfig, etc.)
-│   ├── android/                   Kotlin plugin wrapping mediacache-android NativeBridge
+│   ├── android/                   Kotlin plugin wrapping media-cache-android NativeBridge
 │   └── ios/
-│       ├── flutter_media_cache.podspec  (depends on MediaCacheKit)
+│       ├── media_cache.podspec  (depends on MediaCacheKit)
 │       └── Classes/               Swift/ObjC plugin wrapping MediaCacheKit
 │
-├── flutter_cached_video_player/ Flutter plugin (cache-backed video player)
+├── media_cache_video_player/ Flutter plugin (cache-backed video player)
 │   ├── lib/
-│   │   ├── flutter_cached_video_player.dart  Barrel export
+│   │   ├── media_cache_video_player.dart  Barrel export
 │   │   └── src/
 │   │       ├── cached_video_player_controller.dart  Controller + value types
 │   │       └── cached_video_player.dart             Widget (delegates to platform)
-│   └── pubspec.yaml               Delegates to cached_video_player_android/avfoundation
+│   └── pubspec.yaml               Delegates to media_cache_video_player_android/avfoundation
 │
-├── cached_video_player_android/   Forked video_player_android with cache support
+├── media_cache_video_player_android/   Forked video_player_android with cache support
 │   ├── lib/src/                   CachedAndroidVideoPlayer (Pigeon-generated)
 │   └── android/                   CacheVideoAsset + MediaCacheDataSourceFactory integration
 │
-├── cached_video_player_avfoundation/  Forked video_player_avfoundation with cache support
+├── media_cache_video_player_avfoundation/  Forked video_player_avfoundation with cache support
 │   ├── lib/src/                   CachedAVFoundationVideoPlayer (Pigeon-generated)
 │   └── darwin/                    CacheResourceLoaderDelegate + mediacache:// URL scheme
 │
-├── capacitor-media-cache/     Capacitor plugin (Ionic)
+├── media-cache-capacitor/     Capacitor plugin (Ionic)
 │   ├── src/                     TypeScript API + web implementation
-│   ├── android/                 Kotlin plugin wrapping mediacache-android
+│   ├── android/                 Kotlin plugin wrapping media-cache-android
 │   └── ios/Plugin/              Swift plugin wrapping MediaCacheKit
 ├── desktop_example/            C++ desktop usage example
 │

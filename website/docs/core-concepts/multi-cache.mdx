@@ -142,7 +142,7 @@ final videos = MediaCache(config: CacheConfig(
 
 ```typescript
 // Ionic / Capacitor — each create() returns an independent cacheId handle
-import { MediaCache } from "capacitor-media-cache"
+import { MediaCache } from "media-cache-capacitor"
 
 const { cacheId: thumbs } = await MediaCache.create({
   config: { name: "thumbs", maxSizeBytes: 50 * 1024 * 1024 },

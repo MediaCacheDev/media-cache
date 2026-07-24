@@ -15,7 +15,7 @@ import type {
 // (awaitable + `on`/`once`/`onChange`/`cancel`/`setPriority` + live state)
 // on top of the existing native bridge. Native parity matrix lives in
 // `MediaCacheKit/Sources/MediaCacheKit/Handle.swift` (Swift) and
-// `mediacache-android/src/main/java/com/mediacache/Handle.kt` (Kotlin).
+// `media-cache-android/src/main/java/dev/mediacache/Handle.kt` (Kotlin).
 
 /**
  * Lifecycle status for a {@link Handle}. Mirrors `HandleStatus` on

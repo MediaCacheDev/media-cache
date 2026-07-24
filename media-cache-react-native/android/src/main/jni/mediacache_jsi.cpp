@@ -23,7 +23,7 @@ namespace mc { class MediaCache; }
 namespace mediacache { class MediaCache; }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_mediacache_reactnative_MediaCacheModule_nativeInstallJSI(
+Java_dev_mediacache_reactnative_MediaCacheModule_nativeInstallJSI(
     JNIEnv* /*env*/,
     jclass /*clazz*/,
     jlong jsiRuntimePtr) {
@@ -55,7 +55,7 @@ Java_com_mediacache_reactnative_MediaCacheModule_nativeInstallJSI(
 // these calls are safe to interleave with concurrent JSI puts on the
 // JS thread (the lookup blocks just long enough to copy the pointer).
 extern "C" JNIEXPORT void JNICALL
-Java_com_mediacache_reactnative_MediaCacheModule_nativeRegisterInstance(
+Java_dev_mediacache_reactnative_MediaCacheModule_nativeRegisterInstance(
     JNIEnv* /*env*/,
     jclass /*clazz*/,
     jint instanceId,
@@ -66,7 +66,7 @@ Java_com_mediacache_reactnative_MediaCacheModule_nativeRegisterInstance(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_mediacache_reactnative_MediaCacheModule_nativeUnregisterInstance(
+Java_dev_mediacache_reactnative_MediaCacheModule_nativeUnregisterInstance(
     JNIEnv* /*env*/,
     jclass /*clazz*/,
     jint instanceId) {

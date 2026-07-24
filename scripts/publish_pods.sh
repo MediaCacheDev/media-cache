@@ -30,14 +30,14 @@
 #         CMediaCache                                 [binary, no deps]
 #           └── MediaCacheKit                          [binary, depends on CMediaCache]
 #                 ├── media-cache-react-native        [source, depends on MediaCacheKit]
-#                 ├── CapacitorMediaCache             [source, depends on MediaCacheKit]
-#                 └── flutter_media_cache             [source, depends on MediaCacheKit]
+#                 ├── MediaCacheCapacitor             [source, depends on MediaCacheKit]
+#                 └── media_cache             [source, depends on MediaCacheKit]
 #
 # Pre-requisites
 # ──────────────
 #   • The git tag `v<VERSION>` already exists on origin. Trunk fetches
 #     the source-form podspecs (`media-cache-react-native`,
-#     `flutter_media_cache`, `CapacitorMediaCache`) from the URL the
+#     `media_cache`, `MediaCacheCapacitor`) from the URL the
 #     podspec declares (`s.source = { :git => …, :tag => s.version }`),
 #     so the tag *must* be live before this script runs. The umbrella
 #     `make publish` target wires this in by running publish_release.sh
@@ -53,7 +53,7 @@
 # ─────
 #    scripts/publish_pods.sh 1.0.0
 #    scripts/publish_pods.sh 1.0.0 --dry-run        # generate podspecs + lint, no push
-#    scripts/publish_pods.sh 1.0.0 --skip <pod>     # skip e.g. --skip flutter_media_cache
+#    scripts/publish_pods.sh 1.0.0 --skip <pod>     # skip e.g. --skip media_cache
 #    scripts/publish_pods.sh 1.0.0 --only <pod>     # push only the named pod (still validates deps are live)
 #
 # Environment variables
@@ -230,7 +230,7 @@ echo "📝  Wrote $PODSPECS_DIR/{CMediaCache,MediaCacheKit}.podspec"
 # "Vendored framework with no source files of its own", which is the
 # correct shape for a pre-built distribution).
 #
-# Note: `flutter_media_cache/ios/flutter_media_cache.podspec` is NOT in
+# Note: `media_cache/ios/media_cache.podspec` is NOT in
 # this list. Flutter plugin podspecs are consumed via the Flutter
 # plugin embedding mechanism (Flutter's `pub get` sets up a `:path`
 # reference automatically when a Flutter app builds its iOS target),
@@ -241,7 +241,7 @@ LINT_SPECS=(
   "$PODSPECS_DIR/CMediaCache.podspec"
   "$PODSPECS_DIR/MediaCacheKit.podspec"
   "$REPO_ROOT/media-cache-react-native/media-cache-react-native.podspec"
-  "$REPO_ROOT/capacitor-media-cache/CapacitorMediaCache.podspec"
+  "$REPO_ROOT/media-cache-capacitor/MediaCacheCapacitor.podspec"
 )
 
 echo ""
@@ -272,8 +272,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "    pod trunk push $PODSPECS_DIR/CMediaCache.podspec --allow-warnings --synchronous"
   echo "    pod trunk push $PODSPECS_DIR/MediaCacheKit.podspec --allow-warnings --synchronous"
   echo "    pod trunk push media-cache-react-native/media-cache-react-native.podspec --allow-warnings"
-  echo "    pod trunk push capacitor-media-cache/CapacitorMediaCache.podspec --allow-warnings"
-  echo "    pod trunk push flutter_media_cache/ios/flutter_media_cache.podspec --allow-warnings"
+  echo "    pod trunk push media-cache-capacitor/MediaCacheCapacitor.podspec --allow-warnings"
+  echo "    pod trunk push media_cache/ios/media_cache.podspec --allow-warnings"
   exit 0
 fi
 
@@ -346,8 +346,8 @@ if skip media-cache-react-native; then echo "↪️  skip media-cache-react-nati
 else push_pod_retrying "$REPO_ROOT/media-cache-react-native/media-cache-react-native.podspec"
 fi
 
-if skip CapacitorMediaCache; then echo "↪️  skip CapacitorMediaCache"
-else push_pod_retrying "$REPO_ROOT/capacitor-media-cache/CapacitorMediaCache.podspec"
+if skip MediaCacheCapacitor; then echo "↪️  skip MediaCacheCapacitor"
+else push_pod_retrying "$REPO_ROOT/media-cache-capacitor/MediaCacheCapacitor.podspec"
 fi
 
 # ── Summary ─────────────────────────────────────────────────────────
@@ -359,19 +359,19 @@ echo "────────────────────────�
 echo "  Per-package versions published:"
 echo "    CMediaCache, MediaCacheKit:   v$VERSION"
 echo "    media-cache-react-native:      v$MEDIA_CACHE_RN_VERSION"
-echo "    CapacitorMediaCache:           v$MEDIA_CACHE_CAPACITOR_VERSION"
+echo "    MediaCacheCapacitor:           v$MEDIA_CACHE_CAPACITOR_VERSION"
 echo ""
 echo "  Verify each one with:"
 echo "    pod trunk info CMediaCache"
 echo "    pod trunk info MediaCacheKit"
 echo "    pod trunk info media-cache-react-native"
-echo "    pod trunk info CapacitorMediaCache"
+echo "    pod trunk info MediaCacheCapacitor"
 echo ""
 echo "  Consumer install (after trunk index propagates ~1–2 minutes):"
 echo "    pod 'MediaCacheKit', '$VERSION'   # default — pulls CMediaCache transitively"
 echo "    pod 'media-cache-react-native', '$MEDIA_CACHE_RN_VERSION'"
-echo "    pod 'CapacitorMediaCache', '$MEDIA_CACHE_CAPACITOR_VERSION'"
+echo "    pod 'MediaCacheCapacitor', '$MEDIA_CACHE_CAPACITOR_VERSION'"
 echo ""
-echo "  flutter_media_cache is NOT pushed to Trunk — it ships via pub.dev"
+echo "  media_cache is NOT pushed to Trunk — it ships via pub.dev"
 echo "  (run \`make publish-pub\` to publish it)."
 echo "══════════════════════════════════════════════════════════════"

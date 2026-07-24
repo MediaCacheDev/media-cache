@@ -1,7 +1,7 @@
 # tester-plugins
 
 User-authored C++ cache plugins shared across every end-to-end tester
-suite: MediaCacheKit native iOS tests, mediacache-android instrumented
+suite: MediaCacheKit native iOS tests, media-cache-android instrumented
 tests, test-app-rn (Detox), test-app-flutter (integration_test), and
 test-app-ionic (Maestro).
 

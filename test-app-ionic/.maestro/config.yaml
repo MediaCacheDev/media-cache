@@ -2,7 +2,7 @@
 #
 # Install Maestro: curl -Ls "https://get.maestro.mobile.dev" | bash
 #
-# Run (Android): maestro test .maestro/ -e APP_ID=com.mediacache.demo.ionic.android
-# Run (iOS):     maestro test .maestro/ --platform ios -e APP_ID=com.mediacache.demo.ionic.ios
+# Run (Android): maestro test .maestro/ -e APP_ID=dev.mediacache.demo.ionic.android
+# Run (iOS):     maestro test .maestro/ --platform ios -e APP_ID=dev.mediacache.demo.ionic.ios
 
 appId: ${APP_ID}

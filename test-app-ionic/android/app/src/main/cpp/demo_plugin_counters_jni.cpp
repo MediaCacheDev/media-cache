@@ -16,13 +16,13 @@
 extern "C" {
 
 JNIEXPORT jboolean JNICALL
-Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativePluginsLoaded(
+Java_dev_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativePluginsLoaded(
     JNIEnv*, jclass) {
     return mc_demo_plugins_loaded() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jint JNICALL
-Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeGetCounter(
+Java_dev_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeGetCounter(
     JNIEnv* env, jclass, jstring hookName) {
     if (hookName == nullptr) return 0;
     const char* utf = env->GetStringUTFChars(hookName, nullptr);
@@ -32,7 +32,7 @@ Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeGetCounter
 }
 
 JNIEXPORT void JNICALL
-Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeResetCounters(
+Java_dev_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeResetCounters(
     JNIEnv*, jclass) {
     mc_demo_reset_counters();
 }
@@ -40,13 +40,13 @@ Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeResetCount
 // ─── Eviction-policy counters ──────────────────────────────────────────────
 
 JNIEXPORT jboolean JNICALL
-Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativePoliciesLoaded(
+Java_dev_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativePoliciesLoaded(
     JNIEnv*, jclass) {
     return mc_demo_policies_loaded() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jint JNICALL
-Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativePolicyCreatedCount(
+Java_dev_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativePolicyCreatedCount(
     JNIEnv* env, jclass, jstring typeName) {
     if (typeName == nullptr) return 0;
     const char* utf = env->GetStringUTFChars(typeName, nullptr);
@@ -56,7 +56,7 @@ Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativePolicyCrea
 }
 
 JNIEXPORT jint JNICALL
-Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativePolicyCandidatesCount(
+Java_dev_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativePolicyCandidatesCount(
     JNIEnv* env, jclass, jstring typeName) {
     if (typeName == nullptr) return 0;
     const char* utf = env->GetStringUTFChars(typeName, nullptr);
@@ -66,7 +66,7 @@ Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativePolicyCand
 }
 
 JNIEXPORT void JNICALL
-Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeResetPolicyCounters(
+Java_dev_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeResetPolicyCounters(
     JNIEnv*, jclass) {
     mc_demo_policy_reset_counters();
 }
@@ -74,25 +74,25 @@ Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeResetPolic
 // ─── Example SQLite-adapter counters ───────────────────────────────────────
 
 JNIEXPORT jboolean JNICALL
-Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeSqliteLoaded(
+Java_dev_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeSqliteLoaded(
     JNIEnv*, jclass) {
     return mc_sqlite_example_loaded() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jint JNICALL
-Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeSqliteIndexCreatedCount(
+Java_dev_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeSqliteIndexCreatedCount(
     JNIEnv*, jclass) {
     return static_cast<jint>(mc_sqlite_example_index_created_count());
 }
 
 JNIEXPORT jint JNICALL
-Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeSqliteStorageCreatedCount(
+Java_dev_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeSqliteStorageCreatedCount(
     JNIEnv*, jclass) {
     return static_cast<jint>(mc_sqlite_example_storage_created_count());
 }
 
 JNIEXPORT void JNICALL
-Java_com_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeResetSqliteCounters(
+Java_dev_mediacache_demo_ionic_android_DemoPluginCountersPlugin_nativeResetSqliteCounters(
     JNIEnv*, jclass) {
     mc_sqlite_example_reset_counters();
 }

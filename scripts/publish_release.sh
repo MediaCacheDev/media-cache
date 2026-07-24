@@ -258,27 +258,27 @@ git add \
   "$PKG_SWIFT" \
   MediaCacheKit/MediaCacheKit.podspec \
   media-cache-react-native/media-cache-react-native.podspec \
-  flutter_media_cache/ios/flutter_media_cache.podspec \
-  flutter_media_cache/pubspec.yaml \
-  flutter_cached_video_player/pubspec.yaml \
-  cached_video_player_android/pubspec.yaml \
-  cached_video_player_avfoundation/pubspec.yaml \
-  mediacache-android/build.gradle \
+  media_cache/ios/media_cache.podspec \
+  media_cache/pubspec.yaml \
+  media_cache_video_player/pubspec.yaml \
+  media_cache_video_player_android/pubspec.yaml \
+  media_cache_video_player_avfoundation/pubspec.yaml \
+  media-cache-android/build.gradle \
   packages/media-cache/package.json \
   media-cache-react-native/package.json \
-  capacitor-media-cache/package.json \
+  media-cache-capacitor/package.json \
   Makefile
 
 git commit -m "chore(release): v$VERSION
 
-- CMediaCache + MediaCacheKit + mediacache-android: $MEDIA_CACHE_NATIVE_VERSION
+- CMediaCache + MediaCacheKit + media-cache-android: $MEDIA_CACHE_NATIVE_VERSION
 - media-cache (JS):                                  $MEDIA_CACHE_JS_VERSION
 - media-cache-react-native:                          $MEDIA_CACHE_RN_VERSION
-- capacitor-media-cache:                             $MEDIA_CACHE_CAPACITOR_VERSION
-- flutter_media_cache:                               $MEDIA_CACHE_FLUTTER_VERSION
-- flutter_cached_video_player:                       $MEDIA_CACHE_VIDEO_PLAYER_VERSION
-- cached_video_player_android:                       $MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
-- cached_video_player_avfoundation:                  $MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
+- media-cache-capacitor:                             $MEDIA_CACHE_CAPACITOR_VERSION
+- media_cache:                               $MEDIA_CACHE_FLUTTER_VERSION
+- media_cache_video_player:                       $MEDIA_CACHE_VIDEO_PLAYER_VERSION
+- media_cache_video_player_android:                       $MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
+- media_cache_video_player_avfoundation:                  $MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
 
 CMediaCache.xcframework.zip   sha256: $CMC_SHA
 MediaCacheKit.xcframework.zip sha256: $MCK_SHA
@@ -414,5 +414,5 @@ echo ""
 echo "  Next:"
 echo "    • CocoaPods:  pod trunk push CMediaCache.podspec && pod trunk push MediaCacheKit.podspec"
 echo "    • npm:        cd packages/media-cache && npm publish"
-echo "    • Maven:      ./gradlew :mediacache-android:publishToMavenCentral"
+echo "    • Maven:      ./gradlew :media-cache-android:publishToMavenCentral"
 echo "══════════════════════════════════════════════════════════════"

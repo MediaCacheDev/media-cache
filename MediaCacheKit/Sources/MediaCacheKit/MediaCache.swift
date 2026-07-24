@@ -2,7 +2,7 @@ import Foundation
 // Re-export the CMediaCache module so Swift consumers that `import
 // MediaCacheKit` can also reach C symbols (mc_*) and ObjC types
 // (MCNativeCache) without a separate `import CMediaCache`. Required for
-// capacitor-media-cache's MediaCachePlugin.swift to see
+// media-cache-capacitor's MediaCachePlugin.swift to see
 // mc_has_eviction_policy_factory when consuming prebuilt xcframeworks.
 @_exported import CMediaCache
 #if canImport(BackgroundTasks)
@@ -2349,7 +2349,7 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Register a BGProcessingTask for background sweeps (iOS 13+).
     /// Call once per cache instance, typically in `application(_:didFinishLaunchingWithOptions:)`.
-    /// The app's Info.plist must include `com.mediacache.sweep` in
+    /// The app's Info.plist must include `dev.mediacache.sweep` in
     /// `BGTaskSchedulerPermittedIdentifiers`.
     /// Multiple caches can register; the single BGTask will sweep all of them.
     public static func registerBackgroundSweep(config: CacheConfig) {
@@ -2912,7 +2912,7 @@ private func _entryFromObj(_ e: MCCacheEntryObj) -> CacheEntry {
 
 // MARK: - Background Sweep Scheduling
 
-private let _sweepTaskIdentifier = "com.mediacache.sweep"
+private let _sweepTaskIdentifier = "dev.mediacache.sweep"
 private var _sweepConfigRegistry: [String: CacheConfig] = [:]
 private var _sweepTaskRegistered = false
 

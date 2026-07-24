@@ -24,7 +24,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:media_cache/media_cache.dart';
 
 final _testServerBase =
     Platform.isAndroid ? 'http://10.0.2.2:4567' : 'http://localhost:4567';

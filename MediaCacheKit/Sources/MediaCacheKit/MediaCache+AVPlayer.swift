@@ -66,7 +66,7 @@ extension MediaCache {
 
         objc_setAssociatedObject(asset, &_AssociatedKeys.delegate, delegate, .OBJC_ASSOCIATION_RETAIN)
 
-        let queue = DispatchQueue(label: "com.mediacache.resourceloader.\(resolvedKey.hashValue)")
+        let queue = DispatchQueue(label: "dev.mediacache.resourceloader.\(resolvedKey.hashValue)")
         asset.resourceLoader.setDelegate(delegate, queue: queue)
 
         return asset

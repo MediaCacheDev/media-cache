@@ -5,7 +5,7 @@
 # This is the npm analogue of `make build-aar` (which publishes to
 # `mavenLocal()`) and `make build-xcframework` (which publishes to the
 # local CocoaPods spec repo). After this runs, test apps can install
-# `media-cache`, `media-cache-react-native`, `capacitor-media-cache` by
+# `media-cache`, `media-cache-react-native`, `media-cache-capacitor` by
 # **name** (with version specifiers), exactly like a public consumer
 # would — instead of pointing at relative `*.tgz` paths.
 #
@@ -164,7 +164,7 @@ if [ "$FORCE" -eq 1 ]; then
 
   unpublish_one media-cache              "$MEDIA_CACHE_JS_VERSION"
   unpublish_one media-cache-react-native "$MEDIA_CACHE_RN_VERSION"
-  unpublish_one capacitor-media-cache    "$MEDIA_CACHE_CAPACITOR_VERSION"
+  unpublish_one media-cache-capacitor    "$MEDIA_CACHE_CAPACITOR_VERSION"
 fi
 
 # ── Delegate to publish_npm.sh ────────────────────────────────────────

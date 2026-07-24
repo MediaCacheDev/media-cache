@@ -681,7 +681,7 @@ void DownloadManager::cancel(const std::string& key) {
     // connectivity on behalf of this key.
     retryCv_.notify_all();
     if (connectivity_) connectivity_->wakeWaiters();
-    if (!url.empty()) {
+    if (!url.empty() && http_) {
         http_->cancel(url);
     }
 }
@@ -714,8 +714,10 @@ void DownloadManager::cancelAll() {
     retryCv_.notify_all();
     if (connectivity_) connectivity_->wakeWaiters();
 
-    for (const auto& [key, url] : urlsToCancel) {
-        http_->cancel(url);
+    if (http_) {
+        for (const auto& [key, url] : urlsToCancel) {
+            http_->cancel(url);
+        }
     }
 
     EventEmitter* emitter;

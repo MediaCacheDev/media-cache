@@ -51,12 +51,12 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
   │  Framework Bindings              │           │                                  │
   │  React Hooks, Vue Composables    │           │  Native SDKs                     │
   │  Angular Service, Svelte Stores  │           │  MediaCacheKit (Swift/AVPlayer)  │
-  │  Solid Primitives, Preact Hooks  │           │  mediacache-android (Kotlin/Exo) │
+  │  Solid Primitives, Preact Hooks  │           │  media-cache-android (Kotlin/Exo) │
   │                                  │           │                                  │
   │  Video / Streaming               │           │  Cross-Platform Wrappers         │
   │  MSE Sessions, HLS Parser        │           │  media-cache-react-native        │
-  │  DASH Parser, Service Worker     │           │  flutter_media_cache             │
-  │                                  │           │  capacitor-media-cache           │
+  │  DASH Parser, Service Worker     │           │  media_cache             │
+  │                                  │           │  media-cache-capacitor           │
   │  HTTP Adapters                   │           │                                  │
   │  fetch, Axios, ky, got, custom   │           │  PlatformHttp Interface          │
   │                                  │           │  NSURLSession, OkHttp, custom    │
@@ -101,16 +101,16 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
 | Framework | Package | Web Engine | Native Engine |
 |-----------|---------|------------|---------------|
 | **React Native** | `media-cache/react-native` + `media-cache-react-native` | JS (MSE) | C++ via NativeModules (AVPlayer / ExoPlayer) |
-| **Ionic / Capacitor** | `capacitor-media-cache` | JS (MSE) | C++ via Capacitor bridge (AVPlayer / ExoPlayer) |
+| **Ionic / Capacitor** | `media-cache-capacitor` | JS (MSE) | C++ via Capacitor bridge (AVPlayer / ExoPlayer) |
 
 ### Native Frameworks & Platforms (C++ Core)
 
 | Platform | SDK | Player Integration | HTTP Backend |
 |----------|-----|-------------------|--------------|
 | **iOS / macOS** | `MediaCacheKit` (Swift Package) | AVPlayer via `AVAssetResourceLoaderDelegate` | NSURLSession |
-| **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `MediaCacheDataSource` | OkHttp |
-| **Flutter** (Android / iOS) | `flutter_media_cache` + `flutter_cached_video_player` | — | C++ via MethodChannel (delegates to `mediacache-android` / `MediaCacheKit`) |
-| **Flutter** (macOS / Linux / Windows) | `flutter_media_cache` | — | C++ via `dart:ffi` → `libmediacache` |
+| **Android** | `media-cache-android` (Kotlin) | ExoPlayer via `MediaCacheDataSource` | OkHttp |
+| **Flutter** (Android / iOS) | `media_cache` + `media_cache_video_player` | — | C++ via MethodChannel (delegates to `media-cache-android` / `MediaCacheKit`) |
+| **Flutter** (macOS / Linux / Windows) | `media_cache` | — | C++ via `dart:ffi` → `libmediacache` |
 | **Desktop** | `libmediacache` (C++17) | Custom | Custom `PlatformHttp` |
 
 > **Flutter Web is not supported.** If you need media caching in a web build, target the `media-cache` npm package directly from your web entry point.

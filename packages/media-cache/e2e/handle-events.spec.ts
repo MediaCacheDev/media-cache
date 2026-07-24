@@ -15,7 +15,7 @@ import { test, expect, type Page } from "@playwright/test";
  *
  *   - iOS:      `MediaCacheKit/Tests/MediaCacheKitTests/HandleSurfaceTests.swift`
  *   - iOS:      `MediaCacheKit/Tests/MediaCacheKitTests/HandleTests.swift`
- *   - Android:  `mediacache-android/src/androidTest/.../HandleEventsTest.kt`
+ *   - Android:  `media-cache-android/src/androidTest/.../HandleEventsTest.kt`
  *   - RN:       `test-app-rn/e2e/cache-integration.test.ts` (handle.* groups)
  *   - Capacitor:`test-app-ionic/.maestro/...`
  *   - Flutter:  `test-app-flutter/integration_test/handle_test.dart`

@@ -8,8 +8,8 @@ import {
   IonButton,
   IonSpinner,
 } from '@ionic/react';
-import { MediaCache } from 'capacitor-media-cache';
-import type { CachedMediaWire, CacheStats, EventType } from 'capacitor-media-cache';
+import { MediaCache } from 'media-cache-capacitor';
+import type { CachedMediaWire, CacheStats, EventType } from 'media-cache-capacitor';
 import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
 

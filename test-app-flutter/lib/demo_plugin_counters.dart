@@ -14,7 +14,7 @@ import 'package:flutter/services.dart';
 
 class DemoPluginCounters {
   static const MethodChannel _channel = MethodChannel(
-    'com.mediacache.demo.flutter/plugin_counters',
+    'dev.mediacache.demo.flutter/plugin_counters',
   );
 
   /// `true` when libtester_plugins has been dynamically linked and its

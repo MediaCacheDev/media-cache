@@ -1,0 +1,21 @@
+name: media_cache_video_player_android
+description: Android implementation of the cached video player plugin with mediacache support.
+version: 0.1.0
+
+environment:
+  sdk: ^3.9.0
+  flutter: ">=3.35.0"
+
+flutter:
+  plugin:
+    implements: media_cache_video_player
+    platforms:
+      android:
+        dartPluginClass: CachedAndroidVideoPlayer
+        package: io.flutter.plugins.videoplayer
+        pluginClass: VideoPlayerPlugin
+
+dependencies:
+  flutter:
+    sdk: flutter
+  video_player_platform_interface: ^6.6.0

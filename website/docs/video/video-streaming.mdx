@@ -633,10 +633,10 @@ head probe runs.
 
 ## Flutter cache-backed video player
 
-Add `flutter_cached_video_player` for cache-backed video playback. All video bytes flow through `libmediacache`. Like React Native and Capacitor, it has **two tiers**:
+Add `media_cache_video_player` for cache-backed video playback. All video bytes flow through `libmediacache`. Like React Native and Capacitor, it has **two tiers**:
 
 ```dart
-import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
+import 'package:media_cache_video_player/media_cache_video_player.dart';
 
 // ── Streaming tier (stream-while-cache) — the default ──
 // The native player reads through the cache, downloading ranges while playing.
@@ -668,7 +668,7 @@ CachedVideoPlayer(controller: controller)
 controller.dispose();
 ```
 
-The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`cached_video_player_android` / `cached_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `mediacache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
+The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `media-cache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
 
 
 </PlatformSection>
@@ -721,7 +721,7 @@ await cache.prefetchStream(url,
 // prefetchBytes wins over prefetchSeconds.
 ```
 
-The Flutter plugin delegates to the native Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `com.mediacache.NativeBridge`. On iOS, `FlutterMediaCachePlugin` wraps `MediaCacheKit` via its C API. This approach avoids duplicating native SDK logic and ensures the same battle-tested code paths are used across Flutter, React Native, and the native demo apps.
+The Flutter plugin delegates to the native Android (`media-cache-android`) and iOS (`MediaCacheKit`) SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `dev.mediacache.NativeBridge`. On iOS, `FlutterMediaCachePlugin` wraps `MediaCacheKit` via its C API. This approach avoids duplicating native SDK logic and ensures the same battle-tested code paths are used across Flutter, React Native, and the native demo apps.
 
 
 </PlatformSection>

@@ -4,16 +4,16 @@ project(tester_plugins LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# `:mediacache-android` publishes its `libmediacache_jni.so` + public
+# `:media-cache-android` publishes its `libmediacache_jni.so` + public
 # `mediacache/*.h` headers as a prefab module (see
-# mediacache-android/build.gradle → `prefabPublishing`). The Flutter test
-# app depends on it transitively via `flutter_media_cache`; Android
+# media-cache-android/build.gradle → `prefabPublishing`). The Flutter test
+# app depends on it transitively via `media_cache`; Android
 # Gradle's `buildFeatures { prefab = true }` exposes the IMPORTED target
 # below so `#include <mediacache/cache_plugin.h>` in demo_plugins.cpp
 # resolves with no extra include paths, and the resulting
 # libtester_plugins.so dynamic-links against the same JNI binary that
 # owns the singleton plugin factory registry.
-find_package(mediacache-android REQUIRED CONFIG)
+find_package(media-cache-android REQUIRED CONFIG)
 
 add_library(tester_plugins SHARED
     demo_plugins.cpp
@@ -22,12 +22,12 @@ add_library(tester_plugins SHARED
 )
 
 target_link_libraries(tester_plugins PRIVATE
-    mediacache-android::mediacache_jni
+    media-cache-android::mediacache_jni
     log
 )
 
 # ── Example SQLite storage/index adapter (design §11.4) ──────────────────────
-# SQLite is NOT bundled in mediacache-android — the "sqlite" backend ships only
+# SQLite is NOT bundled in media-cache-android — the "sqlite" backend ships only
 # as a copy-paste example under tester-plugins/. Compiling it + a fetched SQLite
 # amalgamation into libtester_plugins.so self-registers the "sqlite" factories at
 # dlopen. The sqlite3.{c,h} symlinks point into the git-ignored fetch dir, so run

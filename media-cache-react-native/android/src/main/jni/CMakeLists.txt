@@ -20,10 +20,10 @@ file(GLOB LIB_SHARED_CPP_SRCS CONFIGURE_DEPENDS ${LIB_SHARED_CPP_DIR}/*.cpp)
 # `JSIWriteBytesInstaller.cpp` (in the shared cpp/ dir) calls into
 # `mediacache::MediaCache::put(...)` directly from the JS thread, so the
 # JNI library needs to link against the C++ core shipped inside the
-# `mediacache-android` AAR (prefab `mediacache_jni`). Same mechanism the
+# `media-cache-android` AAR (prefab `mediacache_jni`). Same mechanism the
 # tester apps use; matches how iOS gets the symbols via the
 # `MediaCacheKit` / `CMediaCache` framework dependency in the podspec.
-find_package(mediacache-android REQUIRED CONFIG)
+find_package(media-cache-android REQUIRED CONFIG)
 
 add_library(
   ${LIB_TARGET_NAME}
@@ -48,7 +48,7 @@ if (REACTNATIVE_MERGED_SO)
     fbjni
     jsi
     reactnative
-    mediacache-android::mediacache_jni
+    media-cache-android::mediacache_jni
   )
 else()
   target_link_libraries(
@@ -69,7 +69,7 @@ else()
     rrc_view
     turbomodulejsijni
     yoga
-    mediacache-android::mediacache_jni
+    media-cache-android::mediacache_jni
   )
 endif()
 

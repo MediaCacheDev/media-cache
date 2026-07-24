@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.mediacache.demo.android"
+    namespace = "dev.mediacache.demo.android"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.mediacache.demo.android"
+        applicationId = "dev.mediacache.demo.android"
         minSdk = 24
         targetSdk = 34
         versionCode = 1
@@ -51,12 +51,12 @@ android {
 }
 
 dependencies {
-    // Consume the published mediacache-android AAR from mavenLocal — the
+    // Consume the published media-cache-android AAR from mavenLocal — the
     // exact same coord/install path downstream users will go through. The
     // AAR ships libmediacache_jni.so and the prefab module, so the app's
     // CMake (src/main/cpp/CMakeLists.txt) can call
-    // `find_package(mediacache-android CONFIG)` with zero source deps.
-    implementation("com.mediacache:mediacache-android:1.0.0")
+    // `find_package(media-cache-android CONFIG)` with zero source deps.
+    implementation("dev.mediacache:media-cache:1.0.0")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.01.00")
     implementation(composeBom)

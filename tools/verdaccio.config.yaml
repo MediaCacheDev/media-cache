@@ -75,7 +75,7 @@ packages:
     publish: $all
     unpublish: $all
 
-  'capacitor-media-cache':
+  'media-cache-capacitor':
     access: $all
     publish: $all
     unpublish: $all

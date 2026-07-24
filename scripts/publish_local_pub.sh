@@ -6,7 +6,7 @@
 # for npm), `make build-aar` (mavenLocal for Android), and `make
 # build-xcframework` (local CocoaPods spec repo for iOS). After this
 # runs, test apps' `pubspec.yaml` declarations look identical to a
-# public consumer's — `flutter_media_cache: ^1.0.0` — and resolve from
+# public consumer's — `media_cache: ^1.0.0` — and resolve from
 # unpub via `PUB_HOSTED_URL=http://localhost:4000`.
 #
 # Same-version republish (default ON)
@@ -69,7 +69,7 @@
 # ─────
 #   scripts/publish_local_pub.sh                # republish all (default — wipes first)
 #   scripts/publish_local_pub.sh --no-force     # additive (skip wipe)
-#   scripts/publish_local_pub.sh --skip cached_video_player_avfoundation
+#   scripts/publish_local_pub.sh --skip media_cache_video_player_avfoundation
 #   scripts/publish_local_pub.sh --dry-run
 
 set -euo pipefail

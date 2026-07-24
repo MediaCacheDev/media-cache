@@ -366,7 +366,7 @@ React Native supports two backends behind a unified `MediaCacheBackend` interfac
 | **JS Backend** | `media-cache/react-native` | — | MSE (web only) | Web / React Native Web, or when native compilation isn't needed |
 | **Native Backend** | `media-cache-react-native` | TurboModules / NativeModules | `<CachedVideo>` / `<StreamingVideo>` (ExoPlayer / AVPlayer) | iOS / Android — C++ core with streaming video |
 
-The native backend wraps the same Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs used by the native demo apps. Both React Native architectures are supported and **auto-detected at runtime**:
+The native backend wraps the same Android (`media-cache-android`) and iOS (`MediaCacheKit`) SDKs used by the native demo apps. Both React Native architectures are supported and **auto-detected at runtime**:
 
 | Architecture | Bridge | How it works |
 |---|---|---|
@@ -482,10 +482,10 @@ the same as on web. The React Native deep dives live in their own chapters:
 </TabItem>
 <TabItem value="flutter" label="Flutter">
 
-Add `flutter_media_cache` as a dependency (path or pub):
+Add `media_cache` as a dependency (path or pub):
 
 ```dart
-import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:media_cache/media_cache.dart';
 import 'package:path_provider/path_provider.dart';
 
 // Create a cache
@@ -518,9 +518,9 @@ session API](/docs/video/video-streaming#flutter-low-level-streaming-session-api
 
 ### Platform Support
 
-`flutter_media_cache` ships on Android, iOS, macOS, Linux, and Windows. The right binding is selected automatically at compile time via conditional imports:
+`media_cache` ships on Android, iOS, macOS, Linux, and Windows. The right binding is selected automatically at compile time via conditional imports:
 
-- **Android / iOS** — MethodChannel to `mediacache-android` / `MediaCacheKit` (same native SDK as the standalone native apps).
+- **Android / iOS** — MethodChannel to `media-cache-android` / `MediaCacheKit` (same native SDK as the standalone native apps).
 - **macOS / Linux / Windows** — `dart:ffi` direct to `libmediacache`.
 
 > **Flutter Web is not supported.** On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point — the same API surface is available there.
@@ -529,14 +529,14 @@ session API](/docs/video/video-streaming#flutter-low-level-streaming-session-api
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```bash npm2yarn
-npm install capacitor-media-cache
+npm install media-cache-capacitor
 ```
 
 ```bash
 npx cap sync
 ```
 
-The `capacitor-media-cache` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (IndexedDB + MSE). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps — full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
+The `media-cache-capacitor` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (IndexedDB + MSE). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps — full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
 
 ### Basic Usage
 
@@ -624,17 +624,17 @@ The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via 
 </TabItem>
 <TabItem value="android" label="Android">
 
-`mediacache-android` ships on Maven Central:
+`media-cache-android` ships on Maven Central:
 
 ```kotlin
 // app/build.gradle.kts — repositories { mavenCentral() } assumed
 dependencies {
-    implementation("com.mediacache:mediacache-android:1.0.0")
+    implementation("dev.mediacache:media-cache:1.0.0")
 }
 ```
 
 ```kotlin
-import com.mediacache.*
+import dev.mediacache.*
 
 // Create a cache
 val cache = MediaCache(

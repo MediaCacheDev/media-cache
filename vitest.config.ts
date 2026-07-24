@@ -4,7 +4,7 @@ export default defineConfig({
   test: {
     projects: [
       "packages/*/vitest.config.ts",
-      "capacitor-media-cache/vitest.config.ts",
+      "media-cache-capacitor/vitest.config.ts",
       "media-cache-react-native/vitest.config.ts",
     ],
     coverage: {
@@ -13,7 +13,7 @@ export default defineConfig({
       reportsDirectory: "./coverage/js",
       include: [
         "packages/media-cache/src/**",
-        "capacitor-media-cache/src/**",
+        "media-cache-capacitor/src/**",
         "media-cache-react-native/src/**",
       ],
       exclude: [

@@ -146,6 +146,7 @@ if(MC_BUILD_TESTS)
         tests/test_prefetch_stream.cpp
         tests/test_segmented_storage.cpp
         tests/test_concurrent_gets.cpp
+        tests/test_teardown_race.cpp
         tests/test_put.cpp
         tests/test_download_progress.cpp
         tests/test_download_status_gate.cpp

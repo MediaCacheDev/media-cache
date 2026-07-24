@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.mediacache.demo.flutter.android"
+    namespace = "dev.mediacache.demo.flutter.android"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -19,15 +19,15 @@ android {
         jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
-    // Consume the prefab module published by :mediacache-android so that
-    // `find_package(mediacache-android CONFIG)` in our CMakeLists resolves.
+    // Consume the prefab module published by :media-cache-android so that
+    // `find_package(media-cache-android CONFIG)` in our CMakeLists resolves.
     buildFeatures {
         prefab = true
     }
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.mediacache.demo.flutter.android"
+        applicationId = "dev.mediacache.demo.flutter.android"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -38,7 +38,7 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
-                // Must match :mediacache-android's STL (shared) — the prefab
+                // Must match :media-cache-android's STL (shared) — the prefab
                 // metadata rejects static libc++ consumers.
                 arguments += "-DANDROID_STL=c++_shared"
             }
@@ -54,7 +54,7 @@ android {
 
     packaging {
         jniLibs {
-            // libc++_shared.so is shipped both by :mediacache-android (for its
+            // libc++_shared.so is shipped both by :media-cache-android (for its
             // own libmediacache_jni.so) and by our CMake build (for
             // libtester_plugins.so). They're bit-identical, but without this
             // AGP prints a warning and the behaviour is undefined long-term.
@@ -73,10 +73,10 @@ android {
 
 dependencies {
     // Consume the published AAR from mavenLocal — same coord downstream
-    // Flutter apps will use. flutter_media_cache pulls in the same AAR
+    // Flutter apps will use. media_cache pulls in the same AAR
     // transitively; declaring it explicitly here ensures AGP extracts the
     // prefab module before externalNativeBuild configures.
-    implementation("com.mediacache:mediacache-android:1.0.0")
+    implementation("dev.mediacache:media-cache:1.0.0")
 }
 
 flutter {

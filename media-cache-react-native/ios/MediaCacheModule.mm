@@ -50,7 +50,7 @@ static dispatch_queue_t MCBackgroundQueue(void) {
     static dispatch_queue_t queue;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        queue = dispatch_queue_create("com.mediacache.reactnative.bg",
+        queue = dispatch_queue_create("dev.mediacache.reactnative.bg",
                                       DISPATCH_QUEUE_SERIAL);
     });
     return queue;
@@ -71,7 +71,7 @@ static dispatch_queue_t MCGetQueue(void) {
     static dispatch_queue_t queue;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        queue = dispatch_queue_create("com.mediacache.reactnative.get",
+        queue = dispatch_queue_create("dev.mediacache.reactnative.get",
                                       DISPATCH_QUEUE_CONCURRENT);
     });
     return queue;

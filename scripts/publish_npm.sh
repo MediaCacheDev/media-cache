@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # Publish all three npm packages (media-cache, media-cache-react-native,
-# capacitor-media-cache) to the public npm registry in dependency order.
-# Flutter's `flutter_media_cache` does NOT go to npm — it ships to
+# media-cache-capacitor) to the public npm registry in dependency order.
+# Flutter's `media_cache` does NOT go to npm — it ships to
 # pub.dev separately (out of scope for this script).
 #
 # What this script does
@@ -16,7 +16,7 @@
 #
 #         media-cache                                [no deps]
 #           ├── media-cache-react-native             [peerDep media-cache]
-#           └── capacitor-media-cache                [peerDep media-cache]
+#           └── media-cache-capacitor                [peerDep media-cache]
 #
 # Pre-requisites — one-time setup
 # ───────────────────────────────
@@ -31,7 +31,7 @@
 #    (b) Token-based:  generate an "Automation" token at
 #        https://www.npmjs.com/settings/<you>/tokens (Granular →
 #        scoped to media-cache + media-cache-react-native +
-#        capacitor-media-cache, with publish permission). Set
+#        media-cache-capacitor, with publish permission). Set
 #        `export NPM_TOKEN=npm_…` in your shell rc, and add to ~/.npmrc:
 #            //registry.npmjs.org/:_authToken=${NPM_TOKEN}
 #        Required for CI publishing.
@@ -46,7 +46,7 @@
 # ─────
 #    scripts/publish_npm.sh 1.0.0
 #    scripts/publish_npm.sh 1.0.0 --dry-run         # `npm publish --dry-run` only
-#    scripts/publish_npm.sh 1.0.0 --skip <pkg>      # e.g. --skip capacitor-media-cache
+#    scripts/publish_npm.sh 1.0.0 --skip <pkg>      # e.g. --skip media-cache-capacitor
 #    scripts/publish_npm.sh 1.0.0 --tag next        # publish under `next` dist-tag (default: latest)
 #    scripts/publish_npm.sh 1.0.0 --provenance      # add --provenance flag (only valid in GitHub Actions)
 #
@@ -150,12 +150,12 @@ echo "🔨  Building all publishable packages from a clean state..."
 echo "   (workspace install ensures inter-package peerDeps resolve correctly)"
 pnpm install --frozen-lockfile=false --silent
 
-# media-cache builds via tsup → dist/ ; capacitor-media-cache builds
+# media-cache builds via tsup → dist/ ; media-cache-capacitor builds
 # via tsc + rollup → dist/ ; media-cache-react-native ships src/
 # directly, so there's no build step (its package.json `main` /
 # `react-native` fields point at `src/index.ts`).
 ( cd packages/media-cache && pnpm run build )
-( cd capacitor-media-cache && pnpm run build )
+( cd media-cache-capacitor && pnpm run build )
 
 # ── Helpers ─────────────────────────────────────────────────────────
 
@@ -250,14 +250,14 @@ publish_one packages/media-cache     "$MEDIA_CACHE_JS_VERSION"
 # so they can run in parallel-ish — we just publish sequentially for
 # simpler error attribution.
 publish_one media-cache-react-native "$MEDIA_CACHE_RN_VERSION"
-publish_one capacitor-media-cache    "$MEDIA_CACHE_CAPACITOR_VERSION"
+publish_one media-cache-capacitor    "$MEDIA_CACHE_CAPACITOR_VERSION"
 
 # ── Summary ─────────────────────────────────────────────────────────
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo ""
   echo "🟡  --dry-run complete. No artifacts uploaded."
-  echo "   Tarballs would be: $(ls packages/media-cache/*.tgz media-cache-react-native/*.tgz capacitor-media-cache/*.tgz 2>/dev/null || echo '<not packed>')"
+  echo "   Tarballs would be: $(ls packages/media-cache/*.tgz media-cache-react-native/*.tgz media-cache-capacitor/*.tgz 2>/dev/null || echo '<not packed>')"
   exit 0
 fi
 
@@ -268,15 +268,15 @@ echo "────────────────────────�
 echo "  Per-package versions (from versions.env):"
 echo "    media-cache@$MEDIA_CACHE_JS_VERSION"
 echo "    media-cache-react-native@$MEDIA_CACHE_RN_VERSION"
-echo "    capacitor-media-cache@$MEDIA_CACHE_CAPACITOR_VERSION"
+echo "    media-cache-capacitor@$MEDIA_CACHE_CAPACITOR_VERSION"
 echo ""
 echo "  Verify:"
 echo "    npm view ${REGISTRY_ARGS[*]:-} media-cache@$MEDIA_CACHE_JS_VERSION"
 echo "    npm view ${REGISTRY_ARGS[*]:-} media-cache-react-native@$MEDIA_CACHE_RN_VERSION"
-echo "    npm view ${REGISTRY_ARGS[*]:-} capacitor-media-cache@$MEDIA_CACHE_CAPACITOR_VERSION"
+echo "    npm view ${REGISTRY_ARGS[*]:-} media-cache-capacitor@$MEDIA_CACHE_CAPACITOR_VERSION"
 echo ""
 echo "  Consumer install:"
 echo "    npm install media-cache@$MEDIA_CACHE_JS_VERSION"
 echo "    npm install media-cache-react-native@$MEDIA_CACHE_RN_VERSION media-cache@$MEDIA_CACHE_JS_VERSION"
-echo "    npm install capacitor-media-cache@$MEDIA_CACHE_CAPACITOR_VERSION media-cache@$MEDIA_CACHE_JS_VERSION"
+echo "    npm install media-cache-capacitor@$MEDIA_CACHE_CAPACITOR_VERSION media-cache@$MEDIA_CACHE_JS_VERSION"
 echo "══════════════════════════════════════════════════════════════"

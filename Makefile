@@ -31,7 +31,7 @@
 #   make verify-tester-plugins # sanity-check tester-plugins symlinks in every test app
 #   make pack-core            # build + npm pack media-cache              → packages/media-cache/*.tgz
 #   make pack-rn              # npm pack media-cache-react-native         → media-cache-react-native/*.tgz
-#   make pack-capacitor       # build + npm pack capacitor-media-cache    → capacitor-media-cache/*.tgz
+#   make pack-capacitor       # build + npm pack media-cache-capacitor    → media-cache-capacitor/*.tgz
 #   make pack-all             # all three of the above
 #   make install-test-app-rn      # pack-core + pack-rn + npm install <tgz> in test-app-rn
 #   make install-test-app-ionic   # pack-core + pack-capacitor + npm install <tgz> in test-app-ionic
@@ -52,7 +52,7 @@
 #   make launch-test-app-flutter-android  # Flutter on Android
 #   make launch-test-app-flutter-ios      # Flutter on iOS
 #
-# NOTE: All test apps install media-cache / capacitor-media-cache / media-cache-react-native
+# NOTE: All test apps install media-cache / media-cache-capacitor / media-cache-react-native
 # from npm-pack tarballs (NOT `file:directory` links). This matches what real users see
 # from `npm install media-cache` and prevents the source workspace's devDependencies
 # (e.g. @types/react@19) from leaking through symlinks into consumer type resolution.
@@ -163,7 +163,7 @@ RN_SDK_VERSION      := 1.0.0
 CAPACITOR_VERSION   := 1.0.0
 MEDIA_CACHE_TGZ := packages/media-cache/media-cache-$(MEDIA_CACHE_VERSION).tgz
 RN_SDK_TGZ      := media-cache-react-native/media-cache-react-native-$(RN_SDK_VERSION).tgz
-CAPACITOR_TGZ   := capacitor-media-cache/capacitor-media-cache-$(CAPACITOR_VERSION).tgz
+CAPACITOR_TGZ   := media-cache-capacitor/media-cache-capacitor-$(CAPACITOR_VERSION).tgz
 
 # ── JS unit tests (vitest) ────────────────────────────────────
 
@@ -421,28 +421,28 @@ verify-tester-plugins:
 
 # ── Build native SDKs as publishable artifacts ────────────────
 #
-# `build-aar` publishes mediacache-android as `com.mediacache:mediacache-android:1.0.0`
+# `build-aar` publishes media-cache-android as `dev.mediacache:media-cache:1.0.0`
 # to the user's local Maven repo (~/.m2). The resulting AAR bundles
 # libmediacache_jni.so, libc++_shared.so, and the prefab module with the
 # full public `mediacache/*.h` C++ plugin header tree — same install path
 # downstream Android consumers (Gradle / Kotlin / RN / Flutter / Ionic)
 # will go through after the SDK is released. Pre-building the AAR also
 # eliminates the prefab CLI 2.1.0 task-ordering race we hit when 4 hybrid
-# test apps tried to build `:mediacache-android` from source in parallel.
+# test apps tried to build `:media-cache-android` from source in parallel.
 #
 # Incremental: re-publishes only if any libmediacache source, the Kotlin
 # SDK sources, or the SDK build script itself is newer than the AAR in
 # ~/.m2. Bumping the dependency coordinate / toolchain requires an
-# explicit rebuild (the user deletes ~/.m2/.../mediacache-android).
-AAR_PATH := $(HOME)/.m2/repository/com/mediacache/mediacache-android/1.0.0/mediacache-android-1.0.0.aar
+# explicit rebuild (the user deletes ~/.m2/.../media-cache-android).
+AAR_PATH := $(HOME)/.m2/repository/dev/mediacache/media-cache/1.0.0/media-cache-1.0.0.aar
 
 build-aar:
 	@if [ -f "$(AAR_PATH)" ] && \
-	   [ -z "$$(find libmediacache/src libmediacache/include mediacache-android/src mediacache-android/build.gradle mediacache-android/CMakeLists.txt build.gradle settings.gradle -newer $(AAR_PATH) 2>/dev/null | head -1)" ]; then \
-		echo "✅ mediacache-android AAR up-to-date → $(AAR_PATH)"; \
+	   [ -z "$$(find libmediacache/src libmediacache/include media-cache-android/src media-cache-android/build.gradle media-cache-android/CMakeLists.txt build.gradle settings.gradle -newer $(AAR_PATH) 2>/dev/null | head -1)" ]; then \
+		echo "✅ media-cache-android AAR up-to-date → $(AAR_PATH)"; \
 	else \
-		echo "📦 Building & publishing mediacache-android AAR → mavenLocal (com.mediacache:mediacache-android:1.0.0)..."; \
-		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :mediacache-android:publishToMavenLocal -q; \
+		echo "📦 Building & publishing media-cache-android AAR → mavenLocal (dev.mediacache:media-cache:1.0.0)..."; \
+		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache-android:publishToMavenLocal -q; \
 		echo "✅ $(AAR_PATH)"; \
 	fi
 
@@ -509,7 +509,7 @@ build-sdks: build-aar build-xcframework
 #
 # Pass extra script flags via ARGS:
 #   make publish-spm   VERSION=1.0.0 ARGS=--dry-run
-#   make publish-pods  VERSION=1.0.0 ARGS="--skip flutter_media_cache"
+#   make publish-pods  VERSION=1.0.0 ARGS="--skip media_cache"
 #   make publish-maven VERSION=1.0.0 ARGS=--no-wait
 #   make publish-npm   VERSION=1.0.0 ARGS="--tag next"
 #
@@ -673,14 +673,14 @@ clean-local-registries:
 #
 # versions.env (committed, repo root) is the source of truth. Edit it,
 # then run `make bump-versions` to propagate to Package.swift, the 4
-# podspecs, mediacache-android/build.gradle, the 4 pubspec.yamls, and
+# podspecs, media-cache-android/build.gradle, the 4 pubspec.yamls, and
 # the 3 package.jsons. CI guard: `make bump-versions ARGS=--check`.
 bump-versions:
 	./scripts/bump_versions.sh $(ARGS)
 
 # ── Pack JS packages as tarballs ──────────────────────────────
 #
-# All test apps install media-cache / media-cache-react-native / capacitor-media-cache
+# All test apps install media-cache / media-cache-react-native / media-cache-capacitor
 # from these tarballs (see install-test-app-* below). This guarantees every consumer
 # install path matches a real `npm install` from a registry — devDeps stripped, only
 # files in `package.json:"files"` shipped, no leaks from the source workspace's
@@ -699,10 +699,10 @@ pack-rn: sync-cpp
 	@echo "✅ $(RN_SDK_TGZ)"
 
 pack-capacitor:
-	@echo "📦 Building capacitor-media-cache..."
-	@cd capacitor-media-cache && npm run build >/dev/null
-	@echo "📦 Packing capacitor-media-cache → $(CAPACITOR_TGZ)..."
-	@cd capacitor-media-cache && npm pack --pack-destination . >/dev/null 2>&1
+	@echo "📦 Building media-cache-capacitor..."
+	@cd media-cache-capacitor && npm run build >/dev/null
+	@echo "📦 Packing media-cache-capacitor → $(CAPACITOR_TGZ)..."
+	@cd media-cache-capacitor && npm pack --pack-destination . >/dev/null 2>&1
 	@echo "✅ $(CAPACITOR_TGZ)"
 
 pack-all: pack-core pack-rn pack-capacitor
@@ -789,7 +789,7 @@ reset-rn-metro:
 	@echo "   restart \`cd test-app-rn && npm start\` to rebuild the file map."
 
 install-test-app-ionic: publish-local-npm
-	@echo "📥 Installing media-cache + capacitor-media-cache into test-app-ionic from Verdaccio..."
+	@echo "📥 Installing media-cache + media-cache-capacitor into test-app-ionic from Verdaccio..."
 	@# See install-test-app-rn for the full rationale on why we always
 	@# scrub the lockfile + node_modules + npm content cache for our
 	@# packages: same-version republish doesn't update the integrity
@@ -797,13 +797,13 @@ install-test-app-ionic: publish-local-npm
 	@if [ -f test-app-ionic/package-lock.json ]; then \
 		echo "🧹 Invalidating Verdaccio-resolved entries (force re-fetch of republished tarballs)..."; \
 		rm -f test-app-ionic/package-lock.json; \
-		rm -rf test-app-ionic/node_modules/media-cache test-app-ionic/node_modules/capacitor-media-cache; \
+		rm -rf test-app-ionic/node_modules/media-cache test-app-ionic/node_modules/media-cache-capacitor; \
 	fi
-	@cd test-app-ionic && npm cache clean --force media-cache capacitor-media-cache >/dev/null 2>&1 || true
+	@cd test-app-ionic && npm cache clean --force media-cache media-cache-capacitor >/dev/null 2>&1 || true
 	@cd test-app-ionic && npm install --no-audit --no-fund >/dev/null
 	@echo "✅ test-app-ionic installed (Verdaccio @ http://localhost:4873):"
 	@echo "   • media-cache           → $$(node -e "console.log(require('./test-app-ionic/node_modules/media-cache/package.json').version)")"
-	@echo "   • capacitor-media-cache → $$(node -e "console.log(require('./test-app-ionic/node_modules/capacitor-media-cache/package.json').version)")"
+	@echo "   • media-cache-capacitor → $$(node -e "console.log(require('./test-app-ionic/node_modules/media-cache-capacitor/package.json').version)")"
 
 # Flutter test app: same model as RN/Ionic but with unpub instead of npm.
 # `flutter pub get` with PUB_HOSTED_URL set redirects every `hosted:`
@@ -811,7 +811,7 @@ install-test-app-ionic: publish-local-npm
 # packages it doesn't have). The pubspec is identical to a public
 # consumer's — by-name with version ranges.
 install-test-app-flutter: publish-local-pub
-	@echo "📥 Installing flutter_media_cache + flutter_cached_video_player into test-app-flutter from unpub..."
+	@echo "📥 Installing media_cache + media_cache_video_player into test-app-flutter from unpub..."
 	@# Flutter's `pubspec.lock` pins each dep's `source` (hosted/path/
 	@# sdk) AND a content hash. Same problem as npm: republishing the
 	@# same version with new content doesn't change the version pin,
@@ -821,7 +821,7 @@ install-test-app-flutter: publish-local-pub
 	@# resolve. The legacy `path:` refs check below stays for cleanups
 	@# of the older path-based workflow.
 	@if [ -f test-app-flutter/pubspec.lock ]; then \
-		if grep -E '^[[:space:]]*path:[[:space:]]*"\.\.\/(flutter_media_cache|flutter_cached_video_player|cached_video_player_(android|avfoundation))"' \
+		if grep -E '^[[:space:]]*path:[[:space:]]*"\.\.\/(media_cache|media_cache_video_player|cached_video_player_(android|avfoundation))"' \
 			test-app-flutter/pubspec.lock >/dev/null 2>&1; then \
 			echo "🧹 Legacy path: refs in test-app-flutter/pubspec.lock — wiping lockfile..."; \
 		else \
@@ -839,14 +839,14 @@ install-test-app-flutter: publish-local-pub
 	@# survives, pub trusts the extracted dir by hash and skips the
 	@# re-download even after we wipe the tarball. (A stale glob here is
 	@# exactly why the Flutter e2e silently built against old bytes.)
-	@for pkg in flutter_media_cache flutter_cached_video_player cached_video_player_android cached_video_player_avfoundation; do \
+	@for pkg in media_cache media_cache_video_player media_cache_video_player_android media_cache_video_player_avfoundation; do \
 		rm -rf "$$HOME/.pub-cache/hosted/"localhost*"/$${pkg}"-* 2>/dev/null || true; \
 		rm -f "$$HOME/.pub-cache/hosted-hashes/"localhost*"/$${pkg}"-*.sha256 2>/dev/null || true; \
 	done
 	@cd test-app-flutter && PUB_HOSTED_URL=http://localhost:4000 flutter pub get
 	@echo "✅ test-app-flutter installed (unpub @ http://localhost:4000):"
-	@echo "   • flutter_media_cache         (see pubspec.lock for pinned version)"
-	@echo "   • flutter_cached_video_player (see pubspec.lock for pinned version)"
+	@echo "   • media_cache         (see pubspec.lock for pinned version)"
+	@echo "   • media_cache_video_player (see pubspec.lock for pinned version)"
 
 install-test-apps: install-test-app-rn install-test-app-ionic install-test-app-flutter
 
@@ -875,8 +875,8 @@ install-test-apps: install-test-app-rn install-test-app-ionic install-test-app-f
 launch-test-app-android: build-aar verify-tester-plugins ensure-android-emulator start-test-server
 	@$(QUIET) native-android-launch-build -- \
 		bash -c "cd test-app-android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:installDebug"
-	@echo "🚀 Launching com.mediacache.demo.android on the emulator..."
-	@adb shell monkey -p com.mediacache.demo.android -c android.intent.category.LAUNCHER 1 >/dev/null
+	@echo "🚀 Launching dev.mediacache.demo.android on the emulator..."
+	@adb shell monkey -p dev.mediacache.demo.android -c android.intent.category.LAUNCHER 1 >/dev/null
 	@echo "✅ test-app-android launched. Test server on :4567 (stop with 'make stop-test-server')."
 
 # ── Native iOS (SwiftUI) ──
@@ -884,9 +884,9 @@ launch-test-app-ios: build-xcframework verify-tester-plugins ensure-ios-simulato
 	@$(QUIET) native-ios-launch-xcodegen -- bash -c "cd test-app-ios && xcodegen generate"
 	@$(QUIET) native-ios-launch-build -- \
 		bash -c "cd test-app-ios && xcodebuild -project MediaCacheDemo.xcodeproj -scheme MediaCacheDemo -sdk iphonesimulator -configuration Debug -derivedDataPath build -quiet build"
-	@echo "🚀 Installing + launching com.mediacache.demo.ios on the simulator..."
+	@echo "🚀 Installing + launching dev.mediacache.demo.ios on the simulator..."
 	@xcrun simctl install booted test-app-ios/build/Build/Products/Debug-iphonesimulator/MediaCacheDemo.app
-	@xcrun simctl launch booted com.mediacache.demo.ios
+	@xcrun simctl launch booted dev.mediacache.demo.ios
 	@echo "✅ test-app-ios launched. Test server on :4567 (stop with 'make stop-test-server')."
 
 # ── React Native (Expo run — builds, installs, launches, starts Metro) ──
@@ -910,16 +910,16 @@ launch-test-app-rn-web: install-test-app-rn start-test-server
 launch-test-app-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure-android-emulator start-test-server
 	@$(QUIET) ionic-android-launch-build -- \
 		bash -c "cd test-app-ionic && npm run build && npx cap sync android && cd android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew installDebug"
-	@echo "🚀 Launching com.mediacache.demo.ionic.android on the emulator..."
-	@adb shell monkey -p com.mediacache.demo.ionic.android -c android.intent.category.LAUNCHER 1 >/dev/null
+	@echo "🚀 Launching dev.mediacache.demo.ionic.android on the emulator..."
+	@adb shell monkey -p dev.mediacache.demo.ionic.android -c android.intent.category.LAUNCHER 1 >/dev/null
 	@echo "✅ test-app-ionic launched. Test server on :4567 (stop with 'make stop-test-server')."
 
 launch-test-app-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins ensure-ios-simulator start-test-server
 	@$(QUIET) ionic-ios-launch-build -- \
 		bash -c "cd test-app-ionic && npm run build && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 npx cap sync ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath ios/build -quiet build"
-	@echo "🚀 Installing + launching com.mediacache.demo.ionic.ios on the simulator..."
+	@echo "🚀 Installing + launching dev.mediacache.demo.ionic.ios on the simulator..."
 	@xcrun simctl install booted test-app-ionic/ios/build/Build/Products/Debug-iphonesimulator/App.app
-	@xcrun simctl launch booted com.mediacache.demo.ionic.ios
+	@xcrun simctl launch booted dev.mediacache.demo.ionic.ios
 	@echo "✅ test-app-ionic launched. Test server on :4567 (stop with 'make stop-test-server')."
 
 # Ionic-Web: Vite dev server (foreground).
@@ -955,8 +955,8 @@ clean:
 	-rm -rf test-app-rn/android/.gradle test-app-rn/android/app/build test-app-rn/android/build test-app-rn/android/app/.cxx
 	-rm -rf test-app-android/.gradle test-app-android/app/build test-app-android/build
 	-rm -rf test-app-ionic/android/.gradle test-app-ionic/android/app/build test-app-ionic/android/capacitor-cordova-android-plugins/build
-	-rm -rf mediacache-android/build mediacache-android/.cxx
-	-rm -rf capacitor-media-cache/android/build
+	-rm -rf media-cache-android/build media-cache-android/.cxx
+	-rm -rf media-cache-capacitor/android/build
 	@# Flutter
 	-rm -rf test-app-flutter/.dart_tool test-app-flutter/build
 	@# Metro / RN cache
@@ -1054,12 +1054,12 @@ endef
 
 e2e-native-android: build-aar verify-tester-plugins ensure-android-emulator start-test-server
 	@# SDK's own instrumented test suite runs out of the repo-root Gradle build
-	@# (settings.gradle includes only `:mediacache-android`). Test apps do NOT
-	@# include mediacache-android as a subproject anymore — they consume the
+	@# (settings.gradle includes only `:media-cache-android`). Test apps do NOT
+	@# include media-cache-android as a subproject anymore — they consume the
 	@# AAR from mavenLocal just like downstream users will.
 	@$(QUIET) native-android-gradle -- \
-		bash -c "GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :mediacache-android:connectedDebugAndroidTest"
-	$(call android-test-summary,mediacache-android/build/outputs/androidTest-results/connected/debug)
+		bash -c "GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache-android:connectedDebugAndroidTest"
+	$(call android-test-summary,media-cache-android/build/outputs/androidTest-results/connected/debug)
 
 # ── Native ExoPlayer video playback E2E (test-app-android) ───
 # Real-decode playback suite (video-e2e-test-plan.md V1/V3/V4/V5) against the
@@ -1069,7 +1069,7 @@ e2e-native-android: build-aar verify-tester-plugins ensure-android-emulator star
 e2e-android-playback: build-aar verify-tester-plugins ensure-android-emulator start-test-server
 	@$(QUIET) android-playback-gradle -- \
 		bash -c "cd test-app-android && GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :app:connectedDebugAndroidTest \
-			-Pandroid.testInstrumentationRunnerArguments.class=com.mediacache.demo.android.VideoPlaybackE2ETest,com.mediacache.demo.android.SqliteVideoE2ETest"
+			-Pandroid.testInstrumentationRunnerArguments.class=dev.mediacache.demo.android.VideoPlaybackE2ETest,dev.mediacache.demo.android.SqliteVideoE2ETest"
 	$(call android-test-summary,test-app-android/app/build/outputs/androidTest-results/connected/debug)
 
 # ── Native AVPlayer video playback E2E (MediaCacheKit) ───────
@@ -1149,9 +1149,9 @@ e2e-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugin
 # install-test-app-ionic implies pack-core + pack-capacitor.
 
 e2e-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure-android-emulator start-test-server
-	@# No more `rm -rf mediacache-android/build` — with AAR consumption
+	@# No more `rm -rf media-cache-android/build` — with AAR consumption
 	@# every test app resolves the SDK through mavenLocal, so there's no
-	@# shared mutable `:mediacache-android` build dir to collide on.
+	@# shared mutable `:media-cache-android` build dir to collide on.
 	@$(QUIET) ionic-android-assemble -- \
 		bash -c "cd test-app-ionic && npm run e2e:assemble:android"
 	@# Emulator may have died during the long gradle build – ensure it is healthy

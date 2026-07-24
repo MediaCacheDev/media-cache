@@ -1,0 +1,67 @@
+{
+  "name": "media-cache-capacitor",
+  "version": "1.0.0",
+  "description": "Capacitor plugin for MediaCache — cross-platform streaming media cache powered by libmediacache C++ core",
+  "main": "dist/plugin.cjs.js",
+  "module": "dist/esm/index.js",
+  "types": "dist/esm/index.d.ts",
+  "unpkg": "dist/plugin.js",
+  "files": [
+    "android/src/main/",
+    "android/build.gradle",
+    "dist/",
+    "ios/Plugin/",
+    "MediaCacheCapacitor.podspec"
+  ],
+  "author": {
+    "name": "Daniel Kasprowicz",
+    "email": "9932671+danielkpl2@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/danielkpl2/media-cache/tree/main/media-cache-capacitor",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/danielkpl2/media-cache.git",
+    "directory": "media-cache-capacitor"
+  },
+  "bugs": {
+    "url": "https://github.com/danielkpl2/media-cache/issues"
+  },
+  "scripts": {
+    "build": "tsc && rollup -c rollup.config.mjs",
+    "clean": "rimraf dist",
+    "watch": "tsc --watch",
+    "prepublishOnly": "npm run build",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@capacitor/core": "^6.0.0",
+    "jsdom": "^29.0.2",
+    "rimraf": "^5.0.0",
+    "rollup": "^4.0.0",
+    "typescript": "~5.4.0",
+    "vitest": "^4.1.4"
+  },
+  "peerDependencies": {
+    "@capacitor/core": "^6.0.0",
+    "media-cache": ">=0.1.0"
+  },
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    },
+    "android": {
+      "src": "android"
+    }
+  },
+  "keywords": [
+    "capacitor",
+    "plugin",
+    "native",
+    "media",
+    "cache",
+    "video",
+    "streaming",
+    "offline"
+  ]
+}

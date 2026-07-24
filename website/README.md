@@ -77,7 +77,7 @@ TOP-LEVEL package(s) (`PlatformDef.packages` — usually one; Flutter has two
 independent installables; family selections union their members' tops). Each
 `PackageRelease` pins exact `dependencies` versions — installing
 `media-cache-react-native@1.2.0` gets you the `media-cache` /
-`mediacache-android` / `MediaCacheKit` (→ `CMediaCache`) versions that
+`media-cache-android` / `MediaCacheKit` (→ `CMediaCache`) versions that
 release declared, with no user choice. The navbar Versions dropdown is
 always visible: selectable versions per top package plus an expandable
 READ-ONLY dependency tree for the selected release. `<Version>` gates

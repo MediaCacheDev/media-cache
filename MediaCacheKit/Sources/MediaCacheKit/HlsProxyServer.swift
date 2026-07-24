@@ -46,7 +46,7 @@ public final class HlsProxyServer {
 
     let cache: MediaCache
     private var listener: NWListener?
-    private let queue = DispatchQueue(label: "com.mediacache.hlsproxy", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "dev.mediacache.hlsproxy", qos: .userInitiated)
 
     /// The port the proxy is listening on (available after `start()`).
     public private(set) var port: UInt16 = 0

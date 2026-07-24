@@ -1,4 +1,4 @@
-/// Video playback integration tests for flutter_media_cache.
+/// Video playback integration tests for media_cache.
 ///
 /// Mirrors the RN (`test-app-rn`) and Capacitor (`test-app-ionic`) video op sets
 /// so the same §V1/V2/V7 cases run through the Flutter stack:
@@ -24,8 +24,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter_media_cache/flutter_media_cache.dart' hide VideoDownloadMode;
-import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
+import 'package:media_cache/media_cache.dart' hide VideoDownloadMode;
+import 'package:media_cache_video_player/media_cache_video_player.dart';
 
 // Android emulator reaches the host loopback via 10.0.2.2; iOS simulator uses
 // localhost. Matches `_testServerBase` in media_cache_test.dart.

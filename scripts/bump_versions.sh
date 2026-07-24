@@ -22,16 +22,16 @@
 #   Package.swift                                                  ← MEDIA_CACHE_NATIVE_VERSION
 #   MediaCacheKit/MediaCacheKit.podspec                            ← MEDIA_CACHE_NATIVE_VERSION
 #   media-cache-react-native/media-cache-react-native.podspec      ← MEDIA_CACHE_RN_VERSION
-#   flutter_media_cache/ios/flutter_media_cache.podspec            ← MEDIA_CACHE_FLUTTER_VERSION
-#   flutter_media_cache/pubspec.yaml                               ← MEDIA_CACHE_FLUTTER_VERSION
-#   flutter_cached_video_player/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_VERSION
-#   cached_video_player_android/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
-#   cached_video_player_avfoundation/pubspec.yaml                  ← MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
-#   mediacache-android/build.gradle                                ← MEDIA_CACHE_NATIVE_VERSION
+#   media_cache/ios/media_cache.podspec            ← MEDIA_CACHE_FLUTTER_VERSION
+#   media_cache/pubspec.yaml                               ← MEDIA_CACHE_FLUTTER_VERSION
+#   media_cache_video_player/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_VERSION
+#   media_cache_video_player_android/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
+#   media_cache_video_player_avfoundation/pubspec.yaml                  ← MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
+#   media-cache-android/build.gradle                                ← MEDIA_CACHE_NATIVE_VERSION
 #   packages/media-cache/package.json                              ← MEDIA_CACHE_JS_VERSION
 #   media-cache-react-native/package.json                          ← MEDIA_CACHE_RN_VERSION
-#   capacitor-media-cache/package.json                             ← MEDIA_CACHE_CAPACITOR_VERSION
-#                                                                    (also drives CapacitorMediaCache.podspec
+#   media-cache-capacitor/package.json                             ← MEDIA_CACHE_CAPACITOR_VERSION
+#                                                                    (also drives MediaCacheCapacitor.podspec
 #                                                                     which reads version from package.json)
 #   Makefile                                                       ← MEDIA_CACHE_JS_VERSION + RN + CAPACITOR
 #
@@ -116,12 +116,12 @@ else
   echo "✏️   Propagating versions.env to derived files:"
   echo "    media-cache (JS core)               → $MEDIA_CACHE_JS_VERSION"
   echo "    media-cache-react-native            → $MEDIA_CACHE_RN_VERSION"
-  echo "    capacitor-media-cache               → $MEDIA_CACHE_CAPACITOR_VERSION"
+  echo "    media-cache-capacitor               → $MEDIA_CACHE_CAPACITOR_VERSION"
   echo "    Native (CMediaCache + Kit + AAR)    → $MEDIA_CACHE_NATIVE_VERSION"
-  echo "    flutter_media_cache                 → $MEDIA_CACHE_FLUTTER_VERSION"
-  echo "    flutter_cached_video_player         → $MEDIA_CACHE_VIDEO_PLAYER_VERSION"
-  echo "    cached_video_player_android         → $MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
-  echo "    cached_video_player_avfoundation    → $MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
+  echo "    media_cache                 → $MEDIA_CACHE_FLUTTER_VERSION"
+  echo "    media_cache_video_player         → $MEDIA_CACHE_VIDEO_PLAYER_VERSION"
+  echo "    media_cache_video_player_android         → $MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
+  echo "    media_cache_video_player_avfoundation    → $MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
   echo ""
 fi
 
@@ -194,7 +194,7 @@ write_inplace "Package.swift" \
 
 # ── 2. Source-form CocoaPods podspecs ─────────────────────────────────
 #
-# These are the podspecs we hand to `pod trunk push`. CapacitorMediaCache.podspec
+# These are the podspecs we hand to `pod trunk push`. MediaCacheCapacitor.podspec
 # reads version from package.json — bumped in step 5 below, no direct write here.
 
 write_inplace "MediaCacheKit/MediaCacheKit.podspec" \
@@ -207,32 +207,32 @@ write_inplace "media-cache-react-native/media-cache-react-native.podspec" \
   "^  s\.version      = \"$MEDIA_CACHE_RN_VERSION\"$" \
   "s|^  s\.version      = \".*\"\$|  s.version      = \"$MEDIA_CACHE_RN_VERSION\"|"
 
-write_inplace "flutter_media_cache/ios/flutter_media_cache.podspec" \
-  "flutter_media_cache s.version → $MEDIA_CACHE_FLUTTER_VERSION" \
+write_inplace "media_cache/ios/media_cache.podspec" \
+  "media_cache s.version → $MEDIA_CACHE_FLUTTER_VERSION" \
   "^  s\.version          = '$MEDIA_CACHE_FLUTTER_VERSION'$" \
   "s|^  s\.version          = '.*'\$|  s.version          = '$MEDIA_CACHE_FLUTTER_VERSION'|"
 
 # ── 3. Flutter pubspecs (4 packages: core + 3 video-player) ──────────
 
-bump_pubspec "flutter_media_cache/pubspec.yaml" \
+bump_pubspec "media_cache/pubspec.yaml" \
   "$MEDIA_CACHE_FLUTTER_VERSION" \
-  "flutter_media_cache pubspec"
+  "media_cache pubspec"
 
-bump_pubspec "flutter_cached_video_player/pubspec.yaml" \
+bump_pubspec "media_cache_video_player/pubspec.yaml" \
   "$MEDIA_CACHE_VIDEO_PLAYER_VERSION" \
-  "flutter_cached_video_player pubspec"
+  "media_cache_video_player pubspec"
 
-bump_pubspec "cached_video_player_android/pubspec.yaml" \
+bump_pubspec "media_cache_video_player_android/pubspec.yaml" \
   "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION" \
-  "cached_video_player_android pubspec"
+  "media_cache_video_player_android pubspec"
 
-bump_pubspec "cached_video_player_avfoundation/pubspec.yaml" \
+bump_pubspec "media_cache_video_player_avfoundation/pubspec.yaml" \
   "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION" \
-  "cached_video_player_avfoundation pubspec"
+  "media_cache_video_player_avfoundation pubspec"
 
 # ── 4. Android Gradle module ─────────────────────────────────────────
 
-write_inplace "mediacache-android/build.gradle" \
+write_inplace "media-cache-android/build.gradle" \
   "Gradle version → $MEDIA_CACHE_NATIVE_VERSION" \
   "^version = '$MEDIA_CACHE_NATIVE_VERSION'$" \
   "s|^version = '.*'\$|version = '$MEDIA_CACHE_NATIVE_VERSION'|"
@@ -241,7 +241,7 @@ write_inplace "mediacache-android/build.gradle" \
 
 bump_pkg_json "packages/media-cache/package.json"     "$MEDIA_CACHE_JS_VERSION"        "media-cache (JS core)"
 bump_pkg_json "media-cache-react-native/package.json" "$MEDIA_CACHE_RN_VERSION"        "media-cache-react-native"
-bump_pkg_json "capacitor-media-cache/package.json"    "$MEDIA_CACHE_CAPACITOR_VERSION" "capacitor-media-cache"
+bump_pkg_json "media-cache-capacitor/package.json"    "$MEDIA_CACHE_CAPACITOR_VERSION" "media-cache-capacitor"
 
 # ── 6. Makefile constants ────────────────────────────────────────────
 

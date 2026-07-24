@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
-import 'package:flutter_media_cache/flutter_media_cache.dart' hide VideoDownloadMode;
-import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
+import 'package:media_cache/media_cache.dart' hide VideoDownloadMode;
+import 'package:media_cache_video_player/media_cache_video_player.dart';
 import '../video_source_catalog.dart';
 
 /// One-shot head-warm sizes, mirroring the RN showcase.

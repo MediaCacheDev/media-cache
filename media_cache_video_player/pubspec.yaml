@@ -1,0 +1,41 @@
+name: media_cache_video_player
+description: Cache-backed video player for Flutter using ExoPlayer (Android) and AVPlayer (iOS) powered by libmediacache
+version: 2.0.0
+environment:
+  sdk: '>=3.9.0 <4.0.0'
+  flutter: '>=3.35.0'
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Plain version constraints — no `hosted:` URLs.
+  #
+  # Dev flow: `PUB_HOSTED_URL=http://localhost:4000 flutter pub get`
+  # redirects every `hosted:` resolution to the local unpub instance
+  # (see scripts/publish_local_pub.sh). unpub proxies to pub.dev for
+  # any package it doesn't have a local copy of, so dev installs
+  # resolve a mix of locally-published media-cache packages and
+  # public packages transparently.
+  #
+  # Public flow: no env var → `flutter pub get` resolves from
+  # pub.dev. The pubspec is identical in both cases — the registry
+  # selection is environmental.
+  #
+  # The federated plugin's two implementation packages are pulled in
+  # here; their `implements: media_cache_video_player` declarations
+  # in their own pubspecs (not here) is what wires them up at
+  # plugin-resolution time.
+  media_cache: ^1.0.0
+  video_player_platform_interface: ^6.6.0
+  media_cache_video_player_android: ^0.1.0
+  media_cache_video_player_avfoundation: ^0.1.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        default_package: media_cache_video_player_android
+      ios:
+        default_package: media_cache_video_player_avfoundation

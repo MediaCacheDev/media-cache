@@ -10,7 +10,7 @@ install! 'cocoapods', :disable_input_output_paths => true
 
 # ── CocoaPods sources ──────────────────────────────────────────
 # media-cache-local = iOS analog of mavenLocal() (see
-# scripts/build_xcframework.sh). CapacitorMediaCache.podspec
+# scripts/build_xcframework.sh). MediaCacheCapacitor.podspec
 # declares `s.dependency 'MediaCacheKit'`, resolved transitively
 # through this local spec repo — Podfile stays free of direct
 # MediaCacheKit references.
@@ -22,7 +22,7 @@ def capacitor_pods
   pod 'CapacitorCordova', :path => '../../node_modules/@capacitor/ios'
   pod 'CapacitorApp', :path => '../../node_modules/@capacitor/app'
   pod 'CapacitorFilesystem', :path => '../../node_modules/@capacitor/filesystem'
-  pod 'CapacitorMediaCache', :path => '../../node_modules/capacitor-media-cache'
+  pod 'MediaCacheCapacitor', :path => '../../node_modules/media-cache-capacitor'
 end
 
 target 'App' do

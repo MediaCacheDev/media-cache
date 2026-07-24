@@ -1,0 +1,21 @@
+name: media_cache_video_player_avfoundation
+description: iOS and macOS implementation of the cached video player plugin with mediacache support.
+version: 0.1.0
+
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.38.0"
+
+flutter:
+  plugin:
+    implements: media_cache_video_player
+    platforms:
+      ios:
+        dartPluginClass: CachedAVFoundationVideoPlayer
+        pluginClass: FVPVideoPlayerPlugin
+        sharedDarwinSource: true
+
+dependencies:
+  flutter:
+    sdk: flutter
+  video_player_platform_interface: ^6.6.0

@@ -1430,6 +1430,16 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
 void StrategyEngine::getAsync(const std::string& url, const GetOptions& opts,
                                std::function<void(GetResult)> onComplete,
                                std::function<void(std::string error)> onError) {
+    {
+        std::lock_guard<std::mutex> lk(asyncMutex_);
+        if (asyncShuttingDown_) {
+            // Cache is tearing down — refuse to spawn work that would touch
+            // subsystems about to be destroyed. Report as a benign error.
+            if (onError) onError("cache shutting down");
+            return;
+        }
+        ++inflightAsync_;
+    }
     std::thread([this, url, opts, onComplete, onError]() {
         try {
             GetResult result = get(url, opts);
@@ -1445,7 +1455,18 @@ void StrategyEngine::getAsync(const std::string& url, const GetOptions& opts,
                 onError("unknown error");
             }
         }
+        {
+            std::lock_guard<std::mutex> lk(asyncMutex_);
+            --inflightAsync_;
+        }
+        asyncCv_.notify_all();
     }).detach();
+}
+
+void StrategyEngine::stopAsync() {
+    std::unique_lock<std::mutex> lk(asyncMutex_);
+    asyncShuttingDown_ = true;
+    asyncCv_.wait(lk, [this] { return inflightAsync_ == 0; });
 }
 
 // Merge a batch's `shared` options with one item's `options`: item wins per

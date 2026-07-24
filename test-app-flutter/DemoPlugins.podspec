@@ -7,7 +7,7 @@ Pod::Spec.new do |s|
     `ios/DemoPlugins/`) into the test-app-flutter iOS binary so the four
     demo plugin factories (xor-encrypt / hook-counter / key-prefix /
     evict-veto) auto-register at process launch. Also ships a minimal
-    Flutter MethodChannel handler — `com.mediacache.demo.flutter/plugin_counters`
+    Flutter MethodChannel handler — `dev.mediacache.demo.flutter/plugin_counters`
     — that lets integration_test query and reset the per-hook counters
     from Dart.
 
@@ -25,11 +25,11 @@ Pod::Spec.new do |s|
   s.source_files = "ios/DemoPlugins/**/*.{h,mm,cpp,c}"
 
   s.dependency "Flutter"
-  # flutter_media_cache depends on MediaCacheKit, which transitively
+  # media_cache depends on MediaCacheKit, which transitively
   # pulls in CMediaCache.xcframework. `#include <CMediaCache/mediacache/
   # cache_plugin.h>` resolves via the framework's Headers/ over the -F
   # search path that CocoaPods threads in automatically.
-  s.dependency "flutter_media_cache"
+  s.dependency "media_cache"
   s.dependency "MediaCacheKit"
 
   # Matches MediaCacheKit / CMediaCache linkage — see their podspecs.

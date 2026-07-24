@@ -21,8 +21,8 @@ import {
 } from 'ionicons/icons';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp, type URLOpenListenerEvent } from '@capacitor/app';
-import { MediaCache } from 'capacitor-media-cache';
-import type { CacheConfig } from 'capacitor-media-cache';
+import { MediaCache } from 'media-cache-capacitor';
+import type { CacheConfig } from 'media-cache-capacitor';
 import { DecayEvictionPolicy } from 'media-cache';
 
 import BasicCachePage from './pages/BasicCachePage';

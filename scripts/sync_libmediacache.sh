@@ -6,7 +6,7 @@
 # Targets:
 #   MediaCacheKit/libmediacache/           – iOS SDK (full copy: src + headers)
 #
-# Android does NOT need a copy — mediacache-android/CMakeLists.txt references
+# Android does NOT need a copy — media-cache-android/CMakeLists.txt references
 # ../libmediacache directly.
 #
 # Flutter / React Native / Capacitor do NOT need a copy — their .mm bridges

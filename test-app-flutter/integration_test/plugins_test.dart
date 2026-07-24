@@ -12,7 +12,7 @@
 /// every hook runs inside libmediacache and only the factory type name
 /// + scalar config map cross the platform channel once at
 /// `MediaCache.create`. Counters are queried out-of-band via a
-/// dedicated `com.mediacache.demo.flutter/plugin_counters` channel.
+/// dedicated `dev.mediacache.demo.flutter/plugin_counters` channel.
 ///
 /// Run with:
 ///   flutter test integration_test/plugins_test.dart -d <device_id>
@@ -23,7 +23,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:media_cache/media_cache.dart';
 import 'package:media_cache_demo/demo_plugin_counters.dart';
 
 final _testServerBase =

@@ -44,7 +44,7 @@ read needs nothing beyond `await`.
 | React Native | `Handle` (PromiseLike) | `await handle` | `handle.on(...)` / `handle.once(...)` | same |
 | Capacitor / Ionic | `Handle` (PromiseLike) | `await handle` | `handle.on(...)` / `handle.once(...)` | same |
 | Swift (`MediaCacheKit`) | `Handle` (class) | `try await handle.value` | `handle.on(.downloadProgress, ...)` | same |
-| Kotlin (`mediacache-android`) | `Handle` (class) | `handle.await()` | `handle.on(EventType.DOWNLOAD_PROGRESS, ...)` | same |
+| Kotlin (`media-cache-android`) | `Handle` (class) | `handle.await()` | `handle.on(EventType.DOWNLOAD_PROGRESS, ...)` | same |
 | **Flutter** | `Future<CachedMedia?>` | `await cache.get(url)` | use `cache.getLive(url)` instead | `cache.getLive(url).cancel()` |
 
 <PlatformSection platforms="flutter">

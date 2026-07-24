@@ -52,7 +52,7 @@ npx react-native run-ios
 npx react-native run-android
 ```
 
-The native module (`media-cache-react-native`) wraps the Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via NativeModules. On iOS, the Podfile must include `MediaCacheKit` as a local pod dependency. The module is compatible with both old and new React Native architectures.
+The native module (`media-cache-react-native`) wraps the Android (`media-cache-android`) and iOS (`MediaCacheKit`) SDKs via NativeModules. On iOS, the Podfile must include `MediaCacheKit` as a local pod dependency. The module is compatible with both old and new React Native architectures.
 
 </TabItem>
 <TabItem value="flutter" label="Flutter">
@@ -70,18 +70,18 @@ flutter build ios --simulator --debug
 flutter install --device-id <simulator-id>
 ```
 
-The Flutter plugin (`flutter_media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `mediacache-android` which compiles `libmediacache` via CMake. On iOS, the plugin depends on `MediaCacheKit` via CocoaPods. The video player plugins (`cached_video_player_android` / `cached_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
+The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `media-cache-android` which compiles `libmediacache` via CMake. On iOS, the plugin depends on `MediaCacheKit` via CocoaPods. The video player plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
 
 </TabItem>
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```bash
-cd capacitor-media-cache
+cd media-cache-capacitor
 npm install
 npm run build
 ```
 
-The Capacitor plugin's Android module references `mediacache-android` as a project dependency. The iOS module depends on `MediaCacheKit` via CocoaPods. After `npx cap sync` in your Ionic app, both native SDKs are compiled alongside the plugin.
+The Capacitor plugin's Android module references `media-cache-android` as a project dependency. The iOS module depends on `MediaCacheKit` via CocoaPods. After `npx cap sync` in your Ionic app, both native SDKs are compiled alongside the plugin.
 
 </TabItem>
 <TabItem value="vanilla" label="TypeScript">

@@ -24,7 +24,7 @@ can poke at on a simulator/emulator while reading the code.
 | JS browser e2e | Playwright | `make test-js-e2e` | `packages/media-cache` in real Chromium — SW serving, MSE streaming, storage adapters |
 | C++ core | GTest (ctest) | `make test-cpp` | `libmediacache` unit tests |
 | iOS / macOS SDK | `swift test` | `make e2e-native-ios` | `MediaCacheKit` (Swift + embedded C++); `make e2e-ios-playback` runs the real-decode AVPlayer suite |
-| Android SDK | instrumented (connected) tests | `make e2e-native-android` | `mediacache-android` on an emulator, consumed as an AAR from mavenLocal; `make e2e-android-playback` runs the real-decode ExoPlayer suite |
+| Android SDK | instrumented (connected) tests | `make e2e-native-android` | `media-cache-android` on an emulator, consumed as an AAR from mavenLocal; `make e2e-android-playback` runs the real-decode ExoPlayer suite |
 | React Native e2e | Detox | `make e2e-rn-android` / `e2e-rn-ios` | the RN tester app end-to-end, incl. the JSI fast paths and C++-store state sync |
 | Flutter e2e | `integration_test` | `make e2e-flutter-android` / `e2e-flutter-ios` | cache, plugins, eviction policies, SQLite adapter, video playback |
 | Ionic / Capacitor e2e | Maestro | `make e2e-ionic-android` / `e2e-ionic-ios` | the Ionic tester app driving the same op-id table as Detox |

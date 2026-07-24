@@ -248,8 +248,8 @@ config.evictionPolicy = std::make_shared<FIFOEvictionPolicy>();
 **Kotlin**
 
 ```kotlin
-import com.mediacache.EvictionPolicy
-import com.mediacache.EvictionEntry
+import dev.mediacache.EvictionPolicy
+import dev.mediacache.EvictionEntry
 
 class FIFOEvictionPolicy : EvictionPolicy {
     override val type = "fifo"
@@ -385,7 +385,7 @@ let cache = MediaCache(config: CacheConfig(
 **Android (Kotlin):**
 
 ```kotlin
-import com.mediacache.*
+import dev.mediacache.*
 
 // Without config
 val cache = MediaCache(CacheConfig(
@@ -455,7 +455,7 @@ You can use the **class-style** pattern for a clean, typed API — just like the
 
 ```typescript
 // priority-eviction-policy.ts — define once in your app
-import type { EvictionPolicyConfig } from 'capacitor-media-cache';
+import type { EvictionPolicyConfig } from 'media-cache-capacitor';
 
 export class PriorityEvictionPolicy implements EvictionPolicyConfig {
   readonly type = 'priority'; // required — must match the C++ factory name
@@ -486,7 +486,7 @@ The bridge serializes class instances the same as plain objects — any enumerab
 
 ```dart
 // priority_eviction_policy.dart — define once in your app
-import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:media_cache/media_cache.dart';
 
 class PriorityEvictionPolicy extends EvictionPolicyWithConfig {
   PriorityEvictionPolicy({

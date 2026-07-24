@@ -1,5 +1,5 @@
 // Demo C++ cache plugins used by the end-to-end tester apps
-// (MediaCacheKit native iOS tests, mediacache-android instrumented tests,
+// (MediaCacheKit native iOS tests, media-cache-android instrumented tests,
 // test-app-rn Detox, test-app-flutter integration_test, test-app-ionic
 // Maestro). The same two source files (demo_plugins.h / demo_plugins.cpp)
 // are compiled into each tester app's native target — *never* into the

@@ -17,9 +17,9 @@ import { EVENT_TYPE_MAP } from "../MediaCache";
  *      breaks CI.
  *
  * Mirror tests:
- *   - `mediacache-android/src/test/java/com/mediacache/EventTypeMappingTest.kt`
+ *   - `media-cache-android/src/test/java/dev/mediacache/EventTypeMappingTest.kt`
  *   - `MediaCacheKit/Tests/MediaCacheKitTests/EventTypeParityTests.swift`
- *   - `flutter_media_cache/test/event_type_parity_test.dart`
+ *   - `media_cache/test/event_type_parity_test.dart`
  */
 describe("EVENT_TYPE_MAP — C++ canonical-enum parity", () => {
   // Source of truth: the C++ canonical enum order.

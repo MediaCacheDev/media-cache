@@ -146,12 +146,12 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
   │  Framework Bindings              │           │                                  │
   │  React Hooks, Vue Composables    │           │  Native SDKs                     │
   │  Angular Service, Svelte Stores  │           │  MediaCacheKit (Swift/AVPlayer)  │
-  │  Solid Primitives, Preact Hooks  │           │  mediacache-android (Kotlin/Exo) │
+  │  Solid Primitives, Preact Hooks  │           │  media-cache-android (Kotlin/Exo) │
   │                                  │           │                                  │
   │  Video / Streaming               │           │  Cross-Platform Wrappers         │
   │  MSE Sessions, HLS Parser        │           │  media-cache-react-native        │
-  │  DASH Parser, Service Worker     │           │  flutter_media_cache             │
-  │                                  │           │  capacitor-media-cache           │
+  │  DASH Parser, Service Worker     │           │  media_cache             │
+  │                                  │           │  media-cache-capacitor           │
   │  HTTP Adapters                   │           │                                  │
   │  fetch, Axios, ky, got, custom   │           │  PlatformHttp Interface          │
   │                                  │           │  NSURLSession, OkHttp, custom    │
@@ -195,16 +195,16 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
 | Framework | Package | Web Engine | Native Engine |
 |-----------|---------|------------|---------------|
 | **React Native** | `media-cache/react-native` + `media-cache-react-native` | JS (MSE) | C++ via NativeModules (AVPlayer / ExoPlayer) |
-| **Ionic / Capacitor** | `capacitor-media-cache` | JS (MSE) | C++ via Capacitor bridge (AVPlayer / ExoPlayer) |
+| **Ionic / Capacitor** | `media-cache-capacitor` | JS (MSE) | C++ via Capacitor bridge (AVPlayer / ExoPlayer) |
 
 ### Native Frameworks & Platforms (C++ Core)
 
 | Platform | SDK | Player Integration | HTTP Backend |
 |----------|-----|-------------------|--------------|
 | **iOS / macOS** | `MediaCacheKit` (Swift Package) | AVPlayer via `AVAssetResourceLoaderDelegate` | NSURLSession |
-| **Android** | `mediacache-android` (Kotlin) | ExoPlayer via `MediaCacheDataSource` | OkHttp |
-| **Flutter** (Android / iOS) | `flutter_media_cache` + `flutter_cached_video_player` | — | C++ via MethodChannel (delegates to `mediacache-android` / `MediaCacheKit`) |
-| **Flutter** (macOS / Linux / Windows) | `flutter_media_cache` | — | C++ via `dart:ffi` → `libmediacache` |
+| **Android** | `media-cache-android` (Kotlin) | ExoPlayer via `MediaCacheDataSource` | OkHttp |
+| **Flutter** (Android / iOS) | `media_cache` + `media_cache_video_player` | — | C++ via MethodChannel (delegates to `media-cache-android` / `MediaCacheKit`) |
+| **Flutter** (macOS / Linux / Windows) | `media_cache` | — | C++ via `dart:ffi` → `libmediacache` |
 | **Desktop** | `libmediacache` (C++17) | Custom | Custom `PlatformHttp` |
 
 > **Flutter Web is not supported.** If you need media caching in a web build, target the `media-cache` npm package directly from your web entry point.
@@ -568,7 +568,7 @@ React Native supports two backends behind a unified `MediaCacheBackend` interfac
 | **JS Backend** | `media-cache/react-native` | — | MSE (web only) | Web / React Native Web, or when native compilation isn't needed |
 | **Native Backend** | `media-cache-react-native` | TurboModules / NativeModules | `<CachedVideo>` / `<StreamingVideo>` (ExoPlayer / AVPlayer) | iOS / Android — C++ core with streaming video |
 
-The native backend wraps the same Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs used by the native demo apps. Both React Native architectures are supported and **auto-detected at runtime**:
+The native backend wraps the same Android (`media-cache-android`) and iOS (`MediaCacheKit`) SDKs used by the native demo apps. Both React Native architectures are supported and **auto-detected at runtime**:
 
 | Architecture | Bridge | How it works |
 |---|---|---|
@@ -683,10 +683,10 @@ the same as on web. The React Native deep dives live in their own chapters:
 
 ### Flutter
 
-Add `flutter_media_cache` as a dependency (path or pub):
+Add `media_cache` as a dependency (path or pub):
 
 ```dart
-import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:media_cache/media_cache.dart';
 import 'package:path_provider/path_provider.dart';
 
 // Create a cache
@@ -719,9 +719,9 @@ session API](#flutter-low-level-streaming-session-api).
 
 #### Platform Support
 
-`flutter_media_cache` ships on Android, iOS, macOS, Linux, and Windows. The right binding is selected automatically at compile time via conditional imports:
+`media_cache` ships on Android, iOS, macOS, Linux, and Windows. The right binding is selected automatically at compile time via conditional imports:
 
-- **Android / iOS** — MethodChannel to `mediacache-android` / `MediaCacheKit` (same native SDK as the standalone native apps).
+- **Android / iOS** — MethodChannel to `media-cache-android` / `MediaCacheKit` (same native SDK as the standalone native apps).
 - **macOS / Linux / Windows** — `dart:ffi` direct to `libmediacache`.
 
 > **Flutter Web is not supported.** On web, every `MediaCache.*` call throws a descriptive `UnsupportedError`. If you need media caching in a Flutter-Web-hosted app, call the `media-cache` npm package directly from your JS/TS entry point — the same API surface is available there.
@@ -729,14 +729,14 @@ session API](#flutter-low-level-streaming-session-api).
 ### Ionic / Capacitor
 
 ```bash npm2yarn
-npm install capacitor-media-cache
+npm install media-cache-capacitor
 ```
 
 ```bash
 npx cap sync
 ```
 
-The `capacitor-media-cache` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (IndexedDB + MSE). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps — full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
+The `media-cache-capacitor` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (IndexedDB + MSE). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps — full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
 
 #### Basic Usage
 
@@ -822,17 +822,17 @@ The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via 
 
 ### Android
 
-`mediacache-android` ships on Maven Central:
+`media-cache-android` ships on Maven Central:
 
 ```kotlin
 // app/build.gradle.kts — repositories { mavenCentral() } assumed
 dependencies {
-    implementation("com.mediacache:mediacache-android:1.0.0")
+    implementation("dev.mediacache:media-cache:1.0.0")
 }
 ```
 
 ```kotlin
-import com.mediacache.*
+import dev.mediacache.*
 
 // Create a cache
 val cache = MediaCache(
@@ -1235,7 +1235,7 @@ const backend = createJSBackend({
 
 ### Full configuration surface (Flutter)
 
-The complete `CacheConfig` from `flutter_media_cache/lib/src/types.dart`,
+The complete `CacheConfig` from `media_cache/lib/src/types.dart`,
 with every field at its default and annotated. Copy the bits you need into
 your own `MediaCache()` config; everything you omit falls back to these
 defaults.
@@ -1336,7 +1336,7 @@ them for that platform (resolution: shared ← native ← ios|android, and
 shared ← web).
 
 ```typescript
-import { MediaCache } from 'capacitor-media-cache'
+import { MediaCache } from 'media-cache-capacitor'
 // import { IndexedDBStorageAdapter, DecayEvictionPolicy } from 'media-cache/web'
 
 const { cacheId } = await MediaCache.create({
@@ -1536,11 +1536,11 @@ let cache = MediaCache(config: CacheConfig(
 
 ### Full configuration surface (Android / Kotlin)
 
-The complete `CacheConfig` from `mediacache-android/.../MediaCache.kt`, with
+The complete `CacheConfig` from `media-cache-android/.../MediaCache.kt`, with
 every field at its default and annotated.
 
 ```kotlin
-import com.mediacache.*
+import dev.mediacache.*
 
 val cache = MediaCache(CacheConfig(
     // ── Identity & location ─────────────────────────────────────────
@@ -1652,7 +1652,7 @@ Resolution order:
 - **Android**: shared ← `native` ← `android`
 
 ```typescript
-import { MediaCache } from 'capacitor-media-cache';
+import { MediaCache } from 'media-cache-capacitor';
 
 const { cacheId } = await MediaCache.create({
   config: {
@@ -2070,10 +2070,10 @@ without dragging in a new dependency:
 |---|---|---|---|---|---|
 | Web (`media-cache`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (use `json<T extends unknown[]>()`) | Mirrors `fetch()` `Response`. Generic typed JSON via TS structural types. |
 | React Native (`media-cache-react-native`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (same as web) | Same shape as web; bytes flow through the JSI fast path (zero-copy `ArrayBuffer`) or the base64 TurboModule fallback. |
-| Capacitor (`capacitor-media-cache`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (same as web) | Identical TypeScript surface; reads bytes via the platform plugin's `readBytes()` (web: blob URL `fetch`, iOS / Android: native plugin call). |
+| Capacitor (`media-cache-capacitor`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | — (same as web) | Identical TypeScript surface; reads bytes via the platform plugin's `readBytes()` (web: blob URL `fetch`, iOS / Android: native plugin call). |
 | Swift (`MediaCacheKit`) | `func data() throws -> Data` | `func text() throws -> String` | `func json(options:) throws -> Any` **and** `func json<T: Decodable>(_ type: T.Type, decoder:) throws -> T` | — (use the `Decodable` overload with `[T]`) | Two `json()` overloads: untyped `Any` from `JSONSerialization.jsonObject(with:)` for ad-hoc reads, typed `Decodable` for `Codable` integration. |
-| Kotlin (`mediacache-android`) | `fun data(): ByteArray` | `fun text(): String` | `fun json(): JSONObject` | `fun jsonArray(): JSONArray` | Returns `org.json.JSONObject` / `JSONArray` — Android's built-in JSON primitive, no Moshi / Kotlinx-Serialization dep. Top-level array bodies use `jsonArray()`. |
-| Flutter (`flutter_media_cache`) | `Future<Uint8List> data()` | `Future<String> text()` | `Future<Map<String, dynamic>> json()` | `Future<List<dynamic>> jsonList()` | Returns Dart's standard `Map` / `List` of `dynamic` (Dart's idiomatic JSON shape, matches `dart:convert`'s `jsonDecode`). Top-level array bodies use `jsonList()`. |
+| Kotlin (`media-cache-android`) | `fun data(): ByteArray` | `fun text(): String` | `fun json(): JSONObject` | `fun jsonArray(): JSONArray` | Returns `org.json.JSONObject` / `JSONArray` — Android's built-in JSON primitive, no Moshi / Kotlinx-Serialization dep. Top-level array bodies use `jsonArray()`. |
+| Flutter (`media_cache`) | `Future<Uint8List> data()` | `Future<String> text()` | `Future<Map<String, dynamic>> json()` | `Future<List<dynamic>> jsonList()` | Returns Dart's standard `Map` / `List` of `dynamic` (Dart's idiomatic JSON shape, matches `dart:convert`'s `jsonDecode`). Top-level array bodies use `jsonList()`. |
 
 This is **idiomatic API design, not drift**: every binding offers the same
 four operations under the same names, but each one returns the language's
@@ -2541,7 +2541,7 @@ On iOS / Android / desktop both surfaces live in the C++ core and are **swappabl
 On native platforms (Android/iOS), storage is handled by the C++ core's filesystem layer. On **web**, storage is pluggable — you pass a `WebStorageAdapter` in the `web` config section. If omitted, IndexedDB is used by default.
 
 ```typescript
-import { MediaCache } from 'capacitor-media-cache';
+import { MediaCache } from 'media-cache-capacitor';
 import { CacheAPIStorageAdapter } from 'media-cache/web';
 
 const { cacheId } = await MediaCache.create({
@@ -2691,7 +2691,7 @@ read needs nothing beyond `await`.
 | React Native | `Handle` (PromiseLike) | `await handle` | `handle.on(...)` / `handle.once(...)` | same |
 | Capacitor / Ionic | `Handle` (PromiseLike) | `await handle` | `handle.on(...)` / `handle.once(...)` | same |
 | Swift (`MediaCacheKit`) | `Handle` (class) | `try await handle.value` | `handle.on(.downloadProgress, ...)` | same |
-| Kotlin (`mediacache-android`) | `Handle` (class) | `handle.await()` | `handle.on(EventType.DOWNLOAD_PROGRESS, ...)` | same |
+| Kotlin (`media-cache-android`) | `Handle` (class) | `handle.await()` | `handle.on(EventType.DOWNLOAD_PROGRESS, ...)` | same |
 | **Flutter** | `Future<CachedMedia?>` | `await cache.get(url)` | use `cache.getLive(url)` instead | `cache.getLive(url).cancel()` |
 
 <!-- docs:platforms flutter -->
@@ -3359,7 +3359,7 @@ final videos = MediaCache(config: CacheConfig(
 
 ```typescript
 // Ionic / Capacitor — each create() returns an independent cacheId handle
-import { MediaCache } from "capacitor-media-cache"
+import { MediaCache } from "media-cache-capacitor"
 
 const { cacheId: thumbs } = await MediaCache.create({
   config: { name: "thumbs", maxSizeBytes: 50 * 1024 * 1024 },
@@ -3669,7 +3669,7 @@ let cancel = cache.on(.downloadProgress) { event in
 ```
 
 ```kotlin
-// Android — mediacache-android
+// Android — media-cache-android
 cache.onEvent(EventType.DOWNLOAD_PROGRESS) { key, sizeBytes, percent ->
     println("$key: $percent%")
 }
@@ -4240,7 +4240,7 @@ await cache.get(url, { retry: { http: { enabled: true, maxRetries: 2 } } });
 #### Ionic / Capacitor
 
 ```typescript
-import { MediaCache } from 'capacitor-media-cache';
+import { MediaCache } from 'media-cache-capacitor';
 
 const { cacheId } = await MediaCache.create({
   config: {
@@ -4961,8 +4961,8 @@ config.evictionPolicy = std::make_shared<FIFOEvictionPolicy>();
 **Kotlin**
 
 ```kotlin
-import com.mediacache.EvictionPolicy
-import com.mediacache.EvictionEntry
+import dev.mediacache.EvictionPolicy
+import dev.mediacache.EvictionEntry
 
 class FIFOEvictionPolicy : EvictionPolicy {
     override val type = "fifo"
@@ -5096,7 +5096,7 @@ let cache = MediaCache(config: CacheConfig(
 **Android (Kotlin):**
 
 ```kotlin
-import com.mediacache.*
+import dev.mediacache.*
 
 // Without config
 val cache = MediaCache(CacheConfig(
@@ -5166,7 +5166,7 @@ You can use the **class-style** pattern for a clean, typed API — just like the
 
 ```typescript
 // priority-eviction-policy.ts — define once in your app
-import type { EvictionPolicyConfig } from 'capacitor-media-cache';
+import type { EvictionPolicyConfig } from 'media-cache-capacitor';
 
 export class PriorityEvictionPolicy implements EvictionPolicyConfig {
   readonly type = 'priority'; // required — must match the C++ factory name
@@ -5197,7 +5197,7 @@ The bridge serializes class instances the same as plain objects — any enumerab
 
 ```dart
 // priority_eviction_policy.dart — define once in your app
-import 'package:flutter_media_cache/flutter_media_cache.dart';
+import 'package:media_cache/media_cache.dart';
 
 class PriorityEvictionPolicy extends EvictionPolicyWithConfig {
   PriorityEvictionPolicy({
@@ -6126,7 +6126,7 @@ let cache = MediaCache(config: CacheConfig(
 ```
 
 ```kotlin
-// Android — mediacache-android
+// Android — media-cache-android
 val cache = MediaCache(CacheConfig(
     basePath = path,
     indexAdapterType = "sqlite",
@@ -7925,10 +7925,10 @@ head probe runs.
 
 ### Flutter cache-backed video player
 
-Add `flutter_cached_video_player` for cache-backed video playback. All video bytes flow through `libmediacache`. Like React Native and Capacitor, it has **two tiers**:
+Add `media_cache_video_player` for cache-backed video playback. All video bytes flow through `libmediacache`. Like React Native and Capacitor, it has **two tiers**:
 
 ```dart
-import 'package:flutter_cached_video_player/flutter_cached_video_player.dart';
+import 'package:media_cache_video_player/media_cache_video_player.dart';
 
 // ── Streaming tier (stream-while-cache) — the default ──
 // The native player reads through the cache, downloading ranges while playing.
@@ -7960,7 +7960,7 @@ CachedVideoPlayer(controller: controller)
 controller.dispose();
 ```
 
-The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`cached_video_player_android` / `cached_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `mediacache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
+The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `media-cache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
 
 <!-- docs:/platforms -->
 
@@ -8011,7 +8011,7 @@ await cache.prefetchStream(url,
 // prefetchBytes wins over prefetchSeconds.
 ```
 
-The Flutter plugin delegates to the native Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `com.mediacache.NativeBridge`. On iOS, `FlutterMediaCachePlugin` wraps `MediaCacheKit` via its C API. This approach avoids duplicating native SDK logic and ensures the same battle-tested code paths are used across Flutter, React Native, and the native demo apps.
+The Flutter plugin delegates to the native Android (`media-cache-android`) and iOS (`MediaCacheKit`) SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `dev.mediacache.NativeBridge`. On iOS, `FlutterMediaCachePlugin` wraps `MediaCacheKit` via its C API. This approach avoids duplicating native SDK logic and ensures the same battle-tested code paths are used across Flutter, React Native, and the native demo apps.
 
 <!-- docs:/platforms -->
 
@@ -9122,7 +9122,7 @@ path (which we also ship) gives you the exact window when you need it.
 <!-- docs:platforms ionic -->
 
 **Capacitor / Ionic only.** The `<media-cache-player>` web component ships
-with `capacitor-media-cache` and provides an **inline** native video player
+with `media-cache-capacitor` and provides an **inline** native video player
 inside your Capacitor/Ionic app. On iOS it uses **AVPlayer**, on Android **ExoPlayer**,
 and on web a standard `<video>` element with optional MSE caching — all backed by
 the media cache. This is the same native playback pipeline used by the React Native
@@ -10065,7 +10065,7 @@ let item = cache.playerItem(for: videoURL, downloadMode: .full)
 ### Android (Kotlin)
 
 ```kotlin
-import com.mediacache.*
+import dev.mediacache.*
 
 val cache = MediaCache(
     CacheConfig(basePath = context.cacheDir.resolve("mediacache").absolutePath)
@@ -10361,10 +10361,10 @@ let cache = MediaCache(config: CacheConfig(
 ))
 ```
 
-**Kotlin (Android / mediacache-android)**
+**Kotlin (Android / media-cache-android)**
 
 ```kotlin
-import com.mediacache.*
+import dev.mediacache.*
 
 val cache = MediaCache(CacheConfig(
     basePath = "/path/to/cache",
@@ -10434,7 +10434,7 @@ Reach-through integrations (all symlinked, never copied):
 | App | iOS path | Android path | Host-language binding | E2E runner |
 |-----|---------|--------------|-----------------------|------------|
 | [`test-app-ios`](test-app-ios/) | `DemoPlugins/` SPM target | — | Direct `@_silgen_name` to the C API | `DemoPluginsE2ETests.swift` (4 XCTest) |
-| [`test-app-android`](test-app-android/) | — | `app/src/main/cpp/` + CMake (prefab-linked to `:mediacache-android`) | `DemoPluginCounters.kt` over JNI | `PluginE2ETest.kt` (4 instrumented) |
+| [`test-app-android`](test-app-android/) | — | `app/src/main/cpp/` + CMake (prefab-linked to `:media-cache-android`) | `DemoPluginCounters.kt` over JNI | `PluginE2ETest.kt` (4 instrumented) |
 | [`test-app-rn`](test-app-rn/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCounters` RN native module | 4 Detox cases in `cache-integration.test.ts` |
 | [`test-app-flutter`](test-app-flutter/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` | `android/app/src/main/cpp/` + CMake | `DemoPluginCountersPlugin.kt` + `DemoPluginCountersChannel.mm` MethodChannel | `integration_test/plugins_test.dart` (4 cases) |
 | [`test-app-ionic`](test-app-ionic/) | `ios/DemoPlugins/` + `DemoPlugins.podspec` (registers a Capacitor plugin) | `android/app/src/main/cpp/` + CMake (registers a Capacitor plugin) | `DemoPluginCounters` Capacitor plugin | 4 Maestro flows (`.maestro/45-48-plugins-*.yaml`) driving `TestRunnerPage` ops via deep-link |
@@ -10473,12 +10473,12 @@ const cache = await createMediaCache({
 1. **Drop the plugin source into the app's native targets.**
 
    - iOS: add the `.cpp` to your app's Xcode target (or ship it via a local Podspec — see `test-app-rn/DemoPlugins.podspec` for the reference pattern, which declares `s.dependency "MediaCacheKit"` and compiles the `.cpp` directly into the app's static-lib graph).
-   - Android: add the `.cpp` to a `CMakeLists.txt` under `android/app/src/main/cpp/` and link it against the `mediacache_jni` prefab module exposed by the `mediacache-android` AAR:
+   - Android: add the `.cpp` to a `CMakeLists.txt` under `android/app/src/main/cpp/` and link it against the `mediacache_jni` prefab module exposed by the `media-cache-android` AAR:
 
      ```cmake
-     find_package(mediacache-android REQUIRED CONFIG)
+     find_package(media-cache-android REQUIRED CONFIG)
      add_library(my_plugins SHARED my_plugin.cpp)
-     target_link_libraries(my_plugins PRIVATE mediacache-android::mediacache_jni)
+     target_link_libraries(my_plugins PRIVATE media-cache-android::mediacache_jni)
      ```
 
      And in `android/app/build.gradle`:
@@ -10532,7 +10532,7 @@ Same pattern, different build system — `test-app-flutter` is the reference:
 Same `.cpp` + `CMakeLists.txt` + `DemoPlugins.podspec` pattern as RN — see `test-app-ionic` for the reference. One extra detail unique to Capacitor if your plugin ships a *companion* Capacitor plugin (e.g. for reading back counters):
 
 - **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local Podfile pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` — there's a worked example at [`test-app-ionic/ios/App/App/MainViewController.swift`](test-app-ionic/ios/App/App/MainViewController.swift).
-- **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` — see [`test-app-ionic/android/…/MainActivity.kt`](test-app-ionic/android/app/src/main/java/com/mediacache/demo/ionic/android/MainActivity.kt).
+- **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` — see [`test-app-ionic/android/…/MainActivity.kt`](test-app-ionic/android/app/src/main/java/dev/mediacache/demo/ionic/android/MainActivity.kt).
 
 The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end and are exercised by the e2e suites in every framework — they're the closest thing to copy-paste templates for writing your own.
 
@@ -10579,10 +10579,10 @@ The core defines a `PlatformHttp` abstract class. Each platform provides an impl
 | Platform | Implementation | File |
 |----------|---------------|------|
 | iOS/macOS | `URLSessionPlatformHttp` (Obj-C++) | `MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm` |
-| Android | `OkHttpPlatformHttp` (C++ via JNI) | `mediacache-android/src/main/cpp/platform_http_okhttp.cpp` |
+| Android | `OkHttpPlatformHttp` (C++ via JNI) | `media-cache-android/src/main/cpp/platform_http_okhttp.cpp` |
 | Desktop | Custom (user-provided) | — |
 
-All native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory. Flutter and React Native both use these same implementations via their respective native SDK dependencies (`mediacache-android` and `MediaCacheKit`).
+All native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory. Flutter and React Native both use these same implementations via their respective native SDK dependencies (`media-cache-android` and `MediaCacheKit`).
 
 ---
 
@@ -10780,7 +10780,7 @@ npx react-native run-ios
 npx react-native run-android
 ```
 
-The native module (`media-cache-react-native`) wraps the Android (`mediacache-android`) and iOS (`MediaCacheKit`) SDKs via NativeModules. On iOS, the Podfile must include `MediaCacheKit` as a local pod dependency. The module is compatible with both old and new React Native architectures.
+The native module (`media-cache-react-native`) wraps the Android (`media-cache-android`) and iOS (`MediaCacheKit`) SDKs via NativeModules. On iOS, the Podfile must include `MediaCacheKit` as a local pod dependency. The module is compatible with both old and new React Native architectures.
 
 ### Flutter
 
@@ -10797,17 +10797,17 @@ flutter build ios --simulator --debug
 flutter install --device-id <simulator-id>
 ```
 
-The Flutter plugin (`flutter_media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `mediacache-android` which compiles `libmediacache` via CMake. On iOS, the plugin depends on `MediaCacheKit` via CocoaPods. The video player plugins (`cached_video_player_android` / `cached_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
+The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs via platform channels. On Android, `FlutterMediaCachePlugin` wraps `media-cache-android` which compiles `libmediacache` via CMake. On iOS, the plugin depends on `MediaCacheKit` via CocoaPods. The video player plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`) are forked from the official Flutter `video_player` with cache integration added.
 
 ### Ionic / Capacitor
 
 ```bash
-cd capacitor-media-cache
+cd media-cache-capacitor
 npm install
 npm run build
 ```
 
-The Capacitor plugin's Android module references `mediacache-android` as a project dependency. The iOS module depends on `MediaCacheKit` via CocoaPods. After `npx cap sync` in your Ionic app, both native SDKs are compiled alongside the plugin.
+The Capacitor plugin's Android module references `media-cache-android` as a project dependency. The iOS module depends on `MediaCacheKit` via CocoaPods. After `npx cap sync` in your Ionic app, both native SDKs are compiled alongside the plugin.
 
 ### Web (TypeScript)
 
@@ -10841,7 +10841,7 @@ can poke at on a simulator/emulator while reading the code.
 | JS browser e2e | Playwright | `make test-js-e2e` | `packages/media-cache` in real Chromium — SW serving, MSE streaming, storage adapters |
 | C++ core | GTest (ctest) | `make test-cpp` | `libmediacache` unit tests |
 | iOS / macOS SDK | `swift test` | `make e2e-native-ios` | `MediaCacheKit` (Swift + embedded C++); `make e2e-ios-playback` runs the real-decode AVPlayer suite |
-| Android SDK | instrumented (connected) tests | `make e2e-native-android` | `mediacache-android` on an emulator, consumed as an AAR from mavenLocal; `make e2e-android-playback` runs the real-decode ExoPlayer suite |
+| Android SDK | instrumented (connected) tests | `make e2e-native-android` | `media-cache-android` on an emulator, consumed as an AAR from mavenLocal; `make e2e-android-playback` runs the real-decode ExoPlayer suite |
 | React Native e2e | Detox | `make e2e-rn-android` / `e2e-rn-ios` | the RN tester app end-to-end, incl. the JSI fast paths and C++-store state sync |
 | Flutter e2e | `integration_test` | `make e2e-flutter-android` / `e2e-flutter-ios` | cache, plugins, eviction policies, SQLite adapter, video playback |
 | Ionic / Capacitor e2e | Maestro | `make e2e-ionic-android` / `e2e-ionic-ios` | the Ionic tester app driving the same op-id table as Detox |
@@ -10918,10 +10918,10 @@ Running `make build-sdks` (or any `make e2e-*` which depends on it) produces fou
 
 | SDK | Artifact | Module/import name |
 |-----|----------|--------------------|
-| Android core | `mediacache-android-<version>.aar` (+ Maven POM with `prefab` publish config) | `com.mediacache:mediacache-android` |
+| Android core | `media-cache-<version>.aar` (+ Maven POM with `prefab` publish config) | `dev.mediacache:media-cache` |
 | iOS C++/ObjC++ layer | `CMediaCache.xcframework` (device + simulator) | `CMediaCache` (CocoaPods / SwiftPM binaryTarget) |
 | iOS Swift layer | `MediaCacheKit.xcframework` (depends on `CMediaCache`) | `MediaCacheKit` (CocoaPods / SwiftPM binaryTarget) |
-| JS core & framework wrappers | `media-cache-*.tgz` (tsup → CJS + ESM) | `media-cache`, `media-cache-react-native`, `capacitor-media-cache`, `flutter_media_cache` |
+| JS core & framework wrappers | `media-cache-*.tgz` (tsup → CJS + ESM) | `media-cache`, `media-cache-react-native`, `media-cache-capacitor`, `media_cache` |
 
 The C++ headers that user-authored plugins / eviction policies need (`<mediacache/cache_plugin.h>`, `<mediacache/eviction_policy.h>`, `<mediacache/scalar_config.h>`, …) are **bundled inside the AAR (via `prefab`) and inside `CMediaCache.xcframework/Headers/`**, so consumer apps can `#include` them without a separate header-only package.
 
@@ -10931,7 +10931,7 @@ When building from this repo, every package is published to a per-user local reg
 
 | Layer | Local registry | Where it lives on disk | Daemon? |
 |-------|----------------|------------------------|---------|
-| Android AAR | `mavenLocal()` | `~/.m2/repository/com/mediacache/mediacache-android/<v>/` | no (file-system) |
+| Android AAR | `mavenLocal()` | `~/.m2/repository/dev/mediacache/media-cache/<v>/` | no (file-system) |
 | iOS XCFrameworks | local **CocoaPods spec repo** | `~/.cocoapods/repos/media-cache-local/` | no (file-system) |
 | SwiftPM | path-based binaryTarget | `dist/{CMediaCache,MediaCacheKit}.xcframework` | no (file-system) |
 | JS packages | **Verdaccio** local npm registry | `.local-registries/verdaccio/storage/` | yes — `make verdaccio-{start,stop,status}` |
@@ -10959,7 +10959,7 @@ and the Android side just adds `mavenLocal()` to its repositories block:
 // test-app-*/android/build.gradle
 allprojects {
     repositories {
-        mavenLocal()                // ← resolves mediacache-android from ~/.m2
+        mavenLocal()                // ← resolves media-cache-android from ~/.m2
         google()
         mavenCentral()
     }
@@ -10975,11 +10975,11 @@ At ship time, the same artifacts are pushed to public registries:
 | SDK | Public registry | Consumer-facing install |
 |-----|-----------------|-------------------------|
 | `media-cache` (JS core) | npm | `npm install media-cache` |
-| `media-cache-react-native` | npm + CocoaPods Trunk (iOS source-form podspec references `CMediaCache` + `MediaCacheKit`) + Maven Central (transitive `mediacache-android`) | `npm install media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively |
-| `capacitor-media-cache` | npm + CocoaPods Trunk + Maven Central | `npm install capacitor-media-cache && npx cap sync` |
-| `flutter_media_cache` | pub.dev (metadata + iOS podspec embedded) + Maven Central (transitive) | `flutter pub add flutter_media_cache` |
-| `flutter_cached_video_player` (federated) | pub.dev — app-facing API + 2 implementation packages (`_android` + `_avfoundation`) | `flutter pub add flutter_cached_video_player` (impls pulled in transitively) |
-| `mediacache-android` | Maven Central (`com.mediacache:mediacache-android`) | `implementation 'com.mediacache:mediacache-android:<v>'` |
+| `media-cache-react-native` | npm + CocoaPods Trunk (iOS source-form podspec references `CMediaCache` + `MediaCacheKit`) + Maven Central (transitive `media-cache-android`) | `npm install media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively |
+| `media-cache-capacitor` | npm + CocoaPods Trunk + Maven Central | `npm install media-cache-capacitor && npx cap sync` |
+| `media_cache` | pub.dev (metadata + iOS podspec embedded) + Maven Central (transitive) | `flutter pub add media_cache` |
+| `media_cache_video_player` (federated) | pub.dev — app-facing API + 2 implementation packages (`_android` + `_avfoundation`) | `flutter pub add media_cache_video_player` (impls pulled in transitively) |
+| `media-cache-android` | Maven Central (`dev.mediacache:media-cache`) | `implementation 'dev.mediacache:media-cache:<v>'` |
 | `CMediaCache` / `MediaCacheKit` | CocoaPods Trunk + SwiftPM (binaryTarget to GitHub Release zip) | `pod 'MediaCacheKit'` / SPM URL |
 
 **The npm package never bundles the native SDKs.** The iOS / Android SDKs are resolved by CocoaPods / Gradle from their respective registries at install time. This keeps the JS package small, honours Apple / Google's guidance against redistributing prebuilt third-party binaries inside app bundles, and makes version upgrades work like every other hybrid framework the community is used to.
@@ -11050,7 +11050,7 @@ Both install paths resolve to the **same xcframework binaries** hosted on GitHub
 
 Modern greenfield projects tend to prefer SwiftPM (no extra tool, native Xcode integration). Existing apps with a Podfile usually stay on CocoaPods to keep one tool. We publish to **both** every release so neither half of the ecosystem is locked out — there's no preferred channel from media-cache's side.
 
-Cross-platform consumers don't see this choice: React Native, Capacitor, and Flutter all route their iOS dependency layer through CocoaPods (it integrates better with their generated Xcode projects), so installing `media-cache-react-native` / `capacitor-media-cache` / `flutter_media_cache` automatically pulls in the CocoaPods variant of `MediaCacheKit` + `CMediaCache`. Consumers writing pure-Swift iOS apps pick whichever channel they prefer.
+Cross-platform consumers don't see this choice: React Native, Capacitor, and Flutter all route their iOS dependency layer through CocoaPods (it integrates better with their generated Xcode projects), so installing `media-cache-react-native` / `media-cache-capacitor` / `media_cache` automatically pulls in the CocoaPods variant of `MediaCacheKit` + `CMediaCache`. Consumers writing pure-Swift iOS apps pick whichever channel they prefer.
 
 ### Versioning model — `versions.env`
 
@@ -11060,12 +11060,12 @@ A media-cache release pushes to **five public registries** (SwiftPM, CocoaPods T
 # versions.env
 MEDIA_CACHE_JS_VERSION=1.0.0                            # media-cache (npm)
 MEDIA_CACHE_RN_VERSION=1.0.0                            # media-cache-react-native (npm + CocoaPods)
-MEDIA_CACHE_CAPACITOR_VERSION=1.0.0                     # capacitor-media-cache (npm + CocoaPods)
-MEDIA_CACHE_NATIVE_VERSION=1.0.0                        # CMediaCache + MediaCacheKit + mediacache-android (lockstep)
-MEDIA_CACHE_FLUTTER_VERSION=1.0.0                       # flutter_media_cache (pub.dev)
-MEDIA_CACHE_VIDEO_PLAYER_VERSION=2.0.0                  # flutter_cached_video_player (pub.dev)
-MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION=0.1.0          # cached_video_player_android (pub.dev)
-MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION=0.1.0     # cached_video_player_avfoundation (pub.dev)
+MEDIA_CACHE_CAPACITOR_VERSION=1.0.0                     # media-cache-capacitor (npm + CocoaPods)
+MEDIA_CACHE_NATIVE_VERSION=1.0.0                        # CMediaCache + MediaCacheKit + media-cache-android (lockstep)
+MEDIA_CACHE_FLUTTER_VERSION=1.0.0                       # media_cache (pub.dev)
+MEDIA_CACHE_VIDEO_PLAYER_VERSION=2.0.0                  # media_cache_video_player (pub.dev)
+MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION=0.1.0          # media_cache_video_player_android (pub.dev)
+MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION=0.1.0     # media_cache_video_player_avfoundation (pub.dev)
 ```
 
 The dev decides which package moves and by how much — edit `versions.env`, then run:
@@ -11076,7 +11076,7 @@ make bump-versions ARGS=--check          # CI guard: exit non-zero if any derive
 make bump-versions ARGS=--dry-run        # show diffs without writing
 ```
 
-`scripts/bump_versions.sh` is the **only** writer of the derived files (Package.swift, the 4 podspecs, mediacache-android/build.gradle, the 4 pubspec.yamls, the 3 package.jsons, Makefile). Hand-edits to those files get clobbered on the next bump — they are derived state, not authority.
+`scripts/bump_versions.sh` is the **only** writer of the derived files (Package.swift, the 4 podspecs, media-cache-android/build.gradle, the 4 pubspec.yamls, the 3 package.jsons, Makefile). Hand-edits to those files get clobbered on the next bump — they are derived state, not authority.
 
 ### Cutting a public release
 
@@ -11086,7 +11086,7 @@ Three setup-once concerns govern who can publish:
 |----------|----------------|------------------|
 | **SwiftPM** | `gh auth login` (the GitHub CLI authenticates against your account; the SDK ships as a binary `.zip` attached to a tagged GitHub Release). | None — the `gh` session token covers the lifetime of the publish. |
 | **CocoaPods Trunk** | `pod trunk register your-email@example.com 'Your Name' --description=laptop` once; click the email confirmation link. Writes a session token to `~/.netrc`. | None — Trunk session is long-lived. Verify with `pod trunk me`. |
-| **Maven Central** | (1) Create a Sonatype Central Portal account at [central.sonatype.com](https://central.sonatype.com); (2) verify the `com.mediacache` namespace via DNS TXT record on `mediacache.com`; (3) generate a User Token (publisher username/password); (4) generate a GPG key, upload to `keys.openpgp.org`, set `ORG_GRADLE_PROJECT_signingInMemoryKey` + …`Password`. Full walkthrough at the top of `scripts/publish_maven.sh`. | Env vars `ORG_GRADLE_PROJECT_mavenCentralUsername` + `…Password` + signing key in scope. |
+| **Maven Central** | (1) Create a Sonatype Central Portal account at [central.sonatype.com](https://central.sonatype.com); (2) verify the `dev.mediacache` namespace via DNS TXT record on `mediacache.com`; (3) generate a User Token (publisher username/password); (4) generate a GPG key, upload to `keys.openpgp.org`, set `ORG_GRADLE_PROJECT_signingInMemoryKey` + …`Password`. Full walkthrough at the top of `scripts/publish_maven.sh`. | Env vars `ORG_GRADLE_PROJECT_mavenCentralUsername` + `…Password` + signing key in scope. |
 | **npm** | `npm login` once on this machine (or set `NPM_TOKEN` env var with a granular automation token). Recommend enabling 2FA in `auth-only` mode so automation tokens skip OTP prompts. | None for `npm login`; for token, env var visible to the shell. |
 | **pub.dev** | `dart pub login` once — opens a browser, signs in via Google OAuth, writes a refresh token to `~/Library/Application Support/dart/pub-credentials.json`. The first publisher of a brand-new package becomes its owner. | None — refresh token is persistent. |
 
@@ -11119,7 +11119,7 @@ Pass extra flags via `ARGS=`:
 make publish-spm   ARGS=--dry-run    # write checksums, don't tag/push
 make publish-spm   ARGS=--no-push    # local commit + tag only (review then push)
 make publish-spm   ARGS=--rebuild    # force fresh xcframework build
-make publish-pods  ARGS="--skip CapacitorMediaCache"
+make publish-pods  ARGS="--skip MediaCacheCapacitor"
 make publish-maven ARGS=--no-wait    # don't poll Central index after publish
 make publish-npm   ARGS="--tag next"
 make publish-pub   ARGS=--dry-run    # validate every pubspec without uploading
@@ -11144,22 +11144,22 @@ make publish-pub   ARGS=--dry-run    # validate every pubspec without uploading
 1. Verifies `pod trunk me` succeeds (one-time `pod trunk register` setup).
 2. Generates `dist/podspecs/{CMediaCache,MediaCacheKit}.podspec` from a template — these are the *trunk-shape* binary podspecs (`s.vendored_frameworks` + `s.source = { :http => 'https://github.com/.../v<X>/<artifact>.xcframework.zip', :sha256 => … }`). The source-form `MediaCacheKit/MediaCacheKit.podspec` is left untouched (still used by in-repo dev).
 3. `pod spec lint` against each podspec locally (best-effort — source-form pods that depend on `MediaCacheKit` will fail lint at this stage because Trunk doesn't have v$VERSION yet; that's expected).
-4. Pushes to Trunk in dep order with retry/backoff: `CMediaCache` → `MediaCacheKit` → `media-cache-react-native` / `CapacitorMediaCache`. Trunk's CDN takes 30–120 s to propagate; the script polls between dependent pushes for the "Unable to find a specification for `<dep>`" error and retries.
+4. Pushes to Trunk in dep order with retry/backoff: `CMediaCache` → `MediaCacheKit` → `media-cache-react-native` / `MediaCacheCapacitor`. Trunk's CDN takes 30–120 s to propagate; the script polls between dependent pushes for the "Unable to find a specification for `<dep>`" error and retries.
 
-`flutter_media_cache.podspec` is **not** pushed to Trunk — Flutter plugin podspecs ship inside the Dart package on pub.dev and are consumed by the Flutter plugin embedding mechanism (Flutter's `pub get` sets up a `:path` reference to the iOS bridge automatically when an iOS target builds). See `publish_pub.sh` for that path.
+`media_cache.podspec` is **not** pushed to Trunk — Flutter plugin podspecs ship inside the Dart package on pub.dev and are consumed by the Flutter plugin embedding mechanism (Flutter's `pub get` sets up a `:path` reference to the iOS bridge automatically when an iOS target builds). See `publish_pub.sh` for that path.
 
 **`publish_maven.sh` (Maven Central via Sonatype Central Portal)** — single-artifact publish:
 
 1. Verifies all four required env vars (`ORG_GRADLE_PROJECT_mavenCentralUsername` + `…Password` + `…signingInMemoryKey` + `…signingInMemoryKeyPassword`) are present.
 2. Verifies Java 17+ is available (required by AGP 8.x and Vanniktech's plugin).
-3. Runs `./gradlew :mediacache-android:publishAndReleaseToMavenCentral` — Vanniktech's all-in-one task that builds AAR + sources jar + javadoc jar, GPG-signs every artifact, creates a Sonatype deployment, uploads, waits for server-side validation (POM completeness, signatures, sources/javadoc presence — typical 30–120 s), and auto-promotes the deployment to Maven Central.
-4. Polls `https://repo.maven.apache.org/maven2/com/mediacache/mediacache-android/<v>/...` until the new version is visible on the Maven repo (typically <2 min after release). The Maven Central *search index* (`search.maven.org`) lags 15–60 min, but most consumers pull from the repo directly which is live immediately.
+3. Runs `./gradlew :media-cache-android:publishAndReleaseToMavenCentral` — Vanniktech's all-in-one task that builds AAR + sources jar + javadoc jar, GPG-signs every artifact, creates a Sonatype deployment, uploads, waits for server-side validation (POM completeness, signatures, sources/javadoc presence — typical 30–120 s), and auto-promotes the deployment to Maven Central.
+4. Polls `https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/<v>/...` until the new version is visible on the Maven repo (typically <2 min after release). The Maven Central *search index* (`search.maven.org`) lags 15–60 min, but most consumers pull from the repo directly which is live immediately.
 
 **`publish_npm.sh` (npm)** — runs after the natives because the JS packages reference the iOS pods + Android AAR via runtime install hooks; if a user `npm install`s before the natives are live, `pod install` / Gradle sync will 404. Sequencing npm after natives keeps a clean install path from the moment npm is updated.
 
 1. Verifies `npm whoami` succeeds (skipped when targeting a custom registry like Verdaccio — local registries usually allow anonymous publishes).
-2. Runs `pnpm install --frozen-lockfile=false` to refresh the workspace, then `pnpm run build` in `packages/media-cache` and `capacitor-media-cache` (the RN package ships `src/` directly — no build step).
-3. Publishes in dep order: `media-cache` (no deps) first, then waits for it to be visible on the npm index, then publishes `media-cache-react-native` and `capacitor-media-cache` (both peerDep `media-cache`). Re-published versions are silently treated as success — partial-failure recovery is just "fix it and re-run".
+2. Runs `pnpm install --frozen-lockfile=false` to refresh the workspace, then `pnpm run build` in `packages/media-cache` and `media-cache-capacitor` (the RN package ships `src/` directly — no build step).
+3. Publishes in dep order: `media-cache` (no deps) first, then waits for it to be visible on the npm index, then publishes `media-cache-react-native` and `media-cache-capacitor` (both peerDep `media-cache`). Re-published versions are silently treated as success — partial-failure recovery is just "fix it and re-run".
 
 The `--registry <url>` flag redirects the entire publish to a custom registry — used by `publish_local_npm.sh` to target Verdaccio, but you can also point it at any private npm registry your org runs.
 
@@ -11167,7 +11167,7 @@ The `--registry <url>` flag redirects the entire publish to a custom registry �
 
 1. Verifies `dart` CLI is available.
 2. Re-aligns derived files with `versions.env` (idempotent re-bump).
-3. Publishes in dep order: `flutter_media_cache` first (no deps), then `cached_video_player_android` + `cached_video_player_avfoundation` (federated implementations), then `flutter_cached_video_player` (depends on all three). `wait_for_pub_index` polls the registry between dependent publishes — pub.dev typically takes a few seconds to make a freshly-published version visible to the validator.
+3. Publishes in dep order: `media_cache` first (no deps), then `media_cache_video_player_android` + `media_cache_video_player_avfoundation` (federated implementations), then `media_cache_video_player` (depends on all three). `wait_for_pub_index` polls the registry between dependent publishes — pub.dev typically takes a few seconds to make a freshly-published version visible to the validator.
 
 The `--hosted-url <url>` flag (or `PUB_HOSTED_URL` env var) redirects the publish to a custom registry — used by `publish_local_pub.sh` to target unpub.
 
@@ -11247,10 +11247,10 @@ Test apps then install by name — **identical** to a public consumer's install:
 # RN test app — picks up media-cache + media-cache-react-native from Verdaccio.
 make install-test-app-rn
 
-# Capacitor / Ionic test app — picks up media-cache + capacitor-media-cache from Verdaccio.
+# Capacitor / Ionic test app — picks up media-cache + media-cache-capacitor from Verdaccio.
 make install-test-app-ionic
 
-# Flutter test app — picks up flutter_media_cache + flutter_cached_video_player from unpub.
+# Flutter test app — picks up media_cache + media_cache_video_player from unpub.
 make install-test-app-flutter
 
 # All three at once:
@@ -11271,8 +11271,8 @@ The test apps' `package.json` / `pubspec.yaml` look exactly like a public consum
 ```yaml
 # test-app-flutter/pubspec.yaml
 dependencies:
-  flutter_media_cache: ^1.0.0
-  flutter_cached_video_player: ^2.0.0
+  media_cache: ^1.0.0
+  media_cache_video_player: ^2.0.0
   ...
 ```
 
@@ -11321,10 +11321,10 @@ media-cache/
 │       ├── CMediaCache/          C++ sources + URLSession HTTP + C API header
 │       └── MediaCacheKit/        Swift API, AVPlayer integration
 │
-├── mediacache-android/         Android library (Kotlin + JNI)
+├── media-cache-android/         Android library (Kotlin + JNI)
 │   └── src/main/
 │       ├── cpp/                  JNI bridge + OkHttp platform HTTP
-│       └── java/com/mediacache/  Kotlin API, ExoPlayer MediaCacheDataSource
+│       └── java/dev/mediacache/  Kotlin API, ExoPlayer MediaCacheDataSource
 │
 ├── packages/
 │   └── media-cache/            Main npm package (single monolith)
@@ -11375,34 +11375,34 @@ media-cache/
 │               ├── CachedVideoView.kt         ExoPlayer (stream + plain-file playbackMode)
 │               └── CachedVideoViewManager.kt  RN ViewManager + seekTo + playbackMode
 │
-├── flutter_media_cache/        Flutter plugin (cache engine, delegates to native SDKs)
+├── media_cache/        Flutter plugin (cache engine, delegates to native SDKs)
 │   ├── lib/src/
 │   │   ├── media_cache.dart       Dart MediaCache class (platform channels)
 │   │   └── types.dart             Dart types (CacheConfig, etc.)
-│   ├── android/                   Kotlin plugin wrapping mediacache-android NativeBridge
+│   ├── android/                   Kotlin plugin wrapping media-cache-android NativeBridge
 │   └── ios/
-│       ├── flutter_media_cache.podspec  (depends on MediaCacheKit)
+│       ├── media_cache.podspec  (depends on MediaCacheKit)
 │       └── Classes/               Swift/ObjC plugin wrapping MediaCacheKit
 │
-├── flutter_cached_video_player/ Flutter plugin (cache-backed video player)
+├── media_cache_video_player/ Flutter plugin (cache-backed video player)
 │   ├── lib/
-│   │   ├── flutter_cached_video_player.dart  Barrel export
+│   │   ├── media_cache_video_player.dart  Barrel export
 │   │   └── src/
 │   │       ├── cached_video_player_controller.dart  Controller + value types
 │   │       └── cached_video_player.dart             Widget (delegates to platform)
-│   └── pubspec.yaml               Delegates to cached_video_player_android/avfoundation
+│   └── pubspec.yaml               Delegates to media_cache_video_player_android/avfoundation
 │
-├── cached_video_player_android/   Forked video_player_android with cache support
+├── media_cache_video_player_android/   Forked video_player_android with cache support
 │   ├── lib/src/                   CachedAndroidVideoPlayer (Pigeon-generated)
 │   └── android/                   CacheVideoAsset + MediaCacheDataSourceFactory integration
 │
-├── cached_video_player_avfoundation/  Forked video_player_avfoundation with cache support
+├── media_cache_video_player_avfoundation/  Forked video_player_avfoundation with cache support
 │   ├── lib/src/                   CachedAVFoundationVideoPlayer (Pigeon-generated)
 │   └── darwin/                    CacheResourceLoaderDelegate + mediacache:// URL scheme
 │
-├── capacitor-media-cache/     Capacitor plugin (Ionic)
+├── media-cache-capacitor/     Capacitor plugin (Ionic)
 │   ├── src/                     TypeScript API + web implementation
-│   ├── android/                 Kotlin plugin wrapping mediacache-android
+│   ├── android/                 Kotlin plugin wrapping media-cache-android
 │   └── ios/Plugin/              Swift plugin wrapping MediaCacheKit
 ├── desktop_example/            C++ desktop usage example
 │

@@ -6,23 +6,23 @@
 #
 # What this publishes
 # ───────────────────
-#  1. flutter_media_cache              ← MEDIA_CACHE_FLUTTER_VERSION
-#  2. cached_video_player_android      ← MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
-#  3. cached_video_player_avfoundation ← MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
-#  4. flutter_cached_video_player      ← MEDIA_CACHE_VIDEO_PLAYER_VERSION
+#  1. media_cache              ← MEDIA_CACHE_FLUTTER_VERSION
+#  2. media_cache_video_player_android      ← MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
+#  3. media_cache_video_player_avfoundation ← MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
+#  4. media_cache_video_player      ← MEDIA_CACHE_VIDEO_PLAYER_VERSION
 #
 # Dependency graph (drives the publish order):
 #
-#     flutter_media_cache              [no deps]
-#       └── flutter_cached_video_player  [deps: flutter_media_cache]
-#             ├── cached_video_player_android        [implements: flutter_cached_video_player]
-#             └── cached_video_player_avfoundation   [implements: flutter_cached_video_player]
+#     media_cache              [no deps]
+#       └── media_cache_video_player  [deps: media_cache]
+#             ├── media_cache_video_player_android        [implements: media_cache_video_player]
+#             └── media_cache_video_player_avfoundation   [implements: media_cache_video_player]
 #
-# We publish: flutter_media_cache → cached_video_player_{android,avfoundation}
-#             → flutter_cached_video_player
+# We publish: media_cache → cached_video_player_{android,avfoundation}
+#             → media_cache_video_player
 #
 # (Federated plugin order is bottom-up: implementations need to exist
-# before the app-facing `flutter_cached_video_player` resolves them.)
+# before the app-facing `media_cache_video_player` resolves them.)
 #
 # Pre-requisites — one-time setup (NOT scripted)
 # ──────────────────────────────────────────────
@@ -53,7 +53,7 @@
 # ─────
 #    scripts/publish_pub.sh                         # public pub.dev publish
 #    scripts/publish_pub.sh --dry-run               # validate without publishing
-#    scripts/publish_pub.sh --skip cached_video_player_android
+#    scripts/publish_pub.sh --skip media_cache_video_player_android
 #    scripts/publish_pub.sh --hosted-url http://localhost:4000   # → unpub
 #
 # Environment variables
@@ -196,15 +196,15 @@ wait_for_pub_index() {
 echo ""
 echo "📦  Publishing Dart/Flutter packages to: $PUB_HOSTED_URL"
 
-publish_one flutter_media_cache              flutter_media_cache              "$MEDIA_CACHE_FLUTTER_VERSION"
-[ "$DRY_RUN" -eq 0 ] && wait_for_pub_index   flutter_media_cache              "$MEDIA_CACHE_FLUTTER_VERSION"
+publish_one media_cache              media_cache              "$MEDIA_CACHE_FLUTTER_VERSION"
+[ "$DRY_RUN" -eq 0 ] && wait_for_pub_index   media_cache              "$MEDIA_CACHE_FLUTTER_VERSION"
 
-publish_one cached_video_player_android      cached_video_player_android      "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
-publish_one cached_video_player_avfoundation cached_video_player_avfoundation "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
-[ "$DRY_RUN" -eq 0 ] && wait_for_pub_index   cached_video_player_android      "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
-[ "$DRY_RUN" -eq 0 ] && wait_for_pub_index   cached_video_player_avfoundation "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
+publish_one media_cache_video_player_android      media_cache_video_player_android      "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
+publish_one media_cache_video_player_avfoundation media_cache_video_player_avfoundation "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
+[ "$DRY_RUN" -eq 0 ] && wait_for_pub_index   media_cache_video_player_android      "$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
+[ "$DRY_RUN" -eq 0 ] && wait_for_pub_index   media_cache_video_player_avfoundation "$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
 
-publish_one flutter_cached_video_player      flutter_cached_video_player      "$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
+publish_one media_cache_video_player      media_cache_video_player      "$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
 
 # ── Summary ─────────────────────────────────────────────────────────
 
@@ -219,16 +219,16 @@ echo "════════════════════════�
 echo "  pub publish complete (registry: $PUB_HOSTED_URL)"
 echo "──────────────────────────────────────────────────────────────"
 echo "  Per-package versions (from versions.env):"
-echo "    flutter_media_cache@$MEDIA_CACHE_FLUTTER_VERSION"
-echo "    cached_video_player_android@$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
-echo "    cached_video_player_avfoundation@$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
-echo "    flutter_cached_video_player@$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
+echo "    media_cache@$MEDIA_CACHE_FLUTTER_VERSION"
+echo "    media_cache_video_player_android@$MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION"
+echo "    media_cache_video_player_avfoundation@$MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION"
+echo "    media_cache_video_player@$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
 echo ""
 echo "  Consumer install:"
-echo "    flutter pub add flutter_media_cache:^$MEDIA_CACHE_FLUTTER_VERSION"
-echo "    flutter pub add flutter_cached_video_player:^$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
+echo "    flutter pub add media_cache:^$MEDIA_CACHE_FLUTTER_VERSION"
+echo "    flutter pub add media_cache_video_player:^$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
 echo ""
 echo "  (cached_video_player_{android,avfoundation} are pulled in"
-echo "   transitively by flutter_cached_video_player via the federated"
+echo "   transitively by media_cache_video_player via the federated"
 echo "   plugin mechanism — consumers don't add them directly.)"
 echo "══════════════════════════════════════════════════════════════"

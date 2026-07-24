@@ -1,0 +1,270 @@
+# media-cache-capacitor
+
+Capacitor plugin for **MediaCache** — cross-platform streaming media cache powered by the libmediacache C++ core.
+
+Provides a unified TypeScript API that works across **Web**, **Android**, and **iOS**:
+
+| Platform | Implementation |
+|----------|---------------|
+| **Web** | Delegates to the `media-cache` npm package (IndexedDB + MSE streaming) |
+| **Android** | Wraps `media-cache-android` SDK (C++ core via JNI, ExoPlayer integration) |
+| **iOS** | Wraps `MediaCacheKit` SDK (C++ core via C bridge, AVPlayer integration) |
+
+## Install
+
+```bash
+npm install media-cache-capacitor
+npx cap sync
+```
+
+## Usage
+
+```typescript
+import { MediaCache } from 'media-cache-capacitor';
+
+// Create a cache instance
+const { cacheId } = await MediaCache.create({
+  config: {
+    name: 'my-app-cache',
+    maxSizeBytes: 500 * 1024 * 1024,
+    defaultStrategy: 'cache-first',
+    debug: false,
+  },
+});
+
+// Fetch a resource (cache-first strategy)
+const result = await MediaCache.get({
+  cacheId,
+  url: 'https://example.com/video.mp4',
+  options: {
+    strategy: 'cache-first',
+    ttl: 3600,
+    tags: ['video', 'hero'],
+  },
+});
+console.log(result.src, result.fromCache, result.sizeBytes);
+
+// Check cache status
+const { value: isCached } = await MediaCache.has({
+  cacheId,
+  key: result.key,
+});
+
+// Get stats and metrics
+const stats = await MediaCache.getStats({ cacheId });
+const metrics = await MediaCache.getMetrics({ cacheId });
+```
+
+### Video Streaming
+
+```typescript
+// Create a streaming session (progressive = download near playback position)
+const { sessionId } = await MediaCache.createStreamingSession({
+  cacheId,
+  key: 'hero-video',
+  url: 'https://cdn.example.com/hero.mp4',
+  options: { downloadMode: 'progressive', fetchAheadSeconds: 10 },
+});
+
+// Request a byte range
+await MediaCache.requestRange({
+  cacheId,
+  sessionId,
+  start: 0,
+  end: 1024 * 1024,
+});
+
+// Check what's buffered
+const { ranges } = await MediaCache.getBufferedRanges({
+  cacheId,
+  key: 'hero-video',
+});
+
+// Clean up
+await MediaCache.destroyStreamingSession({ cacheId, sessionId });
+
+// Feed warming — register the entry + warm just the head, then forget the
+// session. A later session/player for the same key resumes from the cached head.
+await MediaCache.prefetchStream({
+  cacheId,
+  key: 'feed-item-1',
+  url: 'https://cdn.example.com/feed-1.mp4',
+  options: {
+    prefetchBytes: 1024 * 1024,      // ~1 MB head (or `prefetchSeconds: 3`)
+    strategy: 'stale-while-revalidate',
+    tags: ['feed'],
+  },
+});
+```
+
+### Video: `<media-cache-player>` (two tiers)
+
+The packaged player is the `<media-cache-player>` web component. It has two
+tiers, selected via the `playback-mode` attribute — mirroring React Native's
+`<CachedVideo>` / `<StreamingVideo>` and Flutter's `CachedVideoPlayerController`:
+
+**Both tiers play through the native overlay player** (ExoPlayer / AVPlayer)
+hole-punched behind/above the WebView — not an in-WebView `<video>` — for
+performance and correct z-stacking. The only difference is what feeds the
+native player:
+
+| `playback-mode` | Tier | What happens |
+|---|---|---|
+| `"stream"` (default) | stream-while-cache | Native overlay player fed by the cache `MediaCacheDataSource` / resource loader — plays progressively while downloading. On web (no native layer), `cache.stream()` drives an embedded `<video>` (MSE or Service-Worker serve-and-fill). |
+| `"download"` | download-then-play | Runs `cache.get()` to fully download the file first, then hands the finished local file to the **same native overlay player** with no cache data source / resource loader in the playback path. Decoupled → instant/exact seek. On web (no native layer), the embedded `<video>` plays the local blob directly. |
+
+> Prefer a plain WebView `<video>` instead? Call `MediaCache.get(...)` yourself
+> and bind your own `<video src>` to `media.src` (blob URL on web;
+> `Capacitor.convertFileSrc(file://…)` on native). The packaged
+> `<media-cache-player>` is always native.
+
+```html
+<!-- streaming (default) -->
+<media-cache-player
+  url="https://cdn.example.com/hero.mp4"
+  cache-id="my-cache"
+  prefetch-strategy="progressive"
+  style="width: 100%; aspect-ratio: 16/9;"
+></media-cache-player>
+
+<!-- download-then-play (simple tier) -->
+<media-cache-player
+  url="https://cdn.example.com/hero.mp4"
+  cache-id="my-cache"
+  playback-mode="download"
+  style="width: 100%; aspect-ratio: 16/9;"
+></media-cache-player>
+
+<!-- streaming with full per-request cache options (ttl/tags/headers/priority/
+     retry/pinned) — makes the streamed video a first-class cache entry.
+     stream-options is a JSON string; resolve signed URLs in JS. -->
+<media-cache-player
+  url="https://cdn.example.com/hero.mp4"
+  cache-id="my-cache"
+  stream-options='{"ttl":3600,"tags":["feed"],"headers":{"Authorization":"Bearer …"}}'
+  eviction-granularity="chunk"
+  style="width: 100%; aspect-ratio: 16/9;"
+></media-cache-player>
+```
+
+Both tiers expose the same imperative surface and events:
+
+```typescript
+const el = document.querySelector('media-cache-player');
+await el.play();
+await el.pause();
+await el.seek(5000);           // ms
+await el.setFullscreen(true);
+el.addEventListener('player-update', (e) => console.log(e.detail)); // {currentTime, duration, isPlaying}
+el.addEventListener('player-error', (e) => console.error(e.detail.error));
+```
+
+#### Low-level player API
+
+For direct control (the component wraps these for both tiers):
+
+```typescript
+// Streaming tier — cache feeds the native player.
+const { playerId } = await MediaCache.createPlayer({
+  cacheId,
+  url: 'https://cdn.example.com/hero.mp4',
+  options: { downloadMode: 'progressive', fetchAheadSeconds: 10 },
+});
+
+// Download tier — fully fetch first, then play the local file natively.
+const media = await MediaCache.get({ cacheId, url: 'https://cdn.example.com/hero.mp4' });
+const { playerId: dlPlayerId } = await MediaCache.createPlayer({
+  cacheId,
+  url: 'https://cdn.example.com/hero.mp4', // stays the cache key
+  playbackMode: 'download',
+  localSrc: media.src,                     // resolved local file path
+});
+
+await MediaCache.playerSeek({ playerId, positionMs: 5000 });
+await MediaCache.playerPause({ playerId });
+await MediaCache.playerPlay({ playerId });
+await MediaCache.destroyPlayer({ playerId });
+```
+
+## API Reference
+
+### Lifecycle
+- `create(config)` → `{ cacheId }`
+- `destroy(cacheId)`
+
+### Cache Operations
+- `get(cacheId, url, options?)` → `CachedMedia`
+- `has(cacheId, key)` → `{ value: boolean }`
+- `release(cacheId, key)` — free the resources backing a resolved `src`.
+  **Web-only effect**: in a PWA without a Service Worker, `get()` returns a
+  `blob:` URL that pins the payload in memory until revoked; `release()`
+  revokes every blob URL minted for the key. On iOS/Android (`file://` src)
+  and in SW mode it's a no-op, so call it unconditionally when the consuming
+  element is done (the `watchMedia` watcher calls it from `destroy()`).
+  Caveat: the scope is per `(cacheId, key)` — releasing revokes blob URLs for
+  *all* live consumers of that key (already-decoded `<img>`s keep displaying;
+  new loads need a fresh `get()`). `destroy(cacheId)` sweeps all of them.
+- `invalidate(cacheId, key)`
+- `invalidateByTag(cacheId, tag)` → `{ count }`
+- `clear(cacheId)`
+
+### Stats & Metrics
+- `getStats(cacheId)` → `CacheStats`
+- `getMetrics(cacheId)` → `CacheMetrics`
+- `resetMetrics(cacheId)`
+
+### Downloads
+- `enqueueDownload(cacheId, key, url, options?)`
+- `cancelDownload(cacheId, key)`
+
+### Streaming
+- `createStreamingSession(cacheId, key, url, options?: StreamingSessionOptions)` → `{ sessionId }` — `options` is a single `StreamingSessionOptions` bundle that extends `GetOptions` (ttl/tags/headers/priority/retry/pinned/strategy → first-class streamed entry) and adds the streaming-only knobs `downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`, `videoStorageMode`, `evictionGranularity`. Signed-URL resolution runs in JS (pass the resolved url).
+- `destroyStreamingSession(cacheId, sessionId)`
+- `requestRange(cacheId, sessionId, start, end)`
+- `sessionPlayerIdle(cacheId, sessionId)`
+- `getBufferedRanges(cacheId, key)` → `{ ranges: ByteRange[] }`
+- `prefetchStream(cacheId, key, url, options?: StreamingSessionOptions)` — registers a first-class cache entry and warms just the head, then releases the session (web maps to `cache.stream()` without `attach()`). Head size comes from `options.prefetchBytes` (preferred) / `options.prefetchSeconds`.
+
+### Video player
+- `<media-cache-player>` web component — `playback-mode="stream"` (default) | `"download"`; both tiers play through the native overlay player; methods `play()`, `pause()`, `seek(ms)`, `setFullscreen(bool)`; events `player-update`, `player-error`. Streaming tier also accepts `stream-options` (JSON option bundle) + `eviction-granularity` (`"chunk"` | `"video"`) attributes.
+- Low-level: `createPlayer(cacheId, url, { playbackMode?, localSrc?, mimeType?, playerPosition?, options? })` → `{ playerId, cacheKey }` — `playbackMode: 'stream' | 'download'`, `localSrc` (the `get()`-resolved local file, required for `'download'`), and (streaming tier) a single `options: StreamingSessionOptions` bundle.
+- `playerPlay(playerId)` / `playerPause(playerId)`
+- `playerSeek(playerId, positionMs)`
+- `playerSetFullscreen(playerId, fullscreen)`
+- `destroyPlayer(playerId)`
+
+## Architecture
+
+```
+┌──────────────────────────────────────────────┐
+│  Ionic / Capacitor App (TypeScript)          │
+│  import { MediaCache } from                  │
+│    'media-cache-capacitor'                   │
+└──────────┬─────────┬──────────┬──────────────┘
+           │ Web     │ Android  │ iOS
+           ▼         ▼          ▼
+   ┌──────────┐ ┌─────────┐ ┌─────────┐
+   │ media-   │ │ media-  │ │ Media-  │
+   │ cache    │ │ cache-  │ │ CacheKit│
+   │ (npm)    │ │ android │ │ (Swift) │
+   └────┬─────┘ └────┬────┘ └────┬────┘
+        │ JS          │ JNI      │ C API
+        ▼             ▼          ▼
+   ┌──────────────────────────────────┐
+   │   libmediacache (C++ core)      │
+   │   TeeBuffer · RangeStore ·      │
+   │   DownloadManager · BlockingReader│
+   └──────────────────────────────────┘
+```
+
+On the web, the JS `media-cache` package handles everything in-browser (IndexedDB + MSE). On native platforms, the Capacitor plugin bridges to the same C++ core that powers the standalone Android and iOS SDKs.
+
+## Building
+
+```bash
+cd media-cache-capacitor
+npm install
+npm run build
+```
+
+For native development, open the test app in Android Studio or Xcode after `npx cap sync`.

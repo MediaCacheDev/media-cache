@@ -484,10 +484,35 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     eviction_->startBackgroundCleanup();
 }
 
+MediaCache::OpGuard::OpGuard(MediaCache& cache) : cache_(cache) {
+    std::lock_guard<std::mutex> lk(cache_.opsMutex_);
+    ++cache_.inflightOps_;
+}
+
+MediaCache::OpGuard::~OpGuard() {
+    {
+        std::lock_guard<std::mutex> lk(cache_.opsMutex_);
+        --cache_.inflightOps_;
+    }
+    cache_.opsCv_.notify_all();
+}
+
 MediaCache::~MediaCache() {
-    // Stop accepting new detached adaptive prefetch warms, then wait for the
-    // in-flight ones to finish — their member stores reference subsystems
-    // (composite_/store_/http) destroyed after this body returns.
+    // Barrier 1 — synchronous binding calls. A host may free this cache from
+    // one thread while another of its threads/queues is still inside a
+    // blocking public call (get/put/read/warm/...). Cancel in-flight
+    // downloads first so any leader parked on a fetch returns promptly, then
+    // wait for every in-flight synchronous op to leave before we start
+    // destroying subsystems out from under it.
+    downloads_->cancelAll();
+    {
+        std::unique_lock<std::mutex> lk(opsMutex_);
+        opsCv_.wait(lk, [this] { return inflightOps_ == 0; });
+    }
+    // Barrier 2 — detached prefetch (`getAsync`) worker threads.
+    strategy_->stopAsync();
+    // Barrier 3 — detached adaptive prefetch warms; their member stores
+    // reference subsystems (composite_/store_/http) destroyed after this body.
     {
         std::unique_lock<std::mutex> lk(warmMutex_);
         shuttingDownWarms_ = true;
@@ -506,6 +531,7 @@ std::string MediaCache::resolveCacheKey(const std::string& url, const GetOptions
 }
 
 GetResult MediaCache::get(const std::string& url, const GetOptions& opts) {
+    OpGuard _op(*this);
     auto result = strategy_->get(url, opts);
     if (opts.pinned && result.error.empty()) {
         pin(result.key);
@@ -614,6 +640,7 @@ std::string MediaCache::resolvePutKey(const std::string& urlOrEmpty,
 std::string MediaCache::put(const std::string& urlOrEmpty,
                             const uint8_t* data, size_t size,
                             const GetOptions& opts) {
+    OpGuard _op(*this);
     auto key = resolvePutKey(urlOrEmpty, opts);
     if (key.empty()) return std::string{};
 
@@ -641,6 +668,7 @@ std::string MediaCache::putFromPath(const std::string& urlOrEmpty,
                                     const std::string& srcPath,
                                     const GetOptions& opts,
                                     bool move) {
+    OpGuard _op(*this);
     auto key = resolvePutKey(urlOrEmpty, opts);
     if (key.empty()) return std::string{};
     if (srcPath.empty()) return std::string{};
@@ -679,6 +707,7 @@ std::string MediaCache::putFromPath(const std::string& urlOrEmpty,
 }
 
 bool MediaCache::has(const std::string& key) {
+    OpGuard _op(*this);
     return index_->has(key);
 }
 
@@ -874,6 +903,7 @@ void MediaCache::prefetchStream(const std::string& key, const std::string& url,
                                 int64_t bytes, int64_t seconds,
                                 StreamingConfig config, int variantPreference,
                                 int64_t maxBitrate) {
+    OpGuard _op(*this);
     // Explicit verb args win over anything carried on the config bundle.
     if (bytes > 0) config.prefetchBytes = bytes;
     if (seconds > 0) config.prefetchSeconds = seconds;
@@ -1392,6 +1422,7 @@ MediaCache::WarmSectionResult MediaCache::warmVideoSection(
 MediaCache::WarmSectionResult MediaCache::warmVideoSection(
     VideoMemberStore& store, const std::string& manifestUrl, double fromSec,
     double toSec, VariantSelector variant) {
+    OpGuard _op(*this);
     WarmSectionResult result;
 
     // The master manifest establishes the single parent key and is itself a

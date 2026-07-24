@@ -1,7 +1,7 @@
 // Minimal Gradle root for SDK-only tasks (publishing the AAR to mavenLocal,
 // running the SDK's own instrumented test suite). Test apps are NOT included
 // here — each test app has its own Gradle root and consumes the published
-// AAR from mavenLocal (`com.mediacache:mediacache-android:1.0.0`), exactly
+// AAR from mavenLocal (`dev.mediacache:media-cache:1.0.0`), exactly
 // like a downstream user would after the package is released.
 pluginManagement {
     repositories {
@@ -20,4 +20,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "media-cache-sdk"
-include(':mediacache-android')
+include(':media-cache-android')
+project(':media-cache-android').projectDir = file('media-cache-android')

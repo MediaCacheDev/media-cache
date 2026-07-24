@@ -3,7 +3,7 @@
  *
  * Only the selected platform's TOP-LEVEL package(s) offer a version choice —
  * installing e.g. media-cache-react-native pins the media-cache /
- * mediacache-android / MediaCacheKit versions its release declared, so those
+ * media-cache-android / MediaCacheKit versions its release declared, so those
  * appear in a read-only, expandable "dependencies" tree under the version
  * list (nested: MediaCacheKit → CMediaCache). Most platforms have one top
  * package; Flutter has two independent installables, and family selections
@@ -129,7 +129,7 @@ export default function VersionDropdownNavbarItem({
         <li
           className="mc-version-columns"
           // fit-content: each column occupies only what its content needs
-          // (media-cache is narrow, flutter_cached_video_player wide), capped
+          // (media-cache is narrow, media_cache_video_player wide), capped
           // at 14rem after which text wraps at word boundaries. Below the cap
           // a column can't shrink under its longest unbroken token, so when
           // the sum still doesn't fit, the menu scrolls horizontally.

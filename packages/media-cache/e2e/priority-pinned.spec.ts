@@ -9,7 +9,7 @@ import { test, expect, type Page } from "@playwright/test";
  *   - `test-app-rn/e2e/cache-integration.test.ts` (Detox)
  *   - `test-app-ionic/.maestro/57-/58-` (Maestro)
  *   - `MediaCacheKit/Tests/.../MediaCacheTests.swift` (XCTest)
- *   - `mediacache-android/.../MediaCacheInstrumentedTest.kt` (Espresso)
+ *   - `media-cache-android/.../MediaCacheInstrumentedTest.kt` (Espresso)
  *   - `test-app-flutter/integration_test/get_options_test.dart`
  *
  * The web/JS engine's `DownloadQueue` (`src/queue.ts`) sorts by the same

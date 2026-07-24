@@ -9,7 +9,7 @@ import {
   IonChip,
 } from '@ionic/react';
 import { Capacitor } from '@capacitor/core';
-import { MediaCache } from 'capacitor-media-cache';
+import { MediaCache } from 'media-cache-capacitor';
 import type {
   CacheStats,
   ByteRange,
@@ -17,7 +17,7 @@ import type {
   VideoPlaybackEvent,
   VideoCacheProgressEvent,
   StreamingSessionOptions,
-} from 'capacitor-media-cache';
+} from 'media-cache-capacitor';
 import { mapBytesToTimeline } from 'media-cache/video';
 import { useCacheId } from '../App';
 import {
@@ -223,7 +223,7 @@ const VideoPage: React.FC = () => {
       const options: StreamingSessionOptions = { cacheKey };
       if (adaptive) {
         if (asset.format) options.format = asset.format;
-        // `bitrate` is newer than the published capacitor-media-cache types on
+        // `bitrate` is newer than the published media-cache-capacitor types on
         // some installs — cast so the forwarded knob stays strict-clean here and
         // is a no-op on builds whose native layer doesn't read it yet.
         if (bitrate !== 'auto') {

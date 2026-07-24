@@ -14,7 +14,7 @@ if (isNewArchEnabled) {
 }
 
 android {
-    namespace "com.mediacache.reactnative"
+    namespace "dev.mediacache.reactnative"
     compileSdk safeExtGet('compileSdkVersion', 34)
 
     defaultConfig {
@@ -33,11 +33,11 @@ android {
         // The JSI write-bytes installer (`cpp/JSIWriteBytesInstaller.cpp`)
         // calls `mediacache::MediaCache::put(...)` directly from the JS
         // thread, so the JNI library needs to link against the C++ core
-        // shipped inside the `mediacache-android` AAR. Prefab is the
+        // shipped inside the `media-cache-android` AAR. Prefab is the
         // AGP-blessed mechanism: AAR exposes `mediacache_jni` (see the
         // `prefab { mediacache_jni { headers '../libmediacache/include' } }`
-        // block in `mediacache-android/build.gradle`), and we consume it
-        // here with `find_package(mediacache-android REQUIRED CONFIG)`
+        // block in `media-cache-android/build.gradle`), and we consume it
+        // here with `find_package(media-cache-android REQUIRED CONFIG)`
         // inside `src/main/jni/CMakeLists.txt`.
         prefab true
     }
@@ -72,7 +72,7 @@ dependencies {
     // Resolved from mavenLocal() (staged by `make build-aar`) in dev, and
     // from the public Maven repo once the SDK is released. Same coord
     // either way — the bridge module doesn't care where it came from.
-    implementation 'com.mediacache:mediacache-android:1.0.0'
+    implementation 'dev.mediacache:media-cache:1.0.0'
     implementation "androidx.media3:media3-exoplayer:1.2.1"
     // HLS/DASH manifest parsing for DefaultMediaSourceFactory when the view
     // routes adaptive streams through videoMemberDataSourceFactory. Must match

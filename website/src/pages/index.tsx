@@ -13,7 +13,7 @@ const PLATFORMS: Array<{ label: string; to: string; blurb: string }> = [
   { label: "Flutter", to: "/docs/getting-started/quick-start?platform=flutter", blurb: "C++ core over FFI, plus a cache-backed video_player fork" },
   { label: "Ionic / Capacitor", to: "/docs/getting-started/quick-start?platform=ionic", blurb: "Web plugin on the JS core, native plugins on the C++ core" },
   { label: "iOS", to: "/docs/getting-started/quick-start?platform=ios", blurb: "MediaCacheKit — Swift API with AVPlayer integration" },
-  { label: "Android", to: "/docs/getting-started/quick-start?platform=android", blurb: "mediacache-android — Kotlin API with ExoPlayer integration" },
+  { label: "Android", to: "/docs/getting-started/quick-start?platform=android", blurb: "media-cache-android — Kotlin API with ExoPlayer integration" },
   { label: "C++ / Desktop", to: "/docs/getting-started/quick-start?platform=desktop", blurb: "libmediacache — C++17 core with a stable C ABI" },
 ];
 

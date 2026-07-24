@@ -2,7 +2,7 @@ import AVFoundation
 import CMediaCache
 import os.log
 
-private let log = OSLog(subsystem: "com.mediacache", category: "ResourceLoader")
+private let log = OSLog(subsystem: "dev.mediacache", category: "ResourceLoader")
 
 /// Controls whether the entire file is downloaded eagerly or only the ranges
 /// requested by AVPlayer.
@@ -30,7 +30,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
     /// UTI content type reported to AVFoundation (e.g. `"public.mpeg-4"`).
     public var contentType: String
 
-    private let resolveOnce = DispatchQueue(label: "com.mediacache.resolve")
+    private let resolveOnce = DispatchQueue(label: "dev.mediacache.resolve")
     private var contentLengthResolved = false
     private var fullDownloadStarted = false
     private var teeResized = false

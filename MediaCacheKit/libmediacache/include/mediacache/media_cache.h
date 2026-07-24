@@ -616,6 +616,32 @@ private:
     int inflightPrefetchWarms_ = 0;
     bool shuttingDownWarms_ = false;
 
+    // ── Synchronous-operation teardown barrier ─────────────────────────────
+    // Binding layers (RN / Flutter / Capacitor on Android + iOS, and the C
+    // ABI) routinely call get() / put() / has() / readBlocking() /
+    // warmVideoSection() / prefetchStream() on their own worker threads or GCD
+    // queues while holding only a raw pointer to this cache. If the host frees
+    // the cache (delete / destroyCache / dictionary drop) while such a call is
+    // still on the wire, the native call dereferences freed subsystems — a
+    // use-after-free (the crash the Android Kotlin `backgroundJob` drain
+    // fixed, here at the shared-core layer so every binding is covered).
+    // `inflightOps_` counts in-flight synchronous public calls; `~MediaCache`
+    // cancels downloads (to unblock any leader parked on a fetch) and waits
+    // for the count to reach zero before tearing subsystems down.
+    std::mutex opsMutex_;
+    std::condition_variable opsCv_;
+    int inflightOps_ = 0;
+    // RAII counter for the barrier above — one instance per guarded method.
+    class OpGuard {
+    public:
+        explicit OpGuard(MediaCache& cache);
+        ~OpGuard();
+        OpGuard(const OpGuard&) = delete;
+        OpGuard& operator=(const OpGuard&) = delete;
+    private:
+        MediaCache& cache_;
+    };
+
     std::unique_ptr<CachePluginRegistry> pluginRegistry_;
     std::unique_ptr<EventEmitter> events_;
     std::unique_ptr<CacheIndex> index_;

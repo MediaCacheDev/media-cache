@@ -27,7 +27,7 @@
       <dict>
         <key>CFBundleURLSchemes</key>
         <array>
-          <string>com.mediacache.demo.rn.ios</string>
+          <string>dev.mediacache.demo.rn.ios</string>
           <string>mctestrn</string>
         </array>
       </dict>

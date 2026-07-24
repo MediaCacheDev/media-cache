@@ -247,8 +247,8 @@ echo "📄  Flat header copy → $HEADERS_OUT ($header_count headers)"
 # ─── 6. Publish to local CocoaPods spec repo (mavenLocal for iOS) ─────
 #
 # This is the linchpin of the "transitive install" UX. The hybrid SDK
-# podspecs (media-cache-react-native, flutter_media_cache,
-# CapacitorMediaCache) declare `s.dependency 'MediaCacheKit'` — same as
+# podspecs (media-cache-react-native, media_cache,
+# MediaCacheCapacitor) declare `s.dependency 'MediaCacheKit'` — same as
 # they'd do if MediaCacheKit were published on CocoaPods trunk. For
 # local dev we mirror trunk by running our own private spec repo at
 # ~/.cocoapods/repos/media-cache-local/ (a git-backed directory, just

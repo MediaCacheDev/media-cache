@@ -8,5 +8,5 @@ project(':capacitor-app').projectDir = new File('../node_modules/@capacitor/app/
 include ':capacitor-filesystem'
 project(':capacitor-filesystem').projectDir = new File('../node_modules/@capacitor/filesystem/android')
 
-include ':capacitor-media-cache'
-project(':capacitor-media-cache').projectDir = new File('../node_modules/capacitor-media-cache/android')
+include ':media-cache-capacitor'
+project(':media-cache-capacitor').projectDir = new File('../node_modules/media-cache-capacitor/android')

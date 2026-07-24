@@ -1,0 +1,56 @@
+group = "dev.mediacache.flutter"
+version = "1.0"
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath("com.android.tools.build:gradle:8.1.0")
+    }
+}
+
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+        // Consume the published media-cache-android AAR from ~/.m2.
+        mavenLocal()
+    }
+}
+
+apply plugin: "com.android.library"
+apply plugin: "kotlin-android"
+
+android {
+    namespace = "dev.mediacache.flutter"
+    compileSdk = 34
+
+    defaultConfig {
+        minSdk = 24
+    }
+
+    sourceSets {
+        main {
+            kotlin.srcDirs += "src/main/kotlin"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+dependencies {
+    // Resolved from mavenLocal() (staged by `make build-aar`) during dev,
+    // and from the public Maven repo after the SDK is released. The bridge
+    // plugin doesn't care where the AAR comes from — only that the coord
+    // resolves to a valid `dev.mediacache:media-cache:1.0.0` AAR.
+    implementation 'dev.mediacache:media-cache:1.0.0'
+}

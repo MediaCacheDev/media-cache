@@ -13,8 +13,8 @@ dependencies:
   # to redirect resolution to the local unpub registry (which proxies
   # to pub.dev for anything else). Public flow needs no env var.
   # See `make pub-get-local` for the dev convenience target.
-  flutter_media_cache: ^1.0.0
-  flutter_cached_video_player: ^2.0.0
+  media_cache: ^1.0.0
+  media_cache_video_player: ^2.0.0
   path_provider: ^2.1.0
 dev_dependencies:
   flutter_test:

@@ -2,10 +2,10 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 android {
-    namespace "com.mediacache.demo.ionic.android"
+    namespace "dev.mediacache.demo.ionic.android"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.mediacache.demo.ionic.android"
+        applicationId "dev.mediacache.demo.ionic.android"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -19,7 +19,7 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags '-std=c++17'
-                // Must match :mediacache-android's STL (shared) — its prefab
+                // Must match :media-cache-android's STL (shared) — its prefab
                 // metadata rejects static libc++ consumers.
                 arguments '-DANDROID_STL=c++_shared'
             }
@@ -40,8 +40,8 @@ android {
         jvmTarget = '17'
     }
 
-    // Consume the prefab module published by :mediacache-android (see
-    // mediacache-android/build.gradle → `prefabPublishing`).
+    // Consume the prefab module published by :media-cache-android (see
+    // media-cache-android/build.gradle → `prefabPublishing`).
     buildFeatures {
         prefab true
     }
@@ -55,7 +55,7 @@ android {
 
     packaging {
         jniLibs {
-            // libc++_shared.so ships from :mediacache-android and from our
+            // libc++_shared.so ships from :media-cache-android and from our
             // own libtester_plugins.so build. They're bit-identical; pick
             // one copy rather than failing the merge task.
             pickFirsts += '**/libc++_shared.so'
@@ -76,9 +76,9 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     // Consume the published AAR directly so AGP extracts the prefab module
-    // before externalNativeBuild configures. :capacitor-media-cache pulls
+    // before externalNativeBuild configures. :media-cache-capacitor pulls
     // in the same coord transitively; declaring it here is explicit.
-    implementation 'com.mediacache:mediacache-android:1.0.0'
+    implementation 'dev.mediacache:media-cache:1.0.0'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
