@@ -394,7 +394,6 @@ async function assertRequestsSettled(prefix: string, ms = 1500): Promise<boolean
  * `packages/media-cache/e2e/video-prefetch.spec.ts`). */
 type PrefetchCache = {
   prefetchStream?: (
-    key: string,
     url: string,
     opts?: Record<string, unknown>,
   ) => Promise<void>;
@@ -5276,8 +5275,10 @@ export function TestRunnerScreen() {
           const key = 'v5-3';
           const url = assetUrl(id);
           const fileBytes = VIDEO_ASSETS[id].bytes ?? 0;
-          // No per-call opts → the session inherits the cache-level default.
-          await cache.prefetchStream?.(key, url);
+          // No per-call prefetch opts → the session inherits the cache-level
+          // default. Only the cacheKey is supplied (it's not a prefetch opt, so
+          // prefetchBytes still falls back to config_.videoPrefetch).
+          await cache.prefetchStream?.(url, { cacheKey: key });
           const cached = await waitCachedBytes(cache, key, TARGET);
           const ranges = (await cache.getBufferedRanges?.(key)) ?? [];
           const settled = await assertRequestsSettled(mediaPath(id));
