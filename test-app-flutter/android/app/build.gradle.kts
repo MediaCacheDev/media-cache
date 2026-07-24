@@ -20,7 +20,7 @@ android {
     }
 
     // Consume the prefab module published by :media-cache-android so that
-    // `find_package(media-cache-android CONFIG)` in our CMakeLists resolves.
+    // `find_package(media-cache CONFIG)` in our CMakeLists resolves.
     buildFeatures {
         prefab = true
     }

@@ -263,7 +263,7 @@ git add \
   media_cache_video_player/pubspec.yaml \
   media_cache_video_player_android/pubspec.yaml \
   media_cache_video_player_avfoundation/pubspec.yaml \
-  media-cache-android/build.gradle \
+  android/media-cache/build.gradle \
   js/core/package.json \
   js/react-native/package.json \
   js/capacitor/package.json \
@@ -414,5 +414,5 @@ echo ""
 echo "  Next:"
 echo "    • CocoaPods:  pod trunk push CMediaCache.podspec && pod trunk push MediaCacheKit.podspec"
 echo "    • npm:        cd js/core && npm publish"
-echo "    • Maven:      ./gradlew :media-cache-android:publishToMavenCentral"
+echo "    • Maven:      ./gradlew :media-cache:publishToMavenCentral"
 echo "══════════════════════════════════════════════════════════════"

@@ -13,7 +13,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # resolves with no extra include paths, and the resulting
 # libtester_plugins.so dynamic-links against the same JNI binary that
 # owns the singleton plugin factory registry.
-find_package(media-cache-android REQUIRED CONFIG)
+find_package(media-cache REQUIRED CONFIG)
 
 add_library(tester_plugins SHARED
     demo_plugins.cpp
@@ -22,7 +22,7 @@ add_library(tester_plugins SHARED
 )
 
 target_link_libraries(tester_plugins PRIVATE
-    media-cache-android::mediacache_jni
+    media-cache::mediacache_jni
     log
 )
 

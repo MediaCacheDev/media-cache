@@ -37,7 +37,7 @@ android {
         // AGP-blessed mechanism: AAR exposes `mediacache_jni` (see the
         // `prefab { mediacache_jni { headers '../libmediacache/include' } }`
         // block in `media-cache-android/build.gradle`), and we consume it
-        // here with `find_package(media-cache-android REQUIRED CONFIG)`
+        // here with `find_package(media-cache REQUIRED CONFIG)`
         // inside `src/main/jni/CMakeLists.txt`.
         prefab true
     }

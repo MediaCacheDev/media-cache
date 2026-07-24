@@ -27,7 +27,7 @@
 #   media_cache_video_player/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_VERSION
 #   media_cache_video_player_android/pubspec.yaml                       ← MEDIA_CACHE_VIDEO_PLAYER_ANDROID_VERSION
 #   media_cache_video_player_avfoundation/pubspec.yaml                  ← MEDIA_CACHE_VIDEO_PLAYER_AVFOUNDATION_VERSION
-#   media-cache-android/build.gradle                                ← MEDIA_CACHE_NATIVE_VERSION
+#   android/media-cache/build.gradle                                ← MEDIA_CACHE_NATIVE_VERSION
 #   js/core/package.json                              ← MEDIA_CACHE_JS_VERSION
 #   js/react-native/package.json                          ← MEDIA_CACHE_RN_VERSION
 #   js/capacitor/package.json                             ← MEDIA_CACHE_CAPACITOR_VERSION
@@ -232,7 +232,7 @@ bump_pubspec "media_cache_video_player_avfoundation/pubspec.yaml" \
 
 # ── 4. Android Gradle module ─────────────────────────────────────────
 
-write_inplace "media-cache-android/build.gradle" \
+write_inplace "android/media-cache/build.gradle" \
   "Gradle version → $MEDIA_CACHE_NATIVE_VERSION" \
   "^version = '$MEDIA_CACHE_NATIVE_VERSION'$" \
   "s|^version = '.*'\$|version = '$MEDIA_CACHE_NATIVE_VERSION'|"

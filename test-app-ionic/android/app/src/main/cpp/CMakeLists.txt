@@ -8,10 +8,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # `mediacache/*.h` plugin headers) inside its published AAR (see
 # media-cache-android/build.gradle → `prefabPublishing`). AGP extracts the
 # module from the AAR before externalNativeBuild configures, so
-# `find_package(media-cache-android CONFIG)` resolves cleanly — no
+# `find_package(media-cache CONFIG)` resolves cleanly — no
 # task-ordering race because the AAR is immutable and was pre-built by
 # `make build-aar` before any app Gradle build started.
-find_package(media-cache-android REQUIRED CONFIG)
+find_package(media-cache REQUIRED CONFIG)
 
 add_library(tester_plugins SHARED
     demo_plugins.cpp
@@ -19,7 +19,7 @@ add_library(tester_plugins SHARED
     demo_plugin_counters_jni.cpp)
 
 target_link_libraries(tester_plugins PRIVATE
-    media-cache-android::mediacache_jni
+    media-cache::mediacache_jni
     log)
 
 # ── Example SQLite storage/index adapter (design §11.4) ──────────────────────

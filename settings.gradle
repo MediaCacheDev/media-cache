@@ -20,5 +20,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "media-cache-sdk"
-include(':media-cache-android')
-project(':media-cache-android').projectDir = file('media-cache-android')
+include(':media-cache')
+project(':media-cache').projectDir = file('android/media-cache')

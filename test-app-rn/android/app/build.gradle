@@ -121,7 +121,7 @@ android {
 
     buildFeatures {
         // Consume prefab metadata from :media-cache-android (so
-        // find_package(media-cache-android) resolves + libtester_plugins.so
+        // find_package(media-cache) resolves + libtester_plugins.so
         // can dynamically link against libmediacache_jni.so).
         prefab true
     }

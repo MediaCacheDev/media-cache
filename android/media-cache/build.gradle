@@ -12,7 +12,7 @@ plugins {
 }
 
 // Coordinate for downstream consumers. Published to the user's local Maven
-// repo via `./gradlew :media-cache-android:publishToMavenLocal`
+// repo via `./gradlew :media-cache:publishToMavenLocal`
 // (invoked by `make build-aar`). Consumers then resolve the AAR as a normal
 // Maven dep — identical to how they'll pick up the package after it's
 // released publicly. Shipping a pre-built AAR also sidesteps the prefab /
@@ -58,16 +58,16 @@ android {
     // the Kotlin / Swift module surface.
     //
     // Consumers opt in with `buildFeatures { prefab = true }` and then
-    // `find_package(media-cache-android REQUIRED CONFIG)` inside their own
+    // `find_package(media-cache REQUIRED CONFIG)` inside their own
     // CMakeLists.txt, after which they can `#include <mediacache/cache_plugin.h>`
-    // and link against `media-cache-android::mediacache_jni`.
+    // and link against `media-cache::mediacache_jni`.
     buildFeatures {
         prefabPublishing true
     }
 
     prefab {
         mediacache_jni {
-            headers '../native/libmediacache/include'
+            headers '../../native/libmediacache/include'
         }
     }
 
@@ -160,7 +160,7 @@ mavenPublishing {
         // to the Android subfolder of the monorepo so users land on the
         // Android-specific README.
         inceptionYear = '2026'
-        url = 'https://github.com/danielkpl2/media-cache/tree/main/media-cache-android'
+        url = 'https://github.com/danielkpl2/media-cache/tree/main/android/media-cache'
         licenses {
             license {
                 name = 'MIT'

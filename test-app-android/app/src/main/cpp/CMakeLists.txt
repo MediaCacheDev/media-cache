@@ -9,9 +9,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 #   - media-cache-android/build.gradle   → buildFeatures { prefabPublishing true } + prefab { mediacache_jni { … } }
 #   - test-app-android/app/build.gradle.kts → buildFeatures { prefab = true }
 #
-# After find_package, the imported target `media-cache-android::mediacache_jni`
+# After find_package, the imported target `media-cache::mediacache_jni`
 # exposes include dirs + the .so to link against.
-find_package(media-cache-android REQUIRED CONFIG)
+find_package(media-cache REQUIRED CONFIG)
 
 # Shared plugin code lives at repo-root `tester-plugins/` and is symlinked
 # into this directory so every tester app (iOS / Android / RN / Flutter /
@@ -24,7 +24,7 @@ add_library(tester_plugins SHARED
 )
 
 target_link_libraries(tester_plugins PRIVATE
-    media-cache-android::mediacache_jni
+    media-cache::mediacache_jni
     log
 )
 

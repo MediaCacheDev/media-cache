@@ -44,10 +44,10 @@ test-app-ios/MediaCacheDemo.xcodeproj/
 test-app-ios/DerivedData/
 
 # Android
-media-cache-android/build/
-media-cache-android/.cxx/
-media-cache-android/.gradle/
-media-cache-android/local.properties
+android/media-cache/build/
+android/media-cache/.cxx/
+android/media-cache/.gradle/
+android/media-cache/local.properties
 test-app-android/build/
 test-app-android/app/build/
 test-app-android/app/.cxx/

@@ -28,7 +28,7 @@ include("${REACT_ANDROID_DIR}/cmake-utils/ReactNative-application.cmake")
 # explicitly at test setup by `System.loadLibrary("tester_plugins")` in
 # `DemoPluginCountersModule`. Not needed for production apps.
 # ─────────────────────────────────────────────────────────────────────────────
-find_package(media-cache-android REQUIRED CONFIG)
+find_package(media-cache REQUIRED CONFIG)
 
 add_library(tester_plugins SHARED
     ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/demo_plugins.cpp
@@ -39,7 +39,7 @@ target_include_directories(tester_plugins PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../cpp)
 
 target_link_libraries(tester_plugins PRIVATE
-    media-cache-android::mediacache_jni
+    media-cache::mediacache_jni
     log)
 
 # ── Example SQLite storage/index adapter (design §11.4) ──────────────────────

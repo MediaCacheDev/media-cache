@@ -438,11 +438,11 @@ AAR_PATH := $(HOME)/.m2/repository/dev/mediacache/media-cache/1.0.0/media-cache-
 
 build-aar:
 	@if [ -f "$(AAR_PATH)" ] && \
-	   [ -z "$$(find native/libmediacache/src native/libmediacache/include media-cache-android/src media-cache-android/build.gradle media-cache-android/CMakeLists.txt build.gradle settings.gradle -newer $(AAR_PATH) 2>/dev/null | head -1)" ]; then \
+	   [ -z "$$(find native/libmediacache/src native/libmediacache/include android/media-cache/src android/media-cache/build.gradle android/media-cache/CMakeLists.txt build.gradle settings.gradle -newer $(AAR_PATH) 2>/dev/null | head -1)" ]; then \
 		echo "✅ media-cache-android AAR up-to-date → $(AAR_PATH)"; \
 	else \
 		echo "📦 Building & publishing media-cache-android AAR → mavenLocal (dev.mediacache:media-cache:1.0.0)..."; \
-		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache-android:publishToMavenLocal -q; \
+		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache:publishToMavenLocal -q; \
 		echo "✅ $(AAR_PATH)"; \
 	fi
 
@@ -673,7 +673,7 @@ clean-local-registries:
 #
 # versions.env (committed, repo root) is the source of truth. Edit it,
 # then run `make bump-versions` to propagate to Package.swift, the 4
-# podspecs, media-cache-android/build.gradle, the 4 pubspec.yamls, and
+# podspecs, android/media-cache/build.gradle, the 4 pubspec.yamls, and
 # the 3 package.jsons. CI guard: `make bump-versions ARGS=--check`.
 bump-versions:
 	./scripts/bump_versions.sh $(ARGS)
@@ -955,7 +955,7 @@ clean:
 	-rm -rf test-app-rn/android/.gradle test-app-rn/android/app/build test-app-rn/android/build test-app-rn/android/app/.cxx
 	-rm -rf test-app-android/.gradle test-app-android/app/build test-app-android/build
 	-rm -rf test-app-ionic/android/.gradle test-app-ionic/android/app/build test-app-ionic/android/capacitor-cordova-android-plugins/build
-	-rm -rf media-cache-android/build media-cache-android/.cxx
+	-rm -rf android/media-cache/build android/media-cache/.cxx
 	-rm -rf js/capacitor/android/build
 	@# Flutter
 	-rm -rf test-app-flutter/.dart_tool test-app-flutter/build
@@ -1058,8 +1058,8 @@ e2e-native-android: build-aar verify-tester-plugins ensure-android-emulator star
 	@# include media-cache-android as a subproject anymore — they consume the
 	@# AAR from mavenLocal just like downstream users will.
 	@$(QUIET) native-android-gradle -- \
-		bash -c "GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache-android:connectedDebugAndroidTest"
-	$(call android-test-summary,media-cache-android/build/outputs/androidTest-results/connected/debug)
+		bash -c "GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache:connectedDebugAndroidTest"
+	$(call android-test-summary,android/media-cache/build/outputs/androidTest-results/connected/debug)
 
 # ── Native ExoPlayer video playback E2E (test-app-android) ───
 # Real-decode playback suite (video-e2e-test-plan.md V1/V3/V4/V5) against the
@@ -1149,7 +1149,7 @@ e2e-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugin
 # install-test-app-ionic implies pack-core + pack-capacitor.
 
 e2e-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure-android-emulator start-test-server
-	@# No more `rm -rf media-cache-android/build` — with AAR consumption
+	@# No more `rm -rf android/media-cache/build` — with AAR consumption
 	@# every test app resolves the SDK through mavenLocal, so there's no
 	@# shared mutable `:media-cache-android` build dir to collide on.
 	@$(QUIET) ionic-android-assemble -- \

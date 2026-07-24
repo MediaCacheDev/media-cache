@@ -23,7 +23,7 @@ file(GLOB LIB_SHARED_CPP_SRCS CONFIGURE_DEPENDS ${LIB_SHARED_CPP_DIR}/*.cpp)
 # `media-cache-android` AAR (prefab `mediacache_jni`). Same mechanism the
 # tester apps use; matches how iOS gets the symbols via the
 # `MediaCacheKit` / `CMediaCache` framework dependency in the podspec.
-find_package(media-cache-android REQUIRED CONFIG)
+find_package(media-cache REQUIRED CONFIG)
 
 add_library(
   ${LIB_TARGET_NAME}
@@ -48,7 +48,7 @@ if (REACTNATIVE_MERGED_SO)
     fbjni
     jsi
     reactnative
-    media-cache-android::mediacache_jni
+    media-cache::mediacache_jni
   )
 else()
   target_link_libraries(
@@ -69,7 +69,7 @@ else()
     rrc_view
     turbomodulejsijni
     yoga
-    media-cache-android::mediacache_jni
+    media-cache::mediacache_jni
   )
 endif()
 

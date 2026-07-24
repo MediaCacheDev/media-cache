@@ -13,7 +13,7 @@
 #  1. Verifies the build is reproducible from a clean tree.
 #  2. Verifies env-var-based credentials + signing material are present.
 #  3. Bumps versions (delegates to scripts/bump_versions.sh).
-#  4. Runs `./gradlew :media-cache-android:publishAndReleaseToMavenCentral`
+#  4. Runs `./gradlew :media-cache:publishAndReleaseToMavenCentral`
 #     — the Vanniktech plugin's all-in-one task. It:
 #       (a) builds AAR + sources jar + javadoc jar,
 #       (b) GPG-signs every artifact,
@@ -47,7 +47,7 @@
 #    (b) Switch to a `io.github.danielkpl2` namespace (no DNS
 #        verification needed — Sonatype just confirms you own the
 #        GitHub username `danielkpl2`). If choosing this path, edit
-#        media-cache-android/build.gradle to change the coordinates +
+#        android/media-cache/build.gradle to change the coordinates +
 #        update the package coordinates in README.md and dependent
 #        projects' `implementation '…'` lines.
 #
@@ -180,7 +180,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo ""
   echo "🟡  --dry-run: building, signing, but NOT uploading."
   echo "   This catches POM/sources/javadoc/signature issues before they hit Sonatype."
-  ./gradlew :media-cache-android:publishAllPublicationsToMavenLocal --console=plain
+  ./gradlew :media-cache:publishAllPublicationsToMavenLocal --console=plain
   echo ""
   echo "🟡  Artifacts in ~/.m2/repository/dev/mediacache/media-cache/$VERSION/:"
   ls -la "$HOME/.m2/repository/dev/mediacache/media-cache/$VERSION/" 2>/dev/null || true
@@ -194,7 +194,7 @@ echo "    validation poll, and auto-release in one go — typical 60–180 s.)"
 echo ""
 
 ./gradlew \
-  :media-cache-android:publishAndReleaseToMavenCentral \
+  :media-cache:publishAndReleaseToMavenCentral \
   --no-configuration-cache \
   --console=plain
 
@@ -216,13 +216,13 @@ if [ "$WAIT_FOR_INDEX" -eq 0 ]; then
   echo ""
   echo "🟡  --no-wait: skipping search-index poll. The artifact is live in"
   echo "   the Maven repo immediately — only the search index lags."
-  echo "   Verify with:  curl -fI https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/$VERSION/media-cache-android-$VERSION.aar"
+  echo "   Verify with:  curl -fI https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/$VERSION/media-cache-.aar"
   exit 0
 fi
 
 echo ""
 echo "⏳  Polling Maven Central repo for the new version (typically <2 min after release)..."
-ARTIFACT_URL="https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/$VERSION/media-cache-android-$VERSION.aar"
+ARTIFACT_URL="https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/$VERSION/media-cache-.aar"
 attempt=1
 max_attempts=30   # 30 × 10 s = 5 min
 while [ "$attempt" -le "$max_attempts" ]; do
@@ -251,7 +251,7 @@ echo "════════════════════════�
 echo "  dev.mediacache:media-cache:$VERSION published"
 echo "──────────────────────────────────────────────────────────────"
 echo "  Maven repo:    $ARTIFACT_URL"
-echo "  Search index:  https://search.maven.org/artifact/dev.mediacache/media-cache-android/$VERSION/aar  (lags ~15-60 min)"
+echo "  Search index:  https://search.maven.org/artifact/dev.mediacache/media-cache/$VERSION/aar  (lags ~15-60 min)"
 echo ""
 echo "  Consumer install:"
 echo "    repositories { mavenCentral() }"
