@@ -229,7 +229,7 @@ coverage-cpp:
 
 coverage-swift: sync-cpp
 	@mkdir -p coverage/swift
-	@cd MediaCacheKit && \
+	@cd apple/MediaCacheKit && \
 	swift test --enable-code-coverage 2>&1 | tail -5 && \
 	profdata=$$(find .build -name 'default.profdata' 2>/dev/null | head -1) && \
 	builddir=$$(echo "$$profdata" | sed 's|/codecov/default.profdata$$||') && \
@@ -471,7 +471,7 @@ build-xcframework:
 	   [ -f "dist/CMediaCache.xcframework/Info.plist" ] && \
 	   [ -f "dist/MediaCacheKit.xcframework/Info.plist" ] && \
 	   [ -z "$$(find native/libmediacache/src native/libmediacache/include \
-	                  MediaCacheKit/Sources MediaCacheKit/Package.swift \
+	                  apple/MediaCacheKit/Sources apple/MediaCacheKit/Package.swift \
 	                  scripts/build_xcframework.sh scripts/xcframework.project.yml \
 	                  -newer $(XCFRAMEWORK_STAMP) 2>/dev/null | head -1)" ]; then \
 		echo "✅ iOS xcframeworks up-to-date → dist/ + $(COCOAPODS_LOCAL_REPO)"; \
@@ -570,7 +570,7 @@ publish-pub:
 # test-app-rn/.npmrc, test-app-ionic/.npmrc, and the unpub instructions
 # in test-app-flutter/pubspec.yaml). Local mirrors per ecosystem:
 #
-#   SwiftPM      ← path-based binaryTarget in MediaCacheKit/Package.swift
+#   SwiftPM      ← path-based binaryTarget in apple/MediaCacheKit/Package.swift
 #                  (in-repo dist/ — already populated by build-xcframework)
 #   CocoaPods    ← ~/.cocoapods/repos/media-cache-local/  (build-xcframework)
 #   Maven        ← ~/.m2/repository/                       (build-aar)
@@ -583,7 +583,7 @@ publish-local: build-aar build-xcframework publish-local-npm publish-local-pub
 	@echo "    pub.dev → http://localhost:4000  (unpub)"
 	@echo "    Maven   → ~/.m2/repository/"
 	@echo "    Pods    → ~/.cocoapods/repos/media-cache-local/"
-	@echo "    SwiftPM → MediaCacheKit/Package.swift (path-based binaryTarget)"
+	@echo "    SwiftPM → apple/MediaCacheKit/Package.swift (path-based binaryTarget)"
 
 publish-local-npm:
 	./scripts/publish_local_npm.sh $(ARGS)
@@ -596,8 +596,8 @@ publish-local-pub:
 # side effect:
 publish-local-maven: build-aar      ## alias — `build-aar` writes to ~/.m2/repository
 publish-local-pods:  build-xcframework  ## alias — `build-xcframework` writes to ~/.cocoapods/repos/media-cache-local
-publish-local-spm:                  ## no-op — MediaCacheKit/Package.swift uses in-repo dist/ directly
-	@echo "ℹ️   SwiftPM local 'publish' is implicit: MediaCacheKit/Package.swift"
+publish-local-spm:                  ## no-op — apple/MediaCacheKit/Package.swift uses in-repo dist/ directly
+	@echo "ℹ️   SwiftPM local 'publish' is implicit: apple/MediaCacheKit/Package.swift"
 	@echo "    references in-repo dist/{CMediaCache,MediaCacheKit}.xcframework"
 	@echo "    via path-based .binaryTarget. Run \`make build-xcframework\` to refresh."
 
@@ -946,7 +946,7 @@ clean:
 	@# C++ / CMake
 	-rm -rf native/libmediacache/build native/libmediacache/build-cov
 	@# SwiftPM
-	-rm -rf MediaCacheKit/.build
+	-rm -rf apple/MediaCacheKit/.build
 	@# iOS Pods & build artifacts
 	-rm -rf test-app-rn/ios/Pods test-app-rn/ios/build
 	-rm -rf test-app-flutter/ios/Pods
@@ -1078,15 +1078,15 @@ e2e-android-playback: build-aar verify-tester-plugins ensure-android-emulator st
 # the rest of MediaCacheKit's tests (same AVFoundation stack as the sim).
 
 e2e-ios-playback: sync-cpp start-test-server
-	@$(QUIET) native-ios-swift-resolve -- bash -c "cd MediaCacheKit && swift package resolve"
-	cd MediaCacheKit && set -o pipefail && \
+	@$(QUIET) native-ios-swift-resolve -- bash -c "cd apple/MediaCacheKit && swift package resolve"
+	cd apple/MediaCacheKit && set -o pipefail && \
 		swift test --filter VideoPlaybackE2ETests 2>&1 | tee /dev/stderr | tail -5
 
 e2e-native-ios: sync-cpp verify-tester-plugins ensure-ios-simulator start-test-server
 	@# nlohmann/json is symlinked from native/libmediacache/build/_deps; ensure CMake has fetched it
 	@mkdir -p native/libmediacache/build && cd native/libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug >/dev/null 2>&1
-	@$(QUIET) native-ios-swift-resolve -- bash -c "cd MediaCacheKit && swift package resolve"
-	cd MediaCacheKit && set -o pipefail && swift test 2>&1 | tee /dev/stderr | tail -5
+	@$(QUIET) native-ios-swift-resolve -- bash -c "cd apple/MediaCacheKit && swift package resolve"
+	cd apple/MediaCacheKit && set -o pipefail && swift test 2>&1 | tee /dev/stderr | tail -5
 
 # ── React Native (Detox) ─────────────────────────────────────
 # install-test-app-rn implies pack-core + pack-rn (which itself implies sync-cpp).

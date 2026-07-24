@@ -34,8 +34,8 @@ native/libmediacache/build/
 native/libmediacache/build-cov/
 
 # Swift Package Manager
-MediaCacheKit/.build/
-MediaCacheKit/.swiftpm/
+apple/MediaCacheKit/.build/
+apple/MediaCacheKit/.swiftpm/
 test-app-ios/.build/
 test-app-ios/build/
 

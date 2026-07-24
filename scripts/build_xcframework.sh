@@ -179,7 +179,7 @@ inject_mediacache_headers() {
   # so they can hand a URLSession-backed PlatformHttp to the raw C++
   # MediaCache config. Copy it into the top-level Headers/ dir after the
   # archive completes so the framework-qualified include resolves.
-  cp "$REPO_ROOT/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h" \
+  cp "$REPO_ROOT/apple/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h" \
      "$fw/Headers/URLSessionPlatformHttp.h"
 
   local n
@@ -235,8 +235,8 @@ rm -rf "$DIST_DIR/mediacache-headers"
 mkdir -p "$HEADERS_OUT/mediacache"
 
 # Public C API headers
-cp "$REPO_ROOT/MediaCacheKit/Sources/CMediaCache/include/CMediaCache.h"   "$HEADERS_OUT/"
-cp "$REPO_ROOT/MediaCacheKit/Sources/CMediaCache/include/MCNativeCache.h" "$HEADERS_OUT/"
+cp "$REPO_ROOT/apple/MediaCacheKit/Sources/CMediaCache/include/CMediaCache.h"   "$HEADERS_OUT/"
+cp "$REPO_ROOT/apple/MediaCacheKit/Sources/CMediaCache/include/MCNativeCache.h" "$HEADERS_OUT/"
 
 # Public C++ plugin-author headers
 cp "$REPO_ROOT"/native/libmediacache/include/mediacache/*.h "$HEADERS_OUT/mediacache/"
@@ -349,7 +349,7 @@ Pod::Spec.new do |s|
   s.name             = 'MediaCacheKit'
   s.version          = '$SDK_VERSION'
   s.summary          = 'iOS/macOS media caching SDK — Swift over libmediacache C++ core'
-  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/MediaCacheKit'
+  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/apple/MediaCacheKit'
   s.license          = { :type => 'MIT' }
   s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
   s.ios.deployment_target = '15.0'

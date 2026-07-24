@@ -20,7 +20,7 @@
 # Files written (NEVER hand-edit these — they are derived state)
 # ──────────────────────────────────────────────────────────────
 #   Package.swift                                                  ← MEDIA_CACHE_NATIVE_VERSION
-#   MediaCacheKit/MediaCacheKit.podspec                            ← MEDIA_CACHE_NATIVE_VERSION
+#   apple/MediaCacheKit/MediaCacheKit.podspec                            ← MEDIA_CACHE_NATIVE_VERSION
 #   js/react-native/media-cache-react-native.podspec      ← MEDIA_CACHE_RN_VERSION
 #   media_cache/ios/media_cache.podspec            ← MEDIA_CACHE_FLUTTER_VERSION
 #   media_cache/pubspec.yaml                               ← MEDIA_CACHE_FLUTTER_VERSION
@@ -197,7 +197,7 @@ write_inplace "Package.swift" \
 # These are the podspecs we hand to `pod trunk push`. MediaCacheCapacitor.podspec
 # reads version from package.json — bumped in step 5 below, no direct write here.
 
-write_inplace "MediaCacheKit/MediaCacheKit.podspec" \
+write_inplace "apple/MediaCacheKit/MediaCacheKit.podspec" \
   "MediaCacheKit s.version → $MEDIA_CACHE_NATIVE_VERSION" \
   "^  s\.version          = '$MEDIA_CACHE_NATIVE_VERSION'$" \
   "s|^  s\.version          = '.*'\$|  s.version          = '$MEDIA_CACHE_NATIVE_VERSION'|"

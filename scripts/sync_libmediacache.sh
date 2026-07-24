@@ -25,7 +25,7 @@ CANONICAL="$REPO_ROOT/native/libmediacache"
 
 # Full targets get both src/ and include/mediacache/
 FULL_TARGETS=(
-  "$REPO_ROOT/MediaCacheKit/libmediacache"
+  "$REPO_ROOT/apple/MediaCacheKit/libmediacache"
 )
 
 # Header-only targets get just include/mediacache/
@@ -47,7 +47,7 @@ for arg in "$@"; do
       echo "Usage: $0 [--check|--reverse]"
       echo "  (default)   Copy libmediacache/ → all targets"
       echo "  --check     Dry-run; exit 1 if any target is out of sync"
-      echo "  --reverse   Copy MediaCacheKit/libmediacache/ → canonical"
+      echo "  --reverse   Copy apple/MediaCacheKit/libmediacache/ → canonical"
       exit 0
       ;;
     *) echo "Unknown option: $arg"; exit 1 ;;

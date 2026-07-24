@@ -256,7 +256,7 @@ echo "📝  Committing release bump..."
 git add \
   versions.env \
   "$PKG_SWIFT" \
-  MediaCacheKit/MediaCacheKit.podspec \
+  apple/MediaCacheKit/MediaCacheKit.podspec \
   js/react-native/media-cache-react-native.podspec \
   media_cache/ios/media_cache.podspec \
   media_cache/pubspec.yaml \

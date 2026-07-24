@@ -57,8 +57,8 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         # $(PROJECT_DIR) = build/xcframework/  →  repo root = ../..
         HEADER_SEARCH_PATHS:
-          - $(PROJECT_DIR)/../../MediaCacheKit/Sources/CMediaCache/private_headers
-          - $(PROJECT_DIR)/../../MediaCacheKit/Sources/CMediaCache/include
+          - $(PROJECT_DIR)/../../apple/MediaCacheKit/Sources/CMediaCache/private_headers
+          - $(PROJECT_DIR)/../../apple/MediaCacheKit/Sources/CMediaCache/include
           - $(PROJECT_DIR)/../../native/libmediacache/include
     sources:
       # Paths are relative to THIS spec file (scripts/xcframework.project.yml).
@@ -71,8 +71,8 @@ targets:
           - platform_http_curl.h
           - platform_http_mock.cpp
       # ObjC++ bridge (MCNativeCache.mm + the URLSession platform glue)
-      - path: ../MediaCacheKit/Sources/CMediaCache/MCNativeCache.mm
-      - path: ../MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm
+      - path: ../apple/MediaCacheKit/Sources/CMediaCache/MCNativeCache.mm
+      - path: ../apple/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm
       # URLSessionPlatformHttp.h is kept at project-visibility so it does
       # NOT land in the auto-generated Clang module map (its body
       # references C++ types like std::shared_ptr which break Swift module
@@ -82,12 +82,12 @@ targets:
       # directory post-archive by scripts/build_xcframework.sh — consumers
       # that need it reach it via explicit `#include
       # <CMediaCache/URLSessionPlatformHttp.h>` from ObjC++ .mm code.
-      - path: ../MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h
+      - path: ../apple/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h
         headerVisibility: project
       # Public C API headers — promoted to the framework umbrella.
-      - path: ../MediaCacheKit/Sources/CMediaCache/include/CMediaCache.h
+      - path: ../apple/MediaCacheKit/Sources/CMediaCache/include/CMediaCache.h
         headerVisibility: public
-      - path: ../MediaCacheKit/Sources/CMediaCache/include/MCNativeCache.h
+      - path: ../apple/MediaCacheKit/Sources/CMediaCache/include/MCNativeCache.h
         headerVisibility: public
       # NOTE: The C++ plugin-author headers (libmediacache/include/mediacache/*.h)
       # are injected into the built .framework by
@@ -119,6 +119,6 @@ targets:
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
     sources:
-      - path: ../MediaCacheKit/Sources/MediaCacheKit
+      - path: ../apple/MediaCacheKit/Sources/MediaCacheKit
         type: group
         includes: ["*.swift"]
