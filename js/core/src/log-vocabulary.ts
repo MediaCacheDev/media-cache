@@ -309,6 +309,7 @@ export type LogFieldName =
   | "thresholdBytes"
   | "durationMs"
   | "ageMs"
+  | "expiredForMs"
   | "delayMs"
   | "httpStatus"
   | "attempt"
@@ -354,6 +355,7 @@ export const LOG_FIELD_NAMES: readonly LogFieldName[] = Object.freeze([
   "thresholdBytes",
   "durationMs",
   "ageMs",
+  "expiredForMs",
   "delayMs",
   "httpStatus",
   "attempt",
@@ -417,6 +419,8 @@ export interface LogContextFields {
   durationMs?: number;
   /** Age of a cached entry at the time of the record. */
   ageMs?: number;
+  /** How long an entry has been past its expiry. Distinct from `ageMs`: an entry can be old and still fresh. */
+  expiredForMs?: number;
   /** Scheduled delay before the next attempt. */
   delayMs?: number;
   /** HTTP response status. */

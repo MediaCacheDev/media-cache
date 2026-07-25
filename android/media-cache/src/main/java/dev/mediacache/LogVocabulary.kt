@@ -175,6 +175,7 @@ public object LogFields {
     public const val THRESHOLD_BYTES: String = "thresholdBytes"
     public const val DURATION_MS: String = "durationMs"
     public const val AGE_MS: String = "ageMs"
+    public const val EXPIRED_FOR_MS: String = "expiredForMs"
     public const val DELAY_MS: String = "delayMs"
     public const val HTTP_STATUS: String = "httpStatus"
     public const val ATTEMPT: String = "attempt"

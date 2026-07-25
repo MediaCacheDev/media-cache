@@ -164,6 +164,7 @@ public enum LogFields {
     public static let thresholdBytes: String = "thresholdBytes"
     public static let durationMs: String = "durationMs"
     public static let ageMs: String = "ageMs"
+    public static let expiredForMs: String = "expiredForMs"
     public static let delayMs: String = "delayMs"
     public static let httpStatus: String = "httpStatus"
     public static let attempt: String = "attempt"

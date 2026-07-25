@@ -974,6 +974,14 @@ export interface CompositeEntry {
 
 /** Per-request options passed to cache.get(). */
 export interface CacheRequestOptions {
+  /**
+   * Log level for this request only, so one problematic URL can be traced
+   * without turning the level up for everything the cache is doing.
+   *
+   * `MEDIACACHE_LOG_LEVEL` still wins where it is readable, so this cannot be
+   * used to hide records from someone debugging a running app.
+   */
+  logLevel?: import("./logging/index.js").LogLevel;
   strategy?: CacheStrategy;
   ttl?: number;
   priority?: Priority;

@@ -91,7 +91,12 @@ export function createStream(
 
   const mode: VideoStorageMode =
     options.videoStorageMode ?? cache._config?.videoStorageMode ?? "chunked";
-  const log = logOf(cache).child({ cacheKey: key });
+  // A session is long-lived, so a per-call level here traces one video for its
+  // whole life rather than one request.
+  const cacheLog = logOf(cache);
+  const log = (options.logLevel === undefined ? cacheLog : cacheLog.at(options.logLevel)).child({
+    cacheKey: key,
+  });
   const granularity = resolveEvictionGranularity(mode, options.evictionGranularity, log);
 
   const fetcher = options.fetcher ?? cache._fetcher;

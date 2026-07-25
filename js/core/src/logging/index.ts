@@ -19,7 +19,7 @@ export {
   resolveLogLevel,
 } from "./level.js";
 export { consoleLogger, createConsoleLogger, noopLogger, type ConsoleLoggerOptions } from "./sinks.js";
-export { logBusEvents, type BusLogOptions } from "./bus-log.js";
+export { logBusEvents, type BusLog, type BusLogOptions } from "./bus-log.js";
 export { createRetryLog, type RetryLogTarget } from "./retry-log.js";
 export { createRedactor, redactHeaders, redactUrl, relativizePath, REDACTED_HEADERS, type Redactor } from "./redact.js";
 export { createRecordingLogger, type RecordedLog, type RecordingLogger } from "./testing.js";

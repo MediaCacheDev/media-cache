@@ -1121,6 +1121,19 @@ async function tryServeStaleOnError(
   ctx.metadata.updateLastAccess(key);
   applyRequestDefaultsToEntry(entry, options);
   ctx.metadata.set(key, entry);
+  // The caller is handed bytes and a successful result, so nothing in its own
+  // code path reveals that the network attempt failed or how old these bytes
+  // are. This record is the only place that says so (D6).
+  ctx.log.warn("cache.stale_served", {
+    cacheKey: key,
+    url,
+    ageMs: Date.now() - entry.createdAt,
+    bytes: data.byteLength,
+    error: asError(cause),
+    ...(entry.expiresAt === null
+      ? {}
+      : { expiredForMs: Math.max(0, Date.now() - entry.expiresAt) }),
+  });
   emitHit(ctx, key, url, data.byteLength, cacheLatency);
   const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
   return buildResult(key, entry, "cached", true, ctx.storage, out);

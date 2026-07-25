@@ -181,6 +181,7 @@ class LogFields {
   static const String thresholdBytes = 'thresholdBytes';
   static const String durationMs = 'durationMs';
   static const String ageMs = 'ageMs';
+  static const String expiredForMs = 'expiredForMs';
   static const String delayMs = 'delayMs';
   static const String httpStatus = 'httpStatus';
   static const String attempt = 'attempt';

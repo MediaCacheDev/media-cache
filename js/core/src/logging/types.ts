@@ -63,4 +63,13 @@ export interface Log {
    * them checkable against `LogEventName`.
    */
   child(defaults: LogContext): Log;
+  /**
+   * The same log gated at a different level, for one request rather than the
+   * whole cache — `cache.get(url, { logLevel: "trace" })`. Sink, redactor and
+   * bound context are shared; only the threshold differs.
+   *
+   * The environment override still wins (§7), so a per-call `"silent"` cannot
+   * hide records from someone debugging a live app.
+   */
+  at(level: LogLevel): Log;
 }

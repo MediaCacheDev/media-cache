@@ -46,7 +46,7 @@ import { createCompositeManager } from "./composite.js";
 import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js";
 import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.js";
 import { resolveCacheKey } from "./cache-key.js";
-import { attachLog, createLog, logBusEvents } from "./logging/index.js";
+import { attachLog, createLog, logBusEvents, LOG_LEVELS, type Log, type LogLevel } from "./logging/index.js";
 import { asError, ConfigError } from "./errors.js";
 import { MemoryReadCache, createMemoryReadCacheAdapter } from "./memory-read-cache.js";
 import {
@@ -457,7 +457,38 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   // Lifecycle records come off the bus rather than from each producer, so they
   // are emitted once and in one auditable place. Attaches only the listeners the
   // configured level would actually use — see logging/bus-log.ts.
-  const detachBusLogging = logBusEvents(emitter, log, { sizeOf: (key) => metadata.get(key)?.size });
+  // Keys currently being traced above the cache's level, by `logLevel` on a
+  // single call. Ref-counted, because two concurrent gets for one key may ask
+  // for different levels and the more verbose one should win while it lasts.
+  const tracedKeys = new Map<string, { level: LogLevel; claims: number }>();
+  const busLog = logBusEvents(emitter, log, {
+    sizeOf: (key) => metadata.get(key)?.size,
+    levelFor: (key) => tracedKeys.get(key)?.level,
+  });
+
+  /**
+   * Trace one key above the cache's level for the life of one request. Returns
+   * the release, which must run whatever the request's outcome — a leaked claim
+   * would leave the cache permanently verbose for that key.
+   */
+  function traceKey(key: string, level: LogLevel): () => void {
+    const releaseVerbose = busLog.retainVerbose();
+    const existing = tracedKeys.get(key);
+    if (existing === undefined) {
+      tracedKeys.set(key, { level, claims: 1 });
+    } else {
+      existing.claims += 1;
+      if (LOG_LEVELS[level] < LOG_LEVELS[existing.level]) existing.level = level;
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      releaseVerbose();
+      const entry = tracedKeys.get(key);
+      if (entry !== undefined && --entry.claims === 0) tracedKeys.delete(key);
+    };
+  }
 
   let initialized = false;
 
@@ -484,11 +515,23 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     return { url: "", options: urlOrOptions };
   }
 
+  /**
+   * The log a single request should use: the cache's, unless the call asked for
+   * a different level.
+   */
+  function requestLog(options: { logLevel?: LogLevel }): Log {
+    return options.logLevel === undefined ? log : log.at(options.logLevel);
+  }
+
   function get(
     urlOrOptions: string | (CacheRequestOptions & { cacheKey: string }),
     maybeOptions?: CacheRequestOptions
   ): DownloadHandle {
     const { url, options } = resolveGetArgs(urlOrOptions, maybeOptions);
+    // One request's level, when the caller asked to trace just this URL. The
+    // cache's own log is used unchanged otherwise, so the common path allocates
+    // nothing.
+    const log = requestLog(options);
     // Dead-argument guard: when a resolver is active it mints the fetch URL
     // from the (cacheKey-derived) key, so a URL passed alongside an explicit
     // cacheKey is used by nobody — not for the key (cacheKey wins) and not for
@@ -566,6 +609,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       else options.signal.addEventListener("abort", onCallerAbort, { once: true });
     }
 
+    // The claim covers the whole lifecycle, including the bus events the
+    // strategy emits, and is released on settle whatever the outcome.
+    const releaseTrace = options.logLevel === undefined ? null : traceKey(key, options.logLevel);
+
     const promise: Promise<CachedMedia> = (async () => {
       await ensureInitialized();
       touchActivity();
@@ -588,6 +635,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       try {
         const outcome = await resolveWithStrategy(url, optionsWithSignal, {
           ...strategyCtx,
+          log,
           queue,
           onQueueHandle: (h) => {
             queueHandle = h;
@@ -616,6 +664,8 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         const fallback = await plugins.runHandlerDidError(url, key, options, err);
         if (fallback) return fallback;
         throw err;
+      } finally {
+        releaseTrace?.();
       }
     })();
 
@@ -742,6 +792,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     key: string,
     options: CacheRequestOptions,
   ): DownloadHandle {
+    const log = requestLog(options);
     const range = options.range!;
     const outerAbort = new AbortController();
     const onCallerAbort = () => outerAbort.abort();
@@ -1011,6 +1062,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     // and keeps its fail-fast behavior.
     warm?: { warmed: number; failed: number },
   ): DownloadHandle {
+    const log = requestLog(options);
     const outerAbort = new AbortController();
     const onCallerAbort = () => outerAbort.abort();
     if (options.signal) {
@@ -1600,7 +1652,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   function destroy(): void {
     eviction.stop();
-    detachBusLogging();
+    busLog.detach();
     emitter.removeAllListeners();
     // Lifecycle flush (design §9.6): write back any coalesced index changes.
     void metadata.dispose();

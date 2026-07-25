@@ -13,6 +13,7 @@
  *     network at all).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createRecordingLogger } from "../logging/index.js";
 import { createMediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import type { MediaCache, MediaCacheConfig } from "../types.js";
@@ -281,6 +282,35 @@ describe("Offline — cache-only / network-only", () => {
     await expect(
       cache.get(URL_A, { strategy: "network-only" }),
     ).rejects.toThrow("Network failure (offline)");
+    cache.destroy();
+  });
+
+  it("reports the stale bytes it served, since the caller's result cannot", async () => {
+    // The whole point of stale-if-error is that the caller sees a success. That
+    // makes this record the only trace of a failed network attempt.
+    const logger = createRecordingLogger();
+    const { cache } = await warmThenGoOffline(storage, {
+      ttl: 0,
+      config: { logger },
+    });
+
+    const result = await cache.get(URL_A);
+    expect(result.status).toBe("cached");
+
+    const stale = logger.records.find((r) => r.event === "cache.stale_served");
+    expect(stale).toMatchObject({ level: "warn", context: { url: URL_A } });
+    expect(stale?.context?.ageMs).toBeTypeOf("number");
+    expect(stale?.context?.error).toBeInstanceOf(Error);
+    cache.destroy();
+  });
+
+  it("says nothing when the same entry is served while still fresh", async () => {
+    const logger = createRecordingLogger();
+    const { cache } = await warmThenGoOffline(storage, { config: { logger } });
+
+    await cache.get(URL_A);
+
+    expect(logger.records.filter((r) => r.event === "cache.stale_served")).toEqual([]);
     cache.destroy();
   });
 

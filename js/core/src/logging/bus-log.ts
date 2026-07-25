@@ -31,7 +31,7 @@ import type {
   CacheHitEvent,
   CacheInvalidatedEvent,
 } from "../types.js";
-import type { EmittableLevel, Log, LogContext, LogEventName } from "./types.js";
+import type { EmittableLevel, Log, LogContext, LogEventName, LogLevel } from "./types.js";
 
 export interface BusLogOptions {
   /**
@@ -39,6 +39,28 @@ export interface BusLogOptions {
    * "we stored something, of unspecified size" is not worth logging.
    */
   sizeOf?: (key: string) => number | undefined;
+  /**
+   * The level a single key is being traced at, when a caller passed
+   * `logLevel` for one request. Most of the request lifecycle reaches the log
+   * through this file, so without this a per-call level would miss the very
+   * records — `cache.miss`, `download.start`, `download.complete` — the caller
+   * asked for.
+   */
+  levelFor?: (key: string) => LogLevel | undefined;
+}
+
+/** A cache's lifecycle logging, and the two ways it is turned off and up. */
+export interface BusLog {
+  detach(): void;
+  /**
+   * Attach the mappings the cache's own level does not enable, for as long as at
+   * least one request is being traced above it. Ref-counted; the returned
+   * function releases this caller's claim.
+   *
+   * Subscribing is not free (rule 1 above), so this stays off until somebody
+   * actually asks for it, and goes off again when the last of them is done.
+   */
+  retainVerbose(): () => void;
 }
 
 interface Mapping {
@@ -163,20 +185,49 @@ const MAPPINGS: readonly Mapping[] = [
  * `download.failed` record means "we gave up", so it is emitted from the catch
  * that surfaces the error, which is the only place that knows the difference.
  */
-export function logBusEvents(emitter: CacheEventEmitter, log: Log, options: BusLogOptions = {}): () => void {
-  const unsubscribes: Array<() => void> = [];
+export function logBusEvents(emitter: CacheEventEmitter, log: Log, options: BusLogOptions = {}): BusLog {
+  const always: Array<() => void> = [];
+  let verbose: Array<() => void> = [];
+  let verboseClaims = 0;
+
+  const emit = (mapping: Mapping, event: CacheEvent): void => {
+    // A key being traced uses the level its caller asked for, in either
+    // direction: `logLevel: "trace"` to follow one request through, or
+    // `"silent"` to keep one noisy poller out of an otherwise verbose log.
+    const traced = options.levelFor?.(event.key);
+    const effective = traced === undefined ? log : log.at(traced);
+    if (!effective.enabled(mapping.level)) return;
+    effective[mapping.level](mapping.event, mapping.context(event, options));
+  };
+
+  const subscribe = (mapping: Mapping): (() => void) =>
+    emitter.on(mapping.type, (event) => emit(mapping, event));
 
   for (const mapping of MAPPINGS) {
-    if (!log.enabled(mapping.level)) continue;
-    unsubscribes.push(
-      emitter.on(mapping.type, (event) => {
-        log[mapping.level](mapping.event, mapping.context(event, options));
-      }),
-    );
+    if (log.enabled(mapping.level)) always.push(subscribe(mapping));
   }
 
-  return () => {
-    for (const unsubscribe of unsubscribes) unsubscribe();
-    unsubscribes.length = 0;
+  return {
+    detach(): void {
+      for (const unsubscribe of always) unsubscribe();
+      always.length = 0;
+      for (const unsubscribe of verbose) unsubscribe();
+      verbose = [];
+      verboseClaims = 0;
+    },
+    retainVerbose(): () => void {
+      if (++verboseClaims === 1) {
+        verbose = MAPPINGS.filter((m) => !log.enabled(m.level)).map(subscribe);
+      }
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        if (--verboseClaims === 0) {
+          for (const unsubscribe of verbose) unsubscribe();
+          verbose = [];
+        }
+      };
+    },
   };
 }

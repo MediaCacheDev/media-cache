@@ -34,6 +34,7 @@
     "thresholdBytes": { "type": "int", "doc": "Threshold that triggered a storage-pressure response." },
     "durationMs": { "type": "int", "doc": "Wall-clock duration of the operation." },
     "ageMs": { "type": "int", "doc": "Age of a cached entry at the time of the record." },
+    "expiredForMs": { "type": "int", "doc": "How long an entry has been past its expiry. Distinct from `ageMs`: an entry can be old and still fresh." },
     "delayMs": { "type": "int", "doc": "Scheduled delay before the next attempt." },
     "httpStatus": { "type": "int", "doc": "HTTP response status." },
     "attempt": { "type": "int", "doc": "Zero-based retry attempt index." },
@@ -126,7 +127,7 @@
       "name": "cache.stale_served",
       "level": "warn",
       "fields": ["cacheKey", "ageMs"],
-      "optional": ["error", "errorCode"],
+      "optional": ["url", "bytes", "expiredForMs", "error", "errorCode"],
       "doc": "stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data."
     },
     {

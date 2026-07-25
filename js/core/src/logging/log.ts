@@ -31,8 +31,12 @@ interface Shared {
   sink: Logger;
   threshold: number;
   redact: Redactor;
-  /** A sink that throws is reported once, then treated as ordinary. */
-  sinkFailureReported: boolean;
+  /**
+   * A sink that throws is reported once, then treated as ordinary. Held in a
+   * box because `at()` makes a sibling with its own threshold — the "once" has
+   * to mean once per cache, not once per level.
+   */
+  failure: { reported: boolean };
 }
 
 export function createLog(options: CreateLogOptions = {}): Log {
@@ -40,7 +44,7 @@ export function createLog(options: CreateLogOptions = {}): Log {
     sink: options.sink ?? consoleLogger,
     threshold: LOG_LEVELS[resolveLogLevel(options.level)],
     redact: createRedactor(options.redactUrls ?? true),
-    sinkFailureReported: false,
+    failure: { reported: false },
   };
   return build(shared, options.defaults);
 }
@@ -69,6 +73,11 @@ function build(shared: Shared, defaults?: LogContext): Log {
     warn: (event: LogEventName, context?: LogContext) => emit("warn", event, context),
     error: (event: LogEventName, context?: LogContext) => emit("error", event, context),
     child: (childDefaults: LogContext) => build(shared, hasDefaults ? { ...defaults, ...childDefaults } : childDefaults),
+    at: (level: LogLevel) => {
+      const threshold = LOG_LEVELS[resolveLogLevel(level)];
+      if (threshold === shared.threshold) return build(shared, defaults);
+      return build({ ...shared, threshold }, defaults);
+    },
   };
 }
 
@@ -79,8 +88,8 @@ function build(shared: Shared, defaults?: LogContext): Log {
  * we keep calling the sink in case the failure was transient.
  */
 function reportSinkFailure(shared: Shared, error: unknown): void {
-  if (shared.sinkFailureReported) return;
-  shared.sinkFailureReported = true;
+  if (shared.failure.reported) return;
+  shared.failure.reported = true;
   try {
     // eslint-disable-next-line no-console -- the sink is what failed; see above
     console.error("[MediaCache] the configured logger threw; logging continues but records may be lost", error);
@@ -104,6 +113,7 @@ export const silentLog: Log = Object.freeze({
   warn: () => {},
   error: () => {},
   child: () => silentLog,
+  at: () => silentLog,
 });
 
 /**

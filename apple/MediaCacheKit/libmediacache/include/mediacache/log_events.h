@@ -169,6 +169,7 @@ typedef enum {
 #define MC_LOG_FIELD_THRESHOLD_BYTES "thresholdBytes"
 #define MC_LOG_FIELD_DURATION_MS "durationMs"
 #define MC_LOG_FIELD_AGE_MS "ageMs"
+#define MC_LOG_FIELD_EXPIRED_FOR_MS "expiredForMs"
 #define MC_LOG_FIELD_DELAY_MS "delayMs"
 #define MC_LOG_FIELD_HTTP_STATUS "httpStatus"
 #define MC_LOG_FIELD_ATTEMPT "attempt"

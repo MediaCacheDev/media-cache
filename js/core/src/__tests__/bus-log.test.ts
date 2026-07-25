@@ -6,8 +6,8 @@ function setup(level: "silent" | "trace" | "debug" | "warn") {
   const emitter = new CacheEventEmitter();
   const logger = createRecordingLogger();
   const log = createLog({ sink: logger, level });
-  const detach = logBusEvents(emitter, log, { sizeOf: (key) => (key === "sized" ? 1234 : undefined) });
-  return { emitter, logger, detach };
+  const busLog = logBusEvents(emitter, log, { sizeOf: (key) => (key === "sized" ? 1234 : undefined) });
+  return { emitter, logger, busLog, detach: () => busLog.detach() };
 }
 
 describe("bus → log translation", () => {
