@@ -48,6 +48,7 @@
     "subscribers": { "type": "int", "doc": "Followers attached to a deduplicated in-flight download." },
     "count": { "type": "int", "doc": "Generic cardinality for bulk operations." },
     "tag": { "type": "string", "doc": "Invalidation tag." },
+    "mode": { "type": "string", "doc": "Variant of an operation, e.g. invalidation by key, pattern, tag or all." },
     "basePath": { "type": "string", "doc": "Cache root directory." },
     "sessionId": { "type": "string", "doc": "Video streaming session identifier." },
     "memberId": { "type": "string", "doc": "HLS/DASH member (segment or playlist) identifier." },
@@ -69,7 +70,8 @@
     {
       "name": "lifecycle.created",
       "level": "info",
-      "fields": ["cacheId", "basePath", "maxSizeBytes"],
+      "fields": ["cacheId"],
+      "optional": ["basePath", "maxSizeBytes"],
       "doc": "A cache instance finished construction."
     },
     {
@@ -87,6 +89,13 @@
       "doc": "Construction failed because configuration was invalid. Previously a bare NULL return (design doc D3)."
     },
 
+    {
+      "name": "config.option_downgraded",
+      "level": "warn",
+      "fields": ["field", "reason"],
+      "optional": ["message"],
+      "doc": "An option was requested that the configured adapter or platform cannot honour, so a safe weaker behaviour was substituted. Everything keeps working; it just isn't doing the thing that was asked for, which is worth saying out loud once at startup rather than leaving someone to infer it from behaviour."
+    },
     {
       "name": "cache.hit",
       "level": "debug",
@@ -113,6 +122,12 @@
       "doc": "stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data."
     },
     {
+      "name": "cache.memory_evicted",
+      "level": "trace",
+      "fields": ["cacheKey", "bytes"],
+      "doc": "An entry left the in-memory read cache. Frequent and harmless — the bytes are still on disk. Only useful when working out why reads are hitting storage."
+    },
+    {
       "name": "cache.evicted",
       "level": "debug",
       "fields": ["cacheKey", "reason", "freedBytes"],
@@ -121,21 +136,30 @@
     {
       "name": "cache.invalidated",
       "level": "debug",
-      "fields": ["count"],
-      "optional": ["cacheKey", "tag"],
+      "fields": ["mode"],
+      "optional": ["count", "cacheKey", "tag"],
       "doc": "Entries invalidated by key or tag."
+    },
+    {
+      "name": "cache.expired",
+      "level": "debug",
+      "fields": ["cacheKey"],
+      "optional": ["ageMs"],
+      "doc": "A cached entry was past its TTL when read, so it was treated as absent."
     },
     {
       "name": "cache.cleared",
       "level": "info",
-      "fields": ["count", "freedBytes"],
+      "fields": ["count"],
+      "optional": ["freedBytes"],
       "doc": "The whole cache was cleared."
     },
 
     {
       "name": "download.start",
       "level": "debug",
-      "fields": ["cacheKey", "url", "strategy"],
+      "fields": ["cacheKey", "url"],
+      "optional": ["strategy"],
       "doc": "A network fetch was initiated."
     },
     {
@@ -163,6 +187,13 @@
       "level": "warn",
       "fields": ["cacheKey", "attempt", "maxAttempts", "delayMs", "reason"],
       "doc": "A retry was scheduled. Recovered-and-reported per the design doc's bucket B."
+    },
+    {
+      "name": "download.offline",
+      "level": "warn",
+      "fields": ["reason"],
+      "optional": ["attempt", "delayMs", "error"],
+      "doc": "The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it."
     },
     {
       "name": "download.deduped",
@@ -248,13 +279,6 @@
       "doc": "A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead."
     },
     {
-      "name": "index.option_downgraded",
-      "level": "warn",
-      "fields": ["field", "reason"],
-      "optional": ["message"],
-      "doc": "An index option was requested that the configured adapter cannot honour, so a safe weaker behaviour was substituted. The cache works; it just isn't doing the thing that was asked for."
-    },
-    {
       "name": "index.record_skipped",
       "level": "warn",
       "fields": ["reason"],
@@ -269,6 +293,20 @@
       "doc": "Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation."
     },
     {
+      "name": "index.orphan_detected",
+      "level": "debug",
+      "fields": ["cacheKey"],
+      "optional": ["url"],
+      "doc": "A sync pass found an index record whose payload is missing, and dropped the record."
+    },
+    {
+      "name": "index.sync_failed",
+      "level": "warn",
+      "fields": ["reason"],
+      "optional": ["error", "errorCode"],
+      "doc": "A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone."
+    },
+    {
       "name": "index.sync_completed",
       "level": "info",
       "fields": ["durationMs"],
@@ -280,6 +318,7 @@
       "name": "http.range_unsupported",
       "level": "debug",
       "fields": ["url"],
+      "optional": ["reason", "httpStatus", "error"],
       "doc": "A range probe determined the origin does not support range requests."
     },
 
@@ -287,15 +326,24 @@
       "name": "signed_url.resolved",
       "level": "debug",
       "fields": ["cacheKey", "durationMs"],
+      "optional": ["reason"],
       "doc": "The host's signed-URL resolver produced a fresh URL. The URL itself is never logged."
     },
     {
       "name": "signed_url.expired",
       "level": "warn",
-      "fields": ["cacheKey", "httpStatus"],
+      "fields": ["cacheKey"],
+      "optional": ["httpStatus", "reason", "ageMs"],
       "doc": "A signed URL was rejected by the origin, triggering one free re-resolution."
     },
 
+    {
+      "name": "signed_url.resolve_failed",
+      "level": "warn",
+      "fields": ["cacheKey"],
+      "optional": ["error", "errorCode", "durationMs"],
+      "doc": "A signed-URL resolver threw, so no URL could be minted. The error propagates to the caller, which reports the outcome — this record names the cause, which the caller's error alone would not."
+    },
     {
       "name": "eviction.run",
       "level": "debug",
@@ -343,6 +391,13 @@
       "level": "trace",
       "fields": ["sessionId", "rangeStart", "rangeLength"],
       "doc": "The prefetch window advanced. Hot path; trace-gated."
+    },
+    {
+      "name": "video.tee_resized",
+      "level": "debug",
+      "fields": ["cacheKey", "bytes"],
+      "optional": ["reason"],
+      "doc": "A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured."
     },
     {
       "name": "video.member_failed",

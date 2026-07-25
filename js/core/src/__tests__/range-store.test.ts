@@ -3,6 +3,7 @@ import {
   RangeStore,
   resolveEvictionGranularity,
 } from "../range-store.js";
+import { createLog, createRecordingLogger } from "../logging/index.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 
 /** A KV adapter with no writeAt/readAt — exercises the RMW segment path. */
@@ -294,9 +295,16 @@ describe("RangeStore — sparse mode", () => {
   });
 
   it("falls back to chunked on writeAt-less adapters", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const logger = createRecordingLogger();
     const kv = new KvOnlyAdapter();
-    const s = new RangeStore(kv, undefined, { mode: "sparse" });
+    const s = new RangeStore(kv, undefined, { mode: "sparse" }, createLog({ sink: logger, level: "warn" }));
+
+    expect(logger.records).toHaveLength(1);
+    expect(logger.records[0]).toMatchObject({
+      level: "warn",
+      event: "config.option_downgraded",
+      context: { field: "videoStorageMode", reason: "adapter-has-no-writeAt" },
+    });
 
     // No throw: the requested sparse mode degrades to chunked.
     expect(s.effectiveMode).toBe("chunked");
@@ -308,7 +316,6 @@ describe("RangeStore — sparse mode", () => {
     expect(manifest.fragments.length).toBeGreaterThan(0);
     const out = await s.readRange("v", 0, 10);
     expect(new Uint8Array(out!)).toEqual(new Uint8Array(ramp(10)));
-    warn.mockRestore();
   });
 });
 
@@ -320,12 +327,27 @@ describe("resolveEvictionGranularity", () => {
     expect(resolveEvictionGranularity("segmented", "chunk")).toBe("chunk");
   });
 
-  it("sparse forces video and warns when chunk is requested", () => {
+  it("sparse forces video and reports the downgrade when chunk is requested", () => {
+    const logger = createRecordingLogger();
+    const log = createLog({ sink: logger, level: "warn" });
+
+    // Asking for what sparse can actually do says nothing.
+    expect(resolveEvictionGranularity("sparse", undefined, log)).toBe("video");
+    expect(logger.records).toEqual([]);
+
+    expect(resolveEvictionGranularity("sparse", "chunk", log)).toBe("video");
+    expect(logger.records).toHaveLength(1);
+    expect(logger.records[0]).toMatchObject({
+      level: "warn",
+      event: "config.option_downgraded",
+      context: { field: "evictionGranularity", reason: "sparse-has-no-per-range-delete" },
+    });
+  });
+
+  it("stays silent when no log is supplied, as a standalone utility should", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(resolveEvictionGranularity("sparse")).toBe("video");
-    expect(warn).not.toHaveBeenCalled();
     expect(resolveEvictionGranularity("sparse", "chunk")).toBe("video");
-    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 });

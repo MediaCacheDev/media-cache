@@ -4,15 +4,12 @@ import type {
   TransportRetryConfig,
   StatusCodeRetryConfig,
 } from "./types.js";
-import { createNamespacedLogger } from "./log.js";
 import {
   NetworkTimeoutError,
   OfflineError,
   AbortedError,
   HttpError,
 } from "./errors.js";
-
-const log = createNamespacedLogger("retry");
 
 type BackoffKind = "fixed" | "exponential" | "linear";
 
@@ -569,7 +566,6 @@ export async function withRetry<T>(
       });
       await sleep(delayMs, combinedSignal);
       reconnectAttempt++;
-      log.debug("transport retry", reconnectAttempt);
     }
   }
 }

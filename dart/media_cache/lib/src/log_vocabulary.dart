@@ -35,6 +35,8 @@ class LogEvents {
   static const String lifecycleDestroyed = 'lifecycle.destroyed';
   /// Construction failed because configuration was invalid. Previously a bare NULL return (design doc D3).
   static const String lifecycleConfigRejected = 'lifecycle.config_rejected';
+  /// An option was requested that the configured adapter or platform cannot honour, so a safe weaker behaviour was substituted. Everything keeps working; it just isn't doing the thing that was asked for, which is worth saying out loud once at startup rather than leaving someone to infer it from behaviour.
+  static const String configOptionDowngraded = 'config.option_downgraded';
   /// Served from cache without contacting the network.
   static const String cacheHit = 'cache.hit';
   /// Not in cache; a download will follow unless the strategy forbids it.
@@ -43,10 +45,14 @@ class LogEvents {
   static const String cacheStored = 'cache.stored';
   /// stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data.
   static const String cacheStaleServed = 'cache.stale_served';
+  /// An entry left the in-memory read cache. Frequent and harmless — the bytes are still on disk. Only useful when working out why reads are hitting storage.
+  static const String cacheMemoryEvicted = 'cache.memory_evicted';
   /// An entry was removed to reclaim space or because it expired.
   static const String cacheEvicted = 'cache.evicted';
   /// Entries invalidated by key or tag.
   static const String cacheInvalidated = 'cache.invalidated';
+  /// A cached entry was past its TTL when read, so it was treated as absent.
+  static const String cacheExpired = 'cache.expired';
   /// The whole cache was cleared.
   static const String cacheCleared = 'cache.cleared';
   /// A network fetch was initiated.
@@ -59,6 +65,8 @@ class LogEvents {
   static const String downloadFailed = 'download.failed';
   /// A retry was scheduled. Recovered-and-reported per the design doc's bucket B.
   static const String downloadRetry = 'download.retry';
+  /// The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it.
+  static const String downloadOffline = 'download.offline';
   /// A concurrent request joined an in-flight download instead of starting its own.
   static const String downloadDeduped = 'download.deduped';
   /// A download was cancelled by the caller. Deliberately distinct from download.failed.
@@ -83,12 +91,14 @@ class LogEvents {
   static const String indexFlushFailed = 'index.flush_failed';
   /// A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead.
   static const String indexRefreshFailed = 'index.refresh_failed';
-  /// An index option was requested that the configured adapter cannot honour, so a safe weaker behaviour was substituted. The cache works; it just isn't doing the thing that was asked for.
-  static const String indexOptionDowngraded = 'index.option_downgraded';
   /// An unparseable index record was skipped during load or refresh. Previously silent.
   static const String indexRecordSkipped = 'index.record_skipped';
   /// Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation.
   static const String indexPushdownDisabled = 'index.pushdown_disabled';
+  /// A sync pass found an index record whose payload is missing, and dropped the record.
+  static const String indexOrphanDetected = 'index.orphan_detected';
+  /// A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone.
+  static const String indexSyncFailed = 'index.sync_failed';
   /// An index/filesystem reconciliation pass finished.
   static const String indexSyncCompleted = 'index.sync_completed';
   /// A range probe determined the origin does not support range requests.
@@ -97,6 +107,8 @@ class LogEvents {
   static const String signedUrlResolved = 'signed_url.resolved';
   /// A signed URL was rejected by the origin, triggering one free re-resolution.
   static const String signedUrlExpired = 'signed_url.expired';
+  /// A signed-URL resolver threw, so no URL could be minted. The error propagates to the caller, which reports the outcome — this record names the cause, which the caller's error alone would not.
+  static const String signedUrlResolveFailed = 'signed_url.resolve_failed';
   /// An eviction pass completed.
   static const String evictionRun = 'eviction.run';
   /// A plugin vetoed the eviction of an entry.
@@ -111,6 +123,8 @@ class LogEvents {
   static const String videoSessionClosed = 'video.session_closed';
   /// The prefetch window advanced. Hot path; trace-gated.
   static const String videoWindowExtended = 'video.window_extended';
+  /// A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured.
+  static const String videoTeeResized = 'video.tee_resized';
   /// An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally.
   static const String videoMemberFailed = 'video.member_failed';
   /// A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer.
@@ -149,6 +163,7 @@ class LogFields {
   static const String subscribers = 'subscribers';
   static const String count = 'count';
   static const String tag = 'tag';
+  static const String mode = 'mode';
   static const String basePath = 'basePath';
   static const String sessionId = 'sessionId';
   static const String memberId = 'memberId';

@@ -26,6 +26,8 @@ typedef enum {
 #define MC_LOG_EVENT_LIFECYCLE_DESTROYED "lifecycle.destroyed"
 /* Construction failed because configuration was invalid. Previously a bare NULL return (design doc D3). */
 #define MC_LOG_EVENT_LIFECYCLE_CONFIG_REJECTED "lifecycle.config_rejected"
+/* An option was requested that the configured adapter or platform cannot honour, so a safe weaker behaviour was substituted. Everything keeps working; it just isn't doing the thing that was asked for, which is worth saying out loud once at startup rather than leaving someone to infer it from behaviour. */
+#define MC_LOG_EVENT_CONFIG_OPTION_DOWNGRADED "config.option_downgraded"
 /* Served from cache without contacting the network. */
 #define MC_LOG_EVENT_CACHE_HIT "cache.hit"
 /* Not in cache; a download will follow unless the strategy forbids it. */
@@ -34,10 +36,14 @@ typedef enum {
 #define MC_LOG_EVENT_CACHE_STORED "cache.stored"
 /* stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data. */
 #define MC_LOG_EVENT_CACHE_STALE_SERVED "cache.stale_served"
+/* An entry left the in-memory read cache. Frequent and harmless — the bytes are still on disk. Only useful when working out why reads are hitting storage. */
+#define MC_LOG_EVENT_CACHE_MEMORY_EVICTED "cache.memory_evicted"
 /* An entry was removed to reclaim space or because it expired. */
 #define MC_LOG_EVENT_CACHE_EVICTED "cache.evicted"
 /* Entries invalidated by key or tag. */
 #define MC_LOG_EVENT_CACHE_INVALIDATED "cache.invalidated"
+/* A cached entry was past its TTL when read, so it was treated as absent. */
+#define MC_LOG_EVENT_CACHE_EXPIRED "cache.expired"
 /* The whole cache was cleared. */
 #define MC_LOG_EVENT_CACHE_CLEARED "cache.cleared"
 /* A network fetch was initiated. */
@@ -50,6 +56,8 @@ typedef enum {
 #define MC_LOG_EVENT_DOWNLOAD_FAILED "download.failed"
 /* A retry was scheduled. Recovered-and-reported per the design doc's bucket B. */
 #define MC_LOG_EVENT_DOWNLOAD_RETRY "download.retry"
+/* The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it. */
+#define MC_LOG_EVENT_DOWNLOAD_OFFLINE "download.offline"
 /* A concurrent request joined an in-flight download instead of starting its own. */
 #define MC_LOG_EVENT_DOWNLOAD_DEDUPED "download.deduped"
 /* A download was cancelled by the caller. Deliberately distinct from download.failed. */
@@ -74,12 +82,14 @@ typedef enum {
 #define MC_LOG_EVENT_INDEX_FLUSH_FAILED "index.flush_failed"
 /* A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead. */
 #define MC_LOG_EVENT_INDEX_REFRESH_FAILED "index.refresh_failed"
-/* An index option was requested that the configured adapter cannot honour, so a safe weaker behaviour was substituted. The cache works; it just isn't doing the thing that was asked for. */
-#define MC_LOG_EVENT_INDEX_OPTION_DOWNGRADED "index.option_downgraded"
 /* An unparseable index record was skipped during load or refresh. Previously silent. */
 #define MC_LOG_EVENT_INDEX_RECORD_SKIPPED "index.record_skipped"
 /* Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation. */
 #define MC_LOG_EVENT_INDEX_PUSHDOWN_DISABLED "index.pushdown_disabled"
+/* A sync pass found an index record whose payload is missing, and dropped the record. */
+#define MC_LOG_EVENT_INDEX_ORPHAN_DETECTED "index.orphan_detected"
+/* A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone. */
+#define MC_LOG_EVENT_INDEX_SYNC_FAILED "index.sync_failed"
 /* An index/filesystem reconciliation pass finished. */
 #define MC_LOG_EVENT_INDEX_SYNC_COMPLETED "index.sync_completed"
 /* A range probe determined the origin does not support range requests. */
@@ -88,6 +98,8 @@ typedef enum {
 #define MC_LOG_EVENT_SIGNED_URL_RESOLVED "signed_url.resolved"
 /* A signed URL was rejected by the origin, triggering one free re-resolution. */
 #define MC_LOG_EVENT_SIGNED_URL_EXPIRED "signed_url.expired"
+/* A signed-URL resolver threw, so no URL could be minted. The error propagates to the caller, which reports the outcome — this record names the cause, which the caller's error alone would not. */
+#define MC_LOG_EVENT_SIGNED_URL_RESOLVE_FAILED "signed_url.resolve_failed"
 /* An eviction pass completed. */
 #define MC_LOG_EVENT_EVICTION_RUN "eviction.run"
 /* A plugin vetoed the eviction of an entry. */
@@ -102,6 +114,8 @@ typedef enum {
 #define MC_LOG_EVENT_VIDEO_SESSION_CLOSED "video.session_closed"
 /* The prefetch window advanced. Hot path; trace-gated. */
 #define MC_LOG_EVENT_VIDEO_WINDOW_EXTENDED "video.window_extended"
+/* A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured. */
+#define MC_LOG_EVENT_VIDEO_TEE_RESIZED "video.tee_resized"
 /* An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally. */
 #define MC_LOG_EVENT_VIDEO_MEMBER_FAILED "video.member_failed"
 /* A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer. */
@@ -137,6 +151,7 @@ typedef enum {
 #define MC_LOG_FIELD_SUBSCRIBERS "subscribers"
 #define MC_LOG_FIELD_COUNT "count"
 #define MC_LOG_FIELD_TAG "tag"
+#define MC_LOG_FIELD_MODE "mode"
 #define MC_LOG_FIELD_BASE_PATH "basePath"
 #define MC_LOG_FIELD_SESSION_ID "sessionId"
 #define MC_LOG_FIELD_MEMBER_ID "memberId"

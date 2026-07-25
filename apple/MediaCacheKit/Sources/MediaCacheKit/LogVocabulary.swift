@@ -20,6 +20,8 @@ public enum LogEvents {
     public static let lifecycleDestroyed: String = "lifecycle.destroyed"
     /// Construction failed because configuration was invalid. Previously a bare NULL return (design doc D3).
     public static let lifecycleConfigRejected: String = "lifecycle.config_rejected"
+    /// An option was requested that the configured adapter or platform cannot honour, so a safe weaker behaviour was substituted. Everything keeps working; it just isn't doing the thing that was asked for, which is worth saying out loud once at startup rather than leaving someone to infer it from behaviour.
+    public static let configOptionDowngraded: String = "config.option_downgraded"
     /// Served from cache without contacting the network.
     public static let cacheHit: String = "cache.hit"
     /// Not in cache; a download will follow unless the strategy forbids it.
@@ -28,10 +30,14 @@ public enum LogEvents {
     public static let cacheStored: String = "cache.stored"
     /// stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data.
     public static let cacheStaleServed: String = "cache.stale_served"
+    /// An entry left the in-memory read cache. Frequent and harmless — the bytes are still on disk. Only useful when working out why reads are hitting storage.
+    public static let cacheMemoryEvicted: String = "cache.memory_evicted"
     /// An entry was removed to reclaim space or because it expired.
     public static let cacheEvicted: String = "cache.evicted"
     /// Entries invalidated by key or tag.
     public static let cacheInvalidated: String = "cache.invalidated"
+    /// A cached entry was past its TTL when read, so it was treated as absent.
+    public static let cacheExpired: String = "cache.expired"
     /// The whole cache was cleared.
     public static let cacheCleared: String = "cache.cleared"
     /// A network fetch was initiated.
@@ -44,6 +50,8 @@ public enum LogEvents {
     public static let downloadFailed: String = "download.failed"
     /// A retry was scheduled. Recovered-and-reported per the design doc's bucket B.
     public static let downloadRetry: String = "download.retry"
+    /// The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it.
+    public static let downloadOffline: String = "download.offline"
     /// A concurrent request joined an in-flight download instead of starting its own.
     public static let downloadDeduped: String = "download.deduped"
     /// A download was cancelled by the caller. Deliberately distinct from download.failed.
@@ -68,12 +76,14 @@ public enum LogEvents {
     public static let indexFlushFailed: String = "index.flush_failed"
     /// A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead.
     public static let indexRefreshFailed: String = "index.refresh_failed"
-    /// An index option was requested that the configured adapter cannot honour, so a safe weaker behaviour was substituted. The cache works; it just isn't doing the thing that was asked for.
-    public static let indexOptionDowngraded: String = "index.option_downgraded"
     /// An unparseable index record was skipped during load or refresh. Previously silent.
     public static let indexRecordSkipped: String = "index.record_skipped"
     /// Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation.
     public static let indexPushdownDisabled: String = "index.pushdown_disabled"
+    /// A sync pass found an index record whose payload is missing, and dropped the record.
+    public static let indexOrphanDetected: String = "index.orphan_detected"
+    /// A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone.
+    public static let indexSyncFailed: String = "index.sync_failed"
     /// An index/filesystem reconciliation pass finished.
     public static let indexSyncCompleted: String = "index.sync_completed"
     /// A range probe determined the origin does not support range requests.
@@ -82,6 +92,8 @@ public enum LogEvents {
     public static let signedUrlResolved: String = "signed_url.resolved"
     /// A signed URL was rejected by the origin, triggering one free re-resolution.
     public static let signedUrlExpired: String = "signed_url.expired"
+    /// A signed-URL resolver threw, so no URL could be minted. The error propagates to the caller, which reports the outcome — this record names the cause, which the caller's error alone would not.
+    public static let signedUrlResolveFailed: String = "signed_url.resolve_failed"
     /// An eviction pass completed.
     public static let evictionRun: String = "eviction.run"
     /// A plugin vetoed the eviction of an entry.
@@ -96,6 +108,8 @@ public enum LogEvents {
     public static let videoSessionClosed: String = "video.session_closed"
     /// The prefetch window advanced. Hot path; trace-gated.
     public static let videoWindowExtended: String = "video.window_extended"
+    /// A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured.
+    public static let videoTeeResized: String = "video.tee_resized"
     /// An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally.
     public static let videoMemberFailed: String = "video.member_failed"
     /// A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer.
@@ -132,6 +146,7 @@ public enum LogFields {
     public static let subscribers: String = "subscribers"
     public static let count: String = "count"
     public static let tag: String = "tag"
+    public static let mode: String = "mode"
     public static let basePath: String = "basePath"
     public static let sessionId: String = "sessionId"
     public static let memberId: String = "memberId"

@@ -1,7 +1,5 @@
+import { silentLog, type Log } from "./logging/index.js";
 import type { StorageAdapter, StorageWriteOptions } from "./types.js";
-import { createNamespacedLogger } from "./log.js";
-
-const log = createNamespacedLogger("memory-read-cache");
 
 const DEFAULT_MAX_BYTES = 50 * 1024 * 1024; // 50 MB
 
@@ -27,7 +25,10 @@ export class MemoryReadCache {
   private currentSize = 0;
   private maxSize: number;
 
-  constructor(config: MemoryReadCacheConfig = {}) {
+  constructor(
+    config: MemoryReadCacheConfig = {},
+    private readonly log: Log = silentLog,
+  ) {
     this.maxSize = config.maxBytes ?? DEFAULT_MAX_BYTES;
   }
 
@@ -81,7 +82,10 @@ export class MemoryReadCache {
       const data = this.cache.get(oldest)!;
       this.cache.delete(oldest);
       this.currentSize -= data.byteLength;
-      log.debug(`memory-read-cache evicted: ${oldest} (${data.byteLength} bytes)`);
+      // `trace`, not `debug`: this happens routinely on a warm cache and the
+      // bytes are still on disk, so it is only of interest when working out why
+      // reads are reaching storage.
+      this.log.trace("cache.memory_evicted", { cacheKey: oldest, bytes: data.byteLength });
     }
   }
 }

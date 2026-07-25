@@ -22,18 +22,22 @@ export type LogEventName =
   | "lifecycle.created"
   | "lifecycle.destroyed"
   | "lifecycle.config_rejected"
+  | "config.option_downgraded"
   | "cache.hit"
   | "cache.miss"
   | "cache.stored"
   | "cache.stale_served"
+  | "cache.memory_evicted"
   | "cache.evicted"
   | "cache.invalidated"
+  | "cache.expired"
   | "cache.cleared"
   | "download.start"
   | "download.progress"
   | "download.complete"
   | "download.failed"
   | "download.retry"
+  | "download.offline"
   | "download.deduped"
   | "download.cancelled"
   | "revalidate.not_modified"
@@ -46,13 +50,15 @@ export type LogEventName =
   | "index.flushed"
   | "index.flush_failed"
   | "index.refresh_failed"
-  | "index.option_downgraded"
   | "index.record_skipped"
   | "index.pushdown_disabled"
+  | "index.orphan_detected"
+  | "index.sync_failed"
   | "index.sync_completed"
   | "http.range_unsupported"
   | "signed_url.resolved"
   | "signed_url.expired"
+  | "signed_url.resolve_failed"
   | "eviction.run"
   | "eviction.vetoed"
   | "plugin.hook_failed"
@@ -60,6 +66,7 @@ export type LogEventName =
   | "video.session_opened"
   | "video.session_closed"
   | "video.window_extended"
+  | "video.tee_resized"
   | "video.member_failed"
   | "api.misuse"
   | "bridge.call_failed";
@@ -71,6 +78,8 @@ export const LogEvent = {
   lifecycleDestroyed: "lifecycle.destroyed",
   /** Construction failed because configuration was invalid. Previously a bare NULL return (design doc D3). */
   lifecycleConfigRejected: "lifecycle.config_rejected",
+  /** An option was requested that the configured adapter or platform cannot honour, so a safe weaker behaviour was substituted. Everything keeps working; it just isn't doing the thing that was asked for, which is worth saying out loud once at startup rather than leaving someone to infer it from behaviour. */
+  configOptionDowngraded: "config.option_downgraded",
   /** Served from cache without contacting the network. */
   cacheHit: "cache.hit",
   /** Not in cache; a download will follow unless the strategy forbids it. */
@@ -79,10 +88,14 @@ export const LogEvent = {
   cacheStored: "cache.stored",
   /** stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data. */
   cacheStaleServed: "cache.stale_served",
+  /** An entry left the in-memory read cache. Frequent and harmless — the bytes are still on disk. Only useful when working out why reads are hitting storage. */
+  cacheMemoryEvicted: "cache.memory_evicted",
   /** An entry was removed to reclaim space or because it expired. */
   cacheEvicted: "cache.evicted",
   /** Entries invalidated by key or tag. */
   cacheInvalidated: "cache.invalidated",
+  /** A cached entry was past its TTL when read, so it was treated as absent. */
+  cacheExpired: "cache.expired",
   /** The whole cache was cleared. */
   cacheCleared: "cache.cleared",
   /** A network fetch was initiated. */
@@ -95,6 +108,8 @@ export const LogEvent = {
   downloadFailed: "download.failed",
   /** A retry was scheduled. Recovered-and-reported per the design doc's bucket B. */
   downloadRetry: "download.retry",
+  /** The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it. */
+  downloadOffline: "download.offline",
   /** A concurrent request joined an in-flight download instead of starting its own. */
   downloadDeduped: "download.deduped",
   /** A download was cancelled by the caller. Deliberately distinct from download.failed. */
@@ -119,12 +134,14 @@ export const LogEvent = {
   indexFlushFailed: "index.flush_failed",
   /** A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead. */
   indexRefreshFailed: "index.refresh_failed",
-  /** An index option was requested that the configured adapter cannot honour, so a safe weaker behaviour was substituted. The cache works; it just isn't doing the thing that was asked for. */
-  indexOptionDowngraded: "index.option_downgraded",
   /** An unparseable index record was skipped during load or refresh. Previously silent. */
   indexRecordSkipped: "index.record_skipped",
   /** Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation. */
   indexPushdownDisabled: "index.pushdown_disabled",
+  /** A sync pass found an index record whose payload is missing, and dropped the record. */
+  indexOrphanDetected: "index.orphan_detected",
+  /** A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone. */
+  indexSyncFailed: "index.sync_failed",
   /** An index/filesystem reconciliation pass finished. */
   indexSyncCompleted: "index.sync_completed",
   /** A range probe determined the origin does not support range requests. */
@@ -133,6 +150,8 @@ export const LogEvent = {
   signedUrlResolved: "signed_url.resolved",
   /** A signed URL was rejected by the origin, triggering one free re-resolution. */
   signedUrlExpired: "signed_url.expired",
+  /** A signed-URL resolver threw, so no URL could be minted. The error propagates to the caller, which reports the outcome — this record names the cause, which the caller's error alone would not. */
+  signedUrlResolveFailed: "signed_url.resolve_failed",
   /** An eviction pass completed. */
   evictionRun: "eviction.run",
   /** A plugin vetoed the eviction of an entry. */
@@ -147,6 +166,8 @@ export const LogEvent = {
   videoSessionClosed: "video.session_closed",
   /** The prefetch window advanced. Hot path; trace-gated. */
   videoWindowExtended: "video.window_extended",
+  /** A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured. */
+  videoTeeResized: "video.tee_resized",
   /** An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally. */
   videoMemberFailed: "video.member_failed",
   /** A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer. */
@@ -160,18 +181,22 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "lifecycle.created": "info",
   "lifecycle.destroyed": "info",
   "lifecycle.config_rejected": "error",
+  "config.option_downgraded": "warn",
   "cache.hit": "debug",
   "cache.miss": "debug",
   "cache.stored": "debug",
   "cache.stale_served": "warn",
+  "cache.memory_evicted": "trace",
   "cache.evicted": "debug",
   "cache.invalidated": "debug",
+  "cache.expired": "debug",
   "cache.cleared": "info",
   "download.start": "debug",
   "download.progress": "trace",
   "download.complete": "debug",
   "download.failed": "error",
   "download.retry": "warn",
+  "download.offline": "warn",
   "download.deduped": "debug",
   "download.cancelled": "debug",
   "revalidate.not_modified": "debug",
@@ -184,13 +209,15 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "index.flushed": "debug",
   "index.flush_failed": "warn",
   "index.refresh_failed": "warn",
-  "index.option_downgraded": "warn",
   "index.record_skipped": "warn",
   "index.pushdown_disabled": "warn",
+  "index.orphan_detected": "debug",
+  "index.sync_failed": "warn",
   "index.sync_completed": "info",
   "http.range_unsupported": "debug",
   "signed_url.resolved": "debug",
   "signed_url.expired": "warn",
+  "signed_url.resolve_failed": "warn",
   "eviction.run": "debug",
   "eviction.vetoed": "debug",
   "plugin.hook_failed": "error",
@@ -198,6 +225,7 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "video.session_opened": "debug",
   "video.session_closed": "debug",
   "video.window_extended": "trace",
+  "video.tee_resized": "debug",
   "video.member_failed": "warn",
   "api.misuse": "warn",
   "bridge.call_failed": "error",
@@ -231,6 +259,7 @@ export type LogFieldName =
   | "subscribers"
   | "count"
   | "tag"
+  | "mode"
   | "basePath"
   | "sessionId"
   | "memberId"
@@ -274,6 +303,7 @@ export const LOG_FIELD_NAMES: readonly LogFieldName[] = Object.freeze([
   "subscribers",
   "count",
   "tag",
+  "mode",
   "basePath",
   "sessionId",
   "memberId",
@@ -349,6 +379,8 @@ export interface LogContextFields {
   count?: number;
   /** Invalidation tag. */
   tag?: string;
+  /** Variant of an operation, e.g. invalidation by key, pattern, tag or all. */
+  mode?: string;
   /** Cache root directory. */
   basePath?: string;
   /** Video streaming session identifier. */

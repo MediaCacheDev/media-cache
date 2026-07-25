@@ -92,7 +92,7 @@ export function createStream(
 
   const mode: VideoStorageMode =
     options.videoStorageMode ?? cache._config?.videoStorageMode ?? "chunked";
-  const granularity = resolveEvictionGranularity(mode, options.evictionGranularity);
+  const granularity = resolveEvictionGranularity(mode, options.evictionGranularity, cache._log);
 
   const fetcher = options.fetcher ?? cache._fetcher;
   const strategy = options.strategy ?? cache.defaultStrategy;

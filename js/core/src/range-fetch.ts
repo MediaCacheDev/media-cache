@@ -1,7 +1,6 @@
+import { asError } from "./errors.js";
+import { silentLog, type Log } from "./logging/index.js";
 import type { Fetcher, ByteRange } from "./types.js";
-import { createNamespacedLogger } from "./log.js";
-
-const log = createNamespacedLogger("range-fetch");
 
 /**
  * Header added to all MSE session fetches so that the SW handler
@@ -46,8 +45,9 @@ export async function probeRangeSupport(
   url: string,
   fetcher: Fetcher,
   signal?: AbortSignal,
-  opts?: { headers?: Record<string, string>; credentials?: RequestCredentials }
+  opts?: { headers?: Record<string, string>; credentials?: RequestCredentials; log?: Log }
 ): Promise<{ supportsRanges: boolean; totalSize: number | null }> {
+  const log = opts?.log ?? silentLog;
   try {
     const response = await fetcher(url, {
       method: "HEAD",
@@ -57,19 +57,37 @@ export async function probeRangeSupport(
     });
 
     if (!response.ok) {
-      log.debug("Range probe returned non-OK status:", response.status);
+      log.debug("http.range_unsupported", {
+        url,
+        httpStatus: response.status,
+        reason: "probe-rejected",
+      });
       return { supportsRanges: false, totalSize: null };
     }
 
     const acceptRanges = response.headers.get("Accept-Ranges");
     const contentLength = response.headers.get("Content-Length");
 
+    // The consequential case, and the one that was previously silent: the probe
+    // succeeded and the server simply doesn't do ranges, so every plan built on
+    // ranged reads — windowed video, resumable downloads — degrades to whole-file
+    // downloads. Worth being able to see when playback behaves unexpectedly.
+    if (acceptRanges !== "bytes") {
+      log.debug("http.range_unsupported", {
+        url,
+        reason: acceptRanges === null ? "no-accept-ranges-header" : `accept-ranges:${acceptRanges}`,
+      });
+    }
+
     return {
       supportsRanges: acceptRanges === "bytes",
       totalSize: contentLength ? parseInt(contentLength, 10) : null,
     };
   } catch (err) {
-    log.debug("Range probe failed:", String(err));
+    // Recovered: we report no range support and the caller falls back. The error
+    // is kept because "the probe threw" and "the server said no" lead to very
+    // different investigations.
+    log.debug("http.range_unsupported", { url, reason: "probe-failed", error: asError(err) });
     return { supportsRanges: false, totalSize: null };
   }
 }

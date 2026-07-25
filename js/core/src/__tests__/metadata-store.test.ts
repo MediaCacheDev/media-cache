@@ -289,7 +289,7 @@ describe("MetadataStore — persist / load", () => {
       createLog({ sink: logger, level: "warn" }),
     );
 
-    const record = logger.first("index.option_downgraded");
+    const record = logger.first("config.option_downgraded");
     expect(record?.context?.field).toBe("indexCoherence.readThrough");
     expect(record?.context?.reason).toBe("adapter-not-granular");
   });

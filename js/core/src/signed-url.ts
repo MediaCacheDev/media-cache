@@ -1,7 +1,6 @@
+import { asError } from "./errors.js";
+import { silentLog, type Log } from "./logging/index.js";
 import type { SignedUrlResolver, SignedUrlResult } from "./types.js";
-import { createNamespacedLogger } from "./log.js";
-
-const log = createNamespacedLogger("signed-url");
 
 const REFRESH_BUFFER_MS = 30_000;
 
@@ -36,15 +35,47 @@ export async function resolveSignedUrl(
   key: string,
   resolver: SignedUrlResolver,
   cachedUrl?: string | null,
-  cachedExpiresAt?: number | null
+  cachedExpiresAt?: number | null,
+  log: Log = silentLog
 ): Promise<SignedUrlResult> {
   if (cachedUrl && !isSignedUrlExpired(cachedExpiresAt)) {
     return { url: cachedUrl, expiresAt: cachedExpiresAt ?? undefined };
   }
 
-  log.debug("Resolving fresh signed URL for", key);
-  const raw = await resolver(key);
-  return normalizeResolverResult(raw);
+  // The resolver is app code on the critical path of every request for this key,
+  // so its latency and its failures both belong in the record: a slow resolver
+  // looks like a slow cache from the outside.
+  const startedAt = Date.now();
+  let raw: SignedUrlResult;
+  try {
+    raw = await resolver(key);
+  } catch (err) {
+    log.warn("signed_url.resolve_failed", {
+      cacheKey: key,
+      error: asError(err),
+      durationMs: Date.now() - startedAt,
+    });
+    throw err;
+  }
+
+  const result = normalizeResolverResult(raw);
+  log.debug("signed_url.resolved", {
+    cacheKey: key,
+    durationMs: Date.now() - startedAt,
+    reason: cachedUrl ? "expired" : "no-cached-url",
+  });
+
+  // A URL that is already past its expiry cannot be fetched with, and the
+  // failure would otherwise surface as an unexplained 403 from the origin.
+  if (result.expiresAt !== undefined && result.expiresAt <= Date.now()) {
+    log.warn("signed_url.expired", {
+      cacheKey: key,
+      reason: "resolver-returned-expired",
+      ageMs: Date.now() - result.expiresAt,
+    });
+  }
+
+  return result;
 }
 
 /**

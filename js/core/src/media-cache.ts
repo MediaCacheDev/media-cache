@@ -46,8 +46,8 @@ import { createCompositeManager } from "./composite.js";
 import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js";
 import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.js";
 import { resolveCacheKey } from "./cache-key.js";
-import { createLog } from "./logging/index.js";
-import { ConfigError } from "./errors.js";
+import { createLog, logBusEvents } from "./logging/index.js";
+import { asError, ConfigError } from "./errors.js";
 import { MemoryReadCache, createMemoryReadCacheAdapter } from "./memory-read-cache.js";
 import {
   createNamespacedStorageAdapter,
@@ -192,9 +192,18 @@ function contiguousFrom(coverage: ByteRange[], start: number): number {
 export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   const storageInitial: StorageAdapter = configIn.storage ?? resolveDefaultStorage();
   let config: MediaCacheConfig & { storage: StorageAdapter } = { ...configIn, storage: storageInitial };
+
+  const createdAt = Date.now();
+  const log = createLog({
+    sink: config.logger,
+    level: config.logLevel,
+    redactUrls: config.redactUrls,
+    defaults: config.name ? { cacheId: config.name } : undefined,
+  });
+
   if (config.memoryReadCache) {
     const memCacheConfig = config.memoryReadCache === true ? {} : config.memoryReadCache;
-    const memCache = new MemoryReadCache(memCacheConfig);
+    const memCache = new MemoryReadCache(memCacheConfig, log);
     config = { ...config, storage: createMemoryReadCacheAdapter(config.storage, memCache) };
   }
 
@@ -221,14 +230,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   // One log per cache instance, carrying the level from config. Subsystems take
   // a `child()` of this rather than reaching for module-level state.
-  const log = createLog({
-    sink: config.logger,
-    level: config.logLevel,
-    redactUrls: config.redactUrls,
-    defaults: config.name ? { cacheId: config.name } : undefined,
-  });
-
-  const emitter = new CacheEventEmitter();
+  const emitter = new CacheEventEmitter(log);
   const metadata = new MetadataStore(
     config.storage,
     namespacedIndexStorage,
@@ -258,7 +260,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       : createEvictionPolicy(config.evictionPolicy ?? "decay", config.decayPolicy);
   metadata.setEvictionPolicy(evictionPolicy);
 
-  const evictionRangeStore = new RangeStore(config.storage);
+  const evictionRangeStore = new RangeStore(config.storage, undefined, {}, log);
   const eviction = new EvictionManager(
     config.storage,
     metadata,
@@ -308,6 +310,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   // streaming entries — members are just id-addressed chunks under one parent.
   const compositeManager = createCompositeManager({
     storage: config.storage,
+    log,
     defaultStorageMode: config.videoStorageMode,
     onParent(parentKey, options) {
       const mode =
@@ -318,6 +321,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       const granularity = resolveEvictionGranularity(
         mode,
         options.composite?.evictionGranularity ?? options.evictionGranularity,
+        log,
       );
       const chunkType = options.composite?.format ?? options.format ?? "composite";
       metadata.upsertStreamingEntry(
@@ -419,12 +423,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       _cacheLatencySum += e.latencyMs;
       _cacheLatencyCount++;
     }
-    log.debug("cache.hit", { cacheKey: e.key, durationMs: e.latencyMs, bytes: e.size });
   });
   emitter.on("cacheMiss", (event) => {
     metrics.cacheMisses++;
     metrics.totalRequests++;
-    log.debug("cache.miss", { cacheKey: event.key });
   });
   emitter.on("downloadCompleted", (event) => {
     metrics.completedDownloads++;
@@ -441,14 +443,11 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     metrics.failedDownloads++;
     metrics.totalErrors++;
   });
-  emitter.on("cacheStored", (event) => {
-    const entry = metadata.get(event.key);
-    log.debug("cache.stored", { cacheKey: event.key, bytes: entry?.size ?? 0 });
-  });
-  emitter.on("cacheEvicted", (event) => {
-    const e = event as import("./types.js").CacheEvictedEvent;
-    log.debug("cache.evicted", { cacheKey: e.key, reason: e.reason, freedBytes: e.freedBytes });
-  });
+
+  // Lifecycle records come off the bus rather than from each producer, so they
+  // are emitted once and in one auditable place. Attaches only the listeners the
+  // configured level would actually use — see logging/bus-log.ts.
+  const detachBusLogging = logBusEvents(emitter, log, { sizeOf: (key) => metadata.get(key)?.size });
 
   let initialized = false;
 
@@ -502,7 +501,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     // resolveFetchContext (call > entry > "normal"). Forwarding stays explicit
     // when the caller passed one.
     const priority = options.priority;
-    const key = resolveCacheKey(url, options, config);
+    const key = resolveCacheKey(url, options, config, log);
 
     const revalidation: { promise?: Promise<import("./types.js").CachedMedia | null> } = {};
 
@@ -679,7 +678,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     // Need a byte source: either a real URL or a resolver that mints one.
     if (!url && !resolveSignedUrl) return null;
 
-    const sessionRangeStore = new RangeStore(config.storage);
+    const sessionRangeStore = new RangeStore(config.storage, undefined, {}, log);
     const session = createStreamingSession(
       key,
       url,
@@ -1196,7 +1195,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     touchActivity();
 
     const key =
-      options.cacheKey ?? resolveCacheKey(url as string, options, config);
+      options.cacheKey ?? resolveCacheKey(url as string, options, config, log);
     const storedUrl = url ?? "";
     const ct = (options.headers?.["Content-Type"] ?? options.headers?.["content-type"]) as string | undefined;
 
@@ -1434,6 +1433,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     }
     metadata.clear();
     await metadata.persist();
+    log.info("cache.cleared", { count: allKeys.length });
     emitter.emit({
       type: "cacheCleared",
       timestamp: Date.now(),
@@ -1559,10 +1559,12 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   function destroy(): void {
     eviction.stop();
+    detachBusLogging();
     emitter.removeAllListeners();
     // Lifecycle flush (design §9.6): write back any coalesced index changes.
     void metadata.dispose();
     unregisterNamespace();
+    log.info("lifecycle.destroyed", { durationMs: Date.now() - createdAt });
   }
 
   function hasSync(url: string): boolean {
@@ -1641,6 +1643,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
     const syncConfig = config.sync ?? {};
     const removeOrphanedFiles = syncConfig.removeOrphanedFiles ?? false;
+    const syncStartedAt = Date.now();
 
     const allEntries = metadata.getAll();
     for (const entry of allEntries) {
@@ -1685,6 +1688,14 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       await metadata.persist();
     }
 
+    // Worth `info`: a sync that quietly drops many records is something an app
+    // author wants to see without having turned on debug logging first.
+    log.info("index.sync_completed", {
+      durationMs: Date.now() - syncStartedAt,
+      entryCount: allEntries.length,
+      orphansRemoved: result.orphanedEntries.length + result.removedOrphanedFiles,
+    });
+
     emitter.emit({
       type: "cacheSyncCompleted",
       timestamp: Date.now(),
@@ -1701,7 +1712,9 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   if (syncConfig.enabled !== false && syncConfig.periodic) {
     const intervalMs = syncConfig.intervalMs ?? 300_000;
     syncTimer = setInterval(() => {
-      sync().catch(() => {});
+      sync().catch((err: unknown) => {
+        log.warn("index.sync_failed", { reason: "periodic", error: asError(err) });
+      });
     }, intervalMs);
   }
 
@@ -1717,8 +1730,19 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   // Handle onStartup sync
   if (syncConfig.enabled !== false && syncConfig.onStartup) {
-    ensureInitialized().then(() => sync()).catch(() => {});
+    ensureInitialized()
+      .then(() => sync())
+      .catch((err: unknown) => {
+        log.warn("index.sync_failed", { reason: "on-startup", error: asError(err) });
+      });
   }
+
+  // The two settings that explain most later behaviour: how big the cache may
+  // get, and which strategy requests default to.
+  log.info("lifecycle.created", {
+    ...(config.maxSizeBytes === undefined ? {} : { maxSizeBytes: config.maxSizeBytes }),
+    strategy: (config.defaultStrategy as string | undefined) ?? "cache-first",
+  });
 
   const cache = {
     get,
@@ -1756,6 +1780,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     _indexStorage: metadata.index,
     _fetcher: fetcher,
     _config: config,
+    _log: log,
     isServiceWorkerControlled: swControlled,
     _registerVideoChunk(parentKey: string, url: string, start: number, end: number, _chunkIndex: number): void {
       // Packed table only (§9): the progressive/MSE path now records chunks the
@@ -1859,7 +1884,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         );
       }
 
-      const key = resolveCacheKey(url, request, config);
+      const key = resolveCacheKey(url, request, config, log);
       const range =
         fromSec !== undefined || toSec !== undefined
           ? { fromSec: fromSec ?? 0, toSec: toSec ?? Number.POSITIVE_INFINITY }

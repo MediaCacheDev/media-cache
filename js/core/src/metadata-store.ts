@@ -9,13 +9,10 @@ import type {
 import type { IndexAdapter } from "./index-storage.js";
 import type { EvictionPolicy } from "./eviction-policy.js";
 import { StorageBackedIndexAdapter } from "./index-storage.js";
+import { asError } from "./errors.js";
 import { silentLog, type Log } from "./logging/index.js";
 
 /** Catch clauses hand us `unknown`; the log contract wants an Error. */
-function asError(err: unknown): Error {
-  return err instanceof Error ? err : new Error(String(err));
-}
-
 const METADATA_PREFIX = "__meta__:";
 const DEFAULT_INDEX_KEY = "__meta_index__";
 
@@ -144,7 +141,7 @@ export class MetadataStore {
     // `through` is only honoured on granular backends — on a blob store it would
     // rewrite (and clobber) the whole blob per mutation (design §9.6). Fall back.
     if (mode === "through" && !this.granular) {
-      this.log.warn("index.option_downgraded", {
+      this.log.warn("config.option_downgraded", {
         field: "indexPersistence.mode",
         reason: "adapter-not-granular",
         message: "'through' requires a granular index adapter; falling back to coalesced.",
@@ -166,7 +163,7 @@ export class MetadataStore {
     const shared = coherence?.shared ?? false;
     let readThrough = coherence?.readThrough ?? shared;
     if (readThrough && !this.granular) {
-      this.log.warn("index.option_downgraded", {
+      this.log.warn("config.option_downgraded", {
         field: "indexCoherence.readThrough",
         reason: "adapter-not-granular",
         message:

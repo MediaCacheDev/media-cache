@@ -151,3 +151,35 @@ export class StorageError extends MediaCacheError {
     this.name = "StorageError";
   }
 }
+
+/**
+ * Narrows a caught value to an `Error`, wrapping non-errors as thrown.
+ *
+ * `catch (err)` hands us `unknown`, but the `error` log context field is typed
+ * as `Error` so sinks can rely on `.message`/`.stack`. Every catch site that
+ * logs goes through here rather than inventing its own narrowing — or worse,
+ * stringifying and losing the stack.
+ */
+export function asError(err: unknown): Error {
+  if (err instanceof Error) return err;
+  if (typeof err === "string") return new Error(err);
+  // A DOMException, a rejected non-error, a thrown object literal: keep whatever
+  // text it can give us rather than failing inside the logging path itself.
+  try {
+    return new Error(String(err));
+  } catch {
+    return new Error("unknown error");
+  }
+}
+
+/**
+ * True when a failure is an abort rather than a fault — a cancelled request, a
+ * torn-down cache. These are expected control flow: they belong at `debug` as
+ * `download.cancelled`, never at `error`.
+ */
+export function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")) ||
+    (err instanceof MediaCacheError && err.code === "ABORTED")
+  );
+}

@@ -5,9 +5,7 @@ import type {
   NamingStrategy,
   StorageLayout,
 } from "./types.js";
-import { createNamespacedLogger } from "./log.js";
-
-const log = createNamespacedLogger("cache-key");
+import { silentLog, type Log } from "./logging/index.js";
 
 /**
  * Resolves the cache key for a given URL and request options.
@@ -20,7 +18,8 @@ const log = createNamespacedLogger("cache-key");
 export function resolveCacheKey(
   url: string,
   options?: CacheRequestOptions,
-  debugOrConfig?: boolean | MediaCacheConfig
+  debugOrConfig?: boolean | MediaCacheConfig,
+  log: Log = silentLog
 ): string {
   if (options?.cacheKey) {
     return options.cacheKey;
@@ -29,11 +28,15 @@ export function resolveCacheKey(
   const method: HttpMethod = options?.method ?? "GET";
 
   if (method !== "GET" && method !== "HEAD") {
-    log.warn(
-      `${method} request to "${url}" without explicit cacheKey.`,
-      "Different request bodies will share the same cache entry.",
-      "Provide a cacheKey to differentiate."
-    );
+    // Two POSTs to one URL with different bodies are different resources, but
+    // the derived key can only see the URL, so they will collide and serve each
+    // other's response. Nothing fails visibly, which is why this is said out loud.
+    log.warn("api.misuse", {
+      method,
+      url,
+      reason: "derived-key-for-body-request",
+      message: `${method} without an explicit cacheKey: requests with different bodies will share one cache entry. Pass options.cacheKey to separate them.`,
+    });
   }
 
   const globalInclude = typeof debugOrConfig === "object" ? debugOrConfig.includeQueryString : undefined;

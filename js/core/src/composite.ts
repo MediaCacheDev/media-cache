@@ -35,9 +35,8 @@ import type {
   CompositeOptions,
   MemberWriteOptions,
 } from "./types.js";
-import { createNamespacedLogger } from "./log.js";
-
-const log = createNamespacedLogger("composite");
+import { asError } from "./errors.js";
+import { silentLog, type Log } from "./logging/index.js";
 
 /** Persisted member map lives alongside the RangeStore manifest. */
 const MEMBERS_SUFFIX = ":members";
@@ -78,6 +77,8 @@ interface MemberMap {
 /** Dependencies the composite manager needs from the owning cache. */
 export interface CompositeManagerDeps {
   storage: StorageAdapter;
+  /** Where this manager reports degradation. Silent when omitted. */
+  log?: Log;
   /** Default physical mode when an option doesn't specify one. */
   defaultStorageMode?: VideoStorageMode;
   /**
@@ -131,6 +132,7 @@ function resolveSegmentSize(options: CompositeOptions): number | undefined {
 export function createCompositeManager(
   deps: CompositeManagerDeps,
 ): CompositeManager {
+  const log = deps.log ?? silentLog;
   const locks = new Map<string, Promise<unknown>>();
 
   /** Serialise async work per key (a minimal promise-chain mutex). */
@@ -158,12 +160,14 @@ export function createCompositeManager(
         members: parsed.members ?? {},
       };
     } catch (err) {
-      log.warn(
-        "Corrupt member map for",
-        parentKey,
-        "— starting fresh:",
-        String(err),
-      );
+      // The parent still has its bytes on disk, but the map naming its members
+      // is gone — so members will be re-appended rather than reused.
+      log.warn("storage.corrupt", {
+        cacheKey: parentKey,
+        reason: "member-map-unreadable",
+        error: asError(err),
+        message: "starting with an empty member map; members of this composite will be re-downloaded",
+      });
       return { nextOffset: 0, members: {} };
     }
   }
@@ -183,10 +187,15 @@ export function createCompositeManager(
   ): CompositeEntry {
     const mode = resolveMode(options, deps.defaultStorageMode);
     const segmentSize = resolveSegmentSize(options);
-    const rangeStore = new RangeStore(deps.storage, undefined, {
-      ...(mode != null ? { mode } : {}),
-      ...(segmentSize != null ? { segmentSize } : {}),
-    });
+    const rangeStore = new RangeStore(
+      deps.storage,
+      undefined,
+      {
+        ...(mode != null ? { mode } : {}),
+        ...(segmentSize != null ? { segmentSize } : {}),
+      },
+      log,
+    );
 
     let parentRegistered = false;
     function ensureParent(): void {

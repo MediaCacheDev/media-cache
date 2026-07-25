@@ -1,7 +1,6 @@
+import { asError } from "./errors.js";
+import { silentLog, type Log } from "./logging/index.js";
 import type { CacheEvent, CacheEventListener, CacheEventType } from "./types.js";
-import { createNamespacedLogger } from "./log.js";
-
-const log = createNamespacedLogger("events");
 
 /**
  * Typed event emitter for cache lifecycle events.
@@ -34,6 +33,13 @@ const CADENCE_TYPES: ReadonlySet<CacheEventType> = new Set<CacheEventType>([
 ]);
 
 export class CacheEventEmitter {
+  /**
+   * Where listener faults are reported. Defaults to silence so the emitter can
+   * still be constructed standalone (tests, the stream/MSE emitters) without
+   * threading a log through.
+   */
+  constructor(private readonly log: Log = silentLog) {}
+
   private cacheLevel = new Map<CacheEventType, Set<CacheEventListener>>();
   private perKey = new Map<CacheEventType, Map<string, Set<CacheEventListener>>>();
 
@@ -167,26 +173,27 @@ export class CacheEventEmitter {
    */
   emit<T extends CacheEvent>(event: T): void {
     const cacheSet = this.cacheLevel.get(event.type);
-    if (cacheSet) {
-      for (const listener of cacheSet) {
-        try {
-          listener(event);
-        } catch (err) {
-          log.warn(`Listener error on "${event.type}":`, String(err));
-        }
-      }
-    }
-    const byKey = this.perKey.get(event.type);
-    if (byKey) {
-      const keySet = byKey.get(event.key);
-      if (keySet) {
-        for (const listener of keySet) {
-          try {
-            listener(event);
-          } catch (err) {
-            log.warn(`Listener error on "${event.type}":`, String(err));
-          }
-        }
+    if (cacheSet) this.dispatch(cacheSet, event);
+    const keySet = this.perKey.get(event.type)?.get(event.key);
+    if (keySet) this.dispatch(keySet, event);
+  }
+
+  /**
+   * Calls each listener, containing its exceptions.
+   *
+   * A throwing listener is a defect in the *host app*, not in the cache, and it
+   * is invisible from the app's side — the throw happens inside our emit, so
+   * nothing the app wrote will catch it. Reporting it at `error` is the only way
+   * the author finds out, and the record names the event so they know which of
+   * their handlers to look at. Swallowing is still correct: one bad handler must
+   * not stop the others, or the cache's own bookkeeping.
+   */
+  private dispatch<T extends CacheEvent>(listeners: Set<CacheEventListener>, event: T): void {
+    for (const listener of listeners) {
+      try {
+        listener(event);
+      } catch (err) {
+        this.log.error("listener.threw", { event: event.type, error: asError(err) });
       }
     }
   }

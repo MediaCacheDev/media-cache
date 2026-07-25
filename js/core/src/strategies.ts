@@ -15,13 +15,14 @@ import type { DownloadQueue } from "./queue.js";
 import { resolveCacheKey, resolveFilename } from "./cache-key.js";
 import type { PluginRunner } from "./plugin-runner.js";
 import { resolveRetryOptions, withRetry, type RetryOptions } from "./retry.js";
-import type { Log } from "./logging/index.js";
+import { createRetryLog, type Log } from "./logging/index.js";
 import { normalizeResolverResult, isSignedUrlExpired } from "./signed-url.js";
 import {
   HttpError,
   ContentLengthMismatchError,
   MediaCacheError,
   CacheOnlyMissError,
+  isAbortError,
 } from "./errors.js";
 
 /**
@@ -495,6 +496,11 @@ async function networkOnly(
   ctx.emitter.emit({ type: "downloadStarted", timestamp: Date.now(), key, url });
 
   const retryOptions = resolveRetryOptions(fctx.retry, undefined);
+  const retryLog = createRetryLog(ctx.log, {
+    cacheKey: key,
+    url,
+    maxAttempts: retryOptions?.http.maxRetries,
+  });
 
   // Wire `init.onProgress` only when at least one listener has subscribed
   // for this key — saves the closure allocation when nobody cares. Adapters
@@ -533,17 +539,13 @@ async function networkOnly(
     if (retryOptions) {
       response = await withRetry(doFetch, retryOptions, options.signal, {
         onEvent: (ev) => {
-          if (ev.kind === "scheduled" && ev.error) {
+          if (ev.kind === "scheduled") {
+            // The bus event is per-attempt by design; subscribers count
+            // attempts. The log record for a *terminal* failure is emitted once,
+            // from the catch below.
             ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
-            ctx.log.warn("download.retry", {
-              cacheKey: key,
-              url,
-              attempt: ev.attempt,
-              maxAttempts: retryOptions.http.maxRetries,
-              delayMs: ev.delayMs,
-              reason: ev.error.message,
-            });
           }
+          retryLog.onEvent(ev);
         },
       });
     } else {
@@ -552,11 +554,24 @@ async function networkOnly(
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
     ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+    // Surfaced to the caller, so it is reported once at `error` — except for a
+    // cancellation, which is what the caller asked for, not a fault.
+    if (isAbortError(err)) {
+      ctx.log.debug("download.cancelled", { cacheKey: key, url });
+    } else {
+      ctx.log.error("download.failed", {
+        cacheKey: key,
+        url,
+        error: err,
+        ...(retryLog.attempts() > 0 ? { attempt: retryLog.attempts() } : {}),
+      });
+    }
     throw err;
   }
 
   if (!response.ok) {
     ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+    ctx.log.error("download.failed", { cacheKey: key, url, httpStatus: response.status });
     throw new HttpError(response.status, url);
   }
 
@@ -613,7 +628,7 @@ async function resolveKey(
   options: CacheRequestOptions,
   ctx: StrategyContext
 ): Promise<string> {
-  const rawKey = resolveCacheKey(url, options, ctx.config);
+  const rawKey = resolveCacheKey(url, options, ctx.config, ctx.log);
   return ctx.plugins.runCacheKeyWillResolve(url, rawKey, options);
 }
 
@@ -721,6 +736,11 @@ async function doFetchAndStoreLeader(
   });
 
   const retryOptions = resolveRetryOptions(fctx.retry, undefined);
+  const retryLog = createRetryLog(ctx.log, {
+    cacheKey: key,
+    url,
+    maxAttempts: retryOptions?.http.maxRetries,
+  });
 
   // See `networkOnly` for the rationale: only build the forwarder when
   // someone is listening for `downloadProgress` on this key.
@@ -785,6 +805,10 @@ async function doFetchAndStoreLeader(
       if (resp.status === 403 && resolver && !signedUrlReresolved) {
         signedUrlReresolved = true;
         await discardStaging();
+        // Worth `warn`: it means the app handed us a URL whose signature had
+        // already expired. We recover for free, but someone caching URLs too
+        // long only ever finds out from this record.
+        ctx.log.warn("signed_url.expired", { cacheKey: key, httpStatus: resp.status });
         const resolved = normalizeResolverResult(await resolver(key));
         currentFetchUrl = resolved.url;
         signedUrlExpiresAt = resolved.expiresAt;
@@ -808,22 +832,15 @@ async function doFetchAndStoreLeader(
     if (retryOptions) {
       response = await withRetry(doFetch, retryOptions, options.signal, {
         onEvent: (ev) => {
-          if (ev.kind === "scheduled" && ev.error) {
+          if (ev.kind === "scheduled") {
             ctx.emitter.emit({
               type: "downloadFailed",
               timestamp: Date.now(),
               key,
               url,
             });
-            ctx.log.warn("download.retry", {
-              cacheKey: key,
-              url,
-              attempt: ev.attempt,
-              maxAttempts: retryOptions.http.maxRetries,
-              delayMs: ev.delayMs,
-              reason: ev.error.message,
-            });
           }
+          retryLog.onEvent(ev);
         },
       });
     } else {
@@ -837,6 +854,16 @@ async function doFetchAndStoreLeader(
       key,
       url,
     });
+    if (isAbortError(err)) {
+      ctx.log.debug("download.cancelled", { cacheKey: key, url });
+    } else {
+      ctx.log.error("download.failed", {
+        cacheKey: key,
+        url,
+        error: err,
+        ...(retryLog.attempts() > 0 ? { attempt: retryLog.attempts() } : {}),
+      });
+    }
     throw err;
   }
 
@@ -872,6 +899,7 @@ async function doFetchAndStoreLeader(
       key,
       url,
     });
+    ctx.log.error("download.failed", { cacheKey: key, url, httpStatus: response.status, error: err });
     throw err;
   }
 
@@ -1044,14 +1072,6 @@ function staleIfErrorAllows(
 }
 
 /** Cancellation is not a network failure — never serve a stale fallback for it. */
-function isAbortError(err: unknown): boolean {
-  return (
-    (err instanceof DOMException && err.name === "AbortError") ||
-    (err instanceof Error && err.name === "AbortError") ||
-    (err instanceof MediaCacheError && err.code === "ABORTED")
-  );
-}
-
 /**
  * Last-resort cache fallback after a failed network attempt, shared by
  * cache-first, network-first, and SWR (too-stale branch):

@@ -31,6 +31,8 @@ public object LogEvents {
     public const val LIFECYCLE_DESTROYED: String = "lifecycle.destroyed"
     /** Construction failed because configuration was invalid. Previously a bare NULL return (design doc D3). */
     public const val LIFECYCLE_CONFIG_REJECTED: String = "lifecycle.config_rejected"
+    /** An option was requested that the configured adapter or platform cannot honour, so a safe weaker behaviour was substituted. Everything keeps working; it just isn't doing the thing that was asked for, which is worth saying out loud once at startup rather than leaving someone to infer it from behaviour. */
+    public const val CONFIG_OPTION_DOWNGRADED: String = "config.option_downgraded"
     /** Served from cache without contacting the network. */
     public const val CACHE_HIT: String = "cache.hit"
     /** Not in cache; a download will follow unless the strategy forbids it. */
@@ -39,10 +41,14 @@ public object LogEvents {
     public const val CACHE_STORED: String = "cache.stored"
     /** stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data. */
     public const val CACHE_STALE_SERVED: String = "cache.stale_served"
+    /** An entry left the in-memory read cache. Frequent and harmless — the bytes are still on disk. Only useful when working out why reads are hitting storage. */
+    public const val CACHE_MEMORY_EVICTED: String = "cache.memory_evicted"
     /** An entry was removed to reclaim space or because it expired. */
     public const val CACHE_EVICTED: String = "cache.evicted"
     /** Entries invalidated by key or tag. */
     public const val CACHE_INVALIDATED: String = "cache.invalidated"
+    /** A cached entry was past its TTL when read, so it was treated as absent. */
+    public const val CACHE_EXPIRED: String = "cache.expired"
     /** The whole cache was cleared. */
     public const val CACHE_CLEARED: String = "cache.cleared"
     /** A network fetch was initiated. */
@@ -55,6 +61,8 @@ public object LogEvents {
     public const val DOWNLOAD_FAILED: String = "download.failed"
     /** A retry was scheduled. Recovered-and-reported per the design doc's bucket B. */
     public const val DOWNLOAD_RETRY: String = "download.retry"
+    /** The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it. */
+    public const val DOWNLOAD_OFFLINE: String = "download.offline"
     /** A concurrent request joined an in-flight download instead of starting its own. */
     public const val DOWNLOAD_DEDUPED: String = "download.deduped"
     /** A download was cancelled by the caller. Deliberately distinct from download.failed. */
@@ -79,12 +87,14 @@ public object LogEvents {
     public const val INDEX_FLUSH_FAILED: String = "index.flush_failed"
     /** A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead. */
     public const val INDEX_REFRESH_FAILED: String = "index.refresh_failed"
-    /** An index option was requested that the configured adapter cannot honour, so a safe weaker behaviour was substituted. The cache works; it just isn't doing the thing that was asked for. */
-    public const val INDEX_OPTION_DOWNGRADED: String = "index.option_downgraded"
     /** An unparseable index record was skipped during load or refresh. Previously silent. */
     public const val INDEX_RECORD_SKIPPED: String = "index.record_skipped"
     /** Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation. */
     public const val INDEX_PUSHDOWN_DISABLED: String = "index.pushdown_disabled"
+    /** A sync pass found an index record whose payload is missing, and dropped the record. */
+    public const val INDEX_ORPHAN_DETECTED: String = "index.orphan_detected"
+    /** A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone. */
+    public const val INDEX_SYNC_FAILED: String = "index.sync_failed"
     /** An index/filesystem reconciliation pass finished. */
     public const val INDEX_SYNC_COMPLETED: String = "index.sync_completed"
     /** A range probe determined the origin does not support range requests. */
@@ -93,6 +103,8 @@ public object LogEvents {
     public const val SIGNED_URL_RESOLVED: String = "signed_url.resolved"
     /** A signed URL was rejected by the origin, triggering one free re-resolution. */
     public const val SIGNED_URL_EXPIRED: String = "signed_url.expired"
+    /** A signed-URL resolver threw, so no URL could be minted. The error propagates to the caller, which reports the outcome — this record names the cause, which the caller's error alone would not. */
+    public const val SIGNED_URL_RESOLVE_FAILED: String = "signed_url.resolve_failed"
     /** An eviction pass completed. */
     public const val EVICTION_RUN: String = "eviction.run"
     /** A plugin vetoed the eviction of an entry. */
@@ -107,6 +119,8 @@ public object LogEvents {
     public const val VIDEO_SESSION_CLOSED: String = "video.session_closed"
     /** The prefetch window advanced. Hot path; trace-gated. */
     public const val VIDEO_WINDOW_EXTENDED: String = "video.window_extended"
+    /** A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured. */
+    public const val VIDEO_TEE_RESIZED: String = "video.tee_resized"
     /** An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally. */
     public const val VIDEO_MEMBER_FAILED: String = "video.member_failed"
     /** A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer. */
@@ -143,6 +157,7 @@ public object LogFields {
     public const val SUBSCRIBERS: String = "subscribers"
     public const val COUNT: String = "count"
     public const val TAG: String = "tag"
+    public const val MODE: String = "mode"
     public const val BASE_PATH: String = "basePath"
     public const val SESSION_ID: String = "sessionId"
     public const val MEMBER_ID: String = "memberId"

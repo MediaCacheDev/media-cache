@@ -1,6 +1,4 @@
-import { createNamespacedLogger } from "./log.js";
-
-const log = createNamespacedLogger("tee-buffer");
+import { silentLog, type Log } from "./logging/index.js";
 
 const DEFAULT_CAPACITY = 2 * 1024 * 1024; // 2 MB
 const MIN_CAPACITY = 512 * 1024;           // 512 KB
@@ -68,7 +66,10 @@ export class TeeBuffer {
   private defaultCapacity: number;
   private buffers = new Map<string, KeyBuffer>();
 
-  constructor(config: TeeBufferConfig = {}) {
+  constructor(
+    config: TeeBufferConfig = {},
+    private readonly log: Log = silentLog,
+  ) {
     this.defaultCapacity = config.defaultCapacity ?? DEFAULT_CAPACITY;
   }
 
@@ -78,6 +79,15 @@ export class TeeBuffer {
    */
   resize(key: string, newCapacity: number): void {
     const clamped = Math.max(MIN_CAPACITY, Math.min(MAX_CAPACITY, newCapacity));
+    // A window size outside the supported range is quietly replaced, which looks
+    // like the setting having no effect — so say which bound was applied.
+    if (clamped !== newCapacity) {
+      this.log.warn("config.option_downgraded", {
+        field: "teeBuffer.capacity",
+        reason: clamped > newCapacity ? "below-minimum" : "above-maximum",
+        message: `requested ${newCapacity} bytes for "${key}"; using ${clamped}.`,
+      });
+    }
     const kb = this.buffers.get(key);
     if (!kb) {
       this.buffers.set(key, {
@@ -88,7 +98,7 @@ export class TeeBuffer {
         hotStart: 0,
         hotZoneActive: false,
       });
-      log.debug(`Tee resized for "${key}": ${(clamped / 1024 / 1024).toFixed(1)} MB (new)`);
+      this.log.debug("video.tee_resized", { cacheKey: key, bytes: clamped, reason: "created" });
       return;
     }
 
@@ -104,7 +114,7 @@ export class TeeBuffer {
     }
     kb.data = newBuf;
     kb.capacity = clamped;
-    log.debug(`Tee resized for "${key}": ${(clamped / 1024 / 1024).toFixed(1)} MB`);
+    this.log.debug("video.tee_resized", { cacheKey: key, bytes: clamped, reason: "resized" });
   }
 
   /**

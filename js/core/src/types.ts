@@ -2114,6 +2114,13 @@ export interface MediaCache {
   readonly _fetcher: Fetcher;
   /** The cache configuration (headers, credentials, etc.). Used by video streaming hooks. */
   readonly _config: MediaCacheConfig;
+  /**
+   * This instance's log. Video sessions, the streaming adapter and the SW bridge
+   * take a `child()` of it so their records carry the same `cacheId` and obey the
+   * level the app configured, instead of each holding a module-level logger.
+   * @internal
+   */
+  readonly _log: import("./logging/index.js").Log;
   /** True when a Service Worker is controlling fetches and can serve cached resources. */
   readonly isServiceWorkerControlled: boolean;
 

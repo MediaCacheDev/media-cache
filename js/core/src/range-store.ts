@@ -5,9 +5,8 @@ import type {
 } from "./types.js";
 import { RangeMap } from "./range-map.js";
 import type { TeeBuffer } from "./tee-buffer.js";
-import { createNamespacedLogger } from "./log.js";
-
-const log = createNamespacedLogger("range-store");
+import { asError } from "./errors.js";
+import { silentLog, type Log } from "./logging/index.js";
 
 const RANGE_PREFIX = ":range:";
 const SEG_PREFIX = ":seg:";
@@ -85,14 +84,18 @@ export interface RangeStoreConfig {
  */
 export function resolveEvictionGranularity(
   mode: VideoStorageMode,
-  requested?: "chunk" | "video"
+  requested?: "chunk" | "video",
+  log: Log = silentLog
 ): "chunk" | "video" {
   if (mode === "sparse") {
     if (requested === "chunk") {
-      log.warn(
-        'evictionGranularity "chunk" is not supported with videoStorageMode ' +
-          '"sparse" (no per-range deletes on a single file) — using "video".'
-      );
+      log.warn("config.option_downgraded", {
+        field: "evictionGranularity",
+        reason: "sparse-has-no-per-range-delete",
+        message:
+          'evictionGranularity "chunk" needs per-range deletes, which videoStorageMode "sparse" ' +
+          '(one growable file) cannot do — evicting whole videos instead.',
+      });
     }
     return "video";
   }
@@ -119,7 +122,8 @@ export class RangeStore {
   constructor(
     private storage: StorageAdapter,
     tee?: TeeBuffer,
-    config: RangeStoreConfig = {}
+    config: RangeStoreConfig = {},
+    private readonly log: Log = silentLog
   ) {
     this.tee = tee;
     this.segmentSize = config.segmentSize ?? DEFAULT_SEGMENT_SIZE;
@@ -130,10 +134,13 @@ export class RangeStore {
     // `chunked` rather than failing at the first write. The manifest then
     // records `chunked`, keeping reads (and the off-thread SW) consistent.
     if (mode === "sparse" && !storage.writeAt) {
-      log.warn(
-        'videoStorageMode "sparse" needs a random-access adapter (writeAt(), ' +
-          'e.g. OPFS); this adapter has none — falling back to "chunked".'
-      );
+      this.log.warn("config.option_downgraded", {
+        field: "videoStorageMode",
+        reason: "adapter-has-no-writeAt",
+        message:
+          'videoStorageMode "sparse" needs a random-access adapter (writeAt(), e.g. OPFS); ' +
+          'this one has none — writing in "chunked" mode instead.',
+      });
       mode = "chunked";
     }
     this.mode = mode;
@@ -564,7 +571,14 @@ export class RangeStore {
         resolverScope: parsed.resolverScope,
       };
     } catch (err) {
-      log.warn("Corrupt range manifest for", key, "— starting fresh:", String(err));
+      // Recovered, but not harmless: the coverage we had recorded is gone, so
+      // already-downloaded bytes will be fetched again.
+      this.log.warn("storage.corrupt", {
+        cacheKey: key,
+        reason: "range-manifest-unreadable",
+        error: asError(err),
+        message: "starting with empty coverage; cached ranges for this key will be re-downloaded",
+      });
       return { ranges: [], fragments: [] };
     }
   }
