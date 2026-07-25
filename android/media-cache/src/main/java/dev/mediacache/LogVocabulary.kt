@@ -75,6 +75,12 @@ public object LogEvents {
     public const val INDEX_LOADED: String = "index.loaded"
     /** The metadata index was persisted. */
     public const val INDEX_FLUSHED: String = "index.flushed"
+    /** Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. */
+    public const val INDEX_FLUSH_FAILED: String = "index.flush_failed"
+    /** A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead. */
+    public const val INDEX_REFRESH_FAILED: String = "index.refresh_failed"
+    /** An index option was requested that the configured adapter cannot honour, so a safe weaker behaviour was substituted. The cache works; it just isn't doing the thing that was asked for. */
+    public const val INDEX_OPTION_DOWNGRADED: String = "index.option_downgraded"
     /** An unparseable index record was skipped during load or refresh. Previously silent. */
     public const val INDEX_RECORD_SKIPPED: String = "index.record_skipped"
     /** Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation. */
@@ -103,6 +109,8 @@ public object LogEvents {
     public const val VIDEO_WINDOW_EXTENDED: String = "video.window_extended"
     /** An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally. */
     public const val VIDEO_MEMBER_FAILED: String = "video.member_failed"
+    /** A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer. */
+    public const val API_MISUSE: String = "api.misuse"
     /** A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only. */
     public const val BRIDGE_CALL_FAILED: String = "bridge.call_failed"
 }
@@ -149,6 +157,7 @@ public object LogFields {
     public const val SEQ: String = "seq"
     public const val TIMESTAMP_MS: String = "timestampMs"
     public const val THREAD: String = "thread"
+    public const val MESSAGE: String = "message"
 }
 
 /** Stable error codes, aligned across all five SDKs. */

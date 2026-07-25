@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MetadataStore } from "../metadata-store.js";
+import { createLog, createRecordingLogger } from "../logging/index.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import {
   MemoryIndexAdapter,
@@ -251,6 +252,63 @@ describe("MetadataStore — persist / load", () => {
     const store = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
     await store.load();
     expect(store.size).toBe(0);
+  });
+
+  it("reports a corrupt index rather than resetting it silently", async () => {
+    // Recovering here is correct; doing it invisibly is not. Losing an entire
+    // index without a word is how a cache appears to "just be slow".
+    const indexStorage = new MemoryIndexAdapter();
+    await indexStorage.setBlob("__meta_index__", "NOT VALID JSON!!");
+    const logger = createRecordingLogger();
+
+    const store = new MetadataStore(
+      new MemoryStorageAdapter(),
+      indexStorage,
+      undefined,
+      undefined,
+      createLog({ sink: logger, level: "warn" }),
+    );
+    await store.load();
+
+    const record = logger.first("storage.corrupt");
+    expect(record?.level).toBe("warn");
+    expect(record?.context?.reason).toBe("index-unparseable");
+    expect(record?.context?.error).toBeInstanceOf(Error);
+  });
+
+  it("reports an index option it cannot honour", async () => {
+    // A blob adapter cannot do read-through, so the option is dropped. Silently
+    // dropping it would leave the caller believing they had cross-realm coherence.
+    const logger = createRecordingLogger();
+
+    new MetadataStore(
+      new MemoryStorageAdapter(),
+      new MemoryIndexAdapter(),
+      undefined,
+      { readThrough: true },
+      createLog({ sink: logger, level: "warn" }),
+    );
+
+    const record = logger.first("index.option_downgraded");
+    expect(record?.context?.field).toBe("indexCoherence.readThrough");
+    expect(record?.context?.reason).toBe("adapter-not-granular");
+  });
+
+  it("stays silent about all of this at the default level", async () => {
+    const indexStorage = new MemoryIndexAdapter();
+    await indexStorage.setBlob("__meta_index__", "NOT VALID JSON!!");
+    const logger = createRecordingLogger();
+
+    const store = new MetadataStore(
+      new MemoryStorageAdapter(),
+      indexStorage,
+      undefined,
+      undefined,
+      createLog({ sink: logger, level: "silent" }),
+    );
+    await store.load();
+
+    expect(logger.records).toHaveLength(0);
   });
 
   it("load handles empty storage (no data)", async () => {

@@ -3,6 +3,7 @@ import { createMediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { StorageBackedIndexAdapter } from "../index-storage.js";
 import { deriveVersion, stampSrc } from "../derive-version.js";
+import { createRecordingLogger } from "../logging/index.js";
 import type { MediaCache, CacheEvent, CachedMedia } from "../types.js";
 
 function createMockFetcher(
@@ -1650,9 +1651,33 @@ describe("createMediaCache", () => {
       c.destroy();
     });
 
-    it("honors debug flag", () => {
-      const c = createMediaCache({ storage, request: fetcher, debug: true });
-      expect(c._config.debug).toBe(true);
+    it("honors logLevel in config", () => {
+      const c = createMediaCache({ storage, request: fetcher, logLevel: "debug" });
+      expect(c._config.logLevel).toBe("debug");
+      c.destroy();
+    });
+
+    it("routes cache lifecycle records to a supplied logger", async () => {
+      const logger = createRecordingLogger();
+      const c = createMediaCache({ storage, request: fetcher, logLevel: "debug", logger, name: "logged" });
+
+      await c.get("https://cdn.example.com/logged.jpg");
+      await c.get("https://cdn.example.com/logged.jpg");
+
+      expect(logger.events()).toContain("cache.miss");
+      expect(logger.events()).toContain("cache.hit");
+      // Bound at construction, so every record is attributable to this instance.
+      expect(logger.first("cache.hit")?.context?.cacheId).toBe("logged");
+      c.destroy();
+    });
+
+    it("stays silent at the default level", async () => {
+      const logger = createRecordingLogger();
+      const c = createMediaCache({ storage, request: fetcher, logger, name: "quiet" });
+
+      await c.get("https://cdn.example.com/quiet.jpg");
+
+      expect(logger.records).toHaveLength(0);
       c.destroy();
     });
 

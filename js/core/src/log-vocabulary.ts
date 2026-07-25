@@ -44,6 +44,9 @@ export type LogEventName =
   | "storage.pressure"
   | "index.loaded"
   | "index.flushed"
+  | "index.flush_failed"
+  | "index.refresh_failed"
+  | "index.option_downgraded"
   | "index.record_skipped"
   | "index.pushdown_disabled"
   | "index.sync_completed"
@@ -58,6 +61,7 @@ export type LogEventName =
   | "video.session_closed"
   | "video.window_extended"
   | "video.member_failed"
+  | "api.misuse"
   | "bridge.call_failed";
 
 export const LogEvent = {
@@ -111,6 +115,12 @@ export const LogEvent = {
   indexLoaded: "index.loaded",
   /** The metadata index was persisted. */
   indexFlushed: "index.flushed",
+  /** Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. */
+  indexFlushFailed: "index.flush_failed",
+  /** A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead. */
+  indexRefreshFailed: "index.refresh_failed",
+  /** An index option was requested that the configured adapter cannot honour, so a safe weaker behaviour was substituted. The cache works; it just isn't doing the thing that was asked for. */
+  indexOptionDowngraded: "index.option_downgraded",
   /** An unparseable index record was skipped during load or refresh. Previously silent. */
   indexRecordSkipped: "index.record_skipped",
   /** Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation. */
@@ -139,6 +149,8 @@ export const LogEvent = {
   videoWindowExtended: "video.window_extended",
   /** An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally. */
   videoMemberFailed: "video.member_failed",
+  /** A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer. */
+  apiMisuse: "api.misuse",
   /** A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only. */
   bridgeCallFailed: "bridge.call_failed",
 } as const;
@@ -170,6 +182,9 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "storage.pressure": "warn",
   "index.loaded": "info",
   "index.flushed": "debug",
+  "index.flush_failed": "warn",
+  "index.refresh_failed": "warn",
+  "index.option_downgraded": "warn",
   "index.record_skipped": "warn",
   "index.pushdown_disabled": "warn",
   "index.sync_completed": "info",
@@ -184,6 +199,7 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "video.session_closed": "debug",
   "video.window_extended": "trace",
   "video.member_failed": "warn",
+  "api.misuse": "warn",
   "bridge.call_failed": "error",
 };
 
@@ -228,7 +244,8 @@ export type LogFieldName =
   | "field"
   | "seq"
   | "timestampMs"
-  | "thread";
+  | "thread"
+  | "message";
 
 export const LOG_FIELD_NAMES: readonly LogFieldName[] = Object.freeze([
   "cacheId",
@@ -271,7 +288,98 @@ export const LOG_FIELD_NAMES: readonly LogFieldName[] = Object.freeze([
   "seq",
   "timestampMs",
   "thread",
+  "message",
 ]);
+
+/**
+ * The canonical fields with their types, for autocomplete and type checking at
+ * call sites. `LogContext` extends this and permits extra keys, so an
+ * app-specific field is allowed — it just isn't part of the shared contract.
+ */
+export interface LogContextFields {
+  /** Identifies which cache instance emitted the record. */
+  cacheId?: string;
+  /** Resolved cache key. Preferred over `url` where sufficient. */
+  cacheKey?: string;
+  /** Request URL. Redacted before reaching the sink unless redactUrls is false. */
+  url?: string;
+  /** Filesystem path, relative to basePath so usernames and container UUIDs stay out. */
+  path?: string;
+  /** Byte count for this record's subject. */
+  bytes?: number;
+  /** Expected total size; 0 or absent when unknown. */
+  totalBytes?: number;
+  /** Bytes reclaimed by an eviction or sweep. */
+  freedBytes?: number;
+  /** Configured cache size ceiling. */
+  maxSizeBytes?: number;
+  /** Free space remaining on the volume. */
+  freeBytes?: number;
+  /** Threshold that triggered a storage-pressure response. */
+  thresholdBytes?: number;
+  /** Wall-clock duration of the operation. */
+  durationMs?: number;
+  /** Age of a cached entry at the time of the record. */
+  ageMs?: number;
+  /** Scheduled delay before the next attempt. */
+  delayMs?: number;
+  /** HTTP response status. */
+  httpStatus?: number;
+  /** Zero-based retry attempt index. */
+  attempt?: number;
+  /** Configured attempt ceiling for the active retry lane. */
+  maxAttempts?: number;
+  /** Cache strategy in effect (cache-first, network-first, swr, ...). */
+  strategy?: string;
+  /** Short machine-ish discriminant explaining an outcome. */
+  reason?: string;
+  /** The originating error object, where the language has one. */
+  error?: Error;
+  /** Stable code from the errorCodes registry below. */
+  errorCode?: string;
+  /** Number of index entries. */
+  entryCount?: number;
+  /** Number of entries removed by an eviction pass. */
+  entriesEvicted?: number;
+  /** Orphaned payloads removed by a sync pass. */
+  orphansRemoved?: number;
+  /** Followers attached to a deduplicated in-flight download. */
+  subscribers?: number;
+  /** Generic cardinality for bulk operations. */
+  count?: number;
+  /** Invalidation tag. */
+  tag?: string;
+  /** Cache root directory. */
+  basePath?: string;
+  /** Video streaming session identifier. */
+  sessionId?: string;
+  /** HLS/DASH member (segment or playlist) identifier. */
+  memberId?: string;
+  /** progressive or full. */
+  downloadMode?: string;
+  /** Byte offset of a range operation. */
+  rangeStart?: number;
+  /** Length in bytes of a range operation. */
+  rangeLength?: number;
+  /** Plugin name. */
+  plugin?: string;
+  /** Plugin hook name. */
+  hook?: string;
+  /** API or bridge method name, e.g. "get" or "prefetch". */
+  method?: string;
+  /** Name of an event being referenced by another record. */
+  event?: string;
+  /** Config field a validation failure refers to. */
+  field?: string;
+  /** Monotonic sequence number. Set on forwarded native records so a sink can re-order. */
+  seq?: number;
+  /** Emission time at the origin. Set on forwarded native records. */
+  timestampMs?: number;
+  /** Originating thread name. Native records only. */
+  thread?: string;
+  /** Optional human sentence. Sinks may ignore it. Never put a signed URL here — only the `url` field is redacted. */
+  message?: string;
+}
 
 /** Stable error codes, aligned across all five SDKs. */
 export const ERROR_CODES = {

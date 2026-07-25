@@ -46,7 +46,7 @@ import { createCompositeManager } from "./composite.js";
 import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js";
 import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.js";
 import { resolveCacheKey } from "./cache-key.js";
-import { createLogger } from "./logger.js";
+import { createLog } from "./logging/index.js";
 import { ConfigError } from "./errors.js";
 import { MemoryReadCache, createMemoryReadCacheAdapter } from "./memory-read-cache.js";
 import {
@@ -219,12 +219,22 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     ? createNamespacedIndexAdapter(resolvedIndexStorage, cacheName)
     : undefined;
 
+  // One log per cache instance, carrying the level from config. Subsystems take
+  // a `child()` of this rather than reaching for module-level state.
+  const log = createLog({
+    sink: config.logger,
+    level: config.logLevel,
+    redactUrls: config.redactUrls,
+    defaults: config.name ? { cacheId: config.name } : undefined,
+  });
+
   const emitter = new CacheEventEmitter();
   const metadata = new MetadataStore(
     config.storage,
     namespacedIndexStorage,
     config.indexPersistence,
     config.indexCoherence,
+    log,
   );
   // Cross-realm `shared` rule (index-persistence design §5.7): local periodic
   // sweeps default OFF — one designated holder owns eviction. Explicit config
@@ -359,8 +369,6 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   });
 
   const baseFetcher = config.request ?? globalFetch();
-  const logger = createLogger(config.debug ?? false);
-
   const swControlled: boolean =
     config.serviceWorkerControlled ??
     (typeof navigator !== "undefined" && !!navigator.serviceWorker?.controller);
@@ -388,6 +396,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     plugins,
     config,
     fetcher,
+    log,
   };
 
   // Metrics counters
@@ -410,12 +419,12 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       _cacheLatencySum += e.latencyMs;
       _cacheLatencyCount++;
     }
-    logger.hit(e.key, e.latencyMs, e.size);
+    log.debug("cache.hit", { cacheKey: e.key, durationMs: e.latencyMs, bytes: e.size });
   });
   emitter.on("cacheMiss", (event) => {
     metrics.cacheMisses++;
     metrics.totalRequests++;
-    logger.miss(event.key);
+    log.debug("cache.miss", { cacheKey: event.key });
   });
   emitter.on("downloadCompleted", (event) => {
     metrics.completedDownloads++;
@@ -434,11 +443,11 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   });
   emitter.on("cacheStored", (event) => {
     const entry = metadata.get(event.key);
-    logger.store(event.key, entry?.size ?? 0);
+    log.debug("cache.stored", { cacheKey: event.key, bytes: entry?.size ?? 0 });
   });
   emitter.on("cacheEvicted", (event) => {
     const e = event as import("./types.js").CacheEvictedEvent;
-    logger.evict(e.key, e.reason, e.freedBytes);
+    log.debug("cache.evicted", { cacheKey: e.key, reason: e.reason, freedBytes: e.freedBytes });
   });
 
   let initialized = false;
@@ -476,11 +485,16 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     // cacheKey is used by nobody — not for the key (cacheKey wins) and not for
     // the fetch (the resolver overrides it). Flag the redundant call.
     if (url && options.cacheKey && (options.resolveSignedUrl ?? config.resolveSignedUrl)) {
-      logger.warn(
-        `get("${url}", { cacheKey: "${options.cacheKey}" }): a signed-URL resolver is active, ` +
-          `so the URL argument is ignored — the resolver mints the fetch URL from the cacheKey. ` +
-          `Use get({ cacheKey }) for key-addressed requests, or drop the cacheKey to fetch this URL.`,
-      );
+      log.warn("api.misuse", {
+        method: "get",
+        reason: "url-ignored-by-resolver",
+        cacheKey: options.cacheKey,
+        url,
+        message:
+          "a signed-URL resolver is active, so the URL argument is ignored — the resolver mints " +
+          "the fetch URL from the cacheKey. Use get({ cacheKey }) for key-addressed requests, " +
+          "or drop the cacheKey to fetch this URL.",
+      });
     }
     // Note: don't synthesize a default priority here — that would clobber a
     // stored entry.priority via applyRequestDefaultsToEntry on a bare get().
@@ -745,12 +759,17 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
           signal: outerAbort.signal,
         });
         if (!resolved) {
-          logger.warn(
-            `range { fromSec: ${range.fromSec}, toSec: ${range.toSec} } not ` +
-              `resolvable for "${url || key}" — needs a time-addressable asset ` +
-              `(an indexed MP4 with a reachable moov, or an HLS/DASH manifest). ` +
-              `No bytes fetched.`,
-          );
+          log.warn("api.misuse", {
+            method: "get",
+            reason: "time-range-unresolvable",
+            cacheKey: key,
+            url,
+            rangeStart: range.fromSec,
+            message:
+              `range { fromSec: ${range.fromSec}, toSec: ${range.toSec} } is not resolvable — ` +
+              "needs a time-addressable asset (an indexed MP4 with a reachable moov, or an " +
+              "HLS/DASH manifest). No bytes fetched.",
+          });
           emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
           return null as unknown as CachedMedia;
         }
@@ -1336,11 +1355,14 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     // the same key. Strip it from the shared layer (dev-mode warn); per-item
     // `cacheKey` is honored below.
     if (shared.cacheKey !== undefined) {
-      logger.warn(
-        `prefetch: 'cacheKey' cannot be set on shared options — it would ` +
-          `collide across URLs. Ignoring it. Set a per-item cacheKey via ` +
-          `prefetch([{ url, options: { cacheKey } }]).`
-      );
+      log.warn("api.misuse", {
+        method: "prefetch",
+        reason: "shared-cache-key",
+        cacheKey: shared.cacheKey,
+        message:
+          "'cacheKey' cannot be set on shared options — it would collide across URLs. Ignoring " +
+          "it. Set a per-item cacheKey via prefetch([{ url, options: { cacheKey } }]).",
+      });
       const { cacheKey: _ignored, ...rest } = shared;
       shared = rest;
     }

@@ -15,7 +15,7 @@ import type { DownloadQueue } from "./queue.js";
 import { resolveCacheKey, resolveFilename } from "./cache-key.js";
 import type { PluginRunner } from "./plugin-runner.js";
 import { resolveRetryOptions, withRetry, type RetryOptions } from "./retry.js";
-import { createNamespacedLogger } from "./log.js";
+import type { Log } from "./logging/index.js";
 import { normalizeResolverResult, isSignedUrlExpired } from "./signed-url.js";
 import {
   HttpError,
@@ -23,8 +23,6 @@ import {
   MediaCacheError,
   CacheOnlyMissError,
 } from "./errors.js";
-
-const log = createNamespacedLogger("strategy");
 
 /**
  * Build the `init.onProgress` callback wired into the fetcher when at
@@ -241,6 +239,8 @@ export interface StrategyContext {
   plugins: PluginRunner;
   config: MediaCacheConfig;
   fetcher: Fetcher;
+  /** The owning cache's log. Carried here so this layer never reaches for module state. */
+  log: Log;
   /**
    * §P1.5g — per-key in-flight coalescing for the fetch-and-store path.
    * When provided, `fetchAndStore` routes its work through the queue so that
@@ -412,7 +412,12 @@ async function staleWhileRevalidate(
         emitHit(ctx, key, url, data.byteLength, cacheLatency);
 
         const revalidationPromise = fetchAndStore(url, key, options, ctx).catch((err) => {
-          log.debug("SWR background revalidation failed for", key, String(err));
+          // Recovered, but not invisible: the caller got stale-but-valid bytes while
+          // the refresh behind them failed, and only a log can say so.
+          ctx.log.warn("revalidate.failed", {
+            cacheKey: key,
+            error: err instanceof Error ? err : new Error(String(err)),
+          });
           return null;
         });
 
@@ -530,9 +535,14 @@ async function networkOnly(
         onEvent: (ev) => {
           if (ev.kind === "scheduled" && ev.error) {
             ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
-            log.debug(
-              `RETRY ${url} attempt ${ev.attempt + 1}/${retryOptions.http.maxRetries} in ${ev.delayMs}ms (${ev.error.message})`
-            );
+            ctx.log.warn("download.retry", {
+              cacheKey: key,
+              url,
+              attempt: ev.attempt,
+              maxAttempts: retryOptions.http.maxRetries,
+              delayMs: ev.delayMs,
+              reason: ev.error.message,
+            });
           }
         },
       });
@@ -805,9 +815,14 @@ async function doFetchAndStoreLeader(
               key,
               url,
             });
-            log.debug(
-              `RETRY ${url} attempt ${ev.attempt + 1}/${retryOptions.http.maxRetries} in ${ev.delayMs}ms (${ev.error.message})`
-            );
+            ctx.log.warn("download.retry", {
+              cacheKey: key,
+              url,
+              attempt: ev.attempt,
+              maxAttempts: retryOptions.http.maxRetries,
+              delayMs: ev.delayMs,
+              reason: ev.error.message,
+            });
           }
         },
       });

@@ -103,6 +103,10 @@ function genTypeScript(v) {
   const eventNames = v.events.map((e) => `  | "${e.name}"`).join("\n");
   const eventLevels = v.events.map((e) => `  "${e.name}": "${e.level}",`).join("\n");
   const fieldNames = Object.keys(v.fields).map((f) => `  | "${f}"`).join("\n");
+  const TS_TYPE = { string: "string", int: "number", error: "Error" };
+  const fieldDecls = Object.entries(v.fields)
+    .map(([f, spec]) => `  /** ${spec.doc} */\n  ${f}?: ${TS_TYPE[spec.type] ?? "unknown"};`)
+    .join("\n");
   const codes = Object.entries(v.errorCodes)
     .map(([c, doc]) => `  /** ${doc} */\n  ${SCREAM(c)}: "${c}",`)
     .join("\n");
@@ -138,6 +142,15 @@ ${fieldNames};
 export const LOG_FIELD_NAMES: readonly LogFieldName[] = Object.freeze([
 ${Object.keys(v.fields).map((f) => `  "${f}",`).join("\n")}
 ]);
+
+/**
+ * The canonical fields with their types, for autocomplete and type checking at
+ * call sites. \`LogContext\` extends this and permits extra keys, so an
+ * app-specific field is allowed — it just isn't part of the shared contract.
+ */
+export interface LogContextFields {
+${fieldDecls}
+}
 
 /** Stable error codes, aligned across all five SDKs. */
 export const ERROR_CODES = {

@@ -25,18 +25,15 @@ export { MemoryStorageAdapter } from "./storage/memory-storage.js";
 export { CacheEventEmitter } from "./event-emitter.js";
 export { resolveCacheKey, normalizeUrl, resolveFilename } from "./cache-key.js";
 export { withRetry, computeDelay, resolveRetryOptions } from "./retry.js";
-export { createLogger } from "./logger.js";
 export {
-  createNamespacedLogger,
-  setLogger,
-  resetLogger,
-  getLogger,
-  isDebugEnabled,
-  setDebugNamespaces,
-  resetDebugNamespaces,
-  formatBytes,
-  shortKey,
-} from "./log.js";
+  consoleLogger,
+  createConsoleLogger,
+  noopLogger,
+  createRecordingLogger,
+  LOG_LEVELS,
+  LogEvent,
+  ERROR_CODES,
+} from "./logging/index.js";
 export {
   parseSignedUrlExpiry,
   isSignedUrlExpired,

@@ -9,9 +9,12 @@ import type {
 import type { IndexAdapter } from "./index-storage.js";
 import type { EvictionPolicy } from "./eviction-policy.js";
 import { StorageBackedIndexAdapter } from "./index-storage.js";
-import { createNamespacedLogger } from "./log.js";
+import { silentLog, type Log } from "./logging/index.js";
 
-const log = createNamespacedLogger("metadata");
+/** Catch clauses hand us `unknown`; the log contract wants an Error. */
+function asError(err: unknown): Error {
+  return err instanceof Error ? err : new Error(String(err));
+}
 
 const METADATA_PREFIX = "__meta__:";
 const DEFAULT_INDEX_KEY = "__meta_index__";
@@ -115,6 +118,11 @@ export class MetadataStore {
     indexStorage?: IndexAdapter,
     persistence?: IndexPersistenceConfig,
     coherence?: IndexCoherenceConfig,
+    /**
+     * The owning cache's log. Optional so a test can construct a store in
+     * isolation; silent by default, never a module-level fallback.
+     */
+    private readonly log: Log = silentLog,
   ) {
     this.indexStorage = indexStorage ?? new StorageBackedIndexAdapter(storage);
     // Namespacing is applied by the wrapped storage/index adapter (design §9.2),
@@ -136,9 +144,11 @@ export class MetadataStore {
     // `through` is only honoured on granular backends — on a blob store it would
     // rewrite (and clobber) the whole blob per mutation (design §9.6). Fall back.
     if (mode === "through" && !this.granular) {
-      log.warn(
-        "indexPersistence.mode='through' requires a granular index adapter; falling back to coalesced.",
-      );
+      this.log.warn("index.option_downgraded", {
+        field: "indexPersistence.mode",
+        reason: "adapter-not-granular",
+        message: "'through' requires a granular index adapter; falling back to coalesced.",
+      });
       mode = "coalesced";
     }
     this.persistence = {
@@ -156,9 +166,13 @@ export class MetadataStore {
     const shared = coherence?.shared ?? false;
     let readThrough = coherence?.readThrough ?? shared;
     if (readThrough && !this.granular) {
-      log.warn(
-        "indexCoherence.readThrough requires a granular index adapter; disabling (blob backend would reparse the whole index per read).",
-      );
+      this.log.warn("index.option_downgraded", {
+        field: "indexCoherence.readThrough",
+        reason: "adapter-not-granular",
+        message:
+          "readThrough requires a granular index adapter; disabling (a blob backend would " +
+          "reparse the whole index per read).",
+      });
       readThrough = false;
     }
     this.coherence = {
@@ -177,7 +191,7 @@ export class MetadataStore {
       this.hiddenFlushHandler = () => {
         if (document.visibilityState === "hidden") {
           void this.persist().catch((err) =>
-            log.warn("flushOnHidden index flush failed:", String(err)),
+            this.log.warn("index.flush_failed", { reason: "flush-on-hidden", error: asError(err) }),
           );
         }
       };
@@ -309,7 +323,11 @@ export class MetadataStore {
           }
         }
       } catch (err) {
-        log.warn("Failed to load granular index — starting fresh:", String(err));
+        this.log.warn("storage.corrupt", {
+          reason: "granular-index-unreadable",
+          error: asError(err),
+          message: "starting with an empty index",
+        });
         this.cache.clear();
       }
       return;
@@ -325,7 +343,11 @@ export class MetadataStore {
         this.cache.set(entry.key, this.hydrate(entry));
       }
     } catch (err) {
-      log.warn("Corrupt metadata index — starting fresh:", String(err));
+      this.log.warn("storage.corrupt", {
+        reason: "index-unparseable",
+        error: asError(err),
+        message: "starting with an empty index",
+      });
       this.cache.clear();
     }
   }
@@ -416,7 +438,7 @@ export class MetadataStore {
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       void this.persist().catch((err) =>
-        log.warn("Coalesced index flush failed:", String(err)),
+        this.log.warn("index.flush_failed", { reason: "coalesced", error: asError(err) }),
       );
     }, wait);
     this.flushTimer.unref?.();
@@ -489,7 +511,7 @@ export class MetadataStore {
       this.cache.set(key, adopted);
       this.chunkParentsStale = true;
     } catch (err) {
-      log.warn("Read-through refresh failed for", key, "—", String(err));
+      this.log.warn("index.refresh_failed", { cacheKey: key, error: asError(err) });
     }
   }
 
@@ -846,10 +868,10 @@ export class MetadataStore {
         { excludePinned: true, notExpired: false },
       );
     } catch (err) {
-      log.warn(
-        "Index adapter evictionCandidates threw — disabling query pushdown:",
-        String(err),
-      );
+      this.log.warn("index.pushdown_disabled", {
+        reason: "eviction-candidates-threw",
+        error: asError(err),
+      });
       this.queryPushdownDisabled = true;
       return null;
     }

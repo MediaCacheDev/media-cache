@@ -70,6 +70,12 @@ typedef enum {
 #define MC_LOG_EVENT_INDEX_LOADED "index.loaded"
 /* The metadata index was persisted. */
 #define MC_LOG_EVENT_INDEX_FLUSHED "index.flushed"
+/* Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. */
+#define MC_LOG_EVENT_INDEX_FLUSH_FAILED "index.flush_failed"
+/* A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead. */
+#define MC_LOG_EVENT_INDEX_REFRESH_FAILED "index.refresh_failed"
+/* An index option was requested that the configured adapter cannot honour, so a safe weaker behaviour was substituted. The cache works; it just isn't doing the thing that was asked for. */
+#define MC_LOG_EVENT_INDEX_OPTION_DOWNGRADED "index.option_downgraded"
 /* An unparseable index record was skipped during load or refresh. Previously silent. */
 #define MC_LOG_EVENT_INDEX_RECORD_SKIPPED "index.record_skipped"
 /* Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation. */
@@ -98,6 +104,8 @@ typedef enum {
 #define MC_LOG_EVENT_VIDEO_WINDOW_EXTENDED "video.window_extended"
 /* An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally. */
 #define MC_LOG_EVENT_VIDEO_MEMBER_FAILED "video.member_failed"
+/* A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer. */
+#define MC_LOG_EVENT_API_MISUSE "api.misuse"
 /* A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only. */
 #define MC_LOG_EVENT_BRIDGE_CALL_FAILED "bridge.call_failed"
 
@@ -143,6 +151,7 @@ typedef enum {
 #define MC_LOG_FIELD_SEQ "seq"
 #define MC_LOG_FIELD_TIMESTAMP_MS "timestampMs"
 #define MC_LOG_FIELD_THREAD "thread"
+#define MC_LOG_FIELD_MESSAGE "message"
 
 /* ── Error codes ───────────────────────────────────────────── */
 

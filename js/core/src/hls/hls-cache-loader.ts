@@ -17,9 +17,6 @@
 
 import type { MediaCache, CacheRequestOptions, CacheStrategy } from "../types.js";
 import { VideoMemberStore } from "../video/video-member-store.js";
-import { createNamespacedLogger } from "../log.js";
-
-const log = createNamespacedLogger("hls-cache-loader");
 
 // ─── Public config ────────────────────────────────────────────
 

@@ -64,6 +64,12 @@ public enum LogEvents {
     public static let indexLoaded: String = "index.loaded"
     /// The metadata index was persisted.
     public static let indexFlushed: String = "index.flushed"
+    /// Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata.
+    public static let indexFlushFailed: String = "index.flush_failed"
+    /// A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead.
+    public static let indexRefreshFailed: String = "index.refresh_failed"
+    /// An index option was requested that the configured adapter cannot honour, so a safe weaker behaviour was substituted. The cache works; it just isn't doing the thing that was asked for.
+    public static let indexOptionDowngraded: String = "index.option_downgraded"
     /// An unparseable index record was skipped during load or refresh. Previously silent.
     public static let indexRecordSkipped: String = "index.record_skipped"
     /// Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation.
@@ -92,6 +98,8 @@ public enum LogEvents {
     public static let videoWindowExtended: String = "video.window_extended"
     /// An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally.
     public static let videoMemberFailed: String = "video.member_failed"
+    /// A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer.
+    public static let apiMisuse: String = "api.misuse"
     /// A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only.
     public static let bridgeCallFailed: String = "bridge.call_failed"
 }
@@ -138,6 +146,7 @@ public enum LogFields {
     public static let seq: String = "seq"
     public static let timestampMs: String = "timestampMs"
     public static let thread: String = "thread"
+    public static let message: String = "message"
 }
 
 /// Stable error codes, aligned across all five SDKs.

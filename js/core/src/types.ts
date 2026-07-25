@@ -609,7 +609,27 @@ export interface MediaCacheConfig {
   cacheProgressMinBytes?: number;
   retry?: RetryConfig;
   plugins?: MediaCachePlugin[];
-  debug?: boolean;
+  /**
+   * Minimum severity to emit. Default `"warn"` — real problems surface, normal
+   * operation is silent. `"silent"` disables logging entirely.
+   *
+   * `MEDIACACHE_LOG_LEVEL` (env var, or `localStorage` in a browser) overrides
+   * this, because its purpose is turning logging on in a deployed app you cannot
+   * rebuild. It overrides the level only, never the sink.
+   */
+  logLevel?: import("./logging/index.js").LogLevel;
+  /**
+   * Where records go. Defaults to a console sink. Supply your own to forward
+   * into pino, winston, Sentry or anything else — it is one `log()` method.
+   */
+  logger?: import("./logging/index.js").Logger;
+  /**
+   * Strip credentials and query strings from URLs before they reach the logger.
+   * Default `true`, because signed URLs carry their authorisation in the query
+   * string and would otherwise land in a log aggregator. Turn it off only for
+   * local debugging.
+   */
+  redactUrls?: boolean;
   ignoreServerHeaders?: boolean;
   /**
    * stale-if-error (RFC 5861): whether an EXPIRED cached entry may be served

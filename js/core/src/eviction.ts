@@ -2,9 +2,6 @@ import type { CacheEntry, StorageAdapter, ProactiveSweepConfig, IdleCacheDecayCo
 import type { MetadataStore } from "./metadata-store.js";
 import type { CacheEventEmitter } from "./event-emitter.js";
 import type { PluginRunner } from "./plugin-runner.js";
-import { createNamespacedLogger } from "./log.js";
-
-const log = createNamespacedLogger("eviction");
 
 const DEFAULT_LAST_ACTIVE_KEY = "__mediacache_lastActiveAt__";
 

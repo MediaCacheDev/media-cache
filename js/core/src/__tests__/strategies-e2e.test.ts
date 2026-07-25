@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createMediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
+import { createRecordingLogger } from "../logging/index.js";
 import type { MediaCache, CacheEvent, CacheEventType } from "../types.js";
 
 // ─── Test Helpers ────────────────────────────────────────────
@@ -517,6 +518,38 @@ describe("Strategy E2E — stale-while-revalidate", () => {
 
     expect(result.status).toBe("cached");
     expect(result.fromCache).toBe(true);
+
+    bgFailCache.destroy();
+  });
+
+  it("reports a failed background revalidation instead of swallowing it", async () => {
+    // The caller is served stale-but-valid bytes and sees no error, which is the
+    // designed behaviour — so the log is the only place this failure can surface.
+    //
+    // Seed with an entry that is stale but inside its SWR window, since that is
+    // the one state that actually triggers a background revalidation.
+    cache.destroy();
+    const seedCache = createMediaCache({
+      storage,
+      request: spyFetcher(BODY, { "Cache-Control": "max-age=0, stale-while-revalidate=3600" }),
+    });
+    await seedCache.get(URL_A, { strategy: "stale-while-revalidate" });
+    seedCache.destroy();
+
+    const logger = createRecordingLogger();
+    const bgFailCache = createMediaCache({
+      storage,
+      request: failingFetcher(),
+      logLevel: "warn",
+      logger,
+    });
+
+    await bgFailCache.get(URL_A, { strategy: "stale-while-revalidate" });
+    await vi.waitFor(() => expect(logger.first("revalidate.failed")).toBeDefined());
+
+    const record = logger.first("revalidate.failed");
+    expect(record?.level).toBe("warn");
+    expect(record?.context?.error).toBeInstanceOf(Error);
 
     bgFailCache.destroy();
   });

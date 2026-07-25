@@ -48,20 +48,28 @@ export type {
   WithRetryExtras,
 } from "./retry.js";
 export type { StatusCodeRetryConfig as RetryStatusCodeConfig } from "./types.js";
-export { createLogger } from "./logger.js";
-export type { CacheLogger } from "./logger.js";
+// Logging. An app supplies a sink and a level through `createCache`; everything
+// else here exists so it can implement, test and inspect that sink.
+// See docs/logging-and-error-handling-design.md.
+export type {
+  EmittableLevel,
+  LogContext,
+  LogEventName,
+  Logger,
+  LogLevel,
+} from "./logging/index.js";
 export {
-  createNamespacedLogger,
-  setLogger,
-  resetLogger,
-  getLogger,
-  isDebugEnabled,
-  setDebugNamespaces,
-  resetDebugNamespaces,
-  formatBytes,
-  shortKey,
-} from "./log.js";
-export type { Logger, LogLevel, NamespacedLogger } from "./log.js";
+  consoleLogger,
+  createConsoleLogger,
+  noopLogger,
+  createRecordingLogger,
+  ERROR_CODES,
+  LOG_EVENT_LEVELS,
+  LOG_LEVELS,
+  LogEvent,
+  LOG_LEVEL_ENV_VAR,
+} from "./logging/index.js";
+export type { ConsoleLoggerOptions, ErrorCode, RecordedLog, RecordingLogger } from "./logging/index.js";
 export {
   parseSignedUrlExpiry,
   isSignedUrlExpired,
