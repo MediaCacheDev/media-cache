@@ -3,6 +3,8 @@ import type {
   DownloadToStorageInit,
   DownloadToStorageResult,
 } from "../../types.js";
+import { asError } from "../../errors.js";
+import { silentLog, type Log } from "../../logging/index.js";
 import type { RNFS, RNStorageConfig } from "../types.js";
 
 /**
@@ -13,6 +15,14 @@ import type { RNFS, RNStorageConfig } from "../types.js";
  * hard imports that would fail outside React Native.
  */
 export class RNFSStorageAdapter implements StorageAdapter {
+  private log: Log = silentLog;
+
+  /** @internal */
+  _attachLog(log: Log): void {
+    this.log = log.child({ plugin: "react-native-fs" });
+  }
+
+
   private fs: RNFS;
   private baseDir: string;
   private initialized = false;
@@ -100,7 +110,12 @@ export class RNFSStorageAdapter implements StorageAdapter {
     try {
       const info = await this.fs.stat(path);
       return info.size;
-    } catch {
+    } catch (err) {
+      this.log.warn("storage.read_failed", {
+        reason: "stat-size",
+        cacheKey: key,
+        error: asError(err),
+      });
       return null;
     }
   }
@@ -123,8 +138,13 @@ export class RNFSStorageAdapter implements StorageAdapter {
       try {
         const info = await this.fs.stat(file);
         total += info.size;
-      } catch {
-        // File may have been deleted between listing and stat
+      } catch (err) {
+        // Raced with a delete between listing and stat; the total is off by one
+        // file, which is not worth a warning.
+        this.log.trace("storage.read_failed", {
+          reason: "stat-during-total",
+          error: asError(err),
+        });
       }
     }
     return total;

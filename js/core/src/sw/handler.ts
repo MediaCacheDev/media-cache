@@ -1,6 +1,8 @@
 /// <reference lib="webworker" />
 import { keyToUrl } from "./key-to-url.js";
 import { parseRangeHeader, buildRangeResponse } from "./range-utils.js";
+import { asError } from "../errors.js";
+import { createLog, type Log } from "../logging/index.js";
 import { RangeStore } from "../range-store.js";
 import { MCK_QS_PARAM, isSyntheticStreamUrl } from "../stream-tags.js";
 import { isSignedUrlExpired, normalizeResolverResult } from "../signed-url.js";
@@ -138,6 +140,7 @@ interface RangeManifestLike {
 async function resolvePhysicalKey(
   backend: RangeBackend,
   key: string,
+  log: Log,
 ): Promise<{ physKey: string; manifest: RangeManifestLike } | null> {
   const tryKey = async (
     k: string,
@@ -145,7 +148,15 @@ async function resolvePhysicalKey(
     try {
       const manifest = await backend.store.getManifest(k);
       return hasManifestContent(manifest) ? { physKey: k, manifest } : null;
-    } catch {
+    } catch (err) {
+      // This runs once per candidate namespace, so a `warn` per miss would be
+      // noise; the consequence (we pass the request through to the network) is
+      // visible either way.
+      log.trace("storage.read_failed", {
+        reason: "sw-manifest-probe",
+        cacheKey: k,
+        error: asError(err),
+      });
       return null;
     }
   };
@@ -162,7 +173,13 @@ async function resolvePhysicalKey(
   let allKeys: string[];
   try {
     allKeys = await backend.adapter.listKeys();
-  } catch {
+  } catch (err) {
+    log.warn("storage.read_failed", {
+      reason: "sw-list-keys",
+      cacheKey: key,
+      error: asError(err),
+      message: "cannot search for a namespaced manifest; the request goes to the network",
+    });
     return null;
   }
   const suffix = NS_SEPARATOR + key + RANGEMAP_SUFFIX;
@@ -194,6 +211,7 @@ async function serveRangeIfManifest(
   config: SWRangeStorageConfig,
   key: string,
   cleanUrl: string,
+  parentLog: Log,
 ): Promise<Response | null> {
   const backend = getRangeBackend(config);
   const store = backend.store;
@@ -201,7 +219,8 @@ async function serveRangeIfManifest(
   // The manifest may live under the raw key or a page cache's `${ns}::` prefix
   // — every subsequent store op (reads AND fills) must use the physical key so
   // the page and the SW stay in one keyspace.
-  const resolved = await resolvePhysicalKey(backend, key);
+  const log = parentLog.child({ cacheKey: key });
+  const resolved = await resolvePhysicalKey(backend, key, log);
   if (!resolved) return null;
   const physKey = resolved.physKey;
   const manifest = resolved.manifest as Awaited<ReturnType<RangeStore["getManifest"]>>;
@@ -213,7 +232,7 @@ async function serveRangeIfManifest(
   // without a resolver/persisted URL fills are impossible.
   // Resolver lookups (`resolveSignedUrlByKey`) stay keyed by the LOGICAL key —
   // the namespace prefix is a storage detail the page never sees.
-  const urlFor = makeFetchUrlResolver(store, physKey, key, cleanUrl, config, event.clientId);
+  const urlFor = makeFetchUrlResolver(store, physKey, key, cleanUrl, config, event.clientId, log);
 
   const contentType = manifest.contentType ?? DEFAULT_CONTENT_TYPE;
   let totalSize = manifest.totalSize ?? null;
@@ -222,7 +241,7 @@ async function serveRangeIfManifest(
   // No Range header → serve the whole file when we know its size.
   if (!rangeHeader) {
     if (totalSize == null) return null;
-    const data = await fillAndRead(store, physKey, urlFor, 0, totalSize, totalSize);
+    const data = await fillAndRead(store, physKey, urlFor, 0, totalSize, totalSize, log);
     if (!data) return null;
     return new Response(data, {
       status: 200,
@@ -237,7 +256,7 @@ async function serveRangeIfManifest(
   // A concrete totalSize is needed to resolve suffix/open ranges and to build
   // the Content-Range header. Discover it once if the manifest didn't carry it.
   if (totalSize == null) {
-    totalSize = await discoverTotalSize(urlFor);
+    totalSize = await discoverTotalSize(urlFor, log);
     if (totalSize == null) return null;
     await store.setMeta(physKey, { totalSize });
   }
@@ -245,7 +264,7 @@ async function serveRangeIfManifest(
   const range = parseRangeHeader(rangeHeader, totalSize);
   if (!range) return null;
 
-  const data = await fillAndRead(store, physKey, urlFor, range.start, range.end + 1, totalSize);
+  const data = await fillAndRead(store, physKey, urlFor, range.start, range.end + 1, totalSize, log);
   if (!data) return null;
   return buildRangeResponse(
     new Blob([data], { type: contentType }),
@@ -277,6 +296,7 @@ function makeFetchUrlResolver(
   cleanUrl: string,
   config: SWRangeStorageConfig,
   clientId: string,
+  log: Log,
 ): FetchUrlResolver {
   let cached: { url: string; expiresAt?: number } | null = null;
   let scope: "item" | "cache" | undefined;
@@ -290,8 +310,14 @@ function makeFetchUrlResolver(
         cached = { url: meta.signedUrl, expiresAt: meta.signedUrlExpiresAt };
       }
       scope = meta.resolverScope;
-    } catch {
-      /* manifest unreadable — resolve fresh below */
+    } catch (err) {
+      // Recovered by resolving a fresh URL, at the cost of a round-trip to a
+      // page client on every request for this key.
+      log.warn("storage.read_failed", {
+        reason: "sw-signed-url-sidecar",
+        cacheKey: physKey,
+        error: asError(err),
+      });
     }
     metaLoaded = true;
   }
@@ -326,7 +352,7 @@ function makeFetchUrlResolver(
     // 2. item-scoped page resolver via client round-trip.
     if (scope === "item") {
       if (config.clientResolveFallback) {
-        const r = await requestUrlFromClient(clientId, key, "item");
+        const r = await requestUrlFromClient(clientId, key, "item", log);
         if (r) return persist(r);
       }
       return lastResort();
@@ -339,7 +365,7 @@ function makeFetchUrlResolver(
 
     // 3b. cache-level resolver via client round-trip.
     if (config.clientResolveFallback) {
-      const r = await requestUrlFromClient(clientId, key, "cache");
+      const r = await requestUrlFromClient(clientId, key, "cache", log);
       if (r) return persist(r);
     }
 
@@ -362,6 +388,7 @@ async function requestUrlFromClient(
   clientId: string,
   key: string,
   scope: "item" | "cache",
+  log: Log,
 ): Promise<{ url: string; expiresAt?: number } | null> {
   const dedupKey = `${key}::${scope}`;
   const existing = inflightClientResolves.get(dedupKey);
@@ -370,10 +397,12 @@ async function requestUrlFromClient(
   const work = (async () => {
     const sw = self as unknown as ServiceWorkerGlobalScope;
     let client: Client | null = null;
+    let lookupError: unknown;
     if (clientId) {
       try {
         client = (await sw.clients.get(clientId)) ?? null;
-      } catch {
+      } catch (err) {
+        lookupError = err;
         client = null;
       }
     }
@@ -383,11 +412,22 @@ async function requestUrlFromClient(
       try {
         const all = await sw.clients.matchAll({ type: "window" });
         client = all[0] ?? null;
-      } catch {
+      } catch (err) {
+        lookupError = err;
         client = null;
       }
     }
-    if (!client) return null;
+    if (!client) {
+      // Without a page to ask, a signed URL cannot be minted and the range
+      // cannot be filled — the request fails with nothing said otherwise.
+      log.warn("bridge.call_failed", {
+        method: "resolveSignedUrl",
+        cacheKey: key,
+        reason: "no-page-client",
+        ...(lookupError === undefined ? {} : { error: asError(lookupError) }),
+      });
+      return null;
+    }
 
     return new Promise<{ url: string; expiresAt?: number } | null>((resolve) => {
       const channel = new MessageChannel();
@@ -403,7 +443,15 @@ async function requestUrlFromClient(
         }
         resolve(v);
       };
-      const timer = setTimeout(() => finish(null), CLIENT_RESOLVE_TIMEOUT_MS);
+      const timer = setTimeout(() => {
+        log.warn("bridge.call_failed", {
+          method: "resolveSignedUrl",
+          cacheKey: key,
+          reason: "client-timeout",
+          delayMs: CLIENT_RESOLVE_TIMEOUT_MS,
+        });
+        finish(null);
+      }, CLIENT_RESOLVE_TIMEOUT_MS);
       channel.port1.onmessage = (ev: MessageEvent) => {
         const d = ev.data as { url?: string; expiresAt?: number } | undefined;
         finish(
@@ -417,7 +465,13 @@ async function requestUrlFromClient(
           { type: RESOLVE_SIGNED_URL_MSG, key, scope },
           [channel.port2],
         );
-      } catch {
+      } catch (err) {
+        log.warn("bridge.call_failed", {
+          method: "resolveSignedUrl",
+          cacheKey: key,
+          reason: "post-message-failed",
+          error: asError(err),
+        });
         finish(null);
       }
     });
@@ -442,13 +496,14 @@ async function fillAndRead(
   start: number,
   end: number,
   totalSize: number,
+  log: Log,
 ): Promise<ArrayBuffer | null> {
   const clampedEnd = Math.min(end, totalSize);
   if (clampedEnd <= start) return new ArrayBuffer(0);
 
   const missing = await store.getMissing(key, start, clampedEnd);
   for (const gap of missing) {
-    const ok = await fetchAndStoreRange(store, key, urlFor, gap.start, gap.end);
+    const ok = await fetchAndStoreRange(store, key, urlFor, gap.start, gap.end, log);
     if (!ok) return null;
   }
   return store.readRange(key, start, clampedEnd);
@@ -458,29 +513,44 @@ async function fillAndRead(
  * Fetch a Range from the resolved URL, re-resolving once on a `401`/`403` (the
  * signed URL likely expired). Returns null on a network error or no URL.
  */
+/**
+ * A fetch attempt: the response if one arrived, plus the transport error and the
+ * URL if one did not. The caller is the only place that knows which key and
+ * range the attempt belonged to, so it does the reporting — this shape exists so
+ * it has something to report.
+ */
+interface FetchAttempt {
+  response: Response | null;
+  error?: unknown;
+  url?: string;
+}
+
 async function fetchRangeWithResolve(
   urlFor: FetchUrlResolver,
   headers: Record<string, string>,
-): Promise<Response | null> {
+  log: Log,
+): Promise<FetchAttempt> {
   let url = await urlFor();
-  if (!url) return null;
-  let resp: Response | null = await safeFetch(url, headers);
-  if (resp && (resp.status === 401 || resp.status === 403)) {
+  if (!url) return { response: null };
+  let attempt = await safeFetch(url, headers);
+  if (attempt.response && (attempt.response.status === 401 || attempt.response.status === 403)) {
+    log.warn("signed_url.expired", {
+      reason: "sw-fetch-rejected",
+      url,
+      httpStatus: attempt.response.status,
+    });
     url = await urlFor(true);
-    if (!url) return resp;
-    resp = await safeFetch(url, headers);
+    if (!url) return attempt;
+    attempt = await safeFetch(url, headers);
   }
-  return resp;
+  return attempt;
 }
 
-async function safeFetch(
-  url: string,
-  headers: Record<string, string>,
-): Promise<Response | null> {
+async function safeFetch(url: string, headers: Record<string, string>): Promise<FetchAttempt> {
   try {
-    return await fetch(url, { headers });
-  } catch {
-    return null;
+    return { response: await fetch(url, { headers }), url };
+  } catch (err) {
+    return { response: null, error: err, url };
   }
 }
 
@@ -497,15 +567,49 @@ async function fetchAndStoreRange(
   urlFor: FetchUrlResolver,
   start: number,
   end: number,
+  log: Log,
 ): Promise<boolean> {
-  const resp = await fetchRangeWithResolve(urlFor, {
-    Range: `bytes=${start}-${end - 1}`,
-  });
-  if (!resp) return false;
-  if (!resp.ok && resp.status !== 206) return false;
+  const range = { rangeStart: start, rangeLength: end - start };
+  const attempt = await fetchRangeWithResolve(
+    urlFor,
+    { Range: `bytes=${start}-${end - 1}` },
+    log,
+  );
+  const resp = attempt.response;
+
+  // Each of these three returns leaves the worker with nothing to serve, which
+  // the browser surfaces as a bare failed media request. All were silent.
+  if (!resp) {
+    log.error("download.failed", {
+      cacheKey: key,
+      reason: attempt.error === undefined ? "no-fetchable-url" : "network-error",
+      ...(attempt.url === undefined ? {} : { url: attempt.url }),
+      ...(attempt.error === undefined ? {} : { error: asError(attempt.error) }),
+      ...range,
+    });
+    return false;
+  }
+  if (!resp.ok && resp.status !== 206) {
+    log.error("download.failed", {
+      cacheKey: key,
+      url: resp.url,
+      httpStatus: resp.status,
+      reason: "unexpected-status",
+      ...range,
+    });
+    return false;
+  }
 
   const buf = await resp.arrayBuffer();
-  if (buf.byteLength === 0) return false;
+  if (buf.byteLength === 0) {
+    log.error("download.failed", {
+      cacheKey: key,
+      url: resp.url,
+      reason: "empty-body",
+      ...range,
+    });
+    return false;
+  }
 
   const ct = resp.headers.get("Content-Type");
 
@@ -532,8 +636,8 @@ async function fetchAndStoreRange(
 }
 
 /** Discover the resource's total size via a `bytes=0-0` probe. */
-async function discoverTotalSize(urlFor: FetchUrlResolver): Promise<number | null> {
-  const resp = await fetchRangeWithResolve(urlFor, { Range: "bytes=0-0" });
+async function discoverTotalSize(urlFor: FetchUrlResolver, log: Log): Promise<number | null> {
+  const { response: resp } = await fetchRangeWithResolve(urlFor, { Range: "bytes=0-0" }, log);
   if (!resp) return null;
   const contentRange = resp.headers.get("Content-Range");
   const m = contentRange?.match(/\/(\d+)\s*$/);
@@ -616,6 +720,16 @@ export function createMediaCacheSWHandler(
     rangeStorage,
     instances,
   } = config;
+
+  // The worker is its own JS context with its own console, so it configures
+  // logging separately from the page's cache instance. `plugin` marks the
+  // records as coming from the worker side, where they are otherwise easy to
+  // mistake for the page's.
+  const log = createLog({
+    ...(config.logger === undefined ? {} : { sink: config.logger }),
+    ...(config.logLevel === undefined ? {} : { level: config.logLevel }),
+    defaults: { plugin: "service-worker" },
+  });
 
   const defaultResolved: ResolvedInstanceConfig = {
     cacheName,
@@ -709,7 +823,7 @@ export function createMediaCacheSWHandler(
         // Path 1: manifest-driven Range serving (serve-and-fill). Returns null
         // when the key has no streaming manifest — fall through, never auto-cache.
         if (rangeEligible && rangeStorage) {
-          const ranged = await serveRangeIfManifest(event, rangeStorage, cacheKey, cleanUrl);
+          const ranged = await serveRangeIfManifest(event, rangeStorage, cacheKey, cleanUrl, log);
           if (ranged) return ranged;
         }
 

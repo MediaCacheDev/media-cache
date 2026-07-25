@@ -9,6 +9,8 @@ import {
   copyFile,
 } from "node:fs/promises";
 import { join, dirname, resolve, sep } from "node:path";
+import { asError } from "../errors.js";
+import { silentLog, type Log } from "../logging/index.js";
 import type { StorageAdapter, StorageLayout, StorageWriteOptions } from "../types.js";
 import { mirrorPath, hashedPath, flatPath, flatPathSafe } from "../cache-key.js";
 
@@ -43,6 +45,13 @@ export class FilesystemStorageAdapter implements StorageAdapter {
   private dir: string;
   private layout: StorageLayout;
   private initialized = false;
+
+  private log: Log = silentLog;
+
+  /** @internal */
+  _attachLog(log: Log): void {
+    this.log = log.child({ plugin: "filesystem" });
+  }
 
   constructor(options: FilesystemStorageOptions) {
     this.dir = options.directory;
@@ -178,7 +187,17 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     try {
       await stat(this.resolve(key));
       return true;
-    } catch {
+    } catch (err) {
+      // "Not there" is the answer to the question. Anything else — a permission
+      // problem, an I/O error — means we are reporting an absence we did not
+      // actually establish, and the entry will be re-downloaded.
+      if (!isNotFound(err)) {
+        this.log.warn("storage.read_failed", {
+          reason: "stat",
+          cacheKey: key,
+          error: asError(err),
+        });
+      }
       return false;
     }
   }
@@ -187,7 +206,14 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     try {
       const s = await stat(this.resolve(key));
       return s.size;
-    } catch {
+    } catch (err) {
+      if (!isNotFound(err)) {
+        this.log.warn("storage.read_failed", {
+          reason: "stat-size",
+          cacheKey: key,
+          error: asError(err),
+        });
+      }
       return null;
     }
   }
@@ -198,7 +224,15 @@ export class FilesystemStorageAdapter implements StorageAdapter {
       const keys = files.map((f) => f.slice(this.dir.length + 1));
       if (!prefix) return keys;
       return keys.filter((k) => k.startsWith(prefix));
-    } catch {
+    } catch (err) {
+      // An unreadable directory makes the cache look empty, which sends eviction
+      // and index sync down entirely the wrong path.
+      this.log.warn("storage.read_failed", {
+        reason: "list-keys",
+        path: this.dir,
+        error: asError(err),
+        message: "the cache will appear empty to eviction and index sync",
+      });
       return [];
     }
   }

@@ -1,4 +1,6 @@
 import type { CacheEntry, StorageAdapter, ProactiveSweepConfig, IdleCacheDecayConfig } from "./types.js";
+import { asError } from "./errors.js";
+import { silentLog, type Log } from "./logging/index.js";
 import type { MetadataStore } from "./metadata-store.js";
 import type { CacheEventEmitter } from "./event-emitter.js";
 import type { PluginRunner } from "./plugin-runner.js";
@@ -13,6 +15,9 @@ const EVICTION_BATCH = 16;
  * The Great Forgetting is not chaos; it is governed by policy.
  */
 export class EvictionManager {
+  /** Running totals, so a pass can report what it actually freed. */
+  private evictedBytes = 0;
+  private evictedCount = 0;
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
   private proactiveSweepTimer: ReturnType<typeof setInterval> | null = null;
   private idleSweepTimer: ReturnType<typeof setInterval> | null = null;
@@ -41,6 +46,7 @@ export class EvictionManager {
     idleCacheDecay?: IdleCacheDecayConfig,
     _name?: string,
     onChunkEvict?: (parentKey: string, chunkStart: number, chunkEnd: number) => Promise<void>,
+    private readonly log: Log = silentLog,
   ) {
     this.onChunkEvict = onChunkEvict;
     this.policyType = policyType;
@@ -80,26 +86,29 @@ export class EvictionManager {
     this.markActive();
 
     if (this.cleanupIntervalMs && this.cleanupIntervalMs > 0) {
-      this.cleanupTimer = setInterval(
-        () => void this.runCleanup(),
-        this.cleanupIntervalMs,
-      );
+      this.cleanupTimer = setInterval(() => {
+        void this.runCleanup().catch((err: unknown) => {
+          this.log.error("eviction.failed", { reason: "scheduled-cleanup", error: asError(err) });
+        });
+      }, this.cleanupIntervalMs);
     }
 
     if (this.proactiveSweepConfig.enabled) {
       const intervalMs = this.proactiveSweepConfig.intervalHours * 3_600_000;
-      this.proactiveSweepTimer = setInterval(
-        () => void this.runProactiveSweep(),
-        intervalMs
-      );
+      this.proactiveSweepTimer = setInterval(() => {
+        void this.runProactiveSweep().catch((err: unknown) => {
+          this.log.error("eviction.failed", { reason: "proactive-sweep", error: asError(err) });
+        });
+      }, intervalMs);
     }
 
     if (this.idleCacheDecayConfig.enabled) {
       const intervalMs = this.idleCacheDecayConfig.sweepIntervalHours * 3_600_000;
-      this.idleSweepTimer = setInterval(
-        () => void this.runIdleSweep(),
-        intervalMs
-      );
+      this.idleSweepTimer = setInterval(() => {
+        void this.runIdleSweep().catch((err: unknown) => {
+          this.log.error("eviction.failed", { reason: "idle-sweep", error: asError(err) });
+        });
+      }, intervalMs);
     }
 
     if (typeof document !== "undefined") {
@@ -142,8 +151,22 @@ export class EvictionManager {
    * Run a full cleanup cycle: remove expired entries, then enforce size limit.
    */
   async runCleanup(): Promise<void> {
+    const startedAt = Date.now();
+    const before = this.evictedBytes;
+    const countBefore = this.evictedCount;
+
     await this.removeExpired();
     await this.enforceSizeLimit();
+
+    const entriesEvicted = this.evictedCount - countBefore;
+    if (entriesEvicted > 0) {
+      this.log.debug("eviction.run", {
+        entriesEvicted,
+        freedBytes: this.evictedBytes - before,
+        durationMs: Date.now() - startedAt,
+        reason: "cleanup",
+      });
+    }
   }
 
   /**
@@ -199,6 +222,8 @@ export class EvictionManager {
     if (this.maxSizeBytes === null) return;
 
     let totalSize = await this.storage.getTotalSize();
+    let vetoed = false;
+    let exhausted = false;
 
     outer: while (totalSize > this.maxSizeBytes) {
       const batch = await this.nextCandidateBatch();
@@ -214,13 +239,32 @@ export class EvictionManager {
           entry.key,
           {}
         );
-        if (!allowed) break outer;
+        if (!allowed) {
+          this.log.debug("eviction.vetoed", { cacheKey: entry.key, plugin: "cacheWillEvict" });
+          vetoed = true;
+          break outer;
+        }
 
         await this.evictEntry(entry, this.policyType);
         totalSize -= entry.size;
         progressed = true;
       }
-      if (!progressed) break;
+      if (!progressed) {
+        exhausted = true;
+        break;
+      }
+    }
+
+    // Leaving this pass over budget is not self-correcting: the next pass will
+    // face the same protected set. Saying so once per pass is how anyone finds
+    // out their cache has stopped honouring its limit.
+    if (totalSize > this.maxSizeBytes) {
+      this.log.warn("eviction.blocked", {
+        reason: vetoed ? "plugin-veto" : exhausted ? "candidates-protected" : "no-candidates",
+        totalBytes: totalSize,
+        maxSizeBytes: this.maxSizeBytes,
+        message: "the cache is above its size budget and this pass could not reduce it",
+      });
     }
   }
 
@@ -249,6 +293,8 @@ export class EvictionManager {
   ): Promise<void> {
     const key = entry.key;
     const freedBytes = entry.size ?? 0;
+    this.evictedBytes += freedBytes;
+    this.evictedCount += 1;
 
     if (entry.parentKey) {
       // Evicting a chunk — delete only the chunk's bytes, then its packed-table
@@ -435,8 +481,13 @@ export class EvictionManager {
           this.lastActiveAt = val;
         }
       }
-    } catch {
-      // Ignore — use current time
+    } catch (err) {
+      // Falling back to "now" makes the cache look freshly active, which delays
+      // idle decay rather than breaking it.
+      this.log.warn("storage.read_failed", {
+        reason: "last-active-marker",
+        error: asError(err),
+      });
     }
   }
 
@@ -444,8 +495,11 @@ export class EvictionManager {
     try {
       const buf = new TextEncoder().encode(String(this.lastActiveAt)).buffer as ArrayBuffer;
       await this.storage.write(this.lastActiveKey, buf);
-    } catch {
-      // Best-effort persistence
+    } catch (err) {
+      this.log.warn("index.flush_failed", {
+        reason: "last-active-marker",
+        error: asError(err),
+      });
     }
   }
 

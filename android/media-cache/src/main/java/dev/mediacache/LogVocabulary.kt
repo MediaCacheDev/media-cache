@@ -77,6 +77,8 @@ public object LogEvents {
     public const val STORAGE_WRITE_FAILED: String = "storage.write_failed"
     /** A read failed for an entry the index believed present. */
     public const val STORAGE_READ_FAILED: String = "storage.read_failed"
+    /** Bytes that were supposed to be removed are still there. The index has already forgotten them, so nothing will ever try again — the space stays used and the cache runs above its budget. Emitted at warn because it accumulates silently. */
+    public const val STORAGE_DELETE_FAILED: String = "storage.delete_failed"
     /** An on-disk structure could not be parsed and was reset or skipped. */
     public const val STORAGE_CORRUPT: String = "storage.corrupt"
     /** Low free space triggered a pressure response. */
@@ -109,6 +111,10 @@ public object LogEvents {
     public const val SIGNED_URL_RESOLVE_FAILED: String = "signed_url.resolve_failed"
     /** An eviction pass completed. */
     public const val EVICTION_RUN: String = "eviction.run"
+    /** The cache is over its size budget and the pass could not bring it back under — everything left is pinned, protected, or a plugin refused. Nothing retries harder than the next scheduled pass, so a cache in this state stays over budget indefinitely. */
+    public const val EVICTION_BLOCKED: String = "eviction.blocked"
+    /** An eviction pass threw. Scheduled passes previously discarded the promise, so a failing sweep surfaced only as an unhandled rejection — or not at all. */
+    public const val EVICTION_FAILED: String = "eviction.failed"
     /** A plugin vetoed the eviction of an entry. */
     public const val EVICTION_VETOED: String = "eviction.vetoed"
     /** An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy. */

@@ -72,6 +72,8 @@ typedef enum {
 #define MC_LOG_EVENT_STORAGE_WRITE_FAILED "storage.write_failed"
 /* A read failed for an entry the index believed present. */
 #define MC_LOG_EVENT_STORAGE_READ_FAILED "storage.read_failed"
+/* Bytes that were supposed to be removed are still there. The index has already forgotten them, so nothing will ever try again — the space stays used and the cache runs above its budget. Emitted at warn because it accumulates silently. */
+#define MC_LOG_EVENT_STORAGE_DELETE_FAILED "storage.delete_failed"
 /* An on-disk structure could not be parsed and was reset or skipped. */
 #define MC_LOG_EVENT_STORAGE_CORRUPT "storage.corrupt"
 /* Low free space triggered a pressure response. */
@@ -104,6 +106,10 @@ typedef enum {
 #define MC_LOG_EVENT_SIGNED_URL_RESOLVE_FAILED "signed_url.resolve_failed"
 /* An eviction pass completed. */
 #define MC_LOG_EVENT_EVICTION_RUN "eviction.run"
+/* The cache is over its size budget and the pass could not bring it back under — everything left is pinned, protected, or a plugin refused. Nothing retries harder than the next scheduled pass, so a cache in this state stays over budget indefinitely. */
+#define MC_LOG_EVENT_EVICTION_BLOCKED "eviction.blocked"
+/* An eviction pass threw. Scheduled passes previously discarded the promise, so a failing sweep surfaced only as an unhandled rejection — or not at all. */
+#define MC_LOG_EVENT_EVICTION_FAILED "eviction.failed"
 /* A plugin vetoed the eviction of an entry. */
 #define MC_LOG_EVENT_EVICTION_VETOED "eviction.vetoed"
 /* An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy. */

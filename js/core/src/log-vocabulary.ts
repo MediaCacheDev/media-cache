@@ -45,6 +45,7 @@ export type LogEventName =
   | "revalidate.failed"
   | "storage.write_failed"
   | "storage.read_failed"
+  | "storage.delete_failed"
   | "storage.corrupt"
   | "storage.pressure"
   | "index.loaded"
@@ -61,6 +62,8 @@ export type LogEventName =
   | "signed_url.expired"
   | "signed_url.resolve_failed"
   | "eviction.run"
+  | "eviction.blocked"
+  | "eviction.failed"
   | "eviction.vetoed"
   | "plugin.hook_failed"
   | "listener.threw"
@@ -137,6 +140,8 @@ export const LogEvent = {
   storageWriteFailed: "storage.write_failed",
   /** A read failed for an entry the index believed present. */
   storageReadFailed: "storage.read_failed",
+  /** Bytes that were supposed to be removed are still there. The index has already forgotten them, so nothing will ever try again — the space stays used and the cache runs above its budget. Emitted at warn because it accumulates silently. */
+  storageDeleteFailed: "storage.delete_failed",
   /** An on-disk structure could not be parsed and was reset or skipped. */
   storageCorrupt: "storage.corrupt",
   /** Low free space triggered a pressure response. */
@@ -169,6 +174,10 @@ export const LogEvent = {
   signedUrlResolveFailed: "signed_url.resolve_failed",
   /** An eviction pass completed. */
   evictionRun: "eviction.run",
+  /** The cache is over its size budget and the pass could not bring it back under — everything left is pinned, protected, or a plugin refused. Nothing retries harder than the next scheduled pass, so a cache in this state stays over budget indefinitely. */
+  evictionBlocked: "eviction.blocked",
+  /** An eviction pass threw. Scheduled passes previously discarded the promise, so a failing sweep surfaced only as an unhandled rejection — or not at all. */
+  evictionFailed: "eviction.failed",
   /** A plugin vetoed the eviction of an entry. */
   evictionVetoed: "eviction.vetoed",
   /** An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy. */
@@ -243,6 +252,7 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "revalidate.failed": "warn",
   "storage.write_failed": "error",
   "storage.read_failed": "warn",
+  "storage.delete_failed": "warn",
   "storage.corrupt": "warn",
   "storage.pressure": "warn",
   "index.loaded": "info",
@@ -259,6 +269,8 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "signed_url.expired": "warn",
   "signed_url.resolve_failed": "warn",
   "eviction.run": "debug",
+  "eviction.blocked": "warn",
+  "eviction.failed": "error",
   "eviction.vetoed": "debug",
   "plugin.hook_failed": "error",
   "listener.threw": "error",

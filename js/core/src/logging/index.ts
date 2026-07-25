@@ -10,7 +10,7 @@ export type { EmittableLevel, Log, LogContext, LogEventName, Logger, LogLevel } 
 export { LOG_LEVELS, LogEvent, LOG_EVENT_LEVELS, ERROR_CODES } from "../log-vocabulary.js";
 export type { ErrorCode, LogFieldName } from "../log-vocabulary.js";
 
-export { createLog, logOf, silentLog, type CreateLogOptions } from "./log.js";
+export { attachLog, createLog, logOf, silentLog, type CreateLogOptions } from "./log.js";
 export {
   DEFAULT_LOG_LEVEL,
   LOG_LEVEL_ENV_VAR,

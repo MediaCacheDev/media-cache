@@ -1,5 +1,7 @@
 import type { StorageAdapter, StorageLayout, StorageWriteOptions } from "../../types.js";
 import type { IndexAdapter } from "../../index-storage.js";
+import { asError } from "../../errors.js";
+import { silentLog, type Log } from "../../logging/index.js";
 import { keyToUrl } from "../../sw/key-to-url.js";
 import { CacheApiIndexAdapter } from "./cache-api-index.js";
 
@@ -32,6 +34,14 @@ export interface CacheApiStorageConfig {
  * duplication, single source of truth.
  */
 export class CacheApiStorageAdapter implements StorageAdapter {
+  private log: Log = silentLog;
+
+  /** @internal */
+  _attachLog(log: Log): void {
+    this.log = log.child({ plugin: "cache-api" });
+  }
+
+
   private cacheName: string;
   private layout: StorageLayout;
   private cachePromise: Promise<Cache> | null = null;
@@ -81,6 +91,14 @@ export class CacheApiStorageAdapter implements StorageAdapter {
         err.name === "QuotaExceededError" &&
         this.onQuotaExceeded
       ) {
+        // The browser refused the write for space. We free some and retry once;
+        // either way the app deserves to know it is at its storage ceiling.
+        this.log.warn("storage.pressure", {
+          reason: "quota-exceeded",
+          cacheKey: key,
+          bytes: data.byteLength,
+          message: "evicting to make room and retrying the write once",
+        });
         await this.onQuotaExceeded();
         const retryResponse = new Response(data, {
           headers: {

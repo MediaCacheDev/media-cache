@@ -1,5 +1,7 @@
 import type { StorageAdapter, StorageLayout, StorageWriteOptions } from "../../types.js";
 import type { IndexAdapter } from "../../index-storage.js";
+import { asError } from "../../errors.js";
+import { silentLog, type Log } from "../../logging/index.js";
 import { mirrorPath, hashedPath, flatPath } from "../../cache-key.js";
 import { OPFSIndexAdapter } from "./opfs-index.js";
 
@@ -37,6 +39,14 @@ export interface OPFSStorageConfig {
  * inside a Web Worker for synchronous byte-level I/O.
  */
 export class OPFSStorageAdapter implements StorageAdapter {
+  private log: Log = silentLog;
+
+  /** @internal */
+  _attachLog(log: Log): void {
+    this.log = log.child({ plugin: "opfs" });
+  }
+
+
   private directoryName: string;
   private layout: StorageLayout;
   private dirPromise: Promise<FileSystemDirectoryHandle> | null = null;
@@ -282,7 +292,18 @@ export class OPFSStorageAdapter implements StorageAdapter {
       const file = await handle.getFile();
       const text = await file.text();
       return JSON.parse(text);
-    } catch {
+    } catch (err) {
+      // A sidecar that is absent is normal; one that is present and unreadable
+      // means we serve the bytes without their content type, which players and
+      // `Response` handling care about.
+      if ((err as { name?: string } | undefined)?.name !== "NotFoundError") {
+        this.log.warn("storage.corrupt", {
+          cacheKey: key,
+          reason: "meta-sidecar-unreadable",
+          error: asError(err),
+          message: "serving without a stored content type",
+        });
+      }
       return null;
     }
   }
@@ -303,8 +324,15 @@ export class OPFSStorageAdapter implements StorageAdapter {
       }
       try {
         await loc.parent.removeEntry(loc.filename + ".meta");
-      } catch {
-        // .meta may not exist — that's fine.
+      } catch (err) {
+        // Usually there was no sidecar to remove.
+        if ((err as { name?: string } | undefined)?.name !== "NotFoundError") {
+          this.log.warn("storage.delete_failed", {
+            reason: "meta-sidecar",
+            cacheKey: key,
+            error: asError(err),
+          });
+        }
       }
     });
   }

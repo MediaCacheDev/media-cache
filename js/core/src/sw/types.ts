@@ -120,6 +120,17 @@ export interface SWInstanceConfig {
 /** Configuration for the Service Worker fetch handler. */
 export interface SWHandlerConfig {
   /**
+   * Threshold for the worker's own records. Defaults the same way the page's
+   * cache does (`warn`, or `MEDIACACHE_LOG_LEVEL` where readable).
+   */
+  logLevel?: import("../logging/index.js").LogLevel;
+  /**
+   * Sink for the worker's records. Defaults to the console — note that this is
+   * the *worker's* console, which most browsers show under the service worker
+   * rather than the page.
+   */
+  logger?: import("../logging/index.js").Logger;
+  /**
    * Cache API bucket name. Used by the native Cache API fast path when
    * `storage` is not provided. Must match `CacheApiStorageAdapter`'s `cacheName`.
    */

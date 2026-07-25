@@ -66,6 +66,8 @@ public enum LogEvents {
     public static let storageWriteFailed: String = "storage.write_failed"
     /// A read failed for an entry the index believed present.
     public static let storageReadFailed: String = "storage.read_failed"
+    /// Bytes that were supposed to be removed are still there. The index has already forgotten them, so nothing will ever try again — the space stays used and the cache runs above its budget. Emitted at warn because it accumulates silently.
+    public static let storageDeleteFailed: String = "storage.delete_failed"
     /// An on-disk structure could not be parsed and was reset or skipped.
     public static let storageCorrupt: String = "storage.corrupt"
     /// Low free space triggered a pressure response.
@@ -98,6 +100,10 @@ public enum LogEvents {
     public static let signedUrlResolveFailed: String = "signed_url.resolve_failed"
     /// An eviction pass completed.
     public static let evictionRun: String = "eviction.run"
+    /// The cache is over its size budget and the pass could not bring it back under — everything left is pinned, protected, or a plugin refused. Nothing retries harder than the next scheduled pass, so a cache in this state stays over budget indefinitely.
+    public static let evictionBlocked: String = "eviction.blocked"
+    /// An eviction pass threw. Scheduled passes previously discarded the promise, so a failing sweep surfaced only as an unhandled rejection — or not at all.
+    public static let evictionFailed: String = "eviction.failed"
     /// A plugin vetoed the eviction of an entry.
     public static let evictionVetoed: String = "eviction.vetoed"
     /// An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy.

@@ -29,6 +29,13 @@ export interface DownloadToStorageResult {
 }
 
 export interface StorageAdapter {
+  /**
+   * Receive the log of the cache that is about to use this adapter. Called once
+   * at construction; adapters that do not implement it are silent. Internal —
+   * apps never call this.
+   * @internal
+   */
+  _attachLog?(log: import("./logging/index.js").Log): void;
   read(key: string): Promise<ArrayBuffer | null>;
   write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void>;
   /**

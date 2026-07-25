@@ -3,6 +3,8 @@ import type {
   DownloadToStorageInit,
   DownloadToStorageResult,
 } from "../../types.js";
+import { asError } from "../../errors.js";
+import { silentLog, type Log } from "../../logging/index.js";
 
 /** Task returned by `ReactNativeBlobUtil.config({...}).fetch(...)`. */
 export interface BlobUtilFetchTask extends Promise<BlobUtilFetchResponse> {
@@ -63,6 +65,13 @@ export interface BlobUtilStorageConfig {
  * to keep peak bridge transfer size bounded.
  */
 export class BlobUtilStorageAdapter implements StorageAdapter {
+  private log: Log = silentLog;
+
+  /** @internal */
+  _attachLog(log: Log): void {
+    this.log = log.child({ plugin: "react-native-blob-util" });
+  }
+
   private fs: BlobUtil["fs"];
   private blobUtil: BlobUtil;
   private baseDir: string;
@@ -98,7 +107,15 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
       if (!exists) return null;
       const bytes = await this.fs.readFile(filePath, "ascii");
       return numberArrayToArrayBuffer(bytes);
-    } catch {
+    } catch (err) {
+      // We checked the file exists, so this is a real read failure: the entry is
+      // effectively lost and will be fetched again.
+      this.log.warn("storage.read_failed", {
+        reason: "read-file",
+        cacheKey: key,
+        path: filePath,
+        error: asError(err),
+      });
       return null;
     }
   }
@@ -134,8 +151,14 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
     await this.ensureDir();
     try {
       await this.fs.unlink(this.path(key));
-    } catch {
-      // File may not exist
+    } catch (err) {
+      // Usually the file was already gone, which is indistinguishable here
+      // without an extra stat — so this stays below the default level.
+      this.log.debug("storage.delete_failed", {
+        reason: "unlink",
+        cacheKey: key,
+        error: asError(err),
+      });
     }
   }
 
@@ -166,7 +189,12 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
       if (!exists) return null;
       const stat = await this.fs.stat(this.path(key));
       return stat.size;
-    } catch {
+    } catch (err) {
+      this.log.warn("storage.read_failed", {
+        reason: "stat-size",
+        cacheKey: key,
+        error: asError(err),
+      });
       return null;
     }
   }
@@ -176,7 +204,13 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
     try {
       const files = await this.fs.ls(this.baseDir);
       return files.map((name) => decodeURIComponent(name));
-    } catch {
+    } catch (err) {
+      this.log.warn("storage.read_failed", {
+        reason: "list-keys",
+        path: this.baseDir,
+        error: asError(err),
+        message: "the cache will appear empty to eviction and index sync",
+      });
       return [];
     }
   }
@@ -190,12 +224,25 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
         try {
           const stat = await this.fs.stat(`${this.baseDir}/${name}`);
           total += stat.size;
-        } catch {
-          // Skip inaccessible files
+        } catch (err) {
+          // One unreadable file only skews the total slightly.
+          this.log.trace("storage.read_failed", {
+            reason: "stat-during-total",
+            path: `${this.baseDir}/${name}`,
+            error: asError(err),
+          });
         }
       }
       return total;
-    } catch {
+    } catch (err) {
+      // Reporting zero makes an over-budget cache look empty, so eviction will
+      // never run — worse than the error itself.
+      this.log.warn("storage.read_failed", {
+        reason: "total-size",
+        path: this.baseDir,
+        error: asError(err),
+        message: "reporting 0 bytes used, which suppresses eviction",
+      });
       return 0;
     }
   }

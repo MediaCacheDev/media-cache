@@ -28,7 +28,6 @@ import reactHooks from "eslint-plugin-react-hooks";
  * file-level exception there.
  */
 const LEGACY_CONSOLE_FILES = [
-  "js/core/src/log.ts", // 5 — the current default sink; Phase 1 replaces it
   "js/core/src/video/manifest-plan.ts", // 1
   "js/capacitor/src/media-cache-player.ts", // 3
   "js/capacitor/src/web.ts", // 1

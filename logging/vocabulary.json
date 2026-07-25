@@ -186,8 +186,8 @@
     {
       "name": "download.failed",
       "level": "error",
-      "fields": ["cacheKey", "url"],
-      "optional": ["httpStatus", "error", "errorCode"],
+      "fields": ["cacheKey"],
+      "optional": ["url", "httpStatus", "error", "errorCode", "reason", "attempt", "rangeStart", "rangeLength"],
       "doc": "A fetch failed terminally, after any retries were exhausted."
     },
     {
@@ -244,6 +244,13 @@
       "fields": ["reason"],
       "optional": ["cacheKey", "url", "path", "error", "errorCode", "plugin"],
       "doc": "A read failed for an entry the index believed present."
+    },
+    {
+      "name": "storage.delete_failed",
+      "level": "warn",
+      "fields": ["reason"],
+      "optional": ["cacheKey", "path", "bytes", "error", "errorCode", "plugin", "message"],
+      "doc": "Bytes that were supposed to be removed are still there. The index has already forgotten them, so nothing will ever try again — the space stays used and the cache runs above its budget. Emitted at warn because it accumulates silently."
     },
     {
       "name": "storage.corrupt",
@@ -356,7 +363,22 @@
       "name": "eviction.run",
       "level": "debug",
       "fields": ["freedBytes", "entriesEvicted", "durationMs"],
+      "optional": ["reason", "totalBytes", "maxSizeBytes"],
       "doc": "An eviction pass completed."
+    },
+    {
+      "name": "eviction.blocked",
+      "level": "warn",
+      "fields": ["reason"],
+      "optional": ["totalBytes", "maxSizeBytes", "entriesEvicted", "message"],
+      "doc": "The cache is over its size budget and the pass could not bring it back under — everything left is pinned, protected, or a plugin refused. Nothing retries harder than the next scheduled pass, so a cache in this state stays over budget indefinitely."
+    },
+    {
+      "name": "eviction.failed",
+      "level": "error",
+      "fields": ["reason"],
+      "optional": ["cacheKey", "error", "errorCode", "message"],
+      "doc": "An eviction pass threw. Scheduled passes previously discarded the promise, so a failing sweep surfaced only as an unhandled rejection — or not at all."
     },
     {
       "name": "eviction.vetoed",

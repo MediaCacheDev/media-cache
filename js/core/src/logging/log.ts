@@ -117,3 +117,17 @@ export const silentLog: Log = Object.freeze({
 export function logOf(cache: { _log?: Log } | null | undefined): Log {
   return cache?._log ?? silentLog;
 }
+
+/**
+ * Hand a component the log of the cache that is about to use it.
+ *
+ * Storage adapters are built by the app and passed in, so they cannot ask a
+ * cache for its log — the cache gives them one instead, and their records then
+ * carry its `cacheId` and obey its level. Adapters used standalone simply never
+ * receive it and stay silent. Duck-typed so a custom adapter that has never
+ * heard of this is unaffected.
+ */
+export function attachLog(target: unknown, log: Log): void {
+  const attachable = target as { _attachLog?: (log: Log) => void } | null | undefined;
+  attachable?._attachLog?.(log);
+}

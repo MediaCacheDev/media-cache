@@ -46,7 +46,7 @@ import { createCompositeManager } from "./composite.js";
 import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js";
 import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.js";
 import { resolveCacheKey } from "./cache-key.js";
-import { createLog, logBusEvents } from "./logging/index.js";
+import { attachLog, createLog, logBusEvents } from "./logging/index.js";
 import { asError, ConfigError } from "./errors.js";
 import { MemoryReadCache, createMemoryReadCacheAdapter } from "./memory-read-cache.js";
 import {
@@ -194,6 +194,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     defaults: config.name ? { cacheId: config.name } : undefined,
   });
 
+  // Adapters are built by the app, so they cannot ask us for a log — we hand
+  // them one, and their records then carry this cache's id and level.
+  attachLog(storageInitial, log);
+
   // Reported per instance rather than once per process: a second cache with its
   // own logger would otherwise never hear about it.
   if (configIn.storage === undefined && !hasCacheApi()) {
@@ -228,6 +232,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   //   stay isolated.
   const resolvedIndexStorage =
     config.indexStorage ?? storageInitial.createIndexAdapter?.();
+  attachLog(resolvedIndexStorage, log);
   const namespacedIndexStorage = resolvedIndexStorage
     ? createNamespacedIndexAdapter(resolvedIndexStorage, cacheName)
     : undefined;
@@ -279,6 +284,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     async (parentKey, chunkStart, chunkEnd) => {
       await evictionRangeStore.deleteRange(parentKey, chunkStart, chunkEnd);
     },
+    log,
   );
 
   // In-flight protection for eviction. Streamed writes trigger size enforcement
