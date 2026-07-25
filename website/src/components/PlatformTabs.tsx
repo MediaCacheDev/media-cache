@@ -179,8 +179,7 @@ function ScrollableTabStrip({
     // Web fonts change tab widths after first paint (and hydration/sidebar can
     // reflow the content column); re-measure when fonts are ready plus a couple
     // of safety ticks so overflow is detected even if the first frame was early.
-    const fonts = (document as unknown as { fonts?: { ready?: Promise<unknown> } }).fonts;
-    fonts?.ready?.then(schedule).catch(() => {});
+    document.fonts?.ready?.then(schedule).catch(() => {});
     const t1 = setTimeout(schedule, 250);
     const t2 = setTimeout(schedule, 800);
 

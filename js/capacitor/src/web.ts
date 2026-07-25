@@ -89,6 +89,12 @@ interface DownloadHandleLike {
   ) => unknown;
   cancel: () => void;
   setPriority?: (p: 'high' | 'normal' | 'low' | 'background') => void;
+  /**
+   * Both optional: older `media-cache` builds don't surface them
+   * synchronously, so every read stays guarded.
+   */
+  src?: string | null;
+  key?: string;
 }
 
 /**
@@ -432,7 +438,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // it for the wire result — it's the value an `<img>`/`<video>` can
     // consume directly — and track it so `release()` / `destroy()` can
     // revoke it (the handle itself never crosses the bridge).
-    const handleSrc = (handle as unknown as { src?: string | null }).src;
+    const handleSrc = handle.src;
     const unstampedHandleSrc =
       typeof handleSrc === 'string' && handleSrc.startsWith('blob:')
         ? handleSrc.split('#')[0]
@@ -815,9 +821,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
    */
   private trackHandle(cacheId: string, handle: DownloadHandleLike): void {
     // The JS core's `DownloadHandle` exposes `.key` synchronously
-    // from the moment it's created. Read it via a tolerant cast so we
-    // don't take a hard dep on the JS core's type surface here.
-    const key = (handle as unknown as { key?: string }).key;
+    // from the moment it's created.
+    const key = handle.key;
     if (!key) {
       // Older `media-cache` builds don't surface `key` synchronously.
       // Skip tracking — `cancelDownload` won't find it, but the cache

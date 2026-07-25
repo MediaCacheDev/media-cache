@@ -158,8 +158,29 @@ function resolve<P, T>(arg: ValueOrSelector<P, T>, props: P): T {
   return typeof arg === "function" ? (arg as (p: P) => T)(props) : arg;
 }
 
-function displayNameOf(C: ComponentType<unknown>): string {
-  return C.displayName ?? (C as { name?: string }).name ?? "Component";
+function displayNameOf(C: { displayName?: string; name?: string }): string {
+  return C.displayName ?? C.name ?? "Component";
+}
+
+/**
+ * Render `Wrapped` with the HOC's injected prop merged into the
+ * caller's props.
+ *
+ * Spreading two generics produces a type TS can't prove is `P & E`, so
+ * one cast is unavoidable — it lives here rather than being repeated in
+ * every HOC below.
+ *
+ * Note this entrypoint calls `h()` directly instead of using JSX (the
+ * way the React/React Native HOCs do): the package compiles with
+ * `"jsx": "react-jsx"`, so JSX in this file would emit React's runtime
+ * rather than Preact's.
+ */
+function hInject<P extends object, E extends object>(
+  Wrapped: ComponentType<P & E>,
+  props: P,
+  extra: E,
+) {
+  return h(Wrapped, { ...props, ...extra } as P & E);
 }
 
 // ─── withMediaCache ──────────────────────────────────────────
@@ -170,12 +191,9 @@ export function withMediaCache<P extends object>(
 ): FunctionComponent<P> {
   const C: FunctionComponent<P> = (props) => {
     const cache = useMediaCacheContext();
-    return h(
-      Wrapped as ComponentType<unknown>,
-      { ...props, cache } as unknown as P & { cache: MediaCache },
-    );
+    return hInject(Wrapped, props, { cache });
   };
-  C.displayName = `withMediaCache(${displayNameOf(Wrapped as ComponentType<unknown>)})`;
+  C.displayName = `withMediaCache(${displayNameOf(Wrapped)})`;
   return C;
 }
 
@@ -192,12 +210,9 @@ export function withCacheStore<P extends object>(
 ): FunctionComponent<P> {
   const C: FunctionComponent<P> = (props) => {
     const store = useCacheStoreContext();
-    return h(
-      Wrapped as ComponentType<unknown>,
-      { ...props, store } as unknown as P & { store: CacheStore },
-    );
+    return hInject(Wrapped, props, { store });
   };
-  C.displayName = `withCacheStore(${displayNameOf(Wrapped as ComponentType<unknown>)})`;
+  C.displayName = `withCacheStore(${displayNameOf(Wrapped)})`;
   return C;
 }
 
@@ -210,14 +225,9 @@ export function withCacheState<P extends object>(
   const C: FunctionComponent<P> = (props) => {
     const cache = useMediaCacheContext();
     const cacheState = useCacheState(cache, HOOKS);
-    return h(
-      Wrapped as ComponentType<unknown>,
-      { ...props, cacheState } as unknown as P & {
-        cacheState: CacheSnapshot;
-      },
-    );
+    return hInject(Wrapped, props, { cacheState });
   };
-  C.displayName = `withCacheState(${displayNameOf(Wrapped as ComponentType<unknown>)})`;
+  C.displayName = `withCacheState(${displayNameOf(Wrapped)})`;
   return C;
 }
 
@@ -239,14 +249,9 @@ export function withCachedMedia<P extends object>(
       const u = resolve(url, props);
       const opts = options !== undefined ? resolve(options, props) : undefined;
       const cachedMedia = useCachedMedia(cache, u, opts, HOOKS);
-      return h(
-        Wrapped as ComponentType<unknown>,
-        { ...props, cachedMedia } as unknown as P & {
-          cachedMedia: UseCachedMediaResult;
-        },
-      );
+      return hInject(Wrapped, props, { cachedMedia });
     };
-    C.displayName = `withCachedMedia(${displayNameOf(Wrapped as ComponentType<unknown>)})`;
+    C.displayName = `withCachedMedia(${displayNameOf(Wrapped)})`;
     return C;
   };
 }
@@ -266,14 +271,9 @@ export function withCachedSrc<P extends object>(
       const u = resolve(url, props);
       const opts = options !== undefined ? resolve(options, props) : undefined;
       const cachedSrc = useCachedSrc(cache, u, opts, HOOKS);
-      return h(
-        Wrapped as ComponentType<unknown>,
-        { ...props, cachedSrc } as unknown as P & {
-          cachedSrc: string | null;
-        },
-      );
+      return hInject(Wrapped, props, { cachedSrc });
     };
-    C.displayName = `withCachedSrc(${displayNameOf(Wrapped as ComponentType<unknown>)})`;
+    C.displayName = `withCachedSrc(${displayNameOf(Wrapped)})`;
     return C;
   };
 }
@@ -293,14 +293,9 @@ export function withCachedEntry<P extends object>(
       const key = resolve(urlOrKey, props);
       const opts = options !== undefined ? resolve(options, props) : undefined;
       const cachedEntry = useCachedEntry(cache, key, opts, HOOKS);
-      return h(
-        Wrapped as ComponentType<unknown>,
-        { ...props, cachedEntry } as unknown as P & {
-          cachedEntry: StoreEntry | null;
-        },
-      );
+      return hInject(Wrapped, props, { cachedEntry });
     };
-    C.displayName = `withCachedEntry(${displayNameOf(Wrapped as ComponentType<unknown>)})`;
+    C.displayName = `withCachedEntry(${displayNameOf(Wrapped)})`;
     return C;
   };
 }
@@ -324,14 +319,9 @@ export function withCacheDownload<P extends object>(
       const k = resolve(key, props);
       const o = opts !== undefined ? resolve(opts, props) : undefined;
       const cacheDownload = useCacheDownload(cache, k, o, HOOKS);
-      return h(
-        Wrapped as ComponentType<unknown>,
-        { ...props, cacheDownload } as unknown as P & {
-          cacheDownload: DownloadState | null;
-        },
-      );
+      return hInject(Wrapped, props, { cacheDownload });
     };
-    C.displayName = `withCacheDownload(${displayNameOf(Wrapped as ComponentType<unknown>)})`;
+    C.displayName = `withCacheDownload(${displayNameOf(Wrapped)})`;
     return C;
   };
 }

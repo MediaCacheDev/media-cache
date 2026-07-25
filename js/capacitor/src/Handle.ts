@@ -319,9 +319,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
    * app code forward-compatible.
    */
   setPriority(priority: 'high' | 'normal' | 'low' | 'background'): void {
-    const fn = (this._plugin as unknown as {
-      setPriority?: (opts: { cacheId: string; key: string; priority: number }) => Promise<void>;
-    }).setPriority;
+    const fn = this._plugin.setPriority;
     if (typeof fn !== 'function') return;
     void fn({
       cacheId: this._cacheId,

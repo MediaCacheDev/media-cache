@@ -736,8 +736,8 @@ export function createCacheStore(cache: MediaCache): CacheStore {
 
 // ─── Internal Helpers ────────────────────────────────────
 
-function shallowEqual(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
-  const keysA = Object.keys(a);
+function shallowEqual<T extends object>(a: T, b: T): boolean {
+  const keysA = Object.keys(a) as (keyof T)[];
   const keysB = Object.keys(b);
   if (keysA.length !== keysB.length) return false;
   for (const key of keysA) {
@@ -757,12 +757,12 @@ function buildSnapshot(
   const queue = cache.getQueueState();
 
   const reusedMetrics =
-    prev && shallowEqual(metrics as unknown as Record<string, unknown>, prev.metrics as unknown as Record<string, unknown>)
+    prev && shallowEqual(metrics, prev.metrics)
       ? prev.metrics
       : metrics;
 
   const reusedQueue =
-    prev && shallowEqual(queue as unknown as Record<string, unknown>, prev.queue as unknown as Record<string, unknown>)
+    prev && shallowEqual(queue, prev.queue)
       ? prev.queue
       : queue;
 

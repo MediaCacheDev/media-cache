@@ -93,11 +93,7 @@ function cadenceFor(cacheId: string): NativeProgressCadence {
   if (!c) {
     c = new NativeProgressCadence(
       (kind, key, intervalMs) => {
-        const fn = (rawPlugin as unknown as {
-          setProgressCadence?: (opts: {
-            cacheId: string; kind: number; key: string; intervalMs: number; minBytes: number;
-          }) => Promise<void>;
-        }).setProgressCadence;
+        const fn = rawPlugin.setProgressCadence;
         // Fire-and-forget. Older native builds without the method reject —
         // swallow so the per-subscriber JS throttle still applies.
         if (typeof fn === 'function') {
@@ -105,11 +101,7 @@ function cadenceFor(cacheId: string): NativeProgressCadence {
         }
       },
       (kind, key) => {
-        const fn = (rawPlugin as unknown as {
-          clearProgressCadence?: (opts: {
-            cacheId: string; kind: number; key: string;
-          }) => Promise<void>;
-        }).clearProgressCadence;
+        const fn = rawPlugin.clearProgressCadence;
         if (typeof fn === 'function') {
           void fn({ cacheId, kind, key }).catch(() => {});
         }
@@ -272,15 +264,7 @@ const overrides = {
       // side wants a plain absolute path. Idempotent for already-clean
       // paths so callers can pass either shape.
       const srcPath = stripFileUriScheme(filePut.path);
-      return (rawPlugin as unknown as {
-        putFromPath: (opts: {
-          cacheId: string;
-          url: string | null;
-          srcPath: string;
-          move: boolean;
-          options: PutOptions;
-        }) => Promise<{ key: string }>;
-      }).putFromPath({
+      return rawPlugin.putFromPath({
         cacheId: options.cacheId,
         url: options.url,
         srcPath,
@@ -471,16 +455,8 @@ const overrides = {
       //    pair is undone in the returned `PluginListenerHandle.remove`
       //    so unsubscribers don't leave dangling native registrations.
       const onPromise = rawPlugin.on({ cacheId: options.cacheId, eventType });
-      const listenerHandlePromise = (rawPlugin as unknown as {
-        addListener: (
-          eventName: string,
-          listener: (event: CacheEvent & { cacheId?: string }) => void,
-        ) => Promise<PluginListenerHandle>;
-      }).addListener('MediaCacheEvent', (event) => {
-        if ((event as { cacheId?: string }).cacheId &&
-            (event as { cacheId?: string }).cacheId !== options.cacheId) {
-          return;
-        }
+      const listenerHandlePromise = rawPlugin.addListener('MediaCacheEvent', (event) => {
+        if (event.cacheId && event.cacheId !== options.cacheId) return;
         if (event.type !== eventType) return;
         cb(event);
       });

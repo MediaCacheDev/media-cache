@@ -1,4 +1,4 @@
-import type { MediaCache, CacheRequestOptions, ByteRange, StorageAdapter, Fetcher } from "../../types.js";
+import type { MediaCache, CacheRequestOptions, ByteRange } from "../../types.js";
 import { ConfigError } from "../../errors.js";
 import type { PlayerAdapter, PlayerAdapterConfig } from "../types.js";
 
@@ -123,10 +123,8 @@ export function createPlayerAdapter(
     const emitter = (cache as unknown as { _emitter?: unknown })._emitter;
     // Namespaced storage (config.storage) keeps streamed range blobs inside the
     // cache's `${ns}::` keyspace — the one eviction/stats operate on.
-    const storage =
-      cache._config?.storage ??
-      (cache as unknown as { _storage?: StorageAdapter })._storage;
-    const fetcher = (cache as unknown as { _fetcher?: Fetcher })._fetcher;
+    const storage = cache._config?.storage ?? cache._storage;
+    const fetcher = cache._fetcher;
 
     if (!emitter || !storage || !fetcher) {
       bus.emit("error", {
