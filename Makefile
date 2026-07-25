@@ -140,6 +140,7 @@ QUIET := scripts/quiet-build.sh
         ensure-android-emulator ensure-ios-simulator \
         start-test-server stop-test-server fixtures \
         sync-cpp verify-tester-plugins \
+        gen-log-vocabulary check-log-vocabulary \
         build-aar build-xcframework build-sdks \
         publish publish-spm publish-pods publish-maven publish-npm publish-pub bump-versions \
         publish-local publish-local-npm publish-local-pub \
@@ -316,6 +317,22 @@ stop-test-server:
 		kill $$(lsof -t -i :4567) 2>/dev/null || true; \
 		echo "🌐 Test server stopped."; \
 	fi
+
+# ── Generate the logging vocabulary for all five languages ───
+#
+# `logging/vocabulary.json` is the single source of truth for log levels, event
+# names, context field names and error codes. The generator emits matching
+# constants for TypeScript, C/C++, Kotlin, Swift and Dart so a field renamed in
+# one place cannot silently diverge in the other four. `check-log-vocabulary`
+# fails if a generated file was hand-edited or the registry was changed without
+# regenerating — wire it into CI alongside `sync-docs --check`.
+
+gen-log-vocabulary:
+	@node scripts/gen-log-vocabulary.mjs
+	@$(MAKE) --no-print-directory sync-cpp
+
+check-log-vocabulary:
+	@node scripts/gen-log-vocabulary.mjs --check
 
 # ── Sync C++ sources to all SDK targets ──────────────────────
 

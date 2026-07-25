@@ -1,0 +1,358 @@
+{
+  "$comment": [
+    "Single source of truth for MediaCache's logging vocabulary and error codes.",
+    "Consumed by scripts/gen-log-vocabulary.mjs, which generates language-specific",
+    "constants for TypeScript, C/C++, Kotlin, Swift and Dart. Never edit the",
+    "generated files; edit this registry and run `make gen-log-vocabulary`.",
+    "",
+    "Design rationale lives in docs/logging-and-error-handling-design.md.",
+    "",
+    "Stability: event names, field names and error codes are part of the public",
+    "observability contract. Adding is a minor version; renaming or removing is",
+    "breaking. Levels are numeric because they cross the C ABI as ints."
+  ],
+
+  "levels": {
+    "trace": 10,
+    "debug": 20,
+    "info": 30,
+    "warn": 40,
+    "error": 50,
+    "silent": 100
+  },
+
+  "fields": {
+    "cacheId": { "type": "string", "doc": "Identifies which cache instance emitted the record." },
+    "cacheKey": { "type": "string", "doc": "Resolved cache key. Preferred over `url` where sufficient." },
+    "url": { "type": "string", "doc": "Request URL. Redacted before reaching the sink unless redactUrls is false." },
+    "path": { "type": "string", "doc": "Filesystem path, relative to basePath so usernames and container UUIDs stay out." },
+    "bytes": { "type": "int", "doc": "Byte count for this record's subject." },
+    "totalBytes": { "type": "int", "doc": "Expected total size; 0 or absent when unknown." },
+    "freedBytes": { "type": "int", "doc": "Bytes reclaimed by an eviction or sweep." },
+    "maxSizeBytes": { "type": "int", "doc": "Configured cache size ceiling." },
+    "freeBytes": { "type": "int", "doc": "Free space remaining on the volume." },
+    "thresholdBytes": { "type": "int", "doc": "Threshold that triggered a storage-pressure response." },
+    "durationMs": { "type": "int", "doc": "Wall-clock duration of the operation." },
+    "ageMs": { "type": "int", "doc": "Age of a cached entry at the time of the record." },
+    "delayMs": { "type": "int", "doc": "Scheduled delay before the next attempt." },
+    "httpStatus": { "type": "int", "doc": "HTTP response status." },
+    "attempt": { "type": "int", "doc": "Zero-based retry attempt index." },
+    "maxAttempts": { "type": "int", "doc": "Configured attempt ceiling for the active retry lane." },
+    "strategy": { "type": "string", "doc": "Cache strategy in effect (cache-first, network-first, swr, ...)." },
+    "reason": { "type": "string", "doc": "Short machine-ish discriminant explaining an outcome." },
+    "error": { "type": "error", "doc": "The originating error object, where the language has one." },
+    "errorCode": { "type": "string", "doc": "Stable code from the errorCodes registry below." },
+    "entryCount": { "type": "int", "doc": "Number of index entries." },
+    "entriesEvicted": { "type": "int", "doc": "Number of entries removed by an eviction pass." },
+    "orphansRemoved": { "type": "int", "doc": "Orphaned payloads removed by a sync pass." },
+    "subscribers": { "type": "int", "doc": "Followers attached to a deduplicated in-flight download." },
+    "count": { "type": "int", "doc": "Generic cardinality for bulk operations." },
+    "tag": { "type": "string", "doc": "Invalidation tag." },
+    "basePath": { "type": "string", "doc": "Cache root directory." },
+    "sessionId": { "type": "string", "doc": "Video streaming session identifier." },
+    "memberId": { "type": "string", "doc": "HLS/DASH member (segment or playlist) identifier." },
+    "downloadMode": { "type": "string", "doc": "progressive or full." },
+    "rangeStart": { "type": "int", "doc": "Byte offset of a range operation." },
+    "rangeLength": { "type": "int", "doc": "Length in bytes of a range operation." },
+    "plugin": { "type": "string", "doc": "Plugin name." },
+    "hook": { "type": "string", "doc": "Plugin hook name." },
+    "method": { "type": "string", "doc": "Bridge method name." },
+    "event": { "type": "string", "doc": "Name of an event being referenced by another record." },
+    "field": { "type": "string", "doc": "Config field a validation failure refers to." },
+    "seq": { "type": "int", "doc": "Monotonic sequence number. Set on forwarded native records so a sink can re-order." },
+    "timestampMs": { "type": "int", "doc": "Emission time at the origin. Set on forwarded native records." },
+    "thread": { "type": "string", "doc": "Originating thread name. Native records only." }
+  },
+
+  "events": [
+    {
+      "name": "lifecycle.created",
+      "level": "info",
+      "fields": ["cacheId", "basePath", "maxSizeBytes"],
+      "doc": "A cache instance finished construction."
+    },
+    {
+      "name": "lifecycle.destroyed",
+      "level": "info",
+      "fields": ["cacheId"],
+      "optional": ["durationMs"],
+      "doc": "A cache instance was disposed. durationMs is the instance's lifetime."
+    },
+    {
+      "name": "lifecycle.config_rejected",
+      "level": "error",
+      "fields": ["reason"],
+      "optional": ["field"],
+      "doc": "Construction failed because configuration was invalid. Previously a bare NULL return (design doc D3)."
+    },
+
+    {
+      "name": "cache.hit",
+      "level": "debug",
+      "fields": ["cacheKey", "durationMs", "bytes"],
+      "doc": "Served from cache without contacting the network."
+    },
+    {
+      "name": "cache.miss",
+      "level": "debug",
+      "fields": ["cacheKey"],
+      "doc": "Not in cache; a download will follow unless the strategy forbids it."
+    },
+    {
+      "name": "cache.stored",
+      "level": "debug",
+      "fields": ["cacheKey", "bytes"],
+      "doc": "Payload written to storage and indexed."
+    },
+    {
+      "name": "cache.stale_served",
+      "level": "warn",
+      "fields": ["cacheKey", "ageMs"],
+      "optional": ["error", "errorCode"],
+      "doc": "stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data."
+    },
+    {
+      "name": "cache.evicted",
+      "level": "debug",
+      "fields": ["cacheKey", "reason", "freedBytes"],
+      "doc": "An entry was removed to reclaim space or because it expired."
+    },
+    {
+      "name": "cache.invalidated",
+      "level": "debug",
+      "fields": ["count"],
+      "optional": ["cacheKey", "tag"],
+      "doc": "Entries invalidated by key or tag."
+    },
+    {
+      "name": "cache.cleared",
+      "level": "info",
+      "fields": ["count", "freedBytes"],
+      "doc": "The whole cache was cleared."
+    },
+
+    {
+      "name": "download.start",
+      "level": "debug",
+      "fields": ["cacheKey", "url", "strategy"],
+      "doc": "A network fetch was initiated."
+    },
+    {
+      "name": "download.progress",
+      "level": "trace",
+      "fields": ["cacheKey", "bytes"],
+      "optional": ["totalBytes"],
+      "doc": "Per-chunk progress. Cadence-gated; never forwarded across a bridge unless forwardTrace is set."
+    },
+    {
+      "name": "download.complete",
+      "level": "debug",
+      "fields": ["cacheKey", "bytes", "durationMs"],
+      "doc": "A network fetch finished and was stored."
+    },
+    {
+      "name": "download.failed",
+      "level": "error",
+      "fields": ["cacheKey", "url"],
+      "optional": ["httpStatus", "error", "errorCode"],
+      "doc": "A fetch failed terminally, after any retries were exhausted."
+    },
+    {
+      "name": "download.retry",
+      "level": "warn",
+      "fields": ["cacheKey", "attempt", "maxAttempts", "delayMs", "reason"],
+      "doc": "A retry was scheduled. Recovered-and-reported per the design doc's bucket B."
+    },
+    {
+      "name": "download.deduped",
+      "level": "debug",
+      "fields": ["cacheKey", "subscribers"],
+      "doc": "A concurrent request joined an in-flight download instead of starting its own."
+    },
+    {
+      "name": "download.cancelled",
+      "level": "debug",
+      "fields": ["cacheKey"],
+      "optional": ["reason"],
+      "doc": "A download was cancelled by the caller. Deliberately distinct from download.failed."
+    },
+
+    {
+      "name": "revalidate.not_modified",
+      "level": "debug",
+      "fields": ["cacheKey"],
+      "doc": "Conditional request returned 304; the cached entry's freshness was extended."
+    },
+    {
+      "name": "revalidate.failed",
+      "level": "warn",
+      "fields": ["cacheKey"],
+      "optional": ["error", "errorCode"],
+      "doc": "Background revalidation failed; stale data remains served. Previously silent (design doc D6)."
+    },
+
+    {
+      "name": "storage.write_failed",
+      "level": "error",
+      "fields": ["cacheKey"],
+      "optional": ["path", "error", "errorCode"],
+      "doc": "A payload write failed. Includes short writes, which were previously unchecked."
+    },
+    {
+      "name": "storage.read_failed",
+      "level": "warn",
+      "fields": ["cacheKey"],
+      "optional": ["path", "error", "errorCode"],
+      "doc": "A read failed for an entry the index believed present."
+    },
+    {
+      "name": "storage.corrupt",
+      "level": "warn",
+      "fields": ["reason"],
+      "optional": ["cacheKey", "path"],
+      "doc": "An on-disk structure could not be parsed and was reset or skipped."
+    },
+    {
+      "name": "storage.pressure",
+      "level": "warn",
+      "fields": ["freeBytes", "thresholdBytes"],
+      "optional": ["freedBytes"],
+      "doc": "Low free space triggered a pressure response."
+    },
+
+    {
+      "name": "index.loaded",
+      "level": "info",
+      "fields": ["entryCount", "durationMs"],
+      "doc": "The metadata index was loaded from disk."
+    },
+    {
+      "name": "index.flushed",
+      "level": "debug",
+      "fields": ["entryCount", "durationMs"],
+      "doc": "The metadata index was persisted."
+    },
+    {
+      "name": "index.record_skipped",
+      "level": "warn",
+      "fields": ["reason"],
+      "optional": ["cacheKey"],
+      "doc": "An unparseable index record was skipped during load or refresh. Previously silent."
+    },
+    {
+      "name": "index.pushdown_disabled",
+      "level": "warn",
+      "fields": ["reason"],
+      "optional": ["error"],
+      "doc": "Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation."
+    },
+    {
+      "name": "index.sync_completed",
+      "level": "info",
+      "fields": ["durationMs"],
+      "optional": ["orphansRemoved", "entryCount"],
+      "doc": "An index/filesystem reconciliation pass finished."
+    },
+
+    {
+      "name": "http.range_unsupported",
+      "level": "debug",
+      "fields": ["url"],
+      "doc": "A range probe determined the origin does not support range requests."
+    },
+
+    {
+      "name": "signed_url.resolved",
+      "level": "debug",
+      "fields": ["cacheKey", "durationMs"],
+      "doc": "The host's signed-URL resolver produced a fresh URL. The URL itself is never logged."
+    },
+    {
+      "name": "signed_url.expired",
+      "level": "warn",
+      "fields": ["cacheKey", "httpStatus"],
+      "doc": "A signed URL was rejected by the origin, triggering one free re-resolution."
+    },
+
+    {
+      "name": "eviction.run",
+      "level": "debug",
+      "fields": ["freedBytes", "entriesEvicted", "durationMs"],
+      "doc": "An eviction pass completed."
+    },
+    {
+      "name": "eviction.vetoed",
+      "level": "debug",
+      "fields": ["cacheKey", "plugin"],
+      "doc": "A plugin vetoed the eviction of an entry."
+    },
+
+    {
+      "name": "plugin.hook_failed",
+      "level": "error",
+      "fields": ["hook", "plugin"],
+      "optional": ["error", "errorCode", "cacheKey"],
+      "doc": "An app-supplied plugin hook threw. Whether the operation continues depends on the hook's documented policy."
+    },
+    {
+      "name": "listener.threw",
+      "level": "error",
+      "fields": ["event"],
+      "optional": ["error", "errorCode"],
+      "doc": "An app-supplied listener or callback threw. Internal state is unaffected; the throw is contained."
+    },
+
+    {
+      "name": "video.session_opened",
+      "level": "debug",
+      "fields": ["sessionId", "downloadMode"],
+      "optional": ["cacheKey", "totalBytes"],
+      "doc": "A video streaming session was created."
+    },
+    {
+      "name": "video.session_closed",
+      "level": "debug",
+      "fields": ["sessionId"],
+      "optional": ["durationMs", "bytes"],
+      "doc": "A video streaming session was torn down."
+    },
+    {
+      "name": "video.window_extended",
+      "level": "trace",
+      "fields": ["sessionId", "rangeStart", "rangeLength"],
+      "doc": "The prefetch window advanced. Hot path; trace-gated."
+    },
+    {
+      "name": "video.member_failed",
+      "level": "warn",
+      "fields": ["sessionId", "memberId"],
+      "optional": ["httpStatus", "error", "errorCode"],
+      "doc": "An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally."
+    },
+
+    {
+      "name": "bridge.call_failed",
+      "level": "error",
+      "fields": ["method"],
+      "optional": ["error", "errorCode", "cacheKey"],
+      "doc": "A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only."
+    }
+  ],
+
+  "errorCodes": {
+    "CACHE_ONLY_MISS": "A cache-only request found nothing cached.",
+    "HTTP_ERROR": "The origin returned a non-success status.",
+    "SIGNED_URL_EXPIRED": "A signed URL was rejected and could not be re-resolved.",
+    "CONTENT_LENGTH_MISMATCH": "Downloaded byte count did not match the advertised Content-Length.",
+    "NETWORK_TIMEOUT": "A request or reconnection exceeded its time budget.",
+    "OFFLINE": "No network was available and the request could not be served from cache.",
+    "ABORTED": "The operation was cancelled by the caller.",
+    "CONFIG_ERROR": "Configuration was invalid or internally inconsistent.",
+    "STORAGE_ERROR": "A storage adapter operation failed.",
+    "PLATFORM_ERROR": "A platform capability required by the operation is unavailable.",
+    "PLUGIN_ERROR": "An app-supplied plugin hook failed in a way that aborts the operation.",
+    "BRIDGE_ERROR": "A cross-boundary call failed for reasons unrelated to the cache itself.",
+    "UNKNOWN_STRATEGY": "The requested cache strategy is not recognised.",
+    "BODY_UNAVAILABLE": "A response body was requested but is no longer available."
+  }
+}
