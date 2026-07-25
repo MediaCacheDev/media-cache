@@ -1287,7 +1287,7 @@ export interface HandleSubscribeOptions {
  * The handle is a Promise (thenable / awaitable) — `await handle` resolves
  * to a {@link CachedMedia} once the resource is ready, and REJECTS when the
  * strategy cannot produce one (network/HTTP failure with nothing servable
- * cached, `cache-only` miss → `CacheOnlyMissError`). Matches Workbox's
+ * cached, `cache-only` miss → `CacheOnlyMissError`) — the
  * "response or throw" contract. Consumers that prefer state over
  * try/catch can read `handle.error` / `onChange` /
  * `on("downloadFailed")` instead — the handle attaches an internal catch,

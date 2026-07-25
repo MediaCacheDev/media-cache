@@ -9,8 +9,8 @@ sidebar_position: 7
 
 
 Every JS framework binding exposes the same five reactive primitives. They
-form a small layer cake — pick the one that matches the *shape of state
-you actually care about*, and the binding handles the rest:
+form five layers, from render-ready down to raw — pick the one that matches
+the *shape of state you actually care about*, and the binding handles the rest:
 
 | Layer | Returns | Use when… |
 |---|---|---|
@@ -92,7 +92,7 @@ A few notes:
 Hooks only run inside function components. For React / Preact / React
 Native codebases that still ship class components (and don't want to
 refactor a leaf component into a function just to consume the cache),
-every hook on this layer cake has a matching higher-order-component
+every one of these hooks has a matching higher-order-component
 (HOC) wrapper that injects the same value as a prop:
 
 | Hook | HOC | Injected prop |

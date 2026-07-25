@@ -37,8 +37,8 @@ const cache = await createMediaCache({
 await cache.get(url, { staleIfError: false });  // strict for this request
 ```
 
-**Errors follow one contract everywhere** ("response or throw", matching
-Workbox): when a strategy cannot produce a response — a failed download with
+**Errors follow one contract everywhere** ("response or throw"): when a
+strategy cannot produce a response — a failed download with
 nothing servable cached, or a `cache-only` miss — the JS core rejects
 (`CacheOnlyMissError` for cache-only misses), Kotlin `handle.await()` /
 `getBlocking()` throw `MediaCacheException` (`code == "CACHE_ONLY_MISS"` /

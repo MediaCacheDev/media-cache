@@ -15,6 +15,75 @@ point:
   (streaming delegates, no full-response buffering); desktop hosts provide
   their own (e.g. cURL). See [PlatformHttp Interface](/docs/advanced/cpp-core-internals#platformhttp-interface).
 
+## Avoid double-caching: disable other caches
+
+MediaCache *is* the disk + network cache. Any layer beneath or beside it that
+also stores bytes gives you two copies of every file, two independent expiry
+policies, and misleading hit/miss metrics — and the other cache can hand
+MediaCache a stale body that then gets stored as though it were fresh.
+
+The rule is the same for every layer: **leave its in-memory cache alone** —
+decoded bitmaps and parsed manifests are complementary, not duplicated bytes —
+**and turn off its disk / network cache.**
+
+### HTTP clients
+
+**Using the SDKs? Nothing to do** — the bundled implementations already opt out:
+
+- **iOS / macOS** — the shared session *and* every per-call streaming session set
+  `URLCache = nil` plus `requestCachePolicy =
+  NSURLRequestReloadIgnoringLocalCacheData`, so `NSURLSession` never reads or
+  writes its own cache.
+- **Android** — the `OkHttpClient` is built without a `Cache`, and OkHttp
+  installs no response cache unless you supply one.
+
+**Bringing your own HTTP layer** — a custom `PlatformHttp`, your own
+`request` fetcher, or a pre-configured client handed to the SDK — turn its cache
+off explicitly:
+
+| Layer | How to disable |
+|---|---|
+| `NSURLSession` | `config.URLCache = nil` and `config.requestCachePolicy = .reloadIgnoringLocalCacheData` |
+| `OkHttp` | don't call `.cache(…)` on the builder (no cache is the default) — remove it if present |
+| `fetch` / Axios / ky (JS `request`) | pass `cache: 'no-store'` in the `RequestInit` |
+| cURL or another custom `PlatformHttp` | disable any on-disk response cache |
+
+Also don't add your own `If-None-Match` / `If-Modified-Since` headers: MediaCache
+stores each entry's validators and sends them itself when a strategy
+revalidates, so a second layer doing the same will fight it.
+
+### Image libraries
+
+The same applies when MediaCache sits underneath an image loader: it *is* that
+library's disk + network layer, so the library's own **disk** cache has to be
+off, or every image is stored twice — once by MediaCache, and again re-encoded
+by the library. Keep its **memory** cache on; that division of labour is the
+whole point of [Third-Party Image Library
+Integration](/docs/platform-integration/third-party-image-libraries).
+
+| Library | Disable its disk cache with |
+|---|---|
+| **Glide** (Android) | `.diskCacheStrategy(DiskCacheStrategy.NONE)` on the request |
+| **Coil** (Android) | `.diskCachePolicy(CachePolicy.DISABLED)` on the `ImageRequest` |
+| **Kingfisher** (iOS) | `.cacheMemoryOnly` in the options |
+| **SDWebImage** (iOS) | store memory-only — disable `SDImageCache` disk storage |
+| anything else | disable its disk / file cache; leave its memory cache enabled |
+
+Because MediaCache hands the library a local file, the library never performs the
+network fetch at all — so its *network* cache is moot, but its *disk* cache would
+still write a redundant re-encoded copy. And if you hand Glide or Coil a
+pre-configured `OkHttpClient`, make sure that client has no `Cache` either, for
+the same reason as above.
+
+### Video players
+
+Nothing to disable, but worth knowing why: on Android, `MediaCacheDataSource`
+*replaces* ExoPlayer's `DataSource`, so every byte the player reads already
+flows through the C++ core — don't additionally wrap it in ExoPlayer's
+`CacheDataSource` / `SimpleCache`. The iOS path is equivalent via
+`AVAssetResourceLoaderDelegate`. See [Native Video Playback — DataSource &
+Resource Loader](/docs/video/native-playback).
+
 The rest of this section covers the JS core's `request` fetcher.
 
 ## The Fetcher interface

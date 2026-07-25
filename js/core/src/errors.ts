@@ -93,8 +93,8 @@ export class OfflineError extends NetworkError {
 
 /**
  * `cache-only` request missed: nothing cached (or the entry is expired).
- * Mirrors Workbox's `no-response` behaviour — a strategy that cannot produce
- * a result rejects rather than resolving a bare `null`, so the cause is
+ * A strategy that cannot produce a result rejects rather than resolving a
+ * bare `null`, so the cause is
  * catchable and typed. Framework hooks surface this through `{ error }`
  * without throwing.
  */

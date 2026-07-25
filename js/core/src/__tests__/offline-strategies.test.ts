@@ -2,7 +2,7 @@
  * Offline behavior of the five cache strategies — what happens when the
  * network fails, with fresh / expired / no cached bytes on disk.
  *
- * Documents the error contract ("response or throw", matching Workbox) and
+ * Documents the error contract ("response or throw") and
  * the stale-if-error (RFC 5861) last-resort fallback:
  *
  *   - fresh cached entry   → always an acceptable fallback,

@@ -19,6 +19,13 @@ MediaCache can sit underneath popular image-loading libraries as the shared disk
 └─────────────────────────────────────────┘
 ```
 
+For that split to hold you **must disable the image library's own disk cache** —
+otherwise each image is stored twice, once by MediaCache and again re-encoded by
+the library. Every example below does this (`DiskCacheStrategy.NONE`,
+`diskCachePolicy(CachePolicy.DISABLED)`, `.cacheMemoryOnly`); the per-library
+one-liners are collected in [Avoid double-caching: disable other
+caches](/docs/platform-integration/networking-http-adapters#avoid-double-caching-disable-other-caches).
+
 <PlatformSection platforms="ios">
 
 

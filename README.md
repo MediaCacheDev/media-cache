@@ -46,6 +46,7 @@ Two parallel engines power every platform: a **JavaScript core** for web framewo
   - [Throttling events](#throttling-events)
 - [Retry & Network Reconnect](#retry--network-reconnect)
 - [Networking & HTTP Adapters](#networking--http-adapters)
+  - [Avoid double-caching: disable other caches](#avoid-double-caching-disable-other-caches)
 - [Cache Invalidation](#cache-invalidation)
 - [Metrics & Observability](#metrics--observability)
 - [Eviction & Expiry](#eviction--expiry)
@@ -3486,8 +3487,8 @@ wiring (`createMediaCacheSWHandler({ rangeStorage: { resolveSignedUrl, … } })`
 <!-- docs:platforms js -->
 
 Every JS framework binding exposes the same five reactive primitives. They
-form a small layer cake — pick the one that matches the *shape of state
-you actually care about*, and the binding handles the rest:
+form five layers, from render-ready down to raw — pick the one that matches
+the *shape of state you actually care about*, and the binding handles the rest:
 
 | Layer | Returns | Use when… |
 |---|---|---|
@@ -3568,7 +3569,7 @@ A few notes:
 Hooks only run inside function components. For React / Preact / React
 Native codebases that still ship class components (and don't want to
 refactor a leaf component into a function just to consume the cache),
-every hook on this layer cake has a matching higher-order-component
+every one of these hooks has a matching higher-order-component
 (HOC) wrapper that injects the same value as a prop:
 
 | Hook | HOC | Injected prop |
@@ -4956,6 +4957,75 @@ point:
   iOS/macOS and `OkHttpPlatformHttp` on Android are built into the SDKs
   (streaming delegates, no full-response buffering); desktop hosts provide
   their own (e.g. cURL). See [PlatformHttp Interface](#platformhttp-interface).
+
+### Avoid double-caching: disable other caches
+
+MediaCache *is* the disk + network cache. Any layer beneath or beside it that
+also stores bytes gives you two copies of every file, two independent expiry
+policies, and misleading hit/miss metrics — and the other cache can hand
+MediaCache a stale body that then gets stored as though it were fresh.
+
+The rule is the same for every layer: **leave its in-memory cache alone** —
+decoded bitmaps and parsed manifests are complementary, not duplicated bytes —
+**and turn off its disk / network cache.**
+
+#### HTTP clients
+
+**Using the SDKs? Nothing to do** — the bundled implementations already opt out:
+
+- **iOS / macOS** — the shared session *and* every per-call streaming session set
+  `URLCache = nil` plus `requestCachePolicy =
+  NSURLRequestReloadIgnoringLocalCacheData`, so `NSURLSession` never reads or
+  writes its own cache.
+- **Android** — the `OkHttpClient` is built without a `Cache`, and OkHttp
+  installs no response cache unless you supply one.
+
+**Bringing your own HTTP layer** — a custom `PlatformHttp`, your own
+`request` fetcher, or a pre-configured client handed to the SDK — turn its cache
+off explicitly:
+
+| Layer | How to disable |
+|---|---|
+| `NSURLSession` | `config.URLCache = nil` and `config.requestCachePolicy = .reloadIgnoringLocalCacheData` |
+| `OkHttp` | don't call `.cache(…)` on the builder (no cache is the default) — remove it if present |
+| `fetch` / Axios / ky (JS `request`) | pass `cache: 'no-store'` in the `RequestInit` |
+| cURL or another custom `PlatformHttp` | disable any on-disk response cache |
+
+Also don't add your own `If-None-Match` / `If-Modified-Since` headers: MediaCache
+stores each entry's validators and sends them itself when a strategy
+revalidates, so a second layer doing the same will fight it.
+
+#### Image libraries
+
+The same applies when MediaCache sits underneath an image loader: it *is* that
+library's disk + network layer, so the library's own **disk** cache has to be
+off, or every image is stored twice — once by MediaCache, and again re-encoded
+by the library. Keep its **memory** cache on; that division of labour is the
+whole point of [Third-Party Image Library
+Integration](#third-party-image-library-integration).
+
+| Library | Disable its disk cache with |
+|---|---|
+| **Glide** (Android) | `.diskCacheStrategy(DiskCacheStrategy.NONE)` on the request |
+| **Coil** (Android) | `.diskCachePolicy(CachePolicy.DISABLED)` on the `ImageRequest` |
+| **Kingfisher** (iOS) | `.cacheMemoryOnly` in the options |
+| **SDWebImage** (iOS) | store memory-only — disable `SDImageCache` disk storage |
+| anything else | disable its disk / file cache; leave its memory cache enabled |
+
+Because MediaCache hands the library a local file, the library never performs the
+network fetch at all — so its *network* cache is moot, but its *disk* cache would
+still write a redundant re-encoded copy. And if you hand Glide or Coil a
+pre-configured `OkHttpClient`, make sure that client has no `Cache` either, for
+the same reason as above.
+
+#### Video players
+
+Nothing to disable, but worth knowing why: on Android, `MediaCacheDataSource`
+*replaces* ExoPlayer's `DataSource`, so every byte the player reads already
+flows through the C++ core — don't additionally wrap it in ExoPlayer's
+`CacheDataSource` / `SimpleCache`. The iOS path is equivalent via
+`AVAssetResourceLoaderDelegate`. See [Native Video Playback — DataSource &
+Resource Loader](#native-video-playback--datasource--resource-loader).
 
 The rest of this section covers the JS core's `request` fetcher.
 
@@ -10205,6 +10275,13 @@ MediaCache can sit underneath popular image-loading libraries as the shared disk
 └─────────────────────────────────────────┘
 ```
 
+For that split to hold you **must disable the image library's own disk cache** —
+otherwise each image is stored twice, once by MediaCache and again re-encoded by
+the library. Every example below does this (`DiskCacheStrategy.NONE`,
+`diskCachePolicy(CachePolicy.DISABLED)`, `.cacheMemoryOnly`); the per-library
+one-liners are collected in [Avoid double-caching: disable other
+caches](#avoid-double-caching-disable-other-caches).
+
 <!-- docs:platforms ios -->
 
 ### Kingfisher (iOS) — zero-copy mmap + SWR
@@ -10505,8 +10582,8 @@ const cache = await createMediaCache({
 await cache.get(url, { staleIfError: false });  // strict for this request
 ```
 
-**Errors follow one contract everywhere** ("response or throw", matching
-Workbox): when a strategy cannot produce a response — a failed download with
+**Errors follow one contract everywhere** ("response or throw"): when a
+strategy cannot produce a response — a failed download with
 nothing servable cached, or a `cache-only` miss — the JS core rejects
 (`CacheOnlyMissError` for cache-only misses), Kotlin `handle.await()` /
 `getBlocking()` throw `MediaCacheException` (`code == "CACHE_ONLY_MISS"` /
@@ -11107,11 +11184,13 @@ The core defines a `PlatformHttp` abstract class. Each platform provides an impl
 
 | Platform | Implementation | File |
 |----------|---------------|------|
-| iOS/macOS | `URLSessionPlatformHttp` (Obj-C++) | `MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm` |
-| Android | `OkHttpPlatformHttp` (C++ via JNI) | `media-cache-android/src/main/cpp/platform_http_okhttp.cpp` |
+| iOS/macOS | `URLSessionPlatformHttp` (Obj-C++) | `apple/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm` |
+| Android | `OkHttpPlatformHttp` (C++ via JNI) | `android/media-cache/src/main/cpp/platform_http_okhttp.cpp` |
 | Desktop | Custom (user-provided) | — |
 
-All native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory. Flutter and React Native both use these same implementations via their respective native SDK dependencies (`media-cache-android` and `MediaCacheKit`).
+All native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory. Flutter and React Native both use these same implementations via their respective native SDK dependencies (`media-cache` and `MediaCacheKit`).
+
+If you write your own `PlatformHttp`, disable that client's response cache — see [Avoid double-caching: disable other caches](#avoid-double-caching-disable-other-caches).
 
 ---
 

@@ -441,8 +441,8 @@ async function staleWhileRevalidate(
 /**
  * Cache-only: only return cached data. Never touch the network.
  * Rejects with {@link CacheOnlyMissError} when nothing is cached (or the
- * entry is expired) — matches Workbox's `no-response` contract and the
- * manifest/member cache-only paths, which already throw on a miss.
+ * entry is expired) — consistent with the manifest/member cache-only paths,
+ * which already throw on a miss.
  * `staleIfError` does not apply: it is a last resort after a FAILED network
  * attempt, and cache-only never attempts the network.
  */
@@ -474,7 +474,7 @@ async function cacheOnly(
 
 /**
  * Network-only: always fetch from network. Never read or write cache.
- * Pure passthrough — matches Workbox semantics.
+ * Pure passthrough.
  */
 async function networkOnly(
   url: string,
