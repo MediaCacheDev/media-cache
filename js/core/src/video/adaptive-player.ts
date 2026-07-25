@@ -21,9 +21,8 @@ import type { ByteRange, CacheStrategy, MediaCache } from "../types.js";
 import { createHlsCacheLoader } from "../hls/hls-cache-loader.js";
 import { attachDashCacheInterceptor } from "../dash/dash-cache-interceptor.js";
 import { parseBitrate, type BitratePreference } from "./manifest-plan.js";
-import { createNamespacedLogger } from "../log.js";
-
-const log = createNamespacedLogger("adaptive-player");
+import { asError } from "../errors.js";
+import { logOf } from "../logging/index.js";
 
 export type AdaptiveFormat = "hls" | "dash";
 
@@ -213,6 +212,7 @@ export function createAdaptiveStream(
     ? { ...(config.cacheOptions ?? {}), cacheKey: config.cacheKey }
     : config.cacheOptions;
 
+  const log = logOf(config.cache).child({ cacheKey: config.cacheKey ?? config.url });
   const listeners = new Map<keyof AdaptiveEventMap, Set<Listener>>();
   function emit<K extends keyof AdaptiveEventMap>(
     type: K,
@@ -224,7 +224,7 @@ export function createAdaptiveStream(
       try {
         fn(event);
       } catch (err) {
-        log.warn("listener threw", err);
+        log.error("listener.threw", { event: String(type), error: asError(err) });
       }
     }
   }
@@ -298,7 +298,12 @@ export function createAdaptiveStream(
           try {
             applyHlsCap(instance, pref);
           } catch (err) {
-            log.warn("failed to apply hls.js bitrate cap", err);
+            log.warn("config.option_downgraded", {
+              field: "maxBitrate",
+              reason: "hls.js-rejected-cap",
+              error: asError(err),
+              message: "playback continues without a bitrate cap",
+            });
           }
         });
       }
@@ -310,10 +315,13 @@ export function createAdaptiveStream(
 
     // No hls.js: Safari can play HLS natively (but without cache interception).
     if (el.canPlayType("application/vnd.apple.mpegurl")) {
-      log.warn(
-        "hls.js unavailable — falling back to native HLS (uncached). " +
-          "Install hls.js to route HLS through the cache.",
-      );
+      // The consequence is easy to miss: playback works, and nothing is cached.
+      log.warn("config.option_downgraded", {
+        field: "hls",
+        reason: "hls.js-not-installed",
+        message:
+          "falling back to native HLS, which bypasses the cache entirely — install hls.js to route HLS through it",
+      });
       el.src = config.url;
       return;
     }
@@ -346,7 +354,12 @@ export function createAdaptiveStream(
       try {
         applyDashCap(player, pref);
       } catch (err) {
-        log.warn("failed to apply dash.js bitrate cap", err);
+        log.warn("config.option_downgraded", {
+          field: "maxBitrate",
+          reason: "dash.js-rejected-cap",
+          error: asError(err),
+          message: "playback continues without a bitrate cap",
+        });
       }
     }
     config.onReady?.(player);

@@ -13,9 +13,8 @@ import {
   buildFmp4Segment,
 } from "./mp4-transmuxer.js";
 import type { SampleInfo, FragmentPlan } from "./mp4-transmuxer.js";
-import { createNamespacedLogger } from "../log.js";
-
-const log = createNamespacedLogger("video-session");
+import { asError } from "../errors.js";
+import { logOf } from "../logging/index.js";
 
 export type VideoSessionPhase = "idle" | "prefetching" | "streaming" | "paused" | "complete";
 
@@ -269,6 +268,8 @@ export function resolveSecondsToBytes(
  * // video plays while cache fills
  * ```
  */
+let sessionSeq = 0;
+
 export function createVideoSession(
   url: string,
   config: VideoSessionConfig
@@ -313,16 +314,28 @@ export function createVideoSession(
     );
   }
 
-  const tee = config.teeBuffer ?? new TeeBuffer({
-    defaultCapacity: teeCapacity ?? 2 * 1024 * 1024,
-  });
-  const rangeStore = new RangeStore(storage, tee, {
-    mode: config.videoStorageMode ?? cacheInstance._config?.videoStorageMode,
-    segmentSize: config.segmentSize,
-  });
-  const emitter = new CacheEventEmitter();
+  const tee = config.teeBuffer ?? new TeeBuffer(
+    { defaultCapacity: teeCapacity ?? 2 * 1024 * 1024 },
+    logOf(cacheInstance),
+  );
+  const rangeStore = new RangeStore(
+    storage,
+    tee,
+    {
+      mode: config.videoStorageMode ?? cacheInstance._config?.videoStorageMode,
+      segmentSize: config.segmentSize,
+    },
+    logOf(cacheInstance),
+  );
+  // A session id ties every record from one playback together, which is what
+  // makes the log readable when two videos are streaming at once.
+  const log = logOf(cacheInstance).child({ sessionId: `v${++sessionSeq}`, cacheKey });
+  const emitter = new CacheEventEmitter(log);
+  const openedAt = Date.now();
   let teeResized = false;
   let chunkCounter = 0;
+
+  log.debug("video.session_opened", { downloadMode });
 
   const session = createStreamingSession(
     cacheKey,
@@ -331,6 +344,7 @@ export function createVideoSession(
     fetcher,
     emitter,
     {
+      log,
       prefetchWindowMs: bufferAheadMs,
       strategy: config.strategy ?? cacheInstance.defaultStrategy,
       headers: config.headers ?? cacheInstance._config?.headers,
@@ -436,7 +450,9 @@ export function createVideoSession(
       try {
         fn(event);
       } catch (err) {
-        log.warn("Event listener error:", String(err));
+        // The app's own handler threw inside our emit, where nothing it wrote can
+        // catch it. See CacheEventEmitter.dispatch for why this is `error`.
+        log.error("listener.threw", { event: event.type, error: asError(err) });
       }
     }
   }
@@ -542,11 +558,11 @@ export function createVideoSession(
 
     fmp4Configured = true;
 
-    log.debug(
-      `fMP4 configured: ${videoSamples.length} video samples, ` +
-        `${audioSamples.length} audio samples, ` +
-        `${fragmentPlans.length} fragments`,
-    );
+    log.debug("video.init_segment", {
+      reason: "container-parsed",
+      count: fragmentPlans.length,
+      message: `${videoSamples.length} video and ${audioSamples.length} audio samples across ${fragmentPlans.length} fragments`,
+    });
   }
 
   /**
@@ -668,7 +684,7 @@ export function createVideoSession(
       const ftypCached = await session.hasRange(ftyp.offset, ftyp.offset + ftyp.size);
       const moovCached = await session.hasRange(moov.offset, moov.offset + moov.size);
       if (!ftypCached || !moovCached) {
-        log.debug("Waiting for ftyp/moov to be cached…");
+        log.debug("video.init_segment", { reason: "waiting-for-header-bytes" });
         return;
       }
 
@@ -682,12 +698,13 @@ export function createVideoSession(
         sb.appendBuffer(initSegment);
         initSegmentFed = true;
         emit({ type: "feedProgress", appendedUpTo: 0, totalSize: total });
-        console.info(
-          `[MediaCache:MSE] fMP4 init segment appended (${initSegment.byteLength}B). ` +
-            `Fragments planned: ${fragmentPlans.length}.`,
-        );
+        log.debug("video.init_segment", {
+          reason: "appended",
+          bytes: initSegment.byteLength,
+          count: fragmentPlans.length,
+        });
       } catch (err) {
-        console.error("[MediaCache:MSE] fMP4 init appendBuffer failed:", err);
+        log.warn("video.append_failed", { reason: "init-rejected", error: asError(err) });
         emit({
           type: "error",
           error: err instanceof Error ? err : new Error(String(err)),
@@ -765,17 +782,32 @@ export function createVideoSession(
         }
         rangeStore.setReadCursor(cacheKey, appendedUpTo);
         emit({ type: "feedProgress", appendedUpTo, totalSize: total });
-        if (fedCount % 10 === 0 || fedCount === fragmentPlans.length) {
-          log.debug(`Fragment ${fedCount}/${fragmentPlans.length} (${progress}%) fed to MSE`);
-        }
-      } catch (err: any) {
-        if (err?.name === "QuotaExceededError") {
-          log.warn("SourceBuffer quota exceeded — flushing old data");
+        log.trace("video.fragment_appended", {
+          memberId: `fragment:${fi}`,
+          count: fedCount,
+          bytes: segment.byteLength,
+        });
+      } catch (err: unknown) {
+        const memberId = `fragment:${fi}`;
+        if ((err as { name?: string } | undefined)?.name === "QuotaExceededError") {
+          log.warn("video.append_failed", {
+            memberId,
+            reason: "quota-exceeded",
+            message: "flushing already-played data to make room",
+          });
           try {
             await flushSourceBuffer();
             initSegmentFed = false;
             fedFragments.clear();
-          } catch { /* flush failed */ }
+          } catch (flushErr) {
+            log.warn("video.append_failed", {
+              memberId,
+              reason: "flush-failed",
+              error: asError(flushErr),
+            });
+          }
+        } else {
+          log.warn("video.append_failed", { memberId, reason: "rejected", error: asError(err) });
         }
         emit({
           type: "error",
@@ -1047,10 +1079,15 @@ export function createVideoSession(
         }
 
         if (consecutiveCacheErrors >= MAX_CONSECUTIVE_ERRORS) {
-          log.warn(
-            `${MAX_CONSECUTIVE_ERRORS} consecutive cache errors — stopping downloads for "${url}". ` +
-              "Call startCaching() or onPlay() to retry."
-          );
+          // Downloading stops here until the app asks again, so this is the
+          // record that explains a video that plays only as far as it had got.
+          log.error("video.session_failed", {
+            reason: "consecutive-download-errors",
+            error: asError(err),
+            attempt: consecutiveCacheErrors,
+            maxAttempts: MAX_CONSECUTIVE_ERRORS,
+            message: "downloads stopped; call startCaching() or onPlay() to retry",
+          });
           stopCacheLoop();
           isCaching = false;
           setPhase("paused");
@@ -1061,7 +1098,13 @@ export function createVideoSession(
           BASE_BACKOFF_MS * Math.pow(2, consecutiveCacheErrors - 1),
           MAX_BACKOFF_MS,
         );
-        log.debug(`Cache error ${consecutiveCacheErrors}/${MAX_CONSECUTIVE_ERRORS}, backing off ${delay}ms`);
+        log.warn("video.prefetch_failed", {
+          reason: "download-error",
+          error: asError(err),
+          attempt: consecutiveCacheErrors,
+          maxAttempts: MAX_CONSECUTIVE_ERRORS,
+          delayMs: delay,
+        });
         backoffTimer = setTimeout(() => { backoffTimer = null; }, delay);
       } finally {
         busy = false;
@@ -1200,7 +1243,7 @@ export function createVideoSession(
       startCacheLoop();
     }
 
-    log.debug("Caching started for", url);
+    log.debug("video.playback_state", { reason: "caching-started" });
   }
 
   async function doPrefetch(): Promise<void> {
@@ -1254,7 +1297,7 @@ export function createVideoSession(
     if (phase === "streaming" || phase === "prefetching") {
       setPhase("paused");
     }
-    log.debug("Caching stopped for", url);
+    log.debug("video.playback_state", { reason: "caching-stopped" });
   }
 
   function onPlay(): void {
@@ -1265,7 +1308,7 @@ export function createVideoSession(
       isCaching = true;
       startCacheLoop();
     }
-    log.debug("Play detected, phase → streaming");
+    log.debug("video.playback_state", { reason: "playing" });
   }
 
   function onPause(): void {
@@ -1273,9 +1316,15 @@ export function createVideoSession(
     if (pauseOnPause) {
       stopCacheLoop();
       setPhase("paused");
-      log.debug("Pause detected, downloads paused (pauseOnPause=true)");
+      log.debug("video.playback_state", {
+        reason: "paused",
+        message: "downloads paused (pauseOnPause)",
+      });
     } else {
-      log.debug("Pause detected, downloads continue in background");
+      log.debug("video.playback_state", {
+        reason: "paused",
+        message: "downloads continue in the background",
+      });
     }
   }
 
@@ -1458,14 +1507,36 @@ export function createVideoSession(
       fedFragments.add(fragIdx);
       await waitForSbIdle();
       return true;
-    } catch (err: any) {
-      if (err?.name === "QuotaExceededError") {
-        log.warn("SourceBuffer quota exceeded — flushing old data");
+    } catch (err: unknown) {
+      const memberId = `fragment:${fragIdx}`;
+      if ((err as { name?: string } | undefined)?.name === "QuotaExceededError") {
+        log.warn("video.append_failed", {
+          memberId,
+          reason: "quota-exceeded",
+          message: "flushing already-played data to make room",
+        });
         try {
           await flushSourceBuffer();
           initSegmentFed = false;
           fedFragments.clear();
-        } catch { /* flush failed */ }
+        } catch (flushErr) {
+          // Now there is no room and no way to make room: playback will not
+          // advance. Previously this returned false in silence.
+          log.warn("video.append_failed", {
+            memberId,
+            reason: "flush-failed",
+            error: asError(flushErr),
+          });
+        }
+      } else {
+        // A segment the decoder rejected outright — a truncated range, a
+        // codec mismatch. The caller only sees `false`, so without this the
+        // video simply stops with nothing said.
+        log.warn("video.append_failed", {
+          memberId,
+          reason: "rejected",
+          error: asError(err),
+        });
       }
       return false;
     }
@@ -1551,7 +1622,7 @@ export function createVideoSession(
     (async () => {
       emit({ type: "seekStart", timeMs, byteOffset: 0 });
       const targetFragment = findFragmentForTime(timeMs);
-      log.debug(`Seek to ${timeMs}ms → fragment ${targetFragment}`);
+      log.debug("video.seek", { positionMs: timeMs, memberId: `fragment:${targetFragment}` });
 
       // Reopen "ended" MediaSource so we can append out-of-order fragments
       if (mediaSource?.readyState === "ended") {
@@ -1559,7 +1630,13 @@ export function createVideoSession(
           await waitForSbIdle();
           mediaSource.duration = mediaSource.duration;
           await waitForSbIdle();
-        } catch { /* ignore */ }
+        } catch (err) {
+          // Best-effort: reopening an ended MediaSource lets us append the
+          // seeked-to fragments. If it refuses, the seek still proceeds and the
+          // player may simply not move — which is impossible to work out from
+          // silence.
+          log.debug("video.seek", { positionMs: timeMs, reason: "reopen-ended-failed", error: asError(err) });
+        }
       }
 
       // Eagerly fetch + feed the target and the next fragment
@@ -1576,7 +1653,10 @@ export function createVideoSession(
             try {
               await session.requestRange(r.start, r.end);
             } catch (err) {
-              log.warn(`Seek fetch for fragment ${fi} failed:`, String(err));
+              log.warn("video.member_failed", {
+                memberId: `fragment:${fi}`,
+                error: asError(err),
+              });
             }
           }
         }
@@ -1585,7 +1665,7 @@ export function createVideoSession(
         if (!destroyed) {
           const ok = await feedFragmentDirectly(fi);
           if (ok) {
-            log.debug(`Seek fragment ${fi} appended directly`);
+            log.trace("video.fragment_appended", { memberId: `fragment:${fi}` });
           } else {
             break; // data didn't arrive, stop
           }
@@ -1643,7 +1723,7 @@ export function createVideoSession(
     session.abort();
     listeners.clear();
     tee.clear(cacheKey);
-    log.debug("VideoSession destroyed for", url);
+    log.debug("video.session_closed", { durationMs: Date.now() - openedAt });
   }
 
   return {

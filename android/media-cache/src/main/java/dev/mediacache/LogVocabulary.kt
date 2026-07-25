@@ -39,6 +39,8 @@ public object LogEvents {
     public const val CACHE_MISS: String = "cache.miss"
     /** Payload written to storage and indexed. */
     public const val CACHE_STORED: String = "cache.stored"
+    /** Bytes that were meant to be cached were not stored — a failed write, a quota refusal, an unusable response. Whatever asked for them still has them, so nothing fails now; the cost is paid later as a miss. Kept at warn rather than error because playback is unaffected, but a run of these means the cache is doing nothing. */
+    public const val CACHE_STORE_SKIPPED: String = "cache.store_skipped"
     /** stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data. */
     public const val CACHE_STALE_SERVED: String = "cache.stale_served"
     /** An entry left the in-memory read cache. Frequent and harmless — the bytes are still on disk. Only useful when working out why reads are hitting storage. */
@@ -121,6 +123,30 @@ public object LogEvents {
     public const val VIDEO_WINDOW_EXTENDED: String = "video.window_extended"
     /** A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured. */
     public const val VIDEO_TEE_RESIZED: String = "video.tee_resized"
+    /** The opening probe settled the asset's size and range support. `reason` says where the answer came from — 'cache' when a stored sidecar avoided a network round-trip, 'network' after a HEAD, 'cache-only' when probing was skipped entirely. */
+    public const val VIDEO_PROBE_RESOLVED: String = "video.probe_resolved"
+    /** The MP4 metadata box was located, either inferred from the layout or fetched. Playback cannot begin without it, so its size and position are the first thing to look at when a video starts slowly. */
+    public const val VIDEO_MOOV_RESOLVED: String = "video.moov_resolved"
+    /** Fetching the MP4 metadata box up front failed. Recovered: it is fetched again lazily when playback needs it, at the cost of a stall. */
+    public const val VIDEO_MOOV_FAILED: String = "video.moov_failed"
+    /** A cache-only read was answered with holes in it, because the missing bytes were not allowed to be fetched. The player receives less than it asked for and may stall — the most common reason a cache-only session behaves unlike an online one. */
+    public const val VIDEO_GAP_SERVED: String = "video.gap_served"
+    /** A background prefetch pass failed. The next pass will try again, so only the first failure of a session is reported at this level — a repeatedly failing prefetch loop should not fill the log at one record per second. */
+    public const val VIDEO_PREFETCH_FAILED: String = "video.prefetch_failed"
+    /** A streaming session could not start or continue, and the failure was surfaced to the caller. Distinct from the recoverable cases above: after this, there is no playback. */
+    public const val VIDEO_SESSION_FAILED: String = "video.session_failed"
+    /** A player's own request for a segment or manifest was answered from the cache by one of the player integrations, rather than going to the network. Confirms an integration is actually engaged, which is the first question when a player appears to ignore the cache. */
+    public const val VIDEO_SEGMENT_SERVED: String = "video.segment_served"
+    /** Playback jumped to a new position and the session re-aimed its downloads. Seeks are the usual explanation for a burst of range requests and for bytes being fetched out of order. */
+    public const val VIDEO_SEEK: String = "video.seek"
+    /** Progress through the phase before a single frame can play: parsing the container, waiting for the header bytes to arrive, and handing the initialisation segment to the decoder. A video that never starts is nearly always stuck in one of these three steps. */
+    public const val VIDEO_INIT_SEGMENT: String = "video.init_segment"
+    /** One media fragment was handed to the decoder. Per-fragment and therefore trace-only; useful when a video plays but stalls at a particular point. */
+    public const val VIDEO_FRAGMENT_APPENDED: String = "video.fragment_appended"
+    /** Playback started, paused or resumed, and what the session decided to do about downloads. Explains why fetching stopped — or didn't — when a user paused. */
+    public const val VIDEO_PLAYBACK_STATE: String = "video.playback_state"
+    /** The decoder refused a media segment. `reason` 'quota-exceeded' is routine on long videos and is recovered by flushing already-played data; any other reason means the segment itself was rejected and playback will not advance past it, which otherwise shows up only as a video that stops for no visible cause. */
+    public const val VIDEO_APPEND_FAILED: String = "video.append_failed"
     /** An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally. */
     public const val VIDEO_MEMBER_FAILED: String = "video.member_failed"
     /** A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer. */
@@ -162,6 +188,7 @@ public object LogFields {
     public const val SESSION_ID: String = "sessionId"
     public const val MEMBER_ID: String = "memberId"
     public const val DOWNLOAD_MODE: String = "downloadMode"
+    public const val POSITION_MS: String = "positionMs"
     public const val RANGE_START: String = "rangeStart"
     public const val RANGE_LENGTH: String = "rangeLength"
     public const val PLUGIN: String = "plugin"

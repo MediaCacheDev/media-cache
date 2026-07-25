@@ -34,9 +34,8 @@ import type { VideoSession } from "./mse-session.js";
 import type { PlaybackController } from "./playback-controller.js";
 import { detectAdaptiveFormat } from "./adaptive-player.js";
 import { createAdaptiveStreamHandle } from "./adaptive-stream-handle.js";
-import { createNamespacedLogger } from "../log.js";
-
-const log = createNamespacedLogger("stream");
+import { asError } from "../errors.js";
+import { logOf } from "../logging/index.js";
 
 /**
  * Build a {@link StreamHandle} for a video.
@@ -92,7 +91,8 @@ export function createStream(
 
   const mode: VideoStorageMode =
     options.videoStorageMode ?? cache._config?.videoStorageMode ?? "chunked";
-  const granularity = resolveEvictionGranularity(mode, options.evictionGranularity, cache._log);
+  const log = logOf(cache).child({ cacheKey: key });
+  const granularity = resolveEvictionGranularity(mode, options.evictionGranularity, log);
 
   const fetcher = options.fetcher ?? cache._fetcher;
   const strategy = options.strategy ?? cache.defaultStrategy;
@@ -193,7 +193,7 @@ export function createStream(
       try {
         (l as (e: StreamEventMap[K]) => void)(event);
       } catch (err) {
-        log.warn(`stream listener error on "${String(type)}":`, String(err));
+        log.error("listener.threw", { event: String(type), error: asError(err) });
       }
     }
   }
@@ -230,6 +230,7 @@ export function createStream(
   const emitter = new CacheEventEmitter();
   let chunkCounter = 0;
   const session = createStreamingSession(key, logicalUrl, rangeStore, fetcher, emitter, {
+    log,
     probeSize: options.probeSize,
     prefetchWindowMs:
       options.fetchAheadSeconds != null
@@ -259,7 +260,11 @@ export function createStream(
     try {
       await session.requestRange(0, 1);
     } catch (err) {
-      log.warn(`head probe failed for "${logicalUrl}":`, String(err));
+      log.error("video.session_failed", {
+        reason: "head-probe",
+        url: logicalUrl,
+        error: asError(err),
+      });
       emit("error", { type: "error", error: err as Error, phase: "cache" });
       throw err;
     }
@@ -287,7 +292,11 @@ export function createStream(
         await session.requestForTime(0, prefetchSeconds * 1000);
       }
     } catch (err) {
-      log.warn(`head prefetch failed for "${logicalUrl}":`, String(err));
+      log.error("video.session_failed", {
+        reason: "head-prefetch",
+        url: logicalUrl,
+        error: asError(err),
+      });
       emit("error", { type: "error", error: err as Error, phase: "cache" });
       throw err;
     }

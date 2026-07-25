@@ -25,15 +25,14 @@ import type {
   VideoStorageMode,
 } from "../types.js";
 import { resolveCacheKey } from "../cache-key.js";
-import { createNamespacedLogger } from "../log.js";
+import { asError } from "../errors.js";
+import { logOf } from "../logging/index.js";
 import { makeCacheProgressThrottle } from "./cache-progress-cadence.js";
 import {
   createAdaptiveStream,
   type AdaptiveFormat,
 } from "./adaptive-player.js";
 import type { StreamingSession } from "./streaming-cache.js";
-
-const log = createNamespacedLogger("adaptive-stream-handle");
 
 /**
  * Build a {@link StreamHandle}-shaped façade over a cached adaptive (HLS/DASH)
@@ -74,7 +73,11 @@ export function createAdaptiveStreamHandle(
       })
       .then(() => undefined)
       .catch((err) => {
-        log.warn("adaptive prefetch warm failed", err);
+        logOf(cache).warn("video.prefetch_failed", {
+          cacheKey: key,
+          reason: "variant-warm",
+          error: asError(err),
+        });
       });
   }
 

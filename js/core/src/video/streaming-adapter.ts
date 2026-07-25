@@ -12,9 +12,8 @@ import type {
 } from "./adapter-events.js";
 import { mapBytesToTimeline, getTrackDurationMs } from "./buffer-timeline.js";
 import type { TimeRange } from "./buffer-timeline.js";
-import { createNamespacedLogger } from "../log.js";
-
-const log = createNamespacedLogger("streaming-adapter");
+import { asError } from "../errors.js";
+import { silentLog } from "../logging/index.js";
 
 export interface StreamingAdapterConfig extends StreamingCacheConfig {
   prefetchWindowMs?: number;
@@ -82,10 +81,12 @@ export function createStreamingAdapter(
     teeSeconds,
   } = config;
 
-  const tee = config.teeBuffer ?? new TeeBuffer({
-    defaultCapacity: teeCapacity ?? 2 * 1024 * 1024,
-  });
-  const rangeStore = new RangeStore(storage, tee);
+  const log = config.log ?? silentLog;
+  const tee = config.teeBuffer ?? new TeeBuffer(
+    { defaultCapacity: teeCapacity ?? 2 * 1024 * 1024 },
+    log,
+  );
+  const rangeStore = new RangeStore(storage, tee, {}, log);
   let teeResized = false;
 
   const session = createStreamingSession(
@@ -94,6 +95,7 @@ export function createStreamingAdapter(
   const adapterEmitter = new AdapterEventEmitter();
 
   let paused = false;
+  let prefetchFailures = 0;
   let currentTimeMs = 0;
   let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
   let streamReady = false;
@@ -270,7 +272,23 @@ export function createStreamingAdapter(
         tryAutoResizeTee();
         await emitBufferProgress();
       } catch (err) {
-        log.debug("Prefetch failed (will retry):", String(err));
+        // The loop retries every second, so reporting each failure at `warn`
+        // would fill the log at one record per second. The first failure of a
+        // session is the one that matters; the rest are detail.
+        if (prefetchFailures++ === 0) {
+          log.warn("video.prefetch_failed", {
+            cacheKey: key,
+            reason: "background-pass",
+            error: asError(err),
+          });
+        } else {
+          log.debug("video.prefetch_failed", {
+            cacheKey: key,
+            reason: "background-pass",
+            attempt: prefetchFailures,
+            error: asError(err),
+          });
+        }
       }
       if (!paused) schedulePrefetch();
     }, 1000);

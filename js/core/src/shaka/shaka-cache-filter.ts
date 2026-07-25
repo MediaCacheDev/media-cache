@@ -29,9 +29,8 @@ import type {
   CacheRequestOptions,
 } from "../types.js";
 import { VideoMemberStore } from "../video/video-member-store.js";
-import { createNamespacedLogger } from "../log.js";
-
-const log = createNamespacedLogger("shaka-cache-filter");
+import { asError } from "../errors.js";
+import { logOf } from "../logging/index.js";
 
 // ─── Shaka types (inlined to avoid hard dependency) ───────────
 
@@ -116,6 +115,8 @@ export function attachShakaCacheFilter(
     classifyRequest = defaultClassifyRequest,
   } = config;
 
+  const log = logOf(cache).child({ plugin: "shaka" });
+
   const store = new VideoMemberStore({
     cache,
     options: {
@@ -151,11 +152,15 @@ export function attachShakaCacheFilter(
           const blobUrl = URL.createObjectURL(blob);
           blobUrlMap.set(blobUrl, originalUri);
           request.uris = [blobUrl];
-          log.debug("cache hit:", originalUri);
+          log.debug("video.segment_served", { url: originalUri, bytes: data.byteLength });
           return;
         }
-      } catch {
-        // Cache read failed — proceed with the original URI.
+      } catch (err) {
+        log.warn("storage.read_failed", {
+          reason: "integration-read",
+          url: originalUri,
+          error: asError(err),
+        });
       }
     }
 
@@ -191,6 +196,11 @@ export function attachShakaCacheFilter(
     // Auth failure on a signed fetch → drop the cached signature so the player's
     // retry re-resolves a fresh one (best-effort; the player owns the retry).
     if (response.status === 401 || response.status === 403) {
+      log.warn("signed_url.expired", {
+        reason: "player-fetch-rejected",
+        url: response.originalUri || response.uri,
+        httpStatus: response.status,
+      });
       store.invalidateSignedUrl(response.originalUri || response.uri);
       return;
     }
@@ -205,9 +215,8 @@ export function attachShakaCacheFilter(
     store.note(uri, kind === "manifest");
     try {
       await store.write(uri, response.data, kind);
-      log.debug("cached:", uri, `(${response.data.byteLength} bytes)`);
-    } catch {
-      // Cache write failed — non-critical.
+    } catch (err) {
+      log.warn("cache.store_skipped", { reason: "write-failed", url: uri, error: asError(err) });
     }
   }
 

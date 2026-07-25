@@ -808,7 +808,11 @@ async function doFetchAndStoreLeader(
         // Worth `warn`: it means the app handed us a URL whose signature had
         // already expired. We recover for free, but someone caching URLs too
         // long only ever finds out from this record.
-        ctx.log.warn("signed_url.expired", { cacheKey: key, httpStatus: resp.status });
+        ctx.log.warn("signed_url.expired", {
+          cacheKey: key,
+          reason: "stale-signature",
+          httpStatus: resp.status,
+        });
         const resolved = normalizeResolverResult(await resolver(key));
         currentFetchUrl = resolved.url;
         signedUrlExpiresAt = resolved.expiresAt;

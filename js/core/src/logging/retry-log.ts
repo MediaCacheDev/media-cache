@@ -22,6 +22,8 @@ export interface RetryLogTarget {
   url?: string;
   /** The configured cap, so a reader can see "3 of 5" rather than just "3". */
   maxAttempts?: number;
+  /** Extra fields merged into every record, e.g. the byte range being fetched. */
+  extra?: LogContext;
 }
 
 /**
@@ -35,7 +37,7 @@ export function createRetryLog(
   let attempts = 0;
 
   const base = (): LogContext => {
-    const context: LogContext = { cacheKey: target.cacheKey };
+    const context: LogContext = { ...target.extra, cacheKey: target.cacheKey };
     if (target.url !== undefined) context.url = target.url;
     if (target.maxAttempts !== undefined) context.maxAttempts = target.maxAttempts;
     return context;

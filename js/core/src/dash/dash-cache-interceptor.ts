@@ -26,9 +26,8 @@ import type {
   CacheRequestOptions,
 } from "../types.js";
 import { VideoMemberStore } from "../video/video-member-store.js";
-import { createNamespacedLogger } from "../log.js";
-
-const log = createNamespacedLogger("dash-cache-interceptor");
+import { asError } from "../errors.js";
+import { logOf } from "../logging/index.js";
 
 // ─── dash.js types (inlined to avoid hard dependency) ─────────
 
@@ -108,6 +107,8 @@ export function attachDashCacheInterceptor(
     classifyRequest = defaultClassifyRequest,
   } = config;
 
+  const log = logOf(cache).child({ plugin: "dash.js" });
+
   const store = new VideoMemberStore({
     cache,
     format: "dash",
@@ -135,12 +136,21 @@ export function attachDashCacheInterceptor(
           const blob = new Blob([data]);
           const blobUrl = URL.createObjectURL(blob);
           blobUrlMap.set(blobUrl, request.url);
+          const originalUrl = request.url;
           request.url = blobUrl;
-          log.debug("cache hit:", request.url);
+          // Confirms the integration is actually engaged, which is the first
+          // question when a player looks like it is ignoring the cache.
+          log.debug("video.segment_served", { url: originalUrl, bytes: data.byteLength });
           return request;
         }
-      } catch {
-        // Cache read failed — proceed with the original URL.
+      } catch (err) {
+        // Recovered — we fetch from the network instead — but a cache that can't
+        // be read is why an app sees no benefit from it.
+        log.warn("storage.read_failed", {
+          reason: "integration-read",
+          url: request.url,
+          error: asError(err),
+        });
       }
     }
 
@@ -172,6 +182,11 @@ export function attachDashCacheInterceptor(
     // Auth failure on a signed fetch → drop the cached signature so the player's
     // retry re-resolves a fresh one (best-effort; the player owns the retry).
     if (response.status === 401 || response.status === 403) {
+      log.warn("signed_url.expired", {
+        reason: "player-fetch-rejected",
+        url: response.url,
+        httpStatus: response.status,
+      });
       store.invalidateSignedUrl(response.url);
       return response;
     }
@@ -188,9 +203,13 @@ export function attachDashCacheInterceptor(
         : response.data;
 
       await store.write(response.url, buf, kind);
-      log.debug("cached:", response.url, `(${buf.byteLength} bytes)`);
-    } catch {
-      // Cache write failed — non-critical.
+    } catch (err) {
+      // Playback is unaffected; the cost is paid as a miss next time.
+      log.warn("cache.store_skipped", {
+        reason: "write-failed",
+        url: response.url,
+        error: asError(err),
+      });
     }
 
     return response;

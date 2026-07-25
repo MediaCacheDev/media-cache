@@ -28,6 +28,8 @@ public enum LogEvents {
     public static let cacheMiss: String = "cache.miss"
     /// Payload written to storage and indexed.
     public static let cacheStored: String = "cache.stored"
+    /// Bytes that were meant to be cached were not stored — a failed write, a quota refusal, an unusable response. Whatever asked for them still has them, so nothing fails now; the cost is paid later as a miss. Kept at warn rather than error because playback is unaffected, but a run of these means the cache is doing nothing.
+    public static let cacheStoreSkipped: String = "cache.store_skipped"
     /// stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data.
     public static let cacheStaleServed: String = "cache.stale_served"
     /// An entry left the in-memory read cache. Frequent and harmless — the bytes are still on disk. Only useful when working out why reads are hitting storage.
@@ -110,6 +112,30 @@ public enum LogEvents {
     public static let videoWindowExtended: String = "video.window_extended"
     /// A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured.
     public static let videoTeeResized: String = "video.tee_resized"
+    /// The opening probe settled the asset's size and range support. `reason` says where the answer came from — 'cache' when a stored sidecar avoided a network round-trip, 'network' after a HEAD, 'cache-only' when probing was skipped entirely.
+    public static let videoProbeResolved: String = "video.probe_resolved"
+    /// The MP4 metadata box was located, either inferred from the layout or fetched. Playback cannot begin without it, so its size and position are the first thing to look at when a video starts slowly.
+    public static let videoMoovResolved: String = "video.moov_resolved"
+    /// Fetching the MP4 metadata box up front failed. Recovered: it is fetched again lazily when playback needs it, at the cost of a stall.
+    public static let videoMoovFailed: String = "video.moov_failed"
+    /// A cache-only read was answered with holes in it, because the missing bytes were not allowed to be fetched. The player receives less than it asked for and may stall — the most common reason a cache-only session behaves unlike an online one.
+    public static let videoGapServed: String = "video.gap_served"
+    /// A background prefetch pass failed. The next pass will try again, so only the first failure of a session is reported at this level — a repeatedly failing prefetch loop should not fill the log at one record per second.
+    public static let videoPrefetchFailed: String = "video.prefetch_failed"
+    /// A streaming session could not start or continue, and the failure was surfaced to the caller. Distinct from the recoverable cases above: after this, there is no playback.
+    public static let videoSessionFailed: String = "video.session_failed"
+    /// A player's own request for a segment or manifest was answered from the cache by one of the player integrations, rather than going to the network. Confirms an integration is actually engaged, which is the first question when a player appears to ignore the cache.
+    public static let videoSegmentServed: String = "video.segment_served"
+    /// Playback jumped to a new position and the session re-aimed its downloads. Seeks are the usual explanation for a burst of range requests and for bytes being fetched out of order.
+    public static let videoSeek: String = "video.seek"
+    /// Progress through the phase before a single frame can play: parsing the container, waiting for the header bytes to arrive, and handing the initialisation segment to the decoder. A video that never starts is nearly always stuck in one of these three steps.
+    public static let videoInitSegment: String = "video.init_segment"
+    /// One media fragment was handed to the decoder. Per-fragment and therefore trace-only; useful when a video plays but stalls at a particular point.
+    public static let videoFragmentAppended: String = "video.fragment_appended"
+    /// Playback started, paused or resumed, and what the session decided to do about downloads. Explains why fetching stopped — or didn't — when a user paused.
+    public static let videoPlaybackState: String = "video.playback_state"
+    /// The decoder refused a media segment. `reason` 'quota-exceeded' is routine on long videos and is recovered by flushing already-played data; any other reason means the segment itself was rejected and playback will not advance past it, which otherwise shows up only as a video that stops for no visible cause.
+    public static let videoAppendFailed: String = "video.append_failed"
     /// An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally.
     public static let videoMemberFailed: String = "video.member_failed"
     /// A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer.
@@ -151,6 +177,7 @@ public enum LogFields {
     public static let sessionId: String = "sessionId"
     public static let memberId: String = "memberId"
     public static let downloadMode: String = "downloadMode"
+    public static let positionMs: String = "positionMs"
     public static let rangeStart: String = "rangeStart"
     public static let rangeLength: String = "rangeLength"
     public static let plugin: String = "plugin"

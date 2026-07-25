@@ -4,6 +4,8 @@ import { RangeStore } from "../range-store.js";
 import { RangeMap } from "../range-map.js";
 import { fetchRange, probeRangeSupport, RangeHttpError } from "../range-fetch.js";
 import type { RangeFetchResult } from "../range-fetch.js";
+import { asError } from "../errors.js";
+import { createRetryLog, silentLog, type Log } from "../logging/index.js";
 import { withRetry } from "../retry.js";
 import type { RetryOptions } from "../retry.js";
 import { isSignedUrlExpired, normalizeResolverResult } from "../signed-url.js";
@@ -15,11 +17,13 @@ import {
   computeSeekRange,
 } from "./mp4-parser.js";
 import type { Mp4TrackInfo, Mp4Layout } from "./mp4-parser.js";
-import { createNamespacedLogger } from "../log.js";
-
-const log = createNamespacedLogger("streaming");
 
 export interface StreamingCacheConfig {
+  /**
+   * Where this session reports. Callers pass the owning cache's log so session
+   * records carry its `cacheId` and obey its level; silent when omitted.
+   */
+  log?: Log;
   prefetchWindowMs?: number;
   probeSize?: number;
   /** Extra headers to send with every range/probe request (e.g. Authorization). */
@@ -126,6 +130,7 @@ export function createStreamingSession(
   config: StreamingCacheConfig = {}
 ): StreamingSession {
   const {
+    log = silentLog,
     prefetchWindowMs = 10_000,
     probeSize = 32 * 1024,
     headers: configHeaders,
@@ -234,14 +239,12 @@ export function createStreamingSession(
       retryOptions,
       controller.signal,
       {
-        onEvent: (ev) => {
-          if (ev.kind === "scheduled") {
-            log.debug(
-              `range retry ${start}-${end} attempt ${ev.attempt + 1} in ${ev.delayMs}ms` +
-                (ev.error ? ` (${ev.error.message})` : ""),
-            );
-          }
-        },
+        onEvent: createRetryLog(log, {
+          cacheKey: key,
+          url,
+          maxAttempts: retryOptions.http.maxRetries,
+          extra: { rangeStart: start, rangeLength: end - start + 1 },
+        }).onEvent,
       },
     );
   }
@@ -316,10 +319,23 @@ export function createStreamingSession(
       }
       probed = true;
       onMetadataUpdate?.(key, url, totalSize);
-      log.debug(`probe hydrated from cache for "${url}" (totalSize=${totalSize})`);
+      log.debug("video.probe_resolved", {
+        cacheKey: key,
+        url,
+        reason: "cache",
+        ...(totalSize == null ? {} : { totalBytes: totalSize }),
+      });
       return true;
-    } catch {
-      return false; // fall through to the network probe
+    } catch (err) {
+      // A stored sidecar that won't read is not fatal — we fall through to the
+      // network probe — but it means we are paying for a round-trip we had
+      // already avoided once, which is worth knowing about.
+      log.warn("storage.read_failed", {
+        cacheKey: key,
+        reason: "probe-sidecar-unreadable",
+        error: asError(err),
+      });
+      return false;
     }
   }
 
@@ -328,7 +344,7 @@ export function createStreamingSession(
 
     if (cacheOnly) {
       probed = true;
-      log.debug("cache-only mode — skipping probe for", url);
+      log.debug("video.probe_resolved", { cacheKey: key, url, reason: "cache-only" });
       return;
     }
 
@@ -336,7 +352,7 @@ export function createStreamingSession(
 
     // Try HEAD first for a quick check (against the resolved/signed URL).
     const probeUrl = await resolveFetchUrl();
-    const headResult = await probeRangeSupport(probeUrl, fetcher, controller.signal, fetchOpts);
+    const headResult = await probeRangeSupport(probeUrl, fetcher, controller.signal, { ...fetchOpts, log });
     totalSize = headResult.totalSize;
     supportsRanges = headResult.supportsRanges;
 
@@ -388,9 +404,12 @@ export function createStreamingSession(
             moovFirst: false,
           };
           fastStart = false;
-          log.debug(
-            `Inferred moov at offset ${mdatEnd} (${totalSize - mdatEnd} bytes) for "${url}"`
-          );
+          log.debug("video.moov_resolved", {
+            cacheKey: key,
+            reason: "inferred",
+            rangeStart: mdatEnd,
+            bytes: totalSize - mdatEnd,
+          });
         }
       }
 
@@ -406,16 +425,33 @@ export function createStreamingSession(
           onChunkReceived?.(moovBox.offset, moovResult.data);
           onRangeWritten?.(key, moovBox.offset, moovBox.offset + moovResult.data.byteLength);
           applyMoov(moovResult.data, moovBox.offset);
-          log.debug(
-            `Fetched and parsed moov (${moovResult.data.byteLength} bytes) for "${url}"`
-          );
+          log.debug("video.moov_resolved", {
+            cacheKey: key,
+            reason: "fetched",
+            rangeStart: moovBox.offset,
+            bytes: moovResult.data.byteLength,
+          });
         } catch (err) {
-          log.warn("Eager moov fetch failed, will retry via ensureMoov():", String(err));
+          log.warn("video.moov_failed", {
+            cacheKey: key,
+            reason: "eager-fetch",
+            error: asError(err),
+            message: "will be fetched again when playback needs it, at the cost of a stall",
+          });
         }
       }
     }
 
     probed = true;
+
+    // The common path had no record at all: whether ranges are supported and how
+    // big the asset is decide every download decision that follows.
+    log.debug("video.probe_resolved", {
+      cacheKey: key,
+      url,
+      reason: supportsRanges ? "network" : "network-no-ranges",
+      ...(totalSize == null ? {} : { totalBytes: totalSize }),
+    });
 
     if (totalSize != null) {
       onMetadataUpdate?.(key, url, totalSize);
@@ -494,9 +530,13 @@ export function createStreamingSession(
     if (cacheOnly) {
       const missing = await rangeStore.getMissing(key, start, end);
       if (missing.length > 0) {
-        log.warn(
-          `cache-only: ${missing.length} gap(s) in range ${start}-${end} — returning cached data only`
-        );
+        log.warn("video.gap_served", {
+          cacheKey: key,
+          count: missing.length,
+          rangeStart: start,
+          rangeLength: end - start + 1,
+          message: "cache-only read answered with holes; the player may stall",
+        });
       }
       return;
     }

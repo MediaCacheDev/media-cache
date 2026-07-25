@@ -79,24 +79,17 @@ import { CacheApiStorageAdapter } from "./web/storage/cache-api-storage.js";
  *   - Browser / Service Worker → {@link CacheApiStorageAdapter}.
  *   - Anywhere else            → {@link MemoryStorageAdapter} (volatile).
  *
- * The fallback is intentionally noisy: in-memory caching off the web is
- * almost always a footgun, so we log a one-time warning so users notice
- * and pass a persistent adapter explicitly.
+ * Falling back to memory means nothing survives a reload, which off the web is
+ * almost always a mistake rather than a choice — so each cache that lands here
+ * reports it (see `config.option_downgraded` in the factory below).
  */
-let warnedNoStorage = false;
-function resolveDefaultStorage(): StorageAdapter {
+function hasCacheApi(): boolean {
   const c = (globalThis as { caches?: { open?: unknown } }).caches;
-  if (c && typeof c.open === "function") {
-    return new CacheApiStorageAdapter();
-  }
-  if (!warnedNoStorage) {
-    warnedNoStorage = true;
-    // eslint-disable-next-line no-console
-    console.warn(
-      "[MediaCache] No `storage` adapter passed and the Cache API is not available in this runtime. Falling back to in-memory storage (volatile). Pass an explicit adapter for persistent caching.",
-    );
-  }
-  return new MemoryStorageAdapter();
+  return !!c && typeof c.open === "function";
+}
+
+function resolveDefaultStorage(): StorageAdapter {
+  return hasCacheApi() ? new CacheApiStorageAdapter() : new MemoryStorageAdapter();
 }
 
 /**
@@ -200,6 +193,17 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     redactUrls: config.redactUrls,
     defaults: config.name ? { cacheId: config.name } : undefined,
   });
+
+  // Reported per instance rather than once per process: a second cache with its
+  // own logger would otherwise never hear about it.
+  if (configIn.storage === undefined && !hasCacheApi()) {
+    log.warn("config.option_downgraded", {
+      field: "storage",
+      reason: "no-adapter-and-no-cache-api",
+      message:
+        "no `storage` adapter was passed and the Cache API is unavailable here, so caching is in memory only and will not survive a reload — pass an explicit adapter for persistence",
+    });
+  }
 
   if (config.memoryReadCache) {
     const memCacheConfig = config.memoryReadCache === true ? {} : config.memoryReadCache;
@@ -686,6 +690,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       fetcher,
       emitter,
       {
+        log,
         strategy: ctx.strategy,
         headers: ctx.headers,
         credentials: ctx.credentials,

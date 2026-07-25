@@ -105,3 +105,15 @@ export const silentLog: Log = Object.freeze({
   error: () => {},
   child: () => silentLog,
 });
+
+/**
+ * The log belonging to a cache instance.
+ *
+ * Every real cache has one, but tests and adapters routinely stand up partial
+ * cache objects, and a missing log should make those silent rather than make
+ * them crash. Callers therefore go through this instead of reading `_log`
+ * directly.
+ */
+export function logOf(cache: { _log?: Log } | null | undefined): Log {
+  return cache?._log ?? silentLog;
+}

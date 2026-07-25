@@ -34,6 +34,8 @@ typedef enum {
 #define MC_LOG_EVENT_CACHE_MISS "cache.miss"
 /* Payload written to storage and indexed. */
 #define MC_LOG_EVENT_CACHE_STORED "cache.stored"
+/* Bytes that were meant to be cached were not stored — a failed write, a quota refusal, an unusable response. Whatever asked for them still has them, so nothing fails now; the cost is paid later as a miss. Kept at warn rather than error because playback is unaffected, but a run of these means the cache is doing nothing. */
+#define MC_LOG_EVENT_CACHE_STORE_SKIPPED "cache.store_skipped"
 /* stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data. */
 #define MC_LOG_EVENT_CACHE_STALE_SERVED "cache.stale_served"
 /* An entry left the in-memory read cache. Frequent and harmless — the bytes are still on disk. Only useful when working out why reads are hitting storage. */
@@ -116,6 +118,30 @@ typedef enum {
 #define MC_LOG_EVENT_VIDEO_WINDOW_EXTENDED "video.window_extended"
 /* A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured. */
 #define MC_LOG_EVENT_VIDEO_TEE_RESIZED "video.tee_resized"
+/* The opening probe settled the asset's size and range support. `reason` says where the answer came from — 'cache' when a stored sidecar avoided a network round-trip, 'network' after a HEAD, 'cache-only' when probing was skipped entirely. */
+#define MC_LOG_EVENT_VIDEO_PROBE_RESOLVED "video.probe_resolved"
+/* The MP4 metadata box was located, either inferred from the layout or fetched. Playback cannot begin without it, so its size and position are the first thing to look at when a video starts slowly. */
+#define MC_LOG_EVENT_VIDEO_MOOV_RESOLVED "video.moov_resolved"
+/* Fetching the MP4 metadata box up front failed. Recovered: it is fetched again lazily when playback needs it, at the cost of a stall. */
+#define MC_LOG_EVENT_VIDEO_MOOV_FAILED "video.moov_failed"
+/* A cache-only read was answered with holes in it, because the missing bytes were not allowed to be fetched. The player receives less than it asked for and may stall — the most common reason a cache-only session behaves unlike an online one. */
+#define MC_LOG_EVENT_VIDEO_GAP_SERVED "video.gap_served"
+/* A background prefetch pass failed. The next pass will try again, so only the first failure of a session is reported at this level — a repeatedly failing prefetch loop should not fill the log at one record per second. */
+#define MC_LOG_EVENT_VIDEO_PREFETCH_FAILED "video.prefetch_failed"
+/* A streaming session could not start or continue, and the failure was surfaced to the caller. Distinct from the recoverable cases above: after this, there is no playback. */
+#define MC_LOG_EVENT_VIDEO_SESSION_FAILED "video.session_failed"
+/* A player's own request for a segment or manifest was answered from the cache by one of the player integrations, rather than going to the network. Confirms an integration is actually engaged, which is the first question when a player appears to ignore the cache. */
+#define MC_LOG_EVENT_VIDEO_SEGMENT_SERVED "video.segment_served"
+/* Playback jumped to a new position and the session re-aimed its downloads. Seeks are the usual explanation for a burst of range requests and for bytes being fetched out of order. */
+#define MC_LOG_EVENT_VIDEO_SEEK "video.seek"
+/* Progress through the phase before a single frame can play: parsing the container, waiting for the header bytes to arrive, and handing the initialisation segment to the decoder. A video that never starts is nearly always stuck in one of these three steps. */
+#define MC_LOG_EVENT_VIDEO_INIT_SEGMENT "video.init_segment"
+/* One media fragment was handed to the decoder. Per-fragment and therefore trace-only; useful when a video plays but stalls at a particular point. */
+#define MC_LOG_EVENT_VIDEO_FRAGMENT_APPENDED "video.fragment_appended"
+/* Playback started, paused or resumed, and what the session decided to do about downloads. Explains why fetching stopped — or didn't — when a user paused. */
+#define MC_LOG_EVENT_VIDEO_PLAYBACK_STATE "video.playback_state"
+/* The decoder refused a media segment. `reason` 'quota-exceeded' is routine on long videos and is recovered by flushing already-played data; any other reason means the segment itself was rejected and playback will not advance past it, which otherwise shows up only as a video that stops for no visible cause. */
+#define MC_LOG_EVENT_VIDEO_APPEND_FAILED "video.append_failed"
 /* An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally. */
 #define MC_LOG_EVENT_VIDEO_MEMBER_FAILED "video.member_failed"
 /* A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer. */
@@ -156,6 +182,7 @@ typedef enum {
 #define MC_LOG_FIELD_SESSION_ID "sessionId"
 #define MC_LOG_FIELD_MEMBER_ID "memberId"
 #define MC_LOG_FIELD_DOWNLOAD_MODE "downloadMode"
+#define MC_LOG_FIELD_POSITION_MS "positionMs"
 #define MC_LOG_FIELD_RANGE_START "rangeStart"
 #define MC_LOG_FIELD_RANGE_LENGTH "rangeLength"
 #define MC_LOG_FIELD_PLUGIN "plugin"

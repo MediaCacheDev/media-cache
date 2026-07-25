@@ -53,6 +53,7 @@
     "sessionId": { "type": "string", "doc": "Video streaming session identifier." },
     "memberId": { "type": "string", "doc": "HLS/DASH member (segment or playlist) identifier." },
     "downloadMode": { "type": "string", "doc": "progressive or full." },
+    "positionMs": { "type": "number", "doc": "Playback position in milliseconds, e.g. the target of a seek." },
     "rangeStart": { "type": "int", "doc": "Byte offset of a range operation." },
     "rangeLength": { "type": "int", "doc": "Length in bytes of a range operation." },
     "plugin": { "type": "string", "doc": "Plugin name." },
@@ -93,7 +94,7 @@
       "name": "config.option_downgraded",
       "level": "warn",
       "fields": ["field", "reason"],
-      "optional": ["message"],
+      "optional": ["message", "error", "errorCode", "cacheKey"],
       "doc": "An option was requested that the configured adapter or platform cannot honour, so a safe weaker behaviour was substituted. Everything keeps working; it just isn't doing the thing that was asked for, which is worth saying out loud once at startup rather than leaving someone to infer it from behaviour."
     },
     {
@@ -113,6 +114,13 @@
       "level": "debug",
       "fields": ["cacheKey", "bytes"],
       "doc": "Payload written to storage and indexed."
+    },
+    {
+      "name": "cache.store_skipped",
+      "level": "warn",
+      "fields": ["reason"],
+      "optional": ["cacheKey", "url", "bytes", "error", "errorCode", "plugin", "message"],
+      "doc": "Bytes that were meant to be cached were not stored — a failed write, a quota refusal, an unusable response. Whatever asked for them still has them, so nothing fails now; the cost is paid later as a miss. Kept at warn rather than error because playback is unaffected, but a run of these means the cache is doing nothing."
     },
     {
       "name": "cache.stale_served",
@@ -233,8 +241,8 @@
     {
       "name": "storage.read_failed",
       "level": "warn",
-      "fields": ["cacheKey"],
-      "optional": ["path", "error", "errorCode"],
+      "fields": ["reason"],
+      "optional": ["cacheKey", "url", "path", "error", "errorCode", "plugin"],
       "doc": "A read failed for an entry the index believed present."
     },
     {
@@ -332,8 +340,8 @@
     {
       "name": "signed_url.expired",
       "level": "warn",
-      "fields": ["cacheKey"],
-      "optional": ["httpStatus", "reason", "ageMs"],
+      "fields": ["reason"],
+      "optional": ["cacheKey", "url", "httpStatus", "ageMs", "plugin"],
       "doc": "A signed URL was rejected by the origin, triggering one free re-resolution."
     },
 
@@ -398,6 +406,90 @@
       "fields": ["cacheKey", "bytes"],
       "optional": ["reason"],
       "doc": "A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured."
+    },
+    {
+      "name": "video.probe_resolved",
+      "level": "debug",
+      "fields": ["cacheKey"],
+      "optional": ["totalBytes", "reason", "url"],
+      "doc": "The opening probe settled the asset's size and range support. `reason` says where the answer came from — 'cache' when a stored sidecar avoided a network round-trip, 'network' after a HEAD, 'cache-only' when probing was skipped entirely."
+    },
+    {
+      "name": "video.moov_resolved",
+      "level": "debug",
+      "fields": ["cacheKey"],
+      "optional": ["bytes", "rangeStart", "reason"],
+      "doc": "The MP4 metadata box was located, either inferred from the layout or fetched. Playback cannot begin without it, so its size and position are the first thing to look at when a video starts slowly."
+    },
+    {
+      "name": "video.moov_failed",
+      "level": "warn",
+      "fields": ["cacheKey"],
+      "optional": ["error", "errorCode", "reason", "message"],
+      "doc": "Fetching the MP4 metadata box up front failed. Recovered: it is fetched again lazily when playback needs it, at the cost of a stall."
+    },
+    {
+      "name": "video.gap_served",
+      "level": "warn",
+      "fields": ["cacheKey", "count"],
+      "optional": ["rangeStart", "rangeLength", "message"],
+      "doc": "A cache-only read was answered with holes in it, because the missing bytes were not allowed to be fetched. The player receives less than it asked for and may stall — the most common reason a cache-only session behaves unlike an online one."
+    },
+    {
+      "name": "video.prefetch_failed",
+      "level": "warn",
+      "fields": ["cacheKey"],
+      "optional": ["error", "errorCode", "reason", "attempt", "maxAttempts", "delayMs", "sessionId"],
+      "doc": "A background prefetch pass failed. The next pass will try again, so only the first failure of a session is reported at this level — a repeatedly failing prefetch loop should not fill the log at one record per second."
+    },
+    {
+      "name": "video.session_failed",
+      "level": "error",
+      "fields": ["cacheKey", "reason"],
+      "optional": ["error", "errorCode", "url"],
+      "doc": "A streaming session could not start or continue, and the failure was surfaced to the caller. Distinct from the recoverable cases above: after this, there is no playback."
+    },
+    {
+      "name": "video.segment_served",
+      "level": "debug",
+      "fields": ["url"],
+      "optional": ["cacheKey", "bytes", "plugin"],
+      "doc": "A player's own request for a segment or manifest was answered from the cache by one of the player integrations, rather than going to the network. Confirms an integration is actually engaged, which is the first question when a player appears to ignore the cache."
+    },
+    {
+      "name": "video.seek",
+      "level": "debug",
+      "fields": ["sessionId"],
+      "optional": ["positionMs", "memberId", "reason", "error", "errorCode"],
+      "doc": "Playback jumped to a new position and the session re-aimed its downloads. Seeks are the usual explanation for a burst of range requests and for bytes being fetched out of order."
+    },
+    {
+      "name": "video.init_segment",
+      "level": "debug",
+      "fields": ["sessionId", "reason"],
+      "optional": ["bytes", "count", "message"],
+      "doc": "Progress through the phase before a single frame can play: parsing the container, waiting for the header bytes to arrive, and handing the initialisation segment to the decoder. A video that never starts is nearly always stuck in one of these three steps."
+    },
+    {
+      "name": "video.fragment_appended",
+      "level": "trace",
+      "fields": ["sessionId", "memberId"],
+      "optional": ["count", "bytes"],
+      "doc": "One media fragment was handed to the decoder. Per-fragment and therefore trace-only; useful when a video plays but stalls at a particular point."
+    },
+    {
+      "name": "video.playback_state",
+      "level": "debug",
+      "fields": ["sessionId", "reason"],
+      "optional": ["positionMs", "message"],
+      "doc": "Playback started, paused or resumed, and what the session decided to do about downloads. Explains why fetching stopped — or didn't — when a user paused."
+    },
+    {
+      "name": "video.append_failed",
+      "level": "warn",
+      "fields": ["sessionId", "reason"],
+      "optional": ["memberId", "error", "errorCode", "message"],
+      "doc": "The decoder refused a media segment. `reason` 'quota-exceeded' is routine on long videos and is recovered by flushing already-played data; any other reason means the segment itself was rejected and playback will not advance past it, which otherwise shows up only as a video that stops for no visible cause."
     },
     {
       "name": "video.member_failed",

@@ -1,3 +1,4 @@
+import { logOf } from "../../logging/index.js";
 import type { MediaCache, CacheRequestOptions, ByteRange } from "../../types.js";
 import { ConfigError } from "../../errors.js";
 import type { PlayerAdapter, PlayerAdapterConfig } from "../types.js";
@@ -151,7 +152,11 @@ export function createPlayerAdapter(
         storage!,
         fetcher!,
         emitter as any,
-        { prefetchWindowMs: bufferAheadMs ?? prefetchWindow, pauseDownloadOnPause }
+        {
+          log: logOf(cache),
+          prefetchWindowMs: bufferAheadMs ?? prefetchWindow,
+          pauseDownloadOnPause,
+        }
       );
       coreAdapter = adapter;
       streamUri = adapter.getStreamUri();
