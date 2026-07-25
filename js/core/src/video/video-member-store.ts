@@ -25,6 +25,8 @@ import type {
   SignedUrlResolver,
 } from "../types.js";
 import { normalizeUrl } from "../cache-key.js";
+import { asError } from "../errors.js";
+import { logOf, type Log } from "../logging/index.js";
 import { fetchRange, RangeHttpError } from "../range-fetch.js";
 import { normalizeResolverResult, isSignedUrlExpired } from "../signed-url.js";
 
@@ -97,8 +99,11 @@ export class VideoMemberStore {
   readonly shouldReadCache: boolean;
   readonly shouldWriteCache: boolean;
 
+  private readonly log: Log;
+
   constructor(config: VideoMemberStoreConfig) {
     this.cache = config.cache;
+    this.log = logOf(config.cache).child({ plugin: "member-store" });
     this.fetcher = config.cache._fetcher;
     this.format = config.format;
     this.options = { ...(config.options ?? {}) };
@@ -239,7 +244,17 @@ export class VideoMemberStore {
     } catch (err) {
       if (this.strategy === "network-first") {
         const fallback = await this.readRaw(url, opts.range);
-        if (fallback) return fallback;
+        if (fallback) {
+          // The caller receives bytes and cannot tell they are the cached ones,
+          // so this is the only sign the network leg failed.
+          this.log.warn("video.member_failed", {
+            memberId: this.memberId(url, opts.range),
+            url,
+            reason: "network-first-fell-back-to-cache",
+            error: asError(err),
+          });
+          return fallback;
+        }
       }
       throw err;
     }
@@ -261,6 +276,7 @@ export class VideoMemberStore {
       // mid-playback (common on long videos): re-resolve once and retry —
       // mirrors the standard get() path in strategies.ts.
       if (this.resolveSignedUrl && isAuthError(err)) {
+        this.log.warn("signed_url.expired", { reason: "member-fetch-rejected", url });
         this.invalidateSignedUrl(url);
         return this.fetchOnce(url, opts, true);
       }
@@ -358,8 +374,15 @@ export class VideoMemberStore {
             const parsed = JSON.parse(json) as Record<string, SignedUrlRecord>;
             for (const [k, v] of Object.entries(parsed)) map.set(k, v);
           }
-        } catch {
-          // Missing / corrupt sidecar — start fresh.
+        } catch (err) {
+          // Starting fresh costs one re-resolve per member: recoverable, but it
+          // explains a burst of resolver calls after a reload.
+          this.log.warn("storage.corrupt", {
+            cacheKey: parentKey,
+            reason: "signed-url-sidecar-unreadable",
+            error: asError(err),
+            message: "signed URLs will be resolved again from scratch",
+          });
         }
         this.signedUrls = map;
         return map;

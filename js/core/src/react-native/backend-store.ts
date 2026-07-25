@@ -20,6 +20,8 @@ import type {
   CacheEventType,
   Priority,
 } from "../types.js";
+import { asError } from "../errors.js";
+import { silentLog, type Log } from "../logging/index.js";
 import { getBoundIndex, type BoundIndex } from "./jsi-index.js";
 
 // ─── Backend → CacheStore event type mapping ─────────────
@@ -307,7 +309,9 @@ const EMPTY_METRICS: CacheMetrics = {
  */
 export function createBackendCacheStore(
   backend: MediaCacheBackend,
+  parentLog: Log = silentLog,
 ): CacheStore {
+  const log = parentLog.child({ plugin: "backend-store" });
   // Tier 3 JSI fast path: when the native module installed
   // `globalThis.__mc_index`, entry metadata is read **synchronously** from
   // the canonical C++ index (zero bridge round-trips) for both the initial
@@ -321,7 +325,7 @@ export function createBackendCacheStore(
   // read / put). A store created before that first trigger must still pick
   // the fast path up once it lands — so we re-probe `globalThis.__mc_index`
   // on every access. `getBoundIndex` is a cheap global lookup.
-  const resolveIndex = (): BoundIndex | null => getBoundIndex(backend.cacheInstanceId);
+  const resolveIndex = (): BoundIndex | null => getBoundIndex(backend.cacheInstanceId, log);
 
   const listeners = new Set<() => void>();
   // Per-key listener buckets — populated by `subscribeKey()`. Each event
@@ -350,8 +354,10 @@ export function createBackendCacheStore(
   function callListener(listener: () => void): void {
     try {
       listener();
-    } catch {
-      // Listener errors must never break the store
+    } catch (err) {
+      // The store survives a broken subscriber, but the subscriber's own error
+      // would otherwise disappear entirely.
+      log.error("listener.threw", { reason: "backend-store-subscriber", error: asError(err) });
     }
   }
 
@@ -432,8 +438,14 @@ export function createBackendCacheStore(
         // Metrics refresh affects the snapshot's `metrics` slice, not
         // any keyed row — only wake whole-snapshot consumers.
         notifyGlobal();
-      } catch {
-        // Bridge failure should not break the store
+      } catch (err) {
+        // Metrics silently stop updating: the numbers on screen freeze at their
+        // last good values rather than showing anything wrong.
+        log.warn("bridge.call_failed", {
+          method: "stats",
+          reason: "metrics-refresh",
+          error: asError(err),
+        });
       }
     });
   }
@@ -456,8 +468,15 @@ export function createBackendCacheStore(
         downloads, frozenEntries, snapshot.lastEvent, snapshot,
       );
       notifyForKey(key);
-    } catch {
-      // getEntry failure should not break the store
+    } catch (err) {
+      // The row keeps whatever it had, so a cached entry can appear stale or
+      // missing in the UI for as long as the bridge stays broken.
+      log.warn("bridge.call_failed", {
+        method: "getEntry",
+        cacheKey: key,
+        reason: "entry-refresh",
+        error: asError(err),
+      });
     }
   }
 
@@ -613,8 +632,15 @@ export function createBackendCacheStore(
         } else {
           notifyGlobal();
         }
-      } catch {
-        // Initial load failure should not break the store
+      } catch (err) {
+        // Hydration is the only bulk read: without it every cached entry reads
+        // as a miss until an event happens to touch it.
+        log.warn("bridge.call_failed", {
+          method: "list",
+          reason: "store-hydration",
+          error: asError(err),
+          message: "the store starts empty, so cached entries read as misses until touched",
+        });
       }
     });
   }

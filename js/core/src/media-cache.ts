@@ -251,7 +251,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   // sweeps default OFF — one designated holder owns eviction. Explicit config
   // still wins.
   const sharedIndex = config.indexCoherence?.shared === true;
-  const plugins = new PluginRunner(config.plugins ?? []);
+  const plugins = new PluginRunner(config.plugins ?? [], log);
   const queue = new DownloadQueue(config.maxConcurrentDownloads, (key) => {
     // Parity with the C++ core: a real abort surfaces as a bus event so
     // subscribers observe cancellation identically across cores.
@@ -634,6 +634,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       storage: swControlled ? undefined : config.storage,
       revalidation,
       key,
+      log,
       emitter,
     });
   }
@@ -721,7 +722,15 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         else return null;
       }
       return { fromByte, toByte };
-    } catch {
+    } catch (err) {
+      // Returning null makes the caller skip the section entirely, so a request
+      // in seconds quietly warms nothing at all.
+      log.warn("video.probe_resolved", {
+        cacheKey: key,
+        reason: "seconds-window-failed",
+        url,
+        error: asError(err),
+      });
       return null;
     } finally {
       session.abort();
@@ -921,6 +930,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       storage: undefined,
       key,
       emitter,
+      log,
     });
   }
 
@@ -1074,7 +1084,16 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
               const res = await warmMember(entry, p, { ...baseCtx, ttl });
               if (res.fetched) downloaded = true;
               warm.warmed++;
-            } catch {
+            } catch (err) {
+              // The caller receives a count of failures; only this record says
+              // which member failed and why.
+              log.warn("video.member_failed", {
+                memberId: p.id,
+                url: p.url,
+                cacheKey: key,
+                reason: "warm-section",
+                error: asError(err),
+              });
               warm.failed++;
             }
           } else {
@@ -1138,6 +1157,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       storage: undefined,
       key,
       emitter,
+      log,
     });
   }
 
@@ -1317,7 +1337,17 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     ) as ArrayBuffer;
     await config.storage.write(key, ab, writeOpts);
     if (spec.move === true) {
-      try { await fs.unlink(srcPath); } catch { /* non-fatal */ }
+      try {
+        await fs.unlink(srcPath);
+      } catch (err) {
+        // The bytes are already committed; this only leaves the source file
+        // behind, occupying space nothing will reclaim.
+        log.debug("storage.delete_failed", {
+          reason: "import-source",
+          path: srcPath,
+          error: asError(err),
+        });
+      }
     }
     return { size: ab.byteLength, basename };
   }
@@ -1627,7 +1657,16 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     try {
       const map = await evictionRangeStore.getRangeMap(key);
       return map.toJSON().length > 0;
-    } catch {
+    } catch (err) {
+      // Sync reads a false here as "the payload is gone" and drops the index
+      // record, so an unreadable range map costs a re-download of a video that
+      // is in fact still on disk.
+      log.warn("storage.read_failed", {
+        reason: "coverage-probe",
+        cacheKey: key,
+        error: asError(err),
+        message: "treated as uncached, so sync may drop the record",
+      });
       return false;
     }
   }
@@ -1857,8 +1896,15 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       try {
         await handle.ready;
         await handle.prefetched;
-      } catch {
-        // swallow — an unreachable head must not surface as an unhandled reject
+      } catch (err) {
+        // Fire-and-forget by contract, so the caller is never told. Without this
+        // record, a prefetch that warmed nothing is indistinguishable from one
+        // that worked.
+        log.warn("video.prefetch_failed", {
+          url,
+          reason: "warm-head",
+          error: asError(err),
+        });
       } finally {
         handle.cancel();
       }
@@ -1915,7 +1961,16 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       );
       try {
         await handle;
-      } catch {
+      } catch (err) {
+        // Reported to the caller only as a failure count, which cannot say that
+        // the manifest itself was the thing that failed.
+        log.warn("video.member_failed", {
+          memberId: "manifest",
+          cacheKey: key,
+          url,
+          reason: "warm-section-manifest",
+          error: asError(err),
+        });
         // A hard failure (e.g. the manifest itself is unreachable) — surface it
         // as a failed member rather than throwing; per-segment failures are
         // already tallied inside getManifest.

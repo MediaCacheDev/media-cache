@@ -169,7 +169,7 @@ export async function createReactNativeCache(
   }
 
   if (config.createStore) {
-    return { backend, store: createBackendCacheStore(backend) };
+    return { backend, store: createBackendCacheStore(backend, backend._log) };
   }
 
   return backend;

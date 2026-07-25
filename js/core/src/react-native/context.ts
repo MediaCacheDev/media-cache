@@ -117,7 +117,7 @@ export function getOrCreateDefaultBackendStore(
 ): CacheStore {
   let store = defaultBackendStores.get(backend);
   if (!store) {
-    store = createBackendCacheStore(backend);
+    store = createBackendCacheStore(backend, backend._log);
     defaultBackendStores.set(backend, store);
   }
   return store;

@@ -1,4 +1,6 @@
 import type { BackendCacheEntry, BackendCacheStats, BackendCacheMetrics } from "./backend.js";
+import { asError } from "../errors.js";
+import { silentLog, type Log } from "../logging/index.js";
 
 /**
  * JSI zero-copy index fast path (Tier 3 of `rn-jsi-index-sharing-plan.md`).
@@ -75,52 +77,54 @@ export function isJSIIndexInstalled(): boolean {
  * the host object, which forwards to the same C++ index the SDK holds. No
  * JS-side copy is retained.
  */
-export function getBoundIndex(instanceId: number | undefined): BoundIndex | null {
+export function getBoundIndex(
+  instanceId: number | undefined,
+  log: Log = silentLog,
+): BoundIndex | null {
   if (instanceId === undefined || instanceId === null) return null;
   const idx = (globalThis as { __mc_index?: IndexHostObject }).__mc_index;
   if (!idx || typeof idx.get !== "function") return null;
+
+  // Every read here degrades to an empty answer, which the UI shows as an empty
+  // cache — indistinguishable from a cache that genuinely holds nothing. These
+  // are synchronous per-render reads and a torn-down host object fails on all of
+  // them, so only the first failure per method is worth a warning.
+  const reported = new Set<string>();
+  function read<T>(method: string, fallback: T, fn: () => T): T {
+    try {
+      return fn();
+    } catch (err) {
+      const first = !reported.has(method);
+      reported.add(method);
+      const record = { method: `index.${method}`, reason: "jsi-read", error: asError(err) };
+      if (first) log.warn("bridge.call_failed", record);
+      else log.debug("bridge.call_failed", record);
+      return fallback;
+    }
+  }
+
   return {
     get size(): number {
-      try {
-        return idx.size(instanceId);
-      } catch {
-        return 0;
-      }
+      return read("size", 0, () => idx.size(instanceId));
     },
     keys(): string[] {
-      try {
-        return idx.keys(instanceId);
-      } catch {
-        return [];
-      }
+      return read("keys", [], () => idx.keys(instanceId));
     },
     get(key: string): BackendCacheEntry | null {
-      try {
-        return idx.get(instanceId, key);
-      } catch {
-        return null;
-      }
+      return read("get", null, () => idx.get(instanceId, key));
     },
     entries(): Array<[string, BackendCacheEntry]> {
-      try {
-        return idx.entries(instanceId);
-      } catch {
-        return [];
-      }
+      return read("entries", [], () => idx.entries(instanceId));
     },
     stats(): BackendCacheStats | null {
-      try {
-        return typeof idx.stats === "function" ? idx.stats(instanceId) : null;
-      } catch {
-        return null;
-      }
+      return read("stats", null, () =>
+        typeof idx.stats === "function" ? idx.stats(instanceId) : null,
+      );
     },
     metrics(): BackendCacheMetrics | null {
-      try {
-        return typeof idx.metrics === "function" ? idx.metrics(instanceId) : null;
-      } catch {
-        return null;
-      }
+      return read("metrics", null, () =>
+        typeof idx.metrics === "function" ? idx.metrics(instanceId) : null,
+      );
     },
   };
 }

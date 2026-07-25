@@ -9,6 +9,7 @@ import type {
   CacheRequestOptions,
   PrefetchItem,
 } from "../types.js";
+import { logOf, type Log } from "../logging/index.js";
 import { createMediaCache } from "../media-cache.js";
 import { VideoMemberStore as CoreVideoMemberStore } from "../video/video-member-store.js";
 import type {
@@ -81,6 +82,11 @@ export class JsBackend implements MediaCacheBackend {
   /** Access the underlying MediaCache for advanced use. */
   get inner(): MediaCache {
     return this._cache;
+  }
+
+  /** @internal */
+  get _log(): Log {
+    return logOf(this._cache);
   }
 
   get(

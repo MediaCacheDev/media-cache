@@ -1,3 +1,5 @@
+import { asError } from "./errors.js";
+import { logOf } from "./logging/index.js";
 import type {
   MediaCache,
   CacheMetrics,
@@ -354,6 +356,7 @@ function entryToStoreEntry(
  * Zero overhead when not created — the cache works in silence without it.
  */
 export function createCacheStore(cache: MediaCache): CacheStore {
+  const log = logOf(cache).child({ plugin: "state-store" });
   const listeners = new Set<() => void>();
   // Per-key listener buckets — populated by `subscribeKey()`. Each event
   // touches only the bucket(s) for the keys it actually affects, so hooks
@@ -517,8 +520,15 @@ export function createCacheStore(cache: MediaCache): CacheStore {
       // Initial hydration touched real entries — wake the per-key
       // listeners that were registered before hydration finished.
       notifyAll();
-    } catch {
-      // list() failure should not break the store
+    } catch (err) {
+      // The store still works, but it starts empty: every already-cached entry
+      // reads as a miss until something touches it, which looks like a cache
+      // that forgot everything.
+      log.warn("index.refresh_failed", {
+        reason: "store-hydration",
+        error: asError(err),
+        message: "the store starts empty, so cached entries read as misses until touched",
+      });
     }
   })();
 
@@ -569,8 +579,11 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   function callListener(listener: () => void): void {
     try {
       listener();
-    } catch {
-      // Listener errors must never break the store
+    } catch (err) {
+      // Isolating the store from a broken subscriber is right, but the
+      // subscriber's own error would otherwise vanish — and a component that
+      // throws on every render update is invisible from the outside.
+      log.error("listener.threw", { reason: "store-subscriber", error: asError(err) });
     }
   }
 

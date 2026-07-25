@@ -1,4 +1,6 @@
 import { deriveVersion, stampSrc } from "./derive-version.js";
+import { asError } from "./errors.js";
+import { silentLog, type Log } from "./logging/index.js";
 import type {
   CacheEvent,
   CacheEventListener,
@@ -47,6 +49,11 @@ interface HandleInit {
    * without a backing cache; `createMediaCache` always supplies it.
    */
   key?: string;
+  /**
+   * The owning cache's log. Optional only because internal tests construct
+   * handles without a backing cache.
+   */
+  log?: Log;
   /**
    * Shared cache emitter; per-handle listeners register through `onForKey`.
    * Optional for the same reason as `key` — when absent, `handle.on(...)`
@@ -156,6 +163,7 @@ export function makeThrottled<T extends CacheEvent>(
  * **Without SW**: `src` starts null, then is set to a blob URL once cached.
  */
 export function createDownloadHandle(init: HandleInit): DownloadHandle {
+  const log = (init.log ?? silentLog).child(init.key ? { cacheKey: init.key } : {});
   const listeners = new Set<HandleChangeListener>();
   // Active per-handle event subscriptions — torn down on settle so we don't
   // accumulate dead listeners on the emitter's per-key index.
@@ -166,7 +174,13 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     if (disposed) return;
     disposed = true;
     for (const off of eventUnsubs) {
-      try { off(); } catch { /* swallow — best-effort cleanup */ }
+      try {
+        off();
+      } catch (err) {
+        // Teardown continues regardless; an unsubscribe that throws leaves a
+        // listener attached, which shows up later as a leak, not as a failure.
+        log.warn("listener.threw", { reason: "handle-unsubscribe", error: asError(err) });
+      }
     }
     eventUnsubs.clear();
   }
@@ -254,8 +268,15 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
           const blob = new Blob([data], { type: contentType });
           resolvedSrc = URL.createObjectURL(blob);
         }
-      } catch {
-        // Fall back to the cache key if blob creation fails
+      } catch (err) {
+        // `src` falls back to the cache key, which most players cannot load —
+        // the caller gets a handle that looks successful and plays nothing.
+        log.warn("storage.read_failed", {
+          reason: "blob-src",
+          cacheKey: result.metadata.key,
+          error: asError(err),
+          message: "falling back to the cache key as `src`, which may not be loadable",
+        });
       }
     }
     // Own whatever blob URL ends up as `src` — created above, or built
@@ -284,8 +305,12 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
             const blob = new Blob([data], { type: contentType });
             newSrc = URL.createObjectURL(blob);
           }
-        } catch {
-          // fall back to freshResult.src
+        } catch (err) {
+          log.warn("storage.read_failed", {
+            reason: "blob-src-revalidated",
+            cacheKey: freshResult.metadata.key,
+            error: asError(err),
+          });
         }
       }
 
@@ -309,8 +334,11 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         error: null,
         entry: freshResult,
       });
-    } catch {
-      // Background revalidation failure is silent — keep showing stale data
+    } catch (err) {
+      // Continuing to show stale data is the point of the strategy, so this is
+      // not a failure for the caller — but it is the only trace that the served
+      // bytes are older than they appear.
+      log.warn("revalidate.failed", { reason: "background", error: asError(err) });
     }
   }
 

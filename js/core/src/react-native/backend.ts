@@ -372,6 +372,14 @@ export interface MediaCacheBackend {
   /** Native cache instance ID (used to share a cache between backend and native views). */
   readonly cacheInstanceId?: number;
 
+  /**
+   * The backend's log, so the store and the JSI index reads it drives report
+   * through the same sink and level as the cache behind them. Absent on
+   * hand-written or mocked backends, which are then silent.
+   * @internal
+   */
+  readonly _log?: import("../logging/index.js").Log;
+
   /** Tear down the backend and release resources. */
   destroy(): Promise<void>;
 }

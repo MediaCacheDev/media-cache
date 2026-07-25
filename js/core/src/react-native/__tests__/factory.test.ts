@@ -243,7 +243,7 @@ describe("createReactNativeCache", () => {
         expect(result).toHaveProperty("backend");
         expect(result).toHaveProperty("store");
         expect((result as any).backend).toBe(web);
-        expect(createBackendCacheStore).toHaveBeenCalledWith(web);
+        expect(createBackendCacheStore).toHaveBeenCalledWith(web, undefined);
       });
     });
 
@@ -264,7 +264,7 @@ describe("createReactNativeCache", () => {
           backends: { web: () => web },
         });
         expect((result as any).backend).toBe(web);
-        expect(createBackendCacheStore).toHaveBeenCalledWith(web);
+        expect(createBackendCacheStore).toHaveBeenCalledWith(web, undefined);
       });
     });
   });

@@ -1,3 +1,5 @@
+import { asError } from "./errors.js";
+import { silentLog, type Log } from "./logging/index.js";
 import type {
   CachedMedia,
   CacheRequestOptions,
@@ -20,7 +22,27 @@ import type {
  * cancel/transform power, and doubled the work on every request.
  */
 export class PluginRunner {
-  constructor(private plugins: MediaCachePlugin[]) {}
+  constructor(
+    private plugins: MediaCachePlugin[],
+    private readonly log: Log = silentLog,
+  ) {}
+
+  /**
+   * Name the plugin behind a thrown hook.
+   *
+   * A hook that throws reaches the app as a bare error from `get()`, with
+   * nothing to say which of its plugins produced it — this record supplies the
+   * plugin and the hook. Whether the throw is then fatal is the caller's
+   * decision, taken per hook below and stated in each one.
+   */
+  private reportHookError(hook: string, plugin: MediaCachePlugin, key: string, err: unknown): void {
+    this.log.error("plugin.hook_failed", {
+      hook,
+      plugin: plugin.name,
+      cacheKey: key,
+      error: asError(err),
+    });
+  }
 
   /**
    * Whether any registered plugin transforms bytes on the write path
@@ -54,7 +76,13 @@ export class PluginRunner {
     const ctx = this.createContext(url, key, options);
     for (const plugin of this.plugins) {
       if (plugin.requestWillStart) {
-        await plugin.requestWillStart(ctx);
+        // Inspection only: a broken observer has no business failing the
+        // request it was merely watching.
+        try {
+          await plugin.requestWillStart(ctx);
+        } catch (err) {
+          this.reportHookError("requestWillStart", plugin, key, err);
+        }
       }
     }
   }
@@ -72,7 +100,14 @@ export class PluginRunner {
     let resolved = key;
     for (const plugin of this.plugins) {
       if (plugin.cacheKeyWillResolve) {
-        resolved = await plugin.cacheKeyWillResolve(ctx, resolved);
+        // Fatal by design: continuing with an untransformed key would read and
+        // write the wrong entry.
+        try {
+          resolved = await plugin.cacheKeyWillResolve(ctx, resolved);
+        } catch (err) {
+          this.reportHookError("cacheKeyWillResolve", plugin, key, err);
+          throw err;
+        }
       }
     }
     return resolved;
@@ -93,7 +128,14 @@ export class PluginRunner {
     let result = data;
     for (const plugin of this.plugins) {
       if (plugin.cacheWillRead) {
-        result = await plugin.cacheWillRead(ctx, result);
+        // Fatal by design: if decryption or verification threw, the untouched
+        // bytes must not be served as if they had passed.
+        try {
+          result = await plugin.cacheWillRead(ctx, result);
+        } catch (err) {
+          this.reportHookError("cacheWillRead", plugin, key, err);
+          throw err;
+        }
       }
     }
     return result;
@@ -114,7 +156,14 @@ export class PluginRunner {
     let result = data;
     for (const plugin of this.plugins) {
       if (plugin.cacheWillWrite) {
-        result = await plugin.cacheWillWrite(ctx, result);
+        // Fatal by design: storing plaintext because the encrypting plugin
+        // threw would be worse than not caching at all.
+        try {
+          result = await plugin.cacheWillWrite(ctx, result);
+        } catch (err) {
+          this.reportHookError("cacheWillWrite", plugin, key, err);
+          throw err;
+        }
       }
     }
     return result;
@@ -132,7 +181,16 @@ export class PluginRunner {
     const ctx = this.createContext(url, key, options);
     for (const plugin of this.plugins) {
       if (plugin.cacheWillEvict) {
-        const allow = await plugin.cacheWillEvict(ctx, key);
+        // A hook that failed to express an opinion is not consent to delete the
+        // entry, so a throw counts as a veto. The caller reports the cache being
+        // left above its budget.
+        let allow: boolean;
+        try {
+          allow = await plugin.cacheWillEvict(ctx, key);
+        } catch (err) {
+          this.reportHookError("cacheWillEvict", plugin, key, err);
+          return false;
+        }
         if (!allow) return false;
       }
     }
@@ -153,8 +211,14 @@ export class PluginRunner {
     const ctx = this.createContext(url, key, options);
     for (const plugin of this.plugins) {
       if (plugin.handlerDidError) {
-        const result = await plugin.handlerDidError(ctx, error);
-        if (result) return result;
+        // This hook exists to recover from an error; letting it throw a second
+        // one would hide the first. Move on and let the original propagate.
+        try {
+          const result = await plugin.handlerDidError(ctx, error);
+          if (result) return result;
+        } catch (err) {
+          this.reportHookError("handlerDidError", plugin, key, err);
+        }
       }
     }
     return null;

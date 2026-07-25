@@ -460,8 +460,8 @@
     {
       "name": "video.prefetch_failed",
       "level": "warn",
-      "fields": ["cacheKey"],
-      "optional": ["error", "errorCode", "reason", "attempt", "maxAttempts", "delayMs", "sessionId"],
+      "fields": ["reason"],
+      "optional": ["cacheKey", "url", "error", "errorCode", "attempt", "maxAttempts", "delayMs", "sessionId"],
       "doc": "A background prefetch pass failed. The next pass will try again, so only the first failure of a session is reported at this level — a repeatedly failing prefetch loop should not fill the log at one record per second."
     },
     {
@@ -516,8 +516,8 @@
     {
       "name": "video.member_failed",
       "level": "warn",
-      "fields": ["sessionId", "memberId"],
-      "optional": ["httpStatus", "error", "errorCode"],
+      "fields": ["memberId"],
+      "optional": ["sessionId", "cacheKey", "url", "reason", "httpStatus", "error", "errorCode"],
       "doc": "An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally."
     },
 

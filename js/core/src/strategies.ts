@@ -22,6 +22,7 @@ import {
   ContentLengthMismatchError,
   MediaCacheError,
   CacheOnlyMissError,
+  asError,
   isAbortError,
 } from "./errors.js";
 
@@ -168,6 +169,7 @@ async function readBodyWithProgress(
   fetcherDeliveredProgress: boolean,
   intervalMs: number,
   minBytes: number,
+  log: Log,
 ): Promise<ArrayBuffer> {
   if (fetcherDeliveredProgress) return response.arrayBuffer();
   if (!emitter.hasListenersFor("downloadProgress", key)) {
@@ -179,7 +181,16 @@ async function readBodyWithProgress(
   let reader: ReadableStreamDefaultReader<Uint8Array>;
   try {
     reader = body.getReader();
-  } catch {
+  } catch (err) {
+    // Without a reader the bytes still arrive, but in one piece — so no progress
+    // events fire for this download and any progress UI stays at zero.
+    log.warn("config.option_downgraded", {
+      field: "onProgress",
+      cacheKey: key,
+      reason: "stream-reader-unavailable",
+      error: asError(err),
+      message: "the body is read in one piece, so no progress events are emitted",
+    });
     return response.arrayBuffer();
   }
 
@@ -597,6 +608,7 @@ async function networkOnly(
         progress?.delivered() ?? false,
         ctx.config.downloadProgressIntervalMs ?? 100,
         ctx.config.downloadProgressMinBytes ?? 0,
+        ctx.log,
       );
     }
     return cachedRead;
@@ -934,6 +946,7 @@ async function doFetchAndStoreLeader(
       progress?.delivered() ?? false,
       ctx.config.downloadProgressIntervalMs ?? 100,
       ctx.config.downloadProgressMinBytes ?? 0,
+      ctx.log,
     );
 
     // Content-Length verification
@@ -1469,8 +1482,14 @@ async function commitStaging(
 async function safeDelete(ctx: StrategyContext, key: string): Promise<void> {
   try {
     await ctx.storage.delete(key);
-  } catch {
-    /* non-fatal — the file may not exist or the FS rejected the unlink */
+  } catch (err) {
+    // Usually there was nothing to delete. When there was, a partial file stays
+    // on disk, counted against the budget but never served.
+    ctx.log.debug("storage.delete_failed", {
+      reason: "partial-cleanup",
+      cacheKey: key,
+      error: asError(err),
+    });
   }
 }
 
