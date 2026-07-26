@@ -428,7 +428,41 @@ data class CacheConfig(
      */
     val cacheProgressIntervalMs: Int = 100,
     val cacheProgressMinBytes: Long = 0,
-    val debug: Boolean = false,
+    /**
+     * How much MediaCache reports. Everything at this severity or above reaches
+     * [logger]; the rest costs an int comparison and is never built.
+     *
+     * Replaces the old `debug` flag, which was accepted and then ignored — it
+     * never reached the native core, so setting it did nothing at all.
+     */
+    val logLevel: LogLevel = LogLevel.WARN,
+    /**
+     * Where records go. Null means nothing is emitted anywhere; set
+     * [MediaCacheLogger.logcat] for a quick look, or your own sink to route
+     * MediaCache into Timber, Crashlytics or Datadog.
+     *
+     * Records from the C++ core arrive here too, so one sink covers the whole
+     * stack. Called from arbitrary threads — see [MediaCacheLogger].
+     */
+    val logger: MediaCacheLogger? = null,
+    /**
+     * Whether `trace` records cross from C++ into [logger].
+     *
+     * Off because trace fires per chunk — thousands per second across
+     * concurrent downloads — and each crossing is a JNI call plus a HashMap.
+     * With it off, trace still reaches logcat, which is where someone debugging
+     * chunk-level behaviour is already looking. Turn it on for a deliberate
+     * deep-debug session.
+     */
+    val forwardTrace: Boolean = false,
+    /**
+     * Strip query strings and credentials from logged URLs.
+     *
+     * On by default because signed URLs are a first-class feature here, and an
+     * unredacted one in a log aggregator is a working credential in a log
+     * aggregator. Turn it off only for local debugging.
+     */
+    val redactUrls: Boolean = true,
     val ignoreServerHeaders: Boolean = false,
     /**
      * stale-if-error (RFC 5861): may an EXPIRED cached entry be served as a
@@ -929,6 +963,13 @@ class MediaCache private constructor(nativePtr: Long) {
     private val nativePtr = nativePtr
     private val connectivityPtr: Long
     private val defaultStrategy: CacheStrategy
+    /**
+     * This SDK's own diagnostics, at the level and sink the config asked for.
+     * The ExoPlayer `DataSource`s and the buffer controller log through the
+     * same instance, so playback behaviour and core behaviour interleave in one
+     * stream rather than arriving in two places.
+     */
+    internal val log: MediaCacheLog
     @Volatile private var destroyed = false
     private var storagePressureReceiver: android.content.BroadcastReceiver? = null
     private var storagePressureReceiverContext: Context? = null
@@ -956,9 +997,10 @@ class MediaCache private constructor(nativePtr: Long) {
     init {
         val data = pendingData.remove(nativePtr)
             ?: throw IllegalStateException("Missing init data for nativePtr=$nativePtr")
-        connectivityPtr = data.first
-        defaultStrategy = CacheStrategy.entries.firstOrNull { it.value == data.second }
+        connectivityPtr = data.connectivityPtr
+        defaultStrategy = CacheStrategy.entries.firstOrNull { it.value == data.defaultStrategy }
             ?: CacheStrategy.CACHE_FIRST
+        log = data.log
     }
 
     @Synchronized
@@ -1341,7 +1383,7 @@ class MediaCache private constructor(nativePtr: Long) {
         return MediaCacheDataSourceFactory(
             nativePtr, downloadMode, strategy,
             options, options?.evictionGranularity, cacheKey
-        )
+        ).also { it.log = log }
     }
 
     /**
@@ -2410,9 +2452,33 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     companion object {
-        private val pendingData = java.util.concurrent.ConcurrentHashMap<Long, Pair<Long, Int>>()
+        private val pendingData = java.util.concurrent.ConcurrentHashMap<Long, InitData>()
+
+        /**
+         * What the constructor needs but cannot be passed through it: the
+         * private constructor takes only the native pointer, because it has to
+         * be produced before the instance exists.
+         */
+        private class InitData(
+            val connectivityPtr: Long,
+            val defaultStrategy: Int,
+            val log: MediaCacheLog,
+        )
+
+        /**
+         * The Kotlin SDK's own logger, built from the same config as the core's
+         * so that both halves obey one level and reach one sink. Null [logger]
+         * means logcat — matching the core, and matching the JS SDK's console
+         * default, so "set a level and look" works with no other setup.
+         */
+        private fun logFor(config: CacheConfig): MediaCacheLog = MediaCacheLog(
+            sink = config.logger ?: MediaCacheLogger.logcat(),
+            threshold = config.logLevel,
+            redactUrls = config.redactUrls,
+        )
 
         private fun initNative(config: CacheConfig): Long {
+            val log = logFor(config)
             // The native transport lane defaults to enabled with
             // `waitForReconnect = true` even when `config.retry` is null, so we
             // seed a ConnectivityObserver unless the caller explicitly opts out.
@@ -2451,7 +2517,8 @@ class MediaCache private constructor(nativePtr: Long) {
                 put("downloadProgressMinBytes", config.downloadProgressMinBytes)
                 put("cacheProgressIntervalMs", config.cacheProgressIntervalMs)
                 put("cacheProgressMinBytes", config.cacheProgressMinBytes)
-                put("debug", config.debug)
+                put("logLevel", config.logLevel.name.lowercase())
+                put("redactUrls", config.redactUrls)
                 put("ignoreServerHeaders", config.ignoreServerHeaders)
                 config.staleIfError?.let { put("staleIfError", it) }
                 put("includeQueryString", config.includeQueryString)
@@ -2529,15 +2596,26 @@ class MediaCache private constructor(nativePtr: Long) {
                 }
             }
 
+            // Null here is meaningful: it tells the core to write to logcat
+            // itself rather than call back into the JVM for every record.
+            val logCallback = config.logger?.let { sink ->
+                NativeBridge.LogCallback { level, event, context ->
+                    val parsed = LogLevel.fromValue(level) ?: LogLevel.INFO
+                    sink.log(parsed, event, context)
+                }
+            }
+
             val ptr = NativeBridge.createCacheFromJson(
                 cfgJson.toString(),
-                OkHttpExecutor(),
+                OkHttpExecutor().also { it.log = log },
                 connPtr,
                 customHandle,
                 pluginHandles,
-                config.resolveSignedUrl
+                config.resolveSignedUrl,
+                logCallback,
+                config.forwardTrace
             )
-            pendingData[ptr] = Pair(connPtr, config.defaultStrategy.value)
+            pendingData[ptr] = InitData(connPtr, config.defaultStrategy.value, log)
             return ptr
         }
 

@@ -1,7 +1,6 @@
 package dev.mediacache
 
 import android.net.Uri
-import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
@@ -10,7 +9,6 @@ import androidx.media3.datasource.DataSpec
 import kotlin.math.max
 import kotlin.math.min
 
-private const val TAG = "MediaCacheDataSource"
 
 /**
  * Create a native streaming session, threading the full per-request option
@@ -70,6 +68,12 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
      */
     private val cacheKey: String? = null
 ) : DataSource.Factory {
+    /**
+     * The owning cache's logger, so playback records interleave with core ones.
+     * Set after construction rather than passed in, because the constructor is
+     * public API and [MediaCacheLog] deliberately is not.
+     */
+    internal var log: MediaCacheLog = MediaCacheLog.SILENT
     @Volatile var activeDataSource: MediaCacheDataSource? = null
         private set
 
@@ -84,6 +88,7 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
     override fun createDataSource(): DataSource {
         val ds = MediaCacheDataSource(nativeCachePtr, downloadMode, cacheStrategy, this,
                                  streamOptions, evictionGranularity, cacheKey)
+        ds.log = log
         activeDataSource = ds
         return ds
     }
@@ -97,7 +102,16 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
             nativeCachePtr, key, url, 1, cacheStrategy, streamOptions, evictionGranularity)
         val rangeEnd = if (totalSize > 0) totalSize else -1L
         NativeBridge.sessionRequestRange(bgSessionPtr, 0, rangeEnd)
-        Log.d(TAG, "background FULL session started for $key [0, $rangeEnd)")
+        log.debug(LogEvents.VIDEO_SESSION_OPENED) {
+            mapOf(
+                LogFields.SESSION_ID to bgSessionPtr.toString(),
+                LogFields.DOWNLOAD_MODE to "full-background",
+                LogFields.CACHE_KEY to key,
+                LogFields.TOTAL_BYTES to totalSize,
+                LogFields.RANGE_START to 0L,
+                LogFields.RANGE_LENGTH to rangeEnd,
+            )
+        }
     }
 
     fun destroyBackgroundSession() {
@@ -110,10 +124,18 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
             // starving the proactive sweep of candidates.
             NativeBridge.sessionAbort(bgSessionPtr)
             NativeBridge.destroySession(bgSessionPtr)
+            val closedSession = bgSessionPtr
+            val closedKey = bgKey
             bgSessionPtr = 0L
             bgKey = ""
             bgTotalSize = 0L
-            Log.d(TAG, "background session destroyed")
+            log.debug(LogEvents.VIDEO_SESSION_CLOSED) {
+                mapOf(
+                    LogFields.SESSION_ID to closedSession.toString(),
+                    LogFields.CACHE_KEY to closedKey,
+                    LogFields.REASON to "background-retired",
+                )
+            }
         }
     }
 }
@@ -131,6 +153,9 @@ class MediaCacheDataSource(
     /** Resolved cache key; when set, overrides the URL as the native cache key. */
     private val explicitKey: String? = null
 ) : BaseDataSource(/* isNetwork= */ true) {
+
+    /** Assigned by the factory; see [MediaCacheDataSourceFactory.log]. */
+    internal var log: MediaCacheLog = MediaCacheLog.SILENT
 
     private var currentKey = ""
     private var currentUrl = ""
@@ -175,17 +200,29 @@ class MediaCacheDataSource(
         val bytesPerMs = fileTotalSize.toDouble() / durationMs
         val computed = (bytesPerMs * windowDurationMs).toLong()
         effectiveWindowBytes = computed.coerceIn(MIN_WINDOW_BYTES, MAX_WINDOW_BYTES)
-        Log.d(TAG, "window updated: ${effectiveWindowBytes / 1024}KB " +
-              "(${windowDurationMs / 1000}s of ${durationMs / 1000}s video, " +
-              "${fileTotalSize / 1024 / 1024}MB total)")
+        log.debug(LogEvents.VIDEO_TEE_RESIZED) {
+            mapOf(
+                LogFields.CACHE_KEY to currentKey,
+                LogFields.BYTES to effectiveWindowBytes,
+                LogFields.TOTAL_BYTES to fileTotalSize,
+                LogFields.DURATION_MS to durationMs,
+                LogFields.REASON to "duration",
+            )
+        }
     }
 
     fun updateWindowFromBitrate(bytesPerMs: Double) {
         if (bytesPerMs <= 0) return
         val computed = (bytesPerMs * windowDurationMs).toLong()
         effectiveWindowBytes = computed.coerceIn(MIN_WINDOW_BYTES, MAX_WINDOW_BYTES)
-        Log.d(TAG, "window updated from bitrate: ${effectiveWindowBytes / 1024}KB " +
-              "(${windowDurationMs / 1000}s @ ${(bytesPerMs * 8000 / 1000).toLong()}kbps)")
+        log.debug(LogEvents.VIDEO_TEE_RESIZED) {
+            mapOf(
+                LogFields.CACHE_KEY to currentKey,
+                LogFields.BYTES to effectiveWindowBytes,
+                LogFields.REASON to "bitrate",
+                LogFields.MESSAGE to "${(bytesPerMs * 8).toLong()} bps estimated",
+            )
+        }
     }
 
     override fun open(dataSpec: DataSpec): Long {
@@ -237,13 +274,28 @@ class MediaCacheDataSource(
                             streamOptions, evictionGranularity)
                         val seekEnd = totalSize
                         NativeBridge.sessionRequestRange(seekSessionPtr, currentOffset, seekEnd)
-                        Log.d(TAG, "open FULL seek-ahead session [$currentOffset, $seekEnd) " +
-                              "while background continues from 0")
+                        log.debug(LogEvents.VIDEO_SESSION_OPENED) {
+                            mapOf(
+                                LogFields.SESSION_ID to seekSessionPtr.toString(),
+                                LogFields.DOWNLOAD_MODE to "full-seek-ahead",
+                                LogFields.CACHE_KEY to currentKey,
+                                LogFields.RANGE_START to currentOffset,
+                                LogFields.RANGE_LENGTH to (seekEnd - currentOffset),
+                            )
+                        }
                     }
                 }
 
                 requestedUpTo = if (totalSize > 0) totalSize else Long.MAX_VALUE
-                Log.d(TAG, "open FULL pos=$currentOffset totalSize=$totalSize")
+                log.debug(LogEvents.VIDEO_SESSION_OPENED) {
+                    mapOf(
+                        LogFields.SESSION_ID to sessionPtr.toString(),
+                        LogFields.DOWNLOAD_MODE to "full",
+                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.TOTAL_BYTES to totalSize,
+                        LogFields.RANGE_START to currentOffset,
+                    )
+                }
             }
             VideoDownloadMode.PROGRESSIVE -> {
                 sessionPtr = createStreamingSessionNative(
@@ -254,8 +306,16 @@ class MediaCacheDataSource(
                 } else {
                     currentOffset + effectiveWindowBytes
                 }
-                Log.d(TAG, "open PROGRESSIVE pos=$currentOffset totalSize=$totalSize " +
-                      "window=[$currentOffset, $windowEnd) windowSize=${effectiveWindowBytes / 1024}KB")
+                log.debug(LogEvents.VIDEO_SESSION_OPENED) {
+                    mapOf(
+                        LogFields.SESSION_ID to sessionPtr.toString(),
+                        LogFields.DOWNLOAD_MODE to "progressive",
+                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.TOTAL_BYTES to totalSize,
+                        LogFields.RANGE_START to currentOffset,
+                        LogFields.RANGE_LENGTH to (windowEnd - currentOffset),
+                    )
+                }
                 NativeBridge.sessionRequestRange(sessionPtr, currentOffset, windowEnd)
                 requestedUpTo = windowEnd
             }
@@ -294,7 +354,18 @@ class MediaCacheDataSource(
                     nativeCachePtr, currentKey, currentOffset, buffer, offset, toRead
                 )
                 if (result > 0 || !opened) break
-                Log.d(TAG, "read timeout at offset=$currentOffset, retrying (paused=$downloadsPaused)")
+                // One of these is a hiccup; a run of them is a visible stall,
+                // which is why the reason distinguishes "waiting for bytes"
+                // from "we stopped asking for them".
+                log.debug(LogEvents.VIDEO_READ_STALLED) {
+                    mapOf(
+                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.RANGE_START to currentOffset,
+                        LogFields.SESSION_ID to sessionPtr.toString(),
+                        LogFields.REASON to
+                            if (downloadsPaused) "downloads-paused" else "awaiting-bytes",
+                    )
+                }
                 refreshTotalSizeIfNeeded()
                 maybeExtendWindow()
             }
@@ -318,7 +389,29 @@ class MediaCacheDataSource(
         }
 
         if (bytesRead <= 0) {
-            Log.d(TAG, "read EOF at offset=$currentOffset remaining=$remainingBytes")
+            // Ending with bytes still owed is a truncated stream, not an end —
+            // the player will simply stop, so the distinction is the whole
+            // diagnostic value here.
+            if (remainingBytes > 0) {
+                log.debug(LogEvents.VIDEO_READ_STALLED) {
+                    mapOf(
+                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.RANGE_START to currentOffset,
+                        LogFields.SESSION_ID to sessionPtr.toString(),
+                        LogFields.REASON to "eof-before-end",
+                        LogFields.BYTES to remainingBytes,
+                    )
+                }
+            } else {
+                log.trace(LogEvents.VIDEO_READ_PROGRESS) {
+                    mapOf(
+                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.RANGE_START to currentOffset,
+                        LogFields.BYTES to 0L,
+                        LogFields.REASON to "eof",
+                    )
+                }
+            }
             return C.RESULT_END_OF_INPUT
         }
 
@@ -327,8 +420,18 @@ class MediaCacheDataSource(
         bytesTransferred(bytesRead)
 
         readCount++
+        // Sampled as well as trace-gated: this loop runs thousands of times per
+        // file, and every hundredth read is enough to see the shape of it.
         if (readCount % 100 == 1) {
-            Log.d(TAG, "read #$readCount offset=$currentOffset bytesRead=$bytesRead remaining=$remainingBytes")
+            log.trace(LogEvents.VIDEO_READ_PROGRESS) {
+                mapOf(
+                    LogFields.CACHE_KEY to currentKey,
+                    LogFields.RANGE_START to currentOffset,
+                    LogFields.BYTES to bytesRead.toLong(),
+                    LogFields.COUNT to readCount,
+                    LogFields.SESSION_ID to sessionPtr.toString(),
+                )
+            }
         }
 
         return bytesRead
@@ -342,7 +445,13 @@ class MediaCacheDataSource(
                 if (remainingBytes == C.LENGTH_UNSET.toLong()) {
                     remainingBytes = totalSize - currentOffset
                 }
-                Log.d(TAG, "totalSize resolved: ${totalSize / 1024 / 1024}MB (offset=$currentOffset remaining=$remainingBytes)")
+                log.debug(LogEvents.VIDEO_PROBE_RESOLVED) {
+                    mapOf(
+                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.TOTAL_BYTES to totalSize,
+                        LogFields.RANGE_START to currentOffset,
+                    )
+                }
                 // Now that we know the total size, update the background session range
                 factory?.let { f ->
                     if (downloadMode == VideoDownloadMode.FULL && f.bgTotalSize <= 0) {
@@ -365,7 +474,14 @@ class MediaCacheDataSource(
                 requestedUpTo + effectiveWindowBytes
             }
             if (newEnd > requestedUpTo) {
-                Log.d(TAG, "extending window [$requestedUpTo, $newEnd)")
+                log.trace(LogEvents.VIDEO_WINDOW_EXTENDED) {
+                    mapOf(
+                        LogFields.SESSION_ID to sessionPtr.toString(),
+                        LogFields.RANGE_START to requestedUpTo,
+                        LogFields.RANGE_LENGTH to (newEnd - requestedUpTo),
+                        LogFields.CACHE_KEY to currentKey,
+                    )
+                }
                 NativeBridge.sessionRequestRange(sessionPtr, requestedUpTo, newEnd)
                 requestedUpTo = newEnd
             }
@@ -375,7 +491,14 @@ class MediaCacheDataSource(
     override fun getUri(): Uri? = if (currentKey.isNotEmpty()) Uri.parse(currentKey) else null
 
     override fun close() {
-        Log.d(TAG, "close key=$currentKey offset=$currentOffset reads=$readCount")
+        log.debug(LogEvents.VIDEO_SESSION_CLOSED) {
+            mapOf(
+                LogFields.SESSION_ID to sessionPtr.toString(),
+                LogFields.CACHE_KEY to currentKey,
+                LogFields.BYTES to currentOffset,
+                LogFields.COUNT to readCount,
+            )
+        }
         if (opened) {
             opened = false
             transferEnded()

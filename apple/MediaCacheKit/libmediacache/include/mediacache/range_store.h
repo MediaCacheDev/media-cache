@@ -343,6 +343,8 @@ private:
     std::string hashKey(const std::string& key) const;
     /** Body of `loadIndex`. Caller must hold `mutex_`. */
     void loadIndexLocked(const std::string& key);
+    /// `persistIndex` without the lock, for callers that already hold it.
+    void persistIndexLocked(const std::string& key);
     /** Lazy cold-start hydration: when `key` has no in-memory coverage yet,
      *  load the persisted record once (marking the attempt with an empty map
      *  so misses don't re-hit the store). Restores streamed/warmed coverage

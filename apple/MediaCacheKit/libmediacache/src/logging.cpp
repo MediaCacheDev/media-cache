@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cstring>
+#include <string>
+#include <vector>
 #include <sstream>
 #include <thread>
 
@@ -13,6 +15,55 @@ namespace {
 // inside this are the norm; the cap exists so `emit` can use the stack, which
 // is what keeps a log call free of allocation.
 constexpr int kMaxFields = 32;
+
+/** Left where a query string was, so a reader can tell stripped from absent. */
+constexpr const char* kStripped = "?\xE2\x80\xA6";  // "?…"
+
+/** `url`, and anything else whose name ends in "url" — `manifestUrl`, `baseURL`. */
+bool isUrlFieldKey(const char* key) noexcept {
+    if (key == nullptr) return false;
+    const size_t n = std::strlen(key);
+    if (n < 3) return false;
+    const char* tail = key + (n - 3);
+    return (tail[0] == 'u' || tail[0] == 'U') && (tail[1] == 'r' || tail[1] == 'R') &&
+           (tail[2] == 'l' || tail[2] == 'L');
+}
+
+/**
+ * Keeps scheme, host and path — enough to identify what was fetched — and drops
+ * everything that authorises fetching it. Mirrors `redactUrl` in the JS core so
+ * the same URL reads the same way in both logs.
+ */
+std::string redactUrlValue(const char* raw) {
+    std::string url(raw);
+
+    // Credentials in userinfo are as sensitive as a signature.
+    const size_t schemeEnd = url.find("://");
+    if (schemeEnd != std::string::npos) {
+        const size_t authorityStart = schemeEnd + 3;
+        size_t authorityEnd = url.find('/', authorityStart);
+        if (authorityEnd == std::string::npos) authorityEnd = url.size();
+        const size_t at = url.rfind('@', authorityEnd);
+        if (at != std::string::npos && at >= authorityStart) {
+            url.erase(authorityStart, at - authorityStart + 1);
+        }
+    }
+
+    // A signed path can appear with or without a scheme, so the query is cut
+    // either way.
+    const size_t query = url.find('?');
+    if (query != std::string::npos) {
+        url.resize(query);
+        url += kStripped;
+    }
+    return url;
+}
+
+/// True when redacting would change anything, so the common case allocates nothing.
+bool needsRedaction(const char* value) noexcept {
+    return value != nullptr && (std::strchr(value, '?') != nullptr ||
+                                std::strchr(value, '@') != nullptr);
+}
 
 }  // namespace
 
@@ -107,6 +158,25 @@ void LogTarget::deliver(int level, const char* event, const Field* fields,
         sink = process().sink_;
     }
     if (!sink || sink->cb == nullptr) return;
+
+    // Redaction happens here, on the last line before the sink, so that every
+    // producer is covered — including call sites written after this and sinks
+    // supplied by the host.
+    std::array<Field, kMaxFields> scrubbed{};
+    std::vector<std::string> owned;
+    if (redactUrls_.load(std::memory_order_relaxed)) {
+        for (int i = 0; i < fieldCount && i < kMaxFields; ++i) {
+            const Field& f = fields[i];
+            if (f.type != MC_FIELD_STR || !isUrlFieldKey(f.key) || !needsRedaction(f.s)) continue;
+            if (owned.empty()) {
+                owned.reserve(static_cast<size_t>(fieldCount));
+                for (int j = 0; j < fieldCount && j < kMaxFields; ++j) scrubbed[j] = fields[j];
+                fields = scrubbed.data();
+            }
+            owned.push_back(redactUrlValue(f.s));
+            scrubbed[i].s = owned.back().c_str();
+        }
+    }
 
     try {
         sink->cb(level, event, fields, fieldCount, sink->userData);

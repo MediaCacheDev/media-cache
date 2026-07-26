@@ -1,4 +1,5 @@
 #include "platform_http_okhttp.h"
+#include "jni_throwable.h"
 #include <vector>
 
 #define LOG_TAG "OkHttpPlatformHttp"
@@ -116,9 +117,10 @@ HttpResponse OkHttpPlatformHttp::execute(const HttpRequest& request) {
     HttpResponse response;
 
     if (env->ExceptionCheck()) {
-        env->ExceptionDescribe();
-        env->ExceptionClear();
-        response.error = "Java exception during HTTP execute";
+        // The detail travels with the result rather than only to logcat: this
+        // string becomes the error the caller sees and the one the retry
+        // machinery classifies on, and "Java exception" classifies as nothing.
+        response.error = "HTTP execute failed: " + mediacache::jni::takePendingException(env);
     } else if (resultArr) {
         jobject statusObj = env->GetObjectArrayElement(resultArr, 0);
         jclass intCls = env->FindClass("java/lang/Integer");
@@ -199,11 +201,10 @@ void OkHttpPlatformHttp::executeStreaming(const HttpRequest& request,
     env->DeleteLocalRef(jHeaders);
 
     if (env->ExceptionCheck()) {
-        env->ExceptionDescribe();
-        env->ExceptionClear();
+        const std::string detail = mediacache::jni::takePendingException(env);
         env->DeleteLocalRef(cls);
         if (onComplete) {
-            onComplete(HttpResponse{0, {}, {}, "Java exception in openStream"});
+            onComplete(HttpResponse{0, {}, {}, "openStream failed: " + detail});
         }
         return;
     }
@@ -267,6 +268,7 @@ void OkHttpPlatformHttp::executeStreaming(const HttpRequest& request,
     }
 
     // 2. Read chunks in a loop — each chunk goes directly to onChunk callback
+    std::string streamError;
     if (response.statusCode == 200 || response.statusCode == 206) {
         jmethodID readMethod = env->GetMethodID(cls, "readChunk", "(JI)[B");
 
@@ -276,8 +278,9 @@ void OkHttpPlatformHttp::executeStreaming(const HttpRequest& request,
                     env->CallObjectMethod(httpExecutor_, readMethod, streamId, (jint)STREAM_CHUNK_SIZE));
 
                 if (env->ExceptionCheck()) {
-                    env->ExceptionDescribe();
-                    env->ExceptionClear();
+                    // A body that stops early otherwise completes as if it had
+                    // finished, and a truncated file gets cached as a whole one.
+                    streamError = "readChunk failed: " + mediacache::jni::takePendingException(env);
                     break;
                 }
 
@@ -309,6 +312,7 @@ void OkHttpPlatformHttp::executeStreaming(const HttpRequest& request,
     env->DeleteLocalRef(cls);
 
     // 4. Complete — response.body stays empty, all data was streamed via onChunk
+    if (!streamError.empty() && response.error.empty()) response.error = streamError;
     if (onComplete) {
         onComplete(response);
     }

@@ -1,3 +1,4 @@
+#include <limits>
 #include <mediacache/range_store.h>
 #include <mediacache/cache_key.h>
 #include <nlohmann/json.hpp>
@@ -514,13 +515,20 @@ std::optional<std::vector<uint8_t>> RangeStore::readRange(
     // through to the readAt-based copy path.
     if (auto mf = mapWholeLocked(key)) {
         if (static_cast<size_t>(start + len) > mf->size()) {
-            // Coverage claims these bytes; the file on disk is shorter. The
-            // caller sees an ordinary miss and refetches, forever.
-            MC_WARN(log_, MC_LOG_EVENT_STORAGE_READ_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+            // Coverage claims bytes past the end of the file, so no read of them
+            // can ever succeed. Returning nullopt alone makes this an ordinary
+            // miss that refetches and then records the same impossible coverage
+            // again. Truncating the map to the file's real length is the repair:
+            // the refetch now has somewhere to land. Same idea as
+            // StrategyEngine::hasCachedDataOrSelfHeal, one level down.
+            const int64_t fileSize = static_cast<int64_t>(mf->size());
+            MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::str(MC_LOG_FIELD_CACHE_KEY, key),
                     log::i64(MC_LOG_FIELD_RANGE_START, start),
                     log::i64(MC_LOG_FIELD_RANGE_LENGTH, len),
-                    log::i64(MC_LOG_FIELD_TOTAL_BYTES, static_cast<int64_t>(mf->size())),
+                    log::i64(MC_LOG_FIELD_TOTAL_BYTES, fileSize),
                     log::reason("coverage-exceeds-file"));
+            indices_[key].remove(fileSize, std::numeric_limits<int64_t>::max());
+            persistIndexLocked(key);
             return std::nullopt;
         }
         return std::vector<uint8_t>(mf->data() + start, mf->data() + start + len);
@@ -972,7 +980,10 @@ void RangeStore::eraseMetadata(const std::string& key, const std::string& name) 
 
 void RangeStore::persistIndex(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
+    persistIndexLocked(key);
+}
 
+void RangeStore::persistIndexLocked(const std::string& key) {
     // Injected coverage store (design §6.5 / p8): route the record into the
     // index instead of a per-key `.index/<hash>.json` file.
     if (indexStore_) {

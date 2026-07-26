@@ -9,6 +9,7 @@
 #include <mediacache/retry_policy_json.h>
 #include <mediacache/config_json.h>
 #include "platform_http_okhttp.h"
+#include "jni_throwable.h"
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
@@ -43,15 +44,275 @@ static mediacache::MediaCache* toCache(jlong ptr) {
 static mediacache::SignedUrlResult callJavaResolver(JavaVM* jvm, jobject resolver,
                                                     const std::string& key);
 
+// ─── Logging bridge ──────────────────────────────────────────────────────────
+//
+// Records are produced on whichever native thread did the work — download
+// workers, the index flusher, eviction, sync, detached prefetch threads — and
+// have to reach a Kotlin object. Two things make that affordable: the level
+// gate lives in C++ (so a disabled record costs one atomic read and never gets
+// here), and each thread attaches to the JVM once rather than once per record.
+
+namespace {
+
+/**
+ * Attaches the calling thread to the JVM on first use and detaches when the
+ * thread exits.
+ *
+ * Attach/detach per record would dominate the cost of logging on a download
+ * worker that emits per chunk. Detaching in the thread_local destructor is what
+ * keeps that safe: a native thread that is never joined still releases its JNI
+ * environment when it ends.
+ */
+class JniThreadEnv {
+public:
+    ~JniThreadEnv() {
+        if (attached_ && g_jvm != nullptr) g_jvm->DetachCurrentThread();
+    }
+
+    JNIEnv* get() {
+        if (g_jvm == nullptr) return nullptr;
+        if (env_ != nullptr) return env_;
+        if (g_jvm->GetEnv(reinterpret_cast<void**>(&env_), JNI_VERSION_1_6) == JNI_EDETACHED) {
+            if (g_jvm->AttachCurrentThread(&env_, nullptr) != JNI_OK) {
+                env_ = nullptr;
+                return nullptr;
+            }
+            attached_ = true;
+        }
+        return env_;
+    }
+
+private:
+    JNIEnv* env_ = nullptr;
+    bool attached_ = false;
+};
+
+/**
+ * Everything the sink needs, owned per cache and freed with it. The class and
+ * method ids are resolved once at registration — looking them up per record
+ * would be several JNI calls before any work happens.
+ */
+struct LogBridge {
+    jobject callback = nullptr;   // global ref to the Kotlin MediaCacheLogger
+    jmethodID logMethod = nullptr;
+    jclass hashMapClass = nullptr;  // global ref
+    jmethodID hashMapInit = nullptr;
+    jmethodID hashMapPut = nullptr;
+    jclass longClass = nullptr;   // global refs, for boxing typed fields
+    jmethodID longValueOf = nullptr;
+    jclass doubleClass = nullptr;
+    jmethodID doubleValueOf = nullptr;
+    jclass booleanClass = nullptr;
+    jmethodID booleanValueOf = nullptr;
+    bool forwardTrace = false;
+
+    void release(JNIEnv* env) {
+        if (callback != nullptr) env->DeleteGlobalRef(callback);
+        if (hashMapClass != nullptr) env->DeleteGlobalRef(hashMapClass);
+        if (longClass != nullptr) env->DeleteGlobalRef(longClass);
+        if (doubleClass != nullptr) env->DeleteGlobalRef(doubleClass);
+        if (booleanClass != nullptr) env->DeleteGlobalRef(booleanClass);
+    }
+};
+
+std::mutex g_logBridgesMutex;
+std::unordered_map<jlong, std::unique_ptr<LogBridge>> g_logBridges;
+
+/** Maps a native level onto logcat's priorities for the no-host-sink case. */
+int androidPriority(int level) {
+    if (level >= MC_LOG_ERROR) return ANDROID_LOG_ERROR;
+    if (level >= MC_LOG_WARN) return ANDROID_LOG_WARN;
+    if (level >= MC_LOG_INFO) return ANDROID_LOG_INFO;
+    if (level >= MC_LOG_DEBUG) return ANDROID_LOG_DEBUG;
+    return ANDROID_LOG_VERBOSE;
+}
+
+/**
+ * The default destination when the host installs no logger: straight to logcat
+ * from the emitting thread, with no JVM involvement at all. This is also the
+ * right default for a native-only consumer, and it costs no bridge traffic.
+ */
+void logcatSink(int level, const char* event, const mc_log_field_t* fields, int count, void*) {
+    std::string line = event != nullptr ? event : "";
+    for (int i = 0; i < count; ++i) {
+        const mc_log_field_t& f = fields[i];
+        line += ' ';
+        line += f.key != nullptr ? f.key : "?";
+        line += '=';
+        switch (f.type) {
+            case MC_FIELD_STR: line += f.s != nullptr ? f.s : ""; break;
+            case MC_FIELD_I64: line += std::to_string(f.i); break;
+            case MC_FIELD_F64: line += std::to_string(f.d); break;
+            case MC_FIELD_BOOL: line += f.i != 0 ? "true" : "false"; break;
+            default: break;
+        }
+    }
+    __android_log_print(androidPriority(level), "MediaCache", "%s", line.c_str());
+}
+
+/**
+ * Forwards one record to the Kotlin logger as a `Map<String, Any?>`.
+ *
+ * Called on arbitrary native threads, so the Kotlin sink must be thread-safe —
+ * documented on `MediaCacheLogger`. A sink that throws is reported and
+ * swallowed rather than left as a pending exception, which would explode at the
+ * next JNI call on this thread, arbitrarily far from the logger that caused it.
+ */
+void kotlinSink(int level, const char* event, const mc_log_field_t* fields, int count,
+                void* userData) {
+    auto* bridge = static_cast<LogBridge*>(userData);
+    if (bridge == nullptr || bridge->callback == nullptr) return;
+
+    // Trace is per-chunk: thousands per second across concurrent downloads, and
+    // every one of them a JNI call plus a HashMap. It stays in logcat unless
+    // somebody deliberately asked for it.
+    if (level <= MC_LOG_TRACE && !bridge->forwardTrace) {
+        logcatSink(level, event, fields, count, nullptr);
+        return;
+    }
+
+    static thread_local JniThreadEnv threadEnv;
+    JNIEnv* env = threadEnv.get();
+    if (env == nullptr) return;
+
+    jobject map = env->NewObject(bridge->hashMapClass, bridge->hashMapInit);
+    if (map == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
+
+    for (int i = 0; i < count; ++i) {
+        const mc_log_field_t& f = fields[i];
+        if (f.key == nullptr) continue;
+        jobject value = nullptr;
+        switch (f.type) {
+            case MC_FIELD_STR:
+                if (f.s != nullptr) value = env->NewStringUTF(f.s);
+                break;
+            case MC_FIELD_I64:
+                value = env->CallStaticObjectMethod(bridge->longClass, bridge->longValueOf,
+                                                    static_cast<jlong>(f.i));
+                break;
+            case MC_FIELD_F64:
+                value = env->CallStaticObjectMethod(bridge->doubleClass, bridge->doubleValueOf,
+                                                    static_cast<jdouble>(f.d));
+                break;
+            case MC_FIELD_BOOL:
+                value = env->CallStaticObjectMethod(bridge->booleanClass, bridge->booleanValueOf,
+                                                    static_cast<jboolean>(f.i != 0));
+                break;
+            default: break;
+        }
+        if (value == nullptr) continue;
+        jstring key = env->NewStringUTF(f.key);
+        jobject previous = env->CallObjectMethod(map, bridge->hashMapPut, key, value);
+        if (previous != nullptr) env->DeleteLocalRef(previous);
+        env->DeleteLocalRef(key);
+        env->DeleteLocalRef(value);
+    }
+
+    jstring jEvent = env->NewStringUTF(event != nullptr ? event : "");
+    env->CallVoidMethod(bridge->callback, bridge->logMethod, level, jEvent, map);
+    if (env->ExceptionCheck()) {
+        // Nowhere to report this but logcat — the thing that would report it is
+        // the sink that just threw.
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        __android_log_print(ANDROID_LOG_WARN, "MediaCache",
+                            "logger threw while handling %s", event != nullptr ? event : "?");
+    }
+    env->DeleteLocalRef(jEvent);
+    env->DeleteLocalRef(map);
+}
+
+/**
+ * Reports a Kotlin listener that threw, rather than dropping what it said.
+ *
+ * The throw still has to be contained — a listener must not abort the emit loop
+ * or leave an exception pending for the next JNI call on this thread — but
+ * containment and silence are different things. A listener that throws on every
+ * event otherwise looks exactly like a cache that never emits any.
+ */
+void reportListenerThrew(JNIEnv* env, mediacache::MediaCache* cache, int eventType) {
+    const std::string detail = mediacache::jni::takePendingException(env);
+    if (detail.empty() || cache == nullptr) return;
+    const auto log = cache->logger();
+    MC_ERROR(log, MC_LOG_EVENT_LISTENER_THREW,
+             mediacache::log::str(MC_LOG_FIELD_EVENT,
+                                  mediacache::eventTypeName(
+                                      static_cast<mediacache::EventType>(eventType))),
+             mediacache::log::str(MC_LOG_FIELD_ERROR, detail.c_str()));
+}
+
+/** Resolves the ids the sink needs, or returns null if the JVM disagrees. */
+std::unique_ptr<LogBridge> makeLogBridge(JNIEnv* env, jobject callback, bool forwardTrace) {
+    auto bridge = std::make_unique<LogBridge>();
+    bridge->forwardTrace = forwardTrace;
+
+    jclass callbackClass = env->GetObjectClass(callback);
+    bridge->logMethod =
+        env->GetMethodID(callbackClass, "onLog", "(ILjava/lang/String;Ljava/util/Map;)V");
+    env->DeleteLocalRef(callbackClass);
+    if (bridge->logMethod == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return nullptr;
+    }
+
+    auto globalClass = [&](const char* name) -> jclass {
+        jclass local = env->FindClass(name);
+        if (local == nullptr) return nullptr;
+        auto global = static_cast<jclass>(env->NewGlobalRef(local));
+        env->DeleteLocalRef(local);
+        return global;
+    };
+    bridge->hashMapClass = globalClass("java/util/HashMap");
+    bridge->longClass = globalClass("java/lang/Long");
+    bridge->doubleClass = globalClass("java/lang/Double");
+    bridge->booleanClass = globalClass("java/lang/Boolean");
+    if (bridge->hashMapClass == nullptr || bridge->longClass == nullptr ||
+        bridge->doubleClass == nullptr || bridge->booleanClass == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        bridge->release(env);
+        return nullptr;
+    }
+
+    bridge->hashMapInit = env->GetMethodID(bridge->hashMapClass, "<init>", "()V");
+    bridge->hashMapPut = env->GetMethodID(bridge->hashMapClass, "put",
+                                          "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
+    bridge->longValueOf =
+        env->GetStaticMethodID(bridge->longClass, "valueOf", "(J)Ljava/lang/Long;");
+    bridge->doubleValueOf =
+        env->GetStaticMethodID(bridge->doubleClass, "valueOf", "(D)Ljava/lang/Double;");
+    bridge->booleanValueOf =
+        env->GetStaticMethodID(bridge->booleanClass, "valueOf", "(Z)Ljava/lang/Boolean;");
+    if (bridge->hashMapInit == nullptr || bridge->hashMapPut == nullptr ||
+        bridge->longValueOf == nullptr || bridge->doubleValueOf == nullptr ||
+        bridge->booleanValueOf == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        bridge->release(env);
+        return nullptr;
+    }
+
+    bridge->callback = env->NewGlobalRef(callback);
+    return bridge;
+}
+
+}  // namespace
+
 extern "C" {
 
 JNIEXPORT jlong JNICALL
 Java_dev_mediacache_NativeBridge_createCacheFromJson(
         JNIEnv* env, jobject, jstring configJson, jobject httpExecutor,
         jlong connectivityPtr, jlong customEvictionPolicyPtr,
-        jlongArray cachePluginPtrs, jobject configResolver) {
+        jlongArray cachePluginPtrs, jobject configResolver, jobject logCallback,
+        jboolean forwardTrace) {
     JavaVM* jvm = nullptr;
     env->GetJavaVM(&jvm);
+    // The sink has to exist before the cache does, or the records explaining a
+    // rejected config have nowhere to go — which is exactly the case where
+    // somebody needs them.
+    if (g_jvm == nullptr) g_jvm = jvm;
 
     // Single shared parser (iOS/Android parity) fills all plain-data + factory
     // fields. The Kotlin bridge serialises its CacheConfig to this JSON; the
@@ -111,13 +372,48 @@ Java_dev_mediacache_NativeBridge_createCacheFromJson(
         };
     }
 
+    // No host logger means the core writes to logcat itself, from the emitting
+    // thread. It is the sane default for a native-only consumer and costs no
+    // bridge traffic at all.
+    std::unique_ptr<LogBridge> logBridge;
+    if (logCallback != nullptr) {
+        logBridge = makeLogBridge(env, logCallback, forwardTrace == JNI_TRUE);
+        if (!logBridge) LOGE("createCacheFromJson: could not bind the logger; using logcat");
+    }
+    if (logBridge) {
+        config.logCallback = &kotlinSink;
+        config.logCallbackUserData = logBridge.get();
+    } else {
+        config.logCallback = &logcatSink;
+    }
+
     auto* cache = new mediacache::MediaCache(config);
-    return reinterpret_cast<jlong>(cache);
+    const auto handle = reinterpret_cast<jlong>(cache);
+    if (logBridge) {
+        std::lock_guard<std::mutex> lock(g_logBridgesMutex);
+        g_logBridges[handle] = std::move(logBridge);
+    }
+    return handle;
 }
 
 JNIEXPORT void JNICALL
-Java_dev_mediacache_NativeBridge_destroyCache(JNIEnv*, jobject, jlong ptr) {
+Java_dev_mediacache_NativeBridge_destroyCache(JNIEnv* env, jobject, jlong ptr) {
+    // The cache goes first: its destructor logs, and its subsystems may log as
+    // they drain, so the sink has to outlive it. Only then are the global refs
+    // released — freeing them earlier would leave the sink holding a dangling
+    // jobject for the length of teardown.
     delete toCache(ptr);
+
+    std::unique_ptr<LogBridge> bridge;
+    {
+        std::lock_guard<std::mutex> lock(g_logBridgesMutex);
+        auto it = g_logBridges.find(ptr);
+        if (it != g_logBridges.end()) {
+            bridge = std::move(it->second);
+            g_logBridges.erase(it);
+        }
+    }
+    if (bridge) bridge->release(env);
 }
 
 JNIEXPORT void JNICALL
@@ -1105,7 +1401,7 @@ Java_dev_mediacache_NativeBridge_onEvent(JNIEnv* env, jobject, jlong ptr,
     }
 
     auto unsub = cache->on(static_cast<mediacache::EventType>(eventType),
-        [globalCallback, method](const mediacache::CacheEvent& event) {
+        [globalCallback, method, cache](const mediacache::CacheEvent& event) {
             JNIEnv* env = nullptr;
             bool attached = false;
             int status = g_jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
@@ -1119,7 +1415,7 @@ Java_dev_mediacache_NativeBridge_onEvent(JNIEnv* env, jobject, jlong ptr,
             env->CallVoidMethod(globalCallback, method,
                 static_cast<jint>(event.type), key,
                 static_cast<jlong>(event.sizeBytes), event.percent);
-            if (env->ExceptionCheck()) env->ExceptionClear();
+            reportListenerThrew(env, cache, static_cast<int>(event.type));
             env->DeleteLocalRef(key);
 
             if (attached) g_jvm->DetachCurrentThread();
@@ -1173,7 +1469,7 @@ Java_dev_mediacache_NativeBridge_onEventKeyed(JNIEnv* env, jobject, jlong ptr,
     }
 
     auto unsub = cache->on(static_cast<mediacache::EventType>(eventType),
-        [globalCallback, method](const mediacache::CacheEvent& event) {
+        [globalCallback, method, cache](const mediacache::CacheEvent& event) {
             JNIEnv* env = nullptr;
             bool attached = false;
             int status = g_jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
@@ -1189,7 +1485,7 @@ Java_dev_mediacache_NativeBridge_onEventKeyed(JNIEnv* env, jobject, jlong ptr,
                 static_cast<jlong>(event.sizeBytes), event.percent,
                 static_cast<jlong>(event.bytesReceived),
                 static_cast<jlong>(event.totalBytes));
-            if (env->ExceptionCheck()) env->ExceptionClear();
+            reportListenerThrew(env, cache, static_cast<int>(event.type));
             env->DeleteLocalRef(key);
 
             if (attached) g_jvm->DetachCurrentThread();
@@ -1261,7 +1557,7 @@ Java_dev_mediacache_NativeBridge_onEventForKey(
     auto unsub = cache->eventEmitter().onForKey(
         static_cast<mediacache::EventType>(eventType),
         keyStr,
-        [globalCallback, method](const mediacache::CacheEvent& event) {
+        [globalCallback, method, cache](const mediacache::CacheEvent& event) {
             JNIEnv* env = nullptr;
             bool attached = false;
             int status = g_jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
@@ -1277,7 +1573,7 @@ Java_dev_mediacache_NativeBridge_onEventForKey(
                 static_cast<jlong>(event.sizeBytes), event.percent,
                 static_cast<jlong>(event.bytesReceived),
                 static_cast<jlong>(event.totalBytes));
-            if (env->ExceptionCheck()) env->ExceptionClear();
+            reportListenerThrew(env, cache, static_cast<int>(event.type));
             env->DeleteLocalRef(key);
 
             if (attached) g_jvm->DetachCurrentThread();
@@ -1340,7 +1636,7 @@ Java_dev_mediacache_NativeBridge_onEventForKeyRanges(
     auto unsub = cache->eventEmitter().onForKey(
         static_cast<mediacache::EventType>(eventType),
         keyStr,
-        [globalCallback, method](const mediacache::CacheEvent& event) {
+        [globalCallback, method, cache](const mediacache::CacheEvent& event) {
             JNIEnv* env = nullptr;
             bool attached = false;
             int status = g_jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
@@ -1369,7 +1665,7 @@ Java_dev_mediacache_NativeBridge_onEventForKeyRanges(
                 static_cast<jlong>(event.sizeBytes), event.percent,
                 static_cast<jlong>(event.bytesReceived),
                 static_cast<jlong>(event.totalBytes), ranges);
-            if (env->ExceptionCheck()) env->ExceptionClear();
+            reportListenerThrew(env, cache, static_cast<int>(event.type));
             env->DeleteLocalRef(key);
             if (ranges) env->DeleteLocalRef(ranges);
 

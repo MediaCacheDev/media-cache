@@ -2,7 +2,6 @@ package dev.mediacache
 
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -25,6 +24,7 @@ class ProgressiveBufferController(
     private val key: String,
 ) {
     private val handler = Handler(Looper.getMainLooper())
+    private val log = cache.log
     @Volatile var isPaused = false
         private set
     private var running = false
@@ -55,7 +55,17 @@ class ProgressiveBufferController(
             isPaused = true
             ds?.downloadsPaused = true
             cache.cancelDownload(key)
-            Log.d(TAG, "paused downloads (player idle)")
+            // Fetching stopping is the kind of thing that looks like a bug from
+            // the outside, so it says who decided and why.
+            log.debug(LogEvents.VIDEO_PLAYBACK_STATE) {
+                mapOf(
+                    LogFields.SESSION_ID to (ds?.activeSessionPtr ?: 0L).toString(),
+                    LogFields.CACHE_KEY to key,
+                    LogFields.REASON to "paused",
+                    LogFields.POSITION_MS to player.currentPosition,
+                    LogFields.MESSAGE to "downloads cancelled while the player sits idle",
+                )
+            }
         } else if (!playerPaused && isPaused) {
             resume()
         }
@@ -73,7 +83,16 @@ class ProgressiveBufferController(
         if (sessionPtr != 0L) {
             val windowEnd = offset + getEffectiveWindowBytes(ds)
             NativeBridge.sessionRequestRange(sessionPtr, offset, windowEnd)
-            Log.d(TAG, "resumed downloads from offset=$offset")
+            log.debug(LogEvents.VIDEO_PLAYBACK_STATE) {
+                mapOf(
+                    LogFields.SESSION_ID to sessionPtr.toString(),
+                    LogFields.CACHE_KEY to key,
+                    LogFields.REASON to "resumed",
+                    LogFields.POSITION_MS to player.currentPosition,
+                    LogFields.RANGE_START to offset,
+                    LogFields.RANGE_LENGTH to (windowEnd - offset),
+                )
+            }
         }
     }
 
@@ -101,7 +120,17 @@ class ProgressiveBufferController(
             val bytesPerMs = bitrateEstimate / 8.0 / 1000.0
             ds.updateWindowFromBitrate(bytesPerMs)
             windowCalibrated = true
-            Log.d(TAG, "calibrated from container bitrate: ${bitrateEstimate / 1000}kbps")
+            // Worth its own record: a window sized from an estimate rather than
+            // a known duration is the first thing to suspect if prefetch is
+            // consistently too small or too eager.
+            log.debug(LogEvents.VIDEO_TEE_RESIZED) {
+                mapOf(
+                    LogFields.CACHE_KEY to key,
+                    LogFields.BYTES to (bytesPerMs * 1000).toLong(),
+                    LogFields.REASON to "container-bitrate",
+                    LogFields.MESSAGE to "$bitrateEstimate bps reported by the container",
+                )
+            }
         }
     }
 
@@ -111,8 +140,15 @@ class ProgressiveBufferController(
         if (capacity > 0) {
             NativeBridge.resizeTee(cache.getNativePtr(), key, capacity)
             teeResized = true
-            Log.d(TAG, "tee resized: ${capacity / 1024}KB for key=$key " +
-                  "(${totalSize / 1024 / 1024}MB, ${(durationMs / 1000).toLong()}s)")
+            log.debug(LogEvents.VIDEO_TEE_RESIZED) {
+                mapOf(
+                    LogFields.CACHE_KEY to key,
+                    LogFields.BYTES to capacity,
+                    LogFields.TOTAL_BYTES to totalSize,
+                    LogFields.DURATION_MS to durationMs.toLong(),
+                    LogFields.REASON to "duration",
+                )
+            }
         }
     }
 
@@ -149,7 +185,6 @@ class ProgressiveBufferController(
     }
 
     companion object {
-        private const val TAG = "ProgressiveBufferCtrl"
         private const val POLL_INTERVAL_MS = 500L
     }
 }

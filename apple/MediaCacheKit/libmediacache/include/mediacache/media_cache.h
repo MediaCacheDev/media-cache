@@ -110,6 +110,9 @@ struct MediaCacheConfig {
      * nothing else tells the two apart in a log. Defaults to `cache-<n>`.
      */
     std::string name;
+    /// Strip query strings and userinfo from logged URLs (design §9). Off only
+    /// for local debugging — we cache signed URLs.
+    bool redactUrls = true;
     bool ignoreServerHeaders = false;
     /**
      * stale-if-error (RFC 5861): may an EXPIRED entry be served as a last

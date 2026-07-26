@@ -152,6 +152,10 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_VIDEO_SESSION_CLOSED "video.session_closed"
 /* The prefetch window advanced. Hot path; trace-gated. */
 #define MC_LOG_EVENT_VIDEO_WINDOW_EXTENDED "video.window_extended"
+/* A player read found no bytes at its offset and went round again, or ended early. The usual cause is the download not keeping up with playback, so a run of these is the signature of a stall the user can see. */
+#define MC_LOG_EVENT_VIDEO_READ_STALLED "video.read_stalled"
+/* Periodic progress of a player read loop. Hot path; sampled and trace-gated. */
+#define MC_LOG_EVENT_VIDEO_READ_PROGRESS "video.read_progress"
 /* A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured. */
 #define MC_LOG_EVENT_VIDEO_TEE_RESIZED "video.tee_resized"
 /* The opening probe settled the asset's size and range support. `reason` says where the answer came from — 'cache' when a stored sidecar avoided a network round-trip, 'network' after a HEAD, 'cache-only' when probing was skipped entirely. */

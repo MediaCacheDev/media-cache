@@ -1,6 +1,5 @@
 package dev.mediacache
 
-import android.util.Log
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -11,6 +10,14 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 class OkHttpExecutor {
+    /**
+     * Set by the cache that owns this executor. A property rather than a
+     * constructor parameter because the constructor is called from other
+     * modules — the Flutter plugin among them — and [MediaCacheLog] is
+     * internal.
+     */
+    internal var log: MediaCacheLog = MediaCacheLog.SILENT
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -104,7 +111,15 @@ class OkHttpExecutor {
             // aborts this stream mid-read. Surfaced to the native streaming loop
             // as an empty chunk (end-of-stream), which unblocks the parked
             // blocking get() so teardown's drain barrier can proceed.
-            Log.w(TAG, "readChunk error for stream $streamId: ${e.message}")
+            // Reported as end-of-stream to the native loop, so without this
+            // record a cancelled read and a genuinely finished body look
+            // identical from every other vantage point.
+            log.warn(LogEvents.DOWNLOAD_FAILED) {
+                mapOf(
+                    LogFields.ERROR to (e.message ?: e.javaClass.simpleName),
+                    LogFields.REASON to "stream-read-failed",
+                )
+            }
             ByteArray(0)
         }
     }
@@ -157,7 +172,4 @@ class OkHttpExecutor {
         return map
     }
 
-    companion object {
-        private const val TAG = "OkHttpExecutor"
-    }
 }

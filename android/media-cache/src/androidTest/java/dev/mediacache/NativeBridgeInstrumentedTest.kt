@@ -36,7 +36,7 @@ class NativeBridgeInstrumentedTest {
             put("evictionPolicy", "decay")
         }.toString()
         return NativeBridge.createCacheFromJson(
-            json, OkHttpExecutor(), 0L, 0L, LongArray(0), null
+            json, OkHttpExecutor(), 0L, 0L, LongArray(0), null, null, false
         )
     }
 
@@ -293,7 +293,7 @@ class NativeBridgeInstrumentedTest {
             put("evictionPolicy", "decay")
         }.toString()
         val ptr = NativeBridge.createCacheFromJson(
-            json, OkHttpExecutor(), 0L, 0L, longArrayOf(0L, 0L, 0L), null
+            json, OkHttpExecutor(), 0L, 0L, longArrayOf(0L, 0L, 0L), null, null, false
         )
         assertTrue(ptr != 0L)
         NativeBridge.destroyCache(ptr)

@@ -431,6 +431,20 @@
       "doc": "The prefetch window advanced. Hot path; trace-gated."
     },
     {
+      "name": "video.read_stalled",
+      "level": "debug",
+      "fields": ["cacheKey", "rangeStart"],
+      "optional": ["sessionId", "reason", "durationMs"],
+      "doc": "A player read found no bytes at its offset and went round again, or ended early. The usual cause is the download not keeping up with playback, so a run of these is the signature of a stall the user can see."
+    },
+    {
+      "name": "video.read_progress",
+      "level": "trace",
+      "fields": ["cacheKey", "rangeStart", "bytes"],
+      "optional": ["sessionId", "count", "reason", "totalBytes"],
+      "doc": "Periodic progress of a player read loop. Hot path; sampled and trace-gated."
+    },
+    {
       "name": "video.tee_resized",
       "level": "debug",
       "fields": ["cacheKey", "bytes"],

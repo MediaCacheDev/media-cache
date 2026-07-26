@@ -21,6 +21,7 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import dev.mediacache.CacheConfig
+import dev.mediacache.LogLevel
 import dev.mediacache.MediaCacheDataSourceFactory
 import dev.mediacache.CacheStrategy
 import dev.mediacache.CachedMedia
@@ -169,6 +170,19 @@ class MediaCachePlugin : Plugin() {
         merged.remove("android")
 
         return merged
+    }
+
+    /**
+     * `logLevel` from the JS config, falling back to the legacy `debug` flag
+     * which predates levels and meant "be verbose".
+     */
+    private fun resolveLogLevel(config: JSObject): LogLevel {
+        val named = config.optString("logLevel", "")
+        if (named.isNotEmpty()) {
+            LogLevel.entries.firstOrNull { it.name.equals(named, ignoreCase = true) }
+                ?.let { return it }
+        }
+        return if (config.optBoolean("debug", false)) LogLevel.DEBUG else LogLevel.WARN
     }
 
     private fun copyAllKeys(src: JSObject, dst: JSObject) {
@@ -377,7 +391,7 @@ class MediaCachePlugin : Plugin() {
             downloadProgressMinBytes = config.optLong("downloadProgressMinBytes", 0),
             cacheProgressIntervalMs = config.optInt("cacheProgressIntervalMs", 100),
             cacheProgressMinBytes = config.optLong("cacheProgressMinBytes", 0),
-            debug = config.optBoolean("debug", false),
+            logLevel = resolveLogLevel(config),
             retry = retryConfig,
             evictionPolicy = evictionPolicy,
             proactiveSweep = proactiveSweep,

@@ -296,6 +296,7 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     cfg.logCallback = c->log_callback;
     cfg.logCallbackUserData = c->log_user_data;
     if (c->name) cfg.name = c->name;
+    cfg.redactUrls = (c->log_raw_urls == 0);
     cfg.ignoreServerHeaders = c->ignore_server_headers != 0;
     if (c->http) {
         auto* ptr = static_cast<std::shared_ptr<PlatformHttp>*>(c->http);

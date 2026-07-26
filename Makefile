@@ -140,7 +140,7 @@ QUIET := scripts/quiet-build.sh
         ensure-android-emulator ensure-ios-simulator \
         start-test-server stop-test-server fixtures \
         sync-cpp verify-tester-plugins \
-        gen-log-vocabulary check-log-vocabulary \
+        gen-log-vocabulary check-log-vocabulary check-log-sinks \
         build-aar build-xcframework build-sdks \
         publish publish-spm publish-pods publish-maven publish-npm publish-pub bump-versions \
         publish-local publish-local-npm publish-local-pub \
@@ -333,6 +333,14 @@ gen-log-vocabulary:
 
 check-log-vocabulary:
 	@node scripts/gen-log-vocabulary.mjs --check
+
+# Keeps the native SDKs off the platform loggers. A raw `Log.d` bypasses the
+# host's sink and the level, which is the whole thing this design exists to
+# prevent — and it is the kind of line that arrives back one PR at a time.
+# Swift/Dart join this as their phases land.
+check-log-sinks:
+	@fail=0; 	hits="$$(grep -rln 'android\.util\.Log' android/media-cache/src/main --include='*.kt' \
+		| grep -v 'MediaCacheLogger.kt' || true)"; 	if [ -n "$$hits" ]; then 		echo "❌ android.util.Log used outside the sink:"; echo "$$hits"; fail=1; 	fi; 	if [ $$fail -eq 0 ]; then echo "✅ log sinks clean"; fi; 	exit $$fail
 
 # ── Sync C++ sources to all SDK targets ──────────────────────
 

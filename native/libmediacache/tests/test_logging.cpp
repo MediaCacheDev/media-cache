@@ -120,6 +120,110 @@ std::string tempDir(const std::string& name) {
 
 }  // namespace
 
+// ── Redaction (design §9) ───────────────────────────────────────────────────
+
+TEST(LoggingRedaction, SignedUrlsLoseTheirSignatureBeforeTheSink) {
+    Recorder recorder;
+    log::LogTarget target;
+    target.setSink(&Recorder::callback, &recorder);
+    target.setLevel(MC_LOG_TRACE);
+    log::Logger logger(std::shared_ptr<log::LogTarget>(&target, [](log::LogTarget*) {}));
+
+    MC_WARN(logger, MC_LOG_EVENT_DOWNLOAD_FAILED,
+            log::str(MC_LOG_FIELD_URL,
+                     "https://cdn.example.com/v/a.mp4?X-Amz-Signature=deadbeef&X-Amz-Expires=900"));
+
+    Record r;
+    ASSERT_TRUE(recorder.find(MC_LOG_EVENT_DOWNLOAD_FAILED, &r));
+    // Enough left to know what was fetched, nothing left that authorises it.
+    EXPECT_EQ(r.field("url"), "https://cdn.example.com/v/a.mp4?\xE2\x80\xA6");
+    EXPECT_EQ(r.field("url").find("deadbeef"), std::string::npos);
+}
+
+TEST(LoggingRedaction, CredentialsInUserinfoGoToo) {
+    Recorder recorder;
+    log::LogTarget target;
+    target.setSink(&Recorder::callback, &recorder);
+    target.setLevel(MC_LOG_TRACE);
+    log::Logger logger(std::shared_ptr<log::LogTarget>(&target, [](log::LogTarget*) {}));
+
+    MC_WARN(logger, MC_LOG_EVENT_DOWNLOAD_FAILED,
+            log::str(MC_LOG_FIELD_URL, "https://user:hunter2@cdn.example.com/v/a.mp4"));
+
+    Record r;
+    ASSERT_TRUE(recorder.find(MC_LOG_EVENT_DOWNLOAD_FAILED, &r));
+    EXPECT_EQ(r.field("url"), "https://cdn.example.com/v/a.mp4");
+}
+
+TEST(LoggingRedaction, PlainUrlsAndNonUrlFieldsAreUntouched) {
+    Recorder recorder;
+    log::LogTarget target;
+    target.setSink(&Recorder::callback, &recorder);
+    target.setLevel(MC_LOG_TRACE);
+    log::Logger logger(std::shared_ptr<log::LogTarget>(&target, [](log::LogTarget*) {}));
+
+    // A cache key may legitimately contain '?' and is app-authored, so the
+    // redactor must key off the field name rather than the content.
+    MC_WARN(logger, MC_LOG_EVENT_DOWNLOAD_FAILED,
+            log::str(MC_LOG_FIELD_URL, "https://cdn.example.com/v/a.mp4"),
+            log::str(MC_LOG_FIELD_CACHE_KEY, "video?id=7"));
+
+    Record r;
+    ASSERT_TRUE(recorder.find(MC_LOG_EVENT_DOWNLOAD_FAILED, &r));
+    EXPECT_EQ(r.field("url"), "https://cdn.example.com/v/a.mp4");
+    EXPECT_EQ(r.field("cacheKey"), "video?id=7");
+}
+
+TEST(LoggingRedaction, ASignedUrlUsedAsACacheKeyIsRedactedToo) {
+    Recorder recorder;
+    log::LogTarget target;
+    target.setSink(&Recorder::callback, &recorder);
+    target.setLevel(MC_LOG_TRACE);
+    log::Logger logger(std::shared_ptr<log::LogTarget>(&target, [](log::LogTarget*) {}));
+
+    // The default cache key is the request URL, so the first signed request
+    // would otherwise leak its signature in a field not called "url".
+    MC_WARN(logger, MC_LOG_EVENT_DOWNLOAD_FAILED,
+            log::str(MC_LOG_FIELD_CACHE_KEY,
+                     "https://cdn.example.com/v/a.mp4?X-Amz-Signature=deadbeef"));
+
+    Record r;
+    ASSERT_TRUE(recorder.find(MC_LOG_EVENT_DOWNLOAD_FAILED, &r));
+    EXPECT_EQ(r.field("cacheKey"), "https://cdn.example.com/v/a.mp4?\xE2\x80\xA6");
+}
+
+TEST(LoggingRedaction, CanBeTurnedOffForLocalDebugging) {
+    Recorder recorder;
+    log::LogTarget target;
+    target.setSink(&Recorder::callback, &recorder);
+    target.setLevel(MC_LOG_TRACE);
+    target.setRedactUrls(false);
+    log::Logger logger(std::shared_ptr<log::LogTarget>(&target, [](log::LogTarget*) {}));
+
+    MC_WARN(logger, MC_LOG_EVENT_DOWNLOAD_FAILED,
+            log::str(MC_LOG_FIELD_URL, "https://cdn.example.com/a.mp4?sig=abc"));
+
+    Record r;
+    ASSERT_TRUE(recorder.find(MC_LOG_EVENT_DOWNLOAD_FAILED, &r));
+    EXPECT_EQ(r.field("url"), "https://cdn.example.com/a.mp4?sig=abc");
+}
+
+TEST(LoggingRedaction, IsOnByDefaultForACacheThatNeverAsked) {
+    Recorder recorder;
+    auto dir = tempDir("redaction-default");
+    MediaCacheConfig cfg;
+    cfg.basePath = dir;
+    cfg.logLevel = MC_LOG_TRACE;
+    cfg.logCallback = &Recorder::callback;
+    cfg.logCallbackUserData = &recorder;
+    MediaCache cache(cfg);
+
+    // The property that matters is the default, not the toggle: nobody
+    // configuring nothing should be able to leak a signature.
+    EXPECT_TRUE(cache.logTarget()->redactUrls());
+    std::filesystem::remove_all(dir);
+}
+
 // ── Levels ──────────────────────────────────────────────────────────────────
 
 TEST(Logging, LevelNamesRoundTrip) {

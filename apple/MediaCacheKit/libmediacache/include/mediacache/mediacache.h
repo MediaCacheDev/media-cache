@@ -84,6 +84,7 @@ typedef struct {
     mc_log_callback_t log_callback; // where records go; NULL = process-wide sink
     void* log_user_data;          // passed back to log_callback
     const char* name;             // names this instance in every record's cacheId
+    int log_raw_urls;             // 0 = redact logged URLs (default); 1 = log them raw
     int ignore_server_headers;    // boolean – ignore Cache-Control/Expires globally
     void* http;                   // shared_ptr<PlatformHttp>* or NULL
     const char* retry_config_json; // RetryPolicy JSON; NULL = engine defaults

@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
         cache = MediaCache(CacheConfig(
             basePath = cacheDir.resolve("mediacache").absolutePath,
             maxSizeBytes = 100L * 1024 * 1024,
-            debug = true,
+            logLevel = LogLevel.DEBUG,
         ))
         val cacheInstance = cache!!
         setContent {

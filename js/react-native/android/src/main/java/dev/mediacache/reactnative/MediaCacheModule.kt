@@ -12,6 +12,7 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import dev.mediacache.ByteRange
 import dev.mediacache.CacheConfig
 import dev.mediacache.CacheStrategy
+import dev.mediacache.LogLevel
 import dev.mediacache.DecayEvictionConfig
 import dev.mediacache.DecayEvictionPolicy
 import dev.mediacache.DownloadPriority
@@ -200,7 +201,15 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     config.getInt("cacheProgressIntervalMs") else 100
                 val cacheProgressMinBytes = if (config.hasKey("cacheProgressMinBytes"))
                     config.getDouble("cacheProgressMinBytes").toLong() else 0L
-                val debug = config.hasKey("debug") && config.getBoolean("debug")
+                val logLevel = when {
+                    config.hasKey("logLevel") ->
+                        LogLevel.entries.firstOrNull {
+                            it.name.equals(config.getString("logLevel"), ignoreCase = true)
+                        } ?: LogLevel.WARN
+                    // Legacy: `debug: true` predates levels and meant "verbose".
+                    config.hasKey("debug") && config.getBoolean("debug") -> LogLevel.DEBUG
+                    else -> LogLevel.WARN
+                }
                 val ignoreServerHeaders = config.hasKey("ignoreServerHeaders") && config.getBoolean("ignoreServerHeaders")
                 val includeQueryString = if (config.hasKey("includeQueryString")) config.getBoolean("includeQueryString") else true
                 // Stale-if-error window (C-ABI encoding: -1 unlimited / 0 never / >0 s).
@@ -377,7 +386,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     downloadProgressMinBytes = downloadProgressMinBytes,
                     cacheProgressIntervalMs = cacheProgressIntervalMs,
                     cacheProgressMinBytes = cacheProgressMinBytes,
-                    debug = debug,
+                    logLevel = logLevel,
                     ignoreServerHeaders = ignoreServerHeaders,
                     retry = retryConfig,
                     evictionPolicy = evictionPolicy,

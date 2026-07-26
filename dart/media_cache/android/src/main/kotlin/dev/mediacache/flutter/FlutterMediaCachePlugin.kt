@@ -716,7 +716,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
         val configJson = org.json.JSONObject(cfgMap as Map<*, *>).toString()
         val cachePtr = NativeBridge.createCacheFromJson(
-            configJson, OkHttpExecutor(), connectivityPtr, 0L, LongArray(0), null
+            configJson, OkHttpExecutor(), connectivityPtr, 0L, LongArray(0), null, null, false
         )
 
         // Event-driven storage-pressure trigger (design §4): only Android has

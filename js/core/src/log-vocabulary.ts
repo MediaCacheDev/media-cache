@@ -71,6 +71,8 @@ export type LogEventName =
   | "video.session_opened"
   | "video.session_closed"
   | "video.window_extended"
+  | "video.read_stalled"
+  | "video.read_progress"
   | "video.tee_resized"
   | "video.probe_resolved"
   | "video.moov_resolved"
@@ -193,6 +195,10 @@ export const LogEvent = {
   videoSessionClosed: "video.session_closed",
   /** The prefetch window advanced. Hot path; trace-gated. */
   videoWindowExtended: "video.window_extended",
+  /** A player read found no bytes at its offset and went round again, or ended early. The usual cause is the download not keeping up with playback, so a run of these is the signature of a stall the user can see. */
+  videoReadStalled: "video.read_stalled",
+  /** Periodic progress of a player read loop. Hot path; sampled and trace-gated. */
+  videoReadProgress: "video.read_progress",
   /** A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured. */
   videoTeeResized: "video.tee_resized",
   /** The opening probe settled the asset's size and range support. `reason` says where the answer came from — 'cache' when a stored sidecar avoided a network round-trip, 'network' after a HEAD, 'cache-only' when probing was skipped entirely. */
@@ -281,6 +287,8 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "video.session_opened": "debug",
   "video.session_closed": "debug",
   "video.window_extended": "trace",
+  "video.read_stalled": "debug",
+  "video.read_progress": "trace",
   "video.tee_resized": "debug",
   "video.probe_resolved": "debug",
   "video.moov_resolved": "debug",

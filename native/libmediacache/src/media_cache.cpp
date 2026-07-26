@@ -219,6 +219,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     // report it.
     logTarget_ = std::make_shared<log::LogTarget>();
     logTarget_->setLevel(config.logLevel);
+    logTarget_->setRedactUrls(config.redactUrls);
     if (config.logCallback != nullptr) {
         logTarget_->setSink(config.logCallback, config.logCallbackUserData);
     }

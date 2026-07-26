@@ -130,6 +130,20 @@ public:
 
     bool enabled(int level) const noexcept;
 
+    /**
+     * Strips the query string and any userinfo from URL-shaped fields before
+     * they reach the sink (design §9). On by default and applied here rather
+     * than at the call sites, so a third-party sink cannot receive an
+     * unredacted URL and a new call site cannot forget.
+     *
+     * Turn it off only for local debugging: we cache *signed* URLs, so raw
+     * URLs in a log aggregator are S3 signatures in a log aggregator.
+     */
+    void setRedactUrls(bool redact) noexcept {
+        redactUrls_.store(redact, std::memory_order_relaxed);
+    }
+    bool redactUrls() const noexcept { return redactUrls_.load(std::memory_order_relaxed); }
+
     /** Delivers one record. Called only after `enabled()` has said yes. */
     void deliver(int level, const char* event, const Field* fields, int fieldCount) const noexcept;
 
@@ -148,6 +162,8 @@ private:
     // Mirrors `sink_ != nullptr` so `enabled()` never takes the mutex. A stale
     // read costs one wasted record's worth of field building, never a crash.
     std::atomic<bool> hasSink_{false};
+    // Fail-safe default: a target nobody configured still redacts.
+    std::atomic<bool> redactUrls_{true};
     // A sink that throws is reported nowhere — there is nothing left to report
     // it to — so it is recorded here instead, for tests and for anyone
     // wondering why their records stopped.

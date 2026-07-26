@@ -250,6 +250,16 @@ describe("createRedactor", () => {
     });
   });
 
+  it("redacts a signed url used as a cache key", () => {
+    const redact = createRedactor(true);
+
+    // The default cache key is the request URL, so a name-based rule alone
+    // would leak the signature on the first signed request.
+    const out = redact({ cacheKey: "https://x.com/a.mp4?X-Amz-Signature=deadbeef" });
+
+    expect(out).toEqual({ cacheKey: "https://x.com/a.mp4?…" });
+  });
+
   it("leaves non-url fields alone, including similarly named ones", () => {
     const redact = createRedactor(true);
 

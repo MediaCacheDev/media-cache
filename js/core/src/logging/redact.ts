@@ -61,6 +61,22 @@ function isUrlField(key: string): boolean {
   return key.length >= 3 && key.slice(-3).toLowerCase() === "url";
 }
 
+/**
+ * Whether a field carries something worth stripping.
+ *
+ * A signature does not only travel in fields called "url": the default cache
+ * key *is* the request URL, query string included, so a name-based rule alone
+ * leaks it in `cacheKey` on the first signed request. Any value shaped like an
+ * absolute URL is therefore treated as one, whatever the field is called.
+ *
+ * An app-authored key like `video?id=7` has no scheme and is left alone —
+ * mangling it would cost correlation and buy no safety.
+ */
+function needsRedaction(key: string, value: string): boolean {
+  if (!value.includes("?") && !value.includes("@")) return false;
+  return isUrlField(key) || value.includes("://");
+}
+
 export type Redactor = (context?: LogContext) => LogContext | undefined;
 
 /**
@@ -81,7 +97,7 @@ export function createRedactor(enabled: boolean): Redactor {
     let copy: LogContext | undefined;
     for (const key of Object.keys(context)) {
       const value = context[key];
-      if (typeof value === "string" && isUrlField(key)) {
+      if (typeof value === "string" && needsRedaction(key, value)) {
         const redacted = redactUrl(value);
         if (redacted !== value) (copy ??= { ...context })[key] = redacted;
       } else if (key === "headers" && value && typeof value === "object") {

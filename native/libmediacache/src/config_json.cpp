@@ -171,6 +171,7 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
     out.name = jStr(j, "name", out.name);
     out.ignoreServerHeaders = jBool(j, "ignoreServerHeaders", out.ignoreServerHeaders);
     out.includeQueryString = jBool(j, "includeQueryString", out.includeQueryString);
+    out.redactUrls = jBool(j, "redactUrls", out.redactUrls);
 
     // stale-if-error: boolean (true = unlimited, false = never) or a number of
     // seconds past expiry. Engine encoding: -1 unlimited / 0 never / >0 window.

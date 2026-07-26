@@ -64,6 +64,14 @@ object NativeBridge {
      *   - [cachePluginPtrs]          in-process `shared_ptr<CachePlugin>*` handles
      *                                (ownership transfers to native; 0 skipped).
      *   - [resolver]                 a [SignedUrlResolver] callback (null = none).
+     *   - [logCallback]              a [LogCallback] the core hands records to.
+     *                                Null routes them to logcat instead, which
+     *                                is the default for a host that installs no
+     *                                logger. Passed at construction rather than
+     *                                registered afterwards so that records from
+     *                                construction itself — including a rejected
+     *                                config — have somewhere to go.
+     *   - [forwardTrace]             whether trace records cross the bridge.
      * Returns 0 if [configJson] is not a parseable object.
      */
     external fun createCacheFromJson(
@@ -72,8 +80,24 @@ object NativeBridge {
         connectivityPtr: Long,
         customEvictionPolicyPtr: Long,
         cachePluginPtrs: LongArray,
-        resolver: Any?
+        resolver: Any?,
+        logCallback: LogCallback?,
+        forwardTrace: Boolean
     ): Long
+
+    /**
+     * Receives one structured record from the C++ core.
+     *
+     * Separate from [MediaCacheLogger] because JNI needs a stable method
+     * signature and an int level: the enum lookup and the public contract stay
+     * on the Kotlin side of this boundary.
+     *
+     * Called on arbitrary native threads — download workers, the index flusher,
+     * eviction, sync — never on the main thread.
+     */
+    public fun interface LogCallback {
+        public fun onLog(level: Int, event: String, context: Map<String, Any?>)
+    }
     external fun destroyCache(ptr: Long)
 
     external fun flushIndex(ptr: Long)
