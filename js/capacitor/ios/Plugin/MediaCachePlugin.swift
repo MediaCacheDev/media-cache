@@ -343,7 +343,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             downloadProgressMinBytes: config["downloadProgressMinBytes"] as? Int64 ?? 0,
             cacheProgressIntervalMs: config["cacheProgressIntervalMs"] as? Int ?? 100,
             cacheProgressMinBytes: config["cacheProgressMinBytes"] as? Int64 ?? 0,
-            debug: config["debug"] as? Bool ?? false,
+            logLevel: Self.resolveLogLevel(config),
             retry: retry,
             evictionPolicy: evictionPolicy,
             proactiveSweep: proactiveSweep,
@@ -1983,6 +1983,20 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         case "manifest": return .manifest
         case "key": return .key
         default: return .segment
+        }
+    }
+
+    /// `logLevel` as the JS layer sends it, falling back to the retired
+    /// `debug: true` so an app that has not migrated still gets its records.
+    private static func resolveLogLevel(_ config: [String: Any]) -> MediaCacheKit.LogLevel {
+        switch (config["logLevel"] as? String)?.lowercased() {
+        case "trace": return .trace
+        case "debug": return .debug
+        case "info": return .info
+        case "warn": return .warn
+        case "error": return .error
+        case "silent": return .silent
+        default: return (config["debug"] as? Bool ?? false) ? .debug : .warn
         }
     }
 

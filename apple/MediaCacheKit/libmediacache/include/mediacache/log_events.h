@@ -184,8 +184,16 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_VIDEO_APPEND_FAILED "video.append_failed"
 /* An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally. */
 #define MC_LOG_EVENT_VIDEO_MEMBER_FAILED "video.member_failed"
+/* A local HLS proxy bound a loopback port and is serving rewritten playlists. Info rather than debug because the port is what a player connects to, and a wrong or absent one explains an otherwise mystifying playback failure. */
+#define MC_LOG_EVENT_VIDEO_PROXY_STARTED "video.proxy_started"
+/* The local HLS proxy released its port; no player is using it any more. */
+#define MC_LOG_EVENT_VIDEO_PROXY_STOPPED "video.proxy_stopped"
+/* The local HLS proxy could not bind or its listener failed. HLS playback cannot start, so this is the record that explains it. */
+#define MC_LOG_EVENT_VIDEO_PROXY_FAILED "video.proxy_failed"
 /* A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer. */
 #define MC_LOG_EVENT_API_MISUSE "api.misuse"
+/* A public entry point failed somewhere it cannot return the error to the caller — a callback-based binding whose callback will now never fire, or a fire-and-forget schedule that was never scheduled. Without this record the symptom is nothing happening at all. */
+#define MC_LOG_EVENT_API_CALL_FAILED "api.call_failed"
 /* A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only. */
 #define MC_LOG_EVENT_BRIDGE_CALL_FAILED "bridge.call_failed"
 
@@ -226,6 +234,7 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_FIELD_POSITION_MS "positionMs"
 #define MC_LOG_FIELD_RANGE_START "rangeStart"
 #define MC_LOG_FIELD_RANGE_LENGTH "rangeLength"
+#define MC_LOG_FIELD_PORT "port"
 #define MC_LOG_FIELD_PLUGIN "plugin"
 #define MC_LOG_FIELD_HOOK "hook"
 #define MC_LOG_FIELD_METHOD "method"

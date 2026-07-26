@@ -87,7 +87,11 @@ export type LogEventName =
   | "video.playback_state"
   | "video.append_failed"
   | "video.member_failed"
+  | "video.proxy_started"
+  | "video.proxy_stopped"
+  | "video.proxy_failed"
   | "api.misuse"
+  | "api.call_failed"
   | "bridge.call_failed";
 
 export const LogEvent = {
@@ -227,8 +231,16 @@ export const LogEvent = {
   videoAppendFailed: "video.append_failed",
   /** An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally. */
   videoMemberFailed: "video.member_failed",
+  /** A local HLS proxy bound a loopback port and is serving rewritten playlists. Info rather than debug because the port is what a player connects to, and a wrong or absent one explains an otherwise mystifying playback failure. */
+  videoProxyStarted: "video.proxy_started",
+  /** The local HLS proxy released its port; no player is using it any more. */
+  videoProxyStopped: "video.proxy_stopped",
+  /** The local HLS proxy could not bind or its listener failed. HLS playback cannot start, so this is the record that explains it. */
+  videoProxyFailed: "video.proxy_failed",
   /** A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer. */
   apiMisuse: "api.misuse",
+  /** A public entry point failed somewhere it cannot return the error to the caller — a callback-based binding whose callback will now never fire, or a fire-and-forget schedule that was never scheduled. Without this record the symptom is nothing happening at all. */
+  apiCallFailed: "api.call_failed",
   /** A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only. */
   bridgeCallFailed: "bridge.call_failed",
 } as const;
@@ -303,7 +315,11 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "video.playback_state": "debug",
   "video.append_failed": "warn",
   "video.member_failed": "warn",
+  "video.proxy_started": "info",
+  "video.proxy_stopped": "info",
+  "video.proxy_failed": "error",
   "api.misuse": "warn",
+  "api.call_failed": "warn",
   "bridge.call_failed": "error",
 };
 
@@ -344,6 +360,7 @@ export type LogFieldName =
   | "positionMs"
   | "rangeStart"
   | "rangeLength"
+  | "port"
   | "plugin"
   | "hook"
   | "method"
@@ -390,6 +407,7 @@ export const LOG_FIELD_NAMES: readonly LogFieldName[] = Object.freeze([
   "positionMs",
   "rangeStart",
   "rangeLength",
+  "port",
   "plugin",
   "hook",
   "method",
@@ -477,6 +495,8 @@ export interface LogContextFields {
   rangeStart?: number;
   /** Length in bytes of a range operation. */
   rangeLength?: number;
+  /** TCP port a local server is listening on. */
+  port?: number;
   /** Plugin name. */
   plugin?: string;
   /** Plugin hook name. */

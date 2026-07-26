@@ -86,7 +86,12 @@ public final class HlsProxyServer {
 
     private init(cache: MediaCache) {
         self.cache = cache
+        self.log = cache.log
     }
+
+    /// The proxy is a singleton shared by every HLS player, so it logs through
+    /// whichever cache acquired it first — the same one whose bytes it serves.
+    private let log: Log
 
     // MARK: - Lifecycle
 
@@ -104,7 +109,10 @@ public final class HlsProxyServer {
             params.requiredInterfaceType = .loopback
             listener = try NWListener(using: params, on: .any)
         } catch {
-            NSLog("[HlsProxy] Failed to create NWListener: %@", error.localizedDescription)
+            log.error(LogEvents.videoProxyFailed, [
+                LogFields.reason: "listener_create_failed",
+                LogFields.error: error.localizedDescription,
+            ])
             return
         }
 
@@ -119,11 +127,14 @@ public final class HlsProxyServer {
             case .ready:
                 if let port = self?.listener?.port?.rawValue {
                     self?.port = port
-                    NSLog("[HlsProxy] Listening on 127.0.0.1:%d", port)
+                    self?.log.info(LogEvents.videoProxyStarted, [LogFields.port: Int(port)])
                 }
                 bound.signal()
             case .failed(let err):
-                NSLog("[HlsProxy] Listener failed: %@", err.localizedDescription)
+                self?.log.error(LogEvents.videoProxyFailed, [
+                    LogFields.reason: "listener_failed",
+                    LogFields.error: err.localizedDescription,
+                ])
                 self?.listener?.cancel()
                 bound.signal()
             default:
@@ -138,11 +149,17 @@ public final class HlsProxyServer {
         listener?.start(queue: queue)
 
         if bound.wait(timeout: .now() + 5) == .timedOut {
-            NSLog("[HlsProxy] Timed out waiting for listener to bind")
+            // The caller is about to hand a player `http://127.0.0.1:0/…`, which
+            // fails with "could not connect to the server" and no other clue.
+            log.error(LogEvents.videoProxyFailed, [
+                LogFields.reason: "bind_timeout",
+                LogFields.durationMs: 5000,
+            ])
         }
     }
 
     func stop() {
+        let released = port
         listener?.cancel()
         listener = nil
         port = 0
@@ -151,7 +168,7 @@ public final class HlsProxyServer {
         storesLock.lock()
         stores.removeAll()
         storesLock.unlock()
-        NSLog("[HlsProxy] Stopped")
+        log.info(LogEvents.videoProxyStopped, [LogFields.port: Int(released)])
     }
 
     // MARK: - Connection handling
@@ -271,7 +288,12 @@ public final class HlsProxyServer {
                 let body = Data(rewritten.utf8)
                 self.sendResponse(connection, status: 200, contentType: "application/vnd.apple.mpegurl", body: body)
             } catch {
-                NSLog("[HlsProxy] Playlist fetch error: %@", error.localizedDescription)
+                self.log.warn(LogEvents.videoMemberFailed, [
+                    LogFields.memberId: playlistURL,
+                    LogFields.url: playlistURL,
+                    LogFields.reason: "playlist_fetch_failed",
+                    LogFields.error: error.localizedDescription,
+                ])
                 self.sendError(connection, status: 502, message: "Playlist fetch failed: \(error.localizedDescription)")
             }
         }
@@ -300,7 +322,12 @@ public final class HlsProxyServer {
                 let contentType = HlsContentType.from(urlString: urlString)
                 self.sendResponse(connection, status: 200, contentType: contentType, body: data)
             } catch {
-                NSLog("[HlsProxy] Segment fetch/cache error for %@: %@", urlString, error.localizedDescription)
+                self.log.warn(LogEvents.videoMemberFailed, [
+                    LogFields.memberId: urlString,
+                    LogFields.url: urlString,
+                    LogFields.reason: "segment_fetch_failed",
+                    LogFields.error: error.localizedDescription,
+                ])
                 self.sendError(connection, status: 502, message: "Segment fetch failed")
             }
         }
@@ -328,7 +355,12 @@ public final class HlsProxyServer {
                 }
                 self.sendResponse(connection, status: 200, contentType: "application/octet-stream", body: data)
             } catch {
-                NSLog("[HlsProxy] Key fetch/cache error for %@: %@", urlString, error.localizedDescription)
+                self.log.warn(LogEvents.videoMemberFailed, [
+                    LogFields.memberId: urlString,
+                    LogFields.url: urlString,
+                    LogFields.reason: "key_fetch_failed",
+                    LogFields.error: error.localizedDescription,
+                ])
                 self.sendError(connection, status: 502, message: "Key fetch failed")
             }
         }

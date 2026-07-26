@@ -2012,7 +2012,12 @@ let cache = MediaCache(config: CacheConfig(
     staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch — nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
     maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3_600_000,
-    debug: false,
+
+    // ── Logging ─────────────────────────────────────────────────────
+    logLevel: .warn,                                    // .trace | .debug | .info | .warn (default) | .error | .silent
+    logger: nil,                                        // nil = os_log under "dev.mediacache"; or your own MediaCacheLogger
+    forwardTrace: false,                                // let trace records from the C++ core reach `logger` too
+    redactUrls: true,                                   // strip query strings and credentials from logged URLs
 
     // ── Event throttling (source-side coalescing — see §"Throttling events") ─
     downloadProgressIntervalMs: 100,                    // min ms between downloadProgress emits per key (0 = every HTTP chunk)
@@ -2086,8 +2091,13 @@ val cache = MediaCache(CacheConfig(
     defaultTTL = null,                                  // seconds; null = server headers; 0 = revalidate; >0 = explicit
     maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs = 3_600_000L,
-    debug = false,
     ignoreServerHeaders = false,
+
+    // ── Logging ─────────────────────────────────────────────────────
+    logLevel = LogLevel.WARN,                           // TRACE | DEBUG | INFO | WARN (default) | ERROR | SILENT
+    logger = null,                                      // null = logcat under the "MediaCache" tag; or your own MediaCacheLogger
+    forwardTrace = false,                               // let trace records from the C++ core cross into `logger` too
+    redactUrls = true,                                  // strip query strings and credentials from logged URLs
 
     // ── Event throttling (source-side coalescing — see §"Throttling events") ─
     downloadProgressIntervalMs = 100,                   // min ms between downloadProgress emits per key (0 = every HTTP chunk)
@@ -2811,7 +2821,7 @@ fun CachedImage(url: String, cache: MediaCache) {
 
 ```swift
 // iOS — AsyncStream with zero-copy mmap decoding
-for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+for try await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
     imageView.image = cache.decodeImage(from: result)  // mmap → Core Graphics
 }
 
@@ -2827,8 +2837,14 @@ struct CachedImage: View {
             else { ProgressView() }
         }
         .task {
-            for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
-                image = cache.decodeImage(from: result)
+            // The stream throws whatever `get` would have thrown, so a failed
+            // fetch is visible here rather than looking like an empty result.
+            do {
+                for try await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+                    image = cache.decodeImage(from: result)
+                }
+            } catch {
+                // show a placeholder, retry, report — your call
             }
         }
     }
@@ -2878,7 +2894,7 @@ lifecycleScope.launch {
 ```swift
 // Kingfisher + SWR + mmap (iOS) — stale image instantly, fresh after revalidation
 Task {
-    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+    for try await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
         let provider = MediaCacheImageProvider(url: url, cache: cache)
         imageView.kf.setImage(with: provider, options: [
             .cacheMemoryOnly, .transition(.fade(0.2))
@@ -10344,7 +10360,7 @@ KFImage(source: .provider(MediaCacheImageProvider(url: imageURL, cache: cache)))
 
 ```swift
 Task {
-    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+    for try await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
         guard let data = cache.mappedData(forKey: result.key) else { continue }
         let provider = MediaCacheImageProvider(url: url, cache: cache)
         imageView.kf.setImage(with: provider, options: [
@@ -10359,7 +10375,7 @@ The stream emits once immediately (stale) and once more if revalidation produces
 
 ```swift
 Task {
-    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+    for try await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
         let image = cache.decodeImage(from: result)  // mmap → UIImage
         await MainActor.run { imageView.image = image }
     }

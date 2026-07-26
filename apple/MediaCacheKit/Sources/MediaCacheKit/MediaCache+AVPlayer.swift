@@ -44,12 +44,21 @@ extension MediaCache {
         }
         let resolvedKey = key ?? url.absoluteString
 
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            fatalError("MediaCacheKit: Unable to parse URL components from \(url)")
-        }
-        components.scheme = "mediacache"
-        guard let customURL = components.url else {
-            fatalError("MediaCacheKit: Unable to construct mediacache:// URL from \(url)")
+        // A URL this SDK cannot rewrite is a reason not to cache it, not a reason
+        // to kill the host app mid-playback. The player still gets a working
+        // asset — straight to the origin, uncached — and the record says why.
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let customURL = { () -> URL? in
+                  components.scheme = "mediacache"
+                  return components.url
+              }() else {
+            log.warn(LogEvents.configOptionDowngraded, [
+                LogFields.field: "streamingAsset",
+                LogFields.reason: "url_not_rewritable",
+                LogFields.url: url.absoluteString,
+                LogFields.cacheKey: resolvedKey,
+            ])
+            return AVURLAsset(url: url)
         }
 
         let asset = AVURLAsset(url: customURL)
@@ -157,10 +166,26 @@ extension MediaCache {
         guard let encodedURL = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let encodedVid = videoId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let proxyURL = URL(string: "\(proxy.proxyBase)/playlist?url=\(encodedURL)&base=\(encodedURL)&vid=\(encodedVid)&strategy=\(strategy.rawValue)") else {
-            fatalError("MediaCacheKit: Unable to construct HLS proxy URL for \(url)")
+            // Same bargain as the progressive path: play it uncached rather than
+            // trap. Releasing the proxy reference we just took keeps the ref
+            // count honest, so the port closes when the last real player goes.
+            HlsProxyServer.release()
+            log.warn(LogEvents.configOptionDowngraded, [
+                LogFields.field: "hlsAsset",
+                LogFields.reason: "proxy_url_not_constructible",
+                LogFields.url: url.absoluteString,
+                LogFields.cacheKey: videoId,
+            ])
+            return AVURLAsset(url: url)
         }
 
-        NSLog("[MediaCache] HLS via proxy (strategy=%d): %@ → %@", strategy.rawValue, url.absoluteString, proxyURL.absoluteString)
+        log.debug(LogEvents.videoSessionOpened, [
+            LogFields.cacheKey: videoId,
+            LogFields.url: url.absoluteString,
+            LogFields.strategy: String(describing: strategy),
+            LogFields.downloadMode: "hls_proxy",
+            LogFields.port: Int(proxy.port),
+        ])
         return AVURLAsset(url: proxyURL)
     }
 

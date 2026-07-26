@@ -344,7 +344,35 @@ public struct CacheConfig: @unchecked Sendable {
     /// 100 / 0. Mirrors the JS/native `cacheProgress*` config.
     public let cacheProgressIntervalMs: Int
     public let cacheProgressMinBytes: Int64
-    public let debug: Bool
+    /// How much MediaCache reports. Everything at this severity or above reaches
+    /// ``logger``; the rest costs an integer comparison and is never built.
+    ///
+    /// Replaces the old `debug` flag, which was accepted and then ignored — it
+    /// never reached the native core, so setting it did nothing at all.
+    public let logLevel: LogLevel
+    /// Where records go. `nil` sends them to the unified log via
+    /// ``OSLogMediaCacheLogger``; supply your own to route MediaCache into
+    /// swift-log, Crashlytics or Sentry.
+    ///
+    /// Records from the C++ core arrive here too, so one sink covers the whole
+    /// stack. Called from arbitrary threads — see ``MediaCacheLogger``.
+    public let logger: MediaCacheLogger?
+    /// Whether `trace` records cross from C++ into ``logger``.
+    ///
+    /// Off because trace fires per chunk — thousands per second across
+    /// concurrent downloads. With it off, trace still reaches the unified log,
+    /// which is where someone debugging chunk-level behaviour is already
+    /// looking. On a pure Swift app the crossing is cheap (there is no
+    /// single-threaded runtime to contend with), so turning this on is
+    /// low-risk; the default stays uniform across platforms so that behaviour
+    /// does not differ between an iOS app and the same code in React Native.
+    public let forwardTrace: Bool
+    /// Strip query strings and credentials from logged URLs.
+    ///
+    /// On by default because signed URLs are a first-class feature here, and an
+    /// unredacted one in a log aggregator is a working credential in a log
+    /// aggregator. Turn it off only for local debugging.
+    public let redactUrls: Bool
     /// Retry policy for this cache. See ``RetryConfig`` for details.
     /// `nil` means "use native defaults": HTTP lane off, transport lane on
     /// (`waitForReconnect: true`, `maxRetries: 3`).
@@ -435,7 +463,10 @@ public struct CacheConfig: @unchecked Sendable {
         downloadProgressMinBytes: Int64 = 0,
         cacheProgressIntervalMs: Int = 100,
         cacheProgressMinBytes: Int64 = 0,
-        debug: Bool = false,
+        logLevel: LogLevel = .warn,
+        logger: MediaCacheLogger? = nil,
+        forwardTrace: Bool = false,
+        redactUrls: Bool = true,
         retry: RetryConfig? = nil,
         evictionPolicy: EvictionPolicyProtocol = DecayEvictionPolicy(),
         proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
@@ -472,7 +503,10 @@ public struct CacheConfig: @unchecked Sendable {
         self.downloadProgressMinBytes = downloadProgressMinBytes
         self.cacheProgressIntervalMs = cacheProgressIntervalMs
         self.cacheProgressMinBytes = cacheProgressMinBytes
-        self.debug = debug
+        self.logLevel = logLevel
+        self.logger = logger
+        self.forwardTrace = forwardTrace
+        self.redactUrls = redactUrls
         self.retry = retry
         self.evictionPolicy = evictionPolicy
         self.proactiveSweep = proactiveSweep
@@ -682,7 +716,8 @@ public typealias SignedUrlResolver = @Sendable (String) async throws -> SignedUr
 /// `SignedUrlResult`.
 internal func bridgeAsyncResolver(
     _ resolver: @escaping SignedUrlResolver,
-    key: String
+    key: String,
+    log: Log = .silent
 ) -> MCSignedUrlResult {
     let semaphore = DispatchSemaphore(value: 0)
     // Mutated only inside the Task body; read after `semaphore.wait()`
@@ -701,7 +736,14 @@ internal func bridgeAsyncResolver(
             box.url = r.url
             box.expiresAt = r.expiresAt
         } catch {
-            // Empty URL → C++ engine treats as failed resolution.
+            // Empty URL → C++ engine treats as failed resolution. The engine
+            // logs that it got nothing back; only here do we know why, and a
+            // resolver that throws on every key otherwise looks like an origin
+            // rejecting every request.
+            log.warn(LogEvents.signedUrlResolveFailed, [
+                LogFields.cacheKey: key,
+                LogFields.error: String(describing: error),
+            ])
         }
     }
     semaphore.wait()
@@ -1121,6 +1163,11 @@ extension MediaCacheError: LocalizedError {
 /// priority download queue, and configurable eviction.
 public final class MediaCache: @unchecked Sendable {
     private let native: MCNativeCache
+    /// This SDK's own diagnostics, at the level and sink the config asked for.
+    /// The resource-loader delegate and the HLS proxy log through the same
+    /// instance, so playback behaviour and core behaviour interleave in one
+    /// stream rather than arriving in two places.
+    let log: Log
     private let lock = NSLock()
     private var activeCancellables: [Int: MCCancellable] = [:]
     private var nextCancelId = 0
@@ -1152,6 +1199,25 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Creates a cache instance with a URLSession-based HTTP backend.
     public init(config: CacheConfig = CacheConfig()) {
+        // Null here is meaningful: it tells the core to write to the unified log
+        // itself rather than call back into Swift for every record.
+        let sink = config.logger
+        let logHandler: MCLogHandler? = sink.map { sink in
+            { level, event, context in
+                sink.log(
+                    level: LogLevel(rawValue: Int(level)) ?? .info,
+                    event: event,
+                    context: context
+                )
+            }
+        }
+        let instanceLog = Log(
+            sink: sink ?? OSLogMediaCacheLogger(),
+            threshold: config.logLevel,
+            redactUrls: config.redactUrls
+        )
+        log = instanceLog
+
         var evictionType: Int32 = 2  // Decay default
         var decayHalfLifeMs: Int64 = 604_800_000
         var sizeWeight: Double = 0.0
@@ -1160,6 +1226,15 @@ public final class MediaCache: @unchecked Sendable {
 
         if let nativeCustom = config.evictionPolicy as? NativeCustomEvictionPolicy {
             customPolicyHandle = nativeCustom.createNativeHandle()
+            if customPolicyHandle == nil {
+                // Silently falling back to Decay means an app that wrote an
+                // eviction policy watches the wrong entries disappear and has
+                // no way to tell its policy never ran.
+                instanceLog.warn(LogEvents.configOptionDowngraded, [
+                    LogFields.field: "evictionPolicy",
+                    LogFields.reason: "custom_policy_not_registered",
+                ])
+            }
         } else if let builtIn = config.evictionPolicy as? BuiltInEvictionPolicyProtocol {
             evictionType = builtIn.nativeType
             decayHalfLifeMs = builtIn.decayHalfLifeMs
@@ -1174,14 +1249,29 @@ public final class MediaCache: @unchecked Sendable {
         for plugin in config.plugins {
             if let h = plugin.createNativeHandle() {
                 pluginHandles.append(NSValue(pointer: h))
+            } else {
+                instanceLog.warn(LogEvents.configOptionDowngraded, [
+                    LogFields.field: "plugins",
+                    LogFields.plugin: plugin.type,
+                    LogFields.reason: "factory_not_registered",
+                ])
             }
         }
 
         // Adapter scalar maps cross the bridge as JSON (only scalars survive;
         // the C++ side flattens via scalarConfigFromJson). nil map → nil string.
-        func adapterConfigJson(_ map: [String: Any]?) -> String? {
-            guard let map, !map.isEmpty,
-                  let data = try? JSONSerialization.data(withJSONObject: map) else { return nil }
+        func adapterConfigJson(_ field: String, _ map: [String: Any]?) -> String? {
+            guard let map, !map.isEmpty else { return nil }
+            guard let data = try? JSONSerialization.data(withJSONObject: map) else {
+                // The adapter is still installed, just with none of its
+                // settings — a SQLite adapter pointed at a path it will now
+                // ignore, for instance.
+                instanceLog.warn(LogEvents.configOptionDowngraded, [
+                    LogFields.field: field,
+                    LogFields.reason: "config_not_serializable",
+                ])
+                return nil
+            }
             return String(data: data, encoding: .utf8)
         }
 
@@ -1219,10 +1309,21 @@ public final class MediaCache: @unchecked Sendable {
                 "cooldownMs": sp.cooldownMs,
             ]
         }
-        let indexTuningJson: String? = indexTuning.isEmpty
-            ? nil
-            : (try? JSONSerialization.data(withJSONObject: indexTuning))
+        var indexTuningJson: String?
+        if !indexTuning.isEmpty {
+            indexTuningJson = (try? JSONSerialization.data(withJSONObject: indexTuning))
                 .flatMap { String(data: $0, encoding: .utf8) }
+            if indexTuningJson == nil {
+                // Everything in this document is a tuning knob the cache runs
+                // without, so it degrades rather than fails — but silently
+                // ignoring an explicit storagePressure or staleIfError setting
+                // is the kind of thing that gets diagnosed as "it doesn't work".
+                instanceLog.warn(LogEvents.configOptionDowngraded, [
+                    LogFields.field: "indexTuning",
+                    LogFields.reason: "config_not_serializable",
+                ])
+            }
+        }
 
         native = MCNativeCache(
             basePath: config.basePath,
@@ -1235,7 +1336,10 @@ public final class MediaCache: @unchecked Sendable {
             downloadProgressMinBytes: config.downloadProgressMinBytes,
             cacheProgressIntervalMs: Int32(config.cacheProgressIntervalMs),
             cacheProgressMinBytes: config.cacheProgressMinBytes,
-            debug: config.debug,
+            logLevel: Int32(config.logLevel.rawValue),
+            logHandler: logHandler,
+            forwardTrace: config.forwardTrace,
+            redactUrls: config.redactUrls,
             retryConfigJson: config.retry?.toJsonString(),
             evictionPolicy: evictionType,
             decayHalfLifeMs: decayHalfLifeMs,
@@ -1263,15 +1367,17 @@ public final class MediaCache: @unchecked Sendable {
             defaultNaming: config.defaultNaming,
             ignoreServerHeaders: config.ignoreServerHeaders,
             resolveSignedUrl: config.resolveSignedUrl.map { resolver in
+                // The local rather than `self.log`: this closure outlives the
+                // initializer and must not capture a half-built self.
                 { (key: String) -> MCSignedUrlResult in
-                    bridgeAsyncResolver(resolver, key: key)
+                    bridgeAsyncResolver(resolver, key: key, log: instanceLog)
                 }
             },
             plugins: pluginHandles.isEmpty ? nil : pluginHandles,
             storageAdapterType: (config.storageAdapterType?.isEmpty == false) ? config.storageAdapterType : nil,
-            storageAdapterConfigJson: adapterConfigJson(config.storageAdapterConfig),
+            storageAdapterConfigJson: adapterConfigJson("storageAdapterConfig", config.storageAdapterConfig),
             indexAdapterType: (config.indexAdapterType?.isEmpty == false) ? config.indexAdapterType : nil,
-            indexAdapterConfigJson: adapterConfigJson(config.indexAdapterConfig),
+            indexAdapterConfigJson: adapterConfigJson("indexAdapterConfig", config.indexAdapterConfig),
             indexTuningJson: indexTuningJson
         )
         defaultStrategy = config.defaultStrategy
@@ -1302,6 +1408,16 @@ public final class MediaCache: @unchecked Sendable {
     /// `defaultStrategy` mirrors the value the bridge configured on the C++ cache.
     init(adopting native: MCNativeCache, defaultStrategy: CacheStrategy = .cacheFirst) {
         self.native = native
+        // The bridge configured logging from JSON that never passed through
+        // `CacheConfig`, so the level is read back off the core rather than
+        // guessed. Records go to the unified log: a React Native or Flutter host
+        // receives the core's own records over its bridge, and duplicating the
+        // Swift SDK's into that same stream would double-report.
+        self.log = Log(
+            sink: OSLogMediaCacheLogger(),
+            threshold: LogLevel(rawValue: Int(native.logLevel)) ?? .warn,
+            redactUrls: native.redactsUrls
+        )
         self.defaultStrategy = defaultStrategy
         self.progressCadence = MediaCache.makeProgressCadence(native: native)
     }
@@ -1446,8 +1562,9 @@ public final class MediaCache: @unchecked Sendable {
         mcOpts.version = options.version
 
         if let resolver = options.resolveSignedUrl {
+            let log = self.log
             mcOpts.resolveSignedUrl = { key in
-                bridgeAsyncResolver(resolver, key: key)
+                bridgeAsyncResolver(resolver, key: key, log: log)
             }
         }
         // Byte-range warm: route a partial fetch into the same entry. Mirrors
@@ -1883,13 +2000,22 @@ public final class MediaCache: @unchecked Sendable {
     /// Returns an `AsyncStream` that yields `CachedMedia` values reactively.
     /// For SWR: yields the stale result immediately, then the fresh result
     /// when background revalidation completes. For other strategies: yields once.
-    public func getStream(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64? = nil) -> AsyncStream<CachedMedia> {
+    public func getStream(
+        _ url: String,
+        strategy: CacheStrategy = .cacheFirst,
+        ttl: Int64? = nil
+    ) -> AsyncThrowingStream<CachedMedia, Error> {
         getStream(url, options: GetOptions(strategy: strategy, ttl: ttl))
     }
 
-    /// Returns an `AsyncStream` with full options support.
-    public func getStream(_ url: String, options: GetOptions) -> AsyncStream<CachedMedia> {
-        AsyncStream { continuation in
+    /// Returns an `AsyncThrowingStream` with full options support.
+    ///
+    /// The stream throws what `get` would have thrown. It used to finish
+    /// normally on failure, which made a failed request indistinguishable from
+    /// one that legitimately yielded nothing — `for await` would simply end and
+    /// the caller would carry on as if the request had succeeded.
+    public func getStream(_ url: String, options: GetOptions) -> AsyncThrowingStream<CachedMedia, Error> {
+        AsyncThrowingStream { continuation in
             let handle = self.get(url, options: options)
             // Await the handle's value on a detached task — the
             // `AsyncStream` closure is synchronous, so we can't `await`
@@ -1904,8 +2030,11 @@ public final class MediaCache: @unchecked Sendable {
                 do {
                     media = try await handle.value
                 } catch {
-                    continuation.finish(); return
+                    continuation.finish(throwing: error); return
                 }
+                // A nil result without a thrown error is a soft miss — nothing
+                // cached and nothing to report. Finishing empty is the honest
+                // answer there, and distinguishable from the throw above.
                 guard let media else {
                     continuation.finish(); return
                 }
@@ -1918,8 +2047,19 @@ public final class MediaCache: @unchecked Sendable {
                         let cacheOnlyOpts = GetOptions(strategy: .cacheOnly)
                         Task { [weak self] in
                             guard let self else { return }
-                            if let fresh = try? await self.get(urlCopy, options: cacheOnlyOpts).value {
-                                continuation.yield(fresh)
+                            do {
+                                if let fresh = try await self.get(urlCopy, options: cacheOnlyOpts).value {
+                                    continuation.yield(fresh)
+                                }
+                            } catch {
+                                // The stale value was already delivered and the
+                                // stream stays open, so this is a missed refresh
+                                // rather than a failure — reported, not thrown.
+                                self.log.warn(LogEvents.revalidateFailed, [
+                                    LogFields.cacheKey: key,
+                                    LogFields.reason: "post_revalidate_read_failed",
+                                    LogFields.error: String(describing: error),
+                                ])
                             }
                         }
                     }
@@ -1946,10 +2086,19 @@ public final class MediaCache: @unchecked Sendable {
     }
 
     private func decodeImage(forKey key: String, fileURI: String) -> UIImage? {
-        if let data = mappedData(forKey: key) {
-            return UIImage(data: data)
+        if let data = mappedData(forKey: key), let image = UIImage(data: data) {
+            return image
         }
-        return UIImage(contentsOfFile: fileURI)
+        if let image = UIImage(contentsOfFile: fileURI) { return image }
+        // The bytes are cached and readable, they just are not an image. Either
+        // the origin served something else — an error page under a 200 is the
+        // classic — or the payload is truncated. Both look identical from the
+        // outside: an image view that stays blank.
+        log.warn(LogEvents.storageCorrupt, [
+            LogFields.cacheKey: key,
+            LogFields.reason: "image_decode_failed",
+        ])
+        return nil
     }
     #endif
 
@@ -1977,9 +2126,20 @@ public final class MediaCache: @unchecked Sendable {
         // Resolve the initial entry off the calling thread — `bind` is
         // a fire-and-forget convenience; callers receive the first
         // `onUpdate(...)` once the handle resolves.
-        Task {
-            if let media = try? await handle.value {
-                onUpdate(media)
+        Task { [log] in
+            do {
+                if let media = try await handle.value {
+                    onUpdate(media)
+                }
+            } catch {
+                // `bind` has nowhere to return this to: the caller holds a
+                // cancel closure, not a handle, so a failure here presents as
+                // an `onUpdate` that simply never fires.
+                log.warn(LogEvents.apiCallFailed, [
+                    LogFields.method: "bind",
+                    LogFields.url: url,
+                    LogFields.error: String(describing: error),
+                ])
             }
         }
 
@@ -1996,8 +2156,18 @@ public final class MediaCache: @unchecked Sendable {
             Task { [weak self] in
                 guard let self else { return }
                 let cacheOnlyOpts = GetOptions(strategy: .cacheOnly)
-                if let fresh = try? await self.get(urlCopy, options: cacheOnlyOpts).value {
-                    onUpdate(fresh)
+                do {
+                    if let fresh = try await self.get(urlCopy, options: cacheOnlyOpts).value {
+                        onUpdate(fresh)
+                    }
+                } catch {
+                    // The binding survives and the stale value stands, so this
+                    // is a missed refresh rather than a broken bind.
+                    self.log.warn(LogEvents.revalidateFailed, [
+                        LogFields.cacheKey: key,
+                        LogFields.reason: "post_revalidate_read_failed",
+                        LogFields.error: String(describing: error),
+                    ])
                 }
             }
         }
@@ -2251,8 +2421,9 @@ public final class MediaCache: @unchecked Sendable {
         // carried through the streaming path too so a streamed entry re-stamps.
         mcOpts.version = options.version
         if let resolver = options.resolveSignedUrl {
+            let log = self.log
             mcOpts.resolveSignedUrl = { key in
-                bridgeAsyncResolver(resolver, key: key)
+                bridgeAsyncResolver(resolver, key: key, log: log)
             }
         }
         if let range = options.range {
@@ -2363,7 +2534,16 @@ public final class MediaCache: @unchecked Sendable {
                 BGTaskScheduler.shared.register(
                     forTaskWithIdentifier: _sweepTaskIdentifier, using: nil
                 ) { task in
-                    guard let task = task as? BGProcessingTask else { return }
+                    guard let task = task as? BGProcessingTask else {
+                        // Returning without completing leaves the system
+                        // waiting on us and counts against future scheduling.
+                        _sweepLog().warn(LogEvents.apiCallFailed, [
+                            LogFields.method: "backgroundSweep",
+                            LogFields.reason: "unexpected_task_type",
+                        ])
+                        task.setTaskCompleted(success: false)
+                        return
+                    }
                     let configs = _sweepConfigRegistry
                     guard !configs.isEmpty else {
                         task.setTaskCompleted(success: false)
@@ -2727,7 +2907,8 @@ extension MediaCache {
         mc.ignoreServerHeaders = (config.ignoreServerHeaders == true) ? 1 : -1
         mc.retryConfigJson = config.retry?.toJsonString()
         if let resolver = config.resolveSignedUrl {
-            mc.resolveSignedUrl = { key in bridgeAsyncResolver(resolver, key: key) }
+            let log = self.log
+            mc.resolveSignedUrl = { key in bridgeAsyncResolver(resolver, key: key, log: log) }
         }
         return VideoMemberStore(store: native.createVideoMemberStore(mc))
     }
@@ -2916,6 +3097,20 @@ private let _sweepTaskIdentifier = "dev.mediacache.sweep"
 private var _sweepConfigRegistry: [String: CacheConfig] = [:]
 private var _sweepTaskRegistered = false
 
+/// Scheduling is process-wide — one BGTask serves every registered cache — so
+/// there is no single instance to log through. The loudest registered config
+/// wins, on the grounds that someone who turned logging up wants to see this.
+private func _sweepLog() -> Log {
+    guard let config = _sweepConfigRegistry.values.min(by: {
+        $0.logLevel.rawValue < $1.logLevel.rawValue
+    }) else { return .silent }
+    return Log(
+        sink: config.logger ?? OSLogMediaCacheLogger(),
+        threshold: config.logLevel,
+        redactUrls: config.redactUrls
+    )
+}
+
 #if os(iOS) || os(tvOS)
 @available(iOS 13.0, tvOS 13.0, *)
 private func _scheduleNextSweep() {
@@ -2934,6 +3129,17 @@ private func _scheduleNextSweep() {
     request.earliestBeginDate = Date(timeIntervalSinceNow: minInterval * 3600)
     request.requiresExternalPower = false
     request.requiresNetworkConnectivity = false
-    try? BGTaskScheduler.shared.submit(request)
+    do {
+        try BGTaskScheduler.shared.submit(request)
+    } catch {
+        // Usually a missing BGTaskSchedulerPermittedIdentifiers entry, and the
+        // symptom is that the cache quietly never sweeps in the background —
+        // months later, on a device that is simply full.
+        _sweepLog().warn(LogEvents.apiCallFailed, [
+            LogFields.method: "registerBackgroundSweep",
+            LogFields.reason: "bgtask_submit_failed",
+            LogFields.error: String(describing: error),
+        ])
+    }
 }
 #endif

@@ -165,8 +165,16 @@ class LogEvents {
   static const String videoAppendFailed = 'video.append_failed';
   /// An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally.
   static const String videoMemberFailed = 'video.member_failed';
+  /// A local HLS proxy bound a loopback port and is serving rewritten playlists. Info rather than debug because the port is what a player connects to, and a wrong or absent one explains an otherwise mystifying playback failure.
+  static const String videoProxyStarted = 'video.proxy_started';
+  /// The local HLS proxy released its port; no player is using it any more.
+  static const String videoProxyStopped = 'video.proxy_stopped';
+  /// The local HLS proxy could not bind or its listener failed. HLS playback cannot start, so this is the record that explains it.
+  static const String videoProxyFailed = 'video.proxy_failed';
   /// A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer.
   static const String apiMisuse = 'api.misuse';
+  /// A public entry point failed somewhere it cannot return the error to the caller — a callback-based binding whose callback will now never fire, or a fire-and-forget schedule that was never scheduled. Without this record the symptom is nothing happening at all.
+  static const String apiCallFailed = 'api.call_failed';
   /// A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only.
   static const String bridgeCallFailed = 'bridge.call_failed';
 }
@@ -210,6 +218,7 @@ class LogFields {
   static const String positionMs = 'positionMs';
   static const String rangeStart = 'rangeStart';
   static const String rangeLength = 'rangeLength';
+  static const String port = 'port';
   static const String plugin = 'plugin';
   static const String hook = 'hook';
   static const String method = 'method';

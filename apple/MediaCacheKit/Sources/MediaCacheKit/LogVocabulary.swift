@@ -150,8 +150,16 @@ public enum LogEvents {
     public static let videoAppendFailed: String = "video.append_failed"
     /// An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally.
     public static let videoMemberFailed: String = "video.member_failed"
+    /// A local HLS proxy bound a loopback port and is serving rewritten playlists. Info rather than debug because the port is what a player connects to, and a wrong or absent one explains an otherwise mystifying playback failure.
+    public static let videoProxyStarted: String = "video.proxy_started"
+    /// The local HLS proxy released its port; no player is using it any more.
+    public static let videoProxyStopped: String = "video.proxy_stopped"
+    /// The local HLS proxy could not bind or its listener failed. HLS playback cannot start, so this is the record that explains it.
+    public static let videoProxyFailed: String = "video.proxy_failed"
     /// A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer.
     public static let apiMisuse: String = "api.misuse"
+    /// A public entry point failed somewhere it cannot return the error to the caller — a callback-based binding whose callback will now never fire, or a fire-and-forget schedule that was never scheduled. Without this record the symptom is nothing happening at all.
+    public static let apiCallFailed: String = "api.call_failed"
     /// A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only.
     public static let bridgeCallFailed: String = "bridge.call_failed"
 }
@@ -193,6 +201,7 @@ public enum LogFields {
     public static let positionMs: String = "positionMs"
     public static let rangeStart: String = "rangeStart"
     public static let rangeLength: String = "rangeLength"
+    public static let port: String = "port"
     public static let plugin: String = "plugin"
     public static let hook: String = "hook"
     public static let method: String = "method"

@@ -1,5 +1,7 @@
 #import "MCNativeCache.h"
+#import <os/log.h>
 #include <mediacache/media_cache.h>
+#include <mediacache/logging.h>
 #include <mediacache/strategy_engine.h>
 #include <mediacache/eviction_policy.h>
 #include <mediacache/cache_plugin.h>
@@ -21,6 +23,132 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
     return mediacache::parseRetryPolicyJson(std::string_view(json.UTF8String), out);
 }
 
+/// Everything the log sink needs, owned by the cache that installed it.
+///
+/// Held by `shared_ptr` and captured into the callback's user data so that a
+/// record already in flight on a download worker cannot find it freed. The
+/// block is copied once at construction rather than looked up per record.
+struct LogBridge {
+    MCLogHandler handler = nil;
+    bool forwardTrace = false;
+};
+
+/// Maps a native level onto the unified log's four types.
+static os_log_type_t osLogType(int level) {
+    if (level >= MC_LOG_WARN) return OS_LOG_TYPE_ERROR;
+    if (level >= MC_LOG_INFO) return OS_LOG_TYPE_INFO;
+    return OS_LOG_TYPE_DEBUG;
+}
+
+static os_log_t mediaCacheLog() {
+    static os_log_t log = os_log_create("dev.mediacache", "MediaCache");
+    return log;
+}
+
+/// Renders one record as `event key=value …`, for the paths that write to the
+/// unified log directly.
+static NSString *renderRecord(const char* event, const mc_log_field_t* fields, int count) {
+    NSMutableString *line = [NSMutableString stringWithUTF8String:event ? event : ""];
+    for (int i = 0; i < count; ++i) {
+        const mc_log_field_t& f = fields[i];
+        [line appendFormat:@" %s=", f.key ? f.key : "?"];
+        switch (f.type) {
+            case MC_FIELD_STR: [line appendFormat:@"%s", f.s ? f.s : ""]; break;
+            case MC_FIELD_I64: [line appendFormat:@"%lld", (long long)f.i]; break;
+            case MC_FIELD_F64: [line appendFormat:@"%f", f.d]; break;
+            case MC_FIELD_BOOL: [line appendString:(f.i ? @"true" : @"false")]; break;
+            default: break;
+        }
+    }
+    return line;
+}
+
+/// The default destination when the host installs no logger: straight to the
+/// unified log from the emitting thread, with no Swift involvement at all. Also
+/// the right default for an app that only wants to look in Console.app.
+static void osLogSink(int level, const char* event, const mc_log_field_t* fields, int count,
+                      void* /*userData*/) {
+    @autoreleasepool {
+        os_log_with_type(mediaCacheLog(), osLogType(level), "%{public}s",
+                         renderRecord(event, fields, count).UTF8String);
+    }
+}
+
+/// Forwards one record to the Swift logger as an `NSDictionary`.
+///
+/// Called on arbitrary native threads, so the Swift sink must be thread-safe —
+/// documented on `MediaCacheLogger`. There is no queue hop, matching how event
+/// listeners already behave on this platform.
+static void swiftSink(int level, const char* event, const mc_log_field_t* fields, int count,
+                      void* userData) {
+    auto* bridge = static_cast<LogBridge*>(userData);
+    if (bridge == nullptr || bridge->handler == nil) return;
+
+    // Trace is per-chunk: thousands per second across concurrent downloads. It
+    // stays in the unified log unless somebody deliberately asked for it.
+    if (level <= MC_LOG_TRACE && !bridge->forwardTrace) {
+        osLogSink(level, event, fields, count, nullptr);
+        return;
+    }
+
+    @autoreleasepool {
+        NSMutableDictionary<NSString *, id> *context =
+            [NSMutableDictionary dictionaryWithCapacity:(NSUInteger)count];
+        for (int i = 0; i < count; ++i) {
+            const mc_log_field_t& f = fields[i];
+            if (f.key == nullptr) continue;
+            NSString *key = [NSString stringWithUTF8String:f.key];
+            if (key == nil) continue;
+            switch (f.type) {
+                case MC_FIELD_STR:
+                    if (f.s != nullptr) {
+                        NSString *value = [NSString stringWithUTF8String:f.s];
+                        if (value != nil) context[key] = value;
+                    }
+                    break;
+                case MC_FIELD_I64: context[key] = @((long long)f.i); break;
+                case MC_FIELD_F64: context[key] = @(f.d); break;
+                case MC_FIELD_BOOL: context[key] = @(f.i != 0); break;
+                default: break;
+            }
+        }
+        NSString *name = [NSString stringWithUTF8String:event ? event : ""];
+        @try {
+            bridge->handler((int32_t)level, name ?: @"", context);
+        } @catch (NSException *e) {
+            // A throwing sink must not take down the emitting thread, and there
+            // is nowhere to report the failure to except the one destination
+            // that cannot itself be the broken sink.
+            os_log_error(mediaCacheLog(), "logger threw while handling %{public}s: %{public}s",
+                         event ? event : "?", e.reason.UTF8String ?: "unknown");
+        }
+    }
+}
+
+/// Calls an app-supplied signed-URL block from a C++ download worker.
+///
+/// Three things can go wrong here that used to be fatal or undefined: the block
+/// can raise an ObjC exception, which would unwind through C++ frames that have
+/// no handler; it can return nil; and it can return a result whose `url` is nil,
+/// which `UTF8String` answers with a null pointer that `std::string` will not
+/// accept. All three now come out as an empty URL, which the engine already
+/// treats as "resolution failed" and logs as such.
+static mediacache::SignedUrlResult invokeSignedUrlBlock(MCSignedUrlResolverBlock block,
+                                                        const std::string& key) {
+    @autoreleasepool {
+        NSString *nsKey = [NSString stringWithUTF8String:key.c_str()];
+        MCSignedUrlResult *result = nil;
+        @try {
+            result = block(nsKey ?: @"");
+        } @catch (NSException *e) {
+            return {};
+        }
+        if (result == nil || result.url == nil) return {};
+        const char* url = result.url.UTF8String;
+        return { url ? std::string(url) : std::string(), result.expiresAt };
+    }
+}
+
 // Override the core's default std::filesystem::space probe with the Apple
 // notion of usable free space: volumeAvailableCapacityForImportantUsage
 // includes space the system could reclaim by purging other apps' caches —
@@ -30,7 +158,8 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
                                            const mediacache::MediaCacheConfig& cfg) {
     if (!cfg.storagePressure.enabled) return;
     std::string basePath = cfg.basePath;
-    cache->setDeviceFreeBytesProvider([basePath]() -> int64_t {
+    mediacache::log::Logger log = cache->logger();
+    cache->setDeviceFreeBytesProvider([basePath, log]() -> int64_t {
         @autoreleasepool {
             NSURL *url = [NSURL fileURLWithPath:
                 [NSString stringWithUTF8String:basePath.c_str()]];
@@ -42,6 +171,13 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
                 return capacity.longLongValue;
             }
             // Unknown → report "no pressure" rather than risk a spurious wipe.
+            // Which means pressure eviction is now switched off for as long as
+            // the probe keeps failing, and only this record says so.
+            MC_WARN(log, MC_LOG_EVENT_STORAGE_PRESSURE,
+                    mediacache::log::str(MC_LOG_FIELD_REASON, "free_space_probe_failed"),
+                    mediacache::log::str(MC_LOG_FIELD_ERROR,
+                                         err.localizedDescription.UTF8String
+                                             ?: "unknown"));
             return INT64_MAX;
         }
     });
@@ -484,6 +620,9 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t start,
 @implementation MCNativeCache {
     mediacache::MediaCache* _cache;
     std::shared_ptr<mediacache::ConnectivityObserver> _connectivity;
+    // Kept alive for as long as the cache is: teardown logs, and a download
+    // worker may still be inside the sink when `dealloc` runs.
+    std::shared_ptr<LogBridge> _logBridge;
     BOOL _ownsCache;
 }
 
@@ -497,7 +636,10 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t start,
         downloadProgressMinBytes:(int64_t)downloadProgressMinBytes
           cacheProgressIntervalMs:(int)cacheProgressIntervalMs
            cacheProgressMinBytes:(int64_t)cacheProgressMinBytes
-                           debug:(BOOL)debug
+                        logLevel:(int32_t)logLevel
+                      logHandler:(nullable MCLogHandler)logHandler
+                    forwardTrace:(BOOL)forwardTrace
+                      redactUrls:(BOOL)redactUrls
                  retryConfigJson:(nullable NSString *)retryConfigJson
                   evictionPolicy:(int32_t)evictionPolicy
                decayHalfLifeMs:(int64_t)decayHalfLifeMs
@@ -550,16 +692,27 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     if (downloadProgressMinBytes >= 0) cfg.downloadProgressMinBytes = downloadProgressMinBytes;
     if (cacheProgressIntervalMs >= 0) cfg.cacheProgressIntervalMs = cacheProgressIntervalMs;
     if (cacheProgressMinBytes >= 0) cfg.cacheProgressMinBytes = cacheProgressMinBytes;
-    // Transitional: the Swift binding still takes `debug: Bool`, which until now
-    // reached the core and was never read. Mapping it to a level at least makes
-    // it mean something; it is replaced by `logLevel` when the Swift logger
-    // lands, and the parameter goes with it.
-    if (debug) cfg.logLevel = MC_LOG_DEBUG;
+    // Logging is wired before the cache exists, so that records from
+    // construction itself — including a rejected config — have somewhere to go.
+    // With no Swift logger the core writes to the unified log directly and never
+    // calls back into Swift at all.
+    cfg.logLevel = logLevel;
+    cfg.redactUrls = redactUrls;
+    if (logHandler != nil) {
+        _logBridge = std::make_shared<LogBridge>();
+        _logBridge->handler = [logHandler copy];
+        _logBridge->forwardTrace = forwardTrace;
+        cfg.logCallback = &swiftSink;
+        cfg.logCallbackUserData = _logBridge.get();
+    } else {
+        cfg.logCallback = &osLogSink;
+    }
     cfg.ignoreServerHeaders = ignoreServerHeaders;
     cfg.http = mediacache::createURLSessionHttp();
 
+    bool retryJsonRejected = false;
     if (retryConfigJson && retryConfigJson.length > 0) {
-        parseRetryPolicyJsonNS(retryConfigJson, cfg.retryPolicy);
+        retryJsonRejected = !parseRetryPolicyJsonNS(retryConfigJson, cfg.retryPolicy);
     }
 
     // The C++ engine treats the transport lane as "on" by default, so always
@@ -626,11 +779,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     if (resolveSignedUrl) {
         MCSignedUrlResolverBlock block = [resolveSignedUrl copy];
         cfg.resolveSignedUrl = [block](const std::string& key) -> mediacache::SignedUrlResult {
-            @autoreleasepool {
-                NSString *nsKey = [NSString stringWithUTF8String:key.c_str()];
-                MCSignedUrlResult *result = block(nsKey);
-                return { std::string(result.url.UTF8String), result.expiresAt };
-            }
+            return invokeSignedUrlBlock(block, key);
         };
     }
 
@@ -663,13 +812,29 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     // §5): a small JSON doc `{"indexPersistence":{...},"indexCoherence":{...}}`
     // applied via the shared C++ parser so Swift stays in lockstep with every
     // other binding's serialization.
+    std::string indexTuningError;
     if (indexTuningJson.length > 0) {
-        mediacache::parseMediaCacheConfigJson(indexTuningJson.UTF8String, cfg, nullptr);
+        mediacache::parseMediaCacheConfigJson(indexTuningJson.UTF8String, cfg, &indexTuningError);
     }
 
     _cache = new mediacache::MediaCache(cfg);
     _ownsCache = YES;
     installStoragePressureProvider(_cache, cfg);
+
+    // Reported after construction because that is when a logger exists: a
+    // rejected retry policy or tuning document leaves the cache running on
+    // defaults, which is exactly the kind of thing that gets mistaken for the
+    // setting not working.
+    if (retryJsonRejected) {
+        MC_WARN(_cache->logger(), MC_LOG_EVENT_CONFIG_OPTION_DOWNGRADED,
+                mediacache::log::str(MC_LOG_FIELD_FIELD, "retry"),
+                mediacache::log::str(MC_LOG_FIELD_REASON, "unparseable_json"));
+    }
+    if (!indexTuningError.empty()) {
+        MC_WARN(_cache->logger(), MC_LOG_EVENT_CONFIG_OPTION_DOWNGRADED,
+                mediacache::log::str(MC_LOG_FIELD_FIELD, "indexTuning"),
+                mediacache::log::str(MC_LOG_FIELD_REASON, indexTuningError));
+    }
     return self;
 }
 
@@ -697,11 +862,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     if (resolveSignedUrl) {
         MCSignedUrlResolverBlock block = [resolveSignedUrl copy];
         cfg.resolveSignedUrl = [block](const std::string& key) -> mediacache::SignedUrlResult {
-            @autoreleasepool {
-                NSString *nsKey = [NSString stringWithUTF8String:key.c_str()];
-                MCSignedUrlResult *result = block(nsKey);
-                return { std::string(result.url.UTF8String), result.expiresAt };
-            }
+            return invokeSignedUrlBlock(block, key);
         };
     }
 
@@ -735,6 +896,16 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     return _cache;
 }
 
+- (int32_t)logLevel {
+    const auto& target = _cache->logger().target();
+    return (int32_t)(target ? target->level() : mediacache::log::LogTarget::process().level());
+}
+
+- (BOOL)redactsUrls {
+    const auto& target = _cache->logger().target();
+    return target ? target->redactUrls() : YES;
+}
+
 - (void)dealloc {
     if (_ownsCache) delete _cache;
 }
@@ -759,11 +930,7 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     if (opts.resolveSignedUrl) {
         MCSignedUrlResolverBlock resolver = opts.resolveSignedUrl;
         cOpts.resolveSignedUrl = [resolver](const std::string& key) -> mediacache::SignedUrlResult {
-            @autoreleasepool {
-                NSString *nsKey = [NSString stringWithUTF8String:key.c_str()];
-                MCSignedUrlResult *result = resolver(nsKey);
-                return { std::string(result.url.UTF8String), result.expiresAt };
-            }
+            return invokeSignedUrlBlock(resolver, key);
         };
     }
     cOpts.pinned = opts.pinned;
@@ -778,6 +945,12 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
         mediacache::RetryPolicy merged = cache->retryPolicy();
         if (parseRetryPolicyJsonNS(opts.retryConfigJson, merged)) {
             cOpts.retry = merged;
+        } else {
+            // The request proceeds under the cache-wide policy, so a per-call
+            // override that never applied looks like the override being ignored.
+            MC_WARN(cache->logger(), MC_LOG_EVENT_CONFIG_OPTION_DOWNGRADED,
+                    mediacache::log::str(MC_LOG_FIELD_FIELD, "retry"),
+                    mediacache::log::str(MC_LOG_FIELD_REASON, "unparseable_json"));
         }
     }
     if (opts.credentials) cOpts.credentials = opts.credentials.UTF8String;
@@ -948,7 +1121,16 @@ toNativeListener(MCEventHandler handler) {
            bytesReceived:event.bytesReceived
               totalBytes:event.totalBytes
                   ranges:ranges];
-        handler(evt);
+        @try {
+            handler(evt);
+        } @catch (NSException *e) {
+            // The C++ emitter contains a throwing listener and logs
+            // listener.threw, but only for C++ exceptions — an ObjC one would
+            // unwind straight through it and take the download thread with it.
+            // Rethrowing as a C++ exception hands it back to that machinery.
+            const char* reason = e.reason.UTF8String;
+            throw std::runtime_error(reason ? reason : "ObjC exception from event listener");
+        }
     };
 }
 }  // namespace
@@ -1316,11 +1498,7 @@ toNativeListener(MCEventHandler handler) {
             MCSignedUrlResolverBlock block = [config.resolveSignedUrl copy];
             cfg.resolveSignedUrl =
                 [block](const std::string& key) -> mediacache::SignedUrlResult {
-                    @autoreleasepool {
-                        NSString *nsKey = [NSString stringWithUTF8String:key.c_str()];
-                        MCSignedUrlResult *result = block(nsKey);
-                        return { std::string(result.url.UTF8String), result.expiresAt };
-                    }
+                    return invokeSignedUrlBlock(block, key);
                 };
         }
         // else: leave empty — createVideoMemberStore inherits the cache-level resolver.

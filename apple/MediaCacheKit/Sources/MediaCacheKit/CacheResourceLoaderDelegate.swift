@@ -1,8 +1,5 @@
 import AVFoundation
 import CMediaCache
-import os.log
-
-private let log = OSLog(subsystem: "dev.mediacache", category: "ResourceLoader")
 
 /// Controls whether the entire file is downloaded eagerly or only the ranges
 /// requested by AVPlayer.
@@ -23,6 +20,8 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
     private let originalURL: URL
     private let downloadMode: VideoDownloadMode
     private let cacheStrategy: CacheStrategy
+    /// Bound to this key, so every record below carries it without repeating it.
+    private let log: Log
 
     /// Known total size of the resource (-1 if unknown).
     public var contentLength: Int64
@@ -42,6 +41,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
                 cacheStrategy: CacheStrategy = .cacheFirst,
                 options: StreamingSessionOptions? = nil) {
         self.nativeCache = cache.nativeWrapper
+        self.log = cache.log.with([LogFields.cacheKey: key])
         self.key = key
         self.originalURL = originalURL
         self.contentLength = contentLength
@@ -70,14 +70,17 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
                 downloadMode: cPrefetch, cacheStrategy: cacheStrategy.rawValue)
         }
         super.init()
-        os_log(.info, log: log, "init prefetch=%{public}@ strategy=%{public}@ contentLength=%lld key=%{public}@",
-               self.downloadMode == .full ? "full" : "progressive",
-               String(describing: self.cacheStrategy),
-               contentLength, key)
+        let mode = self.downloadMode
+        let strategy = self.cacheStrategy
+        log.debug(LogEvents.videoSessionOpened, [
+            LogFields.downloadMode: mode == .full ? "full" : "progressive",
+            LogFields.strategy: String(describing: strategy),
+            LogFields.totalBytes: contentLength,
+        ])
     }
 
     deinit {
-        os_log(.info, log: log, "deinit key=%{public}@", key)
+        log.debug(LogEvents.videoSessionClosed)
         // Teardown: stop this session's download so its cached bytes are no
         // longer eviction-protected. In full mode playerIdle() deliberately
         // keeps the background download running (a paused player keeps
@@ -108,7 +111,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         _ resourceLoader: AVAssetResourceLoader,
         didCancel loadingRequest: AVAssetResourceLoadingRequest
     ) {
-        os_log(.debug, log: log, "didCancel key=%{public}@", key)
+        log.debug(LogEvents.videoPlaybackState, [LogFields.reason: "loader_cancelled"])
         session.playerIdle()
     }
 
@@ -149,8 +152,10 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             return
         }
 
-        os_log(.debug, log: log, "request range [%lld, %lld) (%lld bytes) key=%{public}@",
-               offset, end, end - offset, key)
+        log.trace(LogEvents.videoWindowExtended, [
+            LogFields.rangeStart: offset,
+            LogFields.rangeLength: end - offset,
+        ])
 
         session.requestRange(from: offset, to: end)
 
@@ -159,16 +164,24 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
 
         while currentOffset < end {
             if loadingRequest.isCancelled {
-                os_log(.debug, log: log, "loading request cancelled at offset %lld key=%{public}@",
-                       currentOffset, key)
+                log.trace(LogEvents.videoReadProgress, [
+                    LogFields.rangeStart: currentOffset,
+                    LogFields.reason: "cancelled",
+                ])
                 return
             }
 
             let chunkEnd = min(currentOffset + chunkSize, end)
 
             guard let data = nativeCache.readBlockingKey(key, start: currentOffset, end: chunkEnd) else {
-                os_log(.error, log: log, "read timeout at offset %lld key=%{public}@",
-                       currentOffset, key)
+                // Not a slow read: the loading request is failed here and
+                // AVPlayer stops, so this is the one thing in the read loop that
+                // ends playback.
+                log.error(LogEvents.videoSessionFailed, [
+                    LogFields.reason: "read_timeout",
+                    LogFields.rangeStart: currentOffset,
+                    LogFields.rangeLength: chunkEnd - currentOffset,
+                ])
                 loadingRequest.finishLoading(with: Self.cacheError("Read timeout"))
                 return
             }
@@ -177,8 +190,10 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             currentOffset += Int64(data.count)
         }
 
-        os_log(.debug, log: log, "request complete [%lld, %lld) key=%{public}@",
-               offset, end, key)
+        log.trace(LogEvents.videoReadProgress, [
+            LogFields.rangeStart: offset,
+            LogFields.bytes: end - offset,
+        ])
         loadingRequest.finishLoading()
     }
 
@@ -189,8 +204,11 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
               contentLength > 0,
               !fullDownloadStarted else { return }
         fullDownloadStarted = true
-        os_log(.info, log: log, "full download started: range [0, %lld) key=%{public}@",
-               contentLength, key)
+        log.debug(LogEvents.videoWindowExtended, [
+            LogFields.rangeStart: 0,
+            LogFields.rangeLength: contentLength,
+            LogFields.reason: "full_mode",
+        ])
         session.requestRange(from: 0, to: contentLength)
     }
 
@@ -215,24 +233,36 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             return
         }
 
-        os_log(.info, log: log, "resolving content length via HEAD key=%{public}@", key)
-
         let timeout: TimeInterval = 10
+        let startedAt = DispatchTime.now().uptimeNanoseconds
 
         var resolved = headContentLength(timeout: timeout)
+        // Not worth a warning on its own: plenty of CDNs answer HEAD with 405
+        // and are perfectly happy with a one-byte Range GET.
+        var probe = "head"
 
         if resolved <= 0 {
-            os_log(.info, log: log, "HEAD failed, trying Range GET fallback key=%{public}@", key)
+            probe = "range_get"
             resolved = rangeGetContentLength(timeout: timeout)
         }
 
+        let elapsedMs = Int64((DispatchTime.now().uptimeNanoseconds - startedAt) / 1_000_000)
         if resolved > 0 {
             contentLength = resolved
             session.setTotalSize(resolved)
-            os_log(.info, log: log, "content length resolved: %lld bytes key=%{public}@",
-                   resolved, key)
+            log.debug(LogEvents.videoProbeResolved, [
+                LogFields.totalBytes: resolved,
+                LogFields.reason: probe,
+                LogFields.durationMs: elapsedMs,
+            ])
         } else {
-            os_log(.error, log: log, "content length resolution failed key=%{public}@", key)
+            // Playback can still work — AVPlayer asks for ranges and the engine
+            // discovers the size — but seeking stays poor until it does, and
+            // nothing else reports that, so it is a warning rather than a debug.
+            log.warn(LogEvents.videoProbeResolved, [
+                LogFields.reason: "unresolved",
+                LogFields.durationMs: elapsedMs,
+            ])
         }
     }
 
@@ -243,9 +273,18 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         let sem = DispatchSemaphore(value: 0)
         var resolved: Int64 = -1
 
-        let task = URLSession.shared.dataTask(with: request) { _, response, _ in
+        let task = URLSession.shared.dataTask(with: request) { [log] _, response, error in
             if let http = response as? HTTPURLResponse {
                 resolved = http.expectedContentLength
+            }
+            // The transport error is the whole story when the probe fails —
+            // an expired signature, a DNS failure, ATS refusing the origin —
+            // and it used to be dropped on the floor here.
+            if let error {
+                log.debug(LogEvents.videoProbeResolved, [
+                    LogFields.reason: "head_failed",
+                    LogFields.error: String(describing: error),
+                ])
             }
             sem.signal()
         }
@@ -254,7 +293,10 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         let result = sem.wait(timeout: .now() + timeout + 2)
         if result == .timedOut {
             task.cancel()
-            os_log(.error, log: log, "HEAD request timed out key=%{public}@", key)
+            log.warn(LogEvents.videoProbeResolved, [
+                LogFields.reason: "head_timeout",
+                LogFields.durationMs: Int64(timeout * 1000),
+            ])
         }
         return resolved
     }
@@ -267,7 +309,13 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         let sem = DispatchSemaphore(value: 0)
         var resolved: Int64 = -1
 
-        let task = URLSession.shared.dataTask(with: request) { _, response, _ in
+        let task = URLSession.shared.dataTask(with: request) { [log] _, response, error in
+            if let error {
+                log.debug(LogEvents.videoProbeResolved, [
+                    LogFields.reason: "range_get_failed",
+                    LogFields.error: String(describing: error),
+                ])
+            }
             if let http = response as? HTTPURLResponse {
                 // Content-Range: bytes 0-0/12345678
                 if let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
@@ -301,8 +349,11 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         teeResized = true
         let capacity = nativeCache.computeTeeCapacity(Int64(contentLength), durationMs: durationMs)
         nativeCache.resizeTee(key, capacity: capacity)
-        os_log(.info, log: log, "tee resized: %luKB for key=%{public}@ (%lldMB, %.0fs)",
-               capacity / 1024, key, contentLength / (1024 * 1024), durationMs / 1000)
+        log.debug(LogEvents.videoTeeResized, [
+            LogFields.bytes: capacity,
+            LogFields.totalBytes: contentLength,
+            LogFields.positionMs: durationMs,
+        ])
     }
 
     private static func cacheError(_ message: String) -> NSError {

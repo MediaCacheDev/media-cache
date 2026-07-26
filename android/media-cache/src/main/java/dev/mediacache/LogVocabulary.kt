@@ -161,8 +161,16 @@ public object LogEvents {
     public const val VIDEO_APPEND_FAILED: String = "video.append_failed"
     /** An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally. */
     public const val VIDEO_MEMBER_FAILED: String = "video.member_failed"
+    /** A local HLS proxy bound a loopback port and is serving rewritten playlists. Info rather than debug because the port is what a player connects to, and a wrong or absent one explains an otherwise mystifying playback failure. */
+    public const val VIDEO_PROXY_STARTED: String = "video.proxy_started"
+    /** The local HLS proxy released its port; no player is using it any more. */
+    public const val VIDEO_PROXY_STOPPED: String = "video.proxy_stopped"
+    /** The local HLS proxy could not bind or its listener failed. HLS playback cannot start, so this is the record that explains it. */
+    public const val VIDEO_PROXY_FAILED: String = "video.proxy_failed"
     /** A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer. */
     public const val API_MISUSE: String = "api.misuse"
+    /** A public entry point failed somewhere it cannot return the error to the caller — a callback-based binding whose callback will now never fire, or a fire-and-forget schedule that was never scheduled. Without this record the symptom is nothing happening at all. */
+    public const val API_CALL_FAILED: String = "api.call_failed"
     /** A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only. */
     public const val BRIDGE_CALL_FAILED: String = "bridge.call_failed"
 }
@@ -204,6 +212,7 @@ public object LogFields {
     public const val POSITION_MS: String = "positionMs"
     public const val RANGE_START: String = "rangeStart"
     public const val RANGE_LENGTH: String = "rangeLength"
+    public const val PORT: String = "port"
     public const val PLUGIN: String = "plugin"
     public const val HOOK: String = "hook"
     public const val METHOD: String = "method"

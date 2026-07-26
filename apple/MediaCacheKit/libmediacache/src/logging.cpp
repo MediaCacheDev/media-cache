@@ -59,10 +59,26 @@ std::string redactUrlValue(const char* raw) {
     return url;
 }
 
-/// True when redacting would change anything, so the common case allocates nothing.
-bool needsRedaction(const char* value) noexcept {
-    return value != nullptr && (std::strchr(value, '?') != nullptr ||
-                                std::strchr(value, '@') != nullptr);
+/**
+ * True when a field carries something worth stripping.
+ *
+ * Two rules, because a signature does not only travel in fields called "url".
+ * The default cache key *is* the request URL — query string included — so a
+ * name-based rule alone leaks the signature in `cacheKey` on the very first
+ * signed request. Any value that looks like an absolute URL is therefore
+ * treated as one, whatever the field is called.
+ *
+ * An app-authored key like `video?id=7` has no scheme and is left alone: it is
+ * the caller's own identifier, and mangling it would cost correlation for no
+ * safety.
+ */
+bool needsRedaction(const char* key, const char* value) noexcept {
+    if (value == nullptr) return false;
+    const bool hasSecret =
+        std::strchr(value, '?') != nullptr || std::strchr(value, '@') != nullptr;
+    if (!hasSecret) return false;
+    if (isUrlFieldKey(key)) return true;
+    return std::strstr(value, "://") != nullptr;
 }
 
 }  // namespace
@@ -167,7 +183,7 @@ void LogTarget::deliver(int level, const char* event, const Field* fields,
     if (redactUrls_.load(std::memory_order_relaxed)) {
         for (int i = 0; i < fieldCount && i < kMaxFields; ++i) {
             const Field& f = fields[i];
-            if (f.type != MC_FIELD_STR || !isUrlFieldKey(f.key) || !needsRedaction(f.s)) continue;
+            if (f.type != MC_FIELD_STR || !needsRedaction(f.key, f.s)) continue;
             if (owned.empty()) {
                 owned.reserve(static_cast<size_t>(fieldCount));
                 for (int j = 0; j < fieldCount && j < kMaxFields; ++j) scrubbed[j] = fields[j];

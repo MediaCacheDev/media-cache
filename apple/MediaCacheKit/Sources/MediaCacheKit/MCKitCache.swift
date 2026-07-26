@@ -93,7 +93,8 @@ public final class MCKitCache: NSObject {
         let options = MCKitCache.parseOptions(optionsJSON,
                                               strategy: strat,
                                               downloadMode: downloadMode,
-                                              evictionGranularity: evictionGranularity)
+                                              evictionGranularity: evictionGranularity,
+                                              log: cache.log)
         return cache.playerItem(for: url, key: key, strategy: strat, isHLS: isHLS, options: options)
     }
 
@@ -109,14 +110,21 @@ public final class MCKitCache: NSObject {
     private static func parseOptions(_ json: String?,
                                      strategy: CacheStrategy,
                                      downloadMode: String?,
-                                     evictionGranularity: String?) -> StreamingSessionOptions {
-        let obj: [String: Any]
-        if let json, !json.isEmpty,
-           let data = json.data(using: .utf8),
-           let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            obj = parsed
-        } else {
-            obj = [:]
+                                     evictionGranularity: String?,
+                                     log: Log) -> StreamingSessionOptions {
+        var obj: [String: Any] = [:]
+        if let json, !json.isEmpty, let data = json.data(using: .utf8) {
+            if let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                obj = parsed
+            } else {
+                // Playback proceeds on defaults, which is the confusing part:
+                // headers, cache key and prefetch settings the JS side thought
+                // it sent are all missing, and nothing else says so.
+                log.warn(LogEvents.bridgeCallFailed, [
+                    LogFields.method: "makePlayerItem",
+                    LogFields.reason: "options_json_unparseable",
+                ])
+            }
         }
 
         var headers: [String: String] = [:]

@@ -57,6 +57,7 @@
     "positionMs": { "type": "number", "doc": "Playback position in milliseconds, e.g. the target of a seek." },
     "rangeStart": { "type": "int", "doc": "Byte offset of a range operation." },
     "rangeLength": { "type": "int", "doc": "Length in bytes of a range operation." },
+    "port": { "type": "int", "doc": "TCP port a local server is listening on." },
     "plugin": { "type": "string", "doc": "Plugin name." },
     "hook": { "type": "string", "doc": "Plugin hook name." },
     "method": { "type": "string", "doc": "API or bridge method name, e.g. \"get\" or \"prefetch\"." },
@@ -542,6 +543,26 @@
       "optional": ["sessionId", "cacheKey", "url", "reason", "httpStatus", "error", "errorCode"],
       "doc": "An HLS/DASH member failed to fetch. Tolerant modes continue with a failure tally."
     },
+    {
+      "name": "video.proxy_started",
+      "level": "info",
+      "fields": ["port"],
+      "doc": "A local HLS proxy bound a loopback port and is serving rewritten playlists. Info rather than debug because the port is what a player connects to, and a wrong or absent one explains an otherwise mystifying playback failure."
+    },
+    {
+      "name": "video.proxy_stopped",
+      "level": "info",
+      "fields": [],
+      "optional": ["durationMs"],
+      "doc": "The local HLS proxy released its port; no player is using it any more."
+    },
+    {
+      "name": "video.proxy_failed",
+      "level": "error",
+      "fields": ["reason"],
+      "optional": ["error", "errorCode", "port"],
+      "doc": "The local HLS proxy could not bind or its listener failed. HLS playback cannot start, so this is the record that explains it."
+    },
 
     {
       "name": "api.misuse",
@@ -549,6 +570,13 @@
       "fields": ["method", "reason"],
       "optional": ["message", "cacheKey", "url"],
       "doc": "A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer."
+    },
+    {
+      "name": "api.call_failed",
+      "level": "warn",
+      "fields": ["method"],
+      "optional": ["cacheKey", "url", "reason", "error", "errorCode"],
+      "doc": "A public entry point failed somewhere it cannot return the error to the caller — a callback-based binding whose callback will now never fire, or a fire-and-forget schedule that was never scheduled. Without this record the symptom is nothing happening at all."
     },
     {
       "name": "bridge.call_failed",

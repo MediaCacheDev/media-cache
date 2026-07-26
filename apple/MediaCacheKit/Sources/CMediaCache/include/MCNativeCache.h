@@ -102,6 +102,16 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 typedef void(^MCEventHandler)(MCCacheEvent *event);
+
+/// Receives one structured log record from the C++ core.
+///
+/// Separate from the Swift `MediaCacheLogger` protocol because the boundary
+/// needs a plain block and an integer level; the enum and the public contract
+/// stay on the Swift side of it.
+///
+/// Called on arbitrary native threads — download workers, the index flusher,
+/// eviction, sync — never guaranteed to be the main thread.
+typedef void(^MCLogHandler)(int32_t level, NSString *event, NSDictionary<NSString *, id> *context);
 typedef void(^MCCancellable)(void);
 
 @interface MCSignedUrlResult : NSObject
@@ -304,7 +314,10 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
         downloadProgressMinBytes:(int64_t)downloadProgressMinBytes
           cacheProgressIntervalMs:(int)cacheProgressIntervalMs
            cacheProgressMinBytes:(int64_t)cacheProgressMinBytes
-                           debug:(BOOL)debug
+                        logLevel:(int32_t)logLevel
+                      logHandler:(nullable MCLogHandler)logHandler
+                    forwardTrace:(BOOL)forwardTrace
+                      redactUrls:(BOOL)redactUrls
                  retryConfigJson:(nullable NSString *)retryConfigJson
                   evictionPolicy:(int32_t)evictionPolicy
                decayHalfLifeMs:(int64_t)decayHalfLifeMs
@@ -374,6 +387,14 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
 /// that call the C++ core directly (JSI host functions, the player view).
 /// **Borrowed** — owned by this `MCNativeCache`; do not free.
 - (void * _Nonnull)cppHandle;
+
+/// The level the core is currently filtering at, as an `mc_log_level_t`.
+/// Read rather than remembered, so a cache adopted from a bridge — which built
+/// its config from JSON this object never saw — still reports the truth.
+@property (nonatomic, readonly) int32_t logLevel;
+
+/// Whether the core is stripping credentials from logged URLs. Same reason.
+@property (nonatomic, readonly) BOOL redactsUrls;
 
 - (MCGetResult *)get:(NSString *)url options:(nullable MCGetOptions *)opts;
 - (BOOL)has:(NSString *)key;
