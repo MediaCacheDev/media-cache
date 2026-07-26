@@ -3059,13 +3059,13 @@ export function TestRunnerScreen() {
           name: `mi-test-a-${SUFFIX}`,
           location: 'cache',
           maxSizeBytes: 50 * 1024 * 1024,
-          debug: true,
+          logLevel: 'debug',
         });
         const backendB = await createNativeBackend({
           name: `mi-test-b-${SUFFIX}`,
           location: 'cache',
           maxSizeBytes: 50 * 1024 * 1024,
-          debug: true,
+          logLevel: 'debug',
         });
 
         const eventsA: Array<{ type: string; key: string }> = [];

@@ -367,6 +367,21 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
 - (nullable instancetype)initWithConfigJSON:(NSString *)configJSON
                            resolveSignedUrl:(nullable MCSignedUrlResolverBlock)resolveSignedUrl;
 
+/// As above, plus a destination for the core's log records.
+///
+/// `logLevel` and `redactUrls` travel inside `configJSON`, but a *sink* cannot,
+/// so bridges that want records in their host language pass one here. With a nil
+/// handler the core writes to the unified log itself and never calls back —
+/// which is what a bridge whose host installed no logger should do, since the
+/// crossing is not free.
+///
+/// `forwardTrace` gates the per-chunk records specifically: they fire thousands
+/// of times a second, and forwarding them costs a dictionary each.
+- (nullable instancetype)initWithConfigJSON:(NSString *)configJSON
+                           resolveSignedUrl:(nullable MCSignedUrlResolverBlock)resolveSignedUrl
+                                 logHandler:(nullable MCLogHandler)logHandler
+                               forwardTrace:(BOOL)forwardTrace;
+
 /// Adopt an already-constructed C++ `mediacache::MediaCache*` handle, **taking
 /// ownership**: this `MCNativeCache` frees it on `dealloc`. Used by framework
 /// bridges (e.g. the RN module) that build the C++ cache themselves — keeping

@@ -3,10 +3,13 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'dart:convert';
 
+import 'log_vocabulary.dart';
+import 'logging.dart';
 import 'types.dart';
 
 const _channel = MethodChannel('media_cache');
 const _eventChannel = EventChannel('media_cache/events');
+const _logChannel = EventChannel('media_cache/logs');
 
 // The native plugin (Android + iOS) has a single event sink: it streams every
 // registered listener's events into one EventChannel. If we let each call to
@@ -18,6 +21,20 @@ Stream<dynamic>? _sharedEventStream;
 Stream<dynamic> _getSharedBroadcastStream() {
   return _sharedEventStream ??= _eventChannel.receiveBroadcastStream().asBroadcastStream();
 }
+
+// Records from the native half ride their own channel rather than the event
+// one: they have a different shape, a different cadence, and a subscriber who
+// wants logs rarely wants to pay for cache events too. Multiplexed for the same
+// reason as events — the plugin holds a single sink.
+Stream<dynamic>? _sharedLogStream;
+Stream<dynamic> _getSharedLogStream() {
+  return _sharedLogStream ??= _logChannel.receiveBroadcastStream().asBroadcastStream();
+}
+
+// Identifies one cache's log subscription. A cache pointer would be the natural
+// key, but it does not exist yet when the first records (`lifecycle.created`,
+// and anything explaining why creation failed) are emitted.
+int _nextLogStreamId = 1;
 
 /// Decode a flat `[start, end, start, end, ...]` range list (as emitted by the
 /// native plugins on `cacheProgress` payloads) into [ByteRange]s. Returns
@@ -38,6 +55,12 @@ List<ByteRange>? _decodeFlatRanges(Object? raw) {
 /// MethodChannel client used on Android and iOS. Desktop platforms bypass
 /// this and talk to the native library directly via FFI (see bindings.dart).
 class MediaCacheChannel {
+  MediaCacheChannel(this._log);
+
+  final Log _log;
+  StreamSubscription<dynamic>? _logChannelSub;
+  int _logStreamId = 0;
+
   int _cachePtr = 0;
   int _connectivityPtr = 0;
   bool _disposed = false;
@@ -53,6 +76,12 @@ class MediaCacheChannel {
   int get nativePointerAddress => _cachePtr;
 
   Future<void> init(CacheConfig config) async {
+    // Before `create`, so the native sink is live in time for the records
+    // construction itself emits.
+    final forwardLogs =
+        config.logger != null && config.logLevel != LogLevel.silent;
+    if (forwardLogs) _subscribeToNativeLogs();
+
     final result = await _channel.invokeMapMethod<String, dynamic>('create', {
       'basePath': config.basePath,
       'maxSizeBytes': config.maxSizeBytes,
@@ -64,7 +93,14 @@ class MediaCacheChannel {
       'downloadProgressMinBytes': config.downloadProgressMinBytes,
       'cacheProgressIntervalMs': config.cacheProgressIntervalMs,
       'cacheProgressMinBytes': config.cacheProgressMinBytes,
-      'debug': config.debug ? 1 : 0,
+      'logLevel': config.logLevel.name,
+      'redactUrls': config.redactUrls,
+      // With no host sink installed, the native half writes to logcat / os_log
+      // instead — visible in `flutter run` either way, and nothing crosses a
+      // channel nobody is listening on.
+      'forwardLogs': forwardLogs,
+      'forwardTrace': config.forwardTrace,
+      if (forwardLogs) 'logStreamId': _logStreamId,
       'retryConfigJson':
           config.retry == null ? null : jsonEncode(config.retry!.toJson()),
       'evictionPolicy': config.evictionPolicy is EvictionPolicyWithConfig
@@ -139,6 +175,45 @@ class MediaCacheChannel {
     await _initEventPipeline();
   }
 
+  /// Feeds records emitted by the Kotlin/Swift SDKs and the C++ core into this
+  /// cache's Dart logger, so one installed sink sees the whole stack rather
+  /// than only the half that happens to run in Dart.
+  ///
+  /// They arrive already levelled and already redacted by the side that emitted
+  /// them; [Log.deliver] adds this cache's bound fields and the same
+  /// throwing-sink protection every other record gets.
+  void _subscribeToNativeLogs() {
+    _logStreamId = _nextLogStreamId++;
+    _logChannelSub = _getSharedLogStream().listen(
+      (raw) {
+        if (raw is! Map) return;
+        if ((raw['logStreamId'] as num?)?.toInt() != _logStreamId) return;
+        final level = LogLevel.fromValue((raw['level'] as num?)?.toInt() ?? 0);
+        final event = raw['event'] as String?;
+        if (level == null || event == null) return;
+        final context = raw['context'];
+        _log.deliver(
+          level,
+          event,
+          context is Map
+              ? {
+                  for (final entry in context.entries)
+                    entry.key.toString(): entry.value,
+                }
+              : const {},
+        );
+      },
+      onError: (Object error) {
+        // The channel itself broke — report it through the sink that is still
+        // working rather than losing the fact that logs stopped arriving.
+        _log.warn(LogEvents.bridgeCallFailed, () => {
+              LogFields.method: 'logStream',
+              LogFields.error: error,
+            });
+      },
+    );
+  }
+
   /// Subscribe to the shared EventChannel and register a native listener per
   /// EventType so the instance is ready to receive every event type before
   /// the first call to [events]. This avoids a race where the caller kicks
@@ -184,9 +259,15 @@ class MediaCacheChannel {
           'eventType': t.value,
         }) ?? 0;
         if (id > 0) _autoListenerIds.add(id);
-      } catch (_) {
-        // Per-type registration failure doesn't fail init; other types still
-        // deliver. Polling fallback is desktop-only, so this path is best-effort.
+      } catch (e) {
+        // Registration failure doesn't fail init — the other types still
+        // deliver — but it means this one silently never will, which is
+        // otherwise indistinguishable from "nothing happened".
+        _log.warn(LogEvents.bridgeCallFailed, () => {
+              LogFields.method: 'onEvent',
+              LogFields.field: t.name,
+              LogFields.error: e,
+            });
       }
     }
   }
@@ -218,8 +299,13 @@ class MediaCacheChannel {
           'cachePtr': _cachePtr,
           'listenerId': id,
         });
-      } catch (_) {
-        // Best-effort: continue cleaning up the rest.
+      } catch (e) {
+        // Best-effort: continue cleaning up the rest. Worth a record — a
+        // listener that outlives its cache is how a teardown leak starts.
+        _log.debug(LogEvents.bridgeCallFailed, () => {
+              LogFields.method: 'removeEvent',
+              LogFields.error: e,
+            });
       }
     }
 
@@ -238,8 +324,11 @@ class MediaCacheChannel {
           'cachePtr': _cachePtr,
           'listenerId': id,
         });
-      } catch (_) {
-        // Best-effort.
+      } catch (e) {
+        _log.debug(LogEvents.bridgeCallFailed, () => {
+              LogFields.method: 'removeEvent',
+              LogFields.error: e,
+            });
       }
     }
 
@@ -247,6 +336,10 @@ class MediaCacheChannel {
       'cachePtr': _cachePtr,
       'connectivityPtr': _connectivityPtr,
     });
+
+    // Last, so the records native emits while tearing down still have a route.
+    await _logChannelSub?.cancel();
+    _logChannelSub = null;
   }
 
   Future<void> setOnline(bool online) async {
@@ -703,18 +796,44 @@ class MediaCacheChannel {
           ? -1
           : (opts.includeQueryString! ? 1 : 0),
     });
+    if (resolved == null) {
+      // Falling back to the raw URL is right — a key is better than an
+      // exception here — but it silently changes which key a listener attaches
+      // to, so the mismatch is worth a record.
+      _log.warn(LogEvents.bridgeCallFailed, () => {
+            LogFields.method: 'resolveCacheKey',
+            LogFields.url: url,
+            LogFields.reason: 'null-result',
+          });
+    }
     return resolved ?? url;
   }
 
   Future<int> createSession(String key, String url, int downloadMode, int cacheStrategy) async {
     _checkDisposed();
-    return await _channel.invokeMethod<int>('createSession', {
+    final ptr = await _channel.invokeMethod<int>('createSession', {
       'cachePtr': _cachePtr,
       'key': key,
       'url': url,
       'downloadMode': downloadMode,
       'cacheStrategy': cacheStrategy,
-    }) ?? 0;
+    });
+    return _checkedSessionPtr(ptr, key, 'createSession');
+  }
+
+  /// A session handle of 0 is a failed `createSession` that every later call
+  /// will quietly no-op against, which is a hard thing to diagnose from the
+  /// symptom (a video that simply never buffers).
+  int _checkedSessionPtr(int? ptr, String key, String method) {
+    if (ptr == null || ptr == 0) {
+      _log.error(LogEvents.bridgeCallFailed, () => {
+            LogFields.method: method,
+            LogFields.cacheKey: key,
+            LogFields.reason: ptr == null ? 'null-result' : 'null-session',
+          });
+      return 0;
+    }
+    return ptr;
   }
 
   /// Streaming with the full per-request option bundle, serialized the same
@@ -727,7 +846,7 @@ class MediaCacheChannel {
       StreamingSessionOptions opts) async {
     _checkDisposed();
     final eg = opts.evictionGranularity;
-    return await _channel.invokeMethod<int>('createSessionWithOptions', {
+    final ptr = await _channel.invokeMethod<int>('createSessionWithOptions', {
       'cachePtr': _cachePtr,
       'key': key,
       'url': url,
@@ -753,7 +872,8 @@ class MediaCacheChannel {
       if (opts.fetchAheadSeconds != 0) 'fetchAheadSeconds': opts.fetchAheadSeconds,
       if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
         'videoStorageMode': opts.videoStorageMode,
-    }) ?? 0;
+    });
+    return _checkedSessionPtr(ptr, key, 'createSessionWithOptions');
   }
 
   /// Detached feed-warm — registers the entry + warms the head
@@ -810,7 +930,27 @@ class MediaCacheChannel {
       'offset': start,
       'length': size,
     });
-    return result ?? Uint8List(0);
+    if (result == null) {
+      // Zero bytes is how this reports both "read failed" and "nothing there",
+      // and a player treats the second as end-of-stream. Say which it was.
+      _log.warn(LogEvents.storageReadFailed, () => {
+            LogFields.cacheKey: key,
+            LogFields.rangeStart: start,
+            LogFields.rangeLength: size,
+            LogFields.reason: 'null-result',
+          });
+      return Uint8List(0);
+    }
+    if (result.length < size) {
+      _log.debug(LogEvents.storageReadFailed, () => {
+            LogFields.cacheKey: key,
+            LogFields.rangeStart: start,
+            LogFields.rangeLength: size,
+            LogFields.bytes: result.length,
+            LogFields.reason: 'short-read',
+          });
+    }
+    return result;
   }
 
   Future<void> requestRange(int sessionPtr, int start, int end) async {
@@ -1058,11 +1198,20 @@ class MediaCacheChannel {
 
   Future<String> videoMemberSignUrl(
       int storePtr, String url, bool forceRefresh) async {
-    return await _channel.invokeMethod<String>('videoMemberSignUrl', {
+    final signed = await _channel.invokeMethod<String>('videoMemberSignUrl', {
       'storePtr': storePtr,
       'url': url,
       'forceRefresh': forceRefresh,
-    }) ?? url;
+    });
+    if (signed == null) {
+      // The unsigned URL is the only fallback available, and it will very
+      // likely 403 — which reads as a network failure unless this says why.
+      _log.warn(LogEvents.signedUrlResolveFailed, () => {
+            LogFields.url: url,
+            LogFields.reason: 'null-result',
+          });
+    }
+    return signed ?? url;
   }
 
   Future<void> videoMemberInvalidateSignedUrl(int storePtr, String url) async {

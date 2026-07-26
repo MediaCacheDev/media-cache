@@ -1,5 +1,7 @@
 import { WebPlugin } from '@capacitor/core';
 
+import { asError, createLog, silentLog, type Log } from './logging';
+import { LogEvent } from './log-vocabulary';
 import type {
   MediaCachePlugin,
   CacheConfig,
@@ -164,6 +166,12 @@ function mapWebRange(range: any): any {
 
 export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private caches = new Map<string, any>();
+  /**
+   * The plugin's own log per cache — separate from the engine's, because it
+   * covers what happens around the engine (storage selection, the service
+   * worker) rather than inside it.
+   */
+  private logs = new Map<string, Log>();
   private cacheStorages = new Map<string, WebStorageAdapter>();
   private sessions = new Map<string, any>();
   /** JS-core VideoMemberStore instances, by storeId (web ↔ native parity). */
@@ -234,7 +242,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     }
   }
 
-  private async registerSW(config: ServiceWorkerConfig): Promise<void> {
+  private async registerSW(config: ServiceWorkerConfig, log: Log): Promise<void> {
     this.swCacheCount++;
     if (this.swRegistration) return;
 
@@ -244,17 +252,32 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
         scope: config.scope,
         waitForControl: config.waitForControl,
       });
-    } catch (err) {
-      console.warn('[MediaCacheWeb] Service Worker registration failed:', err);
+    } catch (error) {
+      // The cache still works; what is lost is interception of requests the
+      // page did not make through us — <img>, <video>, third-party fetches.
+      // That looks like "the cache ignores half my media" from the outside.
+      log.warn(LogEvent.configOptionDowngraded, {
+        field: 'serviceWorker',
+        reason: 'registration-failed',
+        error: asError(error),
+      });
     }
   }
 
-  private async unregisterSW(): Promise<void> {
+  private async unregisterSW(log: Log): Promise<void> {
     this.swCacheCount--;
     if (this.swCacheCount > 0 || !this.swRegistration) return;
     try {
       await this.swRegistration.unregister();
-    } catch { /* best effort */ }
+    } catch (error) {
+      // A worker that outlives its cache keeps serving from a cache nobody
+      // owns any more, which is worth a line during teardown debugging.
+      log.debug(LogEvent.configOptionDowngraded, {
+        field: 'serviceWorker',
+        reason: 'unregister-failed',
+        error: asError(error),
+      });
+    }
     this.swRegistration = null;
   }
 
@@ -291,11 +314,20 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const { createMediaCache } = await import('media-cache');
 
     const resolved = resolveWebConfig(options.config);
+    // The plugin's own log, distinct from the engine's below: it covers what
+    // happens before and around the engine — storage selection, the service
+    // worker — which the engine never sees.
+    const log = createLog({
+      sink: options.config.logger,
+      level: resolved.logLevel,
+      redactUrls: resolved.redactUrls,
+      defaults: { cacheId: resolved.name || 'mediacache' },
+    });
     const storage = await this.resolveStorage(resolved);
     const { evictionPolicy, decayPolicy } = this.resolveEvictionPolicy(resolved);
 
     if (resolved.serviceWorker) {
-      await this.registerSW(resolved.serviceWorker);
+      await this.registerSW(resolved.serviceWorker, log);
     }
 
     const cache = createMediaCache({
@@ -318,7 +350,11 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       downloadProgressMinBytes: resolved.downloadProgressMinBytes,
       cacheProgressIntervalMs: resolved.cacheProgressIntervalMs,
       cacheProgressMinBytes: resolved.cacheProgressMinBytes,
-      debug: resolved.debug,
+      // The engine does its own gating and redaction, so the config goes
+      // straight through rather than being wrapped a second time here.
+      logLevel: resolved.logLevel,
+      logger: options.config.logger,
+      redactUrls: resolved.redactUrls,
       retry: resolved.retry,
       evictionPolicy,
       decayPolicy,
@@ -361,6 +397,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
     const cacheId = this.genId('cache');
     this.caches.set(cacheId, cache);
+    this.logs.set(cacheId, log);
     this.cacheStorages.set(cacheId, storage);
     return { cacheId };
   }
@@ -396,7 +433,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     if (cache.destroy) cache.destroy();
     this.caches.delete(options.cacheId);
     this.cacheStorages.delete(options.cacheId);
-    await this.unregisterSW();
+    await this.unregisterSW(this.logs.get(options.cacheId) ?? silentLog);
+    this.logs.delete(options.cacheId);
   }
 
   async get(options: {

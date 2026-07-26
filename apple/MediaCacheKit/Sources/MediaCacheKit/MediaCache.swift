@@ -717,7 +717,7 @@ public typealias SignedUrlResolver = @Sendable (String) async throws -> SignedUr
 internal func bridgeAsyncResolver(
     _ resolver: @escaping SignedUrlResolver,
     key: String,
-    log: Log = .silent
+    log: MediaCacheLog = .silent
 ) -> MCSignedUrlResult {
     let semaphore = DispatchSemaphore(value: 0)
     // Mutated only inside the Task body; read after `semaphore.wait()`
@@ -1167,7 +1167,7 @@ public final class MediaCache: @unchecked Sendable {
     /// The resource-loader delegate and the HLS proxy log through the same
     /// instance, so playback behaviour and core behaviour interleave in one
     /// stream rather than arriving in two places.
-    let log: Log
+    public let log: MediaCacheLog
     private let lock = NSLock()
     private var activeCancellables: [Int: MCCancellable] = [:]
     private var nextCancelId = 0
@@ -1211,7 +1211,7 @@ public final class MediaCache: @unchecked Sendable {
                 )
             }
         }
-        let instanceLog = Log(
+        let instanceLog = MediaCacheLog(
             sink: sink ?? OSLogMediaCacheLogger(),
             threshold: config.logLevel,
             redactUrls: config.redactUrls
@@ -1406,15 +1406,19 @@ public final class MediaCache: @unchecked Sendable {
     /// transfers ownership of the native cache to MediaCacheKit, so all consumers
     /// (JSI fast path, imperative API, player) borrow one shared handle. The
     /// `defaultStrategy` mirrors the value the bridge configured on the C++ cache.
-    init(adopting native: MCNativeCache, defaultStrategy: CacheStrategy = .cacheFirst) {
+    /// - Parameter logSink: where this SDK's own records go. A bridge that
+    ///   forwards the core's records to its host passes the same destination
+    ///   here, so the host sees one stream rather than two thirds of one; with
+    ///   nil they go to the unified log.
+    init(adopting native: MCNativeCache,
+         defaultStrategy: CacheStrategy = .cacheFirst,
+         logSink: MediaCacheLogger? = nil) {
         self.native = native
         // The bridge configured logging from JSON that never passed through
-        // `CacheConfig`, so the level is read back off the core rather than
-        // guessed. Records go to the unified log: a React Native or Flutter host
-        // receives the core's own records over its bridge, and duplicating the
-        // Swift SDK's into that same stream would double-report.
-        self.log = Log(
-            sink: OSLogMediaCacheLogger(),
+        // `CacheConfig`, so the level and the redaction flag are read back off
+        // the core rather than guessed.
+        self.log = MediaCacheLog(
+            sink: logSink ?? OSLogMediaCacheLogger(),
             threshold: LogLevel(rawValue: Int(native.logLevel)) ?? .warn,
             redactUrls: native.redactsUrls
         )
@@ -3100,11 +3104,11 @@ private var _sweepTaskRegistered = false
 /// Scheduling is process-wide — one BGTask serves every registered cache — so
 /// there is no single instance to log through. The loudest registered config
 /// wins, on the grounds that someone who turned logging up wants to see this.
-private func _sweepLog() -> Log {
+private func _sweepLog() -> MediaCacheLog {
     guard let config = _sweepConfigRegistry.values.min(by: {
         $0.logLevel.rawValue < $1.logLevel.rawValue
     }) else { return .silent }
-    return Log(
+    return MediaCacheLog(
         sink: config.logger ?? OSLogMediaCacheLogger(),
         threshold: config.logLevel,
         redactUrls: config.redactUrls

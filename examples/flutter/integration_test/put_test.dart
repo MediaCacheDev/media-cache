@@ -44,7 +44,7 @@ void main() {
         basePath: runDir,
         maxSizeBytes: 50 * 1024 * 1024,
         defaultTTL: -1,
-        debug: true,
+        logLevel: LogLevel.debug,
       ),
     );
   }

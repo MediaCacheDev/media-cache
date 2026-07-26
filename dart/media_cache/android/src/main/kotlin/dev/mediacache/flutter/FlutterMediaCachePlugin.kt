@@ -11,6 +11,11 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import dev.mediacache.EventCallback
 import dev.mediacache.KeyedEventCallback
+import dev.mediacache.LogEvents
+import dev.mediacache.LogFields
+import dev.mediacache.LogLevel
+import dev.mediacache.MediaCacheLog
+import dev.mediacache.MediaCacheLogger
 import dev.mediacache.NativeBridge
 import dev.mediacache.OkHttpExecutor
 
@@ -20,6 +25,12 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var eventChannel: EventChannel
     private var eventSink: EventChannel.EventSink? = null
     private val eventListeners = mutableMapOf<Int, Int>()
+
+    // Records from the Kotlin SDK and the C++ core, on their own channel so a
+    // host that wants logs does not also pay for cache events. Only wired when
+    // Dart asked for forwarding; otherwise the core writes to logcat itself.
+    private lateinit var logChannel: EventChannel
+    private var logSink: EventChannel.EventSink? = null
 
     // MethodChannel delivers every `onMethodCall` on the Flutter platform
     // thread. If we block that thread inside `NativeBridge.get(...)` while
@@ -120,6 +131,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     private inline fun <T> runOffThread(
         result: MethodChannel.Result,
+        log: MediaCacheLog = MediaCacheLog.SILENT,
+        method: String = "",
         crossinline block: () -> T,
     ) {
         // Count from submission (on the calling thread) so a task still queued
@@ -131,7 +144,17 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     val value = block()
                     mainHandler.post { result.success(value) }
                 } catch (e: Exception) {
-                    Log.e(TAG, "Error in off-thread call: ${e.message}", e)
+                    // Dart gets the failure as a PlatformException, so this is
+                    // not the only route out — but a PlatformException carries
+                    // a message and no stack, and the stack is the half that
+                    // says which native call actually broke.
+                    log.error(LogEvents.BRIDGE_CALL_FAILED) {
+                        mapOf(
+                            LogFields.METHOD to method,
+                            LogFields.ERROR to e.toString(),
+                            LogFields.STACK to e.stackTraceToString(),
+                        )
+                    }
                     mainHandler.post { result.error("NATIVE_ERROR", e.message, null) }
                 } finally {
                     endBackgroundWork()
@@ -159,16 +182,28 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 eventSink = null
             }
         })
+
+        logChannel = EventChannel(binding.binaryMessenger, "media_cache/logs")
+        logChannel.setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                logSink = events
+            }
+            override fun onCancel(arguments: Any?) {
+                logSink = null
+            }
+        })
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
+        logChannel.setStreamHandler(null)
         storagePressureReceivers.keys.toList().forEach(::unregisterStoragePressureReceiver)
         work.shutdown()
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        val callLog = logFor(call)
         try {
             when (call.method) {
                 "create" -> handleCreate(call, result)
@@ -529,7 +564,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 // Only the explicit read/write members carry bytes over the
                 // channel; everything else is metadata. Routed through
                 // NativeBridge directly (no Kotlin SDK wrapper needed).
-                "compositeWriteMember" -> runOffThread(result) {
+                "compositeWriteMember" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.compositeWriteMember(
                         call.long("cachePtr"), call.string("parentKey"),
                         call.string("memberId"),
@@ -537,7 +572,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.long("ttlSec"))
                     null
                 }
-                "compositeReadMember" -> runOffThread(result) {
+                "compositeReadMember" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.compositeReadMember(
                         call.long("cachePtr"), call.string("parentKey"),
                         call.string("memberId"))
@@ -559,14 +594,14 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
 
                 // ── Composite Layer-1 offset chunks (opt-in bytes) ──────────
-                "compositeWriteChunk" -> runOffThread(result) {
+                "compositeWriteChunk" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.compositeWriteChunk(
                         call.long("cachePtr"), call.string("key"),
                         call.long("offset"),
                         call.argument<ByteArray>("data") ?: ByteArray(0))
                     null
                 }
-                "compositeReadChunk" -> runOffThread(result) {
+                "compositeReadChunk" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.compositeReadChunk(
                         call.long("cachePtr"), call.string("key"),
                         call.long("offset"), call.long("length"))
@@ -629,12 +664,12 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.long("storePtr"), call.string("url"),
                         call.long("rangeStart"), call.long("rangeEnd")))
                 }
-                "videoMemberRead" -> runOffThread(result) {
+                "videoMemberRead" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.videoMemberRead(
                         call.long("storePtr"), call.string("url"),
                         call.long("rangeStart"), call.long("rangeEnd"))
                 }
-                "videoMemberWrite" -> runOffThread(result) {
+                "videoMemberWrite" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.videoMemberWrite(
                         call.long("storePtr"), call.string("url"),
                         call.argument<ByteArray>("data") ?: ByteArray(0),
@@ -642,13 +677,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.long("rangeStart"), call.long("rangeEnd"))
                     null
                 }
-                "videoMemberFetchThrough" -> runOffThread(result) {
+                "videoMemberFetchThrough" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.videoMemberFetchThrough(
                         call.long("storePtr"), call.string("url"),
                         call.argument<Int>("kind") ?: 1,
                         call.long("rangeStart"), call.long("rangeEnd"))
                 }
-                "videoMemberSignUrl" -> runOffThread(result) {
+                "videoMemberSignUrl" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.videoMemberSignUrl(
                         call.long("storePtr"), call.string("url"),
                         call.argument<Boolean>("forceRefresh") == true)
@@ -660,7 +695,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
                 // Warm a SECTION of an HLS/DASH video into the store's composite
                 // entry. Runs off-thread (network); bytes never cross the channel.
-                "warmVideoSection" -> runOffThread(result) {
+                "warmVideoSection" -> runOffThread(result, callLog, call.method) {
                     val r = NativeBridge.warmVideoSection(
                         call.long("cachePtr"), call.long("storePtr"),
                         call.string("manifestUrl"),
@@ -676,7 +711,15 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 else -> result.notImplemented()
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error handling ${call.method}: ${e.message}", e)
+            // As in runOffThread: Dart sees a PlatformException with the
+            // message, and this keeps the stack that the message drops.
+            callLog.error(LogEvents.BRIDGE_CALL_FAILED) {
+                mapOf(
+                    LogFields.METHOD to call.method,
+                    LogFields.ERROR to e.toString(),
+                    LogFields.STACK to e.stackTraceToString(),
+                )
+            }
             result.error("NATIVE_ERROR", e.message, null)
         }
     }
@@ -714,10 +757,28 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             NativeBridge.createConnectivityObserver()
         } else 0L
 
-        val configJson = org.json.JSONObject(cfgMap as Map<*, *>).toString()
-        val cachePtr = NativeBridge.createCacheFromJson(
-            configJson, OkHttpExecutor(), connectivityPtr, 0L, LongArray(0), null, null, false
+        // One sink for all three halves: the core reaches it through the JNI log
+        // callback, and the OkHttp executor and this plugin — both Kotlin, above
+        // the core — through the same facade.
+        val logSinkForCache = loggerFor(call)
+        val cacheLog = MediaCacheLog(
+            sink = logSinkForCache ?: MediaCacheLogger.logcat(),
+            threshold = levelFrom(call.argument<String>("logLevel")),
+            redactUrls = call.argument<Boolean>("redactUrls") ?: true,
         )
+        val configJson = org.json.JSONObject(cfgMap as Map<*, *>).toString()
+        val http = OkHttpExecutor().also { it.log = cacheLog }
+        val cachePtr = NativeBridge.createCacheFromJson(
+            configJson, http, connectivityPtr, 0L, LongArray(0), null,
+            logSinkForCache?.let { sink ->
+                NativeBridge.LogCallback { level, event, context ->
+                    sink.log(LogLevel.fromValue(level) ?: LogLevel.INFO, event, context)
+                }
+            },
+            call.argument<Boolean>("forwardTrace") ?: false
+        )
+
+        if (cachePtr != 0L) logs[cachePtr] = cacheLog
 
         // Event-driven storage-pressure trigger (design §4): only Android has
         // a real OS low-storage broadcast; wire it when the config opts in.
@@ -731,6 +792,53 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             "cachePtr" to cachePtr,
             "connectivityPtr" to connectivityPtr
         ))
+    }
+
+    /**
+     * A sink that carries records up to the Dart logger, or null when the app
+     * installed none — in which case the core writes to logcat itself and
+     * nothing crosses the channel.
+     *
+     * Records arrive on download workers, the index flusher and eviction
+     * threads; an EventSink may only be touched from the platform thread, so
+     * each one is posted. That hop is why `forwardTrace` defaults to off.
+     */
+    private fun loggerFor(call: MethodCall): MediaCacheLogger? {
+        if (call.argument<Boolean>("forwardLogs") != true) return null
+        val streamId = call.argument<Number>("logStreamId")?.toInt() ?: return null
+        return MediaCacheLogger { level, event, context ->
+            val payload = mapOf(
+                "logStreamId" to streamId,
+                "level" to level.value,
+                "event" to event,
+                "context" to context,
+            )
+            mainHandler.post {
+                try {
+                    logSink?.success(payload)
+                } catch (e: Exception) {
+                    // The one place a log failure cannot be logged through the
+                    // logger: this *is* the logger's transport.
+                    Log.w(TAG, "dropping log record $event: ${e.message}") // log-sink-fallback
+                }
+            }
+        }
+    }
+
+    private fun levelFrom(name: String?): LogLevel =
+        LogLevel.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: LogLevel.WARN
+
+    /** One per live cache, so plugin-level records match the cache's config. */
+    private val logs = java.util.concurrent.ConcurrentHashMap<Long, MediaCacheLog>()
+
+    /**
+     * The log for whichever cache a call names. Silent when the call carries no
+     * pointer or the cache is already gone — a diagnostic is never worth
+     * failing, or delaying, the call it describes.
+     */
+    private fun logFor(call: MethodCall): MediaCacheLog {
+        val ptr = call.argument<Number>("cachePtr")?.toLong() ?: return MediaCacheLog.SILENT
+        return logs[ptr] ?: MediaCacheLog.SILENT
     }
 
     private fun handleDestroy(call: MethodCall, result: MethodChannel.Result) {
@@ -754,6 +862,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         if (connectivityPtr != 0L) {
             NativeBridge.destroyConnectivityObserver(connectivityPtr)
         }
+        // After the teardown above, so anything it logs still has a route.
+        logs.remove(cachePtr)
         result.success(null)
     }
 
@@ -796,7 +906,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         // every resolve. Omitted ⇒ null ⇒ unset.
         val version = call.argument<String>("version")
 
-        runOffThread(result) {
+        runOffThread(result, logFor(call), call.method) {
             NativeBridge.get(
                 cachePtr, url, strategy, ttl,
                 cacheKey, ignoreServerHeaders,
@@ -839,7 +949,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             return
         }
 
-        runOffThread(result) {
+        runOffThread(result, logFor(call), call.method) {
             val key = NativeBridge.put(
                 cachePtr, url, data, ttl, cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, pinned, includeQsInt,
@@ -883,7 +993,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             return
         }
 
-        runOffThread(result) {
+        runOffThread(result, logFor(call), call.method) {
             val key = NativeBridge.putFromPath(
                 cachePtr, url, srcPath, move, ttl, cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, pinned, includeQsInt,

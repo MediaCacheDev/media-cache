@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_cache/src/log_vocabulary.dart';
+import 'package:media_cache/src/logging.dart';
 import 'package:media_cache/src/media_cache_channel.dart';
 import 'package:media_cache/src/types.dart';
 
@@ -14,7 +16,7 @@ void main() {
   dynamic nextResult;
 
   setUp(() {
-    cache = MediaCacheChannel();
+    cache = MediaCacheChannel(Log.silent);
     log = [];
     nextResult = null;
 
@@ -67,6 +69,39 @@ void main() {
       // assert the create call shape above.
       final onEventCalls = log.where((c) => c.method == 'onEvent').toList();
       expect(onEventCalls, isNotEmpty);
+    });
+
+    test('init sends the logging config as names native can parse', () async {
+      nextResult = <String, dynamic>{'cachePtr': 51, 'connectivityPtr': 0};
+      await cache.init(defaultConfig());
+
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      expect(createCall.arguments['logLevel'], 'warn');
+      expect(createCall.arguments['redactUrls'], true);
+      // No sink installed, so the native half logs to logcat / os_log rather
+      // than paying for a channel hop per record.
+      expect(createCall.arguments['forwardLogs'], false);
+      expect(createCall.arguments['forwardTrace'], false);
+      expect(createCall.arguments.containsKey('logStreamId'), isFalse);
+      expect(createCall.arguments.containsKey('debug'), isFalse);
+    });
+
+    test('init asks native to forward records once a logger is installed', () async {
+      nextResult = <String, dynamic>{'cachePtr': 52, 'connectivityPtr': 0};
+      await cache.init(CacheConfig(
+        basePath: '/data/mc-logs',
+        logLevel: LogLevel.debug,
+        logger: (_, __, ___) {},
+        forwardTrace: true,
+        redactUrls: false,
+      ));
+
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      expect(createCall.arguments['logLevel'], 'debug');
+      expect(createCall.arguments['redactUrls'], false);
+      expect(createCall.arguments['forwardLogs'], true);
+      expect(createCall.arguments['forwardTrace'], true);
+      expect(createCall.arguments['logStreamId'], isA<int>());
     });
 
     test('init forwards configIgnoreServerHeaders=1 when set on CacheConfig', () async {

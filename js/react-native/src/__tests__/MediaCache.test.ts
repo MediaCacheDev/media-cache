@@ -16,7 +16,10 @@ describe("serializeConfig", () => {
     expect(result.defaultStrategy).toBe(0);
     expect(result.defaultTTL).toBe(-1);
     expect(result.maxConcurrentDownloads).toBe(0); // 0 == unlimited
-    expect(result.debug).toBe(false);
+    expect(result.logLevel).toBe("warn");
+    expect(result.forwardLogs).toBe(false);
+    expect(result.forwardTrace).toBe(false);
+    expect(result.redactUrls).toBe(true);
     expect(result.retryConfigJson).toBeNull();
     expect(result.evictionPolicy).toBe("decay");
     expect(result.proactiveSweepEnabled).toBe(false);
@@ -138,13 +141,15 @@ describe("serializeConfig", () => {
       name: "t",
       location: "files",
       basePath: "/custom/path",
-      debug: true,
+      logLevel: "debug",
+      redactUrls: false,
       evictionPolicy: "lru",
       ignoreServerHeaders: true,
     });
     expect(result.location).toBe("files");
     expect(result.basePath).toBe("/custom/path");
-    expect(result.debug).toBe(true);
+    expect(result.logLevel).toBe("debug");
+    expect(result.redactUrls).toBe(false);
     expect(result.evictionPolicy).toBe("lru");
     expect(result.ignoreServerHeaders).toBe(true);
   });

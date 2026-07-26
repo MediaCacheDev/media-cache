@@ -106,33 +106,39 @@ public fun LogLevel.toAndroidPriority(): Int = when (this) {
  * Every internal call site goes through this rather than touching
  * [MediaCacheLogger] directly, which is what makes the gating uniform and
  * removes any temptation to reach for `android.util.Log`.
+ *
+ * Public because the React Native, Capacitor and Flutter bridges log at their
+ * own boundaries and need the same level check, the same redaction and the same
+ * event vocabulary; three private copies of this would be three chances for the
+ * rules to drift. Host apps can use it for the same reason.
  */
-internal class MediaCacheLog(
-    private val sink: MediaCacheLogger,
-    private val threshold: LogLevel,
-    private val bound: Map<String, Any?> = emptyMap(),
+public class MediaCacheLog(
+    @PublishedApi internal val sink: MediaCacheLogger,
+    @PublishedApi internal val threshold: LogLevel,
+    @PublishedApi internal val bound: Map<String, Any?> = emptyMap(),
     /** Per-instance rather than global: two caches may disagree about it. */
-    private val redactUrls: Boolean = true,
+    @PublishedApi internal val redactUrls: Boolean = true,
 ) {
     /** A logger that adds [fields] to every record — a session id, a cache key. */
-    fun with(vararg fields: Pair<String, Any?>): MediaCacheLog =
+    public fun with(vararg fields: Pair<String, Any?>): MediaCacheLog =
         MediaCacheLog(sink, threshold, bound + fields.toMap(), redactUrls)
 
-    fun isEnabled(level: LogLevel): Boolean = level.value >= threshold.value
+    public fun isEnabled(level: LogLevel): Boolean =
+        threshold != LogLevel.SILENT && level.value >= threshold.value
 
-    inline fun trace(event: String, context: () -> Map<String, Any?> = { emptyMap() }): Unit =
+    public inline fun trace(event: String, context: () -> Map<String, Any?> = { emptyMap() }): Unit =
         emit(LogLevel.TRACE, event, context)
 
-    inline fun debug(event: String, context: () -> Map<String, Any?> = { emptyMap() }): Unit =
+    public inline fun debug(event: String, context: () -> Map<String, Any?> = { emptyMap() }): Unit =
         emit(LogLevel.DEBUG, event, context)
 
-    inline fun info(event: String, context: () -> Map<String, Any?> = { emptyMap() }): Unit =
+    public inline fun info(event: String, context: () -> Map<String, Any?> = { emptyMap() }): Unit =
         emit(LogLevel.INFO, event, context)
 
-    inline fun warn(event: String, context: () -> Map<String, Any?> = { emptyMap() }): Unit =
+    public inline fun warn(event: String, context: () -> Map<String, Any?> = { emptyMap() }): Unit =
         emit(LogLevel.WARN, event, context)
 
-    inline fun error(event: String, context: () -> Map<String, Any?> = { emptyMap() }): Unit =
+    public inline fun error(event: String, context: () -> Map<String, Any?> = { emptyMap() }): Unit =
         emit(LogLevel.ERROR, event, context)
 
     /**
@@ -157,13 +163,14 @@ internal class MediaCacheLog(
         try {
             sink.log(level, event, if (redactUrls) MediaCacheRedaction.apply(merged) else merged)
         } catch (t: Throwable) {
-            Log.w("MediaCache", "logger threw while handling $event", t)
+            Log.w("MediaCache", "logger threw while handling $event", t) // log-sink-fallback
         }
     }
 
-    companion object {
+    public companion object {
         /** For code paths that run before or without a configured cache. */
-        val SILENT: MediaCacheLog = MediaCacheLog(MediaCacheLogger.NONE, LogLevel.SILENT)
+        @JvmField
+        public val SILENT: MediaCacheLog = MediaCacheLog(MediaCacheLogger.NONE, LogLevel.SILENT)
     }
 }
 

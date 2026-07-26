@@ -140,8 +140,11 @@ describe("MediaCache.prefetch", () => {
         { cacheKey: "shared-key" } as any,
       );
 
+      // Structured, so the assertion is on the record rather than on prose:
+      // the event names the misuse and the context names the field.
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0][0])).toMatch(/cacheKey/);
+      expect(warn.mock.calls[0][1]).toBe("api.misuse");
+      expect(warn.mock.calls[0][2]).toMatchObject({ field: "cacheKey" });
       for (const c of getCalls()) {
         // No entry got the shared cacheKey (URL derives its own key natively).
         expect(c.opts.cacheKey).toBeUndefined();

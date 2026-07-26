@@ -138,6 +138,60 @@ MediaCache* cast(mc_cache_t c) {
     return static_cast<MediaCache*>(c);
 }
 
+// ── Owned log delivery (mc_set_cache_log_callback_owned) ────────────────
+//
+// A trampoline, for the same reason invokeCallbackOwned exists: the core emits
+// borrowed records, and an async consumer reads them after the emit returns.
+// The (callback, user_data) pair lives here rather than in the caller so it
+// outlives the registering call and can be dropped with the cache.
+struct OwnedLogSink {
+    mc_log_record_callback_t callback;
+    void* userData;
+};
+
+std::mutex g_ownedLogMutex;
+// Every sink a cache has ever had, not just the current one. `deliver` copies
+// the sink handle under a lock and then calls outside it, so a record already
+// in flight still holds the pointer after a swap; freeing on replacement would
+// be a narrow use-after-free. They are one word each and swaps are rare, so the
+// whole list is released once the cache — and the threads that emit — are gone.
+std::unordered_map<mc_cache_t, std::vector<std::unique_ptr<OwnedLogSink>>> g_ownedLogSinks;
+
+void ownedLogTrampoline(int level, const char* event,
+                        const mc_log_field_t* fields, int field_count,
+                        void* user_data) {
+    auto* sink = static_cast<OwnedLogSink*>(user_data);
+    if (!sink || !sink->callback) return;
+
+    auto* out = static_cast<mc_log_record_t*>(std::calloc(1, sizeof(mc_log_record_t)));
+    if (!out) return;  // OOM: drop the record rather than take down the emitter.
+    out->level = level;
+    out->event = dupOrNull(event ? event : "", /*nullWhenEmpty=*/false);
+    out->field_count = field_count > 0 ? field_count : 0;
+
+    if (out->field_count > 0 && fields) {
+        auto* copies = static_cast<mc_log_field_t*>(
+            std::calloc(static_cast<size_t>(out->field_count), sizeof(mc_log_field_t)));
+        if (!copies) {
+            std::free(const_cast<char*>(out->event));
+            std::free(out);
+            return;
+        }
+        for (int i = 0; i < out->field_count; ++i) {
+            copies[i] = fields[i];
+            copies[i].key = dupOrNull(fields[i].key ? fields[i].key : "", false);
+            copies[i].s = fields[i].s ? dupOrNull(fields[i].s, false) : nullptr;
+        }
+        out->fields = copies;
+    }
+    sink->callback(out, sink->userData);
+}
+
+void dropOwnedLogSink(mc_cache_t cache) {
+    std::lock_guard<std::mutex> lk(g_ownedLogMutex);
+    g_ownedLogSinks.erase(cache);
+}
+
 SessionWrapper* castSession(mc_session_t s) {
     return static_cast<SessionWrapper*>(s);
 }
@@ -500,6 +554,9 @@ void mc_destroy(mc_cache_t cache) {
         reg.byCache.erase(mc);
     }
     delete mc;
+    // Only now: ~MediaCache joins the threads that emit, so no record can still
+    // be inside the trampoline holding one of these.
+    dropOwnedLogSink(cache);
     MC_CAPI_EXIT_VOID("mc_destroy");
 }
 
@@ -1790,6 +1847,38 @@ void mc_set_cache_log_level(mc_cache_t cache, int level) {
     auto* mc = cast(cache);
     if (!mc) return;
     mc->logTarget()->setLevel(level);
+}
+
+void mc_set_cache_log_callback_owned(mc_cache_t cache,
+                                     mc_log_record_callback_t cb,
+                                     void* user_data) {
+    auto* mc = cast(cache);
+    if (!mc) return;
+    if (!cb) {
+        mc->logTarget()->setSink(nullptr, nullptr);
+        return;
+    }
+    OwnedLogSink* sink = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(g_ownedLogMutex);
+        auto owned = std::make_unique<OwnedLogSink>(OwnedLogSink{cb, user_data});
+        sink = owned.get();
+        g_ownedLogSinks[cache].push_back(std::move(owned));
+    }
+    mc->logTarget()->setSink(&ownedLogTrampoline, sink);
+}
+
+void mc_log_record_free(mc_log_record_t* record) {
+    if (!record) return;
+    std::free(const_cast<char*>(record->event));
+    if (record->fields) {
+        for (int i = 0; i < record->field_count; ++i) {
+            std::free(const_cast<char*>(record->fields[i].key));
+            std::free(const_cast<char*>(record->fields[i].s));
+        }
+        std::free(const_cast<mc_log_field_t*>(record->fields));
+    }
+    std::free(record);
 }
 
 int mc_log_level_from_string(const char* name) { return log::levelFromString(name); }

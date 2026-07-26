@@ -362,7 +362,7 @@ void main() {
         basePath: basePath,
         maxSizeBytes: 100 * 1024 * 1024,
         maxConcurrentDownloads: 4,
-        debug: true,
+        logLevel: LogLevel.debug,
       ),
     );
   });

@@ -58,6 +58,13 @@ export type {
   Logger,
   LogLevel,
 } from "./logging/index.js";
+// `createLog` and `silentLog` are here for the bindings — the React Native and
+// Capacitor bridges log across their own boundary and need the same gated,
+// redacting facade the core uses, without a cache to borrow one from. An app
+// never constructs a log itself; it passes `logLevel` and `logger` to
+// `createCache`.
+export { createLog, silentLog } from "./logging/index.js";
+export type { CreateLogOptions } from "./logging/index.js";
 export {
   consoleLogger,
   createConsoleLogger,

@@ -6,13 +6,13 @@ PODS:
   - CapacitorCordova (6.2.1)
   - CapacitorFilesystem (6.0.4):
     - Capacitor
-  - CapacitorMediaCache (1.0.0):
-    - Capacitor
-    - MediaCacheKit
   - CMediaCache (1.0.0)
   - DemoPlugins (1.0.0):
     - Capacitor
-    - CapacitorMediaCache
+    - MediaCacheCapacitor
+    - MediaCacheKit
+  - MediaCacheCapacitor (1.0.0):
+    - Capacitor
     - MediaCacheKit
   - MediaCacheKit (1.0.0):
     - CMediaCache (= 1.0.0)
@@ -22,8 +22,8 @@ DEPENDENCIES:
   - "CapacitorApp (from `../../node_modules/@capacitor/app`)"
   - "CapacitorCordova (from `../../node_modules/@capacitor/ios`)"
   - "CapacitorFilesystem (from `../../node_modules/@capacitor/filesystem`)"
-  - CapacitorMediaCache (from `../../node_modules/capacitor-media-cache`)
   - DemoPlugins (from `../..`)
+  - MediaCacheCapacitor (from `../../node_modules/media-cache-capacitor`)
 
 SPEC REPOS:
   "/Users/daniel/.cocoapods/repos/media-cache-local":
@@ -39,21 +39,21 @@ EXTERNAL SOURCES:
     :path: "../../node_modules/@capacitor/ios"
   CapacitorFilesystem:
     :path: "../../node_modules/@capacitor/filesystem"
-  CapacitorMediaCache:
-    :path: "../../node_modules/capacitor-media-cache"
   DemoPlugins:
     :path: "../.."
+  MediaCacheCapacitor:
+    :path: "../../node_modules/media-cache-capacitor"
 
 SPEC CHECKSUMS:
   Capacitor: c95400d761e376be9da6be5a05f226c0e865cebf
   CapacitorApp: a19ccb4f5f32d2534be5c6f524d5a9b614a1e8a7
   CapacitorCordova: 8d93e14982f440181be7304aa9559ca631d77fff
   CapacitorFilesystem: 5b9aec35c0212bd0064e26d278c93e925864f212
-  CapacitorMediaCache: c05ffa1e4839a3b54a2e7959d77065e9cd1b629b
-  CMediaCache: e258cef86b39baf48b4725bdc7169c54fd01da23
-  DemoPlugins: 5c0f7771b3f41a8ae1df9eb982cfb940eae48f5c
-  MediaCacheKit: 6e2708e466c128a003895bad7d3c80c0eabf030c
+  CMediaCache: 64ecf0a2741dbd568f8f21d8f0fa985d5f47c0f7
+  DemoPlugins: 3b15c91a61cc120168f8b3e6b082f8c312285c28
+  MediaCacheCapacitor: dbf001ac0cf848ea9046b0cec0c927ce3dd3e5ae
+  MediaCacheKit: 6cd414407c56c489c2b76bb0a19d252568c9b303
 
-PODFILE CHECKSUM: cb45fd88cb226cfd571785326ede1089b805af1e
+PODFILE CHECKSUM: a821a689c26df19b69f3add9936ad3c85db5ba46
 
 COCOAPODS: 1.16.2

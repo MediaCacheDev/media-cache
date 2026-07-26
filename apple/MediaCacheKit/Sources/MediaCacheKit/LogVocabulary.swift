@@ -187,6 +187,7 @@ public enum LogFields {
     public static let reason: String = "reason"
     public static let error: String = "error"
     public static let errorCode: String = "errorCode"
+    public static let stack: String = "stack"
     public static let entryCount: String = "entryCount"
     public static let entriesEvicted: String = "entriesEvicted"
     public static let orphansRemoved: String = "orphansRemoved"

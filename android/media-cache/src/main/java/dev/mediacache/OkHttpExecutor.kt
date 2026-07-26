@@ -11,12 +11,12 @@ import java.util.concurrent.atomic.AtomicLong
 
 class OkHttpExecutor {
     /**
-     * Set by the cache that owns this executor. A property rather than a
-     * constructor parameter because the constructor is called from other
-     * modules — the Flutter plugin among them — and [MediaCacheLog] is
-     * internal.
+     * Set by the cache that owns this executor, so HTTP-layer records reach the
+     * same sink at the same level as everything else. A property rather than a
+     * constructor parameter because the Flutter plugin constructs this itself
+     * and assigns the log afterwards.
      */
-    internal var log: MediaCacheLog = MediaCacheLog.SILENT
+    public var log: MediaCacheLog = MediaCacheLog.SILENT
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)

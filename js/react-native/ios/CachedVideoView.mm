@@ -6,6 +6,10 @@
 #import <React/UIView+React.h>
 #import <React/RCTEventDispatcher.h>
 #import <React/RCTUIManager.h>
+// MCNativeCache.h first: the generated `MediaCacheKit-Swift.h` names ObjC types
+// declared there (`MCLogHandler`) but only imports the CMediaCache module behind
+// `__has_feature(objc_modules)`, which is off for this translation unit.
+#import <CMediaCache/MCNativeCache.h>
 #import <MediaCacheKit/MediaCacheKit-Swift.h>
 #include <CMediaCache/mediacache/media_cache.h>
 #include <CMediaCache/URLSessionPlatformHttp.h>

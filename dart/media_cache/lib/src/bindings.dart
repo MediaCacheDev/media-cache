@@ -17,8 +17,24 @@ final class McConfig extends Struct {
   external int maxConcurrentDownloads;
   @Int64()
   external int cleanupIntervalMs;
+
+  // ── Logging ────────────────────────────────────────────────────────────
+  // Order matches the C `mc_config_t` exactly. Desktop FFI leaves the sink
+  // null here and installs an *owned* one after `mc_create` instead
+  // (`mc_set_cache_log_callback_owned`), because a `NativeCallable.listener`
+  // reads the record after the emitting call has returned — but the slots must
+  // still be occupied or every field below this point lands on the wrong member.
   @Int32()
-  external int debug;
+  external int logLevel;
+  external Pointer<NativeFunction<McLogCallbackNative>> logCallback;
+  external Pointer<Void> logUserData;
+
+  /// Names this instance in every record's `cacheId`. NULL = unnamed.
+  external Pointer<Utf8> name;
+
+  /// 0 = redact logged URLs (default); 1 = log them raw.
+  @Int32()
+  external int logRawUrls;
   @Int32()
   external int ignoreServerHeaders;
   external Pointer<Void> http;
@@ -618,6 +634,67 @@ typedef McOnEventOwnedDart = int Function(
 typedef McEventFreeNative = Void Function(Pointer<McEvent> ev);
 typedef McEventFreeDart = void Function(Pointer<McEvent> ev);
 
+// ── Logging ──────────────────────────────────────────────────────────────
+// One structured record: an event name plus a flat array of typed fields.
+// Mirrors `mc_log_field_t` / `mc_log_record_t` (mediacache.h). Fields travel
+// as an array rather than JSON so neither side has to build or parse one.
+
+/// `mc_field_type_t`.
+abstract final class McFieldType {
+  static const int str = 0;
+  static const int i64 = 1;
+  static const int f64 = 2;
+  static const int boolean = 3;
+}
+
+final class McLogField extends Struct {
+  external Pointer<Utf8> key;
+  @Int32()
+  external int type;
+
+  /// Set when [type] is [McFieldType.str], else null.
+  external Pointer<Utf8> s;
+
+  /// `i64`, and 0/1 for `bool`.
+  @Int64()
+  external int i;
+  @Double()
+  external double d;
+}
+
+final class McLogRecord extends Struct {
+  @Int32()
+  external int level;
+  external Pointer<Utf8> event;
+  external Pointer<McLogField> fields;
+  @Int32()
+  external int fieldCount;
+}
+
+/// The in-config sink: borrowed pointers, valid for the call only. Declared so
+/// `McConfig` matches the C layout; the FFI path uses the owned variant below.
+typedef McLogCallbackNative = Void Function(Int32 level, Pointer<Utf8> event,
+    Pointer<McLogField> fields, Int32 fieldCount, Pointer<Void> userData);
+
+/// Owned delivery, for the same reason `mc_on_event_owned` exists: a
+/// `NativeCallable.listener` runs after the emitting call has returned, so a
+/// borrowed record would have been freed by then. Release each record with
+/// [McLogRecordFreeDart].
+typedef McLogRecordCallbackNative = Void Function(
+    Pointer<McLogRecord> record, Pointer<Void> userData);
+
+typedef McSetCacheLogCallbackOwnedNative = Void Function(
+    Pointer<Void> cache,
+    Pointer<NativeFunction<McLogRecordCallbackNative>> callback,
+    Pointer<Void> userData);
+typedef McSetCacheLogCallbackOwnedDart = void Function(
+    Pointer<Void> cache,
+    Pointer<NativeFunction<McLogRecordCallbackNative>> callback,
+    Pointer<Void> userData);
+
+typedef McLogRecordFreeNative = Void Function(Pointer<McLogRecord> record);
+typedef McLogRecordFreeDart = void Function(Pointer<McLogRecord> record);
+
 // ── Sweeps / Activity / Cancellation ─────────────────────────────────────
 typedef McMarkActiveNative = Void Function(Pointer<Void> cache);
 typedef McMarkActiveDart = void Function(Pointer<Void> cache);
@@ -878,6 +955,11 @@ class MediaCacheBindings {
   // libmediacache without these symbols falls back to the metrics-delta poll.
   late final McOnEventOwnedDart? onEventOwned;
   late final McEventFreeDart? eventFree;
+  // Owned-delivery log bridge. Nullable for the same reason: a library built
+  // before Phase 7 has no log symbols, and the SDK then simply logs nothing
+  // from the core rather than failing to load.
+  late final McSetCacheLogCallbackOwnedDart? setCacheLogCallbackOwned;
+  late final McLogRecordFreeDart? logRecordFree;
   late final McRemoveEventDart removeEvent;
   late final McCreateConnectivityObserverDart createConnectivityObserver;
   late final McDestroyConnectivityObserverDart destroyConnectivityObserver;
@@ -1024,6 +1106,16 @@ class MediaCacheBindings {
     } catch (_) {
       onEventOwned = null;
       eventFree = null;
+    }
+    try {
+      setCacheLogCallbackOwned = _lib.lookupFunction<
+          McSetCacheLogCallbackOwnedNative,
+          McSetCacheLogCallbackOwnedDart>('mc_set_cache_log_callback_owned');
+      logRecordFree = _lib.lookupFunction<McLogRecordFreeNative,
+          McLogRecordFreeDart>('mc_log_record_free');
+    } catch (_) {
+      setCacheLogCallbackOwned = null;
+      logRecordFree = null;
     }
     createConnectivityObserver = _lib.lookupFunction<
         McCreateConnectivityObserverNative,

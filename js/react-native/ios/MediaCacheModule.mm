@@ -12,11 +12,13 @@
 // imperative C++ calls, and the player view. Generated ObjC header for the Swift
 // SDK (the podspec already depends on MediaCacheKit).
 //
-// AVFoundation must be imported textually *before* the generated Swift header:
-// this pod builds with Clang modules disabled (C++/folly interop), so the Swift
-// header's own `@import AVFoundation;` (guarded by __has_feature(objc_modules))
-// is compiled out, leaving `AVAssetResourceLoaderDelegate` undeclared.
+// AVFoundation and MCNativeCache.h must be imported textually *before* the
+// generated Swift header: this pod builds with Clang modules disabled
+// (C++/folly interop), so the Swift header's own `@import` lines (guarded by
+// __has_feature(objc_modules)) are compiled out, leaving
+// `AVAssetResourceLoaderDelegate` and `MCLogHandler` undeclared.
 #import <AVFoundation/AVFoundation.h>
+#import <CMediaCache/MCNativeCache.h>
 #import <MediaCacheKit/MediaCacheKit-Swift.h>
 #include <jsi/jsi.h>
 #include "JSIReadBytesInstaller.h"

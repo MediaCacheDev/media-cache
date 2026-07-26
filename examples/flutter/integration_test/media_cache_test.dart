@@ -46,7 +46,7 @@ void main() {
         basePath: basePath,
         maxSizeBytes: 50 * 1024 * 1024,
         maxConcurrentDownloads: 4,
-        debug: true,
+        logLevel: LogLevel.debug,
       ),
     );
   });
@@ -375,7 +375,7 @@ void main() {
         config: CacheConfig(
           basePath: '$basePath/eviction_test',
           maxSizeBytes: 50 * 1024, // 50 KB
-          debug: true,
+          logLevel: LogLevel.debug,
         ),
       );
 

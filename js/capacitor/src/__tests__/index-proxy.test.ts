@@ -1117,8 +1117,11 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
         sharedOptions: { cacheKey: 'shared-key' } as GetOptionsLike,
       });
 
+      // Structured, so the assertion is on the record rather than on prose:
+      // the event names the misuse and the context names the field.
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0][0])).toMatch(/cacheKey/);
+      expect(warn.mock.calls[0][1]).toBe('api.misuse');
+      expect(warn.mock.calls[0][2]).toMatchObject({ field: 'cacheKey' });
       for (const a of getArgs()) {
         expect(a.options.cacheKey).toBeUndefined();
       }

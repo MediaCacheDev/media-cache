@@ -91,7 +91,7 @@ public final class HlsProxyServer {
 
     /// The proxy is a singleton shared by every HLS player, so it logs through
     /// whichever cache acquired it first — the same one whose bytes it serves.
-    private let log: Log
+    private let log: MediaCacheLog
 
     // MARK: - Lifecycle
 

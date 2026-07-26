@@ -332,6 +332,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             )
         }
 
+        // Allocated before the cache is built so the logger can tag the records
+        // the initializer itself emits.
+        let cacheId = genId("cache")
         let cacheConfig = MediaCacheKit.CacheConfig(
             basePath: basePath,
             maxSizeBytes: config["maxSizeBytes"] as? Int64 ?? 500 * 1024 * 1024,
@@ -344,6 +347,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             cacheProgressIntervalMs: config["cacheProgressIntervalMs"] as? Int ?? 100,
             cacheProgressMinBytes: config["cacheProgressMinBytes"] as? Int64 ?? 0,
             logLevel: Self.resolveLogLevel(config),
+            logger: logForwarder(cacheId: cacheId, config: config),
+            forwardTrace: config["forwardTrace"] as? Bool ?? false,
+            redactUrls: config["redactUrls"] as? Bool ?? true,
             retry: retry,
             evictionPolicy: evictionPolicy,
             proactiveSweep: proactiveSweep,
@@ -367,7 +373,6 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         )
 
         let cache = MediaCacheKit.MediaCache(config: cacheConfig)
-        let cacheId = genId("cache")
         caches[cacheId] = cache
         call.resolve(["cacheId": cacheId])
     }
@@ -1198,8 +1203,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let loop = call.getBool("loop") ?? false
         let volume = call.getDouble("volume") ?? 1.0
         let rate = call.getDouble("rate") ?? 1.0
-        NSLog("[MediaCache] createPlayer playerPosition=%@ isBehind=%@",
-              rawPosition ?? "nil", isBehind ? "true" : "false")
+        logFor(cacheId).debug(LogEvents.videoPlaybackState, [
+            LogFields.reason: "player-created",
+            LogFields.cacheKey: urlString,
+            LogFields.mode: isBehind ? "behind" : "overlay",
+        ])
 
         DispatchQueue.main.async { [weak self] in
             guard let self = self,
@@ -1265,13 +1273,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     webView.backgroundColor = .clear
                     webView.scrollView.backgroundColor = .clear
                     self.webViewTransparencyConfigured = true
-                    NSLog("[MediaCache] configured WebView transparency")
                 }
                 rootView.insertSubview(containerView, belowSubview: webView)
-                NSLog("[MediaCache] inserted player BELOW WebView (behind mode)")
             } else {
                 rootView.addSubview(containerView)
-                NSLog("[MediaCache] inserted player ABOVE WebView (overlay mode)")
             }
 
             let playerId = self.genId("player")
@@ -1329,6 +1334,14 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                         "cacheKey": cacheKey,
                     ])
                 } else if item.status == .failed {
+                    // Also logged, not only broadcast: createPlayer() has long
+                    // since resolved, so a host that registered no listener
+                    // would otherwise see the video stop for no stated reason.
+                    self.logFor(cacheId).error(LogEvents.videoSessionFailed, [
+                        LogFields.cacheKey: cacheKey,
+                        LogFields.reason: "player-item-failed",
+                        LogFields.error: item.error?.localizedDescription ?? "unknown",
+                    ])
                     self.notifyListeners("videoPlaybackEvent", data: [
                         "playerId": playerId,
                         "error": item.error?.localizedDescription ?? "Unknown error",
@@ -1986,8 +1999,15 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// `logLevel` as the JS layer sends it, falling back to the retired
-    /// `debug: true` so an app that has not migrated still gets its records.
+    /// The log for a cache — the cache's own, so plugin-side records share its
+    /// sink, threshold and redaction. Silent for calls naming a cache that is
+    /// already gone, which teardown races produce and which must not crash.
+    private func logFor(_ cacheId: String?) -> MediaCacheKit.MediaCacheLog {
+        guard let cacheId, let cache = caches[cacheId] else { return .silent }
+        return cache.log
+    }
+
+    /// `logLevel` as the JS layer sends it; `warn` when unset or unrecognised.
     private static func resolveLogLevel(_ config: [String: Any]) -> MediaCacheKit.LogLevel {
         switch (config["logLevel"] as? String)?.lowercased() {
         case "trace": return .trace
@@ -1996,7 +2016,51 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         case "warn": return .warn
         case "error": return .error
         case "silent": return .silent
-        default: return (config["debug"] as? Bool ?? false) ? .debug : .warn
+        default: return .warn
+        }
+    }
+
+    /// The name JavaScript knows a level by.
+    private static func levelName(_ level: MediaCacheKit.LogLevel) -> String {
+        switch level {
+        case .trace: return "trace"
+        case .debug: return "debug"
+        case .info: return "info"
+        case .warn: return "warn"
+        case .error: return "error"
+        case .silent: return "silent"
+        @unknown default: return "info"
+        }
+    }
+
+    /// A sink that carries records from the Swift SDK and the C++ core under it
+    /// up to the app's WebView logger, so one sink installed in JavaScript covers
+    /// the whole stack rather than just its WebView third.
+    ///
+    /// Nil when the host installed no JS logger: the SDK and core then write to
+    /// the unified log themselves and nothing is serialized into the WebView.
+    ///
+    /// Called from arbitrary threads. Levelling and URL redaction already
+    /// happened before the record got here.
+    private func logForwarder(cacheId: String, config: [String: Any]) -> MediaCacheKit.MediaCacheLogger? {
+        guard config["forwardLogs"] as? Bool ?? false else { return nil }
+        return MediaCacheKit.ClosureMediaCacheLogger { [weak self] level, event, context in
+            self?.notifyListeners("MediaCacheLogEvent", data: [
+                "cacheId": cacheId,
+                "level": Self.levelName(level),
+                "event": event,
+                // Capacitor serializes this dictionary to JSON; anything that is
+                // not a JSON scalar goes across as its description rather than
+                // being dropped along with the whole record.
+                "context": context.mapValues { value -> Any in
+                    switch value {
+                    case let v as String: return v
+                    case let v as Bool: return v
+                    case let v as NSNumber: return v
+                    default: return String(describing: value)
+                    }
+                },
+            ])
         }
     }
 

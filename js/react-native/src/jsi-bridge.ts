@@ -64,6 +64,8 @@
  * `globalThis.__mc_readBytes` and `globalThis.__mc_writeBytes`, and
  * inject a mock `bridgeReader`.
  */
+import { asError, silentLog, type Log } from './logging';
+import { LogEvent } from './log-vocabulary';
 
 type ReadBytesJSI = (path: string) => ArrayBuffer;
 /**
@@ -139,20 +141,32 @@ let installResult = false;
  * the host fn couldn't be installed — body reads will go through the
  * bridge fallback (`nm.readBytes`), which is always correct.
  */
-export function tryInstallJSI(nm: InstallableNativeModule): boolean {
+export function tryInstallJSI(nm: InstallableNativeModule, log: Log = silentLog): boolean {
   if (installAttempted) return installResult;
   installAttempted = true;
 
   if (typeof nm.installJSI !== 'function') {
     installResult = false;
+    log.debug(LogEvent.configOptionDowngraded, { field: 'jsi', reason: 'not-implemented' });
     return false;
   }
 
   try {
     installResult = nm.installJSI() === true && typeof globalThis.__mc_readBytes === 'function';
-  } catch {
-    // Native install threw — surface nothing, fall back transparently.
+    if (!installResult) {
+      log.debug(LogEvent.configOptionDowngraded, { field: 'jsi', reason: 'install-declined' });
+    }
+  } catch (error) {
+    // The fallback is transparent and correct, so this is not a failure — but
+    // it is the difference between reads costing a pointer dereference and
+    // costing a base64 round-trip through the bridge, which is worth knowing
+    // before someone goes looking for the slowdown elsewhere.
     installResult = false;
+    log.warn(LogEvent.configOptionDowngraded, {
+      field: 'jsi',
+      reason: 'install-threw',
+      error: asError(error),
+    });
   }
   return installResult;
 }

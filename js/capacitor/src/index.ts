@@ -14,6 +14,8 @@ import type {
 } from './definitions';
 import { attachBodyMethods } from './attach-body-methods';
 import { Handle } from './Handle';
+import { asError, createLog, silentLog, type Log, type LogContext } from './logging';
+import { LogEvent, type EmittableLevel } from './log-vocabulary';
 import { setPluginRef } from './plugin-ref';
 import { NativeProgressCadence } from './progress-cadence';
 
@@ -128,6 +130,49 @@ function registerCadence(
   return cadenceFor(cacheId).register(kind, key, everyMs);
 }
 
+/** One log per live cache, keyed the way every other per-cache map here is. */
+const logs = new Map<string, Log>();
+const logSubscriptions = new Map<string, Promise<PluginListenerHandle>>();
+
+/** Silent for a cache that was never created here, or is already destroyed. */
+function logOf(cacheId: string): Log {
+  return logs.get(cacheId) ?? silentLog;
+}
+
+/**
+ * Routes records emitted below JavaScript — by the Kotlin/Swift SDK and the C++
+ * core under it — into this cache's logger, so an app installs one sink and
+ * sees the whole stack rather than only its WebView third.
+ *
+ * They arrive already levelled and already redacted by the side that emitted
+ * them, and asynchronously: a record can land slightly after the JS line that
+ * caused it. Each carries a `thread` field for untangling that.
+ */
+async function subscribeToNativeLogs(cacheId: string, log: Log): Promise<void> {
+  const handle = rawPlugin.addListener(
+    'MediaCacheLogEvent',
+    (record: { cacheId?: string; level?: string; event?: string; context?: LogContext }) => {
+      if (record?.cacheId !== cacheId) return;
+      const level = record.level as EmittableLevel | undefined;
+      if (!level || !record.event) return;
+      log.deliver(level, record.event, record.context);
+    },
+  );
+  logSubscriptions.set(cacheId, handle);
+  try {
+    await handle;
+  } catch (error) {
+    // Web has no native records to forward, and an older native plugin has no
+    // such event — neither is a failure, but the host should know why its sink
+    // is only seeing half the stack.
+    log.debug(LogEvent.configOptionDowngraded, {
+      field: 'logger',
+      reason: 'native-log-channel-unavailable',
+      error: asError(error),
+    });
+  }
+}
+
 function isForbiddenError(err: unknown): boolean {
   const msg = (err as Error)?.message ?? String(err ?? '');
   return /\b403\b|forbidden/i.test(msg);
@@ -168,24 +213,56 @@ export function mergePrefetchOptions(
 // (function callbacks cannot cross the Capacitor native bridge).
 const overrides = {
   async create(options: { config: CacheConfig }): Promise<{ cacheId: string }> {
-    const { resolveSignedUrl, ...rest } = options.config ?? {};
+    const { resolveSignedUrl, logger, ...rest } = options.config ?? {};
     // Normalize staleIfError to the C-ABI number encoding before crossing the
     // bridge (-1 unlimited / 0 never / >0 s) — native plugins read a Long.
     if (rest.staleIfError !== undefined) {
       rest.staleIfError =
         rest.staleIfError === true ? -1 : rest.staleIfError === false ? 0 : rest.staleIfError;
     }
-    const result = await rawPlugin.create({ config: rest as CacheConfig });
+    // A function cannot cross into native, so the sink stays here and native
+    // sends records back to it. Telling native whether anyone is listening is
+    // what stops it paying for a crossing nobody will receive.
+    const forwardLogs = logger !== undefined && rest.logLevel !== 'silent';
+    const result = await rawPlugin.create({
+      // Only sent when true: `false` is the native default, and a flag on every
+      // create would show up in every config dump for no benefit.
+      config: (forwardLogs ? { ...rest, forwardLogs } : rest) as CacheConfig,
+    });
     if (resolveSignedUrl) {
       configResolvers.set(result.cacheId, resolveSignedUrl);
     }
+    const log = createLog({
+      sink: logger,
+      level: rest.logLevel,
+      redactUrls: rest.redactUrls,
+      defaults: { cacheId: result.cacheId },
+    });
+    logs.set(result.cacheId, log);
+    if (forwardLogs) void subscribeToNativeLogs(result.cacheId, log);
     return result;
   },
 
   async destroy(options: { cacheId: string }): Promise<void> {
     configResolvers.delete(options.cacheId);
     cadences.delete(options.cacheId);
-    return rawPlugin.destroy(options);
+    try {
+      return await rawPlugin.destroy(options);
+    } catch (error) {
+      // The cache is gone from this side either way, but a native teardown
+      // that failed is what a later "why are these files still here"
+      // investigation needs to find.
+      logOf(options.cacheId).error(LogEvent.bridgeCallFailed, {
+        method: 'destroy',
+        error: asError(error),
+      });
+      throw error;
+    } finally {
+      // Last, so anything the teardown logs still has a route.
+      void (await logSubscriptions.get(options.cacheId))?.remove();
+      logSubscriptions.delete(options.cacheId);
+      logs.delete(options.cacheId);
+    }
   },
 
   // ── on() / removeCacheListener() ──────────────────────────────────────
@@ -392,12 +469,13 @@ const overrides = {
     // the same key. Strip it from the shared layer (dev-mode warn); per-item
     // `cacheKey` is honored via the merge below.
     if (shared.cacheKey !== undefined) {
-      // eslint-disable-next-line no-console
-      console.warn(
-        `[media-cache] prefetch: 'cacheKey' cannot be set on shared options — ` +
-          `it would collide across URLs. Ignoring it. Set a per-item cacheKey ` +
-          `via prefetch({ input: [{ url, options: { cacheKey } }] }).`,
-      );
+      logOf(cacheId).warn(LogEvent.apiMisuse, {
+        method: 'prefetch',
+        field: 'cacheKey',
+        reason:
+          "'cacheKey' on shared prefetch options would collide across URLs; ignored. " +
+          'Set a per-item cacheKey via prefetch({ input: [{ url, options: { cacheKey } }] }).',
+      });
       const { cacheKey: _ignored, ...rest } = shared;
       shared = rest;
     }
@@ -502,6 +580,7 @@ const overrides = {
       subscribe,
       registerCadence: (eventType, everyMs) =>
         registerCadence(options.cacheId, eventType, key, everyMs),
+      log: logOf(options.cacheId),
     });
   },
 } as const;

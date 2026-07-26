@@ -43,6 +43,7 @@
     "reason": { "type": "string", "doc": "Short machine-ish discriminant explaining an outcome." },
     "error": { "type": "error", "doc": "The originating error object, where the language has one." },
     "errorCode": { "type": "string", "doc": "Stable code from the errorCodes registry below." },
+    "stack": { "type": "string", "doc": "Stack trace, where the sink cannot get one from `error` itself — a bridge that flattens an exception to a message on the way across, for instance." },
     "entryCount": { "type": "int", "doc": "Number of index entries." },
     "entriesEvicted": { "type": "int", "doc": "Number of entries removed by an eviction pass." },
     "orphansRemoved": { "type": "int", "doc": "Orphaned payloads removed by a sync pass." },
@@ -582,7 +583,7 @@
       "name": "bridge.call_failed",
       "level": "error",
       "fields": ["method"],
-      "optional": ["error", "errorCode", "cacheKey"],
+      "optional": ["error", "errorCode", "cacheKey", "reason", "stack", "count"],
       "doc": "A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only."
     }
   ],

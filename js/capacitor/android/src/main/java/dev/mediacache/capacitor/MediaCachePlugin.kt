@@ -21,7 +21,11 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import dev.mediacache.CacheConfig
+import dev.mediacache.LogEvents
+import dev.mediacache.LogFields
 import dev.mediacache.LogLevel
+import dev.mediacache.MediaCacheLog
+import dev.mediacache.MediaCacheLogger
 import dev.mediacache.MediaCacheDataSourceFactory
 import dev.mediacache.CacheStrategy
 import dev.mediacache.CachedMedia
@@ -62,6 +66,11 @@ import kotlinx.coroutines.launch
 @CapacitorPlugin(name = "MediaCache")
 class MediaCachePlugin : Plugin() {
     private val caches = mutableMapOf<String, MediaCache>()
+    /**
+     * The plugin's own log per cache, sharing the cache's sink and threshold so
+     * bridge-side failures land in the same stream as the SDK's own records.
+     */
+    private val logs = mutableMapOf<String, MediaCacheLog>()
     private val sessions = mutableMapOf<String, Long>()
     private val sessionCaches = mutableMapOf<String, String>()
     private val players = mutableMapOf<String, PlayerHolder>()
@@ -173,16 +182,55 @@ class MediaCachePlugin : Plugin() {
     }
 
     /**
-     * `logLevel` from the JS config, falling back to the legacy `debug` flag
-     * which predates levels and meant "be verbose".
+     * The log for a cache, or a silent one for calls that name a cache which is
+     * already gone — teardown races reach here and must not crash.
      */
+    private fun logFor(cacheId: String?): MediaCacheLog =
+        logs[cacheId] ?: MediaCacheLog.SILENT
+
+    /** `logLevel` from the JS config; `warn` when unset or unrecognised. */
     private fun resolveLogLevel(config: JSObject): LogLevel {
         val named = config.optString("logLevel", "")
         if (named.isNotEmpty()) {
             LogLevel.entries.firstOrNull { it.name.equals(named, ignoreCase = true) }
                 ?.let { return it }
         }
-        return if (config.optBoolean("debug", false)) LogLevel.DEBUG else LogLevel.WARN
+        return LogLevel.WARN
+    }
+
+    /**
+     * A sink that carries records from the Kotlin SDK and the C++ core under it
+     * up to the app's WebView logger, so one sink installed in JavaScript covers
+     * the whole stack rather than just its WebView third.
+     *
+     * Null when the host installed no JS logger: the SDK and core then write to
+     * logcat themselves and nothing is serialized into the WebView.
+     *
+     * Called from arbitrary native threads. `notifyListeners` is thread-safe.
+     * Levelling and URL redaction already happened before the record got here.
+     */
+    private fun logForwarderFor(cacheId: String, config: JSObject): MediaCacheLogger? {
+        if (!config.optBoolean("forwardLogs", false)) return null
+        return MediaCacheLogger { level, event, context ->
+            val data = JSObject()
+                .put("cacheId", cacheId)
+                .put("level", level.name.lowercase())
+                .put("event", event)
+                .put("context", JSObject().also { ctx ->
+                    // Longs and throwables have no JSON form; everything else
+                    // the bridge can carry goes across as-is.
+                    for ((key, value) in context) {
+                        ctx.put(key, when (value) {
+                            null -> org.json.JSONObject.NULL
+                            is String, is Boolean, is Int, is Double -> value
+                            is Long -> value.toDouble()
+                            is Float -> value.toDouble()
+                            else -> value.toString()
+                        })
+                    }
+                })
+            notifyListeners("MediaCacheLogEvent", data)
+        }
     }
 
     private fun copyAllKeys(src: JSObject, dst: JSObject) {
@@ -380,6 +428,9 @@ class MediaCachePlugin : Plugin() {
             )
         }
 
+        // Allocated before the cache is built so the logger can tag the records
+        // the constructor itself emits.
+        val cacheId = genId("cache")
         val cacheConfig = CacheConfig(
             basePath = basePath,
             maxSizeBytes = config.optLong("maxSizeBytes", 500L * 1024 * 1024),
@@ -392,6 +443,9 @@ class MediaCachePlugin : Plugin() {
             cacheProgressIntervalMs = config.optInt("cacheProgressIntervalMs", 100),
             cacheProgressMinBytes = config.optLong("cacheProgressMinBytes", 0),
             logLevel = resolveLogLevel(config),
+            logger = logForwarderFor(cacheId, config),
+            forwardTrace = config.optBoolean("forwardTrace", false),
+            redactUrls = config.optBoolean("redactUrls", true),
             retry = retryConfig,
             evictionPolicy = evictionPolicy,
             proactiveSweep = proactiveSweep,
@@ -420,8 +474,12 @@ class MediaCachePlugin : Plugin() {
         if (storagePressure?.enabled == true) {
             cache.registerStoragePressureReceiver(context)
         }
-        val cacheId = genId("cache")
         caches[cacheId] = cache
+        logs[cacheId] = MediaCacheLog(
+            sink = cacheConfig.logger ?: MediaCacheLogger.logcat(),
+            threshold = cacheConfig.logLevel,
+            redactUrls = cacheConfig.redactUrls,
+        )
         call.resolve(JSObject().put("cacheId", cacheId))
     }
 
@@ -430,6 +488,7 @@ class MediaCachePlugin : Plugin() {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         cleanupListenersForCache(cacheId)
         caches.remove(cacheId)?.destroy()
+        logs.remove(cacheId)
         call.resolve()
     }
 
@@ -1679,6 +1738,22 @@ class MediaCachePlugin : Plugin() {
                 if (loop) androidx.media3.common.Player.REPEAT_MODE_ONE
                 else androidx.media3.common.Player.REPEAT_MODE_OFF
             exoPlayer.setPlaybackSpeed(if (rate > 0f) rate else 1f)
+
+            // Playback failures happen after createPlayer() has resolved, so
+            // there is no call left to reject: without this the video simply
+            // stops and the WebView is told nothing.
+            exoPlayer.addListener(object : Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    logFor(cacheId).error(LogEvents.VIDEO_SESSION_FAILED) {
+                        mapOf(
+                            LogFields.CACHE_KEY to cacheKey,
+                            LogFields.REASON to error.errorCodeName,
+                            LogFields.ERROR to (error.message ?: error.errorCodeName),
+                            LogFields.ERROR_CODE to error.errorCode,
+                        )
+                    }
+                }
+            })
 
             val playerView = PlayerView(context).apply {
                 player = exoPlayer

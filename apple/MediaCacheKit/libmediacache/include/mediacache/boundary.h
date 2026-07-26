@@ -1,7 +1,7 @@
 #ifndef MEDIACACHE_BOUNDARY_H
 #define MEDIACACHE_BOUNDARY_H
 
-#include <mediacache/logging.h>
+#include "logging.h"
 
 #include <exception>
 

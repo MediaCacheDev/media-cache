@@ -956,7 +956,7 @@ B), these facades retune **both** kinds.
 | Layer | File(s) | What |
 |---|---|---|
 | **Swift (`MediaCacheKit`)** | `ProgressCadence.swift`, `MediaCache.swift` (`registerProgressCadence` + `cache.on`), `Handle.swift` (`handle.on`), `MCNativeCache.{h,mm}` | Aggregator → `MCNativeCache.setProgressCadence/clear` → `cache->setProgressCadence(...)`. `everyMs`-only (min_bytes `-1`). Tests: `ProgressCadenceTests.swift` (11, parity with RN/Kotlin). |
-| **Kotlin (`mediacache-android`)** | `ProgressCadence.kt`, `MediaCache.kt` (`registerProgressCadence` + `cache.on`), `Handle.kt` (`handle.on`, cadence disposers cleared on `cancel`) | Aggregator → `MediaCache.setProgressCadence/clear` → `NativeBridge` JNI. Tests: `ProgressCadenceTest.kt`. |
+| **Kotlin (`media-cache-android`)** | `ProgressCadence.kt`, `MediaCache.kt` (`registerProgressCadence` + `cache.on`), `Handle.kt` (`handle.on`, cadence disposers cleared on `cancel`) | Aggregator → `MediaCache.setProgressCadence/clear` → `NativeBridge` JNI. Tests: `ProgressCadenceTest.kt`. |
 
 **Phase 3 — Capacitor + Flutter facades and the web `cacheProgress` producer (landed).**
 The two remaining bridge SDKs now self-wire cadence exactly like RN, and the web
@@ -969,7 +969,7 @@ The two remaining bridge SDKs now self-wire cadence exactly like RN, and the web
   `setProgressCadence` / `clearProgressCadence`. iOS routes to a new **public**
   `MediaCacheKit.MediaCache.setProgressCadence(kind:key:intervalMs:minBytes:)`
   (added for the bridge; wraps `MCNativeCache`); Android calls the existing
-  public `com.mediacache.MediaCache.setProgressCadence(...)`. `downloadProgress`
+  public `dev.mediacache.MediaCache.setProgressCadence(...)`. `downloadProgress`
   only (kind 0) — `cacheProgress` is stream-only here, same as RN.
   - **Web parity.** The same aggregator/`Handle` wiring runs unchanged on web;
     the difference is only the boundary. `MediaCacheWeb.setProgressCadence` /

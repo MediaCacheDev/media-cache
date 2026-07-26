@@ -10,6 +10,8 @@ import type {
   MediaCachePlugin,
   SubscribeOptions,
 } from './definitions';
+import { asError, silentLog, type Log } from './logging';
+import { LogEvent } from './log-vocabulary';
 
 // `GetOptions` is referenced via `HandleInit.options` for callers that
 // need to re-read the original request options off the handle, but the
@@ -110,6 +112,8 @@ function makeThrottled(
 export interface HandleInit {
   plugin: MediaCachePlugin;
   cacheId: string;
+  /** The owning cache's logger. Optional so test doubles can omit it. */
+  log?: Log;
   url: string;
   key: string;
   options: GetOptions;
@@ -178,11 +182,14 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   };
   private _changeListeners = new Set<(state: HandleState) => void>();
   private _cancelled = false;
+  /** Silent under a partial test double that supplied no logger. */
+  private _log: Log = silentLog;
   private _lifecycleHandlePromise: Promise<PluginListenerHandle> | null = null;
 
   constructor(init: HandleInit) {
     this._plugin = init.plugin;
     this._cacheId = init.cacheId;
+    if (init.log) this._log = init.log;
     this.url = init.url;
     this.key = init.key;
     // `init.options` is captured by the caller (`getLive`) for the
@@ -300,9 +307,15 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     this._cancelled = true;
     void this._plugin
       .cancelDownload({ cacheId: this._cacheId, key: this.key })
-      .catch(() => {
-        // Native side may have already finalised the download — no
-        // useful action to take from JS.
+      .catch((error: unknown) => {
+        // The handle is cancelled from the caller's point of view either way —
+        // most of these are a download that finalised first. Worth a line for
+        // the case where it is not, and bytes keep arriving after a cancel.
+        this._log.debug(LogEvent.bridgeCallFailed, {
+          method: 'cancelDownload',
+          cacheKey: this.key,
+          error: asError(error),
+        });
       });
     this._setState({
       status: 'cancelled',
@@ -320,12 +333,27 @@ export class Handle implements PromiseLike<CachedMedia | null> {
    */
   setPriority(priority: 'high' | 'normal' | 'low' | 'background'): void {
     const fn = this._plugin.setPriority;
-    if (typeof fn !== 'function') return;
+    if (typeof fn !== 'function') {
+      this._log.debug(LogEvent.configOptionDowngraded, {
+        field: 'priority',
+        reason: 'plugin-too-old',
+      });
+      return;
+    }
     void fn({
       cacheId: this._cacheId,
       key: this.key,
       priority: PRIORITY_MAP[priority] ?? 1,
-    }).catch(() => {});
+    }).catch((error: unknown) => {
+      // Priority is advisory, so the download continues at its old one. The
+      // symptom — a "high" request that never overtakes anything — is
+      // otherwise invisible.
+      this._log.debug(LogEvent.bridgeCallFailed, {
+        method: 'setPriority',
+        cacheKey: this.key,
+        error: asError(error),
+      });
+    });
   }
 
   // ─── Per-handle event subscription ──────────────────────────────────────
@@ -452,8 +480,14 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     for (const l of [...this._changeListeners]) {
       try {
         l(this._state);
-      } catch {
-        // Listener errors must not crash the event loop.
+      } catch (error) {
+        // Containing the throw keeps one bad subscriber from stopping delivery
+        // to the others, but the app still needs to hear about its own bug.
+        this._log.error(LogEvent.listenerThrew, {
+          event: 'onChange',
+          cacheKey: this.key,
+          error: asError(error),
+        });
       }
     }
   }

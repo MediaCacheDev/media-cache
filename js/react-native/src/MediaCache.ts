@@ -44,6 +44,8 @@ import type {
 import { isPutFilePath } from './types';
 import { Handle, createHandle, makeThrottled } from './Handle';
 import type { SubscribeOptions } from './Handle';
+import { asError, createLog, type Log, type LogContext } from './logging';
+import { LogEvent, type EmittableLevel } from './log-vocabulary';
 
 /**
  * Parse the public `bitrate` string into the wire pair the native
@@ -549,7 +551,13 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     downloadProgressMinBytes: config.downloadProgressMinBytes ?? 0,
     cacheProgressIntervalMs: config.cacheProgressIntervalMs ?? 100,
     cacheProgressMinBytes: config.cacheProgressMinBytes ?? 0,
-    debug: config.debug ?? false,
+    logLevel: config.logLevel ?? 'warn',
+    redactUrls: config.redactUrls ?? true,
+    // With no JS sink installed there is nothing for native to forward to, and
+    // logcat / os_log — which `npx react-native log-*` already shows — is the
+    // cheaper place for those records to land.
+    forwardLogs: config.logger !== undefined && config.logLevel !== 'silent',
+    forwardTrace: config.forwardTrace ?? false,
     retryConfigJson: config.retry ? JSON.stringify(config.retry) : null,
     evictionPolicy: config.evictionPolicy ?? 'decay',
     decayHalfLifeMs: config.decayHalfLifeMs ?? 604_800_000,
@@ -709,16 +717,26 @@ export class MediaCache {
    */
   private _cadence: NativeProgressCadence;
 
+  /**
+   * This instance's logger. Records the bridge emits go here, and so do the
+   * ones forwarded up from the Kotlin/Swift SDKs and the C++ core — one sink
+   * for the whole stack.
+   */
+  private _log: Log;
+  private _logSubscription?: { remove(): void };
+
   private constructor(
     nm: NativeMediaCache,
     instanceId: number,
     includeQueryString: boolean,
+    log: Log,
     configResolver?: SignedUrlResolver,
   ) {
     this._nm = nm;
     this._instanceId = instanceId;
     this._configResolver = configResolver;
     this._includeQueryString = includeQueryString;
+    this._log = log;
     if (typeof nm.readBytes === 'function') {
       this._bridgeReader = (key: string) => nm.readBytes!(instanceId, key);
     }
@@ -753,12 +771,57 @@ export class MediaCache {
 
   static async create(config: MediaCacheConfig): Promise<MediaCache> {
     const nm = getNativeModule();
+    const log = createLog({
+      sink: config.logger,
+      level: config.logLevel,
+      redactUrls: config.redactUrls,
+      defaults: { cacheId: config.name },
+    });
     const instanceId = await nm.create(serializeConfig(config));
-    return new MediaCache(
+    const cache = new MediaCache(
       nm,
       instanceId,
       config.includeQueryString ?? true,
+      log,
       config.resolveSignedUrl,
+    );
+    if (config.logger !== undefined && config.logLevel !== 'silent') {
+      cache.subscribeToNativeLogs();
+    }
+    return cache;
+  }
+
+  /**
+   * Routes records emitted below JavaScript — by the Kotlin/Swift SDK and by
+   * the C++ core under it — into this cache's logger, so an app installs one
+   * sink and sees the whole stack rather than only its JS third.
+   *
+   * They arrive already levelled and already redacted by the side that emitted
+   * them, and asynchronously: a record can land slightly after the JS line that
+   * caused it. Each one carries a `thread` field for untangling that.
+   */
+  private subscribeToNativeLogs(): void {
+    let emitter: NativeEventEmitter | undefined;
+    try {
+      emitter = new NativeEventEmitter(this._nm as never);
+    } catch {
+      emitter = undefined;
+    }
+    if (!emitter) {
+      this._log.debug(LogEvent.configOptionDowngraded, {
+        field: 'logger',
+        reason: 'no-native-event-emitter',
+      });
+      return;
+    }
+    this._logSubscription = emitter.addListener(
+      'MediaCacheLogEvent',
+      (data: { instanceId?: number; level?: string; event?: string; context?: LogContext }) => {
+        if (data?.instanceId !== this._instanceId) return;
+        const level = data.level as EmittableLevel | undefined;
+        if (!level || !data.event) return;
+        this._log.deliver(level, data.event, data.context);
+      },
     );
   }
 
@@ -775,7 +838,19 @@ export class MediaCache {
   async destroy(): Promise<void> {
     if (this._destroyed) return;
     this._destroyed = true;
-    await this._nm.destroy(this._instanceId);
+    try {
+      await this._nm.destroy(this._instanceId);
+    } catch (error) {
+      // Nothing above can act on this — the instance is gone either way — but a
+      // native teardown that failed is exactly what a later "why is this cache
+      // still holding files" investigation needs to find.
+      this._log.error(LogEvent.bridgeCallFailed, { method: 'destroy', error: asError(error) });
+      throw error;
+    } finally {
+      // Last, so records emitted while native tears down still have a route.
+      this._logSubscription?.remove();
+      this._logSubscription = undefined;
+    }
   }
 
   /**
@@ -823,6 +898,7 @@ export class MediaCache {
         // Per-key producer-cadence retuning for `handle.on(type, …, {everyMs})`
         // — bound to this handle's key (design §10).
         registerCadence: (type, everyMs) => this.registerCadence(type, key, everyMs),
+        log: this._log,
       },
       url,
       key,
@@ -943,11 +1019,13 @@ export class MediaCache {
     // the same key. Strip it from the shared layer (dev-mode warn); per-item
     // `cacheKey` is honored via the merge below.
     if (shared.cacheKey !== undefined) {
-      console.warn(
-        `[media-cache] prefetch: 'cacheKey' cannot be set on shared options — ` +
-          `it would collide across URLs. Ignoring it. Set a per-item cacheKey ` +
-          `via prefetch([{ url, options: { cacheKey } }]).`,
-      );
+      this._log.warn(LogEvent.apiMisuse, {
+        method: 'prefetch',
+        field: 'cacheKey',
+        reason:
+          "'cacheKey' on shared prefetch options would collide across URLs; ignored. " +
+          'Set a per-item cacheKey via prefetch([{ url, options: { cacheKey } }]).',
+      });
       const { cacheKey: _ignored, ...rest } = shared;
       shared = rest;
     }
@@ -1023,7 +1101,7 @@ export class MediaCache {
     // Make sure the JSI install has been attempted. Both `__mc_readBytes`
     // and `__mc_writeBytes` are installed atomically by the same native
     // entry point, so this also primes the read fast path.
-    tryInstallJSI(this._nm);
+    tryInstallJSI(this._nm, this._log);
 
     // Binary / base64 dispatch.
     //
@@ -1090,7 +1168,7 @@ export class MediaCache {
         `MediaCache.readRange: invalid range [${start}, ${end}) — need 0 <= start < end`,
       );
     }
-    tryInstallJSI(this._nm);
+    tryInstallJSI(this._nm, this._log);
     const nm = this._nm;
     const instanceId = this._instanceId;
     const bridge = nm.readRange
@@ -1109,7 +1187,7 @@ export class MediaCache {
    */
   composite(parentKey: string): CompositeCache {
     this.ensureAlive();
-    tryInstallJSI(this._nm);
+    tryInstallJSI(this._nm, this._log);
     const nm = this._nm;
     const instanceId = this._instanceId;
     return {

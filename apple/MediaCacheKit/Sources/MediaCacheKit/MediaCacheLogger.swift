@@ -74,6 +74,47 @@ public struct NoopMediaCacheLogger: MediaCacheLogger {
     public func log(level: LogLevel, event: String, context: [String: Any]) {}
 }
 
+/// Wraps a closure as a logger, for the common case where a host has one line
+/// of forwarding to write and no reason to declare a type for it.
+///
+/// ```swift
+/// logger: ClosureMediaCacheLogger { level, event, context in
+///     myLogger.log(level: level, event: event, metadata: context)
+/// }
+/// ```
+///
+/// `@unchecked Sendable` because `[String: Any]` cannot be `Sendable`; the
+/// dictionary is built and never mutated afterwards.
+public struct ClosureMediaCacheLogger: MediaCacheLogger, @unchecked Sendable {
+    private let handler: (LogLevel, String, [String: Any]) -> Void
+
+    public init(_ handler: @escaping (LogLevel, String, [String: Any]) -> Void) {
+        self.handler = handler
+    }
+
+    public func log(level: LogLevel, event: String, context: [String: Any]) {
+        handler(level, event, context)
+    }
+}
+
+/// Adapts the ObjC block the C boundary uses into the Swift protocol.
+///
+/// The framework bridges receive one destination for the core's records — a
+/// block, because that is what crosses into ObjC++ — and this lets the Swift
+/// SDK's own records take the same route, so a React Native or Flutter host
+/// installs one sink and sees all three layers rather than only the bottom one.
+struct BlockMediaCacheLogger: MediaCacheLogger, @unchecked Sendable {
+    let handler: MCLogHandler
+
+    init(_ handler: @escaping MCLogHandler) {
+        self.handler = handler
+    }
+
+    func log(level: LogLevel, event: String, context: [String: Any]) {
+        handler(Int32(level.rawValue), event, context)
+    }
+}
+
 extension LogLevel {
     /// The `os_log` type matching this level.
     ///
@@ -124,7 +165,7 @@ private struct UncheckedBox<T>: @unchecked Sendable {
     init(_ value: T) { self.value = value }
 }
 
-// MARK: - Internal facade
+// MARK: - Emitter facade
 
 /// The SDK's own view of a logger: a level check that costs an integer
 /// comparison, and autoclosure-built context so a record nobody will see costs
@@ -133,13 +174,18 @@ private struct UncheckedBox<T>: @unchecked Sendable {
 /// Every internal call site goes through this rather than touching
 /// ``MediaCacheLogger`` directly, which is what makes the gating uniform and
 /// removes any temptation to reach for `os_log` or `NSLog`.
-struct Log: @unchecked Sendable {
+///
+/// Public because the Capacitor and Flutter plugins log at their own boundaries
+/// and need the same level check, the same redaction and the same event
+/// vocabulary; separate copies would be separate chances for the rules to
+/// drift. Reachable from a cache as ``MediaCache/log``.
+public struct MediaCacheLog: @unchecked Sendable {
     private let sink: MediaCacheLogger
     private let threshold: LogLevel
     private let bound: [String: Any]
     private let redactUrls: Bool
 
-    init(
+    public init(
         sink: MediaCacheLogger,
         threshold: LogLevel,
         bound: [String: Any] = [:],
@@ -152,11 +198,11 @@ struct Log: @unchecked Sendable {
     }
 
     /// A logger that never emits, for types constructed outside a cache.
-    static let silent = Log(sink: NoopMediaCacheLogger(), threshold: .silent)
+    public static let silent = MediaCacheLog(sink: NoopMediaCacheLogger(), threshold: .silent)
 
     /// A logger that adds `fields` to every record — a session id, a cache key.
-    func with(_ fields: [String: Any]) -> Log {
-        Log(
+    public func with(_ fields: [String: Any]) -> MediaCacheLog {
+        MediaCacheLog(
             sink: sink,
             threshold: threshold,
             bound: bound.merging(fields) { _, new in new },
@@ -164,25 +210,25 @@ struct Log: @unchecked Sendable {
         )
     }
 
-    func isEnabled(_ level: LogLevel) -> Bool { level.rawValue >= threshold.rawValue }
+    public func isEnabled(_ level: LogLevel) -> Bool { level.rawValue >= threshold.rawValue }
 
-    func trace(_ event: String, _ context: @autoclosure () -> [String: Any] = [:]) {
+    public func trace(_ event: String, _ context: @autoclosure () -> [String: Any] = [:]) {
         emit(.trace, event, context)
     }
 
-    func debug(_ event: String, _ context: @autoclosure () -> [String: Any] = [:]) {
+    public func debug(_ event: String, _ context: @autoclosure () -> [String: Any] = [:]) {
         emit(.debug, event, context)
     }
 
-    func info(_ event: String, _ context: @autoclosure () -> [String: Any] = [:]) {
+    public func info(_ event: String, _ context: @autoclosure () -> [String: Any] = [:]) {
         emit(.info, event, context)
     }
 
-    func warn(_ event: String, _ context: @autoclosure () -> [String: Any] = [:]) {
+    public func warn(_ event: String, _ context: @autoclosure () -> [String: Any] = [:]) {
         emit(.warn, event, context)
     }
 
-    func error(_ event: String, _ context: @autoclosure () -> [String: Any] = [:]) {
+    public func error(_ event: String, _ context: @autoclosure () -> [String: Any] = [:]) {
         emit(.error, event, context)
     }
 

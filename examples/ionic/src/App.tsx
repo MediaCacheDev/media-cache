@@ -65,7 +65,7 @@ function buildCacheConfig(): CacheConfig {
     name: 'mediacache_ionic',
     maxSizeBytes: 100 * 1024 * 1024,
     defaultStrategy: 'cache-first',
-    debug: true,
+    logLevel: 'debug',
 
     // Native (iOS/Android): string shorthand + serializable params → C++ core
     evictionPolicy: 'decay',

@@ -220,6 +220,7 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_FIELD_REASON "reason"
 #define MC_LOG_FIELD_ERROR "error"
 #define MC_LOG_FIELD_ERROR_CODE "errorCode"
+#define MC_LOG_FIELD_STACK "stack"
 #define MC_LOG_FIELD_ENTRY_COUNT "entryCount"
 #define MC_LOG_FIELD_ENTRIES_EVICTED "entriesEvicted"
 #define MC_LOG_FIELD_ORPHANS_REMOVED "orphansRemoved"

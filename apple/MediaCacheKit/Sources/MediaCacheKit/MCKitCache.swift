@@ -58,6 +58,38 @@ public final class MCKitCache: NSObject {
         super.init()
     }
 
+    /// As above, with somewhere for the core's log records to go.
+    ///
+    /// The level and the redaction flag travel inside `configJSON`; the sink
+    /// cannot, so bridges whose host installed a logger — a JavaScript one in
+    /// React Native, a Dart one in Flutter — hand it over here. With no handler
+    /// the core writes to the unified log itself, which is what `logLevel`
+    /// alone should give you.
+    ///
+    /// Note for ObjC++ callers: this puts `MCLogHandler` in the generated
+    /// `MediaCacheKit-Swift.h`, which declares no dependency on CMediaCache that
+    /// survives with modules off. Include a CMediaCache header *before* the
+    /// generated one, as the bridges do.
+    @objc public init?(configJSON: String,
+                       defaultStrategy: Int32,
+                       logHandler: MCLogHandler?,
+                       forwardTrace: Bool) {
+        guard let native = MCNativeCache(configJSON: configJSON,
+                                         resolveSignedUrl: nil,
+                                         logHandler: logHandler,
+                                         forwardTrace: forwardTrace) else {
+            return nil
+        }
+        self.cache = MediaCache(
+            adopting: native,
+            defaultStrategy: CacheStrategy(rawValue: defaultStrategy) ?? .cacheFirst,
+            // The Swift SDK's records join the core's rather than going only to
+            // the unified log, so the host's one sink covers the whole stack.
+            logSink: logHandler.map(BlockMediaCacheLogger.init)
+        )
+        super.init()
+    }
+
     /// Borrow a C++ `mediacache::MediaCache*` WITHOUT taking ownership — for
     /// cross-plugin use where the native cache is owned elsewhere (e.g. Flutter's
     /// cache plugin owns the `cachePtr`; its player plugin borrows it). The caller
@@ -111,7 +143,7 @@ public final class MCKitCache: NSObject {
                                      strategy: CacheStrategy,
                                      downloadMode: String?,
                                      evictionGranularity: String?,
-                                     log: Log) -> StreamingSessionOptions {
+                                     log: MediaCacheLog) -> StreamingSessionOptions {
         var obj: [String: Any] = [:]
         if let json, !json.isEmpty, let data = json.data(using: .utf8) {
             if let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {

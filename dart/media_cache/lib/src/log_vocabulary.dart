@@ -204,6 +204,7 @@ class LogFields {
   static const String reason = 'reason';
   static const String error = 'error';
   static const String errorCode = 'errorCode';
+  static const String stack = 'stack';
   static const String entryCount = 'entryCount';
   static const String entriesEvicted = 'entriesEvicted';
   static const String orphansRemoved = 'orphansRemoved';

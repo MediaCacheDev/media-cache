@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#include <mediacache/log_events.h>
+#include "log_events.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -247,6 +247,33 @@ int mc_get_log_level(void);
  */
 void mc_set_cache_log_callback(mc_cache_t cache, mc_log_callback_t cb, void* user_data);
 void mc_set_cache_log_level(mc_cache_t cache, int level);
+
+/*
+ * Owned-delivery variant, for the same reason mc_on_event_owned exists: a Dart
+ * FFI `NativeCallable.listener` runs *after* the emitting call has returned, so
+ * rule 2 above (pointers valid for the call only) would leave it reading freed
+ * memory. Here the core hands over a heap-allocated deep copy — the event name,
+ * every field key and every string value — which the callback MUST release with
+ * mc_log_record_free once consumed.
+ *
+ * The other three rules still apply: any thread, no re-entrancy, and the level
+ * is checked before the copy is made, so a disabled level costs nothing.
+ */
+typedef struct {
+    int level;
+    const char* event;
+    const mc_log_field_t* fields;
+    int field_count;
+} mc_log_record_t;
+
+typedef void (*mc_log_record_callback_t)(mc_log_record_t* record, void* user_data);
+
+void mc_set_cache_log_callback_owned(mc_cache_t cache,
+                                     mc_log_record_callback_t cb,
+                                     void* user_data);
+
+/* Releases a record delivered to an owned callback. NULL-safe. */
+void mc_log_record_free(mc_log_record_t* record);
 
 /* ─────────────────────────── Last error ─────────────────────────────
  *

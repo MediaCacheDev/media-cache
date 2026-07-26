@@ -52,7 +52,7 @@ class _DemoHomeState extends State<DemoHome> {
       config: CacheConfig(
         basePath: basePath,
         maxSizeBytes: 100 * 1024 * 1024,
-        debug: true,
+        logLevel: LogLevel.debug,
       ),
     );
     setState(() => _cache = cache);

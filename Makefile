@@ -334,15 +334,10 @@ gen-log-vocabulary:
 check-log-vocabulary:
 	@node scripts/gen-log-vocabulary.mjs --check
 
-# Keeps the native SDKs off the platform loggers. A raw `Log.d` bypasses the
-# host's sink and the level, which is the whole thing this design exists to
-# prevent — and it is the kind of line that arrives back one PR at a time.
-# Dart joins this when its phase lands; the RN/Capacitor/Flutter bridges join
-# with it, which is why the Swift check is scoped to the SDK itself.
+# Keeps the SDKs and the bridges off the platform loggers — see the script for
+# what it covers and the two ways out of it.
 check-log-sinks:
-	@fail=0; 	hits="$$(grep -rln 'android\.util\.Log' android/media-cache/src/main --include='*.kt' \
-		| grep -v 'MediaCacheLogger.kt' || true)"; 	if [ -n "$$hits" ]; then 		echo "❌ android.util.Log used outside the sink:"; echo "$$hits"; fail=1; 	fi; 	swift_hits="$$(grep -rlnE 'os_log|NSLog\(|(^|[^a-zA-Z.])print\(' apple/MediaCacheKit/Sources --include='*.swift' \
-		| grep -v 'MediaCacheLogger.swift' || true)"; 	if [ -n "$$swift_hits" ]; then 		echo "❌ os_log/NSLog/print used outside the sink:"; echo "$$swift_hits"; fail=1; 	fi; 	if [ $$fail -eq 0 ]; then echo "✅ log sinks clean"; fi; 	exit $$fail
+	@./scripts/check-log-sinks.sh
 
 # ── Sync C++ sources to all SDK targets ──────────────────────
 

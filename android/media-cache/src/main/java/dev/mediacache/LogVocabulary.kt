@@ -198,6 +198,7 @@ public object LogFields {
     public const val REASON: String = "reason"
     public const val ERROR: String = "error"
     public const val ERROR_CODE: String = "errorCode"
+    public const val STACK: String = "stack"
     public const val ENTRY_COUNT: String = "entryCount"
     public const val ENTRIES_EVICTED: String = "entriesEvicted"
     public const val ORPHANS_REMOVED: String = "orphansRemoved"

@@ -21,6 +21,72 @@ static std::unordered_map<int, std::function<void()>> g_unsubscribers;
 
 #import "FlutterMediaCachePlugin.h"
 
+#pragma mark - Log forwarding
+
+// Records from the core ride their own channel rather than the event one: a
+// different shape, a different cadence, and a host that wants logs rarely wants
+// to pay for cache events too.
+@interface MCFlutterLogStream : NSObject <FlutterStreamHandler>
+@property (nonatomic, copy) FlutterEventSink sink;
+@end
+
+@implementation MCFlutterLogStream
+- (FlutterError *)onListenWithArguments:(id)arguments eventSink:(FlutterEventSink)events {
+    self.sink = events;
+    return nil;
+}
+- (FlutterError *)onCancelWithArguments:(id)arguments {
+    self.sink = nil;
+    return nil;
+}
+@end
+
+static MCFlutterLogStream *g_logStream = nil;
+
+// The core calls this from download workers, the index flusher and eviction
+// threads. A FlutterEventSink may only be touched on the platform thread, so the
+// record is marshalled here — while its pointers are still valid — and the
+// resulting dictionary is what hops. That hop is why `forwardTrace` is off by
+// default.
+static void flutterLogSink(int level, const char* event,
+                           const mc_log_field_t* fields, int fieldCount,
+                           void* userData) {
+    MCFlutterLogStream *stream = g_logStream;
+    if (stream == nil || event == nullptr) return;
+
+    NSMutableDictionary *context =
+        [NSMutableDictionary dictionaryWithCapacity:(NSUInteger)MAX(fieldCount, 0)];
+    for (int i = 0; i < fieldCount; ++i) {
+        const mc_log_field_t& f = fields[i];
+        if (f.key == nullptr) continue;
+        NSString *key = [NSString stringWithUTF8String:f.key];
+        if (key == nil) continue;
+        switch (f.type) {
+            case MC_FIELD_STR:
+                if (f.s != nullptr) {
+                    NSString *value = [NSString stringWithUTF8String:f.s];
+                    if (value != nil) context[key] = value;
+                }
+                break;
+            case MC_FIELD_I64:  context[key] = @(f.i); break;
+            case MC_FIELD_F64:  context[key] = @(f.d); break;
+            case MC_FIELD_BOOL: context[key] = f.i != 0 ? @YES : @NO; break;
+            default: break;
+        }
+    }
+
+    NSDictionary *payload = @{
+        @"logStreamId": @((long long)(intptr_t)userData),
+        @"level": @(level),
+        @"event": [NSString stringWithUTF8String:event] ?: @"",
+        @"context": [context copy],
+    };
+    dispatch_async(dispatch_get_main_queue(), ^{
+        FlutterEventSink sink = stream.sink;
+        if (sink) sink(payload);
+    });
+}
+
 @interface FlutterMediaCachePlugin ()
 @property (nonatomic, copy) FlutterEventSink eventSink;
 // Background queue for blocking native calls (see `handleGet:` for why).
@@ -190,9 +256,14 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     FlutterEventChannel *event =
         [FlutterEventChannel eventChannelWithName:@"media_cache/events"
                                   binaryMessenger:[registrar messenger]];
+    FlutterEventChannel *logs =
+        [FlutterEventChannel eventChannelWithName:@"media_cache/logs"
+                                  binaryMessenger:[registrar messenger]];
     FlutterMediaCachePlugin *instance = [[FlutterMediaCachePlugin alloc] init];
     [registrar addMethodCallDelegate:instance channel:method];
     [event setStreamHandler:instance];
+    g_logStream = [[MCFlutterLogStream alloc] init];
+    [logs setStreamHandler:g_logStream];
 }
 
 #pragma mark - FlutterStreamHandler
@@ -1009,6 +1080,19 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 
     // Platform-owned bits the shared parser deliberately leaves unset.
     cfg.http = mediacache::createURLSessionHttp();
+
+    // Log forwarding, when Dart installed a sink. With none, the core writes to
+    // os_log itself and nothing crosses the channel. Wired before construction
+    // so the records construction emits have somewhere to go. `forwardTrace`
+    // decides whether chunk-frequency records are worth the hop.
+    if ([args[@"forwardLogs"] boolValue]) {
+        const long long streamId = llArg(args, @"logStreamId");
+        cfg.logCallback = &flutterLogSink;
+        cfg.logCallbackUserData = (void*)(intptr_t)streamId;
+        if (cfg.logLevel == MC_LOG_TRACE && ![args[@"forwardTrace"] boolValue]) {
+            cfg.logLevel = MC_LOG_DEBUG;
+        }
+    }
     // Connectivity observer — returned to Dart so it can call setOnline(...).
     // Created only when the resolved retry policy waits for reconnect.
     mediacache::ConnectivityObserver* connectivityPtr = nullptr;

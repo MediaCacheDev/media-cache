@@ -1,3 +1,6 @@
+import 'log_vocabulary.dart';
+import 'logging.dart';
+
 enum CacheStrategy {
   cacheFirst(0),
   networkFirst(1),
@@ -447,7 +450,38 @@ class CacheConfig {
   /// Emit-side coalescing for `cacheProgress` events — minimum byte advance
   /// between deliveries. Default 0 (disabled).
   final int cacheProgressMinBytes;
-  final bool debug;
+
+  /// How much MediaCache reports. Everything at this severity or above reaches
+  /// [logger]; the rest costs an int comparison and is never built.
+  ///
+  /// Replaces the old `debug` flag, which was accepted and then ignored — it
+  /// reached neither the native core nor any Dart code, so setting it did
+  /// nothing at all.
+  final LogLevel logLevel;
+
+  /// Where records go. Null routes them to `dart:developer` (DevTools and
+  /// `flutter run` output); supply your own to send MediaCache into whatever
+  /// the app already uses.
+  ///
+  /// Records from the C++ core arrive here too, so one sink covers the whole
+  /// stack. Always called on the isolate that owns the cache.
+  final MediaCacheLogger? logger;
+
+  /// Whether `trace` records cross from native into [logger].
+  ///
+  /// Off because trace fires per chunk — thousands per second across
+  /// concurrent downloads — and each crossing is a channel or FFI hop onto the
+  /// isolate's event loop, which is also the thread building your frames. With
+  /// it off, trace still reaches logcat / the device log, which is where
+  /// someone debugging chunk-level behaviour is already looking.
+  final bool forwardTrace;
+
+  /// Strip query strings and credentials from logged URLs.
+  ///
+  /// On by default because signed URLs are a first-class feature here, and an
+  /// unredacted one in a log aggregator is a working credential in a log
+  /// aggregator. Turn it off only for local debugging.
+  final bool redactUrls;
   /// Unified retry policy. `null` uses the native defaults (see [RetryConfig]).
   final RetryConfig? retry;
   /// Built-in: `EvictionPolicyType.lru`, `.lfu`, `.decay`.
@@ -578,7 +612,10 @@ class CacheConfig {
     this.downloadProgressMinBytes = 0,
     this.cacheProgressIntervalMs = 100,
     this.cacheProgressMinBytes = 0,
-    this.debug = false,
+    this.logLevel = LogLevel.warn,
+    this.logger,
+    this.forwardTrace = false,
+    this.redactUrls = true,
     this.retry,
     this.evictionPolicy = 'decay',
     this.decayHalfLifeMs = 604800000,

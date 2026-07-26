@@ -86,15 +86,16 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
       }
       sw.stop();
 
-      if (result == null) continue;
+      final media = result;
+      if (media == null) continue;
 
-      final hasCached = await widget.cache.has(result.key);
+      final hasCached = await widget.cache.has(media.key);
 
       setState(() {
         _results.add(_FetchResult(
           url: url,
-          fromCache: result.fromCache,
-          sizeBytes: result.sizeBytes,
+          fromCache: media.fromCache,
+          sizeBytes: media.sizeBytes,
           elapsed: sw.elapsed,
           hasCacheEntry: hasCached,
         ));

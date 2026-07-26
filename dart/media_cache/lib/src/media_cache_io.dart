@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import 'bindings.dart';
+import 'log_vocabulary.dart';
+import 'logging.dart';
 import 'media_cache_channel.dart';
 import 'prefetch.dart';
 import 'progress_cadence.dart';
@@ -26,6 +28,15 @@ class MediaCache {
   // keeps the isolate alive indefinitely.
   final Set<NativeCallable<McEventCallbackNative>> _eventCallbacks = {};
 
+  // The desktop-FFI log bridge, for the same reason: it must be closed at
+  // dispose or the isolate never exits.
+  NativeCallable<McLogRecordCallbackNative>? _logCallback;
+
+  /// This instance's logger — the Dart SDK's own records go here, and so do the
+  /// core's once the bridge is up. Silent until [create] configures it, so code
+  /// that runs before then has somewhere safe to log.
+  Log _log = Log.silent;
+
   // MethodChannel state (Android/iOS)
   MediaCacheChannel? _channel;
 
@@ -45,14 +56,23 @@ class MediaCache {
   static Future<MediaCache> create({required CacheConfig config}) async {
     final mc = MediaCache._();
     mc._configResolver = config.resolveSignedUrl;
+    mc._log = _logFor(config);
     if (_useChannel) {
-      mc._channel = MediaCacheChannel();
+      mc._channel = MediaCacheChannel(mc._log);
       await mc._channel!.init(config);
     } else {
       mc._initNative(config);
     }
     return mc;
   }
+
+  /// The SDK's own logger, built from the same config the native half gets so
+  /// that both obey one level and reach one sink.
+  static Log _logFor(CacheConfig config) => Log.forConfig(
+        level: config.logLevel,
+        logger: config.logger,
+        redactUrls: config.redactUrls,
+      );
 
   /// Sync constructor — only works on desktop platforms (macOS, Linux, Windows).
   factory MediaCache({required CacheConfig config}) {
@@ -61,6 +81,7 @@ class MediaCache {
     }
     final mc = MediaCache._();
     mc._configResolver = config.resolveSignedUrl;
+    mc._log = _logFor(config);
     mc._initNative(config);
     return mc;
   }
@@ -85,7 +106,14 @@ class MediaCache {
     configPtr.ref.downloadProgressMinBytes = config.downloadProgressMinBytes;
     configPtr.ref.cacheProgressIntervalMs = config.cacheProgressIntervalMs;
     configPtr.ref.cacheProgressMinBytes = config.cacheProgressMinBytes;
-    configPtr.ref.debug = config.debug ? 1 : 0;
+    // Trace that nobody will forward is trace nobody can see: unlike Android
+    // and iOS, a desktop core has no platform log to fall back to, so the level
+    // it runs at is exactly the level that reaches the isolate.
+    configPtr.ref.logLevel =
+        (config.logLevel == LogLevel.trace && !config.forwardTrace)
+            ? LogLevel.debug.value
+            : config.logLevel.value;
+    configPtr.ref.logRawUrls = config.redactUrls ? 0 : 1;
     configPtr.ref.http = nullptr;
 
     Pointer<Utf8> retryJsonPtr = nullptr;
@@ -216,6 +244,67 @@ class MediaCache {
     if (_native == nullptr) {
       throw StateError('Failed to create MediaCache');
     }
+
+    _installNativeLogBridge(config);
+  }
+
+  /// Routes records emitted by the C++ core into this cache's Dart logger.
+  ///
+  /// Registered after construction rather than through `McConfig.logCallback`
+  /// because a [NativeCallable.listener] runs on the isolate event loop *after*
+  /// the emitting call has returned, so it needs the owned-delivery variant —
+  /// the same reason the event bridge uses `mc_on_event_owned`. The cost is
+  /// that records emitted during `mc_create` itself have nowhere to go yet.
+  void _installNativeLogBridge(CacheConfig config) {
+    if (config.logLevel == LogLevel.silent) return;
+    final b = _bindings!;
+    final install = b.setCacheLogCallbackOwned;
+    final free = b.logRecordFree;
+    if (install == null || free == null) {
+      _log.debug(LogEvents.configOptionDowngraded, () => {
+            LogFields.field: 'logger',
+            LogFields.reason: 'native-log-bridge-unavailable',
+          });
+      return;
+    }
+
+    final log = _log;
+    final callback = NativeCallable<McLogRecordCallbackNative>.listener(
+      (Pointer<McLogRecord> record, Pointer<Void> _) {
+        try {
+          final rec = record.ref;
+          log.deliver(
+            LogLevel.fromValue(rec.level) ?? LogLevel.info,
+            rec.event == nullptr ? '' : rec.event.toDartString(),
+            _decodeLogFields(rec.fields, rec.fieldCount),
+          );
+        } finally {
+          // Owned memory: the core hands it over and never looks at it again.
+          free(record);
+        }
+      },
+    );
+    _logCallback = callback;
+    install(_native, callback.nativeFunction, nullptr);
+  }
+
+  static Map<String, Object?> _decodeLogFields(
+      Pointer<McLogField> fields, int count) {
+    if (fields == nullptr || count <= 0) return const {};
+    final out = <String, Object?>{};
+    for (var i = 0; i < count; i++) {
+      final field = fields[i];
+      if (field.key == nullptr) continue;
+      out[field.key.toDartString()] = switch (field.type) {
+        McFieldType.str =>
+          field.s == nullptr ? null : field.s.toDartString(),
+        McFieldType.i64 => field.i,
+        McFieldType.f64 => field.d,
+        McFieldType.boolean => field.i != 0,
+        _ => null,
+      };
+    }
+    return out;
   }
 
   Future<void> dispose() async {
@@ -239,6 +328,15 @@ class MediaCache {
       if (_connectivityObserver != nullptr) {
         b.destroyConnectivityObserver(_connectivityObserver);
         _connectivityObserver = Pointer.fromAddress(0);
+      }
+      final logCallback = _logCallback;
+      if (logCallback != null) {
+        _logCallback = null;
+        // One turn of the event loop before closing, so the teardown records
+        // `mc_destroy` just posted are delivered rather than dropped. Safe by
+        // then: ~MediaCache has joined every thread that could emit.
+        await Future<void>.delayed(Duration.zero);
+        logCallback.close();
       }
     }
   }
@@ -313,6 +411,13 @@ class MediaCache {
         final msg = e.toString();
         if (resolver != null &&
             (msg.contains('403') || msg.toLowerCase().contains('forbidden'))) {
+          // Recovered, not swallowed: the caller sees a re-resolve attempt
+          // below. Logged because a resolver that keeps handing back expired
+          // URLs turns every request into two.
+          _log.info(LogEvents.signedUrlExpired, () => {
+                LogFields.cacheKey: cacheKey,
+                LogFields.error: msg,
+              });
           return null;
         }
         rethrow;
@@ -1236,7 +1341,14 @@ class MediaCache {
             if (k is String && v is String) headers![k] = v;
           });
         }
-      } catch (_) {/* leave null */}
+      } catch (e) {
+        // Persisted headers that no longer parse: the entry still refetches,
+        // just without the auth/accept headers it was stored with.
+        _log.debug(LogEvents.storageCorrupt, () => {
+              LogFields.field: 'requestHeaders',
+              LogFields.error: e,
+            });
+      }
     }
     CacheStrategy? strategy;
     if (e.strategy >= 0 && e.strategy < CacheStrategy.values.length) {
@@ -1666,6 +1778,17 @@ class MediaCache {
 
     if (bytesRead <= 0) {
       calloc.free(buffer);
+      // A negative count is a failed read; zero is a legitimate "nothing
+      // there". Both return empty bytes, which a player reads as end-of-input,
+      // so the distinction only survives if it is logged.
+      if (bytesRead < 0) {
+        _log.warn(LogEvents.storageReadFailed, () => {
+              LogFields.cacheKey: key,
+              LogFields.rangeStart: start,
+              LogFields.rangeLength: size,
+              LogFields.reason: 'native-read-failed',
+            });
+      }
       return Uint8List(0);
     }
 
@@ -2352,6 +2475,7 @@ class MediaCache {
       getFn: (u, o) => get(u, options: o),
       getEntryFn: getEntry,
       eventStreamFn: eventStream,
+      log: _log,
     );
   }
 

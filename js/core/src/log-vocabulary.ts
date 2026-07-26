@@ -346,6 +346,7 @@ export type LogFieldName =
   | "reason"
   | "error"
   | "errorCode"
+  | "stack"
   | "entryCount"
   | "entriesEvicted"
   | "orphansRemoved"
@@ -393,6 +394,7 @@ export const LOG_FIELD_NAMES: readonly LogFieldName[] = Object.freeze([
   "reason",
   "error",
   "errorCode",
+  "stack",
   "entryCount",
   "entriesEvicted",
   "orphansRemoved",
@@ -467,6 +469,8 @@ export interface LogContextFields {
   error?: Error;
   /** Stable code from the errorCodes registry below. */
   errorCode?: string;
+  /** Stack trace, where the sink cannot get one from `error` itself — a bridge that flattens an exception to a message on the way across, for instance. */
+  stack?: string;
   /** Number of index entries. */
   entryCount?: number;
   /** Number of entries removed by an eviction pass. */

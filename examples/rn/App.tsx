@@ -51,14 +51,14 @@ async function buildCache(): Promise<MediaCacheBackend> {
           name: 'mediacache',
           location: 'cache',
           maxSizeBytes: 100 * 1024 * 1024,
-          debug: true,
+          logLevel: 'debug',
         }),
       android: () =>
         createNativeBackend({
           name: 'mediacache',
           location: 'cache',
           maxSizeBytes: 100 * 1024 * 1024,
-          debug: true,
+          logLevel: 'debug',
         }),
       web: () => {
         // Use `require` rather than `await import` here. Metro's

@@ -12,7 +12,11 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import dev.mediacache.ByteRange
 import dev.mediacache.CacheConfig
 import dev.mediacache.CacheStrategy
+import dev.mediacache.LogEvents
+import dev.mediacache.LogFields
 import dev.mediacache.LogLevel
+import dev.mediacache.MediaCacheLog
+import dev.mediacache.MediaCacheLogger
 import dev.mediacache.DecayEvictionConfig
 import dev.mediacache.DecayEvictionPolicy
 import dev.mediacache.DownloadPriority
@@ -130,6 +134,69 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             ?: throw IllegalArgumentException("No cache instance with id $instanceId")
     }
 
+    /**
+     * One per live cache, built from the same config the cache itself got, so
+     * that the bridge's own records — a promise rejected because a handle
+     * vanished, an event that could not be delivered — land at the same level
+     * and in the same sink as everything below them.
+     */
+    private val logs = java.util.concurrent.ConcurrentHashMap<Int, MediaCacheLog>()
+
+    /** Silent rather than throwing: a log line is never worth failing a call. */
+    private fun logFor(instanceId: Int): MediaCacheLog = logs[instanceId] ?: MediaCacheLog.SILENT
+
+    /**
+     * A sink that carries records from the Kotlin SDK and the C++ core under it
+     * up to the app's JavaScript logger, so one sink installed in JS covers the
+     * whole stack rather than just its JavaScript third.
+     *
+     * Called from arbitrary native threads — download, eviction, JNI — and the
+     * emitter is thread-safe, so no hop is needed. Levelling and URL redaction
+     * already happened before the record got here.
+     */
+    private fun logForwarderFor(instanceId: Int) = dev.mediacache.MediaCacheLogger { level, event, context ->
+        val params = Arguments.createMap().apply {
+            putInt("instanceId", instanceId)
+            putString("level", level.name.lowercase())
+            putString("event", event)
+            putMap("context", logContextToMap(context))
+        }
+        try {
+            reactApplicationContext
+                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit("MediaCacheLogEvent", params)
+        } catch (e: Exception) {
+            // The JS side is gone (reload, teardown) or the bridge is busy. The
+            // record is lost, and reporting the loss through the same broken
+            // route would not work — logcat is the honest fallback here.
+            android.util.Log.w("MediaCache", "log forwarding failed: ${e.message}") // log-sink-fallback
+        }
+    }
+
+    /**
+     * Flattens a record's fields onto the JS bridge. Longs become doubles
+     * because that is what the bridge carries; anything unrecognised is
+     * stringified rather than dropped, since a field only ever appears in a log
+     * line and losing it silently defeats the point.
+     */
+    private fun logContextToMap(context: Map<String, Any?>): WritableMap {
+        val map = Arguments.createMap()
+        for ((key, value) in context) {
+            when (value) {
+                null -> map.putNull(key)
+                is String -> map.putString(key, value)
+                is Boolean -> map.putBoolean(key, value)
+                is Int -> map.putInt(key, value)
+                is Long -> map.putDouble(key, value.toDouble())
+                is Double -> map.putDouble(key, value)
+                is Float -> map.putDouble(key, value.toDouble())
+                is Throwable -> map.putString(key, value.toString())
+                else -> map.putString(key, value.toString())
+            }
+        }
+        return map
+    }
+
     // --- JSI fast path for CachedMedia.data()/.text()/.json() ---
     //
     // Synchronous (mirrors the sync TurboModule method on iOS). Resolves the
@@ -176,6 +243,9 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     override fun create(config: ReadableMap, promise: Promise) {
         executor.execute {
             try {
+                // Reserved before the cache is built so the logger can tag the
+                // records the constructor itself emits.
+                val id = synchronized(this) { nextInstanceId++ }
                 val name = config.getString("name") ?: "mediacache"
                 val location = config.getString("location") ?: "cache"
                 val basePath = if (config.hasKey("basePath") && !config.isNull("basePath")) {
@@ -210,6 +280,22 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     config.hasKey("debug") && config.getBoolean("debug") -> LogLevel.DEBUG
                     else -> LogLevel.WARN
                 }
+                val redactUrls = !config.hasKey("redactUrls") || config.getBoolean("redactUrls")
+                val forwardTrace = config.hasKey("forwardTrace") && config.getBoolean("forwardTrace")
+                // No JS sink means no reason to pay for the crossing: with a
+                // null logger the Kotlin SDK and the core both write straight
+                // to logcat, which `npx react-native log-android` already shows.
+                val jsLogger =
+                    if (config.hasKey("forwardLogs") && config.getBoolean("forwardLogs")) {
+                        logForwarderFor(id)
+                    } else null
+                // The bridge logs to wherever the cache does: up to JS when the
+                // app installed a sink there, logcat otherwise.
+                logs[id] = MediaCacheLog(
+                    sink = jsLogger ?: MediaCacheLogger.logcat(),
+                    threshold = logLevel,
+                    redactUrls = redactUrls,
+                )
                 val ignoreServerHeaders = config.hasKey("ignoreServerHeaders") && config.getBoolean("ignoreServerHeaders")
                 val includeQueryString = if (config.hasKey("includeQueryString")) config.getBoolean("includeQueryString") else true
                 // Stale-if-error window (C-ABI encoding: -1 unlimited / 0 never / >0 s).
@@ -387,6 +473,9 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     cacheProgressIntervalMs = cacheProgressIntervalMs,
                     cacheProgressMinBytes = cacheProgressMinBytes,
                     logLevel = logLevel,
+                    logger = jsLogger,
+                    forwardTrace = forwardTrace,
+                    redactUrls = redactUrls,
                     ignoreServerHeaders = ignoreServerHeaders,
                     retry = retryConfig,
                     evictionPolicy = evictionPolicy,
@@ -423,14 +512,12 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 if (storagePressure.enabled) {
                     cache.registerStoragePressureReceiver(reactApplicationContext)
                 }
-                val id = synchronized(this) {
-                    val id = nextInstanceId++
+                synchronized(this) {
                     instances[id] = cache
                     sharedInstances[id] = cache
                     sharedSubs[id] = mutableMapOf()
                     listenerTypeMap[id] = mutableMapOf()
                     instanceSessions[id] = mutableMapOf()
-                    id
                 }
                 // Publish to the JSI fast-path registry so JS can call
                 // `cache.put(url, ArrayBuffer, opts)` and skip the
@@ -441,8 +528,21 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 if (ensureJniLoaded()) {
                     try {
                         nativeRegisterInstance(id, cache.getNativePtr())
-                    } catch (_: Throwable) {
-                        // Swallow — bridge fallback still functions.
+                    } catch (t: Throwable) {
+                        // The bridge fallback still works, so nothing breaks —
+                        // but every put now pays a base64 round-trip, and that
+                        // shows up as "puts are slow" with no other clue.
+                        logFor(id).warn(LogEvents.CONFIG_OPTION_DOWNGRADED) {
+                            mapOf(
+                                LogFields.FIELD to "jsi",
+                                LogFields.REASON to "register-threw",
+                                LogFields.ERROR to t.toString(),
+                            )
+                        }
+                    }
+                } else {
+                    logFor(id).debug(LogEvents.CONFIG_OPTION_DOWNGRADED) {
+                        mapOf(LogFields.FIELD to "jsi", LogFields.REASON to "jni-not-loaded")
                     }
                 }
                 promise.resolve(id)
@@ -463,7 +563,20 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 // on the JS thread, so once unregister returns no host
                 // fn invocation can resolve a freed pointer.
                 if (jniLoaded) {
-                    try { nativeUnregisterInstance(id) } catch (_: Throwable) {}
+                    try {
+                        nativeUnregisterInstance(id)
+                    } catch (t: Throwable) {
+                        // Serious: the JSI registry is what stops a `put` on the
+                        // JS thread resolving a pointer we are about to free. If
+                        // this failed, a later put can reach freed memory, and
+                        // the resulting crash will point anywhere but here.
+                        logFor(id).error(LogEvents.BRIDGE_CALL_FAILED) {
+                            mapOf(
+                                LogFields.METHOD to "nativeUnregisterInstance",
+                                LogFields.ERROR to t.toString(),
+                            )
+                        }
+                    }
                 }
                 instanceSessions.remove(id)?.values?.forEach { NativeBridge.destroySession(it) }
                 // Release any per-video member stores owned by this instance
@@ -473,7 +586,21 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     .map { it.key }
                     .forEach { storeId ->
                         videoStoreInstance.remove(storeId)
-                        videoStores.remove(storeId)?.let { try { it.close() } catch (_: Throwable) {} }
+                        videoStores.remove(storeId)?.let { store ->
+                            try {
+                                store.close()
+                            } catch (t: Throwable) {
+                                // Teardown continues either way; a store that
+                                // failed to close is native memory that stays
+                                // held for the life of the process.
+                                logFor(id).warn(LogEvents.BRIDGE_CALL_FAILED) {
+                                    mapOf(
+                                        LogFields.METHOD to "videoMemberStore.close",
+                                        LogFields.ERROR to t.toString(),
+                                    )
+                                }
+                            }
+                        }
                     }
                 sharedInstances.remove(id)
                 instances.remove(id)?.let { cache ->
@@ -482,6 +609,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     listenerTypeMap.remove(id)
                     cache.destroy()
                 }
+                // Last: everything above may still want to log.
+                logs.remove(id)
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("DESTROY_ERROR", e.message, e)
@@ -939,11 +1068,31 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 reactApplicationContext
                     .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
                     .emit("MediaCacheSignedUrlRequest", params)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // We fall through to the unsigned key so the fetch can still be
+                // attempted, but against a private origin it will 403 — and the
+                // reason lives here, not in the response.
+                logFor(instanceId).warn(LogEvents.SIGNED_URL_RESOLVE_FAILED) {
+                    mapOf(
+                        LogFields.CACHE_KEY to key,
+                        LogFields.REASON to "js-emit-failed",
+                        LogFields.ERROR to e.toString(),
+                    )
+                }
                 return dev.mediacache.SignedUrlResult(key)
             }
             val reply = queue.poll(30, java.util.concurrent.TimeUnit.SECONDS)
             return if (reply == null || reply.failed || reply.url == null) {
+                logFor(instanceId).warn(LogEvents.SIGNED_URL_RESOLVE_FAILED) {
+                    mapOf(
+                        LogFields.CACHE_KEY to key,
+                        LogFields.REASON to when {
+                            reply == null -> "js-resolver-timeout"
+                            reply.failed -> "js-resolver-threw"
+                            else -> "js-resolver-returned-null"
+                        },
+                    )
+                }
                 dev.mediacache.SignedUrlResult(key)
             } else {
                 dev.mediacache.SignedUrlResult(reply.url, reply.expiresAt)
@@ -967,8 +1116,19 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     override fun destroyVideoMemberStore(instanceId: Double, storeId: Double, promise: Promise) {
         executor.execute {
             val id = storeId.toInt()
-            videoStoreInstance.remove(id)
-            videoStores.remove(id)?.let { try { it.close() } catch (_: Throwable) {} }
+            val owner = videoStoreInstance.remove(id)
+            videoStores.remove(id)?.let { store ->
+                try {
+                    store.close()
+                } catch (t: Throwable) {
+                    logFor(owner ?: -1).warn(LogEvents.BRIDGE_CALL_FAILED) {
+                        mapOf(
+                            LogFields.METHOD to "videoMemberStore.close",
+                            LogFields.ERROR to t.toString(),
+                        )
+                    }
+                }
+            }
             promise.resolve(null)
         }
     }
@@ -1780,7 +1940,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val id = instanceId.toInt()
                 val ptr = getInstance(id).getNativePtr()
                 val raw = NativeBridge.getBufferedRanges(ptr, key)
-                android.util.Log.d("MediaCacheDebug", "getBufferedRanges id=$id ptr=$ptr key=${key.take(60)} rawLen=${raw.size}")
+                // Trace, not debug: the buffer bar polls this while a video
+                // plays, so at any higher level it would drown the log.
+                logFor(id).trace(LogEvents.VIDEO_READ_PROGRESS) {
+                    mapOf(LogFields.CACHE_KEY to key, "rangeCount" to raw.size / 2)
+                }
                 val arr = Arguments.createArray()
                 for (i in raw.indices step 2) {
                     val range = Arguments.createMap()
@@ -1802,7 +1966,9 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val id = instanceId.toInt()
                 val ptr = getInstance(id).getNativePtr()
                 val size = NativeBridge.getTotalSize(ptr, key)
-                android.util.Log.d("MediaCacheDebug", "getTotalSize id=$id ptr=$ptr key=${key.take(60)} size=$size")
+                logFor(id).trace(LogEvents.VIDEO_READ_PROGRESS) {
+                    mapOf(LogFields.CACHE_KEY to key, LogFields.TOTAL_BYTES to size)
+                }
                 promise.resolve(size.toDouble())
             } catch (e: Exception) {
                 promise.reject("TOTAL_SIZE_ERROR", e.message, e)
@@ -1920,7 +2086,19 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                             reactApplicationContext
                                 .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
                                 .emit("MediaCacheEvent", params)
-                        } catch (_: Exception) {}
+                        } catch (e: Exception) {
+                            // Usually a reload or teardown with the JS context
+                            // already gone. Debug rather than warn because a
+                            // progress stream that outlives the context would
+                            // otherwise emit one of these per chunk.
+                            logFor(instId).debug(LogEvents.BRIDGE_CALL_FAILED) {
+                                mapOf(
+                                    LogFields.METHOD to "emit:MediaCacheEvent",
+                                    LogFields.CACHE_KEY to key,
+                                    LogFields.ERROR to e.toString(),
+                                )
+                            }
+                        }
                     }
                 })
                 synchronized(this) {

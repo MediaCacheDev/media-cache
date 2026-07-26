@@ -1,7 +1,10 @@
 #ifndef MEDIACACHE_LOGGING_H
 #define MEDIACACHE_LOGGING_H
 
-#include <mediacache/log_events.h>
+// Relative, not `<mediacache/...>`: once these headers are copied into a
+// framework the parent of `mediacache/` is not on the include path, and an
+// angle include breaks for every plugin author who includes us.
+#include "log_events.h"
 
 #include <atomic>
 #include <cstdint>

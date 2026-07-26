@@ -57,7 +57,7 @@ void main() {
         basePath: basePath,
         maxSizeBytes: 50 * 1024 * 1024,
         maxConcurrentDownloads: 4,
-        debug: true,
+        logLevel: LogLevel.debug,
       ),
     );
     // Each test starts from a clean slate so cache-hit semantics don't

@@ -389,6 +389,11 @@ const v = load();
 
 const outputs = new Map([
   ["js/core/src/log-vocabulary.ts", genTypeScript(v)],
+  // The two bridges get their own copy rather than importing the core's: for
+  // React Native `media-cache` is an *optional* peer, and a native-only app must
+  // not be made to install the JS engine just to name a log event.
+  ["js/react-native/src/log-vocabulary.ts", genTypeScript(v)],
+  ["js/capacitor/src/log-vocabulary.ts", genTypeScript(v)],
   ["native/libmediacache/include/mediacache/log_events.h", genCHeader(v)],
   ["android/media-cache/src/main/java/dev/mediacache/LogVocabulary.kt", genKotlin(v)],
   ["apple/MediaCacheKit/Sources/MediaCacheKit/LogVocabulary.swift", genSwift(v)],

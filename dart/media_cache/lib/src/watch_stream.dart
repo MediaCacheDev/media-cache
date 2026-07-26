@@ -7,6 +7,8 @@
 
 import 'dart:async';
 
+import 'log_vocabulary.dart';
+import 'logging.dart';
 import 'types.dart';
 
 /// Build the [Stream] backing [MediaCache.watch]. Public for testing only.
@@ -29,6 +31,7 @@ Stream<CachedMediaState> buildWatchStream({
   required Future<CachedMedia?> Function(String url, GetOptions opts) getFn,
   required Future<CacheEntry?> Function(String key) getEntryFn,
   required Stream<CacheEvent> Function() eventStreamFn,
+  Log log = Log.silent,
 }) {
   late StreamController<CachedMediaState> controller;
   StreamSubscription<CacheEvent>? eventSub;
@@ -64,7 +67,13 @@ Stream<CachedMediaState> buildWatchStream({
       CacheEntry? entry;
       try {
         entry = await getEntryFn(result.key);
-      } catch (_) {
+      } catch (e) {
+        // Tolerated, but it downgrades the version stamp to size-only, which
+        // makes a later revalidation look like "nothing changed".
+        log.debug(LogEvents.indexRefreshFailed, () => {
+              LogFields.cacheKey: result.key,
+              LogFields.error: e,
+            });
         entry = null;
       }
       final version = entry != null
@@ -126,7 +135,14 @@ Stream<CachedMediaState> buildWatchStream({
       CacheEntry? entry;
       try {
         entry = await getEntryFn(observedKey!);
-      } catch (_) {
+      } catch (e) {
+        // Here the cost is higher than above: a null entry is reported to the
+        // consumer as "gone", so a metadata read that merely failed presents as
+        // an invalidation.
+        log.warn(LogEvents.indexRefreshFailed, () => {
+              LogFields.cacheKey: observedKey,
+              LogFields.error: e,
+            });
         entry = null;
       }
       if (cancelled || controller.isClosed) return;

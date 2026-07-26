@@ -21,7 +21,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
     private let downloadMode: VideoDownloadMode
     private let cacheStrategy: CacheStrategy
     /// Bound to this key, so every record below carries it without repeating it.
-    private let log: Log
+    private let log: MediaCacheLog
 
     /// Known total size of the resource (-1 if unknown).
     public var contentLength: Int64

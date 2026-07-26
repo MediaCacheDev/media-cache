@@ -1,3 +1,8 @@
+import type { LogLevel } from './log-vocabulary';
+import type { Logger } from './logging';
+
+export type { LogLevel, Logger };
+
 export type CacheStrategy =
   | 'cache-first'
   | 'network-first'
@@ -758,8 +763,37 @@ export interface MediaCacheConfig {
    * between deliveries. Default 0 (disabled).
    */
   cacheProgressMinBytes?: number;
-  /** Enable debug logging. */
-  debug?: boolean;
+  /**
+   * How much MediaCache reports. Everything at this severity or above reaches
+   * {@link logger}; the rest costs an integer comparison.
+   *
+   * Replaces the old `debug` flag, which was accepted and then ignored on this
+   * bridge — it never reached the native core, so setting it did nothing.
+   */
+  logLevel?: LogLevel;
+  /**
+   * Where records go. Undefined routes them to the console.
+   *
+   * Records from the Kotlin/Swift SDKs and the C++ core underneath them arrive
+   * here too, so one sink covers the whole stack. The sink itself never crosses
+   * the bridge — it stays in JS, and native records are forwarded to it.
+   */
+  logger?: Logger;
+  /**
+   * Whether `trace` records cross from native into {@link logger}.
+   *
+   * Off because trace fires per chunk — thousands per second across concurrent
+   * downloads — and each crossing lands on the single JS thread. With it off,
+   * trace still reaches logcat / os_log, which is where someone debugging
+   * chunk-level behaviour is already looking.
+   */
+  forwardTrace?: boolean;
+  /**
+   * Strip query strings and credentials from logged URLs. On by default: an
+   * unredacted signed URL in a log aggregator is a working credential in a log
+   * aggregator.
+   */
+  redactUrls?: boolean;
   /**
    * Unified retry policy (two-lane: HTTP + transport).
    * `undefined` uses the native defaults. See {@link RetryConfig}.
@@ -1083,7 +1117,16 @@ export interface NativeCreateConfig {
   downloadProgressMinBytes: number;
   cacheProgressIntervalMs: number;
   cacheProgressMinBytes: number;
-  debug: boolean;
+  /** Level name (`'warn'`, `'debug'`, …) — what the shared C++ parser reads. */
+  logLevel: string;
+  redactUrls: boolean;
+  /**
+   * Whether native should push its records back over the bridge. False when no
+   * JS sink is installed, in which case the native half writes to logcat /
+   * os_log and nothing crosses.
+   */
+  forwardLogs: boolean;
+  forwardTrace: boolean;
   /**
    * JSON-serialised {@link RetryConfig}. `null` / undefined = native defaults.
    * Keeps the bridge payload small and lets the native core own the parse step.

@@ -840,6 +840,16 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
 
 - (instancetype)initWithConfigJSON:(NSString *)configJSON
                   resolveSignedUrl:(MCSignedUrlResolverBlock)resolveSignedUrl {
+    return [self initWithConfigJSON:configJSON
+                   resolveSignedUrl:resolveSignedUrl
+                         logHandler:nil
+                       forwardTrace:NO];
+}
+
+- (instancetype)initWithConfigJSON:(NSString *)configJSON
+                  resolveSignedUrl:(MCSignedUrlResolverBlock)resolveSignedUrl
+                        logHandler:(MCLogHandler)logHandler
+                      forwardTrace:(BOOL)forwardTrace {
     self = [super init];
     if (!self) return nil;
 
@@ -854,6 +864,18 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     }
 
     // Platform-owned concerns the shared parser deliberately leaves unset.
+    // Logging goes first so that anything construction itself emits has a
+    // destination; the parser has already read logLevel and redactUrls out of
+    // the JSON, but a sink cannot travel in JSON.
+    if (logHandler != nil) {
+        _logBridge = std::make_shared<LogBridge>();
+        _logBridge->handler = [logHandler copy];
+        _logBridge->forwardTrace = forwardTrace;
+        cfg.logCallback = &swiftSink;
+        cfg.logCallbackUserData = _logBridge.get();
+    } else {
+        cfg.logCallback = &osLogSink;
+    }
     cfg.http = mediacache::createURLSessionHttp();
     if (cfg.retryPolicy.transport.enabled && cfg.retryPolicy.transport.waitForReconnect) {
         _connectivity = std::make_shared<mediacache::ConnectivityObserver>();

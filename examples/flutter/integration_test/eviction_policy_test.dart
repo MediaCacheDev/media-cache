@@ -55,7 +55,7 @@ void main() {
         basePath: runDir,
         maxSizeBytes: maxSizeBytes,
         defaultTTL: -1,
-        debug: true,
+        logLevel: LogLevel.debug,
         evictionPolicy: evictionPolicy,
       ),
     );

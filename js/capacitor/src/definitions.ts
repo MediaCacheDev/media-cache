@@ -1,3 +1,8 @@
+import type { LogLevel } from './log-vocabulary';
+import type { Logger } from './logging';
+
+export type { LogLevel, Logger };
+
 export type CacheStrategy =
   | 'cache-first'
   | 'network-first'
@@ -279,7 +284,38 @@ export interface CacheConfigBase {
    * between deliveries. Default 0 (disabled).
    */
   cacheProgressMinBytes?: number;
-  debug?: boolean;
+  /**
+   * How much MediaCache reports. Everything at this severity or above reaches
+   * {@link logger}; the rest costs an integer comparison.
+   *
+   * Replaces the old `debug` flag, which was accepted and then ignored on the
+   * native side — setting it did nothing at all.
+   */
+  logLevel?: LogLevel;
+  /**
+   * Where records go. Undefined routes them to the console.
+   *
+   * Records from the Kotlin/Swift SDKs and the C++ core underneath them arrive
+   * here too, so one sink covers the whole stack. The sink itself never crosses
+   * into native — it stays in the WebView, and native records are forwarded to
+   * it over the plugin's event channel.
+   */
+  logger?: Logger;
+  /**
+   * Whether `trace` records cross from native into {@link logger}.
+   *
+   * Off because trace fires per chunk — thousands per second across concurrent
+   * downloads — and each crossing is a serialized message into the WebView.
+   * With it off, trace still reaches logcat / os_log, which is where someone
+   * debugging chunk-level behaviour is already looking.
+   */
+  forwardTrace?: boolean;
+  /**
+   * Strip query strings and credentials from logged URLs. On by default: an
+   * unredacted signed URL in a log aggregator is a working credential in a log
+   * aggregator.
+   */
+  redactUrls?: boolean;
   /**
    * Retry policy. Omit to use native defaults:
    * HTTP lane off (server errors are not blindly retried),
@@ -1588,6 +1624,32 @@ export interface MediaCachePlugin {
     eventName: 'MediaCacheEvent',
     listenerFunc: (event: MediaCacheEventPayload) => void,
   ): Promise<{ remove: () => Promise<void> }>;
+
+  /**
+   * Log records forwarded from below the WebView — the Kotlin/Swift SDK and
+   * the C++ core under it.
+   *
+   * Subscribed automatically when a `logger` is configured, so apps do not
+   * normally touch this; it is here for hosts that want the raw stream.
+   */
+  addListener(
+    eventName: 'MediaCacheLogEvent',
+    listenerFunc: (event: MediaCacheLogEventPayload) => void,
+  ): Promise<{ remove: () => Promise<void> }>;
+}
+
+/**
+ * One structured log record, already levelled and already redacted by the side
+ * that emitted it.
+ */
+export interface MediaCacheLogEventPayload {
+  cacheId: string;
+  /** Severity name — never `silent`, which is a threshold rather than a level. */
+  level: string;
+  /** A stable name from `LogEvents`, such as `download.failed`. */
+  event: string;
+  /** Structured fields keyed by `LogFields` names. */
+  context?: Record<string, unknown>;
 }
 
 /**

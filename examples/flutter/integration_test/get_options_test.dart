@@ -53,7 +53,7 @@ void main() {
         maxSizeBytes: maxSizeBytes,
         maxConcurrentDownloads: maxConcurrentDownloads,
         defaultTTL: -1,
-        debug: true,
+        logLevel: LogLevel.debug,
       ),
     );
   }
