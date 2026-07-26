@@ -4,6 +4,7 @@
 #include "mediacache/cache_plugin.h"
 #include "mediacache/storage_adapter.h"
 #include "mediacache/retry_policy_json.h"
+#include "mediacache/logging.h"
 
 #include <nlohmann/json.hpp>
 
@@ -149,7 +150,25 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
     int64_t cim = jInt(j, "cleanupIntervalMs", 0);
     if (cim > 0) out.cleanupIntervalMs = cim;
 
-    out.debug = jBool(j, "debug", out.debug);
+    // `logLevel` arrives as a name ("warn"), matching the JS/Kotlin/Swift/Dart
+    // config it was serialised from. An unrecognised name leaves the level unset
+    // rather than guessing, and is reported once — silently defaulting a typo'd
+    // level is how someone ends up believing they enabled logging.
+    {
+        std::string levelName = jStr(j, "logLevel", "");
+        if (!levelName.empty()) {
+            const int level = log::levelFromString(levelName.c_str());
+            if (level != 0) {
+                out.logLevel = level;
+            } else {
+                MC_WARN(log::Logger(), MC_LOG_EVENT_CONFIG_OPTION_DOWNGRADED,
+                        log::str(MC_LOG_FIELD_FIELD, "logLevel"),
+                        log::reason("unrecognised-level"),
+                        log::str(MC_LOG_FIELD_MESSAGE, levelName));
+            }
+        }
+    }
+    out.name = jStr(j, "name", out.name);
     out.ignoreServerHeaders = jBool(j, "ignoreServerHeaders", out.ignoreServerHeaders);
     out.includeQueryString = jBool(j, "includeQueryString", out.includeQueryString);
 

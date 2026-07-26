@@ -3,6 +3,7 @@
 #include <mediacache/platform_http.h>
 #include <mediacache/strategy_engine.h>
 #include <mediacache/mediacache.h>
+#include <mediacache/boundary.h>
 #include <algorithm>
 #include <functional>
 #include <mutex>
@@ -262,6 +263,7 @@ static mediacache::CacheStrategy intToStrategy(int s) {
 
 extern "C"
 mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
+    MC_CAPI_ENTER();
     mediacache::MediaCacheConfig cfg;
     if (c->base_path) cfg.basePath = c->base_path;
     if (c->max_size_bytes > 0) cfg.maxCacheSize = c->max_size_bytes;
@@ -269,7 +271,11 @@ mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
     cfg.defaultTTL = c->default_ttl;
     if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
     if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
-    cfg.debug = c->debug != 0;
+    cfg.logLevel = c->log_level;
+    cfg.logCallback = c->log_callback;
+    cfg.logCallbackUserData = c->log_user_data;
+    if (c->name) cfg.name = c->name;
     cfg.http = mediacache::createURLSessionHttp();
     return static_cast<mc_cache_t>(new mediacache::MediaCache(cfg));
+    MC_CAPI_EXIT("mc_create_with_urlsession", nullptr);
 }

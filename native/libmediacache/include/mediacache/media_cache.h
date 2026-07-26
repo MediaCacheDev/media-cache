@@ -1,5 +1,6 @@
 #pragma once
 #include "strategy_engine.h"
+#include "logging.h"
 #include "composite_store.h"
 #include "video_member_store.h"
 #include "eviction_manager.h"
@@ -93,7 +94,22 @@ struct MediaCacheConfig {
      */
     int maxConcurrentDownloads = 0;
     int64_t cleanupIntervalMs = 3600000;
-    bool debug = false;
+    /**
+     * Where structured log records go, and how much of them. Nothing is emitted
+     * until `logCallback` is set — a library that writes to a host app's
+     * console uninvited is a nuisance. `logLevel` is an `mc_log_level_t`; 0
+     * means unset, which inherits the process-wide level (default warn), so a
+     * host can raise verbosity globally without touching each instance.
+     */
+    int logLevel = 0;
+    mc_log_callback_t logCallback = nullptr;
+    void* logCallbackUserData = nullptr;
+    /**
+     * Names this instance in the `cacheId` field of every record it emits. Only
+     * matters when a process runs more than one cache — and when it does,
+     * nothing else tells the two apart in a log. Defaults to `cache-<n>`.
+     */
+    std::string name;
     bool ignoreServerHeaders = false;
     /**
      * stale-if-error (RFC 5861): may an EXPIRED entry be served as a last
@@ -209,6 +225,15 @@ public:
 
     MediaCache(const MediaCache&) = delete;
     MediaCache& operator=(const MediaCache&) = delete;
+
+    /**
+     * This instance's logger. Subsystems take a copy so their records carry the
+     * cache's `cacheId` and obey its level; hosts rarely need it directly.
+     */
+    const log::Logger& logger() const noexcept { return log_; }
+
+    /** The sink and level backing `logger()`, for changing either at runtime. */
+    const std::shared_ptr<log::LogTarget>& logTarget() const noexcept { return logTarget_; }
 
     // Main API
     GetResult get(const std::string& url, const GetOptions& opts = {});
@@ -575,6 +600,12 @@ private:
                              const std::string& resolvedFilename);
 
     MediaCacheConfig config_;
+
+    // Constructed first, so that anything failing later in the constructor has
+    // somewhere to say so.
+    std::shared_ptr<log::LogTarget> logTarget_;
+    log::Logger log_;
+    std::chrono::steady_clock::time_point createdAt_;
 
     // Bytes streamed since the last inline size-limit enforcement. Streamed
     // writes fire per-chunk; we coalesce enforcement to once per ~chunk of new

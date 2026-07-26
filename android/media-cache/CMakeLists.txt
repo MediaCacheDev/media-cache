@@ -15,6 +15,8 @@ FetchContent_MakeAvailable(nlohmann_json)
 set(LIBMEDIACACHE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../native/libmediacache)
 
 set(LIBMEDIACACHE_SOURCES
+    ${LIBMEDIACACHE_DIR}/src/logging.cpp
+    ${LIBMEDIACACHE_DIR}/src/boundary.cpp
     ${LIBMEDIACACHE_DIR}/src/media_cache.cpp
     ${LIBMEDIACACHE_DIR}/src/strategy_engine.cpp
     ${LIBMEDIACACHE_DIR}/src/cache_index.cpp

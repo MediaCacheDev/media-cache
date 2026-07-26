@@ -6,6 +6,8 @@
 #include <mediacache/retry_policy.h>
 #include <mediacache/retry_policy_json.h>
 #include <mediacache/config_json.h>
+#include <mediacache/logging.h>
+#include <mediacache/boundary.h>
 #include <nlohmann/json.hpp>
 #include <vector>
 #include <string>
@@ -16,10 +18,23 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdlib>
+#include <filesystem>
+#include <stdexcept>
 
 using namespace mediacache;
 
 namespace {
+
+// mc_get's failure value cannot be a zeroed struct: `error == NULL` is how the
+// struct says "this succeeded". It carries the recorded message instead, whose
+// lifetime is the one the field already documents — valid until this thread's
+// next mc_* call.
+mc_get_result_t failedGetResult() noexcept {
+    mc_get_result_t r{};
+    const char* recorded = boundary::lastError();
+    r.error = (recorded != nullptr && *recorded != '\0') ? recorded : "mediacache: call failed";
+    return r;
+}
 
 struct SessionWrapper {
     std::shared_ptr<StreamingSession> session;
@@ -277,7 +292,10 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     if (c->download_progress_min_bytes > 0) cfg.downloadProgressMinBytes = c->download_progress_min_bytes;
     if (c->cache_progress_interval_ms > 0) cfg.cacheProgressIntervalMs = c->cache_progress_interval_ms;
     if (c->cache_progress_min_bytes > 0) cfg.cacheProgressMinBytes = c->cache_progress_min_bytes;
-    cfg.debug = c->debug != 0;
+    cfg.logLevel = c->log_level;
+    cfg.logCallback = c->log_callback;
+    cfg.logCallbackUserData = c->log_user_data;
+    if (c->name) cfg.name = c->name;
     cfg.ignoreServerHeaders = c->ignore_server_headers != 0;
     if (c->http) {
         auto* ptr = static_cast<std::shared_ptr<PlatformHttp>*>(c->http);
@@ -441,17 +459,34 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
 }
 
 mc_cache_t mc_create(const mc_config_t* config) {
-    auto cfg = configFromC(config);
-    // MediaCache throws on an unknown adapter type name (design §11.5). Never
-    // let a C++ exception cross the C ABI — surface it as a NULL handle.
+    boundary::clearLastError();
+    MediaCacheConfig cfg;
     try {
+        cfg = configFromC(config);
         return static_cast<mc_cache_t>(new MediaCache(cfg));
+    } catch (const std::exception& e) {
+        // A rejected config used to be a bare NULL return with no explanation
+        // (design doc D3), which left "the cache didn't come up" and "the base
+        // path isn't writable" looking identical. Both the log record and
+        // mc_last_error now name the cause. Reported on the process-wide target
+        // because the instance that would have owned it does not exist.
+        boundary::recordFailure("mc_create", e.what(), boundary::codeForException(e));
+        MC_ERROR(log::Logger(), MC_LOG_EVENT_LIFECYCLE_CONFIG_REJECTED,
+                 log::reason("construction-threw"), log::str(MC_LOG_FIELD_ERROR, e.what()),
+                 log::code(boundary::codeForException(e)),
+                 log::str(MC_LOG_FIELD_BASE_PATH, cfg.basePath));
+        return nullptr;
     } catch (...) {
+        boundary::recordFailure("mc_create", "unknown exception", MC_ERROR_BRIDGE_ERROR);
+        MC_ERROR(log::Logger(), MC_LOG_EVENT_LIFECYCLE_CONFIG_REJECTED,
+                 log::reason("construction-threw"), log::code(MC_ERROR_BRIDGE_ERROR));
         return nullptr;
     }
 }
 
 void mc_destroy(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_destroy", "null-handle");
     auto* mc = cast(cache);
     // Drop this cache's C-ABI listeners first. Erasing the bucket destroys the
     // stored unsubscribe closures WITHOUT invoking them — the emitter they
@@ -464,6 +499,7 @@ void mc_destroy(mc_cache_t cache) {
         reg.byCache.erase(mc);
     }
     delete mc;
+    MC_CAPI_EXIT_VOID("mc_destroy");
 }
 
 // --- Get / Has ---
@@ -560,6 +596,8 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
 }
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* c) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_get", "null-handle", failedGetResult());
     GetOptions opts;
     if (c) {
         opts = optsFromC(c);
@@ -575,10 +613,14 @@ mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t
     }
     auto result = cast(cache)->get(url, opts);
     return getResultFromCpp(result);
+    MC_CAPI_EXIT("mc_get", failedGetResult());
 }
 
 int mc_has(mc_cache_t cache, const char* key) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_has", "null-handle", 0);
     return cast(cache)->has(key) ? 1 : 0;
+    MC_CAPI_EXIT("mc_has", 0);
 }
 
 // --- Put ---
@@ -613,6 +655,8 @@ static GetOptions optsFromCWithRetry(MediaCache* cache, const mc_get_options_t* 
 void mc_prefetch(mc_cache_t cache,
                  const mc_prefetch_item_t* items, size_t count,
                  const mc_get_options_t* shared) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_prefetch", "null-handle");
     if (!cache || !items || count == 0) return;
     MediaCache* c = cast(cache);
 
@@ -635,10 +679,13 @@ void mc_prefetch(mc_cache_t cache,
     }
     if (list.empty()) return;
     c->prefetch(list, sharedOpts);
+    MC_CAPI_EXIT_VOID("mc_prefetch");
 }
 
 int mc_put(mc_cache_t cache, const char* url, const uint8_t* data, int64_t size,
            const mc_get_options_t* c, char* key_out, int key_out_size) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_put", "null-handle", -1);
     if (!cache) return -1;
     auto opts = optsFromCWithRetry(cast(cache), c);
     std::string urlStr = (url ? std::string(url) : std::string{});
@@ -648,30 +695,43 @@ int mc_put(mc_cache_t cache, const char* url, const uint8_t* data, int64_t size,
         (size > 0) ? static_cast<size_t>(size) : 0,
         opts);
     return writePutKeyOut(key, key_out, key_out_size);
+    MC_CAPI_EXIT("mc_put", -1);
 }
 
 int mc_put_from_path(mc_cache_t cache, const char* url, const char* src_path,
                      int move, const mc_get_options_t* c,
                      char* key_out, int key_out_size) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_put_from_path", "null-handle", -1);
     if (!cache || !src_path || !*src_path) return -1;
     auto opts = optsFromCWithRetry(cast(cache), c);
     std::string urlStr = (url ? std::string(url) : std::string{});
     std::string key = cast(cache)->putFromPath(urlStr, src_path, opts, move != 0);
     return writePutKeyOut(key, key_out, key_out_size);
+    MC_CAPI_EXIT("mc_put_from_path", -1);
 }
 
 // --- Invalidation ---
 
 void mc_invalidate(mc_cache_t cache, const char* key) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_invalidate", "null-handle");
     cast(cache)->invalidate(key);
+    MC_CAPI_EXIT_VOID("mc_invalidate");
 }
 
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_invalidate_by_tag", "null-handle", -1);
     return cast(cache)->invalidateByTag(tag);
+    MC_CAPI_EXIT("mc_invalidate_by_tag", -1);
 }
 
 void mc_clear(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_clear", "null-handle");
     cast(cache)->clear();
+    MC_CAPI_EXIT_VOID("mc_clear");
 }
 
 // --- Streaming ---
@@ -680,6 +740,8 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
                                     int download_mode, int cache_strategy,
                                     const mc_get_options_t* options,
                                     const char* eviction_granularity) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_create_session_opts", "null-handle", nullptr);
     StreamingConfig config;
     if (download_mode == MC_DOWNLOAD_MODE_DEFAULT) {
         config.downloadMode = cast(cache)->videoPrefetchDefaults().downloadMode;
@@ -723,12 +785,16 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
     auto session = cast(cache)->createStreamingSession(key, url, config);
     auto* wrapper = new SessionWrapper{std::move(session)};
     return static_cast<mc_session_t>(wrapper);
+    MC_CAPI_EXIT("mc_create_session_opts", nullptr);
 }
 
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
                                int download_mode, int cache_strategy) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_create_session", "null-handle", nullptr);
     return mc_create_session_opts(cache, key, url, download_mode, cache_strategy,
                                   nullptr, nullptr);
+    MC_CAPI_EXIT("mc_create_session", nullptr);
 }
 
 void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
@@ -736,6 +802,8 @@ void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
                         const mc_get_options_t* options,
                         const char* eviction_granularity,
                         int variant_preference, int64_t max_bitrate) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_prefetch_stream", "null-handle");
     if (!cache || !key || !url) return;
 
     // Build the same StreamingConfig as mc_create_session_opts (entry policy,
@@ -760,26 +828,41 @@ void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
     cast(cache)->prefetchStream(key, url, prefetch_bytes, prefetch_seconds,
                                 std::move(config), variant_preference,
                                 max_bitrate);
+    MC_CAPI_EXIT_VOID("mc_prefetch_stream");
 }
 
 void mc_destroy_session(mc_session_t session) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(session != nullptr, "mc_destroy_session", "null-handle");
     delete castSession(session);
+    MC_CAPI_EXIT_VOID("mc_destroy_session");
 }
 
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_read_blocking", "null-handle", -1);
     return cast(cache)->readBlockingInto(key, start, end, buffer, buffer_size);
+    MC_CAPI_EXIT("mc_read_blocking", -1);
 }
 
 void mc_request_range(mc_session_t session, int64_t start, int64_t end) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(session != nullptr, "mc_request_range", "null-handle");
     castSession(session)->session->requestRange(start, end);
+    MC_CAPI_EXIT_VOID("mc_request_range");
 }
 
 void mc_session_player_idle(mc_session_t session) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(session != nullptr, "mc_session_player_idle", "null-handle");
     castSession(session)->session->playerIdle();
+    MC_CAPI_EXIT_VOID("mc_session_player_idle");
 }
 
 int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(session != nullptr, "mc_session_prefetch_seconds", "null-handle", 0);
     if (seconds <= 0) return 0;
     auto* s = castSession(session)->session.get();
     const int64_t bytes = resolvePrefetchSecondsToBytes(seconds, s->totalSize(), s->tracks());
@@ -787,20 +870,26 @@ int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds) {
         s->requestRange(0, bytes);
     }
     return bytes;
+    MC_CAPI_EXIT("mc_session_prefetch_seconds", 0);
 }
 
 // --- Total Size ---
 
 int64_t mc_get_total_size(mc_cache_t cache, const char* key) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_get_total_size", "null-handle", -1);
     auto entry = cast(cache)->getMetadata(key);
     if (!entry.has_value()) return -1;
     return entry->totalSize;
+    MC_CAPI_EXIT("mc_get_total_size", -1);
 }
 
 // --- Buffered Ranges ---
 
 int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
                            int64_t* out_ranges, int max_ranges) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_get_buffered_ranges", "null-handle", -1);
     auto ranges = cast(cache)->getBufferedRanges(key);
     int count = static_cast<int>(std::min(static_cast<size_t>(max_ranges), ranges.size()));
     for (int i = 0; i < count; ++i) {
@@ -808,12 +897,15 @@ int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
         out_ranges[i * 2 + 1] = ranges[i].end;
     }
     return count;
+    MC_CAPI_EXIT("mc_get_buffered_ranges", -1);
 }
 
 // --- Downloads ---
 
 void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
                          int64_t range_start, int64_t range_end, int priority) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_enqueue_download", "null-handle");
     ensureIndexEntry(cast(cache), key, url);
     DownloadRequest req;
     req.key = key;
@@ -822,15 +914,21 @@ void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
     req.rangeEnd = range_end;
     req.priority = intToPriority(priority);
     cast(cache)->downloadManager().enqueue(req);
+    MC_CAPI_EXIT_VOID("mc_enqueue_download");
 }
 
 void mc_cancel_download(mc_cache_t cache, const char* key) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_cancel_download", "null-handle");
     cast(cache)->cancelDownload(key);
+    MC_CAPI_EXIT_VOID("mc_cancel_download");
 }
 
 // --- Stats ---
 
 mc_stats_t mc_get_stats(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_get_stats", "null-handle", mc_stats_t{});
     auto s = cast(cache)->stats();
     mc_stats_t out;
     out.total_size = s.totalSize;
@@ -839,15 +937,21 @@ mc_stats_t mc_get_stats(mc_cache_t cache) {
     out.active_downloads = s.activeDownloads;
     out.queued_downloads = s.queuedDownloads;
     return out;
+    MC_CAPI_EXIT("mc_get_stats", mc_stats_t{});
 }
 
 int64_t mc_get_fetch_ahead_ms(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_get_fetch_ahead_ms", "null-handle", 0);
     return cast(cache)->videoPrefetchDefaults().bufferAheadMs;
+    MC_CAPI_EXIT("mc_get_fetch_ahead_ms", 0);
 }
 
 // --- Metrics ---
 
 mc_metrics_t mc_get_metrics(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_get_metrics", "null-handle", mc_metrics_t{});
     CacheMetrics m = cast(cache)->getMetrics();
     mc_metrics_t out;
     out.total_requests = m.totalRequests;
@@ -867,15 +971,21 @@ mc_metrics_t mc_get_metrics(mc_cache_t cache) {
     out.total_retries = m.totalRetries;
     out.queued_downloads = cast(cache)->stats().queuedDownloads;
     return out;
+    MC_CAPI_EXIT("mc_get_metrics", mc_metrics_t{});
 }
 
 void mc_reset_metrics(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_reset_metrics", "null-handle");
     cast(cache)->resetMetrics();
+    MC_CAPI_EXIT_VOID("mc_reset_metrics");
 }
 
 // --- Audit ---
 
 int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_list_all", "null-handle", -1);
     thread_local std::vector<std::string> keyStrings;
     thread_local std::vector<std::string> urlStrings;
     thread_local std::vector<std::string> evGranStrings;
@@ -926,13 +1036,19 @@ int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
         fillEntryRequestDefaults(entries[i], all[i], defaultStrings[i]);
     }
     return count;
+    MC_CAPI_EXIT("mc_list_all", -1);
 }
 
 int mc_entry_count(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_entry_count", "null-handle", -1);
     return static_cast<int>(cast(cache)->listAll().size());
+    MC_CAPI_EXIT("mc_entry_count", -1);
 }
 
 int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_get_entry", "null-handle", 0);
     thread_local std::string keyStr;
     thread_local std::string urlStr;
     thread_local std::string evGranStr;
@@ -980,65 +1096,101 @@ int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry) {
     fillEntryRequestDefaults(*entry, e, defaultStr);
 
     return 1;
+    MC_CAPI_EXIT("mc_get_entry", 0);
 }
 
 // --- Sync ---
 
 mc_sync_result_t mc_sync(mc_cache_t cache, int remove_orphans) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_sync", "null-handle", mc_sync_result_t{});
     SyncResult r = cast(cache)->sync(remove_orphans != 0);
     mc_sync_result_t out;
     out.orphaned_entries = static_cast<int>(r.orphanedEntries.size());
     out.orphaned_files = static_cast<int>(r.orphanedFiles.size());
     out.removed_files = r.removedOrphanedFiles;
     return out;
+    MC_CAPI_EXIT("mc_sync", mc_sync_result_t{});
 }
 
 void mc_flush_index(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_flush_index", "null-handle");
     cast(cache)->flushIndex();
+    MC_CAPI_EXIT_VOID("mc_flush_index");
 }
 
 // --- Sweep & Activity ---
 
 void mc_mark_active(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_mark_active", "null-handle");
     cast(cache)->markActive();
+    MC_CAPI_EXIT_VOID("mc_mark_active");
 }
 
 int mc_run_proactive_sweep(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_run_proactive_sweep", "null-handle", -1);
     return cast(cache)->runProactiveSweep();
+    MC_CAPI_EXIT("mc_run_proactive_sweep", -1);
 }
 
 int mc_run_idle_sweep(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_run_idle_sweep", "null-handle", -1);
     return cast(cache)->runIdleSweep();
+    MC_CAPI_EXIT("mc_run_idle_sweep", -1);
 }
 
 int mc_run_background_sweep(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_run_background_sweep", "null-handle", -1);
     return cast(cache)->runBackgroundSweep();
+    MC_CAPI_EXIT("mc_run_background_sweep", -1);
 }
 
 int64_t mc_check_storage_pressure(mc_cache_t cache, int64_t device_free_bytes,
                                   int signalled) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_check_storage_pressure", "null-handle", 0);
     return cast(cache)->checkStoragePressure(device_free_bytes, signalled != 0);
+    MC_CAPI_EXIT("mc_check_storage_pressure", 0);
 }
 
 void mc_cancel_all_downloads(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_cancel_all_downloads", "null-handle");
     cast(cache)->cancelAllDownloads();
+    MC_CAPI_EXIT_VOID("mc_cancel_all_downloads");
 }
 
 void mc_pin(mc_cache_t cache, const char* key) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_pin", "null-handle");
     cast(cache)->pin(key);
+    MC_CAPI_EXIT_VOID("mc_pin");
 }
 
 void mc_unpin(mc_cache_t cache, const char* key) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_unpin", "null-handle");
     cast(cache)->unpin(key);
+    MC_CAPI_EXIT_VOID("mc_unpin");
 }
 
 void mc_set_video_eviction_granularity(mc_cache_t cache, const char* key, const char* granularity) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_set_video_eviction_granularity", "null-handle");
     if (key && granularity) {
         cast(cache)->setEvictionGranularity(key, granularity);
     }
+    MC_CAPI_EXIT_VOID("mc_set_video_eviction_granularity");
 }
 
 int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_list_chunks", "null-handle", -1);
     thread_local std::vector<std::string> chunkKeyStrings;
     thread_local std::vector<std::string> chunkUrlStrings;
     thread_local std::vector<std::string> chunkFilenameStrings;
@@ -1084,6 +1236,7 @@ int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int m
         entries[i].tags_json = nullptr;
     }
     return count;
+    MC_CAPI_EXIT("mc_list_chunks", -1);
 }
 
 // --- Composite / members ---
@@ -1091,31 +1244,42 @@ int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int m
 void mc_composite_write_member(mc_cache_t cache, const char* parent_key,
                                const char* member_id, const uint8_t* data,
                                int64_t size, int64_t ttl_sec) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_composite_write_member", "null-handle");
     if (!cache || !parent_key || !member_id) return;
     cast(cache)->compositeStore().writeMember(
         parent_key, member_id, data, data ? static_cast<size_t>(size) : 0,
         ttl_sec);
+    MC_CAPI_EXIT_VOID("mc_composite_write_member");
 }
 
 int mc_composite_read_member(mc_cache_t cache, const char* parent_key,
                              const char* member_id, uint8_t* buffer,
                              size_t buffer_size) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_composite_read_member", "null-handle", -1);
     if (!cache || !parent_key || !member_id || !buffer) return -1;
     auto bytes = cast(cache)->compositeStore().readMember(parent_key, member_id);
     if (!bytes) return -1;
     size_t n = std::min(bytes->size(), buffer_size);
     if (n > 0) std::memcpy(buffer, bytes->data(), n);
     return static_cast<int>(n);
+    MC_CAPI_EXIT("mc_composite_read_member", -1);
 }
 
 int mc_composite_has_member(mc_cache_t cache, const char* parent_key,
                             const char* member_id) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_composite_has_member", "null-handle", 0);
     if (!cache || !parent_key || !member_id) return 0;
     return cast(cache)->compositeStore().hasMember(parent_key, member_id) ? 1 : 0;
+    MC_CAPI_EXIT("mc_composite_has_member", 0);
 }
 
 int mc_composite_list_members(mc_cache_t cache, const char* parent_key,
                               mc_member_t* out, int max) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_composite_list_members", "null-handle", -1);
     if (!cache || !parent_key || !out || max <= 0) return 0;
     thread_local std::vector<std::string> idStrings;
 
@@ -1132,17 +1296,22 @@ int mc_composite_list_members(mc_cache_t cache, const char* parent_key,
         out[i].present = members[i].present ? 1 : 0;
     }
     return count;
+    MC_CAPI_EXIT("mc_composite_list_members", -1);
 }
 
 void mc_composite_evict_member(mc_cache_t cache, const char* parent_key,
                                const char* member_id) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_composite_evict_member", "null-handle");
     if (!cache || !parent_key || !member_id) return;
     cast(cache)->compositeStore().evictMember(parent_key, member_id);
+    MC_CAPI_EXIT_VOID("mc_composite_evict_member");
 }
 
 int mc_composite_byte_range_member_id(const char* url, int64_t start,
                                       int64_t end, char* buffer,
                                       size_t buffer_size) {
+    MC_CAPI_ENTER();
     std::string id = CompositeStore::byteRangeMemberId(url ? url : "", start, end);
     if (buffer && buffer_size > 0) {
         size_t n = std::min(id.size(), buffer_size - 1);
@@ -1150,20 +1319,26 @@ int mc_composite_byte_range_member_id(const char* url, int64_t start,
         buffer[n] = '\0';
     }
     return static_cast<int>(id.size());
+    MC_CAPI_EXIT("mc_composite_byte_range_member_id", -1);
 }
 
 // --- Composite Layer-1 offset-addressed chunks ---
 
 void mc_composite_write_chunk(mc_cache_t cache, const char* key, int64_t offset,
                               const uint8_t* data, int64_t size) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_composite_write_chunk", "null-handle");
     if (!cache || !key || !data || offset < 0 || size <= 0) return;
     auto& store = cast(cache)->rangeStore();
     store.writeRange(key, offset, data, static_cast<size_t>(size));
     store.persistIndex(key);
+    MC_CAPI_EXIT_VOID("mc_composite_write_chunk");
 }
 
 int mc_composite_read_chunk(mc_cache_t cache, const char* key, int64_t offset,
                             int64_t length, uint8_t* buffer, size_t buffer_size) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_composite_read_chunk", "null-handle", -1);
     if (!cache || !key || !buffer || offset < 0 || length <= 0) return -1;
     // Non-blocking, present-or-null read (matches the web composite readChunk
     // and mc_composite_read_member) — NOT readBlockingInto, which would block
@@ -1173,10 +1348,13 @@ int mc_composite_read_chunk(mc_cache_t cache, const char* key, int64_t offset,
     size_t n = std::min(bytes->size(), buffer_size);
     if (n > 0) std::memcpy(buffer, bytes->data(), n);
     return static_cast<int>(n);
+    MC_CAPI_EXIT("mc_composite_read_chunk", -1);
 }
 
 int mc_composite_get_ranges(mc_cache_t cache, const char* key,
                             int64_t* out_ranges, int max_ranges) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_composite_get_ranges", "null-handle", -1);
     if (!cache || !key || !out_ranges || max_ranges <= 0) return 0;
     auto ranges = cast(cache)->getBufferedRanges(key);
     int count = static_cast<int>(
@@ -1186,14 +1364,18 @@ int mc_composite_get_ranges(mc_cache_t cache, const char* key,
         out_ranges[i * 2 + 1] = ranges[i].end;
     }
     return count;
+    MC_CAPI_EXIT("mc_composite_get_ranges", -1);
 }
 
 void mc_composite_evict_chunk(mc_cache_t cache, const char* key, int64_t offset,
                               int64_t length) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_composite_evict_chunk", "null-handle");
     if (!cache || !key || offset < 0 || length <= 0) return;
     auto& store = cast(cache)->rangeStore();
     store.deleteRange(key, offset, offset + length);
     store.persistIndex(key);
+    MC_CAPI_EXIT_VOID("mc_composite_evict_chunk");
 }
 
 // --- VideoMemberStore (per-video Layer 2) ---
@@ -1245,6 +1427,8 @@ int vmsWriteBytes(const std::vector<uint8_t>& bytes, uint8_t* buffer,
 
 mc_video_member_t mc_video_member_create(mc_cache_t cache,
                                          const mc_video_member_config_t* config) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_video_member_create", "null-handle", nullptr);
     if (!cache || !config) return nullptr;
 
     VideoMemberStoreConfig cfg;
@@ -1313,84 +1497,100 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
     auto* wrapper = new VideoMemberWrapper{
         cast(cache)->createVideoMemberStore(std::move(cfg))};
     return static_cast<mc_video_member_t>(wrapper);
+    MC_CAPI_EXIT("mc_video_member_create", nullptr);
 }
 
 void mc_video_member_destroy(mc_video_member_t vms) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(vms != nullptr, "mc_video_member_destroy", "null-handle");
     delete static_cast<VideoMemberWrapper*>(vms);
+    MC_CAPI_EXIT_VOID("mc_video_member_destroy");
 }
 
 void mc_video_member_note(mc_video_member_t vms, const char* url, int is_manifest) {
+    MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v || !url) return;
     v->note(url, is_manifest != 0);
+    MC_CAPI_EXIT_VOID("mc_video_member_note");
 }
 
 int mc_video_member_parent_key(mc_video_member_t vms, char* buffer,
                                size_t buffer_size) {
+    MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v) return 0;
     return vmsWriteStr(v->parentKey(), buffer, buffer_size);
+    MC_CAPI_EXIT("mc_video_member_parent_key", -1);
 }
 
 int mc_video_member_id(mc_video_member_t vms, const char* url,
                        int64_t range_start, int64_t range_end, char* buffer,
                        size_t buffer_size) {
+    MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v || !url) return 0;
     return vmsWriteStr(v->memberId(url, vmsRangeFromC(range_start, range_end)),
                        buffer, buffer_size);
+    MC_CAPI_EXIT("mc_video_member_id", -1);
 }
 
 int mc_video_member_read(mc_video_member_t vms, const char* url,
                          int64_t range_start, int64_t range_end, uint8_t* buffer,
                          size_t buffer_size) {
+    MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v || !url) return -1;
     auto bytes = v->read(url, vmsRangeFromC(range_start, range_end));
     if (!bytes) return -1;
     return vmsWriteBytes(*bytes, buffer, buffer_size);
+    MC_CAPI_EXIT("mc_video_member_read", -1);
 }
 
 void mc_video_member_write(mc_video_member_t vms, const char* url,
                            const uint8_t* data, int64_t size,
                            mc_member_kind_t kind, int64_t range_start,
                            int64_t range_end) {
+    MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v || !url) return;
     v->write(url, data, data ? static_cast<size_t>(size) : 0,
              static_cast<MemberKind>(kind),
              vmsRangeFromC(range_start, range_end));
+    MC_CAPI_EXIT_VOID("mc_video_member_write");
 }
 
 int mc_video_member_fetch_through(mc_video_member_t vms, const char* url,
                                   mc_member_kind_t kind, int64_t range_start,
                                   int64_t range_end, uint8_t* buffer,
                                   size_t buffer_size) {
+    MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v || !url) return -1;
     MemberFetchOptions opts;
     opts.range = vmsRangeFromC(range_start, range_end);
-    try {
-        auto bytes = v->fetchThrough(url, static_cast<MemberKind>(kind), opts);
-        return vmsWriteBytes(bytes, buffer, buffer_size);
-    } catch (...) {
-        // MemberHttpError / cache-only miss / no HTTP client — never let an
-        // exception cross the C boundary; report a graceful failure.
-        return -1;
-    }
+    // MemberHttpError / cache-only miss / no HTTP client all land in the
+    // boundary guard below, which returns -1 and records why.
+    auto bytes = v->fetchThrough(url, static_cast<MemberKind>(kind), opts);
+    return vmsWriteBytes(bytes, buffer, buffer_size);
+    MC_CAPI_EXIT("mc_video_member_fetch_through", -1);
 }
 
 int mc_video_member_sign_url(mc_video_member_t vms, const char* url,
                              int force_refresh, char* buffer, size_t buffer_size) {
+    MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v || !url) return 0;
     return vmsWriteStr(v->signUrl(url, force_refresh != 0), buffer, buffer_size);
+    MC_CAPI_EXIT("mc_video_member_sign_url", -1);
 }
 
 void mc_video_member_invalidate_signed_url(mc_video_member_t vms, const char* url) {
+    MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v || !url) return;
     v->invalidateSignedUrl(url);
+    MC_CAPI_EXIT_VOID("mc_video_member_invalidate_signed_url");
 }
 
 int mc_warm_video_section(mc_cache_t cache, mc_video_member_t vms,
@@ -1398,10 +1598,11 @@ int mc_warm_video_section(mc_cache_t cache, mc_video_member_t vms,
                           double to_sec, int variant_preference,
                           int64_t max_bitrate, int* out_members_warmed,
                           int* out_members_failed) {
+    MC_CAPI_ENTER();
     auto* mc = cast(cache);
     auto* v = castVms(vms);
     if (!mc || !v || !manifest_url) return -1;
-    try {
+    {
         MediaCache::VariantSelector sel;
         switch (variant_preference) {
             case MC_VARIANT_LOWEST:
@@ -1419,16 +1620,15 @@ int mc_warm_video_section(mc_cache_t cache, mc_video_member_t vms,
         if (out_members_warmed) *out_members_warmed = r.membersWarmed;
         if (out_members_failed) *out_members_failed = r.membersFailed;
         return 0;
-    } catch (...) {
-        // Never let a C++ exception cross the C boundary.
-        return -1;
     }
+    MC_CAPI_EXIT("mc_warm_video_section", -1);
 }
 
 // --- Events ---
 
 int mc_on_event(mc_cache_t cache, int event_type, mc_event_callback_t callback,
                 void* user_data) {
+    MC_CAPI_ENTER();
     auto* mc = cast(cache);
     if (!mc || !callback) return -1;
     EventType et = static_cast<EventType>(event_type);
@@ -1436,10 +1636,12 @@ int mc_on_event(mc_cache_t cache, int event_type, mc_event_callback_t callback,
         invokeCallback(callback, user_data, ev);
     });
     return storeUnsub(mc, std::move(unsub));
+    MC_CAPI_EXIT("mc_on_event", -1);
 }
 
 int mc_on_event_for_key(mc_cache_t cache, int event_type, const char* key,
                         mc_event_callback_t callback, void* user_data) {
+    MC_CAPI_ENTER();
     auto* mc = cast(cache);
     if (!mc || !callback || !key) return -1;
     EventType et = static_cast<EventType>(event_type);
@@ -1448,10 +1650,12 @@ int mc_on_event_for_key(mc_cache_t cache, int event_type, const char* key,
             invokeCallback(callback, user_data, ev);
         });
     return storeUnsub(mc, std::move(unsub));
+    MC_CAPI_EXIT("mc_on_event_for_key", -1);
 }
 
 int mc_on_event_owned(mc_cache_t cache, int event_type,
                       mc_event_callback_t callback, void* user_data) {
+    MC_CAPI_ENTER();
     auto* mc = cast(cache);
     if (!mc || !callback) return -1;
     EventType et = static_cast<EventType>(event_type);
@@ -1459,17 +1663,22 @@ int mc_on_event_owned(mc_cache_t cache, int event_type,
         invokeCallbackOwned(callback, user_data, ev);
     });
     return storeUnsub(mc, std::move(unsub));
+    MC_CAPI_EXIT("mc_on_event_owned", -1);
 }
 
 void mc_event_free(mc_event_t* ev) {
+    MC_CAPI_ENTER();
     if (!ev) return;
     // key/reason were malloc'd by invokeCallbackOwned; cast away const to free.
     std::free(const_cast<char*>(ev->key));
     std::free(const_cast<char*>(ev->reason));
     std::free(ev);
+    MC_CAPI_EXIT_VOID("mc_event_free");
 }
 
 void mc_remove_event(mc_cache_t cache, int listener_id) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_remove_event", "null-handle");
     auto bucket = listenersFor(cast(cache), /*create=*/false);
     if (!bucket) return;
     std::function<void()> unsub;
@@ -1481,49 +1690,65 @@ void mc_remove_event(mc_cache_t cache, int listener_id) {
         bucket->unsubscribers.erase(it);
     }
     if (unsub) unsub();  // detaches from the (still-alive) emitter
+    MC_CAPI_EXIT_VOID("mc_remove_event");
 }
 
 void mc_set_progress_cadence(mc_cache_t cache, int kind, const char* key,
                              int interval_ms, int64_t min_bytes) {
+    MC_CAPI_ENTER();
     auto* mc = cast(cache);
     if (!mc || !key) return;
     const auto k = (kind == 1) ? MediaCache::ProgressKind::Cache
                                : MediaCache::ProgressKind::Download;
     mc->setProgressCadence(k, std::string(key), interval_ms, min_bytes);
+    MC_CAPI_EXIT_VOID("mc_set_progress_cadence");
 }
 
 void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* key) {
+    MC_CAPI_ENTER();
     auto* mc = cast(cache);
     if (!mc || !key) return;
     const auto k = (kind == 1) ? MediaCache::ProgressKind::Cache
                                : MediaCache::ProgressKind::Download;
     mc->clearProgressCadence(k, std::string(key));
+    MC_CAPI_EXIT_VOID("mc_clear_progress_cadence");
 }
 
 // --- Connectivity ---
 
 void* mc_create_connectivity_observer(void) {
+    MC_CAPI_ENTER();
     return static_cast<void*>(new ConnectivityObserver());
+    MC_CAPI_EXIT("mc_create_connectivity_observer", nullptr);
 }
 
 void mc_destroy_connectivity_observer(void* observer) {
+    MC_CAPI_ENTER();
     delete static_cast<ConnectivityObserver*>(observer);
+    MC_CAPI_EXIT_VOID("mc_destroy_connectivity_observer");
 }
 
 void mc_set_online(void* observer, int online) {
+    MC_CAPI_ENTER();
     if (observer) {
         static_cast<ConnectivityObserver*>(observer)->setOnline(online != 0);
     }
+    MC_CAPI_EXIT_VOID("mc_set_online");
 }
 
 // --- Tee buffer ---
 
 size_t mc_compute_tee_capacity(int64_t total_size, double duration_ms) {
+    MC_CAPI_ENTER();
     return computeTeeCapacity(total_size, duration_ms);
+    MC_CAPI_EXIT("mc_compute_tee_capacity", 0);
 }
 
 void mc_resize_tee(mc_cache_t cache, const char* key, size_t capacity) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_resize_tee", "null-handle");
     cast(cache)->teeBuffer().resize(key, capacity);
+    MC_CAPI_EXIT_VOID("mc_resize_tee");
 }
 
 // --- Cache plugin factory registry ---
@@ -1539,3 +1764,37 @@ void mc_resize_tee(mc_cache_t cache, const char* key, size_t capacity) {
 // a ScalarConfig without a bridge crossing per hook. Keeping the
 // conversion code next to the platform shim avoids a universal dependency
 // on ObjC/JNI runtime headers inside the portable capi translation unit.
+
+// --- Logging ---
+//
+// Nothing here is wrapped in the boundary guard: these are the functions a host
+// calls to find out why something failed, so they must not be able to fail
+// themselves. Each one does atomic or short-lock work and nothing that throws.
+
+void mc_set_log_callback(mc_log_callback_t cb, void* user_data) {
+    log::LogTarget::process().setSink(cb, user_data);
+}
+
+void mc_set_log_level(int level) { log::LogTarget::process().setLevel(level); }
+
+int mc_get_log_level(void) { return log::LogTarget::process().effectiveLevel(); }
+
+void mc_set_cache_log_callback(mc_cache_t cache, mc_log_callback_t cb, void* user_data) {
+    auto* mc = cast(cache);
+    if (!mc) return;
+    mc->logTarget()->setSink(cb, user_data);
+}
+
+void mc_set_cache_log_level(mc_cache_t cache, int level) {
+    auto* mc = cast(cache);
+    if (!mc) return;
+    mc->logTarget()->setLevel(level);
+}
+
+int mc_log_level_from_string(const char* name) { return log::levelFromString(name); }
+
+const char* mc_last_error(void) { return boundary::lastError(); }
+
+const char* mc_last_error_code(void) { return boundary::lastErrorCode(); }
+
+void mc_clear_last_error(void) { boundary::clearLastError(); }

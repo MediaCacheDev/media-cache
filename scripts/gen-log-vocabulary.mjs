@@ -181,6 +181,8 @@ function genCHeader(v) {
 #ifndef MEDIACACHE_LOG_EVENTS_H
 #define MEDIACACHE_LOG_EVENTS_H
 
+#include <stdint.h>
+
 /*
  * Numeric log severities. These values are the cross-language contract — they
  * are what crosses the C ABI, so they must match every binding's enum.
@@ -188,6 +190,32 @@ function genCHeader(v) {
 typedef enum {
 ${levelEnum}
 } mc_log_level_t;
+
+/*
+ * A record's context travels as a flat array of typed fields rather than a JSON
+ * string, so that neither side allocates: the core never builds JSON, and each
+ * binding writes straight into its own native structure. The callback contract
+ * (any thread, pointers valid for the call only, no re-entrancy) is documented
+ * at mc_set_log_callback in mediacache.h.
+ */
+typedef enum {
+    MC_FIELD_STR = 0,
+    MC_FIELD_I64 = 1,
+    MC_FIELD_F64 = 2,
+    MC_FIELD_BOOL = 3,
+} mc_field_type_t;
+
+typedef struct {
+    const char* key;      /* a MC_LOG_FIELD_* name */
+    int type;             /* mc_field_type_t */
+    const char* s;        /* valid when type == MC_FIELD_STR, else NULL */
+    int64_t i;            /* MC_FIELD_I64, and 0/1 for MC_FIELD_BOOL */
+    double d;             /* MC_FIELD_F64 */
+} mc_log_field_t;
+
+typedef void (*mc_log_callback_t)(int level, const char* event,
+                                 const mc_log_field_t* fields, int field_count,
+                                 void* user_data);
 
 /* ── Event names ───────────────────────────────────────────── */
 

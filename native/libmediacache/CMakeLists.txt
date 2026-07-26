@@ -26,6 +26,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(nlohmann_json)
 
 set(MC_SOURCES
+    src/logging.cpp
+    src/boundary.cpp
     src/range_map.cpp
     src/range_store.cpp
     src/storage_adapter.cpp
@@ -152,6 +154,7 @@ if(MC_BUILD_TESTS)
         tests/test_download_status_gate.cpp
         tests/test_adapters.cpp
         tests/test_config_json.cpp
+        tests/test_logging.cpp
         tests/test_index_coherence.cpp
         tests/test_storage_pressure.cpp
         tests/test_query_pushdown.cpp

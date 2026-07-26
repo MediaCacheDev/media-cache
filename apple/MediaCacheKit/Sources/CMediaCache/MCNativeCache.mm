@@ -550,7 +550,11 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     if (downloadProgressMinBytes >= 0) cfg.downloadProgressMinBytes = downloadProgressMinBytes;
     if (cacheProgressIntervalMs >= 0) cfg.cacheProgressIntervalMs = cacheProgressIntervalMs;
     if (cacheProgressMinBytes >= 0) cfg.cacheProgressMinBytes = cacheProgressMinBytes;
-    cfg.debug = debug;
+    // Transitional: the Swift binding still takes `debug: Bool`, which until now
+    // reached the core and was never read. Mapping it to a level at least makes
+    // it mean something; it is replaced by `logLevel` when the Swift logger
+    // lands, and the parameter goes with it.
+    if (debug) cfg.logLevel = MC_LOG_DEBUG;
     cfg.ignoreServerHeaders = ignoreServerHeaders;
     cfg.http = mediacache::createURLSessionHttp();
 

@@ -87,7 +87,7 @@
       "name": "lifecycle.config_rejected",
       "level": "error",
       "fields": ["reason"],
-      "optional": ["field"],
+      "optional": ["field", "error", "errorCode", "basePath"],
       "doc": "Construction failed because configuration was invalid. Previously a bare NULL return (design doc D3)."
     },
 

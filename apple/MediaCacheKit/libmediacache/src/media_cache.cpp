@@ -214,6 +214,24 @@ static std::string resolveFilenameForPut(const std::string& url,
 }
 
 MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
+    // Logging comes up before anything else so that the rest of construction —
+    // which can reject a config or downgrade an option — has somewhere to
+    // report it.
+    logTarget_ = std::make_shared<log::LogTarget>();
+    logTarget_->setLevel(config.logLevel);
+    if (config.logCallback != nullptr) {
+        logTarget_->setSink(config.logCallback, config.logCallbackUserData);
+    }
+    {
+        static std::atomic<int64_t> instanceCounter{0};
+        std::string cacheId = config.name;
+        if (cacheId.empty()) {
+            cacheId = "cache-" + std::to_string(instanceCounter.fetch_add(1) + 1);
+        }
+        log_ = log::Logger(logTarget_).child({log::str(MC_LOG_FIELD_CACHE_ID, cacheId)});
+    }
+    createdAt_ = std::chrono::steady_clock::now();
+
     mkdirs_mc(config.basePath);
 
     events_ = std::make_unique<EventEmitter>();
@@ -482,6 +500,12 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
 
     downloads_->start();
     eviction_->startBackgroundCleanup();
+
+    // At info because it happens once and answers the first question asked of
+    // any cache log: which cache, rooted where, with how much room.
+    MC_INFO(log_, MC_LOG_EVENT_LIFECYCLE_CREATED,
+            log::str(MC_LOG_FIELD_BASE_PATH, config_.basePath),
+            log::i64(MC_LOG_FIELD_MAX_SIZE_BYTES, config_.maxCacheSize));
 }
 
 MediaCache::OpGuard::OpGuard(MediaCache& cache) : cache_(cache) {
@@ -522,6 +546,14 @@ MediaCache::~MediaCache() {
     sync_->stopPeriodicSync();
     downloads_->stop();
     index_->persist();
+
+    // Last thing said, and said after the barriers above: if a worker thread
+    // were still running, its records could arrive after this one.
+    const auto lifetimeMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - createdAt_)
+                                .count();
+    MC_INFO(log_, MC_LOG_EVENT_LIFECYCLE_DESTROYED,
+            log::i64(MC_LOG_FIELD_DURATION_MS, static_cast<int64_t>(lifetimeMs)));
 }
 
 // --- Main API ---

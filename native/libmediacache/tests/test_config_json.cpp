@@ -88,7 +88,8 @@ TEST(ConfigJson, CoreScalars) {
         "defaultTTL": 60,
         "maxConcurrentDownloads": 4,
         "cleanupIntervalMs": 999,
-        "debug": true,
+        "logLevel": "debug",
+        "name": "thumbs",
         "ignoreServerHeaders": true,
         "includeQueryString": false,
         "layout": "hashed",
@@ -101,7 +102,8 @@ TEST(ConfigJson, CoreScalars) {
     EXPECT_EQ(cfg.defaultTTL, 60);
     EXPECT_EQ(cfg.maxConcurrentDownloads, 4);
     EXPECT_EQ(cfg.cleanupIntervalMs, 999);
-    EXPECT_TRUE(cfg.debug);
+    EXPECT_EQ(cfg.logLevel, MC_LOG_DEBUG);
+    EXPECT_EQ(cfg.name, "thumbs");
     EXPECT_TRUE(cfg.ignoreServerHeaders);
     EXPECT_FALSE(cfg.includeQueryString);
     EXPECT_EQ(cfg.layout, StorageLayout::Hashed);
@@ -120,8 +122,8 @@ TEST(ConfigJson, NumbersAcceptedAsIntOrDouble) {
 TEST(ConfigJson, BoolAcceptedAsZeroOne) {
     MediaCacheConfig cfg;
     ASSERT_TRUE(parseMediaCacheConfigJson(
-        R"({"debug": 1, "includeQueryString": 0})", cfg, nullptr));
-    EXPECT_TRUE(cfg.debug);
+        R"({"ignoreServerHeaders": 1, "includeQueryString": 0})", cfg, nullptr));
+    EXPECT_TRUE(cfg.ignoreServerHeaders);
     EXPECT_FALSE(cfg.includeQueryString);
 }
 

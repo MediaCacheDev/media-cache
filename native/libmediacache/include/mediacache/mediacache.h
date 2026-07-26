@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#include <mediacache/log_events.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -78,7 +80,10 @@ typedef struct {
     int64_t default_ttl;          // seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately
     int max_concurrent_downloads; // 0 = use default (6)
     int64_t cleanup_interval_ms;  // 0 = use default (3600000)
-    int debug;                    // boolean
+    int log_level;                // mc_log_level_t; 0 = unset → process level (warn)
+    mc_log_callback_t log_callback; // where records go; NULL = process-wide sink
+    void* log_user_data;          // passed back to log_callback
+    const char* name;             // names this instance in every record's cacheId
     int ignore_server_headers;    // boolean – ignore Cache-Control/Expires globally
     void* http;                   // shared_ptr<PlatformHttp>* or NULL
     const char* retry_config_json; // RetryPolicy JSON; NULL = engine defaults
@@ -191,6 +196,82 @@ typedef struct {
     int cache_progress_interval_ms;      // 0 = default (100)
     int64_t cache_progress_min_bytes;    // 0 = disabled
 } mc_config_t;
+
+/* ───────────────────────────── Logging ──────────────────────────────
+ *
+ * The core emits structured records — an event name from log_events.h plus a
+ * flat array of typed fields — and the host decides where they go. Nothing is
+ * written anywhere until a callback is registered: a library that prints to a
+ * host app's console uninvited is a nuisance.
+ *
+ * Fields arrive as an array rather than a JSON string so that neither side
+ * allocates: the core never builds JSON, and each binding writes straight into
+ * its own native structure (JSONObject, [String: Any], Map).
+ *
+ * Four rules for the callback, all load-bearing:
+ *
+ *  1. It fires from ANY thread — download workers, the index flush thread,
+ *     eviction cleanup, cache sync, and detached async threads all emit. Do not
+ *     assume the host logger is thread-safe; serialise if it isn't. Each record
+ *     carries a `thread` field so interleaved output can be untangled.
+ *  2. Every pointer is valid for the duration of the call only. Copy to retain.
+ *  3. Do not call back into any mc_* function from inside it. Re-entrancy is
+ *     not supported and may deadlock.
+ *  4. The level is checked before fields are built, so a disabled level costs
+ *     one atomic load. Registering a callback at MC_LOG_TRACE, on the other
+ *     hand, is genuinely expensive — that is the intended cost of tracing.
+ */
+
+/*
+ * Process-wide sink and level. These exist in addition to the per-cache pair
+ * because configuration is rejected *before* a cache exists: without a
+ * process-wide sink, the one record explaining why mc_create returned NULL
+ * would have nowhere to go.
+ *
+ * Set the callback to NULL to stop emitting. Safe to call at any time from any
+ * thread, though a callback swapped while records are in flight may still see
+ * one more call.
+ */
+void mc_set_log_callback(mc_log_callback_t cb, void* user_data);
+void mc_set_log_level(int level);
+int mc_get_log_level(void);
+
+/*
+ * Per-cache sink and level, overriding the process-wide pair for records that
+ * belong to this cache. Two caches in one process can therefore log at
+ * different levels and to different places — which is the point of the
+ * cacheId field being bound to every record.
+ *
+ * Passing cb = NULL reverts this cache to the process-wide sink.
+ */
+void mc_set_cache_log_callback(mc_cache_t cache, mc_log_callback_t cb, void* user_data);
+void mc_set_cache_log_level(mc_cache_t cache, int level);
+
+/* ─────────────────────────── Last error ─────────────────────────────
+ *
+ * Every mc_* function contains its exceptions: a C++ exception must never cross
+ * this boundary, since unwinding into a host's C, Kotlin, Swift or Dart frame is
+ * undefined behaviour. What crosses instead is the function's documented failure
+ * value — NULL, -1, a zeroed struct — and the reason is left here.
+ *
+ * Thread-local, so two threads failing at once do not overwrite each other.
+ * Cleared at the start of every mc_* call, so it always describes the most
+ * recent call on THIS thread and never a stale one from minutes ago. Both
+ * strings stay valid until the next mc_* call on the same thread; copy to keep.
+ * Returns "" when the last call succeeded.
+ *
+ * The same failure is also emitted as a bridge.call_failed log record, so hosts
+ * that wire a log callback need not poll this at every call site.
+ */
+const char* mc_last_error(void);
+/* One of the MC_ERROR_* constants from log_events.h, or "" when clear. */
+const char* mc_last_error_code(void);
+void mc_clear_last_error(void);
+
+/* Maps "trace"/"debug"/"info"/"warn"/"error"/"silent" to mc_log_level_t.
+ * Returns 0 for an unrecognised name, so callers can tell it apart from a
+ * deliberate MC_LOG_SILENT. Case-sensitive, matching the JSON config. */
+int mc_log_level_from_string(const char* name);
 
 // Lifecycle
 mc_cache_t mc_create(const mc_config_t* config);
