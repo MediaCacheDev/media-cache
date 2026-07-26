@@ -35,6 +35,39 @@ protected:
     }
 };
 
+// --- coverage that outlives its bytes ---
+
+TEST_F(RangeStoreTest, CoverageBeyondTheFileIsRepairedRatherThanRetriedForever) {
+    auto data = makeData(4096);
+    store_->writeRange("k", 0, data.data(), data.size());
+    store_->persistIndex("k");
+    ASSERT_EQ(store_->getCachedBytes("k"), 4096);
+
+    // The file loses its tail behind the store's back — a truncating crash, a
+    // partial restore, a filesystem repair. Coverage still claims 4096 bytes.
+    fs::path file;
+    for (const auto& e : fs::recursive_directory_iterator(testDir_)) {
+        if (e.is_regular_file() && fs::file_size(e.path()) == 4096) file = e.path();
+    }
+    ASSERT_FALSE(file.empty());
+    fs::resize_file(file, 1024);
+
+    // The read cannot succeed and must not pretend otherwise...
+    EXPECT_FALSE(store_->readRange("k", 0, 4096).has_value());
+
+    // ...and the impossible coverage is gone, so the refetch this triggers has
+    // somewhere to land. Without the repair the store would re-record the same
+    // unreadable range on every attempt and never serve the key again.
+    EXPECT_EQ(store_->getCachedBytes("k"), 1024);
+    EXPECT_TRUE(store_->readRange("k", 0, 1024).has_value());
+
+    // The repair survives a reload — otherwise the next process start inherits
+    // the same lie from the persisted manifest.
+    RangeStore reopened(testDir_);
+    reopened.loadIndex("k");
+    EXPECT_EQ(reopened.getCachedBytes("k"), 1024);
+}
+
 // --- writeRange + readRange roundtrip ---
 
 TEST_F(RangeStoreTest, WriteAndReadRoundtrip) {

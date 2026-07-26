@@ -1,5 +1,6 @@
 #pragma once
 #include "cache_index.h"
+#include "logging.h"
 #include "eviction_policy.h"
 #include "event_emitter.h"
 #include <cstdint>
@@ -88,6 +89,13 @@ struct EvictionConfig {
 
 class EvictionManager {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) { log_ = std::move(log); }
     EvictionManager(CacheIndex& index, RangeStore& store, EvictionConfig config = {});
     ~EvictionManager();
 
@@ -171,6 +179,8 @@ public:
     }
 
 private:
+
+    log::Logger log_;
     CacheIndex& index_;
     RangeStore& store_;
     EvictionConfig config_;

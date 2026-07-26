@@ -321,7 +321,7 @@ TEST_F(QueryPushdownTest, QueryFalseCapNeverQueries) {
     EXPECT_EQ(index_->getTotalCachedSize(), 10 * KB);
 }
 
-TEST_F(QueryPushdownTest, AdapterThrowLatchesPushdownOff) {
+TEST_F(QueryPushdownTest, AdapterThrowSuspendsPushdownWithoutLosingEviction) {
     adapter_->failQueries = true;
     addEntry("a", 10 * KB, 100);
     addEntry("b", 10 * KB, 200);
@@ -332,11 +332,50 @@ TEST_F(QueryPushdownTest, AdapterThrowLatchesPushdownOff) {
     EXPECT_EQ(index_->getTotalCachedSize(), 20 * KB);
     EXPECT_FALSE(index_->has("a"));
 
-    // Backend "recovers", but the fail-safe latch keeps pushdown off.
+    // Suspended, not latched: the backend is not asked again while it is in
+    // cooldown, so a throwing adapter is not hammered once per sweep.
     adapter_->failQueries = false;
     IndexQueryDescriptor d{"lastAccessedAt", true, {}};
     EXPECT_TRUE(index_->queryEvictionCandidates(d, 10, IndexEvictionFilters{}).empty());
     EXPECT_EQ(adapter_->queryCalls, 0);
+}
+
+TEST_F(QueryPushdownTest, PushdownReturnsAfterTheCooldown) {
+    adapter_->failQueries = true;
+    addEntry("a", 10 * KB, 100);
+    addEntry("b", 10 * KB, 200);
+    IndexQueryDescriptor d{"lastAccessedAt", true, {}};
+    EXPECT_TRUE(index_->queryEvictionCandidates(d, 10, IndexEvictionFilters{}).empty());
+    EXPECT_EQ(adapter_->queryCalls, 0);
+
+    // A locked database file or one I/O fault should cost backend ranking for a
+    // while, not for the life of the process — the old behaviour meant a single
+    // transient throw permanently changed how eviction performs.
+    index_->setPushdownRetryAtForTest(0);
+    adapter_->failQueries = false;
+    EXPECT_FALSE(index_->queryEvictionCandidates(d, 10, IndexEvictionFilters{}).empty());
+    EXPECT_EQ(adapter_->queryCalls, 1);
+}
+
+TEST_F(QueryPushdownTest, RepeatedFailuresBackOffAndSuccessResets) {
+    adapter_->failQueries = true;
+    addEntry("a", 10 * KB, 100);
+    IndexQueryDescriptor d{"lastAccessedAt", true, {}};
+
+    index_->queryEvictionCandidates(d, 10, IndexEvictionFilters{});
+    const int64_t first = index_->pushdownRetryDelayForTest();
+    index_->setPushdownRetryAtForTest(0);
+    index_->queryEvictionCandidates(d, 10, IndexEvictionFilters{});
+    EXPECT_GT(index_->pushdownRetryDelayForTest(), first);
+
+    // One good answer puts it back to the base delay, so a cache that recovers
+    // does not carry an hour-long cooldown from yesterday's outage.
+    index_->setPushdownRetryAtForTest(0);
+    adapter_->failQueries = false;
+    index_->queryEvictionCandidates(d, 10, IndexEvictionFilters{});
+    adapter_->failQueries = true;
+    index_->queryEvictionCandidates(d, 10, IndexEvictionFilters{});
+    EXPECT_EQ(index_->pushdownRetryDelayForTest(), first);
 }
 
 // ── Storage pressure reuses the pushdown path ───────────────────────────

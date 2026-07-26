@@ -333,8 +333,38 @@ private:
     // plus load() and read-through adoption.
     mutable bool chunkParentsStale_ = true;
     mutable bool chunkParentsCached_ = false;
-    // Latched on after an adapter evictionCandidates throw (fail-safe).
-    bool queryPushdownDisabled_ = false;
+    // Pushdown suspension after an adapter evictionCandidates throw. Suspended
+    // rather than latched: a locked database file or a single I/O fault should
+    // not cost backend-ranked eviction for the life of the process, but nor
+    // should a genuinely broken backend be asked again on every sweep. Doubles
+    // per consecutive failure, capped, and resets on the first success.
+    int64_t queryPushdownRetryAt_ = 0;   // steady-clock ms; 0 = pushdown live
+    int queryPushdownFailures_ = 0;
+    static constexpr int64_t kPushdownCooldownMs = 60'000;
+    static constexpr int64_t kPushdownCooldownMaxMs = 30 * 60'000;
+
+    /// Milliseconds on the steady clock, for the pushdown cooldown only.
+    static int64_t steadyNowMs();
+    /// Suspends pushdown with the next backoff step. Caller holds `mutex_`.
+    int64_t suspendPushdownLocked();
+
+public:
+    /// Cooldowns are minutes long by design, so tests move the clock rather
+    /// than wait on it. Not part of the supported surface.
+    void setPushdownRetryAtForTest(int64_t atMs) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        queryPushdownRetryAt_ = atMs;
+    }
+    /// The delay the *next* retry is waiting out, in ms.
+    int64_t pushdownRetryDelayForTest() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        int64_t delay = kPushdownCooldownMs;
+        for (int i = 1; i < queryPushdownFailures_ && delay < kPushdownCooldownMaxMs; ++i)
+            delay *= 2;
+        return delay > kPushdownCooldownMaxMs ? kPushdownCooldownMaxMs : delay;
+    }
+
+private:
 
     // ── Tier-2 granular chunk rows (design §9.4) ────────────────────────
     // Mirror of adapter_->caps().granularChunks, captured at construction. When

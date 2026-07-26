@@ -45,6 +45,11 @@ void InvalidationEngine::clearAll() {
     // (e.g. downloads via enqueueDownload/requestRange that bypass the strategy engine)
     store_.deleteAllData();
 
+    // Deleting everything is the kind of thing people later insist they never
+    // asked for, so it is reported at info even in a quiet log.
+    MC_INFO(log_, MC_LOG_EVENT_CACHE_CLEARED,
+            log::i64(MC_LOG_FIELD_COUNT, static_cast<int64_t>(entries.size())));
+
     CacheEvent event{};
     event.type = EventType::CacheCleared;
     events_.emit(event);
@@ -62,6 +67,10 @@ void InvalidationEngine::doInvalidate(const std::string& key, InvalidationMode m
             index_.put(updated);
         }
     }
+
+    MC_DEBUG(log_, MC_LOG_EVENT_CACHE_INVALIDATED,
+             log::str(MC_LOG_FIELD_MODE, mode == InvalidationMode::Hard ? "hard" : "soft"),
+             log::str(MC_LOG_FIELD_CACHE_KEY, key));
 
     CacheEvent event{};
     event.type = EventType::CacheInvalidated;

@@ -1,5 +1,6 @@
 #pragma once
 #include "range_map.h"
+#include "logging.h"
 #include "storage_adapter.h"
 #include <string>
 #include <optional>
@@ -142,6 +143,18 @@ private:
 
 class RangeStore {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) {
+        log_ = std::move(log);
+        // The adapter is usually installed before the log arrives, so offer it
+        // here as well as in setStorageAdapter — whichever happens last wins.
+        if (storageAdapter_) storageAdapter_->attachLog(log_);
+    }
     /**
      * Construct a RangeStore rooted at `baseDir` using `layout` for the
      * cacheKey -> physical-path mapping. Defaults to `StorageLayout::Mirror`
@@ -291,7 +304,9 @@ public:
      * via the `shared_ptr`.
      */
     void setStorageAdapter(std::shared_ptr<IStorageAdapter> adapter) {
-        if (adapter) storageAdapter_ = std::move(adapter);
+        if (!adapter) return;
+        storageAdapter_ = std::move(adapter);
+        storageAdapter_->attachLog(log_);
     }
     bool hasStorageAdapter() const { return static_cast<bool>(storageAdapter_); }
 
@@ -311,6 +326,8 @@ public:
     std::optional<std::filesystem::path> exclusiveKeyDir(const std::string& key) const;
 
 private:
+
+    log::Logger log_;
     std::filesystem::path baseDir_;
     StorageLayout layout_;
     IRangeIndexStore* indexStore_ = nullptr;  // non-owning; nullptr = file-per-key

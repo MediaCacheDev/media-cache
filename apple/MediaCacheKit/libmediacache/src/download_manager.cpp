@@ -117,6 +117,42 @@ bool DownloadManager::interruptibleSleep(const std::string& key, int64_t ms) {
 }
 
 void DownloadManager::emitRetryEvent(const RetryEvent& ev) {
+    // Every retry decision in both lanes funnels through here, so this is the
+    // one place that has to describe them — a retried download is invisible to
+    // the caller, which sees only a request that took longer than it should
+    // have, or eventually failed.
+    switch (ev.kind) {
+        case RetryEventKind::Scheduled:
+            MC_WARN(log_, MC_LOG_EVENT_DOWNLOAD_RETRY, log::str(MC_LOG_FIELD_CACHE_KEY, ev.key),
+                    log::str(MC_LOG_FIELD_URL, ev.url), log::i64(MC_LOG_FIELD_ATTEMPT, ev.attempt),
+                    log::i64(MC_LOG_FIELD_MAX_ATTEMPTS, ev.maxAttempts),
+                    log::i64(MC_LOG_FIELD_DELAY_MS, ev.delayMs),
+                    log::i64(MC_LOG_FIELD_HTTP_STATUS, ev.httpStatus),
+                    log::str(MC_LOG_FIELD_ERROR, ev.errorMessage), log::reason(ev.lane.c_str()));
+            break;
+        case RetryEventKind::ReconnectWaiting:
+            MC_WARN(log_, MC_LOG_EVENT_DOWNLOAD_OFFLINE, log::str(MC_LOG_FIELD_CACHE_KEY, ev.key),
+                    log::str(MC_LOG_FIELD_URL, ev.url), log::i64(MC_LOG_FIELD_ATTEMPT, ev.attempt),
+                    log::i64(MC_LOG_FIELD_DELAY_MS, ev.delayMs), log::reason("waiting"),
+                    log::str(MC_LOG_FIELD_ERROR, ev.errorMessage));
+            break;
+        case RetryEventKind::ReconnectResumed:
+            MC_INFO(log_, MC_LOG_EVENT_DOWNLOAD_OFFLINE, log::str(MC_LOG_FIELD_CACHE_KEY, ev.key),
+                    log::i64(MC_LOG_FIELD_ATTEMPT, ev.attempt), log::reason("resumed"));
+            break;
+        case RetryEventKind::ReconnectTimeout:
+            MC_WARN(log_, MC_LOG_EVENT_DOWNLOAD_OFFLINE, log::str(MC_LOG_FIELD_CACHE_KEY, ev.key),
+                    log::i64(MC_LOG_FIELD_DELAY_MS, ev.delayMs), log::reason("timeout"),
+                    log::str(MC_LOG_FIELD_ERROR, ev.errorMessage));
+            break;
+        case RetryEventKind::Exhausted:
+            // Nothing here: the attempt budget running out is not itself the
+            // outcome, and the download.failed record that follows carries the
+            // attempt count. Two records for one failure is how a log stops
+            // being readable.
+            break;
+    }
+
     RetryEventCallback cb;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -141,6 +177,8 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             ev.key = entry.request.key;
             emitter->emit(ev);
         }
+        MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_CANCELLED,
+                 log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.key), log::reason("cancelled"));
         if (entry.onComplete) {
             DownloadResult result;
             result.key = entry.request.key;
@@ -166,6 +204,46 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         }
     }
 
+    const auto startedAt = std::chrono::steady_clock::now();
+    MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_START, log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.key),
+             log::str(MC_LOG_FIELD_URL, entry.request.url),
+             log::i64(MC_LOG_FIELD_RANGE_START, entry.request.rangeStart),
+             log::i64(MC_LOG_FIELD_RANGE_LENGTH,
+                      entry.request.rangeEnd > entry.request.rangeStart
+                          ? entry.request.rangeEnd - entry.request.rangeStart
+                          : 0));
+
+    // Every exit from the retry loop below goes through here, so that a
+    // download reports its outcome exactly once however many lanes and
+    // attempts it passed through on the way.
+    auto finish = [&](const DownloadResult& dr, int attempts) {
+        const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::steady_clock::now() - startedAt)
+                                   .count();
+        if (dr.success) {
+            MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_COMPLETE,
+                     log::str(MC_LOG_FIELD_CACHE_KEY, dr.key),
+                     log::i64(MC_LOG_FIELD_BYTES, dr.bytesDownloaded),
+                     log::i64(MC_LOG_FIELD_DURATION_MS, static_cast<int64_t>(elapsedMs)),
+                     log::i64(MC_LOG_FIELD_ATTEMPT, attempts));
+        } else if (dr.errorMessage == "Cancelled") {
+            // A cancelled download is a decision, not a failure — usually a
+            // player that moved on. Reporting it at error level would train
+            // people to ignore the level.
+            MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_CANCELLED,
+                     log::str(MC_LOG_FIELD_CACHE_KEY, dr.key), log::reason("cancelled"));
+        } else {
+            MC_ERROR(log_, MC_LOG_EVENT_DOWNLOAD_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, dr.key),
+                     log::str(MC_LOG_FIELD_URL, entry.request.url),
+                     log::i64(MC_LOG_FIELD_HTTP_STATUS, dr.httpStatus),
+                     log::str(MC_LOG_FIELD_ERROR, dr.errorMessage),
+                     log::i64(MC_LOG_FIELD_ATTEMPT, attempts),
+                     log::i64(MC_LOG_FIELD_DURATION_MS, static_cast<int64_t>(elapsedMs)),
+                     log::code(dr.httpStatus > 0 ? MC_ERROR_HTTP_ERROR : MC_ERROR_NETWORK_TIMEOUT));
+        }
+        if (entry.onComplete) entry.onComplete(dr);
+    };
+
     // Resolve the effective retry policy for this request.
     const RetryPolicy& policy = entry.request.retryOverride.has_value()
         ? *entry.request.retryOverride
@@ -180,16 +258,25 @@ void DownloadManager::executeDownload(QueueEntry entry) {
     lastResult.key = entry.request.key;
 
     while (true) {
-        // Per-iteration cancel gate.
+        // Per-iteration cancel gate. `fireCancelled` takes `mutex_` itself (and
+        // then runs app callbacks), so the decision is made under the lock and
+        // acted on outside it — the same shape as the dequeue fast path above.
+        // Calling it here while holding the lock self-deadlocks the worker, and
+        // the destructor then blocks behind it forever.
+        bool cancelledNow = false;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             auto it = cancelled_.find(entry.request.key);
             if (it != cancelled_.end() && it->second) {
                 cancelled_.erase(it);
-                fireCancelled();
+                cancelledNow = true;
+            } else if (!running_.load()) {
                 return;
             }
-            if (!running_.load()) return;
+        }
+        if (cancelledNow) {
+            fireCancelled();
+            return;
         }
 
         DownloadResult dr = executeSingleAttempt(entry);
@@ -204,19 +291,19 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                 progress.percent = 100.0;
                 entry.onProgress(progress);
             }
-            if (entry.onComplete) entry.onComplete(dr);
+            finish(dr, httpAttempt + transportAttempt + 1);
             return;
         }
 
         if (dr.errorMessage == "Cancelled") {
-            if (entry.onComplete) entry.onComplete(dr);
+            finish(dr, httpAttempt + transportAttempt + 1);
             return;
         }
 
         // ── HTTP-error lane ──────────────────────────────────────
         if (dr.httpStatus > 0) {
             if (!policy.http.enabled) {
-                if (entry.onComplete) entry.onComplete(dr);
+                finish(dr, httpAttempt + transportAttempt + 1);
                 return;
             }
             if (!isRetryableStatus(dr.httpStatus, policy.http)) {
@@ -224,7 +311,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                                 RetryEventKind::Exhausted, httpAttempt,
                                 maxRetriesForStatus(dr.httpStatus, policy.http),
                                 0, dr.httpStatus, dr.errorMessage, "http"});
-                if (entry.onComplete) entry.onComplete(dr);
+                finish(dr, httpAttempt + transportAttempt + 1);
                 return;
             }
 
@@ -234,7 +321,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                                 RetryEventKind::Exhausted, httpAttempt,
                                 maxForStatus, 0, dr.httpStatus,
                                 dr.errorMessage, "http"});
-                if (entry.onComplete) entry.onComplete(dr);
+                finish(dr, httpAttempt + transportAttempt + 1);
                 return;
             }
 
@@ -287,14 +374,14 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         //   transport.maxRetries = 0                    → fail fast, single attempt
         //   transport.maxRetries = -1                   → unbounded transport retries
         if (!policy.transport.enabled) {
-            if (entry.onComplete) entry.onComplete(dr);
+            finish(dr, httpAttempt + transportAttempt + 1);
             return;
         }
         if (policy.transport.maxRetries == 0) {
             emitRetryEvent({entry.request.key, entry.request.url,
                             RetryEventKind::Exhausted, transportAttempt,
                             0, 0, 0, dr.errorMessage, "transport"});
-            if (entry.onComplete) entry.onComplete(dr);
+            finish(dr, httpAttempt + transportAttempt + 1);
             return;
         }
         if (policy.transport.maxRetries > 0 &&
@@ -303,7 +390,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                             RetryEventKind::Exhausted, transportAttempt,
                             policy.transport.maxRetries, 0, 0,
                             dr.errorMessage, "transport"});
-            if (entry.onComplete) entry.onComplete(dr);
+            finish(dr, httpAttempt + transportAttempt + 1);
             return;
         }
 
@@ -342,7 +429,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                                 RetryEventKind::ReconnectTimeout, transportAttempt,
                                 policy.transport.maxRetries, policy.transport.reconnectWaitMs,
                                 0, dr.errorMessage, "transport"});
-                if (entry.onComplete) entry.onComplete(dr);
+                finish(dr, httpAttempt + transportAttempt + 1);
                 return;
             }
 
@@ -467,6 +554,14 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 progress.percent = -1.0;
                 entry.onProgress(progress);
             }
+
+            // Per HTTP chunk — hundreds to thousands per second on a fast
+            // link. The level check inside the macro is the whole reason this
+            // is affordable: below trace, nothing here is evaluated.
+            MC_TRACE(log_, MC_LOG_EVENT_DOWNLOAD_PROGRESS,
+                     log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.key),
+                     log::i64(MC_LOG_FIELD_BYTES, totalReceived.load()),
+                     log::i64(MC_LOG_FIELD_TOTAL_BYTES, contentLength.load()));
 
             // EventEmitter fan-out — gated on `hasListenersFor` so the
             // per-chunk `CacheEvent` allocation never happens when nobody is
@@ -600,6 +695,12 @@ void DownloadManager::enqueue(const DownloadRequest& request,
             it->second.subscribers++;
             if (onProgress) it->second.progressCallbacks.push_back(onProgress);
             if (onComplete) it->second.completionCallbacks.push_back(onComplete);
+            // This request performs no network work at all. Without a record,
+            // an investigation into "why is only one of my ten requests
+            // downloading" has nothing to go on.
+            MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_DEDUPED,
+                     log::str(MC_LOG_FIELD_CACHE_KEY, request.key),
+                     log::i64(MC_LOG_FIELD_SUBSCRIBERS, it->second.subscribers));
             return;
         }
 

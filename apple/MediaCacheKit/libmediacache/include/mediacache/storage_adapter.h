@@ -1,5 +1,6 @@
 #pragma once
 #include "scalar_config.h"
+#include "logging.h"
 #include <cstdint>
 #include <cstddef>
 #include <string>
@@ -32,6 +33,14 @@ namespace mediacache {
  */
 struct IStorageAdapter {
     virtual ~IStorageAdapter() = default;
+
+    /**
+     * Optionally receives the owning cache's logger. Adapters are built by the
+     * app and handed to the cache, so they cannot ask for one; the cache offers
+     * it here instead. Default no-op, so an adapter written before this existed
+     * — or used standalone — is unaffected and stays silent.
+     */
+    virtual void attachLog(const log::Logger&) {}
 
     /// Random-access write of `n` bytes at byte offset `off` within object `key`.
     virtual void writeAt(std::string_view key, int64_t off, const uint8_t* data, size_t n) = 0;
@@ -104,8 +113,12 @@ public:
     std::optional<std::filesystem::path> filePath(std::string_view key) override;
     int64_t installFile(std::string_view key, const std::filesystem::path& srcPath,
                         bool move) override;
+    void attachLog(const log::Logger& log) override { log_ = log; }
 
 private:
+    std::string relativePath(const std::filesystem::path& path) const;
+
+    log::Logger log_;
     PathResolver resolve_;
     std::filesystem::path baseDir_;
 };

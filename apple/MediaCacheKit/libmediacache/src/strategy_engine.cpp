@@ -353,6 +353,12 @@ bool StrategyEngine::hasCachedDataOrSelfHeal(const std::string& key, const Cache
                            !entry.parentKey.empty();
     const bool claimsData = entry.cachedBytes > 0 || entry.complete;
     if (!physical && !composite && claimsData) {
+        // Debug, not warn, on purpose: an OS-driven purge of the cache
+        // directory produces one of these per entry, and a thousand warnings
+        // about a single event is how a log becomes unreadable. The aggregate
+        // is reported once by the sync engine.
+        MC_DEBUG(log_, MC_LOG_EVENT_INDEX_ORPHAN_DETECTED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                 log::str(MC_LOG_FIELD_URL, entry.url));
         index_.remove(key);
         if (events_) {
             CacheEvent ev{};
@@ -365,6 +371,33 @@ bool StrategyEngine::hasCachedDataOrSelfHeal(const std::string& key, const Cache
     // Coverage present but unverifiable (composite / opaque) → trust and serve;
     // otherwise a genuine miss with the entry left intact.
     return bytes > 0;
+}
+
+void StrategyEngine::reportHit(const std::string& key, int64_t bytes,
+                               std::chrono::steady_clock::time_point startedAt) {
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::CacheHit;
+        ev.key = key;
+        ev.sizeBytes = bytes;
+        events_->emit(ev);
+    }
+    MC_DEBUG(log_, MC_LOG_EVENT_CACHE_HIT, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+             log::i64(MC_LOG_FIELD_BYTES, bytes),
+             log::i64(MC_LOG_FIELD_DURATION_MS,
+                      std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - startedAt)
+                          .count()));
+}
+
+void StrategyEngine::reportMiss(const std::string& key) {
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::CacheMiss;
+        ev.key = key;
+        events_->emit(ev);
+    }
+    MC_DEBUG(log_, MC_LOG_EVENT_CACHE_MISS, log::str(MC_LOG_FIELD_CACHE_KEY, key));
 }
 
 bool StrategyEngine::staleIfErrorAllows(const CacheEntry& entry, const GetOptions& opts) const {
@@ -408,11 +441,22 @@ std::optional<GetResult> StrategyEngine::tryServeStaleOnError(const std::string&
         ev.sizeBytes = entry->cachedBytes;
         events_->emit(ev);
     }
+    // D6: the caller gets bytes and a successful result, so nothing in its own
+    // code path reveals that the network attempt failed or how old these are.
+    const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::system_clock::now().time_since_epoch())
+                           .count();
+    MC_WARN(log_, MC_LOG_EVENT_CACHE_STALE_SERVED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+            log::i64(MC_LOG_FIELD_AGE_MS, entry->lastAccessedAt > 0 ? nowMs - entry->lastAccessedAt : 0),
+            log::i64(MC_LOG_FIELD_BYTES, entry->cachedBytes),
+            entry->expiresAt > 0 ? log::i64(MC_LOG_FIELD_EXPIRED_FOR_MS, nowMs - entry->expiresAt)
+                                 : log::none());
     return result;
 }
 
 GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::string& url,
                                             const GetOptions& opts) {
+    const auto startedAt = std::chrono::steady_clock::now();
     auto entry = index_.get(key);
     if (entry.has_value() && !entry->stale && !isExpired(*entry) && hasCachedDataOrSelfHeal(key, *entry)) {
         eviction_.touch(key);
@@ -430,22 +474,11 @@ GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::s
             }
         }
         applyCacheWillRead(plugins_, url, key, &opts, result.uri);
-        if (events_) {
-            CacheEvent ev{};
-            ev.type = EventType::CacheHit;
-            ev.key = key;
-            ev.sizeBytes = entry->cachedBytes;
-            events_->emit(ev);
-        }
+        reportHit(key, entry->cachedBytes, startedAt);
         return result;
     }
 
-    if (events_) {
-        CacheEvent ev{};
-        ev.type = EventType::CacheMiss;
-        ev.key = key;
-        events_->emit(ev);
-    }
+    reportMiss(key);
 
     GetResult net = fetchAndStore(key, url, opts);
     if (!net.error.empty()) {
@@ -472,6 +505,7 @@ GetResult StrategyEngine::executeNetworkFirst(const std::string& key, const std:
 
 GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& url,
                                      const GetOptions& opts) {
+    const auto startedAt = std::chrono::steady_clock::now();
     auto entry = index_.get(key);
     if (entry.has_value() && hasCachedDataOrSelfHeal(key, *entry)) {
         bool expired = isExpired(*entry);
@@ -493,13 +527,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                 }
             }
             applyCacheWillRead(plugins_, url, key, &opts, result.uri);
-            if (events_) {
-                CacheEvent ev{};
-                ev.type = EventType::CacheHit;
-                ev.key = key;
-                ev.sizeBytes = entry->cachedBytes;
-                events_->emit(ev);
-            }
+            reportHit(key, entry->cachedBytes, startedAt);
             return result;
         }
 
@@ -529,13 +557,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                 }
             }
             applyCacheWillRead(plugins_, url, key, &opts, result.uri);
-            if (events_) {
-                CacheEvent ev{};
-                ev.type = EventType::CacheHit;
-                ev.key = key;
-                ev.sizeBytes = entry->cachedBytes;
-                events_->emit(ev);
-            }
+            reportHit(key, entry->cachedBytes, startedAt);
 
             // Background revalidation with conditional headers
             DownloadRequest req;
@@ -559,6 +581,16 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
             // path. Idempotent for keys that already have one.
             ensureDownloadFilename(key, url, opts);
             downloads_.enqueue(req, nullptr, [this, key, url, tags, optsTtl, defTtl, ignoreHdrs](const DownloadResult& dr) {
+                if (!dr.success) {
+                    // The caller already has its (stale) bytes and has moved
+                    // on, so this failure has no other way to be noticed —
+                    // until the entry never refreshes and someone asks why.
+                    MC_WARN(log_, MC_LOG_EVENT_REVALIDATE_FAILED,
+                            log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                            log::str(MC_LOG_FIELD_ERROR, dr.errorMessage),
+                            log::code(dr.httpStatus > 0 ? MC_ERROR_HTTP_ERROR
+                                                        : MC_ERROR_NETWORK_TIMEOUT));
+                }
                 if (dr.success) {
                     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::system_clock::now().time_since_epoch()).count();
@@ -585,6 +617,8 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                             ev.sizeBytes = existing.has_value() ? existing->cachedBytes : 0;
                             events_->emit(ev);
                         }
+                        MC_DEBUG(log_, MC_LOG_EVENT_REVALIDATE_NOT_MODIFIED,
+                                 log::str(MC_LOG_FIELD_CACHE_KEY, key));
                         return;
                     }
 
@@ -641,6 +675,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
 
 GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::string& url,
                                            const GetOptions& opts) {
+    const auto startedAt = std::chrono::steady_clock::now();
     auto entry = index_.get(key);
     if (entry.has_value() && !isExpired(*entry) && hasCachedDataOrSelfHeal(key, *entry)) {
         eviction_.touch(key);
@@ -657,22 +692,11 @@ GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::st
             }
         }
         applyCacheWillRead(plugins_, url, key, &opts, result.uri);
-        if (events_) {
-            CacheEvent ev{};
-            ev.type = EventType::CacheHit;
-            ev.key = key;
-            ev.sizeBytes = entry->cachedBytes;
-            events_->emit(ev);
-        }
+        reportHit(key, entry->cachedBytes, startedAt);
         return result;
     }
 
-    if (events_) {
-        CacheEvent ev{};
-        ev.type = EventType::CacheMiss;
-        ev.key = key;
-        events_->emit(ev);
-    }
+    reportMiss(key);
     // Parity with the range path ("cache-only: range … not cached") and the
     // JS core's CacheOnlyMissError: a cache-only miss carries an error string
     // so SDK handles can surface the cause instead of a bare null.
@@ -798,6 +822,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         /*save*/ [](const std::string&, const SignedUrlResult&) {},
         /*erase*/ nullptr);
     SignedUrlSession urlSession(resolver, urlStore);
+    urlSession.withLog(log_);
 
     // Whether we reused a previously-cached signed URL (vs minting a fresh one
     // this call). A 403 on a *reused* URL means the signature went stale and
@@ -892,6 +917,12 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     // reuse that fresh URL — no re-resolve per attempt). Matches the JS
     // `cache.get()` two-layer model.
     if (!dr.success && urlSession.shouldFreeReResolve(signedUrl, dr.httpStatus == 403)) {
+        // A signature that expired while the bytes were still in flight. The
+        // recovery below is invisible on success, and on failure looks like a
+        // plain 403 — neither tells anyone the URL lifetime is too short for
+        // the download it has to cover.
+        MC_WARN(log_, MC_LOG_EVENT_SIGNED_URL_EXPIRED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                log::i64(MC_LOG_FIELD_HTTP_STATUS, dr.httpStatus), log::reason("reused-url-rejected"));
         ResolvedSignedUrl refreshed = urlSession.resolve(key, /*forceRefresh=*/true);
         if (!refreshed.url.empty() && refreshed.url != resolvedUrl) {
             resolvedUrl = refreshed.url;
@@ -929,6 +960,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
 
     // 304 Not Modified — revalidation successful, refresh TTL and return cached data
     if (dr.httpStatus == 304 && existingEntry.has_value()) {
+        MC_DEBUG(log_, MC_LOG_EVENT_REVALIDATE_NOT_MODIFIED, log::str(MC_LOG_FIELD_CACHE_KEY, key));
         auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
 
@@ -968,6 +1000,8 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         ev.sizeBytes = dr.bytesDownloaded;
         events_->emit(ev);
     }
+    MC_DEBUG(log_, MC_LOG_EVENT_CACHE_STORED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+             log::i64(MC_LOG_FIELD_BYTES, dr.bytesDownloaded));
 
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
@@ -1132,6 +1166,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
         /*save*/ [](const std::string&, const SignedUrlResult&) {},
         /*erase*/ nullptr);
     SignedUrlSession urlSession(resolver, urlStore);
+    urlSession.withLog(log_);
 
     std::string resolvedUrl = url;
     int64_t signedUrlExpiresAt = 0;
@@ -1301,6 +1336,16 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
                                           CacheStrategy strategy) {
     const bool allowNetwork = (strategy != CacheStrategy::CacheOnly);
 
+    // Twelve different things can stop this resolution, and every one of them
+    // returns the same empty answer to the caller — which then reports a
+    // routine cache miss. The reason is the only way to tell "this file has no
+    // moov" from "the network is down" from "cache-only and nothing warmed".
+    const auto giveUp = [&](const char* why) -> std::optional<std::pair<int64_t, int64_t>> {
+        MC_WARN(log_, MC_LOG_EVENT_VIDEO_MOOV_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                log::reason(why));
+        return std::nullopt;
+    };
+
     // Resolve a (possibly signed) fetch URL — same index-backed policy as the
     // byte getRange (reuse a recorded non-expired signature, mint otherwise).
     const auto& resolver =
@@ -1315,10 +1360,11 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
         },
         [](const std::string&, const SignedUrlResult&) {}, nullptr);
     SignedUrlSession urlSession(resolver, urlStore);
+    urlSession.withLog(log_);
     std::string resolvedUrl = url;
     ResolvedSignedUrl signedUrl = urlSession.resolve(key);
     if (!signedUrl.url.empty()) resolvedUrl = signedUrl.url;
-    if (resolvedUrl.empty()) return std::nullopt;  // no byte source
+    if (resolvedUrl.empty()) return giveUp("no-url");  // no byte source
 
     auto blockingFill = [&](int64_t s, int64_t e) -> DownloadResult {
         std::promise<DownloadResult> p;
@@ -1339,23 +1385,23 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
     if (totalSize <= 0 ||
         !store_.getRangeMap(key).contains(0, std::min(totalSize, kProbeEnd))) {
         if (!allowNetwork) {
-            if (totalSize <= 0) return std::nullopt;  // cache-only, nothing known
+            if (totalSize <= 0) return giveUp("cache-only-unknown-size");  // cache-only, nothing known
         } else {
             DownloadResult dr = blockingFill(0, kProbeEnd);
-            if (!dr.success) return std::nullopt;
+            if (!dr.success) return giveUp("probe-failed");
             if (dr.totalSize > 0) totalSize = dr.totalSize;
         }
     }
-    if (totalSize <= 0) return std::nullopt;
+    if (totalSize <= 0) return giveUp("unknown-total-size");
 
     const int64_t headEnd = std::min(totalSize, kProbeEnd);
     if (!store_.getRangeMap(key).contains(0, headEnd)) {
-        if (!allowNetwork) return std::nullopt;
+        if (!allowNetwork) return giveUp("head-fetch-failed");
         DownloadResult dr = blockingFill(0, headEnd);
-        if (!dr.success) return std::nullopt;
+        if (!dr.success) return giveUp("head-fetch-failed");
     }
     auto head = store_.readRange(key, 0, headEnd);
-    if (!head || head->empty()) return std::nullopt;
+    if (!head || head->empty()) return giveUp("head-empty");
 
     Mp4Layout layout = detectLayout(head->data(), head->size());
     std::vector<Mp4TrackInfo> tracks;
@@ -1371,12 +1417,12 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
         const int64_t mOff = layout.moov->offset;
         const int64_t mSize = layout.moov->size;
         if (!store_.getRangeMap(key).contains(mOff, mOff + mSize)) {
-            if (!allowNetwork) return std::nullopt;
+            if (!allowNetwork) return giveUp("moov-fetch-failed");
             DownloadResult dr = blockingFill(mOff, mOff + mSize);
-            if (!dr.success) return std::nullopt;
+            if (!dr.success) return giveUp("moov-fetch-failed");
         }
         auto moov = store_.readRange(key, mOff, mOff + mSize);
-        if (!moov || moov->empty()) return std::nullopt;
+        if (!moov || moov->empty()) return giveUp("moov-fetch-failed");
         tracks = parseMoov(moov->data(), moov->size());
     } else if (layout.mdat && layout.mdat->size > 0) {
         // No moov in the head and not fast-start → infer a tail moov after mdat.
@@ -1385,12 +1431,12 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
             const int64_t mOff = mdatEnd;
             const int64_t mSize = totalSize - mdatEnd;
             if (!store_.getRangeMap(key).contains(mOff, mOff + mSize)) {
-                if (!allowNetwork) return std::nullopt;
+                if (!allowNetwork) return giveUp("tail-fetch-failed");
                 DownloadResult dr = blockingFill(mOff, mOff + mSize);
-                if (!dr.success) return std::nullopt;
+                if (!dr.success) return giveUp("tail-fetch-failed");
             }
             auto tail = store_.readRange(key, mOff, mOff + mSize);
-            if (!tail || tail->empty()) return std::nullopt;
+            if (!tail || tail->empty()) return giveUp("tail-fetch-failed");
             // The fetched range starts on the moov box boundary.
             Mp4Layout tailLayout = detectLayout(tail->data(), tail->size());
             if (tailLayout.moov && tailLayout.moov->size > 0) {
@@ -1402,7 +1448,7 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
         }
     }
 
-    if (tracks.empty()) return std::nullopt;
+    if (tracks.empty()) return giveUp("no-tracks");
 
     // seconds → bytes: proportional to the first track's duration (mirrors the
     // JS `resolveSecondsToBytes` / native `resolvePrefetchSecondsToBytes`).
@@ -1419,10 +1465,10 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
 
     const int64_t fromByte = secToByte(opts.rangeFromSec);
     int64_t toByte = secToByte(opts.rangeToSec);
-    if (fromByte < 0 || toByte < 0) return std::nullopt;
+    if (fromByte < 0 || toByte < 0) return giveUp("no-duration");
     if (toByte <= fromByte) {
         if (totalSize > fromByte) toByte = totalSize;
-        else return std::nullopt;
+        else return giveUp("seconds-out-of-range");
     }
     return std::make_pair(fromByte, toByte);
 }

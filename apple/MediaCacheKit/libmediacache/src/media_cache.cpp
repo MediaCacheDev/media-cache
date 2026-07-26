@@ -232,9 +232,15 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     }
     createdAt_ = std::chrono::steady_clock::now();
 
-    mkdirs_mc(config.basePath);
+    // Everything below assumes this exists. If it does not, the cache comes up
+    // looking healthy and then fails every single read and write.
+    if (!mkdirs_mc(config.basePath)) {
+        MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_PATH, "basePath"),
+                 log::reason("base-path-not-created"), log::code(MC_ERROR_STORAGE_ERROR));
+    }
 
     events_ = std::make_unique<EventEmitter>();
+    events_->setLog(log_);
 
     // Resolve the host-swappable backends (design §11.5): explicit C++ object >
     // type-name factory > filesystem default. `basePath` is injected into the
@@ -274,7 +280,10 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     }
     index_->load();
 
+    index_->setLog(log_);
+
     store_ = std::make_unique<RangeStore>(config.basePath + "/data", config.layout);
+    store_->setLog(log_);
     if (storageAdapter) store_->setStorageAdapter(std::move(storageAdapter));
     // Fold per-key coverage into the index record (design §6.5 / p8): the
     // RangeStore routes its coverage manifest through the CacheIndex instead of
@@ -284,6 +293,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     metadataStore_ = std::make_unique<IndexMetadataStore>(*index_);
     store_->setMetadataStore(metadataStore_.get());
     composite_ = std::make_unique<CompositeStore>(*store_);
+    composite_->setLog(log_);
     // Keep composite parents' cachedBytes synced with Layer-1 coverage on every
     // member write/evict so HLS/DASH/byte-range composites count toward the
     // eviction budget (§8.1). Touches only index_/store_, both live here.
@@ -292,6 +302,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
             onCompositeCoverageChanged(parentKey, change);
         });
     teeBuffer_ = std::make_unique<TeeBuffer>(TEE_DEFAULT_CAPACITY);
+    teeBuffer_->setLog(log_);
 
     downloads_ = std::make_unique<DownloadManager>(
         *store_, *teeBuffer_, config.http, config.maxConcurrentDownloads,
@@ -299,6 +310,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     // Lets the DownloadManager fan per-chunk progress out to the
     // EventEmitter — gated on `hasListenersFor` so it's a single hash
     // lookup when no SDK listener is attached (the common case).
+    downloads_->setLog(log_);
     downloads_->setEventEmitter(events_.get());
     downloads_->setDownloadProgressCoalescing(config.downloadProgressIntervalMs,
                                               config.downloadProgressMinBytes);
@@ -324,6 +336,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
             ecfg.storagePressure.enabled = false;
         }
         eviction_ = std::make_unique<EvictionManager>(*index_, *store_, ecfg);
+        eviction_->setLog(log_);
         // Emit reason-tagged CacheEvicted (ttl/size) as entries are reaped.
         eviction_->setEventEmitter(events_.get());
         if (ecfg.storagePressure.enabled) {
@@ -349,9 +362,11 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
 
     invalidation_ = std::make_unique<InvalidationEngine>(
         *index_, *store_, *events_);
+    invalidation_->setLog(log_);
 
     strategy_ = std::make_unique<StrategyEngine>(
         *index_, *store_, *downloads_, *eviction_, events_.get());
+    strategy_->setLog(log_);
     strategy_->setDefaultStrategy(config.defaultStrategy);
     strategy_->setDefaultTTL(config.defaultTTL);
     strategy_->setStaleIfError(config.staleIfError);
@@ -374,10 +389,12 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     }
 
     reader_ = std::make_unique<BlockingReader>(*store_, *teeBuffer_);
+    reader_->setLog(log_);
 
     metrics_ = std::make_unique<MetricsCollector>(*events_);
 
     sync_ = std::make_unique<CacheSyncEngine>(*index_, *store_, *events_);
+    sync_->setLog(log_);
     // Wire the previously-dead SyncConfig (design §9.7): reconcile once on
     // startup and/or on a periodic timer, mirroring the web `sync` config. The
     // destructor calls stopPeriodicSync().
@@ -904,6 +921,15 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
 
     auto session = std::make_shared<StreamingSession>(
         key, resolvedUrl, *store_, *downloads_, *events_, config);
+    // Sessions are the one subsystem worth correlating on its own: several can
+    // run at once on the same cache, and their records interleave.
+    {
+        static std::atomic<int64_t> sessionCounter{0};
+        const std::string sessionId =
+            "session-" + std::to_string(sessionCounter.fetch_add(1) + 1);
+        session->setLog(log_.child({log::str(MC_LOG_FIELD_SESSION_ID, sessionId),
+                                    log::str(MC_LOG_FIELD_CACHE_KEY, key)}));
+    }
 
     // Resolve the effective head-prefetch, mirroring web `cache.stream()`: a
     // per-session prefetch overrides the cache-level `VideoPrefetchDefaults`;
@@ -1115,6 +1141,7 @@ std::unique_ptr<VideoMemberStore> MediaCache::createVideoMemberStore(
     }
     auto store = std::make_unique<VideoMemberStore>(*composite_, *store_,
                                                     config_.http, config);
+    store->setLog(log_);
     // Stamp the parent entry's request defaults when its first member lands —
     // the native mirror of the web composite `onParent` hook. Capture a copy of
     // the config so the lambda owns the values independent of the store.
@@ -1431,8 +1458,15 @@ bool MediaCache::tryPrefetchAdaptiveSection(const std::string& key,
                  variant]() mutable {
         try {
             warmVideoSection(*store, url, fromSec, toSec, variant);
+        } catch (const std::exception& e) {
+            // Detached and best-effort by design: nobody is waiting on this, so
+            // without a record a prefetch that never happened looks identical
+            // to one that did.
+            MC_WARN(log_, MC_LOG_EVENT_VIDEO_PREFETCH_FAILED, log::str(MC_LOG_FIELD_URL, url),
+                    log::str(MC_LOG_FIELD_ERROR, e.what()), log::reason("warm-threw"));
         } catch (...) {
-            // best-effort prefetch — never propagate
+            MC_WARN(log_, MC_LOG_EVENT_VIDEO_PREFETCH_FAILED, log::str(MC_LOG_FIELD_URL, url),
+                    log::reason("warm-threw"));
         }
         store.reset();
         {
@@ -1466,9 +1500,11 @@ MediaCache::WarmSectionResult MediaCache::warmVideoSection(
     try {
         manifestBytes = store.fetchThrough(manifestUrl, MemberKind::Manifest);
         result.membersWarmed++;
-    } catch (const std::exception&) {
-        // Unreachable manifest → soft miss (web `null` parity): no error, zero
-        // useful members. The `manifest` member write may not have happened.
+    } catch (const std::exception& e) {
+        // Soft miss for web parity: the caller gets a result that says zero
+        // members warmed and no reason at all.
+        MC_WARN(log_, MC_LOG_EVENT_VIDEO_MEMBER_FAILED, log::str(MC_LOG_FIELD_URL, manifestUrl),
+                log::str(MC_LOG_FIELD_ERROR, e.what()), log::reason("manifest-unreachable"));
         result.membersWarmed = 0;
         return result;
     }
@@ -1497,8 +1533,12 @@ MediaCache::WarmSectionResult MediaCache::warmVideoSection(
         try {
             store.fetchThrough(url, mk, opts);
             result.membersWarmed++;
-        } catch (const std::exception&) {
-            result.membersFailed++;  // best-effort: one bad member isn't fatal
+        } catch (const std::exception& e) {
+            // One bad member is not fatal, but a warm that reports 200 warmed
+            // and 40 failed should be able to say what the 40 had in common.
+            result.membersFailed++;
+            MC_WARN(log_, MC_LOG_EVENT_VIDEO_MEMBER_FAILED, log::str(MC_LOG_FIELD_URL, url),
+                    log::str(MC_LOG_FIELD_ERROR, e.what()));
         }
     };
 
@@ -1518,7 +1558,9 @@ MediaCache::WarmSectionResult MediaCache::warmVideoSection(
             try {
                 mbytes = store.fetchThrough(mediaUrl, MemberKind::Manifest);
                 result.membersWarmed++;
-            } catch (const std::exception&) {
+            } catch (const std::exception& e) {
+                MC_WARN(log_, MC_LOG_EVENT_VIDEO_MEMBER_FAILED, log::str(MC_LOG_FIELD_URL, mediaUrl),
+                        log::str(MC_LOG_FIELD_ERROR, e.what()), log::reason("variant-manifest"));
                 result.membersFailed++;
                 return result;
             }

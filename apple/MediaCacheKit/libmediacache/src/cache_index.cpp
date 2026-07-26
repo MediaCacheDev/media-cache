@@ -387,7 +387,13 @@ void CacheIndex::refreshFromBackendLocked(const std::string& key) const {
         return;
     }
     auto j = nlohmann::json::parse(*record, nullptr, false);
-    if (j.is_discarded()) return;
+    if (j.is_discarded()) {
+        // The other realm wrote something this build cannot read. We keep our
+        // local copy and go on believing it, so the two realms quietly diverge.
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_REFRESH_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                log::reason("unparseable-record"));
+        return;
+    }
     try {
         CacheEntry fresh = jsonToEntry(j);
         // Per-chunk coherence is deferred (persistence doc §4): keep the LOCAL
@@ -399,8 +405,12 @@ void CacheIndex::refreshFromBackendLocked(const std::string& key) const {
         }
         entries_[key] = std::move(fresh);
         chunkParentsStale_ = true;
+    } catch (const std::exception& e) {
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_REFRESH_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                log::str(MC_LOG_FIELD_ERROR, e.what()), log::reason("record-rejected"));
     } catch (...) {
-        // Unparseable backend record — keep the local copy.
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_REFRESH_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                log::reason("record-rejected"));
     }
 }
 
@@ -766,7 +776,15 @@ std::vector<std::string> CacheIndex::queryEvictionCandidates(
     const IndexEvictionFilters& filters) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (queryPushdownDisabled_ || !adapter_->caps().query) return {};
+        if (!adapter_->caps().query) return {};
+        if (queryPushdownRetryAt_ > 0) {
+            if (steadyNowMs() < queryPushdownRetryAt_) return {};
+            // Cooldown elapsed — try the backend again. If it throws, the catch
+            // below suspends it for longer.
+            queryPushdownRetryAt_ = 0;
+            MC_DEBUG(log_, MC_LOG_EVENT_INDEX_PUSHDOWN_RETRY,
+                     log::i64(MC_LOG_FIELD_COUNT, queryPushdownFailures_));
+        }
     }
     // Freshness contract (§2.4): the backend must reflect every pending
     // mutation before it ranks. Delta flush — O(changed), no-op when clean.
@@ -774,12 +792,42 @@ std::vector<std::string> CacheIndex::queryEvictionCandidates(
     try {
         // No index lock held around the backend query (it may be slow); raced
         // mutations are post-filtered by the caller against the live index.
-        return adapter_->evictionCandidates(descriptor, count, filters);
+        auto candidates = adapter_->evictionCandidates(descriptor, count, filters);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            queryPushdownFailures_ = 0;  // recovered — next fault starts from the base delay
+        }
+        return candidates;
+    } catch (const std::exception& e) {
+        // Eviction still works while suspended, by ranking in memory over the
+        // whole index — slower, and on a large cache noticeably so.
+        std::lock_guard<std::mutex> lock(mutex_);
+        const int64_t forMs = suspendPushdownLocked();
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_PUSHDOWN_DISABLED, log::reason("adapter-threw"),
+                log::str(MC_LOG_FIELD_ERROR, e.what()), log::i64(MC_LOG_FIELD_DURATION_MS, forMs));
+        return {};
     } catch (...) {
         std::lock_guard<std::mutex> lock(mutex_);
-        queryPushdownDisabled_ = true;
+        const int64_t forMs = suspendPushdownLocked();
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_PUSHDOWN_DISABLED, log::reason("adapter-threw"),
+                log::i64(MC_LOG_FIELD_DURATION_MS, forMs));
         return {};
     }
+}
+
+int64_t CacheIndex::steadyNowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+int64_t CacheIndex::suspendPushdownLocked() {
+    if (queryPushdownFailures_ < 30) ++queryPushdownFailures_;  // no overflow on a long outage
+    int64_t delay = kPushdownCooldownMs;
+    for (int i = 1; i < queryPushdownFailures_ && delay < kPushdownCooldownMaxMs; ++i) delay *= 2;
+    if (delay > kPushdownCooldownMaxMs) delay = kPushdownCooldownMaxMs;
+    queryPushdownRetryAt_ = steadyNowMs() + delay;
+    return delay;
 }
 
 void CacheIndex::reconcileChunksLocked(const std::string& parentKey) {
@@ -840,7 +888,9 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
                 CacheEntry e = jsonToEntry(j);
                 if (valid.count(e.key) == 0) orphans.push_back(e.key);
             } catch (...) {
-                // Unparseable record — leave it; a fresh put will overwrite it.
+                // Left in place — a future put with the same key overwrites it.
+                // Until then it is a row nothing can read and nothing reclaims.
+                MC_WARN(log_, MC_LOG_EVENT_INDEX_RECORD_SKIPPED, log::reason("unparseable-on-snapshot"));
             }
         });
         for (const auto& k : orphans) {
@@ -984,6 +1034,8 @@ void CacheIndex::dispose() {
 
 void CacheIndex::load() {
     std::lock_guard<std::mutex> lock(mutex_);
+    const auto startedAt = std::chrono::steady_clock::now();
+    int skipped = 0;
 
     entries_.clear();
     dirtyKeys_.clear();
@@ -1014,8 +1066,12 @@ void CacheIndex::load() {
                     }
                 }
             }
-        } catch (...) {
-            // Corrupt meta — start fresh (entries come from the iterate below).
+        } catch (const std::exception& e) {
+            // Starting fresh here loses `lastActiveAt`, which is what the idle
+            // decay sweep reads — so a corrupt meta doc silently changes
+            // eviction behaviour on the next run.
+            MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::reason("index-meta"),
+                    log::str(MC_LOG_FIELD_ERROR, e.what()));
         }
     }
 
@@ -1023,14 +1079,24 @@ void CacheIndex::load() {
     // core owns parsing and derives the key from the parsed record.
     adapter_->iterate([&](std::string_view, std::string_view recordJson) {
         auto j = nlohmann::json::parse(recordJson, nullptr, false);
-        if (j.is_discarded()) return;
+        if (j.is_discarded()) {
+            // Skipping is right — one bad record must not cost the whole index
+            // — but the bytes it described are now unreachable and unaccounted,
+            // so the cache is over budget by an amount nothing can see.
+            ++skipped;
+            return;
+        }
         try {
             CacheEntry e = jsonToEntry(j);
             entries_[e.key] = std::move(e);
         } catch (...) {
-            // Skip a corrupt record rather than failing the whole load.
+            ++skipped;
         }
     });
+    if (skipped > 0) {
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_RECORD_SKIPPED, log::reason("unparseable-on-load"),
+                log::i64(MC_LOG_FIELD_COUNT, skipped));
+    }
 
     // Tier-2: reattach per-chunk rows to their parents and seed the shadow so
     // the first flush doesn't needlessly rewrite unchanged rows. A parent that
@@ -1051,6 +1117,13 @@ void CacheIndex::load() {
     }
 
     metaDirty_ = false;
+
+    MC_INFO(log_, MC_LOG_EVENT_INDEX_LOADED,
+            log::i64(MC_LOG_FIELD_ENTRY_COUNT, static_cast<int64_t>(entries_.size())),
+            log::i64(MC_LOG_FIELD_DURATION_MS,
+                     std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::steady_clock::now() - startedAt)
+                         .count()));
 }
 
 }  // namespace mediacache

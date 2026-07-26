@@ -93,8 +93,10 @@ public object LogEvents {
     public const val INDEX_REFRESH_FAILED: String = "index.refresh_failed"
     /** An unparseable index record was skipped during load or refresh. Previously silent. */
     public const val INDEX_RECORD_SKIPPED: String = "index.record_skipped"
-    /** Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation. */
+    /** Query pushdown failed and was suspended, falling back to in-memory eviction scanning. `durationMs` is how long until it is retried. Previously a silent, permanent degradation. */
     public const val INDEX_PUSHDOWN_DISABLED: String = "index.pushdown_disabled"
+    /** A pushdown cooldown elapsed and the index adapter is being asked to rank again. `count` is the number of consecutive failures so far. */
+    public const val INDEX_PUSHDOWN_RETRY: String = "index.pushdown_retry"
     /** A sync pass found an index record whose payload is missing, and dropped the record. */
     public const val INDEX_ORPHAN_DETECTED: String = "index.orphan_detected"
     /** A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone. */

@@ -513,13 +513,26 @@ std::optional<std::vector<uint8_t>> RangeStore::readRange(
     // advertises caps().mmap + a filePath). Segmented / non-mmap backends fall
     // through to the readAt-based copy path.
     if (auto mf = mapWholeLocked(key)) {
-        if (static_cast<size_t>(start + len) > mf->size()) return std::nullopt;
+        if (static_cast<size_t>(start + len) > mf->size()) {
+            // Coverage claims these bytes; the file on disk is shorter. The
+            // caller sees an ordinary miss and refetches, forever.
+            MC_WARN(log_, MC_LOG_EVENT_STORAGE_READ_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                    log::i64(MC_LOG_FIELD_RANGE_START, start),
+                    log::i64(MC_LOG_FIELD_RANGE_LENGTH, len),
+                    log::i64(MC_LOG_FIELD_TOTAL_BYTES, static_cast<int64_t>(mf->size())),
+                    log::reason("coverage-exceeds-file"));
+            return std::nullopt;
+        }
         return std::vector<uint8_t>(mf->data() + start, mf->data() + start + len);
     }
 
     std::vector<uint8_t> out(static_cast<size_t>(len));
-    if (readViaAdapter(key, segSize, start, end, out.data()) != len)
+    if (readViaAdapter(key, segSize, start, end, out.data()) != len) {
+        MC_WARN(log_, MC_LOG_EVENT_STORAGE_READ_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                log::i64(MC_LOG_FIELD_RANGE_START, start),
+                log::i64(MC_LOG_FIELD_RANGE_LENGTH, len), log::reason("short-read"));
         return std::nullopt;
+    }
     return out;
 }
 
@@ -594,6 +607,13 @@ RangeStore::PartialRead RangeStore::readAvailable(
                            result.data.data() + prev)
             != overlapEnd - overlapStart) {
             result.data.resize(prev);  // drop the partial read
+            // The gap is invisible in the result: the caller gets fewer covered
+            // ranges than the coverage map promised, and a player reading them
+            // hears silence where these bytes should be.
+            MC_WARN(log_, MC_LOG_EVENT_VIDEO_GAP_SERVED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                    log::i64(MC_LOG_FIELD_RANGE_START, overlapStart),
+                    log::i64(MC_LOG_FIELD_RANGE_LENGTH, overlapEnd - overlapStart),
+                    log::reason("range-read-failed"));
             continue;
         }
         result.coveredRanges.push_back(ByteRange{overlapStart, overlapEnd});
@@ -857,6 +877,14 @@ void RangeStore::setFilename(const std::string& key, const std::string& filename
     std::filesystem::remove(newPath, ec);
     ec.clear();
     std::filesystem::rename(oldPath, newPath, ec);
+    if (ec) {
+        // The store now believes the payload lives at newPath. It does not, so
+        // every later read for this key misses on a file that is right there.
+        MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                 log::str(MC_LOG_FIELD_PATH, newPath.filename().string()),
+                 log::reason("rename-failed"), log::str(MC_LOG_FIELD_ERROR, ec.message()),
+                 log::code(MC_ERROR_STORAGE_ERROR));
+    }
 }
 
 std::string RangeStore::getFilename(const std::string& key) const {
@@ -1015,7 +1043,13 @@ void RangeStore::loadIndexLocked(const std::string& key) {
                         std::istreambuf_iterator<char>());
 
     auto j = nlohmann::json::parse(content, nullptr, false);
-    if (j.is_discarded()) return;
+    if (j.is_discarded()) {
+        // Coverage lost, bytes still on disk: the key reads as completely
+        // uncached and gets downloaded again over the top of itself.
+        MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                log::reason("coverage-manifest"));
+        return;
+    }
 
     if (j.contains("ranges")) {
         indices_[key] = RangeMap::fromJSON(j["ranges"].dump());

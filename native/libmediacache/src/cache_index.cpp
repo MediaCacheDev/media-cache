@@ -776,7 +776,15 @@ std::vector<std::string> CacheIndex::queryEvictionCandidates(
     const IndexEvictionFilters& filters) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (queryPushdownDisabled_ || !adapter_->caps().query) return {};
+        if (!adapter_->caps().query) return {};
+        if (queryPushdownRetryAt_ > 0) {
+            if (steadyNowMs() < queryPushdownRetryAt_) return {};
+            // Cooldown elapsed — try the backend again. If it throws, the catch
+            // below suspends it for longer.
+            queryPushdownRetryAt_ = 0;
+            MC_DEBUG(log_, MC_LOG_EVENT_INDEX_PUSHDOWN_RETRY,
+                     log::i64(MC_LOG_FIELD_COUNT, queryPushdownFailures_));
+        }
     }
     // Freshness contract (§2.4): the backend must reflect every pending
     // mutation before it ranks. Delta flush — O(changed), no-op when clean.
@@ -784,22 +792,42 @@ std::vector<std::string> CacheIndex::queryEvictionCandidates(
     try {
         // No index lock held around the backend query (it may be slow); raced
         // mutations are post-filtered by the caller against the live index.
-        return adapter_->evictionCandidates(descriptor, count, filters);
+        auto candidates = adapter_->evictionCandidates(descriptor, count, filters);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            queryPushdownFailures_ = 0;  // recovered — next fault starts from the base delay
+        }
+        return candidates;
     } catch (const std::exception& e) {
-        // Latched off for the life of the process: from here on eviction ranks
-        // in memory over the whole index instead of asking the backend. That is
-        // a large, permanent behaviour change from a single throw.
+        // Eviction still works while suspended, by ranking in memory over the
+        // whole index — slower, and on a large cache noticeably so.
         std::lock_guard<std::mutex> lock(mutex_);
-        queryPushdownDisabled_ = true;
+        const int64_t forMs = suspendPushdownLocked();
         MC_WARN(log_, MC_LOG_EVENT_INDEX_PUSHDOWN_DISABLED, log::reason("adapter-threw"),
-                log::str(MC_LOG_FIELD_ERROR, e.what()));
+                log::str(MC_LOG_FIELD_ERROR, e.what()), log::i64(MC_LOG_FIELD_DURATION_MS, forMs));
         return {};
     } catch (...) {
         std::lock_guard<std::mutex> lock(mutex_);
-        queryPushdownDisabled_ = true;
-        MC_WARN(log_, MC_LOG_EVENT_INDEX_PUSHDOWN_DISABLED, log::reason("adapter-threw"));
+        const int64_t forMs = suspendPushdownLocked();
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_PUSHDOWN_DISABLED, log::reason("adapter-threw"),
+                log::i64(MC_LOG_FIELD_DURATION_MS, forMs));
         return {};
     }
+}
+
+int64_t CacheIndex::steadyNowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+int64_t CacheIndex::suspendPushdownLocked() {
+    if (queryPushdownFailures_ < 30) ++queryPushdownFailures_;  // no overflow on a long outage
+    int64_t delay = kPushdownCooldownMs;
+    for (int i = 1; i < queryPushdownFailures_ && delay < kPushdownCooldownMaxMs; ++i) delay *= 2;
+    if (delay > kPushdownCooldownMaxMs) delay = kPushdownCooldownMaxMs;
+    queryPushdownRetryAt_ = steadyNowMs() + delay;
+    return delay;
 }
 
 void CacheIndex::reconcileChunksLocked(const std::string& parentKey) {

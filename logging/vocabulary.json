@@ -305,8 +305,15 @@
       "name": "index.pushdown_disabled",
       "level": "warn",
       "fields": ["reason"],
-      "optional": ["error"],
-      "doc": "Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation."
+      "optional": ["error", "durationMs"],
+      "doc": "Query pushdown failed and was suspended, falling back to in-memory eviction scanning. `durationMs` is how long until it is retried. Previously a silent, permanent degradation."
+    },
+    {
+      "name": "index.pushdown_retry",
+      "level": "debug",
+      "fields": [],
+      "optional": ["count"],
+      "doc": "A pushdown cooldown elapsed and the index adapter is being asked to rank again. `count` is the number of consecutive failures so far."
     },
     {
       "name": "index.orphan_detected",

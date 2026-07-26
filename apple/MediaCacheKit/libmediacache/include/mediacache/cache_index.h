@@ -1,5 +1,6 @@
 #pragma once
 #include "retry_policy.h"
+#include "logging.h"
 #include "index_adapter.h"
 #include <string>
 #include <vector>
@@ -169,6 +170,16 @@ struct CacheEntry {
 
 class CacheIndex {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) {
+        log_ = std::move(log);
+        if (adapter_) adapter_->attachLog(log_);
+    }
     /**
      * Construct over the default filesystem index adapter rooted at
      * `indexFilePath` (one JSON file per entry under `<dir>/entries/` + a meta
@@ -280,6 +291,8 @@ public:
         const IndexEvictionFilters& filters);
 
 private:
+
+    log::Logger log_;
     std::shared_ptr<IIndexAdapter> adapter_;
     mutable std::mutex mutex_;
     // `mutable`: read-through refresh (a logically-const read) reconciles the
@@ -320,8 +333,20 @@ private:
     // plus load() and read-through adoption.
     mutable bool chunkParentsStale_ = true;
     mutable bool chunkParentsCached_ = false;
-    // Latched on after an adapter evictionCandidates throw (fail-safe).
-    bool queryPushdownDisabled_ = false;
+    // Pushdown suspension after an adapter evictionCandidates throw. Suspended
+    // rather than latched: a locked database file or a single I/O fault should
+    // not cost backend-ranked eviction for the life of the process, but nor
+    // should a genuinely broken backend be asked again on every sweep. Doubles
+    // per consecutive failure, capped, and resets on the first success.
+    int64_t queryPushdownRetryAt_ = 0;   // steady-clock ms; 0 = pushdown live
+    int queryPushdownFailures_ = 0;
+    static constexpr int64_t kPushdownCooldownMs = 60'000;
+    static constexpr int64_t kPushdownCooldownMaxMs = 30 * 60'000;
+
+    /// Milliseconds on the steady clock, for the pushdown cooldown only.
+    static int64_t steadyNowMs();
+    /// Suspends pushdown with the next backoff step. Caller holds `mutex_`.
+    int64_t suspendPushdownLocked();
 
     // ── Tier-2 granular chunk rows (design §9.4) ────────────────────────
     // Mirror of adapter_->caps().granularChunks, captured at construction. When

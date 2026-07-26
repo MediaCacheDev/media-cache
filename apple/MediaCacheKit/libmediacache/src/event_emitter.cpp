@@ -81,11 +81,22 @@ void EventEmitter::emit(const CacheEvent& event) {
         }
     }
     for (const auto& fn : snapshot) {
+        // One bad listener must not block the rest, nor unwind into the worker
+        // thread that emitted. But a listener that throws is an app bug that
+        // used to leave no trace on any channel — its events simply stopped
+        // arriving.
         try {
             fn(event);
+        } catch (const std::exception& e) {
+            MC_ERROR(log_, MC_LOG_EVENT_LISTENER_THREW,
+                     log::str(MC_LOG_FIELD_EVENT, eventTypeName(event.type)),
+                     log::str(MC_LOG_FIELD_CACHE_KEY, event.key),
+                     log::str(MC_LOG_FIELD_ERROR, e.what()));
         } catch (...) {
-            // Swallow — one bad listener must not block the rest. Mirror of
-            // the JS emitter's `try { listener(event) } catch { log }` path.
+            MC_ERROR(log_, MC_LOG_EVENT_LISTENER_THREW,
+                     log::str(MC_LOG_FIELD_EVENT, eventTypeName(event.type)),
+                     log::str(MC_LOG_FIELD_CACHE_KEY, event.key),
+                     log::reason("unknown-exception"));
         }
     }
 }

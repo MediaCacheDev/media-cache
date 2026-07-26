@@ -1,5 +1,6 @@
 #pragma once
 #include "cache_index.h"
+#include "logging.h"
 #include "event_emitter.h"
 #include <string>
 #include <vector>
@@ -28,6 +29,13 @@ struct SyncConfig {
 
 class CacheSyncEngine {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) { log_ = std::move(log); }
     CacheSyncEngine(CacheIndex& index, RangeStore& store, EventEmitter& events);
     ~CacheSyncEngine();
 
@@ -36,6 +44,8 @@ public:
     void stopPeriodicSync();
 
 private:
+
+    log::Logger log_;
     CacheIndex& index_;
     RangeStore& store_;
     EventEmitter& events_;

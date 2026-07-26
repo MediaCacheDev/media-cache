@@ -1,6 +1,7 @@
 #include <mediacache/cache_sync.h>
 #include <mediacache/range_store.h>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <unordered_set>
@@ -17,6 +18,7 @@ CacheSyncEngine::~CacheSyncEngine() {
 
 SyncResult CacheSyncEngine::sync(bool removeOrphans) {
     SyncResult result;
+    const auto startedAt = std::chrono::steady_clock::now();
 
     auto entries = index_.getAll();
     fs::path baseDir = store_.getBaseDir();
@@ -109,6 +111,14 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans) {
             fs::remove_all(dir, rmEc);
             if (!rmEc) {
                 result.removedOrphanedFiles++;
+            } else {
+                // Sync reports success and the caller believes the disk is
+                // clean, but these bytes now belong to no index entry and no
+                // future sweep will look at them again.
+                MC_WARN(log_, MC_LOG_EVENT_STORAGE_DELETE_FAILED,
+                        log::str(MC_LOG_FIELD_PATH, dir.filename().string()),
+                        log::reason("orphan-dir-not-removed"),
+                        log::str(MC_LOG_FIELD_ERROR, rmEc.message()));
             }
         }
     }
@@ -126,6 +136,19 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans) {
         orphanEvent.key = orphanFile;
         events_.emit(orphanEvent);
     }
+
+    // One record for the whole pass. The per-entry orphan records are debug
+    // (see StrategyEngine::hasCachedDataOrSelfHeal) precisely so that this
+    // summary is the thing a default-level log shows.
+    MC_INFO(log_, MC_LOG_EVENT_INDEX_SYNC_COMPLETED,
+            log::i64(MC_LOG_FIELD_DURATION_MS,
+                     std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::steady_clock::now() - startedAt)
+                         .count()),
+            log::i64(MC_LOG_FIELD_ORPHANS_REMOVED,
+                     static_cast<int64_t>(result.orphanedEntries.size() +
+                                          result.orphanedFiles.size())),
+            log::i64(MC_LOG_FIELD_ENTRY_COUNT, static_cast<int64_t>(entries.size())));
 
     // Emit sync completed summary
     CacheEvent completeEvent{};

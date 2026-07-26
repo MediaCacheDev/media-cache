@@ -1,5 +1,6 @@
 #pragma once
 #include "composite_store.h"
+#include "logging.h"
 #include "range_store.h"
 #include "signed_url_session.h"
 #include "platform_http.h"
@@ -118,6 +119,17 @@ struct VideoMemberStoreConfig {
 
 class VideoMemberStore {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) {
+        log_ = std::move(log);
+        urlStore_.setLog(log_);
+        urlSession_.withLog(log_);
+    }
     VideoMemberStore(CompositeStore& composite, RangeStore& store,
                      std::shared_ptr<PlatformHttp> http,
                      VideoMemberStoreConfig config);
@@ -189,6 +201,8 @@ public:
     }
 
 private:
+
+    log::Logger log_;
     // Sidecar-backed signed-URL store: a lazily-hydrated in-memory map written
     // through to `${parentKey}:signed-urls` (via RangeStore::metadataPath), with
     // the same JSON shape as the web sidecar. Transient (memory-only) until a
@@ -199,8 +213,10 @@ private:
         std::optional<SignedUrlResult> load(const std::string& id) override;
         void save(const std::string& id, const SignedUrlResult& record) override;
         void erase(const std::string& id) override;
+        void setLog(const log::Logger& log) { log_ = log; }
 
     private:
+        log::Logger log_;
         RangeStore& store_;
         const std::string& parentKey_;
         std::unordered_map<std::string, SignedUrlResult> map_;

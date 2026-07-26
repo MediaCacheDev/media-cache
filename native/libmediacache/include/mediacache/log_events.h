@@ -116,8 +116,10 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_INDEX_REFRESH_FAILED "index.refresh_failed"
 /* An unparseable index record was skipped during load or refresh. Previously silent. */
 #define MC_LOG_EVENT_INDEX_RECORD_SKIPPED "index.record_skipped"
-/* Query pushdown failed and was disabled, falling back to in-memory eviction scanning. Previously a silent degradation. */
+/* Query pushdown failed and was suspended, falling back to in-memory eviction scanning. `durationMs` is how long until it is retried. Previously a silent, permanent degradation. */
 #define MC_LOG_EVENT_INDEX_PUSHDOWN_DISABLED "index.pushdown_disabled"
+/* A pushdown cooldown elapsed and the index adapter is being asked to rank again. `count` is the number of consecutive failures so far. */
+#define MC_LOG_EVENT_INDEX_PUSHDOWN_RETRY "index.pushdown_retry"
 /* A sync pass found an index record whose payload is missing, and dropped the record. */
 #define MC_LOG_EVENT_INDEX_ORPHAN_DETECTED "index.orphan_detected"
 /* A storage/index reconciliation pass failed. The cache keeps serving from the index it already has, which may still name payloads that are gone. */

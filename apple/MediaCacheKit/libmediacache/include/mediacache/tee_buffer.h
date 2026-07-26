@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include "logging.h"
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -37,6 +38,13 @@ inline size_t computeTeeCapacity(int64_t totalSize, double durationMs,
 // defaultCapacity is used for keys that have not been explicitly resized.
 class TeeBuffer {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) { log_ = std::move(log); }
     explicit TeeBuffer(size_t defaultCapacity = TEE_DEFAULT_CAPACITY);
 
     /// Change the capacity for a specific key.
@@ -71,6 +79,8 @@ public:
     size_t capacityForKey(const std::string& key) const;
 
 private:
+
+    log::Logger log_;
     struct KeyBuffer {
         std::vector<uint8_t> data;
         size_t  capacity = 0;  // per-key capacity (0 = use default)
