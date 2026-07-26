@@ -1,5 +1,6 @@
 #pragma once
 #include "range_store.h"
+#include "logging.h"
 #include "download_manager.h"
 #include "mp4_parser.h"
 #include "event_emitter.h"
@@ -68,6 +69,13 @@ struct StreamingConfig {
 
 class StreamingSession : public std::enable_shared_from_this<StreamingSession> {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) { log_ = std::move(log); }
     StreamingSession(const std::string& key, const std::string& url,
                      RangeStore& store, DownloadManager& downloads,
                      EventEmitter& events, StreamingConfig config = {});
@@ -117,6 +125,8 @@ public:
     void setSupportsRanges(bool supports);
 
 private:
+
+    log::Logger log_;
     // Seconds-prefetch continuation steps (run on download-worker threads).
     // `keepAlive` is an opaque completion guard captured through every async
     // hop so it (and any detached-session strong ref it releases) survives

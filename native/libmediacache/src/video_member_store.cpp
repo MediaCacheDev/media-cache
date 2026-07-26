@@ -22,6 +22,12 @@ void VideoMemberStore::SidecarSignedUrlStore::hydrate() {
     auto content = store_.readMetadata(parentKey_, kSignedUrlsSidecar);
     if (content) {
         auto j = nlohmann::json::parse(*content, nullptr, false);
+        if (j.is_discarded()) {
+            // Every member URL has to be re-signed from scratch, which is a
+            // burst of resolver calls with no obvious cause.
+            MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::str(MC_LOG_FIELD_CACHE_KEY, parentKey_),
+                    log::reason("signed-url-sidecar"));
+        }
         if (!j.is_discarded() && j.is_object()) {
             for (auto& [id, rec] : j.items()) {
                 SignedUrlResult r;
@@ -167,7 +173,14 @@ std::vector<uint8_t> VideoMemberStore::fetchThrough(
     const std::string& url, MemberKind kind, const MemberFetchOptions& opts) {
     if (shouldReadCache_) {
         auto cached = readRaw(url, opts.range);
-        if (cached.has_value()) return *cached;
+        if (cached.has_value()) {
+            // Per HLS/DASH segment during playback — a few per second at most,
+            // but enough that it belongs at debug rather than info.
+            MC_DEBUG(log_, MC_LOG_EVENT_VIDEO_SEGMENT_SERVED, log::str(MC_LOG_FIELD_URL, url),
+                     log::i64(MC_LOG_FIELD_BYTES, static_cast<int64_t>(cached->size())),
+                     log::reason("cache"));
+            return *cached;
+        }
         if (config_.strategy == CacheStrategy::CacheOnly) {
             throw MemberHttpError(0, "cache-only: \"" + url + "\" not cached");
         }
@@ -180,7 +193,17 @@ std::vector<uint8_t> VideoMemberStore::fetchThrough(
     } catch (...) {
         if (config_.strategy == CacheStrategy::NetworkFirst) {
             auto fallback = readRaw(url, opts.range);
-            if (fallback.has_value()) return *fallback;
+            if (fallback.has_value()) {
+                // Playback continues from cached bytes and the network failure
+                // disappears — which is the point, but it also means nobody
+                // notices the origin has been down for an hour.
+                MC_WARN(log_, MC_LOG_EVENT_CACHE_STALE_SERVED,
+                        log::str(MC_LOG_FIELD_CACHE_KEY, parentKey_),
+                        log::str(MC_LOG_FIELD_URL, url), log::i64(MC_LOG_FIELD_AGE_MS, 0),
+                        log::i64(MC_LOG_FIELD_BYTES, static_cast<int64_t>(fallback->size())),
+                        log::reason("network-first-fallback"));
+                return *fallback;
+            }
         }
         throw;
     }
@@ -195,6 +218,9 @@ std::vector<uint8_t> VideoMemberStore::networkFetch(
         // mid-playback: re-resolve once and retry — mirrors the web
         // VideoMemberStore.networkFetch (retries once when a resolver exists).
         if (urlSession_.active() && (err.status == 401 || err.status == 403)) {
+            MC_WARN(log_, MC_LOG_EVENT_SIGNED_URL_EXPIRED, log::str(MC_LOG_FIELD_URL, url),
+                    log::i64(MC_LOG_FIELD_HTTP_STATUS, err.status),
+                    log::reason("member-signature-rejected"));
             invalidateSignedUrl(url);
             return fetchOnce(url, opts, /*forceRefresh=*/true);
         }

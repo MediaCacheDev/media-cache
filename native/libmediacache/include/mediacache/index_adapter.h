@@ -1,5 +1,6 @@
 #pragma once
 #include "scalar_config.h"
+#include "logging.h"
 #include <string>
 #include <string_view>
 #include <optional>
@@ -55,6 +56,14 @@ struct IndexEvictionFilters {
  */
 struct IIndexAdapter {
     virtual ~IIndexAdapter() = default;
+
+    /**
+     * Optionally receives the owning cache's logger. Adapters are built by the
+     * app and handed to the cache, so they cannot ask for one; the cache offers
+     * it here instead. Default no-op, so an adapter written before this existed
+     * — or used standalone — is unaffected and stays silent.
+     */
+    virtual void attachLog(const log::Logger&) {}
 
     /// Read one entry's serialized record, or nullopt if absent.
     virtual std::optional<std::string> getEntry(std::string_view key) = 0;
@@ -142,8 +151,10 @@ public:
     void iterate(const std::function<void(std::string_view, std::string_view)>& fn) override;
     std::optional<std::string> getMeta() override;
     void putMeta(std::string_view json) override;
+    void attachLog(const log::Logger& log) override { log_ = log; }
 
 private:
+    log::Logger log_;
     std::string indexFilePath_;
     std::filesystem::path entriesDir() const;
     std::filesystem::path entryPath(std::string_view key) const;

@@ -1,5 +1,6 @@
 #pragma once
 #include "range_store.h"
+#include "logging.h"
 #include "tee_buffer.h"
 #include "platform_http.h"
 #include "retry_policy.h"
@@ -81,6 +82,13 @@ using CompletionCallback = std::function<void(const DownloadResult&)>;
 
 class DownloadManager {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) { log_ = std::move(log); }
     /**
      * Internal safety ceiling applied when the caller passes `maxConcurrent <= 0`
      * ("unlimited"). Worker threads are pre-spawned, so an unbounded value would
@@ -181,6 +189,8 @@ public:
     void clearProgressCadence(const std::string& key);
 
 private:
+
+    log::Logger log_;
     struct QueueEntry {
         DownloadRequest request;
         ProgressCallback onProgress;

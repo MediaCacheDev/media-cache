@@ -1,5 +1,6 @@
 #pragma once
 #include "range_store.h"
+#include "logging.h"
 #include <string>
 #include <vector>
 #include <optional>
@@ -75,6 +76,13 @@ struct CoverageChange {
  */
 class CompositeStore {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) { log_ = std::move(log); }
     explicit CompositeStore(RangeStore& store);
 
     /**
@@ -122,6 +130,8 @@ public:
     }
 
 private:
+
+    log::Logger log_;
     RangeStore& store_;
     std::function<void(const std::string&, const CoverageChange&)> onCoverageChanged_;
 

@@ -101,6 +101,9 @@ static constexpr int kEvictionBatch = 10;
 
 int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
     int count = 0;
+    const auto startedAt = std::chrono::steady_clock::now();
+    const int64_t sizeBefore = index_.getTotalCachedSize();
+    int vetoed = 0;
     while (index_.getTotalCachedSize() > targetSize) {
         // Side map: synthetic candidate key → the packed chunk it stands for, so
         // a chosen synthetic candidate can be resolved back to (parent, offset,
@@ -245,7 +248,12 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
             // (e.g. pinned-via-user-logic, currently-in-use by the app).
             if (plugins_ && !plugins_->empty()) {
                 PluginContext pctx{entry->url, key, nullptr};
-                if (!plugins_->runCacheWillEvict(pctx, key)) continue;
+                if (!plugins_->runCacheWillEvict(pctx, key)) {
+                    ++vetoed;
+                    MC_DEBUG(log_, MC_LOG_EVENT_EVICTION_VETOED,
+                             log::str(MC_LOG_FIELD_CACHE_KEY, key), log::reason("plugin"));
+                    continue;
+                }
             }
 
             if (!entry->parentKey.empty()) {
@@ -302,6 +310,29 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
             if (index_.getTotalCachedSize() <= targetSize) break;
         }
         if (!evictedAny) break;
+    }
+
+    const int64_t sizeAfter = index_.getTotalCachedSize();
+    const int64_t freed = sizeBefore - sizeAfter;
+    if (count > 0 || vetoed > 0) {
+        MC_DEBUG(log_, MC_LOG_EVENT_EVICTION_RUN, log::i64(MC_LOG_FIELD_FREED_BYTES, freed),
+                 log::i64(MC_LOG_FIELD_COUNT, count),
+                 log::i64(MC_LOG_FIELD_DURATION_MS,
+                          std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now() - startedAt)
+                              .count()),
+                 log::reason(reason ? reason : "size"));
+    }
+    // Over budget with nothing left to take. Every subsequent write pushes the
+    // cache further past its limit, and the only symptom is disk use that never
+    // comes down — the record naming the cause is the difference between an
+    // afternoon of guessing and a one-line answer.
+    if (sizeAfter > targetSize) {
+        MC_WARN(log_, MC_LOG_EVENT_EVICTION_BLOCKED,
+                log::reason(vetoed > 0 ? "all-candidates-vetoed" : "no-candidates"),
+                log::i64(MC_LOG_FIELD_TOTAL_BYTES, sizeAfter),
+                log::i64(MC_LOG_FIELD_MAX_SIZE_BYTES, targetSize),
+                log::i64(MC_LOG_FIELD_COUNT, vetoed));
     }
     return count;
 }
@@ -467,6 +498,14 @@ int64_t EvictionManager::checkStoragePressure(int64_t deviceFreeBytes,
     // debounced write-back could lose the trim on a subsequent hard kill and
     // leave the index claiming files that are gone.
     if (evictedBytes > 0) index_.persist();
+
+    // The device is low on space and the cache just gave some back. This is
+    // the one eviction the app itself may need to know about, because entries
+    // it thought were warm are gone for a reason unrelated to its own budget.
+    MC_WARN(log_, MC_LOG_EVENT_STORAGE_PRESSURE, log::i64(MC_LOG_FIELD_FREE_BYTES, deviceFreeBytes),
+            log::i64(MC_LOG_FIELD_THRESHOLD_BYTES, sp.thresholdBytes),
+            log::i64(MC_LOG_FIELD_FREED_BYTES, evictedBytes),
+            log::reason(signalled ? "os-signal" : "threshold"));
     return evictedBytes;
 }
 

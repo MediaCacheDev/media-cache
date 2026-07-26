@@ -63,6 +63,11 @@ void StreamingSession::requestRange(int64_t start, int64_t end) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (aborted_) return;
     if (config_.cacheStrategy == CacheStrategy::CacheOnly) return;
+    // Once per seek or window extension — a handful per minute of playback in
+    // the normal case, far more while someone scrubs, so trace.
+    MC_TRACE(log_, MC_LOG_EVENT_VIDEO_WINDOW_EXTENDED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
+             log::i64(MC_LOG_FIELD_RANGE_START, start),
+             log::i64(MC_LOG_FIELD_RANGE_LENGTH, end > start ? end - start : 0));
     downloads_.clearCancel(key_);
     if (end > start) {
         downloads_.downloadMissing(key_, url_, start, end,
@@ -176,7 +181,16 @@ void StreamingSession::startPrefetch(int64_t prefetchBytes, int64_t prefetchSeco
         key_, url_, 0, probeEnd, DownloadPriority::High, nullptr,
         [weak, prefetchSeconds, guard](const DownloadResult& res) {
             auto self = weak.lock();
-            if (!self || !res.success) return;
+            if (!self) return;
+            if (!res.success) {
+                // The session stays alive and playable — it simply never warms
+                // anything, so the first seconds of playback buffer as if no
+                // cache were configured at all.
+                MC_WARN(self->log_, MC_LOG_EVENT_VIDEO_PREFETCH_FAILED,
+                        log::reason("head-probe-failed"),
+                        log::str(MC_LOG_FIELD_ERROR, res.errorMessage));
+                return;
+            }
             self->onHeadProbed(prefetchSeconds, res.totalSize, guard);
         },
         config_.requestOptions.headers, config_.requestOptions.retry);
@@ -191,7 +205,11 @@ void StreamingSession::onHeadProbed(int64_t prefetchSeconds, int64_t totalSize,
     }
     const int64_t probeEnd = std::max<int64_t>(config_.probeSize, 64 * 1024);
     auto head = store_.readRange(key_, 0, probeEnd);
-    if (!head || head->size() < 8) return;
+    if (!head || head->size() < 8) {
+        MC_WARN(log_, MC_LOG_EVENT_VIDEO_MOOV_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
+                log::reason("head-unreadable"));
+        return;
+    }
 
     Mp4Layout layout = detectLayout(head->data(), head->size());
 
@@ -235,10 +253,22 @@ void StreamingSession::fetchMoovRange(int64_t prefetchSeconds, int64_t start, in
             // The fetched range starts on a box boundary, so detectLayout finds
             // moov within it (offset relative to the buffer).
             Mp4Layout layout = detectLayout(buf->data(), buf->size());
-            if (!layout.moov.has_value()) return;
+            if (!layout.moov.has_value()) {
+                // Without a moov there is no duration, so seconds-based warming
+                // and seek-by-time quietly stop working for this file.
+                MC_WARN(self->log_, MC_LOG_EVENT_VIDEO_MOOV_FAILED,
+                        log::str(MC_LOG_FIELD_CACHE_KEY, self->key_),
+                        log::reason("no-moov-in-tail"));
+                return;
+            }
             const int64_t mOff = layout.moov->offset;
             const int64_t mSize = layout.moov->size;
-            if (mSize <= 0 || mOff + mSize > static_cast<int64_t>(buf->size())) return;
+            if (mSize <= 0 || mOff + mSize > static_cast<int64_t>(buf->size())) {
+                MC_WARN(self->log_, MC_LOG_EVENT_VIDEO_MOOV_FAILED,
+                        log::str(MC_LOG_FIELD_CACHE_KEY, self->key_),
+                        log::i64(MC_LOG_FIELD_BYTES, mSize), log::reason("moov-truncated"));
+                return;
+            }
             self->applyTracksAndWarm(
                 prefetchSeconds,
                 parseMoov(buf->data() + mOff, static_cast<size_t>(mSize)));
@@ -255,6 +285,13 @@ void StreamingSession::applyTracksAndWarm(int64_t prefetchSeconds,
             tracks_ = std::move(tracks);
             probed_ = true;
         }
+    }
+    if (probed_) {
+        MC_DEBUG(log_, MC_LOG_EVENT_VIDEO_MOOV_RESOLVED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
+                 log::i64(MC_LOG_FIELD_TOTAL_BYTES, totalSize_));
+    } else {
+        MC_WARN(log_, MC_LOG_EVENT_VIDEO_MOOV_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
+                log::reason("no-tracks-parsed"));
     }
     // Keyframe-aware warm of the first N seconds, reusing the seek path.
     requestForTime(0, static_cast<double>(prefetchSeconds) * 1000.0);
@@ -280,6 +317,8 @@ void StreamingSession::abort() {
     std::lock_guard<std::mutex> lock(mutex_);
     aborted_ = true;
     downloads_.cancel(key_);
+    MC_DEBUG(log_, MC_LOG_EVENT_VIDEO_SESSION_CLOSED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
+             log::reason("aborted"));
 }
 
 void StreamingSession::playerIdle() {

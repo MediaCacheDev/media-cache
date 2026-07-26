@@ -1,5 +1,6 @@
 #pragma once
 #include "range_map.h"  // ByteRange
+#include "logging.h"
 #include <string>
 #include <functional>
 #include <unordered_map>
@@ -30,6 +31,31 @@ enum class EventType {
     EntryRevalidated,   // 16
     CacheProgress       // 17 — streamed bytes/ranges grew for a key (gated + coalesced)
 };
+
+/** Event names as they appear in the `event` field of a log record. */
+inline const char* eventTypeName(EventType type) {
+    switch (type) {
+        case EventType::MediaRequested: return "mediaRequested";
+        case EventType::DownloadStarted: return "downloadStarted";
+        case EventType::DownloadProgress: return "downloadProgress";
+        case EventType::DownloadCompleted: return "downloadCompleted";
+        case EventType::DownloadFailed: return "downloadFailed";
+        case EventType::DownloadCancelled: return "downloadCancelled";
+        case EventType::CacheHit: return "cacheHit";
+        case EventType::CacheMiss: return "cacheMiss";
+        case EventType::CacheStored: return "cacheStored";
+        case EventType::CacheEvicted: return "cacheEvicted";
+        case EventType::CacheExpired: return "cacheExpired";
+        case EventType::CacheInvalidated: return "cacheInvalidated";
+        case EventType::CacheCleared: return "cacheCleared";
+        case EventType::CacheSyncOrphaned: return "cacheSyncOrphaned";
+        case EventType::CacheSyncCompleted: return "cacheSyncCompleted";
+        case EventType::Error: return "error";
+        case EventType::EntryRevalidated: return "entryRevalidated";
+        case EventType::CacheProgress: return "cacheProgress";
+    }
+    return "unknown";
+}
 
 struct CacheEvent {
     EventType type;
@@ -73,6 +99,13 @@ using EventListener = std::function<void(const CacheEvent&)>;
  */
 class EventEmitter {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) { log_ = std::move(log); }
     /**
      * Subscribe to all events of the given type, regardless of cache key.
      * Returns an idempotent unsubscribe handle.
@@ -126,6 +159,8 @@ public:
     int listenerCount(EventType type, const std::string& key) const;
 
 private:
+
+    log::Logger log_;
     using ListenerId = uint64_t;
     struct Slot { ListenerId id; EventListener fn; };
 

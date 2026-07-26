@@ -1,5 +1,6 @@
 #pragma once
 #include "cache_index.h"
+#include "logging.h"
 #include "download_manager.h"
 #include "event_emitter.h"
 #include "retry_policy.h"
@@ -146,6 +147,13 @@ struct PrefetchItem {
 
 class StrategyEngine {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) { log_ = std::move(log); }
     StrategyEngine(CacheIndex& index, RangeStore& store,
                    DownloadManager& downloads, EvictionManager& eviction,
                    EventEmitter* events = nullptr);
@@ -229,6 +237,14 @@ public:
     void setPluginRegistry(CachePluginRegistry* plugins);
 
 private:
+
+    log::Logger log_;
+
+    /// Emits the CacheHit/CacheMiss event and its log record together, so the
+    /// two channels can never drift apart.
+    void reportHit(const std::string& key, int64_t bytes,
+                   std::chrono::steady_clock::time_point startedAt);
+    void reportMiss(const std::string& key);
     CacheIndex& index_;
     RangeStore& store_;
     DownloadManager& downloads_;

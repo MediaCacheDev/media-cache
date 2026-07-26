@@ -1,4 +1,5 @@
 #pragma once
+#include "logging.h"
 #include "strategy_engine.h"  // SignedUrlResult, SignedUrlResolver
 #include <functional>
 #include <optional>
@@ -73,6 +74,13 @@ public:
     SignedUrlSession(SignedUrlResolver resolver, SignedUrlStore& store)
         : resolver_(std::move(resolver)), store_(store) {}
 
+    /** Sessions are short-lived and built per request, so they are handed the
+     *  caller's logger rather than owning one. */
+    SignedUrlSession& withLog(const log::Logger& log) {
+        log_ = log;
+        return *this;
+    }
+
     /** True when a resolver is configured (otherwise `resolve` is a no-op). */
     bool active() const { return static_cast<bool>(resolver_); }
 
@@ -100,6 +108,7 @@ public:
 private:
     SignedUrlResolver resolver_;
     SignedUrlStore& store_;
+    log::Logger log_;
 };
 
 }  // namespace mediacache

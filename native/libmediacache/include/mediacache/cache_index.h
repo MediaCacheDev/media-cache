@@ -1,5 +1,6 @@
 #pragma once
 #include "retry_policy.h"
+#include "logging.h"
 #include "index_adapter.h"
 #include <string>
 #include <vector>
@@ -169,6 +170,16 @@ struct CacheEntry {
 
 class CacheIndex {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) {
+        log_ = std::move(log);
+        if (adapter_) adapter_->attachLog(log_);
+    }
     /**
      * Construct over the default filesystem index adapter rooted at
      * `indexFilePath` (one JSON file per entry under `<dir>/entries/` + a meta
@@ -280,6 +291,8 @@ public:
         const IndexEvictionFilters& filters);
 
 private:
+
+    log::Logger log_;
     std::shared_ptr<IIndexAdapter> adapter_;
     mutable std::mutex mutex_;
     // `mutable`: read-through refresh (a logically-const read) reconciles the

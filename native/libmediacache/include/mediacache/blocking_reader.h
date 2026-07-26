@@ -1,5 +1,6 @@
 #pragma once
 #include "range_store.h"
+#include "logging.h"
 #include "tee_buffer.h"
 #include <mutex>
 #include <condition_variable>
@@ -11,6 +12,13 @@ namespace mediacache {
 
 class BlockingReader {
 public:
+
+    /**
+     * Receives the owning cache's logger, so this subsystem's records carry the
+     * cache's identity and obey its level. Silent until then, which is what a
+     * standalone use of it (and most of the test suite) wants.
+     */
+    void setLog(log::Logger log) { log_ = std::move(log); }
     BlockingReader(RangeStore& store, TeeBuffer& teeBuffer);
 
     std::optional<std::vector<uint8_t>> readBlocking(
@@ -29,6 +37,8 @@ public:
     void notifyDataAvailable();
 
 private:
+
+    log::Logger log_;
     RangeStore& store_;
     TeeBuffer& teeBuffer_;
     std::mutex mutex_;
