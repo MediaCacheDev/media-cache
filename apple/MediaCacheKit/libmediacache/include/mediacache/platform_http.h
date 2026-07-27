@@ -75,6 +75,13 @@ class MockPlatformHttp : public PlatformHttp {
 public:
     void setResponse(const std::string& url, HttpResponse response);
     void setRangeResponse(const std::string& url, std::vector<uint8_t> fullData);
+
+    /// Streams the canned body for `url` up to `bytesBeforeFailure` and then
+    /// completes carrying `error` — headers intact, body cut short, which is
+    /// what a dropped connection looks like from the download manager's side.
+    /// Affects `executeStreaming` only; `execute` still returns the whole body.
+    void setStreamFailure(const std::string& url, size_t bytesBeforeFailure,
+                          std::string error);
     HttpResponse execute(const HttpRequest& request) override;
     void executeStreaming(
         const HttpRequest& request,
@@ -90,6 +97,11 @@ private:
     mutable std::mutex mockMutex_;
     std::unordered_map<std::string, HttpResponse> responses_;
     std::unordered_map<std::string, std::vector<uint8_t>> rangeData_;
+    struct StreamFailure {
+        size_t bytesBeforeFailure = 0;
+        std::string error;
+    };
+    std::unordered_map<std::string, StreamFailure> streamFailures_;
     std::unordered_map<std::string, int> requestCounts_;
     std::unordered_map<std::string, std::vector<std::unordered_map<std::string, std::string>>> requestHeaders_;
 };

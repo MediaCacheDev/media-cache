@@ -237,6 +237,11 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                      log::str(MC_LOG_FIELD_URL, entry.request.url),
                      log::i64(MC_LOG_FIELD_HTTP_STATUS, dr.httpStatus),
                      log::str(MC_LOG_FIELD_ERROR, dr.errorMessage),
+                     // How far it got before dying separates "never connected"
+                     // from "lost the socket at 90%", and the second one is the
+                     // shape a mid-body failure takes.
+                     log::i64(MC_LOG_FIELD_BYTES, dr.bytesDownloaded),
+                     log::reason(dr.bodyFailed ? "body-failed" : "request-failed"),
                      log::i64(MC_LOG_FIELD_ATTEMPT, attempts),
                      log::i64(MC_LOG_FIELD_DURATION_MS, static_cast<int64_t>(elapsedMs)),
                      log::code(dr.httpStatus > 0 ? MC_ERROR_HTTP_ERROR : MC_ERROR_NETWORK_TIMEOUT));
@@ -301,7 +306,10 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         }
 
         // ── HTTP-error lane ──────────────────────────────────────
-        if (dr.httpStatus > 0) {
+        // A body that died under a 2xx carries that 2xx in `httpStatus`, but
+        // it is a transport failure — retrying it against the status table
+        // would ask "is 200 retryable?" and give up. It falls through.
+        if (dr.httpStatus > 0 && !dr.bodyFailed) {
             if (!policy.http.enabled) {
                 finish(dr, httpAttempt + transportAttempt + 1);
                 return;
@@ -628,10 +636,26 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                     if (cb) cb(entry.request.key, detectedTotal);
                 }
 
-                finalResult.success = true;
                 finalResult.httpStatus = finalResponse.statusCode;
                 finalResult.bytesDownloaded = totalReceived.load();
                 finalResult.totalSize = detectedTotal;
+
+                // The status came from the headers, which arrived intact. A
+                // non-empty error after that means the *body* failed — a
+                // connection dropped mid-transfer, a read that threw. Reporting
+                // success here hands the caller a short file and tells it the
+                // download finished, which is the one thing a cache must never
+                // do. The bytes that did land stay in the store (coverage
+                // already records them), so a retry resumes rather than repeats.
+                //
+                // Deliberately keyed on the error string rather than comparing
+                // bytesDownloaded against Content-Length: transparent
+                // content-encoding makes those two legitimately disagree.
+                finalResult.success = finalResponse.error.empty();
+                if (!finalResult.success) {
+                    finalResult.bodyFailed = true;
+                    finalResult.errorMessage = finalResponse.error;
+                }
             } else {
                 finalResult.httpStatus = finalResponse.statusCode;
                 finalResult.errorMessage = finalResponse.error.empty()

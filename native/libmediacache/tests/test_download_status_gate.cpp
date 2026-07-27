@@ -16,6 +16,7 @@
 #include <cstring>
 #include <filesystem>
 #include <future>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -46,16 +47,37 @@ protected:
         fs::remove_all(tmpDir);
     }
 
-    DownloadResult drive(const std::string& url, const std::string& key) {
+    DownloadResult drive(const std::string& url, const std::string& key,
+                         std::optional<RetryPolicy> retry = std::nullopt) {
         DownloadRequest req;
         req.key = key;
         req.url = url;
+        req.retryOverride = std::move(retry);
         std::promise<DownloadResult> done;
         downloads->enqueue(req, nullptr,
             [&](const DownloadResult& r) { done.set_value(r); });
         auto fut = done.get_future();
         EXPECT_EQ(fut.wait_for(std::chrono::seconds(5)), std::future_status::ready);
         return fut.get();
+    }
+
+    /// Single attempt, no waiting — for the cases that only care about how the
+    /// outcome is reported rather than how many times it was tried.
+    static RetryPolicy noRetries() {
+        RetryPolicy policy;
+        policy.http.enabled = false;
+        policy.transport.enabled = false;
+        return policy;
+    }
+
+    /// A 200 whose body is cut short after `delivered` bytes.
+    void seedTruncatedBody(const std::string& url, size_t total, size_t delivered) {
+        HttpResponse resp;
+        resp.statusCode = 200;
+        resp.body.assign(total, 0xAB);
+        resp.headers["content-length"] = std::to_string(total);
+        mockHttp->setResponse(url, resp);
+        mockHttp->setStreamFailure(url, delivered, "Connection reset by peer");
     }
 };
 
@@ -109,4 +131,83 @@ TEST_F(DownloadStatusGateTest, SuccessfulDownloadStillWrites) {
     auto read = store->readRange(key, 0, static_cast<int64_t>(body.size()));
     ASSERT_TRUE(read.has_value());
     EXPECT_EQ(*read, body);
+}
+
+// Headers said 200, the body died at 40 of 100 bytes. The status gate let the
+// bytes through — correctly, they are real — but the download did not finish,
+// and a caller told otherwise acts on a file that is not all there.
+TEST_F(DownloadStatusGateTest, BodyFailureUnder2xxReportsFailure) {
+    const std::string key = "partial.bin";
+    const std::string url = "https://cdn.test/partial.bin";
+    seedTruncatedBody(url, 100, 40);
+
+    DownloadResult dr = drive(url, key, noRetries());
+
+    EXPECT_FALSE(dr.success);
+    EXPECT_TRUE(dr.bodyFailed);
+    EXPECT_EQ(dr.errorMessage, "Connection reset by peer");
+    // The status the server actually sent is preserved — callers keying on
+    // 304 / 403 must not see this as something else.
+    EXPECT_EQ(dr.httpStatus, 200);
+    // And the bytes that did land are still reported, so "how far did it get"
+    // survives into the failure.
+    EXPECT_EQ(dr.bytesDownloaded, 40);
+}
+
+// The partial bytes stay cached. Coverage records what landed, so the retry
+// resumes from 40 rather than starting over — the failure costs a request, not
+// the whole transfer.
+TEST_F(DownloadStatusGateTest, BodyFailureKeepsTheBytesThatLanded) {
+    const std::string key = "resumable.bin";
+    const std::string url = "https://cdn.test/resumable.bin";
+    seedTruncatedBody(url, 100, 40);
+
+    DownloadResult dr = drive(url, key, noRetries());
+    ASSERT_FALSE(dr.success);
+
+    auto landed = store->readRange(key, 0, 40);
+    ASSERT_TRUE(landed.has_value());
+    EXPECT_EQ(landed->size(), 40u);
+    // Nothing pretends the tail is there.
+    EXPECT_FALSE(store->readRange(key, 0, 100).has_value());
+}
+
+// A dropped socket is a transport fault wearing a 2xx. Routing it by status
+// would ask "is 200 retryable?", answer no, and give up after one attempt.
+TEST_F(DownloadStatusGateTest, BodyFailureRetriesInTheTransportLane) {
+    const std::string key = "retried.bin";
+    const std::string url = "https://cdn.test/retried.bin";
+    seedTruncatedBody(url, 100, 40);
+
+    RetryPolicy policy;
+    policy.http.enabled = false;
+    policy.transport.maxRetries = 2;
+    policy.transport.waitForReconnect = false;
+    policy.transport.backoffDelayMs = 10;
+    policy.transport.backoffJitter = 0.0;
+
+    DownloadResult dr = drive(url, key, policy);
+
+    EXPECT_FALSE(dr.success);
+    EXPECT_TRUE(dr.bodyFailed);
+    EXPECT_EQ(mockHttp->getRequestCount(url), 3);  // initial + 2 transport retries
+}
+
+// A 2xx that completes cleanly must stay a success — the new condition keys on
+// the error string, and an empty one means nothing went wrong.
+TEST_F(DownloadStatusGateTest, CleanBodyIsStillASuccess) {
+    const std::string key = "whole.bin";
+    const std::string url = "https://cdn.test/whole.bin";
+
+    HttpResponse resp;
+    resp.statusCode = 200;
+    resp.body.assign(100, 0xAB);
+    resp.headers["content-length"] = "100";
+    mockHttp->setResponse(url, resp);
+
+    DownloadResult dr = drive(url, key, noRetries());
+
+    EXPECT_TRUE(dr.success);
+    EXPECT_FALSE(dr.bodyFailed);
+    EXPECT_EQ(dr.bytesDownloaded, 100);
 }

@@ -48,7 +48,7 @@ public enum LogEvents {
     public static let downloadProgress: String = "download.progress"
     /// A network fetch finished and was stored.
     public static let downloadComplete: String = "download.complete"
-    /// A fetch failed terminally, after any retries were exhausted.
+    /// A fetch failed terminally, after any retries were exhausted. `bytes` is how much of the body landed before it died, and `reason` separates a request that never produced a usable response (`request-failed`) from one whose headers were fine and whose body broke partway through (`body-failed`).
     public static let downloadFailed: String = "download.failed"
     /// A retry was scheduled. Recovered-and-reported per the design doc's bucket B.
     public static let downloadRetry: String = "download.retry"

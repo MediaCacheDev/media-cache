@@ -17,6 +17,12 @@ void MockPlatformHttp::setRangeResponse(const std::string& url, std::vector<uint
     rangeData_[url] = std::move(fullData);
 }
 
+void MockPlatformHttp::setStreamFailure(const std::string& url, size_t bytesBeforeFailure,
+                                        std::string error) {
+    std::lock_guard<std::mutex> lock(mockMutex_);
+    streamFailures_[url] = StreamFailure{bytesBeforeFailure, std::move(error)};
+}
+
 static bool parseRangeHeader(const std::string& rangeValue,
                              int64_t totalSize,
                              int64_t& outStart,
@@ -128,10 +134,24 @@ void MockPlatformHttp::executeStreaming(
         onHeaders(full.statusCode, full.headers);
     }
 
+    StreamFailure failure;
+    bool failMidBody = false;
+    {
+        std::lock_guard<std::mutex> lock(mockMutex_);
+        auto it = streamFailures_.find(request.url);
+        if (it != streamFailures_.end()) {
+            failure = it->second;
+            failMidBody = true;
+        }
+    }
+
+    const size_t deliverable =
+        failMidBody ? std::min(failure.bytesBeforeFailure, body.size()) : body.size();
+
     static constexpr size_t kChunkSize = 16384;
     size_t offset = 0;
-    while (offset < body.size()) {
-        size_t len = std::min(kChunkSize, body.size() - offset);
+    while (offset < deliverable) {
+        size_t len = std::min(kChunkSize, deliverable - offset);
         onChunk(body.data() + offset, len);
         offset += len;
     }
@@ -139,7 +159,7 @@ void MockPlatformHttp::executeStreaming(
     HttpResponse finalResp;
     finalResp.statusCode = full.statusCode;
     finalResp.headers = full.headers;
-    finalResp.error = full.error;
+    finalResp.error = failMidBody ? failure.error : full.error;
     onComplete(finalResp);
 }
 

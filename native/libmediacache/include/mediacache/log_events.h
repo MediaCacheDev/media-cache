@@ -82,7 +82,7 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_DOWNLOAD_PROGRESS "download.progress"
 /* A network fetch finished and was stored. */
 #define MC_LOG_EVENT_DOWNLOAD_COMPLETE "download.complete"
-/* A fetch failed terminally, after any retries were exhausted. */
+/* A fetch failed terminally, after any retries were exhausted. `bytes` is how much of the body landed before it died, and `reason` separates a request that never produced a usable response (`request-failed`) from one whose headers were fine and whose body broke partway through (`body-failed`). */
 #define MC_LOG_EVENT_DOWNLOAD_FAILED "download.failed"
 /* A retry was scheduled. Recovered-and-reported per the design doc's bucket B. */
 #define MC_LOG_EVENT_DOWNLOAD_RETRY "download.retry"

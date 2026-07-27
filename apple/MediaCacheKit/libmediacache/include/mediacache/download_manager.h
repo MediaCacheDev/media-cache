@@ -75,6 +75,13 @@ struct DownloadResult {
     int64_t totalSize = -1;
     std::string errorMessage;
     std::unordered_map<std::string, std::string> responseHeaders;
+
+    /// The response headers were fine (2xx) and the body died partway through.
+    /// `httpStatus` still reports the status the server sent, so callers that
+    /// key on 304 / 403 keep working, but the download failed and retries
+    /// belong in the transport lane rather than the HTTP-status one — nothing
+    /// about a 200 is worth re-evaluating when the socket is what broke.
+    bool bodyFailed = false;
 };
 
 using ProgressCallback = std::function<void(const DownloadProgress&)>;
