@@ -190,7 +190,7 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
 | **Angular** | `media-cache/angular` | `MediaCacheService`, `provideMediaCache()`, `MEDIA_CACHE_TOKEN` |
 | **Svelte** | `media-cache/svelte` | `createCachedMediaStore()`, `createCachedVideoStore()`, `createVideoStreamStore()`, `cachedSrc` action |
 | **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `createVideoStream()`, `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
-| **Preact** | `media-cache/preact` | Preact-compatible hooks (same API as React) + `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
+| **Preact** | `media-cache/preact` | `<MediaCacheProvider>`, Preact-compatible hooks (same API as React) + `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
 | **Vanilla JS** | `media-cache` | `createMediaCache()`, `cache.stream()`, `cache.get()` |
 
 ### Hybrid Frameworks (JS Core on web, C++ Core on native)
@@ -744,8 +744,10 @@ C++ destructor proceeds through its barriers (see
 
 ## Quick Start
 
-Pick your platform. Each quick start is self-contained: install, create a
-cache, fetch through it. The **complete config surface** and **per-request
+Pick your platform. Each quick start is self-contained and covers the same
+ground: install, create a cache, then pull four things through it — an image,
+a stream-while-cache video, a download-then-play video, and a JSON API
+response. The **complete config surface** and **per-request
 options** for every platform live in [Configuration](#configuration) and
 [Per-Request Options](#per-request-options); body readers are covered in
 [Reading Cached Data](#reading-cached-data).
@@ -761,6 +763,7 @@ npm install media-cache
 ### React
 
 ```tsx
+import { useEffect, useState } from "react"
 import { createMediaCache } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 import {
@@ -812,6 +815,20 @@ function Gallery() {
     </>
   )
 }
+
+// Not only media: a JSON API response is an entry like any other. `entry` is
+// the CachedMedia, which carries the body readers.
+function Version() {
+  const { entry } = useCachedMedia("https://api.example.com/config.json", {
+    strategy: "stale-while-revalidate",   // render the cached copy, refresh behind it
+  })
+  const [config, setConfig] = useState<{ version: number } | null>(null)
+  useEffect(() => {
+    entry?.json<{ version: number }>().then(setConfig)
+  }, [entry])
+
+  return <p>v{config?.version ?? "…"}</p>
+}
 ```
 
 > **Two video tiers, every framework.** `<StreamingVideo>` (hook:
@@ -840,6 +857,14 @@ const image = useCachedMedia(cache, "https://cdn.example.com/hero.jpg", undefine
 
 // Streaming-tier options — mimeType is required for MSE
 const streamOptions = { mimeType: 'video/webm; codecs="vp9"' }
+
+// Not only media: a JSON API response is an entry like any other. `entry` is
+// the CachedMedia, which carries the body readers.
+const api = useCachedMedia(cache, "https://api.example.com/config.json", { strategy: "stale-while-revalidate" }, vue)
+const config = vue.ref(null)
+vue.watchEffect(async () => {
+  config.value = (await api.entry.value?.json()) ?? null
+})
 </script>
 
 <template>
@@ -850,6 +875,8 @@ const streamOptions = { mimeType: 'video/webm; codecs="vp9"' }
 
   <!-- Video, download-then-play (cache.get) -->
   <CachedVideo :source="{ uri: 'https://cdn.example.com/clip.mp4' }" controls />
+
+  <p v-if="config">v{{ config.version }}</p>
 </template>
 ```
 
@@ -897,14 +924,28 @@ export const appConfig = {
 import { Component, inject } from "@angular/core"
 import { MediaCacheService } from "media-cache/angular"
 
-@Component({ selector: "app-gallery", template: `<img [src]="imageUri" />` })
+@Component({
+  selector: "app-gallery",
+  template: `<img [src]="imageUri" /><p>v{{ version }}</p>`,
+})
 export class GalleryComponent {
   private cache = inject(MediaCacheService)
   imageUri = ""
+  version?: number
 
-  async ngOnInit() {
-    const result = await this.cache.get("https://cdn.example.com/hero.jpg")
-    this.imageUri = result.src
+  ngOnInit() {
+    // Every service method returns a CacheObservable — subscribe to it.
+    // `watchMedia()` is the long-lived variant that keeps emitting through
+    // stale-while-revalidate refreshes.
+    this.cache.get("https://cdn.example.com/hero.jpg").subscribe((media) => {
+      this.imageUri = media.src
+    })
+
+    // Not only media: a JSON API response is an entry like any other, and the
+    // emitted CachedMedia carries the body readers.
+    this.cache.get("https://api.example.com/config.json").subscribe(async (media) => {
+      this.version = (await media.json<{ version: number }>()).version
+    })
   }
 }
 ```
@@ -958,6 +999,12 @@ export class PlayerComponent {
 
   // Video, download-then-play (cache.get)
   const clip = createCachedVideoStore(cache, "https://cdn.example.com/clip.mp4")
+
+  // Not only media: a JSON API response is an entry like any other. `entry` is
+  // the CachedMedia, which carries the body readers.
+  const api = createCachedMediaStore(cache, "https://api.example.com/config.json")
+  let config = null
+  $: void $api.entry?.json().then((v) => (config = v))
 </script>
 
 <img use:cachedSrc={{ cache, url: "https://cdn.example.com/thumb.jpg" }} />
@@ -971,15 +1018,51 @@ export class PlayerComponent {
 {#if $clip.src}
   <video src={$clip.src} controls />
 {/if}
+
+{#if config}
+  <p>v{config.version}</p>
+{/if}
 ```
 
 ### Solid
 
 ```tsx
-import { createCachedMedia, CachedImage, CachedVideo, StreamingVideo } from "media-cache/solid"
+import { createEffect, createSignal, Show } from "solid-js"
+import { createMediaCache } from "media-cache"
+import { IndexedDBStorageAdapter } from "media-cache/web"
+import {
+  CacheProvider,
+  createCachedMedia,
+  CachedImage,
+  CachedVideo,
+  StreamingVideo,
+} from "media-cache/solid"
+
+// Create the cache once at app startup
+const cache = createMediaCache({
+  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  maxSizeBytes: 500 * 1024 * 1024,
+  defaultStrategy: "cache-first",
+})
+
+function App() {
+  return (
+    <CacheProvider value={cache}>
+      <Gallery />
+    </CacheProvider>
+  )
+}
 
 function Gallery() {
   const image = createCachedMedia(() => "https://cdn.example.com/hero.jpg")
+
+  // Not only media: a JSON API response is an entry like any other. `entry` is
+  // the CachedMedia, which carries the body readers.
+  const api = createCachedMedia(() => "https://api.example.com/config.json")
+  const [config, setConfig] = createSignal<{ version: number } | null>(null)
+  createEffect(() => {
+    api().entry?.json<{ version: number }>().then(setConfig)
+  })
 
   return (
     <>
@@ -997,6 +1080,8 @@ function Gallery() {
 
       {/* Video, download-then-play (cache.get) */}
       <CachedVideo source={{ uri: "https://cdn.example.com/clip.mp4" }} controls />
+
+      <p>v{config()?.version ?? "…"}</p>
     </>
   )
 }
@@ -1004,12 +1089,18 @@ function Gallery() {
 
 ### Preact
 
-Same API as React — swap the import path. This includes both video tiers
-(`<StreamingVideo>` / `<CachedVideo>` and the `useVideoStream` /
-`useCachedVideo` hooks):
+Same hooks and components as React — swap the import path. The one naming
+difference is the provider, which is `<MediaCacheProvider>` here:
 
 ```tsx
-import { CacheProvider, useCachedMedia, CachedImage } from "media-cache/preact"
+import { useEffect, useState } from "preact/hooks"
+import {
+  MediaCacheProvider,
+  useCachedMedia,
+  CachedImage,
+  CachedVideo,
+  StreamingVideo,
+} from "media-cache/preact"
 import { createMediaCache } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 
@@ -1020,16 +1111,43 @@ const cache = createMediaCache({
 
 function App() {
   return (
-    <CacheProvider value={cache}>
+    <MediaCacheProvider value={cache}>
       <Gallery />
-    </CacheProvider>
+    </MediaCacheProvider>
   )
 }
 
 function Gallery() {
   const { src, loading } = useCachedMedia("https://cdn.example.com/hero.jpg")
+
+  // Not only media: a JSON API response is an entry like any other. `entry` is
+  // the CachedMedia, which carries the body readers.
+  const api = useCachedMedia("https://api.example.com/config.json")
+  const [config, setConfig] = useState(null)
+  useEffect(() => {
+    api.entry?.json().then(setConfig)
+  }, [api.entry])
+
   if (loading) return <div>Loading...</div>
-  return <img src={src} />
+
+  return (
+    <>
+      <img src={src} />
+      <CachedImage source={{ uri: "https://cdn.example.com/thumb.jpg" }} />
+
+      {/* Video, stream-while-cache (wraps cache.stream) */}
+      <StreamingVideo
+        source={{ uri: "https://cdn.example.com/movie.webm" }}
+        options={{ mimeType: 'video/webm; codecs="vp9"' }}
+        controls
+      />
+
+      {/* Video, download-then-play (cache.get) */}
+      <CachedVideo source={{ uri: "https://cdn.example.com/clip.mp4" }} controls />
+
+      <p>v{config?.version ?? "…"}</p>
+    </>
+  )
 }
 ```
 
@@ -1060,6 +1178,13 @@ const stream = cache.stream("https://cdn.example.com/video.mp4", {
 })
 await stream.ready             // probed + manifest registered → serveable
 videoElement.src = stream.src  // MSE object URL, or SW-served src
+
+// Not only media: a JSON API response is an entry like any other. Awaiting the
+// handle gives you the CachedMedia, which carries the body readers — no blob
+// URL involved, and nothing to release.
+const config = await (await cache.get("https://api.example.com/config.json", {
+  strategy: "stale-while-revalidate",   // render the cached copy, refresh behind it
+})).json<{ version: number }>()
 ```
 
 The framework hooks above call `release()` for you on unmount — in vanilla JS
@@ -1204,8 +1329,62 @@ export default function App() {
 > first. Guard the creation at module scope: see [Hot reload during
 > development](#hot-reload-during-development).
 
-That's the whole quick start — `cache.get()`, hooks, and components now work
-the same as on web. The React Native deep dives live in their own chapters:
+#### Using the cache
+
+Below the provider, the hooks read the same as on web. The two video
+components come from `media-cache-react-native` and render real native
+players (ExoPlayer / AVPlayer) over the C++ core; their `source` takes a
+`key` and a `url` rather than the web components' `{ uri }`:
+
+```tsx
+import { useEffect, useState } from "react";
+import { Image, Text } from "react-native";
+import { useCachedMedia } from "media-cache/react-native";
+import { CachedVideo, StreamingVideo } from "media-cache-react-native";
+
+function Gallery() {
+  // Image — the hook resolves the cache from <CacheProvider>
+  const { src, loading } = useCachedMedia("https://cdn.example.com/hero.jpg");
+
+  // Not only media: a JSON API response is an entry like any other. `entry` is
+  // the CachedMedia, which carries the body readers.
+  const api = useCachedMedia("https://api.example.com/config.json", {
+    strategy: "stale-while-revalidate",   // render the cached copy, refresh behind it
+  });
+  const [config, setConfig] = useState<{ version: number } | null>(null);
+  useEffect(() => {
+    api.entry?.json<{ version: number }>().then(setConfig);
+  }, [api.entry]);
+
+  if (loading) return null;
+
+  return (
+    <>
+      <Image source={{ uri: src }} style={{ width: 320, height: 180 }} />
+
+      {/* Video, stream-while-cache — playback starts immediately while the
+          cache fills behind the playhead. */}
+      <StreamingVideo
+        source={{ key: "movie", url: "https://cdn.example.com/movie.mp4", downloadMode: "progressive" }}
+        style={{ width: "100%", aspectRatio: 16 / 9 }}
+        controls
+      />
+
+      {/* Video, download-then-play — the whole file is cached first, then
+          plays from local disk. Best for short clips. */}
+      <CachedVideo
+        source={{ key: "clip", url: "https://cdn.example.com/clip.mp4" }}
+        style={{ width: "100%", aspectRatio: 16 / 9 }}
+        controls
+      />
+
+      <Text>v{config?.version ?? "…"}</Text>
+    </>
+  );
+}
+```
+
+That's the whole quick start. The React Native deep dives live in their own chapters:
 [video components](#react-native-video-components),
 [streaming sessions](#react-native-streaming-session-api),
 [prefetch & fetch-ahead control](#controlling-when-a-stream-caches--prefetch-fetch-ahead-and-autostart),
@@ -1218,21 +1397,22 @@ Add `media_cache` as a dependency (path or pub):
 
 ```dart
 import 'package:media_cache/media_cache.dart';
+import 'package:media_cache_video_player/media_cache_video_player.dart';
 import 'package:path_provider/path_provider.dart';
 
-// Create a cache
+// Create a cache. On Android and iOS use the async factory — the sync
+// `MediaCache(config:)` constructor is desktop-only (FFI) and throws there.
 final dir = await getApplicationCacheDirectory();
-final cache = MediaCache(
+final cache = await MediaCache.create(
   config: CacheConfig(
     basePath: '${dir.path}/mediacache',
     maxSizeBytes: 500 * 1024 * 1024,
-    logLevel: LogLevel.debug,
   ),
 );
 
 // Fetch through the cache (`get` returns Future<CachedMedia?>)
 final result = await cache.get('https://cdn.example.com/image.jpg');
-print(result?.src);       // local file path
+print(result?.src);       // local file path — feed it to Image.file(File(src))
 print(result?.fromCache); // true on subsequent calls
 
 // With full options
@@ -1242,11 +1422,32 @@ final result2 = await cache.get(url, options: GetOptions(
   tags: ['user-avatars'],
   headers: {'Authorization': 'Bearer ...'},
 ));
+
+// Video, stream-while-cache — the native player reads through the cache while
+// it fills behind the playhead. Render it with CachedVideoPlayer(controller).
+final streaming = CachedVideoPlayerController(
+  cache: cache,
+  url: 'https://cdn.example.com/movie.mp4',
+  downloadMode: VideoDownloadMode.progressive,
+);
+
+// Video, download-then-play — cache the whole file first, then play the
+// finished local file with the stock player. Best for short clips.
+final clip = CachedVideoPlayerController.download(
+  cache: cache,
+  url: 'https://cdn.example.com/clip.mp4',
+);
+
+// Not only media: a JSON API response is an entry like any other, and
+// CachedMedia carries the body readers.
+final api = await cache.get('https://api.example.com/config.json',
+    options: const GetOptions(strategy: CacheStrategy.staleWhileRevalidate));
+final Map<String, dynamic> config = await api!.json();
 ```
 
-Video playback ships as a separate package — see [Flutter cache-backed video
-player](#flutter-cache-backed-video-player) and the [low-level streaming
-session API](#flutter-low-level-streaming-session-api).
+The video package is a separate dependency (`media_cache_video_player`) — see
+[Flutter cache-backed video player](#flutter-cache-backed-video-player) and the
+[low-level streaming session API](#flutter-low-level-streaming-session-api).
 
 #### Platform Support
 
@@ -1272,13 +1473,34 @@ The `media-cache-capacitor` Capacitor plugin provides a unified TypeScript API a
 #### Basic Usage
 
 ```typescript
+import { MediaCache } from 'media-cache-capacitor';
+
+// Create a cache once at app startup. Everything else is addressed by the
+// `cacheId` it hands back, so several independent caches can coexist.
+const { cacheId } = await MediaCache.create({
+  config: {
+    name: 'media',
+    maxSizeBytes: 500 * 1024 * 1024,
+    defaultStrategy: 'cache-first',
+  },
+});
+
 // Fetch a resource
 const result = await MediaCache.get({
   cacheId,
   url: 'https://cdn.example.com/image.jpg',
   options: { strategy: 'cache-first', tags: ['hero'] },
 });
-console.log(result.src, result.fromCache);
+console.log(result.src, result.fromCache);   // src goes straight into <img src>
+
+// Not only media: a JSON API response is an entry like any other, and the
+// returned CachedMedia carries the body readers.
+const api = await MediaCache.get({
+  cacheId,
+  url: 'https://api.example.com/config.json',
+  options: { strategy: 'stale-while-revalidate' },
+});
+const config = await api.json<{ version: number }>();
 
 // Check existence
 const { value } = await MediaCache.has({ cacheId, key: 'image.jpg' });
@@ -1298,6 +1520,23 @@ const metrics = await MediaCache.getMetrics({ cacheId });
 
 // Release the instance when done
 await MediaCache.destroy({ cacheId });
+```
+
+Video plays through the `<media-cache-player>` element that ships with the
+plugin — a real AVPlayer / ExoPlayer on native, a `<video>` element on the
+web, both reading through the cache:
+
+```tsx
+// `cache-id` is the id create() handed back. Stream-while-cache is the
+// default: playback starts immediately and the cache fills behind the
+// playhead. prefetch-strategy="full" caches the whole file for offline
+// instead. Size it with CSS — the native view follows the element's rect.
+<media-cache-player
+  cache-id={cacheId}
+  url="https://cdn.example.com/movie.mp4"
+  prefetch-strategy="progressive"
+  style={{ width: "100%", aspectRatio: "16/9" }}
+/>
 ```
 
 Eviction policies, proactive sweep, idle decay, and video chunking are all
@@ -1333,20 +1572,36 @@ consumer install](#cocoapods-consumer-install), and [SwiftPM vs
 CocoaPods](#swiftpm-vs-cocoapods--which-should-i-use).
 
 ```swift
+import AVFoundation
 import MediaCacheKit
 
 // Create a cache (defaults to ~/Library/Caches/MediaCache, 500MB)
 let cache = MediaCache(config: CacheConfig(maxSizeBytes: 100_000_000))
 
-// Fetch through the cache
-let result = try cache.get("https://cdn.example.com/image.jpg")
-print(result.src)       // local file path
-print(result.fromCache) // true on subsequent calls
+// Fetch through the cache. `get` returns a Handle synchronously — await its
+// `value` for the entry, or observe `handle.state` for progress.
+let media = try await cache.get("https://cdn.example.com/image.jpg").value
+print(media?.src)       // local file path
+print(media?.fromCache) // true on subsequent calls
 
-// Stream video through AVPlayer
-let item = cache.playerItem(for: videoURL, downloadMode: .full)
+// Video, stream-while-cache — AVPlayer's byte-range requests are served
+// through the C++ core while the cache fills behind the playhead.
+let item = cache.playerItem(for: videoURL, downloadMode: .progressive)
 let player = AVPlayer(playerItem: item)
 player.play()
+
+// Video, download-then-play — cache the whole file first, then play the
+// finished local file. Best for short clips.
+if let clip = try await cache.get(clipURL.absoluteString).value {
+    let local = AVPlayer(url: URL(fileURLWithPath: clip.src))
+    local.play()
+}
+
+// Not only media: a JSON API response is an entry like any other, and
+// CachedMedia carries the body readers.
+struct AppConfig: Decodable { let version: Int }
+let api = try await cache.get("https://api.example.com/config.json").value
+let config = try api?.json(AppConfig.self)
 ```
 
 The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme and serves them through the C++ core. Full mechanism — chunked serving, TeeBuffer/mmap paths, full-mode background fill, and the HLS proxy: [Native Video Playback — DataSource & Resource Loader](#native-video-playback--datasource--resource-loader).
@@ -1364,25 +1619,47 @@ dependencies {
 
 ```kotlin
 import dev.mediacache.*
+import kotlinx.coroutines.*
 
 // Create a cache
 val cache = MediaCache(
     CacheConfig(basePath = context.cacheDir.resolve("mediacache").absolutePath)
 )
 
-// Fetch through the cache
-val result = cache.get("https://cdn.example.com/image.jpg")
-println(result.src)       // local file path
-println(result.fromCache) // true on subsequent calls
+// Fetch through the cache. `get` returns a Handle immediately and runs the
+// fetch on Dispatchers.IO, so awaiting it never blocks the caller. (There's
+// also cache.getBlocking(url) for non-coroutine call sites — off the main
+// thread only.)
+lifecycleScope.launch {
+    val media = cache.get("https://cdn.example.com/image.jpg").await()
+    println(media?.src)       // local file path
+    println(media?.fromCache) // true on subsequent calls
 
-// Stream video through ExoPlayer
-val factory = cache.dataSourceFactory(VideoDownloadMode.FULL)
+    // Not only media: a JSON API response is an entry like any other, and
+    // CachedMedia carries the body readers. Those read the file on the calling
+    // thread, so parse off the main one.
+    val api = cache.get("https://api.example.com/config.json").await()
+    val config = withContext(Dispatchers.IO) { api?.json() }
+    println(config?.getInt("version"))
+}
+
+// Video, stream-while-cache — every byte ExoPlayer reads flows through the
+// C++ core while the cache fills behind the playhead.
+val factory = cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
 val player = ExoPlayer.Builder(context)
     .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
     .build()
 player.setMediaItem(MediaItem.fromUri(videoUrl))
 player.prepare()
 player.play()
+
+// Video, download-then-play — cache the whole file, then hand ExoPlayer the
+// local path, with no cache data source in the playback path.
+lifecycleScope.launch {
+    val clip = cache.get(clipUrl).await() ?: return@launch
+    player.setMediaItem(MediaItem.fromUri(clip.src))
+    player.prepare()
+}
 ```
 
 The `MediaCacheDataSource` implements ExoPlayer's `DataSource` interface, so every byte the player reads flows through the C++ core. Full mechanism — `open()`/`read()` flow, TeeBuffer/mmap paths, and the progressive sliding window: [Native Video Playback — DataSource & Resource Loader](#native-video-playback--datasource--resource-loader).
@@ -1397,7 +1674,7 @@ Link against `libmediacache` and provide a `PlatformHttp` implementation (e.g. c
 
 mediacache::MediaCacheConfig config;
 config.basePath = "/tmp/mediacache";
-config.maxSizeBytes = 100 * 1024 * 1024;
+config.maxCacheSize = 100 * 1024 * 1024;
 config.maxConcurrentDownloads = 4;
 // Storage layout & filenaming — see §"Storage Layout & Filenaming"
 config.layout = mediacache::StorageLayout::Mirror;  // ::Mirror (default) | ::Flat | ::Hashed
@@ -1406,8 +1683,29 @@ config.http = std::make_shared<CurlPlatformHttp>();
 
 mediacache::MediaCache cache(config);
 
+// Fetch through the cache. `uri` is the local path (the other bindings call
+// this field `src`); play it, open it, or hand it to your renderer.
 auto result = cache.get("https://cdn.example.com/image.jpg");
 std::cout << result.uri << " fromCache=" << result.fromCache << std::endl;
+
+// Video, stream-while-cache — the core has no player bindings, so a session
+// is the integration point: your player asks for ranges, the cache serves the
+// bytes it has and fetches the rest while filling behind the playhead.
+mediacache::StreamingConfig streaming;
+streaming.downloadMode = mediacache::DownloadMode::Progressive;  // ::Full downloads the whole file
+auto session = cache.createStreamingSession("movie", videoUrl, streaming);
+session->requestRange(0, 1 << 20);          // your player's read loop
+auto bytes = cache.readBlocking("movie", 0, 1 << 20);   // blocks until served
+
+// Video, download-then-play — get() returns once the whole file is cached,
+// so the player opens a plain local file with no session in the read path.
+auto clip = cache.get(clipUrl);   // clip.uri → your player
+
+// Not only media: a JSON API response is an entry like any other. There are no
+// body readers here — read the file at `uri` (or readBlocking() the range) and
+// parse it with whatever JSON library you already link.
+auto api = cache.get("https://api.example.com/config.json");
+std::ifstream in(api.uri, std::ios::binary);
 
 // Events
 cache.on(mediacache::EventType::CacheHit, [](const mediacache::CacheEvent& e) {
@@ -1441,6 +1739,11 @@ const cache = createMediaCache({
 });
 
 const result = await cache.get("https://cdn.example.com/image.jpg");
+
+// Not only media: a JSON API response is an entry like any other, and the
+// resolved CachedMedia carries the body readers.
+const config = await (await cache.get("https://api.example.com/config.json"))
+  .json<{ version: number }>();
 ```
 
 For IPC bridging between main and renderer, hybrid patterns, and a full feature compatibility matrix, see [Electron Integration](#electron-integration).
@@ -2594,7 +2897,8 @@ and throw on I/O / decode errors.
 ```swift
 struct AppConfig: Decodable { let version: Int }
 
-let result = try cache.get("https://api.example.com/config.json")
+// `get` hands back a Handle synchronously — await its `value` for the entry.
+guard let result = try await cache.get("https://api.example.com/config.json").value else { return }
 
 let bytes:  Data       = try result.data()                   // mmap-backed when safe
 let body:   String     = try result.text()                   // UTF-8
@@ -2611,7 +2915,9 @@ for non-media payloads. All four read the file at `result.src` synchronously
 on the calling thread — call them off the main thread.
 
 ```kotlin
-val result = cache.get("https://api.example.com/config.json")
+// `get` hands back a Handle synchronously — await it from a coroutine, or use
+// the blocking overload as here. Both belong off the main thread.
+val result = cache.getBlocking("https://api.example.com/config.json") ?: return
 
 val bytes: ByteArray = result.data()                       // raw bytes
 val body:  String    = result.text()                       // UTF-8 (override via charset arg)
@@ -3254,6 +3560,69 @@ read needs nothing beyond `await`.
 > **Throttling per-item events?** See
 > [Throttling events](#throttling-events) in the Event System section for the
 > defaults and the `SubscribeOptions` gates.
+
+### Fetching several things at once
+
+The work starts when the handle is **created**, not when you await it.
+`cache.get(...)` dispatches the fetch to a background worker — a detached
+`Task` on iOS, a per-handle coroutine on `Dispatchers.IO` on Android, the
+download queue on web — and returns to your thread before any I/O happens. So
+three `get()` calls put three downloads in flight, and awaiting them one after
+another collects results that were already being fetched in parallel. Nothing
+special is required to fan out; the loop is the fan-out.
+
+<!-- docs:tabs fences -->
+
+```typescript
+// Web / JS — three downloads in flight, then collect
+const media = await Promise.all(urls.map((url) => cache.get(url)))
+```
+
+```typescript
+// React Native — same shape on the JS backend and over the native bridge
+const media = await Promise.all(urls.map((url) => cache.get(url)))
+```
+
+```dart
+// Flutter — get() returns a Future, so issue them all before awaiting
+final media = await Future.wait(urls.map((url) => cache.get(url)));
+```
+
+```swift
+// iOS / Swift — every handle is downloading by the time the map returns
+let handles = urls.map { cache.get($0) }
+for handle in handles {
+    print(try await handle.value?.src)   // sequential awaits, parallel downloads
+}
+```
+
+```kotlin
+// Android / Kotlin — one coroutine per handle, all dispatched on Dispatchers.IO
+val handles = urls.map { cache.get(it) }
+val media = handles.map { it.await() }
+
+// The one way to serialise by accident: getBlocking() runs the fetch on the
+// calling thread, so a loop over it waits for each file before starting the next.
+```
+
+```typescript
+// Ionic / Capacitor — one plugin call per URL, all in flight at once
+const media = await Promise.all(
+  urls.map((url) => MediaCache.get({ cacheId, url })),
+)
+```
+
+<!-- docs:/tabs -->
+
+How wide the fan-out actually goes is the engine's decision, not the
+binding's: `maxConcurrentDownloads` defaults to unlimited and is clamped
+internally to 64 workers, so a 200-image batch queues rather than opening 200
+sockets. Set a positive integer to impose a strict cap (see
+[Configuration](#configuration)). Requests that resolve to the same cache key
+are **deduplicated** — the second caller joins the first download instead of
+starting its own — so overlapping `get()`s for one URL cost one fetch. When
+you don't need the results at all, [`prefetch()`](#prefetching) is the
+fire-and-forget form of the same fan-out at low priority.
 
 ### Cross-platform shape
 

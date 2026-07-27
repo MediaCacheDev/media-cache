@@ -36,6 +36,86 @@ read needs nothing beyond `await`.
 > [Throttling events](/docs/core-concepts/event-system#throttling-events) in the Event System section for the
 > defaults and the `SubscribeOptions` gates.
 
+## Fetching several things at once
+
+The work starts when the handle is **created**, not when you await it.
+`cache.get(...)` dispatches the fetch to a background worker — a detached
+`Task` on iOS, a per-handle coroutine on `Dispatchers.IO` on Android, the
+download queue on web — and returns to your thread before any I/O happens. So
+three `get()` calls put three downloads in flight, and awaiting them one after
+another collects results that were already being fetched in parallel. Nothing
+special is required to fan out; the loop is the fan-out.
+
+<PlatformTabs>
+<TabItem value="vanilla" label="Web / JS">
+
+```typescript
+// Web / JS — three downloads in flight, then collect
+const media = await Promise.all(urls.map((url) => cache.get(url)))
+```
+
+</TabItem>
+<TabItem value="react-native" label="React Native">
+
+```typescript
+// React Native — same shape on the JS backend and over the native bridge
+const media = await Promise.all(urls.map((url) => cache.get(url)))
+```
+
+</TabItem>
+<TabItem value="flutter" label="Flutter">
+
+```dart
+// Flutter — get() returns a Future, so issue them all before awaiting
+final media = await Future.wait(urls.map((url) => cache.get(url)));
+```
+
+</TabItem>
+<TabItem value="ios" label="iOS / Swift">
+
+```swift
+// iOS / Swift — every handle is downloading by the time the map returns
+let handles = urls.map { cache.get($0) }
+for handle in handles {
+    print(try await handle.value?.src)   // sequential awaits, parallel downloads
+}
+```
+
+</TabItem>
+<TabItem value="android" label="Android / Kotlin">
+
+```kotlin
+// Android / Kotlin — one coroutine per handle, all dispatched on Dispatchers.IO
+val handles = urls.map { cache.get(it) }
+val media = handles.map { it.await() }
+
+// The one way to serialise by accident: getBlocking() runs the fetch on the
+// calling thread, so a loop over it waits for each file before starting the next.
+```
+
+</TabItem>
+<TabItem value="ionic" label="Ionic / Capacitor">
+
+```typescript
+// Ionic / Capacitor — one plugin call per URL, all in flight at once
+const media = await Promise.all(
+  urls.map((url) => MediaCache.get({ cacheId, url })),
+)
+```
+
+</TabItem>
+</PlatformTabs>
+
+How wide the fan-out actually goes is the engine's decision, not the
+binding's: `maxConcurrentDownloads` defaults to unlimited and is clamped
+internally to 64 workers, so a 200-image batch queues rather than opening 200
+sockets. Set a positive integer to impose a strict cap (see
+[Configuration](/docs/getting-started/configuration)). Requests that resolve to the same cache key
+are **deduplicated** — the second caller joins the first download instead of
+starting its own — so overlapping `get()`s for one URL cost one fetch. When
+you don't need the results at all, [`prefetch()`](/docs/core-concepts/prefetching) is the
+fire-and-forget form of the same fan-out at low priority.
+
 ## Cross-platform shape
 
 | Binding | `cache.get(url)` returns | Awaitable via | Per-item events | Cancel / SetPriority |

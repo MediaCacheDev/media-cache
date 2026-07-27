@@ -93,7 +93,7 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
 | **Angular** | `media-cache/angular` | `MediaCacheService`, `provideMediaCache()`, `MEDIA_CACHE_TOKEN` |
 | **Svelte** | `media-cache/svelte` | `createCachedMediaStore()`, `createCachedVideoStore()`, `createVideoStreamStore()`, `cachedSrc` action |
 | **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `createVideoStream()`, `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
-| **Preact** | `media-cache/preact` | Preact-compatible hooks (same API as React) + `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
+| **Preact** | `media-cache/preact` | `<MediaCacheProvider>`, Preact-compatible hooks (same API as React) + `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
 | **Vanilla JS** | `media-cache` | `createMediaCache()`, `cache.stream()`, `cache.get()` |
 
 ### Hybrid Frameworks (JS Core on web, C++ Core on native)

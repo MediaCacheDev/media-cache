@@ -128,7 +128,8 @@ and throw on I/O / decode errors.
 ```swift
 struct AppConfig: Decodable { let version: Int }
 
-let result = try cache.get("https://api.example.com/config.json")
+// `get` hands back a Handle synchronously — await its `value` for the entry.
+guard let result = try await cache.get("https://api.example.com/config.json").value else { return }
 
 let bytes:  Data       = try result.data()                   // mmap-backed when safe
 let body:   String     = try result.text()                   // UTF-8
@@ -146,7 +147,9 @@ for non-media payloads. All four read the file at `result.src` synchronously
 on the calling thread — call them off the main thread.
 
 ```kotlin
-val result = cache.get("https://api.example.com/config.json")
+// `get` hands back a Handle synchronously — await it from a coroutine, or use
+// the blocking overload as here. Both belong off the main thread.
+val result = cache.getBlocking("https://api.example.com/config.json") ?: return
 
 val bytes: ByteArray = result.data()                       // raw bytes
 val body:  String    = result.text()                       // UTF-8 (override via charset arg)
