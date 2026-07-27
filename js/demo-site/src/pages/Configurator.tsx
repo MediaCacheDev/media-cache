@@ -591,11 +591,9 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
       { id: "shaka", label: "Shaka Player", icon: "\u25B6\uFE0F", importLine: 'import { attachShakaCacheFilter } from "media-cache/shaka";', packages: ["shaka-player"], setupCode: '// Bring your own Shaka instance - the filter routes every manifest,\n// segment and key request through the cache.\nconst detach = attachShakaCacheFilter(player, cache);\nawait player.load(manifestUrl);', description: "Shaka Player network-filter integration (bring your own player)" },
     ],
   },
-  // NOTE(logger): a "Logging" section with a "Custom Logger" pill used to
-  // live here, generating `logger: myLogger` - an option that does NOT
-  // exist in the core (only the boolean `debug` flag does, covered by the
-  // standalone Debug-logging toggle). Removed until `CacheConfig.logger`
-  // (pluggable sink) is actually implemented.
+  // NOTE(logger): logging is configured further down, by the Log Level picker
+  // rather than by a pill here — `logger` is a sink you write, not one of a
+  // fixed set, so there is nothing to pick between.
 ];
 
 // ─── Hook Catalog (per framework) ───────────────────────────────────────────
@@ -1642,6 +1640,28 @@ function deriveTtlMode(ctx: ConfigContext): TtlMode {
 //
 // Defaults below mirror DEFAULT_HTTP_RETRY / DEFAULT_TRANSPORT_RETRY in the
 // core (and the C++ RetryPolicy defaults).
+
+// ─── Logging ────────────────────────────────────────────────────────────────
+//
+// Minimum severity the cache emits. The level lives on the *cache*, not on the
+// sink, so the engine can decide whether to build a record's context before it
+// builds it - which is what keeps `trace` affordable in the per-chunk paths.
+// Emitted per platform in the generated Initialize snippet; `warn` is the
+// canonical default everywhere, so Minimal mode leaves it out.
+
+const LOG_LEVEL_CHOICES: Choice[] = [
+  { id: "trace", label: "Trace", icon: "\uD83D\uDD2C", description: "Per-chunk and per-read events - download.progress, video.window_extended. Highest volume." },
+  { id: "debug", label: "Debug", icon: "\uD83D\uDC1B", description: "The normal life of a request - cache.hit, download.start, eviction.run." },
+  { id: "info", label: "Info", icon: "\u2139\uFE0F", description: "Milestones worth one line each - lifecycle.created, index.loaded." },
+  { id: "warn", label: "Warn", icon: "\u26A0\uFE0F", isDefault: true, description: "Default - something went wrong and was recovered: download.retry, cache.stale_served." },
+  { id: "error", label: "Error", icon: "\uD83D\uDED1", description: "Something went wrong and was not recovered - download.failed, storage.write_failed." },
+  { id: "silent", label: "Silent", icon: "\uD83D\uDD07", description: "Emit nothing at all." },
+];
+
+const DEFAULT_LOG_LEVEL = "warn";
+
+const logLevelOf = (ctx: ConfigContext): string =>
+  ctx.singleSelections.logLevel ?? DEFAULT_LOG_LEVEL;
 
 const RETRY_BACKOFF_CHOICES: Choice[] = [
   { id: "exponential", label: "Exponential", icon: "\uD83D\uDCC8", isDefault: true, description: "delay * 2^attempt - capped by maxBackoffDelay" },
@@ -2984,9 +3004,9 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   emitOpt(
     configLines,
     opts,
-    ctx.toggles.debug ?? false,
-    false,
-    `  debug: ${ctx.toggles.debug ?? false},`,
+    logLevelOf(ctx),
+    DEFAULT_LOG_LEVEL,
+    `  logLevel: "${logLevelOf(ctx)}",`,
   );
 
   if (cacheResolverOn(ctx)) {
@@ -4053,7 +4073,8 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
   const layout = ctx.singleSelections.layout ?? "mirror";
   const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
   const includeQS = ctx.toggles.includeQueryString;
-  const debug = ctx.toggles.debug;
+  const logLevel = logLevelOf(ctx);
+  const logLevelIsDefault = logLevel === DEFAULT_LOG_LEVEL;
   const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
   const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
   const cacheName = getText(ctx, "name");
@@ -4143,10 +4164,10 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     } else if (opts.verbose) {
       swiftLines.push(`    cleanupIntervalMs: 60 * 60_000, // default - 1 hour`);
     }
-    if (debug) {
-      swiftLines.push(`    debug: true,`);
+    if (!logLevelIsDefault) {
+      swiftLines.push(`    logLevel: .${logLevel},`);
     } else if (opts.verbose) {
-      swiftLines.push(`    debug: false, // default`);
+      swiftLines.push(`    logLevel: .warn, // default - records go to os_log unless you pass a logger`);
     }
     if (ctx.toggles.proactiveSweep) {
       swiftLines.push(`    proactiveSweep: ProactiveSweepConfig(enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24}),`);
@@ -4328,10 +4349,10 @@ player.play()`,
     } else if (opts.verbose) {
       ktLines.push(`    cleanupIntervalMs = 60L * 60_000, // default - 1 hour`);
     }
-    if (debug) {
-      ktLines.push(`    debug = true,`);
+    if (!logLevelIsDefault) {
+      ktLines.push(`    logLevel = LogLevel.${logLevel.toUpperCase()},`);
     } else if (opts.verbose) {
-      ktLines.push(`    debug = false, // default`);
+      ktLines.push(`    logLevel = LogLevel.WARN, // default - records go to logcat unless you pass a logger`);
     }
     if (ctx.toggles.proactiveSweep) {
       ktLines.push(`    proactiveSweep = ProactiveSweepConfig(enabled = true, targetPercent = ${(ctx.numbers.sweepTarget ?? 50).toFixed(1)}, intervalHours = ${(ctx.numbers.sweepInterval ?? 24).toFixed(1)}),`);
@@ -4479,10 +4500,10 @@ player.play()`,
   } else if (opts.verbose) {
     cppExtras.push(`config.cleanup_interval_ms = 60LL * 60000; // default - 1 hour`);
   }
-  if (debug) {
-    cppExtras.push("config.debug = true;");
+  if (!logLevelIsDefault) {
+    cppExtras.push(`config.log_level = MC_LOG_${logLevel.toUpperCase()};`);
   } else if (opts.verbose) {
-    cppExtras.push(`config.debug = false; // default`);
+    cppExtras.push(`config.log_level = MC_LOG_WARN; // default - set config.log_callback to receive the records`);
   }
   if (ctx.toggles.proactiveSweep) {
     cppExtras.push(`config.proactive_sweep_enabled = 1;`);
@@ -4650,7 +4671,8 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     const layout = ctx.singleSelections.layout ?? "mirror";
     const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
     const includeQS = ctx.toggles.includeQueryString;
-    const debug = ctx.toggles.debug;
+    const logLevel = logLevelOf(ctx);
+    const logLevelIsDefault = logLevel === DEFAULT_LOG_LEVEL;
     const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
     const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
     const cacheName = getText(ctx, "name");
@@ -4708,10 +4730,10 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       } else if (opts.verbose) {
         lines.push(`${indent}staleIfError: true, // default - serve expired bytes as a last resort after a failed fetch (or a number of seconds past expiry)`);
       }
-      if (debug) {
-        lines.push(`${indent}debug: true,`);
+      if (!logLevelIsDefault) {
+        lines.push(`${indent}logLevel: "${logLevel}",`);
       } else if (opts.verbose) {
-        lines.push(`${indent}debug: false, // default`);
+        lines.push(`${indent}logLevel: "warn", // default - one sink covers the JS bridge and the native core beneath it`);
       }
       if (cacheResolverOn(ctx)) {
         lines.push(
@@ -5171,10 +5193,10 @@ function Player({ url }) {
     } else if (opts.verbose) {
       flutterLines.push(`    // staleIfError: null, // default - serve expired bytes as a last resort after a failed fetch (>0 = window in seconds)`);
     }
-    if (ctx.toggles.debug) {
-      flutterLines.push(`    debug: true,`);
+    if (logLevelOf(ctx) !== DEFAULT_LOG_LEVEL) {
+      flutterLines.push(`    logLevel: LogLevel.${logLevelOf(ctx)},`);
     } else if (opts.verbose) {
-      flutterLines.push(`    debug: false, // default`);
+      flutterLines.push(`    logLevel: LogLevel.warn, // default - records go to dart:developer unless you pass a logger`);
     }
     if (ctx.toggles.proactiveSweep) {
       flutterLines.push(`    proactiveSweep: const ProactiveSweepConfig(enabled: true, targetPercent: ${(ctx.numbers.sweepTarget ?? 50).toFixed(1)}, intervalHours: ${(ctx.numbers.sweepInterval ?? 24).toFixed(1)}),`);
@@ -5351,10 +5373,10 @@ await controller.initialize();
     } else if (opts.verbose) {
       ionicLines.push(`  staleIfError: true, // default - serve expired bytes as a last resort after a failed fetch (or a number of seconds past expiry)`);
     }
-    if (ctx.toggles.debug) {
-      ionicLines.push(`  debug: true,`);
+    if (logLevelOf(ctx) !== DEFAULT_LOG_LEVEL) {
+      ionicLines.push(`  logLevel: '${logLevelOf(ctx)}',`);
     } else if (opts.verbose) {
-      ionicLines.push(`  debug: false, // default`);
+      ionicLines.push(`  logLevel: 'warn', // default - one sink covers the JS bridge and the native core beneath it`);
     }
     if (ctx.toggles.proactiveSweep) {
       ionicLines.push(`  proactiveSweep: { enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24} }, // native only`);
@@ -6708,6 +6730,7 @@ export function buildDefaultSingleSelections(): Record<string, string> {
   defaults.httpBackoff = HTTP_RETRY_DEFAULTS.backoff;
   defaults.transportBackoff = TRANSPORT_RETRY_DEFAULTS.backoff;
   defaults.indexPersistenceMode = INDEX_TUNING_DEFAULTS.mode;
+  defaults.logLevel = DEFAULT_LOG_LEVEL;
   // Video chunking sub-options (visible when the toggle is on). Chunk
   // granularity is the point of enabling the feature, so it's the default.
   defaults.videoEvictionGranularity = "chunk";
@@ -6734,7 +6757,6 @@ export function buildDefaultToggles(): Record<string, boolean> {
   // stale-if-error (RFC 5861): serve EXPIRED bytes as a last resort after a
   // FAILED fetch. On by default (unlimited window) - mirrors the core.
   t.staleIfError = true;
-  t.debug = false;
   // Strongly recommended on the web: the SW serves cached bytes straight to
   // the browser's decoders - no blob URLs pinning payloads in memory.
   t.serviceWorker = true;
@@ -7113,7 +7135,7 @@ export function ConfiguratorPage() {
         indexReadThrough: "(indexCoherence|index_tuning)",
         indexStaleMs: "(staleMs|index_tuning)",
         http: "(request[: =]|axios|ky|got)",
-        logger: "(debug|logger)",
+        logger: "(logLevel|log_level|logger)",
         state: "(createCacheStore|createBackendCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer|createVuexPlugin|createPiniaCacheStore)",
         stateEnabled: "(createCacheStore|createBackendCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer|createVuexPlugin|createPiniaCacheStore)",
         mobileLocation: "(basePath|base_path|cacheDir|CachesDirectory|filesDir|TemporaryDirectory|DocumentsDirectory|ApplicationSupportDirectory)",
@@ -7126,7 +7148,7 @@ export function ConfiguratorPage() {
         ignoreServerHeaders: "(ignoreServerHeaders|ignore_server_headers)",
         includeQueryString: "(includeQueryString|include_query_string)",
         staleIfError: "(staleIfError|stale_if_error)",
-        debug: "(debug)",
+        logLevel: "(logLevel|log_level)",
         decayHalfLife: "(decayHalfLifeMs|half_life)",
         decaySizeWeight: "(sizeWeight|size_weight)",
         decayAgeWeight: "(ageWeight|age_weight)",
@@ -7739,14 +7761,36 @@ export function ConfiguratorPage() {
               </div>
             </div>
 
-            <div className="cfg-toggle-inline" onClick={() => handleToggle("debug")}>
-              <div className={`cfg-switch small${toggles.debug ? " on" : ""}`}>
-                <div className="cfg-switch-thumb" />
+            <div className="cfg-section" data-cfg-control="logLevel">
+              <div className="cfg-section-header">
+                <span className="cfg-section-icon">{"\uD83E\uDEB5"}</span>
+                <div>
+                  <h3 className="cfg-section-title">Log Level <span className="cfg-explainer-default">default warn</span></h3>
+                  <p className="cfg-section-desc">
+                    Minimum severity the cache emits. Records are structured -
+                    a stable event name plus typed fields - and go to the
+                    platform log until you pass a <code>logger</code>. The level
+                    lives on the cache, so anything below it costs a comparison
+                    rather than a formatted string.
+                  </p>
+                </div>
               </div>
-              <div>
-                <span>Debug logging</span>
-                <p className="cfg-toggle-desc">Verbose log output from the cache engine. Native platforms route this through <code>os_log</code> / <code>android.util.Log</code>.</p>
+              <div className="cfg-pills" style={{ marginTop: 12 }}>
+                {LOG_LEVEL_CHOICES.map((c) => (
+                  <button
+                    key={c.id}
+                    className={`cfg-pill${(singleSelections.logLevel ?? DEFAULT_LOG_LEVEL) === c.id ? " selected" : ""}`}
+                    onClick={() => handleSingleSelect("logLevel", c.id)}
+                    title={c.description}
+                  >
+                    <span className="cfg-pill-icon">{c.icon}</span>
+                    <span>{c.label}</span>
+                  </button>
+                ))}
               </div>
+              <p className="cfg-text-helper">
+                {LOG_LEVEL_CHOICES.find((c) => c.id === (singleSelections.logLevel ?? DEFAULT_LOG_LEVEL))?.description}
+              </p>
             </div>
 
             <div className="cfg-ttl-explainer">

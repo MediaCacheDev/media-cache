@@ -89,7 +89,7 @@ KFImage(source: .provider(MediaCacheImageProvider(url: imageURL, cache: cache)))
 
 ```swift
 Task {
-    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+    for try await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
         guard let data = cache.mappedData(forKey: result.key) else { continue }
         let provider = MediaCacheImageProvider(url: url, cache: cache)
         imageView.kf.setImage(with: provider, options: [
@@ -104,7 +104,7 @@ The stream emits once immediately (stale) and once more if revalidation produces
 
 ```swift
 Task {
-    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+    for try await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
         let image = cache.decodeImage(from: result)  // mmap → UIImage
         await MainActor.run { imageView.image = image }
     }

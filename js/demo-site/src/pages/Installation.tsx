@@ -119,7 +119,7 @@ const categories: AdapterCategory[] = [
     icon: "📋",
     options: [
       { id: "console", label: "Console", icon: "🖥️", isDefault: true },
-      { id: "debug", label: "Debug", icon: "🐛", configKey: "debug", configValue: "true" },
+      { id: "debug", label: "Debug level", icon: "🐛", configKey: "logLevel", configValue: '"debug"' },
       { id: "custom-logger", label: "Custom", icon: "🔧", configKey: "logger", configValue: "myLogger" },
     ],
   },

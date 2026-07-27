@@ -48,6 +48,7 @@ Two parallel engines power every platform: a **JavaScript core** for web framewo
 - [Networking & HTTP Adapters](#networking--http-adapters)
   - [Avoid double-caching: disable other caches](#avoid-double-caching-disable-other-caches)
 - [Cache Invalidation](#cache-invalidation)
+- [Logging & Error Handling](#logging--error-handling)
 - [Metrics & Observability](#metrics--observability)
 - [Eviction & Expiry](#eviction--expiry)
   - [Custom C++ Eviction Policies (iOS & Android)](#custom-c-eviction-policies-ios--android)
@@ -1225,7 +1226,7 @@ final cache = MediaCache(
   config: CacheConfig(
     basePath: '${dir.path}/mediacache',
     maxSizeBytes: 500 * 1024 * 1024,
-    debug: true,
+    logLevel: LogLevel.debug,
   ),
 );
 
@@ -1497,7 +1498,11 @@ const cache = createMediaCache({
   // ── Limits & lifecycle ──────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes; soft cap — eviction kicks in when exceeded
   cleanupIntervalMs: 60 * 60 * 1000,                   // ms; how often to run TTL/eviction sweep
-  debug: false,                                        // verbose console logging
+
+  // ── Logging ─────────────────────────────────────────────────────────
+  logLevel: "warn",                                    // "trace" | "debug" | "info" | "warn" (default) | "error" | "silent"
+  logger: undefined,                                   // undefined = console sink; or your own { log(level, event, context) }
+  redactUrls: true,                                    // strip query strings and credentials from logged URLs
 
   // ── Concurrency ─────────────────────────────────────────────────────
   maxConcurrentDownloads: undefined,                   // undefined / null / 0 / -1 = unlimited (caps internally at 64); positive int = strict app-level cap
@@ -1605,7 +1610,7 @@ The JS backend supports a few web-only knobs (`request`, `headers`,
 direct native analogue; the native backend supports a few platform-only
 knobs (`location`, `basePath`, `cleanupOnInit`) that have no JS analogue.
 Everything in the overlap — limits, TTL, retry, concurrency, eviction
-policy by string shorthand, signed URLs, debug — uses identical field
+policy by string shorthand, signed URLs, logging — uses identical field
 names on both sides.
 
 A complete `createReactNativeCache` setup wires all three platform factories
@@ -1657,7 +1662,12 @@ const backend = createNativeBackend({
   staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch — true (default) = unlimited | false = never | seconds past expiry
   maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
   cleanupIntervalMs: 60 * 60 * 1000,                   // ms — TTL/eviction sweep cadence
-  debug: false,                                        // verbose logging
+
+  // ── Logging ───────────────────────────────────────────────────────
+  logLevel: "warn",                                    // "trace" | "debug" | "info" | "warn" (default) | "error" | "silent"
+  logger: undefined,                                   // undefined = console sink; or your own { log(level, event, context) }
+  forwardTrace: false,                                 // let trace records from the native core reach `logger` too
+  redactUrls: true,                                    // strip query strings and credentials from logged URLs
 
   // ── Event throttling (source-side coalescing — see §"Throttling events") ──
   downloadProgressIntervalMs: 100,                     // min ms between downloadProgress emits per key (0 = every HTTP chunk)
@@ -1789,7 +1799,12 @@ final cache = MediaCache(
     staleIfError: null,                               // serve EXPIRED bytes after a FAILED fetch — null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
     maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3600000,                       // 1 hour
-    debug: false,
+
+    // ── Logging ─────────────────────────────────────────────────────
+    logLevel: LogLevel.warn,                          // trace | debug | info | warn (default) | error | silent
+    logger: null,                                     // null = dart:developer log(); or your own void Function(level, event, context)
+    forwardTrace: false,                              // let trace records from the native core reach `logger` too
+    redactUrls: true,                                 // strip query strings and credentials from logged URLs
 
     // ── Event throttling (source-side coalescing — see §"Throttling events") ─
     downloadProgressIntervalMs: 100,                  // min ms between downloadProgress emits per key (0 = every HTTP chunk)
@@ -1888,7 +1903,12 @@ const { cacheId } = await MediaCache.create({
     staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch — true (default) = unlimited | false = never | seconds past expiry
     maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 60 * 60 * 1000,
-    debug: false,
+
+    // ── Logging ───────────────────────────────────────────────────────
+    logLevel: 'warn',                                    // 'trace' | 'debug' | 'info' | 'warn' (default) | 'error' | 'silent'
+    logger: undefined,                                   // undefined = console sink; or your own { log(level, event, context) }
+    forwardTrace: false,                                 // let trace records from the native core reach `logger` too
+    redactUrls: true,                                    // strip query strings and credentials from logged URLs
 
     // ── Event throttling (source-side coalescing — see §"Throttling events") ──
     downloadProgressIntervalMs: 100,                     // min ms between downloadProgress emits per key (0 = every HTTP chunk)
@@ -1979,7 +1999,10 @@ const { cacheId } = await MediaCache.create({
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
 | `defaultTTL` | `number` | — | All | Default TTL in **seconds**. Omitted = honour server `Cache-Control` / `Expires` headers; `0` = always revalidate; `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. |
 | `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
-| `debug` | `boolean` | `false` | All | Enable debug logging |
+| `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | All | Minimum severity to emit. See [Logging & Error Handling](#logging--error-handling). |
+| `logger` | `Logger` | console sink | All | Where records go — one `log(level, event, context)` method |
+| `forwardTrace` | `boolean` | `false` | All | Let `trace` records from the native core cross into `logger` |
+| `redactUrls` | `boolean` | `true` | All | Strip query strings and credentials from logged URLs |
 | `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` | `'decay'` | All | Eviction policy type |
 | `decayHalfLifeMs` | `number` | `604800000` | All | Decay half-life (7 days) |
 | `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
@@ -2166,7 +2189,10 @@ Each `createNativeBackend()` (or `MediaCache.create()`) call creates a separate 
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
 | `defaultTTL` | `number \| undefined` | `undefined` | Default entry TTL in seconds. `undefined` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](#ttl--cache-headers). |
 | `maxConcurrentDownloads` | `number` | `0` | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
-| `debug` | `boolean` | `false` | Enable debug logging |
+| `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Minimum severity to emit, on both sides of the bridge |
+| `logger` | `Logger` | console sink | Receives the JS records *and* the native ones forwarded across the bridge |
+| `forwardTrace` | `boolean` | `false` | Let `trace` records cross the bridge too — off by default because they arrive at chunk frequency |
+| `redactUrls` | `boolean` | `true` | Strip query strings and credentials from logged URLs |
 
 The `location` maps to platform-specific directories:
 
@@ -5260,6 +5286,217 @@ For *policy-driven* removal (size budgets, TTL expiry, decay), see
 delete machinery but are triggered differently. To refresh a signed URL rather
 than the cached bytes, nothing is needed — the resolver re-mints automatically
 on expiry or `403` (see [Signed URLs & Custom Cache Keys](#signed-urls--custom-cache-keys)).
+
+---
+
+## Logging & Error Handling
+
+A library does not own the host's output. MediaCache emits **structured
+records** — a level, a stable event name, and a bag of typed fields — and lets
+the app decide where they go and how loud. The default level is `warn`, so a
+cache that is working is silent; nothing is written anywhere you did not ask
+for.
+
+The same three-part shape exists on every platform, so a team that learns it
+once carries it across all of them:
+
+```
+log(level, event, context)
+      │      │        └── structured fields: cacheKey, bytes, durationMs, httpStatus, error…
+      │      └─────────── stable low-cardinality name: "download.failed", "cache.hit"
+      └────────────────── trace | debug | info | warn | error
+```
+
+### Levels
+
+| Level | What lives here |
+|---|---|
+| `trace` | Per-chunk and per-read events — `download.progress`, `video.window_extended`. High frequency; native keeps these on its own side unless you ask otherwise. |
+| `debug` | The normal life of a request: `cache.hit`, `download.start`, `eviction.run`. What you turn on to answer "what did it actually do?". |
+| `info` | Milestones worth one line each: `lifecycle.created`, `index.loaded`, `video.proxy_started`. |
+| `warn` | **Default.** Something went wrong and was recovered: `cache.stale_served`, `download.retry`, `signed_url.expired`, `config.option_downgraded`. |
+| `error` | Something went wrong and was not recovered: `download.failed`, `storage.write_failed`, `listener.threw`. |
+| `silent` | Emit nothing at all. |
+
+### A record is an event, not a sentence
+
+Event names come from a single registry — `logging/vocabulary.json` — from
+which the constants for every language are generated, so the same failure is
+called `download.failed` in TypeScript, Kotlin, Swift, Dart and C++. Names are
+low-cardinality on purpose: they are what you group by and alert on, while the
+human wording stays free to change. 74 events across 15 subsystems:
+
+| Subsystem | Events cover |
+|---|---|
+| `lifecycle` `config` | Cache created, destroyed, config rejected or quietly downgraded |
+| `cache` | Hit, miss, stored, expired, invalidated, stale-served |
+| `download` | Start, progress, complete, failed, retry, offline, deduped, cancelled |
+| `revalidate` `http` `signed_url` | 304s, range support, signed-URL resolution and expiry |
+| `storage` `index` `eviction` | Writes, reads, corruption, pressure, index flush/sync, eviction passes |
+| `video` | Sessions, windows, seeks, segments, the HLS proxy |
+| `plugin` `listener` `api` `bridge` | App-supplied code that threw, misused API, failed boundary calls |
+
+Fields are typed and named from the same registry (`cacheKey`, `url`, `bytes`,
+`durationMs`, `httpStatus`, `attempt`, `errorCode`, …), so they arrive at your
+aggregator as queryable columns rather than text to regex.
+
+### Installing a sink
+
+One method to implement, everywhere. Note the level goes on the **cache**, not
+the sink: MediaCache checks it before building any context, so a `trace` call
+under a `warn` cache costs a comparison.
+
+<!-- docs:tabs fences -->
+
+```typescript
+// Web / JS — anything with a log method works; here, pino
+import pino from "pino";
+const pinoLogger = pino();
+
+const cache = await createMediaCache({
+  logLevel: "debug",
+  logger: {
+    log: (level, event, context) => pinoLogger[level]({ event, ...context }),
+  },
+});
+```
+
+```swift
+// iOS — MediaCacheKit. Omit `logger` and records go to os_log under "dev.mediacache".
+struct SentryLogger: MediaCacheLogger {
+    func log(level: LogLevel, event: String, context: [String: Any]) {
+        let crumb = Breadcrumb(level: level.sentryLevel, category: "mediacache")
+        crumb.message = event
+        crumb.data = context
+        SentrySDK.addBreadcrumb(crumb)
+    }
+}
+
+let cache = try MediaCache(config: CacheConfig(
+    logLevel: .debug,
+    logger: SentryLogger()
+))
+```
+
+```kotlin
+// Android — a fun interface, so a Timber adapter is a lambda.
+// Omit `logger` and records go to logcat under the "MediaCache" tag.
+val cache = MediaCache(context, CacheConfig(
+    logLevel = LogLevel.DEBUG,
+    logger = MediaCacheLogger { level, event, context ->
+        Timber.log(level.toAndroidPriority(), "%s %s", event, context)
+    },
+))
+```
+
+```dart
+// Flutter — a function typedef. Omit `logger` for dart:developer's log().
+final cache = MediaCache(
+  config: CacheConfig(
+    logLevel: LogLevel.debug,
+    logger: (level, event, context) =>
+        myLogger.log(level.name, event, context),
+  ),
+);
+```
+
+```typescript
+// React Native — one sink for the JS bridge *and* the native core beneath it
+const cache = await createReactNativeCache({
+  logLevel: "debug",
+  logger: { log: (level, event, context) => myLogger[level](event, context) },
+});
+```
+
+```typescript
+// Ionic / Capacitor
+const { cacheId } = await MediaCache.create({
+  config: {
+    logLevel: "debug",
+    logger: { log: (level, event, context) => myLogger[level](event, context) },
+  },
+});
+```
+
+```c
+// C API — a callback, called from any thread, never re-entrantly.
+// Field pointers are valid for the duration of the call only.
+static void sink(int level, const char* event,
+                 const mc_log_field_t* fields, int n, void* user) {
+    fprintf(stderr, "[%d] %s (%d fields)\n", level, event, n);
+}
+
+mc_set_cache_log_callback(cache, sink, NULL);
+mc_set_cache_log_level(cache, MC_LOG_DEBUG);
+```
+
+<!-- docs:/tabs -->
+
+**Your sink is called from arbitrary threads** — download workers, the index
+flush thread, eviction, cache sync — and there is no queue in front of it, so a
+slow sink stalls whichever worker happened to log. Timber, `os.Logger`, pino and
+`android.util.Log` are all thread-safe; a sink that appends to a file or mutates
+an array is not. Both native SDKs ship a wrapper for that case
+(`MediaCacheLogger.serialized(on:)` on Apple, `serialized(executor)` on
+Android). A sink that throws cannot take the cache down with it: the record is
+dropped to the platform log — the one destination that cannot be the broken
+sink — and the operation continues.
+
+### What crosses the bridge
+
+On a bridged platform there are two emitters: the SDK in your language, and the
+C++ core beneath it. Both feed the one sink you installed, correctly
+interleaved, so you do not need `logcat` on one platform and Console.app on the
+other to read a single request's story.
+
+| Your setup | Where native records go |
+|---|---|
+| No `logger` | Platform log — logcat (`MediaCache` tag), `os_log` (`dev.mediacache`), `dart:developer`, console |
+| `logger` installed | Forwarded across the bridge into your sink; the platform write is suppressed so nothing is duplicated |
+| `logger` + `forwardTrace: true` | As above, and `trace` records cross too |
+
+`trace` is excluded by default because at chunk frequency it would contend for
+the JS or Dart thread with the work it is describing. The filtering happens on
+the **native** side of the boundary, so a `warn`-level cache moves nothing
+across it at all. A pure-native app has no bridge to contend for, so
+`forwardTrace` there is simply a preference.
+
+### Turning it up without a rebuild
+
+Two escape hatches for the case where the level you shipped is the wrong one:
+
+- **`MEDIACACHE_LOG_LEVEL`** — read from the environment, or from
+  `localStorage` in a browser. It overrides the configured level, because its
+  whole purpose is debugging an app you cannot rebuild. It overrides the
+  **level only, never the sink**: an environment variable must not be able to
+  redirect an app's logs somewhere else.
+- **Per-request `logLevel`** — `cache.get(url, { logLevel: "trace" })` traces
+  one problematic URL without turning up the volume on everything else the
+  cache is doing.
+
+### Redaction
+
+Signed URLs carry their authorisation in the query string, so logging one at
+`debug` would put an S3 signature into your log aggregator. **URLs are redacted
+by default** — query strings and credentials are stripped before a record
+reaches the sink, on every platform, including URLs that appear as cache keys.
+Set `redactUrls: false` only when debugging locally.
+
+### Logged, or thrown?
+
+Logging is observability; it is not a substitute for returning an error. The
+line MediaCache draws:
+
+| Outcome | What you get |
+|---|---|
+| Recovered — a retry succeeded, expired bytes were served after a failed fetch, a config option was quietly downgraded | A `warn` record with the error in context. The call succeeds; nothing is thrown. |
+| Not recovered — nothing cached and the network failed, a storage write failed | An `error` record **and** the failure returned to you: a thrown `MediaCacheError`, a rejected promise, `Handle.error`, or the documented failure value on the C ABI. |
+| App-supplied code threw — a plugin hook, an event listener, an eviction policy, a signed-URL resolver | Contained at the boundary and logged (`plugin.hook_failed`, `listener.threw`) so one bad callback cannot take the cache — or the process — down. |
+
+Failures that recover are never silent, and failures that do not recover are
+never *only* logged. On the C ABI, where there is no exception to throw, every
+`mc_*` function leaves its reason in thread-local `mc_last_error()` /
+`mc_last_error_code()` in addition to emitting `bridge.call_failed`.
 
 ---
 
@@ -11222,7 +11459,10 @@ If you write your own `PlatformHttp`, disable that client's response cache — s
 | `defaultTTL` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `maxConcurrentDownloads` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `cleanupIntervalMs` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `debug` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `logLevel` | Yes | Yes (`mc_config_t.log_level`) | Yes | Yes | Yes | Yes | Yes |
+| `logger` (injectable sink) | Yes (`Logger`) | Yes (C callback) | Yes (`MediaCacheLogger` protocol) | Yes (`MediaCacheLogger` fun interface) | Yes (JS sink, native records forwarded) | Yes (function typedef) | Yes (JS sink, native records forwarded) |
+| `forwardTrace` | N/A (no bridge) | N/A | Yes | Yes | Yes | Yes | Yes |
+| `redactUrls` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `evictionPolicy` | Yes (LRU/LFU/Decay) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `proactiveSweep` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `idleCacheDecay` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

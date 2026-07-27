@@ -51,7 +51,11 @@ const cache = createMediaCache({
   // ── Limits & lifecycle ──────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes; soft cap — eviction kicks in when exceeded
   cleanupIntervalMs: 60 * 60 * 1000,                   // ms; how often to run TTL/eviction sweep
-  debug: false,                                        // verbose console logging
+
+  // ── Logging ─────────────────────────────────────────────────────────
+  logLevel: "warn",                                    // "trace" | "debug" | "info" | "warn" (default) | "error" | "silent"
+  logger: undefined,                                   // undefined = console sink; or your own { log(level, event, context) }
+  redactUrls: true,                                    // strip query strings and credentials from logged URLs
 
   // ── Concurrency ─────────────────────────────────────────────────────
   maxConcurrentDownloads: undefined,                   // undefined / null / 0 / -1 = unlimited (caps internally at 64); positive int = strict app-level cap
@@ -160,7 +164,7 @@ The JS backend supports a few web-only knobs (`request`, `headers`,
 direct native analogue; the native backend supports a few platform-only
 knobs (`location`, `basePath`, `cleanupOnInit`) that have no JS analogue.
 Everything in the overlap — limits, TTL, retry, concurrency, eviction
-policy by string shorthand, signed URLs, debug — uses identical field
+policy by string shorthand, signed URLs, logging — uses identical field
 names on both sides.
 
 A complete `createReactNativeCache` setup wires all three platform factories
@@ -212,7 +216,12 @@ const backend = createNativeBackend({
   staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch — true (default) = unlimited | false = never | seconds past expiry
   maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
   cleanupIntervalMs: 60 * 60 * 1000,                   // ms — TTL/eviction sweep cadence
-  debug: false,                                        // verbose logging
+
+  // ── Logging ───────────────────────────────────────────────────────
+  logLevel: "warn",                                    // "trace" | "debug" | "info" | "warn" (default) | "error" | "silent"
+  logger: undefined,                                   // undefined = console sink; or your own { log(level, event, context) }
+  forwardTrace: false,                                 // let trace records from the native core reach `logger` too
+  redactUrls: true,                                    // strip query strings and credentials from logged URLs
 
   // ── Event throttling (source-side coalescing — see §"Throttling events") ──
   downloadProgressIntervalMs: 100,                     // min ms between downloadProgress emits per key (0 = every HTTP chunk)
@@ -345,7 +354,12 @@ final cache = MediaCache(
     staleIfError: null,                               // serve EXPIRED bytes after a FAILED fetch — null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
     maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3600000,                       // 1 hour
-    debug: false,
+
+    // ── Logging ─────────────────────────────────────────────────────
+    logLevel: LogLevel.warn,                          // trace | debug | info | warn (default) | error | silent
+    logger: null,                                     // null = dart:developer log(); or your own void Function(level, event, context)
+    forwardTrace: false,                              // let trace records from the native core reach `logger` too
+    redactUrls: true,                                 // strip query strings and credentials from logged URLs
 
     // ── Event throttling (source-side coalescing — see §"Throttling events") ─
     downloadProgressIntervalMs: 100,                  // min ms between downloadProgress emits per key (0 = every HTTP chunk)
@@ -445,7 +459,12 @@ const { cacheId } = await MediaCache.create({
     staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch — true (default) = unlimited | false = never | seconds past expiry
     maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 60 * 60 * 1000,
-    debug: false,
+
+    // ── Logging ───────────────────────────────────────────────────────
+    logLevel: 'warn',                                    // 'trace' | 'debug' | 'info' | 'warn' (default) | 'error' | 'silent'
+    logger: undefined,                                   // undefined = console sink; or your own { log(level, event, context) }
+    forwardTrace: false,                                 // let trace records from the native core reach `logger` too
+    redactUrls: true,                                    // strip query strings and credentials from logged URLs
 
     // ── Event throttling (source-side coalescing — see §"Throttling events") ──
     downloadProgressIntervalMs: 100,                     // min ms between downloadProgress emits per key (0 = every HTTP chunk)
@@ -536,7 +555,10 @@ const { cacheId } = await MediaCache.create({
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
 | `defaultTTL` | `number` | — | All | Default TTL in **seconds**. Omitted = honour server `Cache-Control` / `Expires` headers; `0` = always revalidate; `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. |
 | `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
-| `debug` | `boolean` | `false` | All | Enable debug logging |
+| `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | All | Minimum severity to emit. See [Logging & Error Handling](/docs/core-concepts/logging-error-handling). |
+| `logger` | `Logger` | console sink | All | Where records go — one `log(level, event, context)` method |
+| `forwardTrace` | `boolean` | `false` | All | Let `trace` records from the native core cross into `logger` |
+| `redactUrls` | `boolean` | `true` | All | Strip query strings and credentials from logged URLs |
 | `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` | `'decay'` | All | Eviction policy type |
 | `decayHalfLifeMs` | `number` | `604800000` | All | Decay half-life (7 days) |
 | `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
@@ -570,7 +592,12 @@ let cache = MediaCache(config: CacheConfig(
     staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch — nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
     maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3_600_000,
-    debug: false,
+
+    // ── Logging ─────────────────────────────────────────────────────
+    logLevel: .warn,                                    // .trace | .debug | .info | .warn (default) | .error | .silent
+    logger: nil,                                        // nil = os_log under "dev.mediacache"; or your own MediaCacheLogger
+    forwardTrace: false,                                // let trace records from the C++ core reach `logger` too
+    redactUrls: true,                                   // strip query strings and credentials from logged URLs
 
     // ── Event throttling (source-side coalescing — see §"Throttling events") ─
     downloadProgressIntervalMs: 100,                    // min ms between downloadProgress emits per key (0 = every HTTP chunk)
@@ -645,8 +672,13 @@ val cache = MediaCache(CacheConfig(
     defaultTTL = null,                                  // seconds; null = server headers; 0 = revalidate; >0 = explicit
     maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs = 3_600_000L,
-    debug = false,
     ignoreServerHeaders = false,
+
+    // ── Logging ─────────────────────────────────────────────────────
+    logLevel = LogLevel.WARN,                           // TRACE | DEBUG | INFO | WARN (default) | ERROR | SILENT
+    logger = null,                                      // null = logcat under the "MediaCache" tag; or your own MediaCacheLogger
+    forwardTrace = false,                               // let trace records from the C++ core cross into `logger` too
+    redactUrls = true,                                  // strip query strings and credentials from logged URLs
 
     // ── Event throttling (source-side coalescing — see §"Throttling events") ─
     downloadProgressIntervalMs = 100,                   // min ms between downloadProgress emits per key (0 = every HTTP chunk)
@@ -717,7 +749,10 @@ Each `createNativeBackend()` (or `MediaCache.create()`) call creates a separate 
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
 | `defaultTTL` | `number \| undefined` | `undefined` | Default entry TTL in seconds. `undefined` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](/docs/core-concepts/ttl-and-cache-headers). |
 | `maxConcurrentDownloads` | `number` | `0` | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
-| `debug` | `boolean` | `false` | Enable debug logging |
+| `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Minimum severity to emit, on both sides of the bridge |
+| `logger` | `Logger` | console sink | Receives the JS records *and* the native ones forwarded across the bridge |
+| `forwardTrace` | `boolean` | `false` | Let `trace` records cross the bridge too — off by default because they arrive at chunk frequency |
+| `redactUrls` | `boolean` | `true` | Strip query strings and credentials from logged URLs |
 
 The `location` maps to platform-specific directories:
 

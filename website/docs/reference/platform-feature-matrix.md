@@ -15,7 +15,10 @@ sidebar_position: 1
 | `defaultTTL` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `maxConcurrentDownloads` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `cleanupIntervalMs` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `debug` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `logLevel` | Yes | Yes (`mc_config_t.log_level`) | Yes | Yes | Yes | Yes | Yes |
+| `logger` (injectable sink) | Yes (`Logger`) | Yes (C callback) | Yes (`MediaCacheLogger` protocol) | Yes (`MediaCacheLogger` fun interface) | Yes (JS sink, native records forwarded) | Yes (function typedef) | Yes (JS sink, native records forwarded) |
+| `forwardTrace` | N/A (no bridge) | N/A | Yes | Yes | Yes | Yes | Yes |
+| `redactUrls` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `evictionPolicy` | Yes (LRU/LFU/Decay) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `proactiveSweep` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `idleCacheDecay` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

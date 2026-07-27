@@ -206,7 +206,7 @@ fun CachedImage(url: String, cache: MediaCache) {
 
 ```swift
 // iOS — AsyncStream with zero-copy mmap decoding
-for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+for try await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
     imageView.image = cache.decodeImage(from: result)  // mmap → Core Graphics
 }
 
@@ -222,8 +222,14 @@ struct CachedImage: View {
             else { ProgressView() }
         }
         .task {
-            for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
-                image = cache.decodeImage(from: result)
+            // The stream throws whatever `get` would have thrown, so a failed
+            // fetch is visible here rather than looking like an empty result.
+            do {
+                for try await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+                    image = cache.decodeImage(from: result)
+                }
+            } catch {
+                // show a placeholder, retry, report — your call
             }
         }
     }
@@ -275,7 +281,7 @@ lifecycleScope.launch {
 ```swift
 // Kingfisher + SWR + mmap (iOS) — stale image instantly, fresh after revalidation
 Task {
-    for await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
+    for try await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
         let provider = MediaCacheImageProvider(url: url, cache: cache)
         imageView.kf.setImage(with: provider, options: [
             .cacheMemoryOnly, .transition(.fade(0.2))

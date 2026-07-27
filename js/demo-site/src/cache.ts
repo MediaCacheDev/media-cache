@@ -17,7 +17,7 @@ export const cache = createMediaCache({
   storage,
   maxSizeBytes: 10 * 1024 * 1024,
   defaultStrategy: "cache-first",
-  debug: true,
+  logLevel: "debug",
 });
 
 export const cacheStore = createCacheStore(cache);
