@@ -1663,6 +1663,71 @@ const DEFAULT_LOG_LEVEL = "warn";
 const logLevelOf = (ctx: ConfigContext): string =>
   ctx.singleSelections.logLevel ?? DEFAULT_LOG_LEVEL;
 
+/** Off by default: with no sink the records go to the platform log. */
+const customLoggerOn = (ctx: ConfigContext): boolean => ctx.toggles.customLogger === true;
+const forwardTraceOn = (ctx: ConfigContext): boolean => ctx.toggles.forwardTrace === true;
+/** On by default - signed URLs carry their authorisation in the query string. */
+const redactUrlsOn = (ctx: ConfigContext): boolean => ctx.toggles.redactUrls !== false;
+
+/**
+ * A sink definition to paste above the config, per language. One method
+ * everywhere; the level was already applied, so an implementation never
+ * re-checks it.
+ */
+const LOGGER_EXAMPLE: Record<string, string[]> = {
+  js: [
+    "// Your sink. One method - here forwarding to pino, whose level names",
+    '// line up with ours. Leave pino at "trace": the cache already filtered',
+    "// against logLevel, and a second threshold would only drop records twice.",
+    'const pinoLogger = pino({ level: "trace" });',
+    "",
+    "const myLogger = {",
+    "  log: (level, event, context) => pinoLogger[level]({ event, ...context }),",
+    "};",
+  ],
+  rn: [
+    "// Your sink. One method - forward to Reactotron, Sentry, a remote",
+    "// collector, anything. The cache already filtered against logLevel,",
+    "// so the level never needs re-checking here.",
+    "const myLogger = {",
+    "  log: (level, event, context) => {",
+    '    console[level === "trace" ? "debug" : level](event, context);',
+    "  },",
+    "};",
+  ],
+  swift: [
+    "// Your sink. Called from download workers, eviction, index flush - any",
+    "// thread. Wrap it with `.serialized(on:)` if it is not thread-safe.",
+    "struct MyLogger: MediaCacheLogger {",
+    "    func log(level: LogLevel, event: String, context: [String: Any]) {",
+    "        // forward to swift-log, OSLog, Sentry\u2026",
+    "    }",
+    "}",
+  ],
+  kotlin: [
+    "// Your sink - a fun interface, so a Timber adapter is one lambda.",
+    "// Called from download, eviction and index threads; wrap it with",
+    "// `serialized(executor)` if your sink is not thread-safe.",
+    "val myLogger = MediaCacheLogger { level, event, context ->",
+    "    Timber.log(level.toAndroidPriority(), \"%s %s\", event, context)",
+    "}",
+  ],
+  dart: [
+    "// Your sink - a plain function. Records arrive already levelled.",
+    "void myLogger(LogLevel level, String event, Map<String, Object?> context) {",
+    "  // forward to logging, Sentry, Crashlytics\u2026",
+    "}",
+  ],
+  c: [
+    "/* Your sink. Any thread, never re-entrant; the field pointers are valid",
+    "   for the duration of the call only - copy anything you keep. */",
+    "static void my_log_sink(int level, const char* event,",
+    "                        const mc_log_field_t* fields, int n, void* user) {",
+    "    /* forward to your logging library */",
+    "}",
+  ],
+};
+
 const RETRY_BACKOFF_CHOICES: Choice[] = [
   { id: "exponential", label: "Exponential", icon: "\uD83D\uDCC8", isDefault: true, description: "delay * 2^attempt - capped by maxBackoffDelay" },
   { id: "linear", label: "Linear", icon: "\uD83D\uDCCA", description: "delay * (attempt + 1)" },
@@ -2929,6 +2994,10 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
       if (h.importLine) imports.push(h.importLine);
     }
   }
+  if (customLoggerOn(ctx)) {
+    imports.push('import pino from "pino";');
+    pkgs.add("pino");
+  }
   const mergedImports = mergeImportLines(imports);
   imports.length = 0;
   imports.push(...mergedImports);
@@ -3008,6 +3077,17 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
     DEFAULT_LOG_LEVEL,
     `  logLevel: "${logLevelOf(ctx)}",`,
   );
+  if (customLoggerOn(ctx)) {
+    configLines.push(`  logger: myLogger,`);
+  } else if (opts.verbose) {
+    configLines.push(`  // logger: myLogger, // default - a console sink`);
+  }
+  // No forwardTrace on the web: there is no bridge for trace records to cross.
+  if (!redactUrlsOn(ctx)) {
+    configLines.push(`  redactUrls: false, // logs full URLs - signed URLs included`);
+  } else if (opts.verbose) {
+    configLines.push(`  redactUrls: true, // default - strip query strings and credentials from logged URLs`);
+  }
 
   if (cacheResolverOn(ctx)) {
     configLines.push(
@@ -3066,9 +3146,10 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
 
   // When every option is at its default, collapse to the bare call —
   // matches what users actually write at the top of a fresh project.
+  const loggerDef = customLoggerOn(ctx) ? ["", ...LOGGER_EXAMPLE.js] : [];
   const initLines = configLines.length === 0
-    ? [...imports, "", "const cache = createMediaCache();"]
-    : [...imports, "", "const cache = createMediaCache({", ...configLines, "});"];
+    ? [...imports, ...loggerDef, "", "const cache = createMediaCache();"]
+    : [...imports, ...loggerDef, "", "const cache = createMediaCache({", ...configLines, "});"];
   if (setupLines.length > 0) {
     initLines.push("", ...setupLines);
   }
@@ -4169,6 +4250,21 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     } else if (opts.verbose) {
       swiftLines.push(`    logLevel: .warn, // default - records go to os_log unless you pass a logger`);
     }
+    if (customLoggerOn(ctx)) {
+      swiftLines.push(`    logger: MyLogger(),`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    logger: nil, // default - os_log under "dev.mediacache"`);
+    }
+    if (forwardTraceOn(ctx)) {
+      swiftLines.push(`    forwardTrace: true, // trace records from the C++ core reach the logger too`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    forwardTrace: false, // default - trace stays on the native side`);
+    }
+    if (!redactUrlsOn(ctx)) {
+      swiftLines.push(`    redactUrls: false, // logs full URLs - signed URLs included`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    redactUrls: true, // default - strip query strings and credentials from logged URLs`);
+    }
     if (ctx.toggles.proactiveSweep) {
       swiftLines.push(`    proactiveSweep: ProactiveSweepConfig(enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24}),`);
     } else if (opts.verbose) {
@@ -4242,7 +4338,7 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     return {
       install: "// Add MediaCacheKit via Swift Package Manager\n// .package(url: \"https://github.com/.../MediaCacheKit\", from: \"1.0.0\")",
       init: `import MediaCacheKit
-
+${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.swift.join("\n")}\n` : ""}
 let config = CacheConfig(
 ${swiftLines.join("\n")}
 )
@@ -4354,6 +4450,21 @@ player.play()`,
     } else if (opts.verbose) {
       ktLines.push(`    logLevel = LogLevel.WARN, // default - records go to logcat unless you pass a logger`);
     }
+    if (customLoggerOn(ctx)) {
+      ktLines.push(`    logger = myLogger,`);
+    } else if (opts.verbose) {
+      ktLines.push(`    logger = null, // default - logcat under the "MediaCache" tag`);
+    }
+    if (forwardTraceOn(ctx)) {
+      ktLines.push(`    forwardTrace = true, // trace records from the C++ core reach the logger too`);
+    } else if (opts.verbose) {
+      ktLines.push(`    forwardTrace = false, // default - trace stays on the native side`);
+    }
+    if (!redactUrlsOn(ctx)) {
+      ktLines.push(`    redactUrls = false, // logs full URLs - signed URLs included`);
+    } else if (opts.verbose) {
+      ktLines.push(`    redactUrls = true, // default - strip query strings and credentials from logged URLs`);
+    }
     if (ctx.toggles.proactiveSweep) {
       ktLines.push(`    proactiveSweep = ProactiveSweepConfig(enabled = true, targetPercent = ${(ctx.numbers.sweepTarget ?? 50).toFixed(1)}, intervalHours = ${(ctx.numbers.sweepInterval ?? 24).toFixed(1)}),`);
     } else if (opts.verbose) {
@@ -4429,8 +4540,8 @@ player.play()`,
 import dev.mediacache.CacheConfig
 import dev.mediacache.CacheStrategy
 import dev.mediacache.StorageLayout
-import dev.mediacache.NamingStrategy
-
+import dev.mediacache.NamingStrategy${customLoggerOn(ctx) ? "\nimport dev.mediacache.MediaCacheLogger\nimport dev.mediacache.toAndroidPriority" : ""}
+${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.kotlin.join("\n")}\n` : ""}
 val config = CacheConfig(
 ${ktLines.join("\n")}
 )
@@ -4503,7 +4614,19 @@ player.play()`,
   if (!logLevelIsDefault) {
     cppExtras.push(`config.log_level = MC_LOG_${logLevel.toUpperCase()};`);
   } else if (opts.verbose) {
-    cppExtras.push(`config.log_level = MC_LOG_WARN; // default - set config.log_callback to receive the records`);
+    cppExtras.push(`config.log_level = MC_LOG_WARN; // default`);
+  }
+  if (customLoggerOn(ctx)) {
+    cppExtras.push(`config.log_callback = my_log_sink;`);
+  } else if (opts.verbose) {
+    cppExtras.push(`config.log_callback = NULL; // default - the process-wide sink`);
+  }
+  // No forwardTrace on the C ABI: the callback IS the destination, so there is
+  // no second hop for trace records to be held back from.
+  if (!redactUrlsOn(ctx)) {
+    cppExtras.push(`config.log_raw_urls = 1; // logs full URLs - signed URLs included`);
+  } else if (opts.verbose) {
+    cppExtras.push(`config.log_raw_urls = 0; // default - strip query strings and credentials from logged URLs`);
   }
   if (ctx.toggles.proactiveSweep) {
     cppExtras.push(`config.proactive_sweep_enabled = 1;`);
@@ -4595,7 +4718,7 @@ player.play()`,
   return {
     install: "# Build libmediacache from source\ncmake -B build && cmake --build build",
     init: `#include "mediacache/mediacache.h"
-
+${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.c.join("\n")}\n` : ""}
 mc_config_t config{};
 ${cppCoreBlock}${cppExtrasBlock}
 
@@ -4682,7 +4805,9 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
 
     const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
 
-    const sharedExtras = (indent: string): string[] => {
+    // `native` gates the options that only exist over the bridge - the JS
+    // backend has no native side for trace records to be held back from.
+    const sharedExtras = (indent: string, native: boolean): string[] => {
       const lines: string[] = [];
       if (cacheName) {
         lines.push(`${indent}name: ${JSON.stringify(cacheName)},`);
@@ -4734,6 +4859,23 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         lines.push(`${indent}logLevel: "${logLevel}",`);
       } else if (opts.verbose) {
         lines.push(`${indent}logLevel: "warn", // default - one sink covers the JS bridge and the native core beneath it`);
+      }
+      if (customLoggerOn(ctx)) {
+        lines.push(`${indent}logger: myLogger,`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}// logger: myLogger, // default - a console sink`);
+      }
+      if (native) {
+        if (forwardTraceOn(ctx)) {
+          lines.push(`${indent}forwardTrace: true, // trace records cross the bridge too`);
+        } else if (opts.verbose) {
+          lines.push(`${indent}forwardTrace: false, // default - trace stays native-side; it arrives at chunk frequency`);
+        }
+      }
+      if (!redactUrlsOn(ctx)) {
+        lines.push(`${indent}redactUrls: false, // logs full URLs - signed URLs included`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}redactUrls: true, // default - strip query strings and credentials from logged URLs`);
       }
       if (cacheResolverOn(ctx)) {
         lines.push(
@@ -4906,7 +5048,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       } else if (opts.verbose) {
         inner.push(`      // indexStorage: default - companion index on the storage backend`);
       }
-      inner.push(...coreInner("      "), ...sharedExtras("      "));
+      inner.push(...coreInner("      "), ...sharedExtras("      ", false));
       // JS-core-only extras (RAM read cache) - never emitted on native backends.
       if (ctx.toggles.memoryReadCache) {
         const memMb = ctx.numbers.memoryReadCacheMB ?? 50;
@@ -4921,7 +5063,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     }
 
     function nativeBackendBlock(platform: string): string {
-      const inner = [`      name: "media",`, ...coreInner("      "), ...nativeOnly("      "), ...sharedExtras("      ")];
+      const inner = [`      name: "media",`, ...coreInner("      "), ...nativeOnly("      "), ...sharedExtras("      ", true)];
       return `    ${platform}: () => createNativeBackend({\n${inner.join("\n")}\n    }),`;
     }
 
@@ -5019,6 +5161,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`;
 
     const initCode = [
       ...coreImports,
+      ...(customLoggerOn(ctx) ? ["", ...LOGGER_EXAMPLE.rn] : []),
       "",
       "// Each per-platform factory only runs on the matching platform,",
       "// so the native backend is never imported on web (and vice versa).",
@@ -5198,6 +5341,21 @@ function Player({ url }) {
     } else if (opts.verbose) {
       flutterLines.push(`    logLevel: LogLevel.warn, // default - records go to dart:developer unless you pass a logger`);
     }
+    if (customLoggerOn(ctx)) {
+      flutterLines.push(`    logger: myLogger,`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    logger: null, // default - dart:developer log()`);
+    }
+    if (forwardTraceOn(ctx)) {
+      flutterLines.push(`    forwardTrace: true, // trace records from the native core reach the logger too`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    forwardTrace: false, // default - trace stays native-side; it arrives at chunk frequency`);
+    }
+    if (!redactUrlsOn(ctx)) {
+      flutterLines.push(`    redactUrls: false, // logs full URLs - signed URLs included`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    redactUrls: true, // default - strip query strings and credentials from logged URLs`);
+    }
     if (ctx.toggles.proactiveSweep) {
       flutterLines.push(`    proactiveSweep: const ProactiveSweepConfig(enabled: true, targetPercent: ${(ctx.numbers.sweepTarget ?? 50).toFixed(1)}, intervalHours: ${(ctx.numbers.sweepInterval ?? 24).toFixed(1)}),`);
     } else if (opts.verbose) {
@@ -5261,7 +5419,7 @@ function Player({ url }) {
 dependencies:
 ${flutterDeps.join("\n")}`,
       init: `${flutterImports.join("\n")}
-
+${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.dart.join("\n")}\n` : ""}
 // Flutter cache plugin targets iOS + Android only.
 final cache = await MediaCache.create(
   config: CacheConfig(
@@ -5378,6 +5536,21 @@ await controller.initialize();
     } else if (opts.verbose) {
       ionicLines.push(`  logLevel: 'warn', // default - one sink covers the JS bridge and the native core beneath it`);
     }
+    if (customLoggerOn(ctx)) {
+      ionicLines.push(`  logger: myLogger,`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  // logger: myLogger, // default - a console sink`);
+    }
+    if (forwardTraceOn(ctx)) {
+      ionicLines.push(`  forwardTrace: true, // trace records cross the bridge too`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  forwardTrace: false, // default - trace stays native-side; it arrives at chunk frequency`);
+    }
+    if (!redactUrlsOn(ctx)) {
+      ionicLines.push(`  redactUrls: false, // logs full URLs - signed URLs included`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  redactUrls: true, // default - strip query strings and credentials from logged URLs`);
+    }
     if (ctx.toggles.proactiveSweep) {
       ionicLines.push(`  proactiveSweep: { enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24} }, // native only`);
     } else if (opts.verbose) {
@@ -5446,7 +5619,7 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`
       : undefined;
     return {
-      install: "npm install media-cache-capacitor",
+      install: `npm install media-cache-capacitor${customLoggerOn(ctx) ? " pino" : ""}`,
       // The Capacitor binding follows the plugin convention: every
       // method returns a Promise. Cache instances are created via
       // `MediaCache.create({ config })` and routed by `cacheId`. On
@@ -5454,8 +5627,8 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`
       // (MediaCacheKit / media-cache-android); on the web (PWA, Android
       // WebView, browser preview) it delegates to the `media-cache`
       // JS core via the bundled `MediaCacheWeb` adapter.
-      init: `import { MediaCache } from 'media-cache-capacitor';
-
+      init: `import { MediaCache } from 'media-cache-capacitor';${customLoggerOn(ctx) ? "\nimport pino from 'pino';" : ""}
+${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.js.join("\n")}\n` : ""}
 const { cacheId } = await MediaCache.create({
   config: {
 ${ionicLines.join("\n")}
@@ -6757,6 +6930,11 @@ export function buildDefaultToggles(): Record<string, boolean> {
   // stale-if-error (RFC 5861): serve EXPIRED bytes as a last resort after a
   // FAILED fetch. On by default (unlimited window) - mirrors the core.
   t.staleIfError = true;
+  // Logging: no sink installed (records go to the platform log), trace stays on
+  // the native side of the bridge, URLs redacted. Mirrors the core.
+  t.customLogger = false;
+  t.forwardTrace = false;
+  t.redactUrls = true;
   // Strongly recommended on the web: the SW serves cached bytes straight to
   // the browser's decoders - no blob URLs pinning payloads in memory.
   t.serviceWorker = true;
@@ -7149,6 +7327,9 @@ export function ConfiguratorPage() {
         includeQueryString: "(includeQueryString|include_query_string)",
         staleIfError: "(staleIfError|stale_if_error)",
         logLevel: "(logLevel|log_level)",
+        customLogger: "(logger[ :=]|log_callback|MyLogger|my_log_sink|myLogger)",
+        forwardTrace: "(forwardTrace|forward_trace)",
+        redactUrls: "(redactUrls|log_raw_urls)",
         decayHalfLife: "(decayHalfLifeMs|half_life)",
         decaySizeWeight: "(sizeWeight|size_weight)",
         decayAgeWeight: "(ageWeight|age_weight)",
@@ -7791,6 +7972,38 @@ export function ConfiguratorPage() {
               <p className="cfg-text-helper">
                 {LOG_LEVEL_CHOICES.find((c) => c.id === (singleSelections.logLevel ?? DEFAULT_LOG_LEVEL))?.description}
               </p>
+
+              <div className="cfg-toggle-inline" data-cfg-control="customLogger" onClick={() => handleToggle("customLogger")}>
+                <div className={`cfg-switch small${toggles.customLogger ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>Custom logger <span className="cfg-explainer-default">default off</span></span>
+                  <p className="cfg-toggle-desc">Install your own sink - one method, called with a level, a stable event name and typed fields. Off, records go to the platform log (<code>console</code>, <code>os_log</code>, logcat, <code>dart:developer</code>). Filtering already happened, so the sink never re-checks the level.</p>
+                </div>
+              </div>
+
+              {["react-native", "flutter", "ionic", "ios", "android"].includes(platform) && (
+                <div className="cfg-toggle-inline" data-cfg-control="forwardTrace" onClick={() => handleToggle("forwardTrace")}>
+                  <div className={`cfg-switch small${toggles.forwardTrace ? " on" : ""}`}>
+                    <div className="cfg-switch-thumb" />
+                  </div>
+                  <div>
+                    <span>Forward trace from native <span className="cfg-explainer-default">default off</span></span>
+                    <p className="cfg-toggle-desc">Let <code>trace</code> records from the C++ core reach your logger too. They arrive at chunk frequency, so the bridge holds them back unless you ask - turn this on while debugging a single playback session, not in production.</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="cfg-toggle-inline" data-cfg-control="redactUrls" onClick={() => handleToggle("redactUrls")}>
+                <div className={`cfg-switch small${toggles.redactUrls !== false ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>Redact URLs <span className="cfg-explainer-default">default on</span></span>
+                  <p className="cfg-toggle-desc">Strip the query string and any credentials before a URL is logged - a signed S3 or CloudFront URL carries its authorisation there, and log aggregators keep what you send them. Turn off only against a local origin.</p>
+                </div>
+              </div>
             </div>
 
             <div className="cfg-ttl-explainer">
