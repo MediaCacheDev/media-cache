@@ -12547,110 +12547,77 @@ The `build-xcframework` target also unconditionally invalidates CocoaPods' auto-
 
 ## Repository Structure
 
+One directory per language runtime. `native/libmediacache` is the canonical
+C++ core, and the Apple, Android, Dart, React Native, and Capacitor SDKs are
+bindings over it; `js/core` is the separate TypeScript engine that backs the
+web.
+
 ```
 media-cache/
-├── libmediacache/              C++17 core library
-│   ├── include/mediacache/       Public headers
-│   ├── src/                      Implementation
-│   └── tests/                    Unit tests
+├── native/                     C++17 core — the engine every native SDK wraps
+│   ├── libmediacache/            Canonical source
+│   │   ├── include/mediacache/     Public headers — C++ API + C ABI
+│   │   ├── src/                    Implementation
+│   │   └── tests/                  GoogleTest suite
+│   ├── desktop_example/          Desktop usage example (cURL PlatformHttp)
+│   └── tester-plugins/           Shared demo CachePlugin factories, symlinked
+│                                   into the example apps — see §Cache Plugins
 │
-├── MediaCacheKit/              Swift Package (iOS / macOS)
-│   └── Sources/
-│       ├── CMediaCache/          C++ sources + URLSession HTTP + C API header
-│       └── MediaCacheKit/        Swift API, AVPlayer integration
+├── apple/MediaCacheKit/        Swift package + pod MediaCacheKit (iOS / macOS)
+│   ├── Sources/
+│   │   ├── CMediaCache/          C++ sources + URLSession HTTP + C API header
+│   │   └── MediaCacheKit/        Swift API, AVPlayer integration, HLS proxy
+│   ├── Tests/
+│   └── libmediacache/            Copy of native/libmediacache, kept in step by
+│                                   scripts/sync_libmediacache.sh
 │
-├── media-cache-android/         Android library (Kotlin + JNI)
+├── android/media-cache/        Android library — dev.mediacache:media-cache
 │   └── src/main/
 │       ├── cpp/                  JNI bridge + OkHttp platform HTTP
 │       └── java/dev/mediacache/  Kotlin API, ExoPlayer MediaCacheDataSource
 │
-├── packages/
-│   └── media-cache/            Main npm package (single monolith)
-│       └── src/
-│           ├── index.ts            Core cache engine + createMediaCache()
-│           ├── web/                IndexedDB, Cache API, OPFS storage adapters
-│           ├── sw/                 SW fetch handler + shared keyToUrl
-│           ├── sw-register.ts      Main-thread SW registration helpers
-│           ├── node/               Node.js filesystem adapter
-│           ├── react/              React hooks, CacheProvider, Redux/Zustand
-│           ├── react-native/       RN hooks, storage adapters, backend interface
-│           │   ├── backend.ts        MediaCacheBackend interface
-│           │   ├── js-backend.ts     JsBackend (wraps JS engine)
-│           │   ├── factory.ts        createReactNativeCache() factory
-│           │   ├── backend-store.ts   CacheStore for NativeBackend (events → snapshot)
-│           │   ├── hooks.ts          useCachedVideo, useBackendEvents
-│           │   ├── storage/          BlobUtil, RNFS, Expo adapters
-│           │   └── adapters/         Player adapters (rn-video, expo-video)
-│           ├── vue/                Vue composables + Vuex/Pinia plugins
-│           ├── svelte/             Svelte stores
-│           ├── solid/              Solid reactive primitives + components
-│           ├── preact/             Preact hooks
-│           ├── angular/            Angular service + signals
-│           ├── video/              MSE sessions, streaming adapter
-│           ├── hls/                HLS manifest parser + hls.js cache loader
-│           ├── dash/               DASH manifest parser + dash.js cache interceptor
-│           └── shaka/              Shaka Player cache filter (HLS + DASH)
-│
-├── media-cache-react-native/   React Native native module (optional)
-│   ├── src/
-│   │   ├── index.ts              MediaCache class (NativeModules)
-│   │   ├── types.ts              NativeMediaCache interface + streaming types
-│   │   ├── native-backend.ts     NativeBackend implementing MediaCacheBackend
-│   │   ├── CachedVideo.native.tsx    Native simple tier (download-then-play, get→file)
-│   │   ├── CachedVideo.tsx           Web simple tier (download-then-play, get→<video>)
-│   │   ├── StreamingVideo.native.tsx Native streaming tier (range-stream via native view)
-│   │   └── StreamingVideo.tsx        Web streaming tier (cache.stream() MSE/SW)
-│   ├── ios/
-│   │   ├── MediaCacheModule.mm       NativeModule bridge (RCTEventEmitter)
-│   │   ├── CachedVideoView.mm       AVPlayer view (stream + plain-file playbackMode)
-│   │   ├── CachedVideoResourceLoader.h   AVAssetResourceLoaderDelegate header
-│   │   └── CachedVideoResourceLoader.mm  AVAssetResourceLoaderDelegate impl
-│   └── android/
-│       └── src/main/java/.../
-│           ├── MediaCacheModule.kt   NativeModule bridge + shared instance registry
-│           ├── MediaCachePackage.kt  RN package registration
-│           └── video/
-│               ├── CachedVideoView.kt         ExoPlayer (stream + plain-file playbackMode)
-│               └── CachedVideoViewManager.kt  RN ViewManager + seekTo + playbackMode
-│
-├── media_cache/        Flutter plugin (cache engine, delegates to native SDKs)
-│   ├── lib/src/
-│   │   ├── media_cache.dart       Dart MediaCache class (platform channels)
-│   │   └── types.dart             Dart types (CacheConfig, etc.)
-│   ├── android/                   Kotlin plugin wrapping media-cache-android NativeBridge
-│   └── ios/
-│       ├── media_cache.podspec  (depends on MediaCacheKit)
-│       └── Classes/               Swift/ObjC plugin wrapping MediaCacheKit
-│
-├── media_cache_video_player/ Flutter plugin (cache-backed video player)
-│   ├── lib/
-│   │   ├── media_cache_video_player.dart  Barrel export
+├── js/                         pnpm workspace — every npm package
+│   ├── core/                     `media-cache` — JS engine + all web bindings
 │   │   └── src/
-│   │       ├── cached_video_player_controller.dart  Controller + value types
-│   │       └── cached_video_player.dart             Widget (delegates to platform)
-│   └── pubspec.yaml               Delegates to media_cache_video_player_android/avfoundation
+│   │       ├── index.ts            Engine entry + createMediaCache()
+│   │       ├── storage/ web/ node/ Storage adapters (IndexedDB, Cache API, OPFS, fs)
+│   │       ├── sw/                 Service Worker fetch handler + registration
+│   │       ├── react/ preact/ vue/ solid/ svelte/ angular/  Framework bindings
+│   │       ├── react-native/       RN hooks, MediaCacheBackend, JS backend, factory
+│   │       ├── video/              MSE sessions, streaming adapters
+│   │       ├── hls/ dash/ shaka/   Adaptive parsers + player integrations
+│   │       └── logging/            Logger, levels, redaction
+│   ├── react-native/             `media-cache-react-native` — native backend
+│   │   ├── src/                    MediaCache, Handle, <CachedVideo>, <StreamingVideo>
+│   │   ├── cpp/                    JSI installers (zero-copy body reads)
+│   │   ├── ios/                    TurboModule + AVPlayer view + resource loader
+│   │   └── android/                TurboModule + ExoPlayer view
+│   ├── capacitor/                `media-cache-capacitor` — Capacitor plugin
+│   │   ├── src/                    TS API, web implementation, <media-cache-player>
+│   │   ├── android/                Kotlin plugin over media-cache-android
+│   │   └── ios/                    Swift plugin over MediaCacheKit
+│   ├── demo-site/                Live demo + interactive configurator
+│   └── server-simulator/         Latency / throttle / signed-URL test server
 │
-├── media_cache_video_player_android/   Forked video_player_android with cache support
-│   ├── lib/src/                   CachedAndroidVideoPlayer (Pigeon-generated)
-│   └── android/                   CacheVideoAsset + MediaCacheDataSourceFactory integration
+├── dart/                       Flutter packages (pub.dev)
+│   ├── media_cache/              MethodChannel on mobile, dart:ffi on desktop
+│   ├── media_cache_video_player/            Cache-backed player (federated)
+│   ├── media_cache_video_player_android/    ExoPlayer implementation
+│   └── media_cache_video_player_avfoundation/  AVPlayer implementation
 │
-├── media_cache_video_player_avfoundation/  Forked video_player_avfoundation with cache support
-│   ├── lib/src/                   CachedAVFoundationVideoPlayer (Pigeon-generated)
-│   └── darwin/                    CacheResourceLoaderDelegate + mediacache:// URL scheme
+├── examples/                   Demo apps, also the end-to-end test beds
+│   ├── ios/                      SwiftUI demo app
+│   ├── android/                  Jetpack Compose demo app
+│   ├── rn/                       React Native demo app (Detox e2e)
+│   ├── flutter/                  Flutter demo app (integration_test)
+│   └── ionic/                    Ionic / Capacitor demo app (Maestro e2e)
 │
-├── media-cache-capacitor/     Capacitor plugin (Ionic)
-│   ├── src/                     TypeScript API + web implementation
-│   ├── android/                 Kotlin plugin wrapping media-cache-android
-│   └── ios/Plugin/              Swift plugin wrapping MediaCacheKit
-├── desktop_example/            C++ desktop usage example
-│
-├── test-app-ios/               iOS demo app (SwiftUI, 5 tabs)
-├── test-app-android/           Android demo app (Jetpack Compose, 5 tabs)
-├── test-app-rn/                React Native demo app (5 tabs, bridge indicator)
-├── test-app-flutter/           Flutter demo app
-├── test-app-ionic/             Ionic / Capacitor demo app (Maestro-driven e2e)
-└── tester-plugins/             Shared C++ demo CachePlugin factories (symlinked
-                                  into every tester app — see §Cache Plugins)
+├── website/                    Docusaurus site, generated from this README
+├── logging/                    vocabulary.json — the shared event registry
+├── scripts/                    Build, publish, and codegen scripts
+├── tools/                      Local registry configs (Verdaccio, unpub)
+├── test-server/                Static media server for local runs
+└── Makefile                    Every build, test, and e2e target
 ```
 
 ---
