@@ -27,6 +27,7 @@ import {
   View,
   findNodeHandle,
   type HostComponent,
+  type StyleProp,
   type ViewStyle,
   type NativeSyntheticEvent,
 } from 'react-native';
@@ -76,7 +77,7 @@ export interface CachedVideoProps extends VideoPlaybackProps {
   paused?: boolean;
   controls?: boolean;
   resizeMode?: 'contain' | 'cover' | 'stretch';
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   onLoad?: (data: { duration: number }) => void;
   /** **Playback** progress (playhead + buffered duration). For **cache**
    * progress use {@link onCacheProgress}. */
@@ -111,7 +112,7 @@ interface NativeProps {
   loop?: boolean;
   volume?: number;
   rate?: number;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   onLoad?: (e: NativeSyntheticEvent<{ duration: number }>) => void;
   onProgress?: (
     e: NativeSyntheticEvent<{

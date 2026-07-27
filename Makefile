@@ -148,6 +148,9 @@ QUIET := scripts/quiet-build.sh
         sync-cpp verify-tester-plugins \
         gen-log-vocabulary check-log-vocabulary check-log-sinks \
         build-aar build-xcframework build-sdks \
+        build-bridges build-bridges-android build-bridges-ios build-bridges-web \
+        build-bridge-rn-android build-bridge-capacitor-android build-bridge-flutter-android \
+        build-bridge-rn-ios build-bridge-capacitor-ios build-bridge-flutter-ios \
         publish publish-spm publish-pods publish-maven publish-npm publish-pub bump-versions \
         publish-local publish-local-npm publish-local-pub \
         publish-local-maven publish-local-pods publish-local-spm \
@@ -520,7 +523,10 @@ build-aar:
 COCOAPODS_LOCAL_REPO ?= $(HOME)/.cocoapods/repos/media-cache-local
 XCFRAMEWORK_STAMP    := $(COCOAPODS_LOCAL_REPO)/CMediaCache/1.0.0/CMediaCache.podspec
 
-build-xcframework:
+# Depends on sync-cpp because the Apple package compiles the canonical sources
+# against its *own copy* of the headers. A core header change that isn't synced
+# fails the archive with "no member named …" in a file that plainly has it.
+build-xcframework: sync-cpp
 	@if [ -f "$(XCFRAMEWORK_STAMP)" ] && \
 	   [ -f "$(COCOAPODS_LOCAL_REPO)/MediaCacheKit/1.0.0/MediaCacheKit.podspec" ] && \
 	   [ -f "dist/CMediaCache.xcframework/Info.plist" ] && \
@@ -544,6 +550,86 @@ build-xcframework:
 
 # `build-sdks` is the umbrella target: Android AAR + iOS XCFrameworks.
 build-sdks: build-aar build-xcframework
+
+# ── Bridge modules (RN / Capacitor / Flutter native layers) ───
+#
+# The thin native layers between each framework and the SDK are the one part of
+# this repo with no compiler of its own. `build-aar` builds the Android SDK
+# module and `build-xcframework` builds the Apple one; neither touches the
+# bridges, whose only compiler is a demo app. So a bridge can stay broken for
+# as long as nobody builds one — which is how three out-of-scope references
+# survived a full Kotlin verification pass in the Flutter Android plugin.
+#
+# These targets compile the bridges and nothing else: no app, no emulator, no
+# test run. They build the packed copy each demo app installs, which is what a
+# downstream consumer compiles, so the install step is part of the target.
+#
+#   make build-bridges           # everything below
+#   make build-bridges-android   # Kotlin:      RN + Capacitor + Flutter
+#   make build-bridges-ios       # ObjC++/Swift: same three
+#   make build-bridges-web       # TypeScript:  RN + Capacitor
+#
+# The Dart half of the Flutter bridge needs no target here — every `flutter
+# test` / `flutter build` compiles it.
+
+build-bridges: build-bridges-web build-bridges-android build-bridges-ios
+	@echo "✅ All bridge modules compile."
+
+build-bridges-android: build-bridge-rn-android build-bridge-capacitor-android build-bridge-flutter-android
+	@echo "✅ Android bridges compile (RN, Capacitor, Flutter)."
+
+build-bridges-ios: build-bridge-rn-ios build-bridge-capacitor-ios build-bridge-flutter-ios
+	@echo "✅ iOS bridges compile (RN, Capacitor, Flutter)."
+
+# Each module resolves `dev.mediacache:media-cache:1.0.0` from mavenLocal, hence
+# the build-aar prerequisite; the install target puts the freshly packed bridge
+# where the demo app's Gradle root expects it.
+build-bridge-rn-android: build-aar install-test-app-rn
+	@echo "🔨 Compiling the React Native Android bridge (:media-cache-react-native)..."
+	@$(QUIET) rn-android-bridge -- \
+		bash -c "cd examples/rn/android && ./gradlew :media-cache-react-native:assembleDebug"
+
+build-bridge-capacitor-android: build-aar install-test-app-ionic
+	@echo "🔨 Compiling the Capacitor Android bridge (:media-cache-capacitor)..."
+	@$(QUIET) capacitor-android-bridge -- \
+		bash -c "cd examples/ionic/android && ./gradlew :media-cache-capacitor:assembleDebug"
+
+build-bridge-flutter-android: build-aar install-test-app-flutter
+	@echo "🔨 Compiling the Flutter Android bridge (:media_cache)..."
+	@$(QUIET) flutter-android-bridge -- \
+		bash -c "cd examples/flutter/android && ./gradlew :media_cache:assembleDebug"
+
+# On Apple the bridge is a pod, so the compiler is the demo app's Pods project.
+# `pod install` runs first because a bridge that gained or lost a source file
+# leaves the generated pbxproj stale, and a stale target compiles the old file
+# list — which would defeat the point of the check.
+build-bridge-rn-ios: build-xcframework install-test-app-rn
+	@echo "🔨 Compiling the React Native iOS bridge (pod media-cache-react-native)..."
+	@$(QUIET) rn-ios-bridge -- bash -c "\
+		cd examples/rn/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install && \
+		xcodebuild -project Pods/Pods.xcodeproj -target media-cache-react-native \
+			-configuration Debug -sdk iphonesimulator build"
+
+build-bridge-capacitor-ios: build-xcframework install-test-app-ionic
+	@echo "🔨 Compiling the Capacitor iOS bridge (pod MediaCacheCapacitor)..."
+	@$(QUIET) capacitor-ios-bridge -- bash -c "\
+		cd examples/ionic/ios/App && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install && \
+		xcodebuild -project Pods/Pods.xcodeproj -target MediaCacheCapacitor \
+			-configuration Debug -sdk iphonesimulator build"
+
+build-bridge-flutter-ios: build-xcframework install-test-app-flutter
+	@echo "🔨 Compiling the Flutter iOS bridge (pod media_cache)..."
+	@$(QUIET) flutter-ios-bridge -- bash -c "\
+		cd examples/flutter/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install && \
+		xcodebuild -project Pods/Pods.xcodeproj -target media_cache \
+			-configuration Debug -sdk iphonesimulator build"
+
+# The web halves are plain TypeScript, so the compiler is tsc. Capacitor has a
+# real build (tsc + rollup); RN ships source and is only ever typechecked.
+build-bridges-web:
+	@echo "🔨 Typechecking the React Native + Capacitor web bridges..."
+	pnpm --filter media-cache-react-native exec tsc --noEmit
+	pnpm --filter media-cache-capacitor run build
 
 # ── Publish to public registries ──────────────────────────────
 #

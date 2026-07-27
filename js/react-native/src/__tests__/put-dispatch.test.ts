@@ -273,7 +273,7 @@ describe("MediaCache.put — wire-format dispatch", () => {
     });
 
     it("URL-less put with cacheKey reaches the dispatch path", async () => {
-      const writeBytes = vi.fn(() => "explicit-key");
+      const writeBytes = vi.fn((..._args: unknown[]) => "explicit-key");
       (globalThis as { __mc_writeBytes?: unknown }).__mc_writeBytes = writeBytes;
       const key = await cache.put(null, new Uint8Array([1]), { cacheKey: "explicit-key" });
       expect(key).toBe("explicit-key");

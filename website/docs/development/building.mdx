@@ -98,3 +98,29 @@ pnpm build
 
 </TabItem>
 </PlatformTabs>
+
+## Bridge modules
+
+The thin native layers between each framework and the SDK — the React Native,
+Capacitor and Flutter plugins — have no compiler of their own. `make build-aar`
+builds the Android SDK module, `make build-xcframework` builds the Apple one,
+and neither touches the bridges: their only compiler is a demo app. A bridge
+can therefore stay broken for as long as nobody builds one.
+
+These targets compile the bridges and nothing else — no app, no emulator, no
+test run. They build the packed copy each demo app installs, which is what a
+downstream consumer compiles, so the install step is part of the target.
+
+```bash
+make build-bridges           # everything below
+make build-bridges-android   # Kotlin:       RN + Capacitor + Flutter
+make build-bridges-ios       # ObjC++/Swift: same three
+make build-bridges-web       # TypeScript:   RN + Capacitor
+
+# Or one at a time:
+make build-bridge-rn-android
+make build-bridge-capacitor-ios
+```
+
+The Dart half of the Flutter bridge needs no target here — every `flutter test`
+or `flutter build` compiles it.
