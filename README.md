@@ -5305,6 +5305,7 @@ log(level, event, context)
       │      │        └── structured fields: cacheKey, bytes, durationMs, httpStatus, error…
       │      └─────────── stable low-cardinality name: "download.failed", "cache.hit"
       └────────────────── trace | debug | info | warn | error
+                          (`silent` is a threshold you set, never a record you get)
 ```
 
 ### Levels
@@ -5316,7 +5317,7 @@ log(level, event, context)
 | `info` | Milestones worth one line each: `lifecycle.created`, `index.loaded`, `video.proxy_started`. |
 | `warn` | **Default.** Something went wrong and was recovered: `cache.stale_served`, `download.retry`, `signed_url.expired`, `config.option_downgraded`. |
 | `error` | Something went wrong and was not recovered: `download.failed`, `storage.write_failed`, `listener.threw`. |
-| `silent` | Emit nothing at all. |
+| `silent` | Emit nothing at all. A threshold only — it is the one level `logLevel` accepts that no record can ever carry, which is why the sink signature is typed against the five above it. |
 
 ### A record is an event, not a sentence
 
