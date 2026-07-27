@@ -5340,6 +5340,10 @@ Fields are typed and named from the same registry (`cacheKey`, `url`, `bytes`,
 `durationMs`, `httpStatus`, `attempt`, `errorCode`, …), so they arrive at your
 aggregator as queryable columns rather than text to regex.
 
+Every event, its default level and the fields it carries are listed in the
+[Log Event Reference](logging/EVENTS.md) — generated from the registry, so it
+cannot fall behind the code.
+
 ### Installing a sink
 
 One method to implement, everywhere. Note the level goes on the **cache**, not
