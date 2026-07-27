@@ -35,6 +35,82 @@ It provides:
 - **MP4 Parser** — Lightweight parser for moov/mdat layout detection and keyframe indexing.
 - **Adaptive Prefetch** — Heuristic prefetch window sizing based on playback patterns.
 
+## Consuming the C++ core
+
+Every SDK in this repo already embeds the core — a Swift, Kotlin, Dart, React
+Native, or Capacitor app never touches this section. It's for the fifth
+audience: a pure C++ project (desktop, Qt, NDK, a game engine) that wants the
+engine directly.
+
+There's no vcpkg port or Conan recipe. The core is distributed **as source from
+a tagged git repo**, consumed with CMake — the same mechanism it uses for its
+own dependency on nlohmann. Three entry points, one target name:
+
+```cmake
+# FetchContent (CMake ≥ 3.14, nothing to install)
+include(FetchContent)
+FetchContent_Declare(MediaCache
+    GIT_REPOSITORY https://github.com/danielkpl2/media-cache.git
+    GIT_TAG        v1.0.0
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  native/libmediacache)
+FetchContent_MakeAvailable(MediaCache)
+target_link_libraries(myapp PRIVATE MediaCache::mediacache)
+```
+
+```cmake
+# CPM.cmake
+CPMAddPackage(NAME MediaCache
+    GITHUB_REPOSITORY danielkpl2/media-cache
+    GIT_TAG       v1.0.0
+    SOURCE_SUBDIR native/libmediacache)
+target_link_libraries(myapp PRIVATE MediaCache::mediacache)
+```
+
+```cmake
+# find_package, against a prefix you built and installed yourself
+find_package(MediaCache 1.0 REQUIRED)
+target_link_libraries(myapp PRIVATE MediaCache::mediacache)
+```
+
+`SOURCE_SUBDIR` is required in the first two: the core lives at
+`native/libmediacache` inside the monorepo, not at the repo root.
+
+**Build options.** All of them are off or narrow by default, so adding the core
+to your build adds exactly one static library:
+
+| Option | Default | What it does |
+|---|---|---|
+| `MC_BUILD_CURL_HTTP` | `OFF` | Build the reference cURL `PlatformHttp` as `MediaCache::curl_http` |
+| `MC_BUILD_SHARED` | `OFF` | Shared library instead of static |
+| `MC_BUILD_TESTS` | top-level only | GoogleTest suite — never built when you're the parent project |
+| `MC_INSTALL` | top-level only | Emit install/export rules (`find_package` support) |
+| `MC_USE_SYSTEM_NLOHMANN` | `OFF` | Resolve nlohmann with `find_package` instead of the pinned fetch |
+
+**You must supply the HTTP client.** The core is a framework core, not a
+link-and-go library: it has no bundled networking, and `MediaCacheConfig::http`
+is a required field. The platform SDKs inject URLSession and OkHttp; for a
+desktop build, turn on `MC_BUILD_CURL_HTTP` and link `MediaCache::curl_http`,
+which brings the core, libcurl, and `#include "platform_http_curl.h"` with it:
+
+```cpp
+config.http = std::make_shared<mediacache::CurlPlatformHttp>();
+```
+
+That implementation (~250 lines over libcurl's multi interface) is also the
+worked example for writing your own — see [PlatformHttp
+Interface](#platformhttp-interface) for the contract, and
+`native/desktop_example` for a complete consumer that builds with
+`make build-desktop-example`.
+
+**What you don't have to supply:** nlohmann. It's a private, build-time-only
+dependency compiled into the archive and absent from every public header, so
+the installed library imposes neither its headers nor its linkage on you. If
+your build already has an nlohmann target, the core defers to it rather than
+fetching a second copy. `make check-core-headers` guards that property, and
+`make verify-cpp-consumer` builds a throwaway out-of-tree project against both
+`find_package` and FetchContent to keep this channel honest.
+
 ## PlatformHttp Interface
 
 The core defines a `PlatformHttp` abstract class. Each platform provides an implementation:

@@ -7,6 +7,11 @@
 #   make test-cpp             # C++ unit tests (GTest)
 #   make test-unit            # all unit tests (JS + C++)
 #
+# C++ core distribution (source, consumed via CMake):
+#   make build-desktop-example # build the in-repo reference C++ consumer
+#   make check-core-headers    # assert the public headers stay nlohmann-free
+#   make verify-cpp-consumer   # install + build a throwaway out-of-tree consumer
+#
 # Coverage:
 #   make coverage-js          # JS/TS coverage (vitest + v8)
 #   make coverage-cpp         # C++ coverage (gcov + lcov)
@@ -131,6 +136,7 @@ endif
 QUIET := scripts/quiet-build.sh
 
 .PHONY: test-js test-js-e2e test-cpp test-unit test-all \
+        build-desktop-example check-core-headers verify-cpp-consumer \
         coverage-js coverage-cpp coverage-swift coverage \
         e2e-all e2e-android e2e-ios e2e-web \
         e2e-native-android e2e-native-ios e2e-android-playback e2e-ios-playback \
@@ -181,6 +187,33 @@ test-js-e2e:
 test-cpp:
 	@mkdir -p native/libmediacache/build
 	cd native/libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug && cmake --build . -j$$(sysctl -n hw.ncpu) && ctest --output-on-failure
+
+# ── C++ core distribution (source, via CMake) ────────────────
+# The core is also consumable by pure-C++ projects through FetchContent / CPM /
+# find_package. Nothing else in this repo exercises that path — every SDK
+# compiles the sources directly — so these three targets are what keep it alive.
+
+# The in-repo reference consumer: links MediaCache::curl_http the same way an
+# external add_subdirectory consumer would.
+build-desktop-example:
+	cmake -S native/desktop_example -B native/desktop_example/build -DCMAKE_BUILD_TYPE=Release
+	cmake --build native/desktop_example/build -j$$(sysctl -n hw.ncpu)
+
+# The public headers must stay free of nlohmann: it's a PRIVATE, build-time-only
+# dependency, and external consumers of the installed library get neither its
+# headers nor its linkage. A stray include here would break every one of them.
+check-core-headers:
+	@if rg -n '#include[[:space:]]*[<"]nlohmann|nlohmann::' native/libmediacache/include >/dev/null 2>&1; then \
+		echo "❌ nlohmann leaked into a public header:"; \
+		rg -n '#include[[:space:]]*[<"]nlohmann|nlohmann::' native/libmediacache/include; \
+		exit 1; \
+	fi
+	@echo "✅ public headers are nlohmann-free."
+
+# Full out-of-tree check: install to a temp prefix and build a throwaway
+# consumer against both find_package and FetchContent.
+verify-cpp-consumer: check-core-headers
+	./scripts/verify_cpp_consumer.sh
 
 # ── All unit tests ───────────────────────────────────────────
 
@@ -967,6 +1000,7 @@ clean:
 	@echo "🧹 Cleaning build caches..."
 	@# C++ / CMake
 	-rm -rf native/libmediacache/build native/libmediacache/build-cov
+	-rm -rf native/desktop_example/build
 	@# SwiftPM
 	-rm -rf apple/MediaCacheKit/.build
 	@# iOS Pods & build artifacts

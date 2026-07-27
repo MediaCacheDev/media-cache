@@ -1,0 +1,19 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+# Threads is a PRIVATE dependency, but a static library republishes those in
+# its exported link interface, so the imported target has to resolve here.
+find_dependency(Threads)
+
+# nlohmann_json is deliberately absent: it appears in no public header and is
+# compiled into the archive, so consumers need neither headers nor linkage.
+
+set(MediaCache_WITH_CURL_HTTP @MC_BUILD_CURL_HTTP@)
+if(MediaCache_WITH_CURL_HTTP)
+    find_dependency(CURL)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/MediaCacheTargets.cmake")
+
+check_required_components(MediaCache)

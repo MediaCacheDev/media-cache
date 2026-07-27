@@ -9,17 +9,22 @@ sidebar_position: 1
 <TabItem value="desktop" label="C++ Core">
 
 ```bash
-cd libmediacache
+cd native/libmediacache
 mkdir build && cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release
 make -j$(nproc)
+
+# Or, from the repo root:
+make test-cpp                 # configure, build, run the GTest suite
+make build-desktop-example    # the reference C++ consumer + cURL backend
+make verify-cpp-consumer      # install + build an out-of-tree consumer
 ```
 
 </TabItem>
 <TabItem value="ios" label="Swift Package">
 
 ```bash
-cd test-app-ios
+cd examples/ios
 xcodegen generate
 xcodebuild -project MediaCacheDemo.xcodeproj \
   -scheme MediaCacheDemo \
@@ -27,13 +32,13 @@ xcodebuild -project MediaCacheDemo.xcodeproj \
   build
 ```
 
-Or open `MediaCacheKit/Package.swift` in Xcode directly.
+Or open `apple/MediaCacheKit/Package.swift` in Xcode directly.
 
 </TabItem>
 <TabItem value="android" label="Android">
 
 ```bash
-cd test-app-android
+cd examples/android
 ./gradlew :app:assembleDebug
 ```
 
@@ -41,7 +46,7 @@ cd test-app-android
 <TabItem value="react-native" label="React Native">
 
 ```bash
-cd test-app-rn
+cd examples/rn
 npm install
 
 # iOS
@@ -58,7 +63,7 @@ The native module (`media-cache-react-native`) wraps the Android (`media-cache-a
 <TabItem value="flutter" label="Flutter">
 
 ```bash
-cd test-app-flutter
+cd examples/flutter
 flutter pub get
 
 # Android
@@ -76,7 +81,7 @@ The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs 
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```bash
-cd media-cache-capacitor
+cd js/capacitor
 npm install
 npm run build
 ```

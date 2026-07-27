@@ -24,7 +24,7 @@ The full local-publish flow is `make publish-local` (boots daemons + publishes e
 A tester-app Podfile in this repo therefore looks like this — no file paths, no relative references:
 
 ```ruby
-# test-app-rn/ios/Podfile
+# examples/rn/ios/Podfile
 source 'https://cdn.cocoapods.org/'
 source File.expand_path(ENV['COCOAPODS_LOCAL_REPO'] || '~/.cocoapods/repos/media-cache-local')
 

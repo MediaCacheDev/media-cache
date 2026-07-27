@@ -9,9 +9,9 @@ Every suite runs through the repo-root `Makefile` — it builds whatever the
 suite needs first (AAR, XCFramework, packed tarballs, tester plugins), boots
 the emulator/simulator if one isn't running, and starts the fixture server.
 
-The repo ships **five runnable tester apps** — `test-app-rn` (React
-Native), `test-app-flutter`, `test-app-ionic` (Capacitor), `test-app-ios`
-(SwiftUI), and `test-app-android` (Compose). The e2e suites below drive
+The repo ships **five runnable tester apps** under `examples/` — `rn` (React
+Native), `flutter`, `ionic` (Capacitor), `ios` (SwiftUI), and `android`
+(Compose). The e2e suites below drive
 them, but they're equally useful as interactive playgrounds: each has
 screens for gets, streaming video, eviction, events, and plugins that you
 can poke at on a simulator/emulator while reading the code.
@@ -21,7 +21,7 @@ can poke at on a simulator/emulator while reading the code.
 | Suite | Tool | Target | Covers |
 |-------|------|--------|--------|
 | JS unit + integration | vitest | `make test-js` | JS core, framework bindings, state-adapter integration tests against the **real** Redux / Zustand / MobX / Vuex / Pinia libraries |
-| JS browser e2e | Playwright | `make test-js-e2e` | `packages/media-cache` in real Chromium — SW serving, MSE streaming, storage adapters |
+| JS browser e2e | Playwright | `make test-js-e2e` | `js/core` in real Chromium — SW serving, MSE streaming, storage adapters |
 | C++ core | GTest (ctest) | `make test-cpp` | `libmediacache` unit tests |
 | iOS / macOS SDK | `swift test` | `make e2e-native-ios` | `MediaCacheKit` (Swift + embedded C++); `make e2e-ios-playback` runs the real-decode AVPlayer suite |
 | Android SDK | instrumented (connected) tests | `make e2e-native-android` | `media-cache-android` on an emulator, consumed as an AAR from mavenLocal; `make e2e-android-playback` runs the real-decode ExoPlayer suite |

@@ -1,4 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
+# VERSION is derived state: `make bump-versions` writes MEDIA_CACHE_NATIVE_VERSION
+# from versions.env into the line below. Don't hand-edit it.
 project(libmediacache VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -6,9 +8,25 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-option(MC_BUILD_TESTS "Build tests" ON)
+include(GNUInstallDirs)
+
+# PROJECT_IS_TOP_LEVEL is CMake 3.21+; we still support 3.16.
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    set(MC_IS_TOP_LEVEL ON)
+else()
+    set(MC_IS_TOP_LEVEL OFF)
+endif()
+
+# Tests and install rules default to "only when we're the build being run".
+# An external project pulling us in via FetchContent/CPM or add_subdirectory
+# gets neither googletest nor our headers in their install prefix unless it
+# asks for them.
+option(MC_BUILD_TESTS "Build tests" ${MC_IS_TOP_LEVEL})
+option(MC_INSTALL "Generate install/export rules for libmediacache" ${MC_IS_TOP_LEVEL})
 option(MC_BUILD_SHARED "Build shared library" OFF)
 option(MC_COVERAGE "Build with code coverage instrumentation" OFF)
+option(MC_BUILD_CURL_HTTP "Build the reference cURL PlatformHttp backend" OFF)
+option(MC_USE_SYSTEM_NLOHMANN "Resolve nlohmann_json with find_package instead of the pinned fetch" OFF)
 # SQLite is NOT bundled in the cache core (design §11.4) — the "sqlite" backend
 # ships only as a copy-paste example under tester-plugins/. Turn this ON to
 # compile that example + the fetched amalgamation into the gtest binary so the
@@ -17,13 +35,23 @@ option(MC_BUILD_SQLITE_EXAMPLE_TESTS "Compile the tester-plugins SQLite example 
 
 include(FetchContent)
 
-FetchContent_Declare(
-    nlohmann_json
-    GIT_REPOSITORY https://github.com/nlohmann/json.git
-    GIT_TAG        v3.11.3
-    GIT_SHALLOW    TRUE
-)
-FetchContent_MakeAvailable(nlohmann_json)
+# nlohmann is a build-time-only dependency (see the target_link_libraries note
+# below). Take whatever a parent build already provides; otherwise fetch the
+# pinned copy, so a plain build stays hermetic and reproducible. Consumers who
+# want their own package-manager copy opt in with -DMC_USE_SYSTEM_NLOHMANN=ON.
+if(NOT TARGET nlohmann_json::nlohmann_json)
+    if(MC_USE_SYSTEM_NLOHMANN)
+        find_package(nlohmann_json 3.11 REQUIRED)
+    else()
+        FetchContent_Declare(
+            nlohmann_json
+            GIT_REPOSITORY https://github.com/nlohmann/json.git
+            GIT_TAG        v3.11.3
+            GIT_SHALLOW    TRUE
+        )
+        FetchContent_MakeAvailable(nlohmann_json)
+    endif()
+endif()
 
 set(MC_SOURCES
     src/logging.cpp
@@ -67,13 +95,20 @@ else()
     add_library(mediacache STATIC ${MC_SOURCES})
 endif()
 
+add_library(MediaCache::mediacache ALIAS mediacache)
+
 target_include_directories(mediacache PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 
+# nlohmann appears in no public header and is compiled into our objects, so
+# consumers of the installed library need neither its headers nor its linkage.
+# The BUILD_INTERFACE wrapper says exactly that: a static library otherwise
+# republishes its PRIVATE deps as $<LINK_ONLY:...> in the exported interface,
+# which makes install(EXPORT) demand that nlohmann be exported too.
 target_link_libraries(mediacache
-    PRIVATE nlohmann_json::nlohmann_json
+    PRIVATE $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>
 )
 
 if(APPLE)
@@ -94,17 +129,84 @@ if(MC_COVERAGE)
     target_link_options(mediacache PRIVATE --coverage)
 endif()
 
+# ── Reference cURL PlatformHttp ──────────────────────────────────────────────
+# The core ships no HTTP client; every host injects one. This is the reference
+# implementation desktop_example uses, kept opt-in so the default build has no
+# cURL dependency and the mobile SDKs (which bring URLSession / OkHttp) are
+# unaffected. Consumers include it as "platform_http_curl.h" from both the
+# build tree and an install tree.
+if(MC_BUILD_CURL_HTTP)
+    find_package(CURL REQUIRED)
+
+    add_library(mediacache_curl_http STATIC src/platform_http_curl.cpp)
+    add_library(MediaCache::curl_http ALIAS mediacache_curl_http)
+
+    target_compile_definitions(mediacache_curl_http PUBLIC MC_HAS_CURL)
+    target_include_directories(mediacache_curl_http PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/mediacache/contrib>
+    )
+    target_link_libraries(mediacache_curl_http PUBLIC mediacache CURL::libcurl)
+    # EXPORT_NAME so the install tree spells it MediaCache::curl_http too —
+    # the build-tree ALIAS above doesn't survive export.
+    set_target_properties(mediacache_curl_http PROPERTIES
+        POSITION_INDEPENDENT_CODE ON
+        EXPORT_NAME curl_http)
+endif()
+
+# ── Install / export ─────────────────────────────────────────────────────────
+if(MC_INSTALL)
+    include(CMakePackageConfigHelpers)
+
+    set(MC_INSTALL_TARGETS mediacache)
+    if(MC_BUILD_CURL_HTTP)
+        list(APPEND MC_INSTALL_TARGETS mediacache_curl_http)
+    endif()
+
+    install(TARGETS ${MC_INSTALL_TARGETS} EXPORT MediaCacheTargets
+        ARCHIVE  DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        LIBRARY  DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME  DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    if(MC_BUILD_CURL_HTTP)
+        install(FILES src/platform_http_curl.h
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/mediacache/contrib)
+    endif()
+
+    install(EXPORT MediaCacheTargets
+        FILE MediaCacheTargets.cmake
+        NAMESPACE MediaCache::
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/MediaCache)
+
+    configure_package_config_file(cmake/MediaCacheConfig.cmake.in
+        ${CMAKE_CURRENT_BINARY_DIR}/MediaCacheConfig.cmake
+        INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/MediaCache)
+    write_basic_package_version_file(
+        ${CMAKE_CURRENT_BINARY_DIR}/MediaCacheConfigVersion.cmake
+        VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
+    install(FILES
+        ${CMAKE_CURRENT_BINARY_DIR}/MediaCacheConfig.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/MediaCacheConfigVersion.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/MediaCache)
+endif()
+
 if(MC_BUILD_TESTS)
     enable_testing()
 
-    FetchContent_Declare(
-        googletest
-        GIT_REPOSITORY https://github.com/google/googletest.git
-        GIT_TAG        v1.14.0
-        GIT_SHALLOW    TRUE
-    )
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-    FetchContent_MakeAvailable(googletest)
+    # Same story as nlohmann: defer to a parent build that already has GTest.
+    # INSTALL_GTEST defaults ON in 1.14, which would drag googletest into our
+    # install prefix.
+    if(NOT TARGET GTest::gtest_main)
+        FetchContent_Declare(
+            googletest
+            GIT_REPOSITORY https://github.com/google/googletest.git
+            GIT_TAG        v1.14.0
+            GIT_SHALLOW    TRUE
+        )
+        set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+        set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+        FetchContent_MakeAvailable(googletest)
+    endif()
 
     set(MC_TEST_SOURCES
         tests/test_range_map.cpp

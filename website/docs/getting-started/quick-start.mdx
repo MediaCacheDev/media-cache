@@ -938,7 +938,26 @@ The `MediaCacheDataSource` implements ExoPlayer's `DataSource` interface, so eve
 </TabItem>
 <TabItem value="desktop" label="C++ / Desktop">
 
-Link against `libmediacache` and provide a `PlatformHttp` implementation (e.g. cURL).
+The core has no package registry — it's consumed as source from the tagged
+repo, the same way it consumes its own dependencies:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(MediaCache
+    GIT_REPOSITORY https://github.com/danielkpl2/media-cache.git
+    GIT_TAG        v1.0.0
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  native/libmediacache)   # the core is a subdirectory of the monorepo
+set(MC_BUILD_CURL_HTTP ON)                 # opt into the reference cURL backend
+FetchContent_MakeAvailable(MediaCache)
+
+target_link_libraries(myapp PRIVATE MediaCache::curl_http)   # or MediaCache::mediacache
+```
+
+The core ships **no HTTP client** — you inject one, which is what
+`CurlPlatformHttp` below is. CPM, `find_package`, and writing your own
+`PlatformHttp` are covered in [Consuming the C++
+core](/docs/advanced/cpp-core-internals#consuming-the-c-core).
 
 ```cpp
 #include <mediacache/media_cache.h>

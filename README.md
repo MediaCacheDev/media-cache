@@ -98,6 +98,7 @@ Two parallel engines power every platform: a **JavaScript core** for web framewo
 - [Cache Plugins](#cache-plugins)
   - [Installing Cache Plugins in Your App](#installing-cache-plugins-in-your-app)
 - [C++ Core Internals](#c-core-libmediacache)
+  - [Consuming the C++ core](#consuming-the-c-core)
 - [Platform Feature Matrix](#platform-feature-matrix)
 - [C API Reference](#c-api-reference)
 - [Building](#building)
@@ -1666,7 +1667,26 @@ The `MediaCacheDataSource` implements ExoPlayer's `DataSource` interface, so eve
 
 ### C++ / Desktop
 
-Link against `libmediacache` and provide a `PlatformHttp` implementation (e.g. cURL).
+The core has no package registry — it's consumed as source from the tagged
+repo, the same way it consumes its own dependencies:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(MediaCache
+    GIT_REPOSITORY https://github.com/danielkpl2/media-cache.git
+    GIT_TAG        v1.0.0
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  native/libmediacache)   # the core is a subdirectory of the monorepo
+set(MC_BUILD_CURL_HTTP ON)                 # opt into the reference cURL backend
+FetchContent_MakeAvailable(MediaCache)
+
+target_link_libraries(myapp PRIVATE MediaCache::curl_http)   # or MediaCache::mediacache
+```
+
+The core ships **no HTTP client** — you inject one, which is what
+`CurlPlatformHttp` below is. CPM, `find_package`, and writing your own
+`PlatformHttp` are covered in [Consuming the C++
+core](#consuming-the-c-core).
 
 ```cpp
 #include <mediacache/media_cache.h>
@@ -11805,6 +11825,82 @@ It provides:
 - **MP4 Parser** — Lightweight parser for moov/mdat layout detection and keyframe indexing.
 - **Adaptive Prefetch** — Heuristic prefetch window sizing based on playback patterns.
 
+### Consuming the C++ core
+
+Every SDK in this repo already embeds the core — a Swift, Kotlin, Dart, React
+Native, or Capacitor app never touches this section. It's for the fifth
+audience: a pure C++ project (desktop, Qt, NDK, a game engine) that wants the
+engine directly.
+
+There's no vcpkg port or Conan recipe. The core is distributed **as source from
+a tagged git repo**, consumed with CMake — the same mechanism it uses for its
+own dependency on nlohmann. Three entry points, one target name:
+
+```cmake
+# FetchContent (CMake ≥ 3.14, nothing to install)
+include(FetchContent)
+FetchContent_Declare(MediaCache
+    GIT_REPOSITORY https://github.com/danielkpl2/media-cache.git
+    GIT_TAG        v1.0.0
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  native/libmediacache)
+FetchContent_MakeAvailable(MediaCache)
+target_link_libraries(myapp PRIVATE MediaCache::mediacache)
+```
+
+```cmake
+# CPM.cmake
+CPMAddPackage(NAME MediaCache
+    GITHUB_REPOSITORY danielkpl2/media-cache
+    GIT_TAG       v1.0.0
+    SOURCE_SUBDIR native/libmediacache)
+target_link_libraries(myapp PRIVATE MediaCache::mediacache)
+```
+
+```cmake
+# find_package, against a prefix you built and installed yourself
+find_package(MediaCache 1.0 REQUIRED)
+target_link_libraries(myapp PRIVATE MediaCache::mediacache)
+```
+
+`SOURCE_SUBDIR` is required in the first two: the core lives at
+`native/libmediacache` inside the monorepo, not at the repo root.
+
+**Build options.** All of them are off or narrow by default, so adding the core
+to your build adds exactly one static library:
+
+| Option | Default | What it does |
+|---|---|---|
+| `MC_BUILD_CURL_HTTP` | `OFF` | Build the reference cURL `PlatformHttp` as `MediaCache::curl_http` |
+| `MC_BUILD_SHARED` | `OFF` | Shared library instead of static |
+| `MC_BUILD_TESTS` | top-level only | GoogleTest suite — never built when you're the parent project |
+| `MC_INSTALL` | top-level only | Emit install/export rules (`find_package` support) |
+| `MC_USE_SYSTEM_NLOHMANN` | `OFF` | Resolve nlohmann with `find_package` instead of the pinned fetch |
+
+**You must supply the HTTP client.** The core is a framework core, not a
+link-and-go library: it has no bundled networking, and `MediaCacheConfig::http`
+is a required field. The platform SDKs inject URLSession and OkHttp; for a
+desktop build, turn on `MC_BUILD_CURL_HTTP` and link `MediaCache::curl_http`,
+which brings the core, libcurl, and `#include "platform_http_curl.h"` with it:
+
+```cpp
+config.http = std::make_shared<mediacache::CurlPlatformHttp>();
+```
+
+That implementation (~250 lines over libcurl's multi interface) is also the
+worked example for writing your own — see [PlatformHttp
+Interface](#platformhttp-interface) for the contract, and
+`native/desktop_example` for a complete consumer that builds with
+`make build-desktop-example`.
+
+**What you don't have to supply:** nlohmann. It's a private, build-time-only
+dependency compiled into the archive and absent from every public header, so
+the installed library imposes neither its headers nor its linkage on you. If
+your build already has an nlohmann target, the core defers to it rather than
+fetching a second copy. `make check-core-headers` guards that property, and
+`make verify-cpp-consumer` builds a throwaway out-of-tree project against both
+`find_package` and FetchContent to keep this channel honest.
+
 ### PlatformHttp Interface
 
 The core defines a `PlatformHttp` abstract class. Each platform provides an implementation:
@@ -11978,16 +12074,21 @@ void mc_set_online(void* observer, int online);
 ### C++ Core
 
 ```bash
-cd libmediacache
+cd native/libmediacache
 mkdir build && cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release
 make -j$(nproc)
+
+# Or, from the repo root:
+make test-cpp                 # configure, build, run the GTest suite
+make build-desktop-example    # the reference C++ consumer + cURL backend
+make verify-cpp-consumer      # install + build an out-of-tree consumer
 ```
 
 ### iOS (Swift Package)
 
 ```bash
-cd test-app-ios
+cd examples/ios
 xcodegen generate
 xcodebuild -project MediaCacheDemo.xcodeproj \
   -scheme MediaCacheDemo \
@@ -11995,19 +12096,19 @@ xcodebuild -project MediaCacheDemo.xcodeproj \
   build
 ```
 
-Or open `MediaCacheKit/Package.swift` in Xcode directly.
+Or open `apple/MediaCacheKit/Package.swift` in Xcode directly.
 
 ### Android
 
 ```bash
-cd test-app-android
+cd examples/android
 ./gradlew :app:assembleDebug
 ```
 
 ### React Native
 
 ```bash
-cd test-app-rn
+cd examples/rn
 npm install
 
 # iOS
@@ -12023,7 +12124,7 @@ The native module (`media-cache-react-native`) wraps the Android (`media-cache-a
 ### Flutter
 
 ```bash
-cd test-app-flutter
+cd examples/flutter
 flutter pub get
 
 # Android
@@ -12040,7 +12141,7 @@ The Flutter plugin (`media_cache`) delegates to the native Android and iOS SDKs 
 ### Ionic / Capacitor
 
 ```bash
-cd media-cache-capacitor
+cd js/capacitor
 npm install
 npm run build
 ```
@@ -12064,9 +12165,9 @@ Every suite runs through the repo-root `Makefile` — it builds whatever the
 suite needs first (AAR, XCFramework, packed tarballs, tester plugins), boots
 the emulator/simulator if one isn't running, and starts the fixture server.
 
-The repo ships **five runnable tester apps** — `test-app-rn` (React
-Native), `test-app-flutter`, `test-app-ionic` (Capacitor), `test-app-ios`
-(SwiftUI), and `test-app-android` (Compose). The e2e suites below drive
+The repo ships **five runnable tester apps** under `examples/` — `rn` (React
+Native), `flutter`, `ionic` (Capacitor), `ios` (SwiftUI), and `android`
+(Compose). The e2e suites below drive
 them, but they're equally useful as interactive playgrounds: each has
 screens for gets, streaming video, eviction, events, and plugins that you
 can poke at on a simulator/emulator while reading the code.
@@ -12076,7 +12177,7 @@ can poke at on a simulator/emulator while reading the code.
 | Suite | Tool | Target | Covers |
 |-------|------|--------|--------|
 | JS unit + integration | vitest | `make test-js` | JS core, framework bindings, state-adapter integration tests against the **real** Redux / Zustand / MobX / Vuex / Pinia libraries |
-| JS browser e2e | Playwright | `make test-js-e2e` | `packages/media-cache` in real Chromium — SW serving, MSE streaming, storage adapters |
+| JS browser e2e | Playwright | `make test-js-e2e` | `js/core` in real Chromium — SW serving, MSE streaming, storage adapters |
 | C++ core | GTest (ctest) | `make test-cpp` | `libmediacache` unit tests |
 | iOS / macOS SDK | `swift test` | `make e2e-native-ios` | `MediaCacheKit` (Swift + embedded C++); `make e2e-ios-playback` runs the real-decode AVPlayer suite |
 | Android SDK | instrumented (connected) tests | `make e2e-native-android` | `media-cache-android` on an emulator, consumed as an AAR from mavenLocal; `make e2e-android-playback` runs the real-decode ExoPlayer suite |
@@ -12148,7 +12249,9 @@ publish to them automatically; the full model — daemons, force republish,
 
 ## Packaging & Distribution
 
-MediaCache ships **the same SDK artifacts** in dev and in prod — the only thing that changes between "working in this repo" and "installed from a published registry" is **where the artifact is resolved from**. There are no source-only consumers, no vendored symlinks in consumer apps, and no bundled copies of native binaries inside the npm packages. That means the dev loop mirrors the future public install flow 1:1, and the tester apps under `test-app-*` are the reference implementations for each framework.
+MediaCache ships **the same SDK artifacts** in dev and in prod — the only thing that changes between "working in this repo" and "installed from a published registry" is **where the artifact is resolved from**. No SDK consumer builds from source, there are no vendored symlinks in consumer apps, and there are no bundled copies of native binaries inside the npm packages. That means the dev loop mirrors the future public install flow 1:1, and the tester apps under `examples/` are the reference implementations for each framework.
+
+The one deliberate exception is the C++ core on its own: pure-C++ projects have no registry to install from, so they consume `native/libmediacache` as source from a git tag via CMake. That channel is documented under [Consuming the C++ core](#consuming-the-c-core) and is independent of everything below.
 
 ### Artifacts produced
 
@@ -12180,7 +12283,7 @@ The full local-publish flow is `make publish-local` (boots daemons + publishes e
 A tester-app Podfile in this repo therefore looks like this — no file paths, no relative references:
 
 ```ruby
-# test-app-rn/ios/Podfile
+# examples/rn/ios/Podfile
 source 'https://cdn.cocoapods.org/'
 source File.expand_path(ENV['COCOAPODS_LOCAL_REPO'] || '~/.cocoapods/repos/media-cache-local')
 
