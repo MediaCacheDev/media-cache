@@ -4336,7 +4336,11 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     options: StreamingSessionOptions(prefetchSeconds: ${vnum.prefetch}, fetchAheadSeconds: ${vnum.fetchAhead})`
         : "";
     return {
-      install: "// Add MediaCacheKit via Swift Package Manager\n// .package(url: \"https://github.com/.../MediaCacheKit\", from: \"1.0.0\")",
+      install: `# CocoaPods - Podfile (CMediaCache comes in transitively)
+pod 'MediaCacheKit', '~> 1.0'
+
+# Swift Package Manager - Package.swift, or Xcode > Add Package Dependencies
+# .package(url: "https://github.com/MediaCacheDev/media-cache", from: "1.0.0")`,
       init: `import MediaCacheKit
 ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.swift.join("\n")}\n` : ""}
 let config = CacheConfig(
