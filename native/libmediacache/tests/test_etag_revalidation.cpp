@@ -455,7 +455,7 @@ TEST_F(ETagRevalidationTest, SizeEviction_EvictsETagEntriesWhenOverBudget) {
     // Recreate with a tiny 10-byte budget so our entries exceed it
     downloads->stop();
     EvictionConfig tinyConfig;
-    tinyConfig.maxCacheSize = 10;
+    tinyConfig.maxSizeBytes = 10;
     eviction = std::make_unique<EvictionManager>(*index, *store, tinyConfig);
     engine = std::make_unique<StrategyEngine>(*index, *store, *downloads, *eviction);
     downloads->start();

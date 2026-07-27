@@ -747,8 +747,8 @@ const TestRunnerPage: React.FC = () => {
           const s = await MediaCache.getStats({ cacheId: smallId });
           const maxSize = 50 * 1024;
           return {
-            ok: s.totalSize <= maxSize,
-            data: { totalSize: s.totalSize, maxSize },
+            ok: s.totalSizeBytes <= maxSize,
+            data: { totalSize: s.totalSizeBytes, maxSize },
           };
         } finally {
           await MediaCache.destroy({ cacheId: smallId });

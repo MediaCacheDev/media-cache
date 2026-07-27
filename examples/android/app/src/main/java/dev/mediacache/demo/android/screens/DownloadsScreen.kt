@@ -224,7 +224,7 @@ fun DownloadsScreen(cache: MediaCache) {
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Total Cached")
-                            Text(formatBytes(s.totalSize), fontFamily = FontFamily.Monospace)
+                            Text(formatBytes(s.totalSizeBytes), fontFamily = FontFamily.Monospace)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Entries")

@@ -84,7 +84,7 @@ protected:
 
         MediaCacheConfig config;
         config.basePath = tmpDir.string();
-        config.maxCacheSize = 10 * 1024 * 1024;
+        config.maxSizeBytes = 10 * 1024 * 1024;
         config.defaultStrategy = CacheStrategy::CacheFirst;
         config.maxConcurrentDownloads = 2;
         config.http = mockHttp;
@@ -189,7 +189,7 @@ TEST_F(CachePluginIntegrationTest, CacheWillWriteTransformsFileInPlace) {
     MediaCacheConfig config;
     config.basePath = tmpDir.string() + "_xor";
     fs::create_directories(config.basePath);
-    config.maxCacheSize = 10 * 1024 * 1024;
+    config.maxSizeBytes = 10 * 1024 * 1024;
     config.http = mockHttp;
     config.plugins = {xor_};
     MediaCache xorCache(config);

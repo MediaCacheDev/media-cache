@@ -393,7 +393,7 @@ for (const adapterId of ADAPTERS) {
           const deadline = Date.now() + 15_000;
           let total = Infinity;
           while (Date.now() < deadline) {
-            total = (await cache.stats()).totalSize;
+            total = (await cache.stats()).totalSizeBytes;
             if (total <= BUDGET) break;
             await new Promise((r) => setTimeout(r, 300));
           }

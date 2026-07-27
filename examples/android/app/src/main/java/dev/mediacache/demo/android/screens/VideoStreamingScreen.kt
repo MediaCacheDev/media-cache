@@ -475,7 +475,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                 Column(Modifier.padding(12.dp)) {
                     Text("Cache Stats", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(4.dp))
-                    InfoRow("Total Cached", formatBytes(s.totalSize))
+                    InfoRow("Total Cached", formatBytes(s.totalSizeBytes))
                     InfoRow("Entries", s.entryCount.toString())
                     InfoRow("Active DL", s.activeDownloads.toString())
                     InfoRow("Queued DL", s.queuedDownloads.toString())

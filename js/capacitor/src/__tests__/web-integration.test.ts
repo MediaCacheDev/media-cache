@@ -374,7 +374,7 @@ describe("MediaCacheWeb — real integration", () => {
     it("getStats reflects cached data", async () => {
       await plugin.get({ cacheId, url: URL_A });
       const stats = await plugin.getStats({ cacheId });
-      expect(stats.totalSize).toBeGreaterThan(0);
+      expect(stats.totalSizeBytes).toBeGreaterThan(0);
       expect(stats.entryCount).toBe(1);
     });
 
@@ -470,7 +470,7 @@ describe("MediaCacheWeb — real integration", () => {
       await p.get({ cacheId: id, url: "https://cdn.test/big3.bin" });
 
       const stats = await p.getStats({ cacheId: id });
-      expect(stats.totalSize).toBeLessThanOrEqual(50_000);
+      expect(stats.totalSizeBytes).toBeLessThanOrEqual(50_000);
       await p.destroy({ cacheId: id });
     });
   });

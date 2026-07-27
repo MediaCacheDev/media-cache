@@ -472,8 +472,8 @@ class MediaCacheDataSourceInstrumentedTest {
 
             val stats = smallCache.stats()
             assertTrue(
-                "Cache totalSize (${stats.totalSize}) should be <= maxSize (${50 * 1024})",
-                stats.totalSize <= 50L * 1024
+                "Cache totalSizeBytes (${stats.totalSizeBytes}) should be <= maxSizeBytes (${50 * 1024})",
+                stats.totalSizeBytes <= 50L * 1024
             )
         } finally {
             smallCache.destroy()

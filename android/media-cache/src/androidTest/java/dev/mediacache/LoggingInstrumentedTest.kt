@@ -160,7 +160,7 @@ class LoggingInstrumentedTest {
 
         // The exception must be cleared native-side; if it were left pending,
         // the next JNI call on this thread would fail in an unrelated place.
-        assertEquals(0L, instance.stats().totalSize)
+        assertEquals(0L, instance.stats().totalSizeBytes)
         assertTrue("the logger should have been called at least once", calls > 0)
     }
 
@@ -192,7 +192,7 @@ class LoggingInstrumentedTest {
         // the JVM; the interesting property is that create/destroy still work
         // with no bridge registered at all.
         val instance = cacheWith(null, level = LogLevel.DEBUG)
-        assertEquals(0L, instance.stats().totalSize)
+        assertEquals(0L, instance.stats().totalSizeBytes)
         instance.destroy()
         cache = null
     }

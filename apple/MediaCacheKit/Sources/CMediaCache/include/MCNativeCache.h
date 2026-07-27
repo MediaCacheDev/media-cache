@@ -11,8 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface MCCacheStats : NSObject
-@property (nonatomic, readonly) int64_t totalSize;
-@property (nonatomic, readonly) int64_t maxSize;
+@property (nonatomic, readonly) int64_t totalSizeBytes;
+@property (nonatomic, readonly) int64_t maxSizeBytes;
 @property (nonatomic, readonly) int entryCount;
 @property (nonatomic, readonly) double usagePercent;
 @property (nonatomic, readonly) int activeDownloads;

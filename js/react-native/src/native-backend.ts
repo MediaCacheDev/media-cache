@@ -192,8 +192,8 @@ export class NativeBackend implements MediaCacheBackend {
   async stats(): Promise<BackendCacheStats> {
     const s = await this._cache.stats();
     return {
-      totalSize: s.totalSize,
-      maxSize: s.maxSize,
+      totalSizeBytes: s.totalSizeBytes,
+      maxSizeBytes: s.maxSizeBytes,
       entryCount: s.entryCount,
       activeDownloads: s.activeDownloads,
       queuedDownloads: s.queuedDownloads,

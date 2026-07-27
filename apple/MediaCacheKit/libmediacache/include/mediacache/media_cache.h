@@ -64,7 +64,7 @@ int64_t resolvePrefetchSecondsToBytes(int64_t prefetchSeconds,
 
 struct MediaCacheConfig {
     std::string basePath;
-    int64_t maxCacheSize = 500 * 1024 * 1024;  // 500MB
+    int64_t maxSizeBytes = 500 * 1024 * 1024;  // 500MB
     CacheStrategy defaultStrategy = CacheStrategy::CacheFirst;
     int64_t defaultTTL = -1;  // kTtlUnset: use server headers by default
     /**
@@ -307,7 +307,18 @@ public:
                             const GetOptions& opts = {},
                             bool move = false);
 
-    bool has(const std::string& key);
+    /**
+     * Is there an entry for this URL or cache key?
+     *
+     * Accepts either: the argument is tried as a key first, then resolved as a
+     * URL. For a default-derived key those are the same string, so passing the
+     * URL you called `get()` with is always correct.
+     *
+     * Existence only — it does not mean fresh (an expired entry answers true)
+     * and it does not mean complete (a video with one range cached answers
+     * true). For "can I play this offline?" ask about coverage instead.
+     */
+    bool has(const std::string& urlOrKey);
     /**
      * Warm the cache with N URLs, low priority, fire-and-forget. See
      * {@link StrategyEngine::prefetch}: each item runs the full `get()` path
@@ -382,8 +393,8 @@ public:
 
     // Query & Audit
     struct CacheStats {
-        int64_t totalSize = 0;
-        int64_t maxSize = 0;
+        int64_t totalSizeBytes = 0;
+        int64_t maxSizeBytes = 0;
         int entryCount = 0;
         double usagePercent = 0;
         int activeDownloads = 0;

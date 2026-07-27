@@ -1476,8 +1476,8 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
 - (void)handleGetStats:(NSDictionary *)args result:(FlutterResult)result {
     auto s = toCache(llArg(args, @"cachePtr"))->stats();
     result(toJSON(@{
-        @"totalSize":        @(s.totalSize),
-        @"maxSize":          @(s.maxSize),
+        @"totalSizeBytes":   @(s.totalSizeBytes),
+        @"maxSizeBytes":     @(s.maxSizeBytes),
         @"entryCount":       @(s.entryCount),
         @"usagePercent":     @(s.usagePercent),
         @"activeDownloads":  @(s.activeDownloads),

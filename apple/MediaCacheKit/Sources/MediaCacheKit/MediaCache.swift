@@ -917,8 +917,8 @@ public struct StreamingSessionOptions: Sendable {
 }
 
 public struct CacheStats: Sendable {
-    public let totalSize: Int64
-    public let maxSize: Int64
+    public let totalSizeBytes: Int64
+    public let maxSizeBytes: Int64
     public let entryCount: Int
     public let usagePercent: Double
     public let activeDownloads: Int
@@ -1757,8 +1757,8 @@ public final class MediaCache: @unchecked Sendable {
     public var stats: CacheStats {
         let s = native.stats()
         return CacheStats(
-            totalSize: s.totalSize,
-            maxSize: s.maxSize,
+            totalSizeBytes: s.totalSizeBytes,
+            maxSizeBytes: s.maxSizeBytes,
             entryCount: Int(s.entryCount),
             usagePercent: s.usagePercent,
             activeDownloads: Int(s.activeDownloads),

@@ -216,8 +216,8 @@ export class JsBackend implements MediaCacheBackend {
     const s = await this._cache.stats();
     const q = this._cache.getQueueState();
     return {
-      totalSize: s.totalSize,
-      maxSize: s.maxSize ?? 0,
+      totalSizeBytes: s.totalSizeBytes,
+      maxSizeBytes: s.maxSizeBytes ?? 0,
       entryCount: s.totalFiles,
       activeDownloads: q.active,
       queuedDownloads: q.queued,

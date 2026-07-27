@@ -722,7 +722,7 @@ int64_t CacheIndex::getTotalCachedSize() const {
     // row (cachedBytes == full coverage, set by the download-complete / range
     // paths) and once across the `#chunk:N` child rows. Summing every row would
     // count those bytes twice and inflate the budget check (the sweep could
-    // then never drive stats().totalSize below maxCacheSize). Mirror
+    // then never drive stats().totalSizeBytes below maxSizeBytes). Mirror
     // aggregateParent(): when a parent has child rows, its bytes are already
     // represented by the children, so skip the parent. Composite parents
     // (HLS/DASH/byte-range) carry a packed chunk table and NO child rows, so

@@ -168,7 +168,7 @@ const DownloadsPage: React.FC = () => {
               <StatPill label="Active" value={stats.activeDownloads} color="#4caf50" />
               <StatPill label="Queued" value={stats.queuedDownloads} color="#ff9800" />
               <StatPill label="Entries" value={stats.entryCount} color="#2196f3" />
-              <StatPill label="Size" value={formatBytes(stats.totalSize)} color="#e94560" />
+              <StatPill label="Size" value={formatBytes(stats.totalSizeBytes)} color="#e94560" />
             </div>
           </div>
         )}

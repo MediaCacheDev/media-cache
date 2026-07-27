@@ -225,7 +225,7 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 - (instancetype)initWith:(const mediacache::MediaCache::CacheStats&)s {
     self = [super init];
     if (self) {
-        _totalSize = s.totalSize; _maxSize = s.maxSize; _entryCount = s.entryCount;
+        _totalSizeBytes = s.totalSizeBytes; _maxSizeBytes = s.maxSizeBytes; _entryCount = s.entryCount;
         _usagePercent = s.usagePercent; _activeDownloads = s.activeDownloads;
         _queuedDownloads = s.queuedDownloads;
     }
@@ -678,7 +678,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
 
     mediacache::MediaCacheConfig cfg;
     cfg.basePath = basePath.UTF8String;
-    if (maxSize > 0) cfg.maxCacheSize = maxSize;
+    if (maxSize > 0) cfg.maxSizeBytes = maxSize;
     cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(strategy);
     cfg.defaultTTL = ttl;
     cfg.includeQueryString = includeQueryString;

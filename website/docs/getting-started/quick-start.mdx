@@ -965,7 +965,7 @@ core](/docs/advanced/cpp-core-internals#consuming-the-c-core).
 
 mediacache::MediaCacheConfig config;
 config.basePath = "/tmp/mediacache";
-config.maxCacheSize = 100 * 1024 * 1024;
+config.maxSizeBytes = 100 * 1024 * 1024;
 config.maxConcurrentDownloads = 4;
 // Storage layout & filenaming — see §"Storage Layout & Filenaming"
 config.layout = mediacache::StorageLayout::Mirror;  // ::Mirror (default) | ::Flat | ::Hashed

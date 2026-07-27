@@ -1412,8 +1412,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             try {
                 val s = getInstance(instanceId.toInt()).stats()
                 val map = Arguments.createMap()
-                map.putDouble("totalSize", s.totalSize.toDouble())
-                map.putDouble("maxSize", s.maxSize.toDouble())
+                map.putDouble("totalSizeBytes", s.totalSizeBytes.toDouble())
+                map.putDouble("maxSizeBytes", s.maxSizeBytes.toDouble())
                 map.putInt("entryCount", s.entryCount)
                 map.putDouble("usagePercent", s.usagePercent)
                 map.putInt("activeDownloads", s.activeDownloads)

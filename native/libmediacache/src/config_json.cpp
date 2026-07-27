@@ -137,7 +137,7 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
         out.basePath = it->get<std::string>();
 
     int64_t maxSize = jInt(j, "maxSizeBytes", 0);
-    if (maxSize > 0) out.maxCacheSize = maxSize;
+    if (maxSize > 0) out.maxSizeBytes = maxSize;
 
     out.defaultStrategy = static_cast<CacheStrategy>(
         static_cast<int>(jInt(j, "defaultStrategy", 0)));

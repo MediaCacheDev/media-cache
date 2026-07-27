@@ -12,7 +12,7 @@ int main(int argc, char* argv[]) {
 
     mediacache::MediaCacheConfig config;
     config.basePath = cacheDir;
-    config.maxCacheSize = 100 * 1024 * 1024;
+    config.maxSizeBytes = 100 * 1024 * 1024;
     config.maxConcurrentDownloads = 4;
     config.http = std::make_shared<mediacache::CurlPlatformHttp>();
 
@@ -50,8 +50,8 @@ int main(int argc, char* argv[]) {
 
     auto stats = cache.stats();
     std::cout << "\n--- Cache Stats ---" << std::endl;
-    std::cout << "  Total size: " << stats.totalSize << " bytes" << std::endl;
-    std::cout << "  Max size: " << stats.maxSize << " bytes" << std::endl;
+    std::cout << "  Total size: " << stats.totalSizeBytes << " bytes" << std::endl;
+    std::cout << "  Max size: " << stats.maxSizeBytes << " bytes" << std::endl;
     std::cout << "  Entries: " << stats.entryCount << std::endl;
     std::cout << "  Usage: " << std::fixed << std::setprecision(1) << stats.usagePercent << "%" << std::endl;
 

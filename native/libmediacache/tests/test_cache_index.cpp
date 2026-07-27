@@ -192,7 +192,7 @@ TEST_F(CacheIndexTest, GetTotalCachedSizeSumsCorrectly) {
 // Progressive video keeps its bytes on BOTH the parent row (cachedBytes == full
 // coverage) and the per-chunk child rows. getTotalCachedSize() must count those
 // bytes once, not twice — otherwise the budget check is inflated and the
-// proactive sweep can never drive stats().totalSize below maxCacheSize (the
+// proactive sweep can never drive stats().totalSizeBytes below maxSizeBytes (the
 // v8_11 Android chunk-eviction plateau). Mirrors aggregateParent(): a parent
 // with child rows is represented by its children.
 TEST_F(CacheIndexTest, GetTotalCachedSizeDeDupsProgressiveParentAndChunks) {

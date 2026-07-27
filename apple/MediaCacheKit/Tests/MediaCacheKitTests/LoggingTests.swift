@@ -43,7 +43,7 @@ final class LoggingFacadeTests: XCTestCase {
 
     func testRecordsBelowTheThresholdAreNotDelivered() {
         let sink = RecordingLogger()
-        let log = Log(sink: sink, threshold: .warn)
+        let log = MediaCacheLog(sink: sink, threshold: .warn)
 
         log.trace("t"); log.debug("d"); log.info("i")
         log.warn("w"); log.error("e")
@@ -53,7 +53,7 @@ final class LoggingFacadeTests: XCTestCase {
 
     func testContextIsNotBuiltWhenTheLevelIsOff() {
         let sink = RecordingLogger()
-        let log = Log(sink: sink, threshold: .warn)
+        let log = MediaCacheLog(sink: sink, threshold: .warn)
         var built = 0
 
         log.debug("d", { built += 1; return [:] }())
@@ -65,7 +65,7 @@ final class LoggingFacadeTests: XCTestCase {
 
     func testBoundFieldsRideOnEveryRecord() {
         let sink = RecordingLogger()
-        let log = Log(sink: sink, threshold: .trace).with([LogFields.cacheKey: "k"])
+        let log = MediaCacheLog(sink: sink, threshold: .trace).with([LogFields.cacheKey: "k"])
 
         log.info("one")
         log.info("two", [LogFields.bytes: 4])
@@ -78,7 +78,7 @@ final class LoggingFacadeTests: XCTestCase {
 
     func testTheSilentLoggerEmitsNothing() {
         // Types constructed outside a cache use this; it must not need a sink.
-        Log.silent.error("boom")
+        MediaCacheLog.silent.error("boom")
     }
 
     func testSerializedWrapperDeliversEveryRecordOnce() {
@@ -101,7 +101,7 @@ final class LoggingRedactionTests: XCTestCase {
 
     private func emit(_ context: [String: Any], redactUrls: Bool = true) -> [String: Any] {
         let sink = RecordingLogger()
-        Log(sink: sink, threshold: .trace, redactUrls: redactUrls).info("e", context)
+        MediaCacheLog(sink: sink, threshold: .trace, redactUrls: redactUrls).info("e", context)
         return sink.all[0].context
     }
 

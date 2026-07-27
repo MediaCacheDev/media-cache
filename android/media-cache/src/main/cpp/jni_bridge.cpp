@@ -909,8 +909,8 @@ Java_dev_mediacache_NativeBridge_getStatsJSON(JNIEnv* env, jobject, jlong ptr) {
     auto* cache = toCache(ptr);
     auto s = cache->stats();
     json obj;
-    obj["totalSize"] = s.totalSize;
-    obj["maxSize"] = s.maxSize;
+    obj["totalSizeBytes"] = s.totalSizeBytes;
+    obj["maxSizeBytes"] = s.maxSizeBytes;
     obj["entryCount"] = s.entryCount;
     obj["usagePercent"] = s.usagePercent;
     obj["activeDownloads"] = s.activeDownloads;

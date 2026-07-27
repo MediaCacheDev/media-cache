@@ -171,10 +171,10 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
                   if (_stats != null) ...[
                     _StatRow(
                         label: 'Total Size',
-                        value: _formatBytes(_stats!.totalSize)),
+                        value: _formatBytes(_stats!.totalSizeBytes)),
                     _StatRow(
                         label: 'Max Size',
-                        value: _formatBytes(_stats!.maxSize)),
+                        value: _formatBytes(_stats!.maxSizeBytes)),
                     _StatRow(
                         label: 'Entries',
                         value: '${_stats!.entryCount}'),

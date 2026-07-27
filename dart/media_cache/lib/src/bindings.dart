@@ -335,9 +335,9 @@ typedef McClearDart = void Function(Pointer<Void> cache);
 // ── mc_stats_t ───────────────────────────────────────────────────────────
 final class McStats extends Struct {
   @Int64()
-  external int totalSize;
+  external int totalSizeBytes;
   @Int64()
-  external int maxSize;
+  external int maxSizeBytes;
   @Int32()
   external int entryCount;
   @Int32()

@@ -199,8 +199,8 @@ class MediaCacheInstrumentedTest {
 
         val stats = cache.stats()
         assertEquals(1, stats.entryCount)
-        assertTrue(stats.totalSize > 0)
-        assertEquals(10L * 1024 * 1024, stats.maxSize)
+        assertTrue(stats.totalSizeBytes > 0)
+        assertEquals(10L * 1024 * 1024, stats.maxSizeBytes)
     }
 
     @Test
@@ -409,7 +409,7 @@ class MediaCacheInstrumentedTest {
         val contextCache = MediaCache(ctx, maxSizeBytes = 5L * 1024 * 1024)
 
         val stats = contextCache.stats()
-        assertEquals(5L * 1024 * 1024, stats.maxSize)
+        assertEquals(5L * 1024 * 1024, stats.maxSizeBytes)
 
         contextCache.destroy()
     }

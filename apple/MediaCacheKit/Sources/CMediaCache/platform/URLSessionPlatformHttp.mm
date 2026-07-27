@@ -266,7 +266,7 @@ mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
     MC_CAPI_ENTER();
     mediacache::MediaCacheConfig cfg;
     if (c->base_path) cfg.basePath = c->base_path;
-    if (c->max_size_bytes > 0) cfg.maxCacheSize = c->max_size_bytes;
+    if (c->max_size_bytes > 0) cfg.maxSizeBytes = c->max_size_bytes;
     cfg.defaultStrategy = intToStrategy(c->default_strategy);
     cfg.defaultTTL = c->default_ttl;
     if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;

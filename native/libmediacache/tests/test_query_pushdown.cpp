@@ -150,9 +150,9 @@ protected:
     }
 
     EvictionManager makeManager(std::shared_ptr<IEvictionPolicy> policy,
-                                int64_t maxCacheSize) {
+                                int64_t maxSizeBytes) {
         EvictionConfig cfg;
-        cfg.maxCacheSize = maxCacheSize;
+        cfg.maxSizeBytes = maxSizeBytes;
         cfg.policy = std::move(policy);
         return EvictionManager(*index_, *store_, cfg);
     }
@@ -385,7 +385,7 @@ TEST_F(QueryPushdownTest, StoragePressurePolicyPhaseUsesQueryPath) {
     addEntry("b", 10 * KB, 200);
     addEntry("c", 10 * KB, 300);
     EvictionConfig cfg;
-    cfg.maxCacheSize = 100 * KB;
+    cfg.maxSizeBytes = 100 * KB;
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     cfg.storagePressure.enabled = true;
     cfg.storagePressure.thresholdBytes = 1024 * KB;
@@ -533,7 +533,7 @@ TEST_F(SqlitePushdownTest, LruEvictionMatchesInMemoryOrdering) {
     addEntry("pinned-old", 10 * KB, 50, 1, 1.0, /*pinned=*/true);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 20 * KB;
+    cfg.maxSizeBytes = 20 * KB;
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager em(*index_, *store_, cfg);
 

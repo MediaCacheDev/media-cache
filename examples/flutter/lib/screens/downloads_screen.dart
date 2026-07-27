@@ -222,7 +222,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                     const SizedBox(width: 16),
                     _MiniStat(
                       label: 'Size',
-                      value: _formatBytes(_stats!.totalSize),
+                      value: _formatBytes(_stats!.totalSizeBytes),
                       icon: Icons.data_usage,
                       color: Colors.purpleAccent,
                     ),

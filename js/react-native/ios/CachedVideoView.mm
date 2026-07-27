@@ -177,7 +177,7 @@
 
             mediacache::MediaCacheConfig cfg;
             cfg.basePath = basePath.UTF8String;
-            cfg.maxCacheSize = 500 * 1024 * 1024;
+            cfg.maxSizeBytes = 500 * 1024 * 1024;
             cfg.http = mediacache::createURLSessionHttp();
             auto* c = new mediacache::MediaCache(cfg);
             _ownedKit = [[MCKitCache alloc] initWithAdoptingHandle:c

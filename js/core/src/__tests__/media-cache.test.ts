@@ -338,7 +338,7 @@ describe("createMediaCache", () => {
 
       const s = await cache.stats();
       expect(s.totalFiles).toBe(2);
-      expect(s.totalSize).toBeGreaterThan(0);
+      expect(s.totalSizeBytes).toBeGreaterThan(0);
     });
 
     it("lists all cached entries", async () => {
@@ -1028,7 +1028,7 @@ describe("createMediaCache", () => {
       }
 
       const stats = await smallCache.stats();
-      expect(stats.totalSize).toBeLessThanOrEqual(100);
+      expect(stats.totalSizeBytes).toBeLessThanOrEqual(100);
 
       smallCache.destroy();
     });
@@ -1053,13 +1053,13 @@ describe("createMediaCache", () => {
       }
       // 800 bytes of blobs (+ a tiny lastActiveAt marker); under the 1000 hard
       // limit, so no inline eviction fired during the puts.
-      const before = (await swCache.stats()).totalSize;
+      const before = (await swCache.stats()).totalSizeBytes;
       expect(before).toBeGreaterThanOrEqual(800);
       expect(before).toBeLessThanOrEqual(1000);
 
       const evicted = await swCache.runProactiveSweep();
       expect(evicted).toBeGreaterThanOrEqual(1);
-      expect((await swCache.stats()).totalSize).toBeLessThanOrEqual(500);
+      expect((await swCache.stats()).totalSizeBytes).toBeLessThanOrEqual(500);
 
       swCache.destroy();
     });

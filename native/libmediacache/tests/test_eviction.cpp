@@ -116,7 +116,7 @@ TEST_F(EvictionManagerTest, EvictExpiredEntries) {
     addEntry("noexpiry", 4000, 400, 0);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 100 * 1024 * 1024;
+    cfg.maxSizeBytes = 100 * 1024 * 1024;
     EvictionManager mgr(*index_, *store_, cfg);
 
     int evicted = mgr.evict();
@@ -139,7 +139,7 @@ TEST_F(EvictionManagerTest, EnforceSizeLimitPreservesExpiredEntries) {
     addEntry("fresh",           3000, 300, now + 60000);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 100 * 1024 * 1024; // well above current 6KB total
+    cfg.maxSizeBytes = 100 * 1024 * 1024; // well above current 6KB total
     EvictionManager mgr(*index_, *store_, cfg);
 
     int evicted = mgr.enforceSizeLimit();
@@ -161,7 +161,7 @@ TEST_F(EvictionManagerTest, EnforceSizeLimitEvictsWhenOverBudget) {
     addEntry("newest",   100 * 1024, 3000, now + 60000);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 200 * 1024;
+    cfg.maxSizeBytes = 200 * 1024;
     EvictionManager mgr(*index_, *store_, cfg);
 
     int evicted = mgr.enforceSizeLimit();
@@ -176,7 +176,7 @@ TEST_F(EvictionManagerTest, EvictLRUWhenOverBudget) {
     addEntry("newest",  2000, 300);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 4000;
+    cfg.maxSizeBytes = 4000;
     EvictionManager mgr(*index_, *store_, cfg);
 
     int evicted = mgr.evict();
@@ -242,15 +242,15 @@ TEST_F(EvictionManagerTest, CurrentCacheSizeReflectsIndex) {
 
 TEST_F(EvictionManagerTest, MaxCacheSizeReturnsConfigValue) {
     EvictionConfig cfg;
-    cfg.maxCacheSize = 42 * 1024 * 1024;
+    cfg.maxSizeBytes = 42 * 1024 * 1024;
     EvictionManager mgr(*index_, *store_, cfg);
 
-    EXPECT_EQ(mgr.maxCacheSize(), 42 * 1024 * 1024);
+    EXPECT_EQ(mgr.maxSizeBytes(), 42 * 1024 * 1024);
 }
 
 TEST_F(EvictionManagerTest, UsagePercentCalculation) {
     EvictionConfig cfg;
-    cfg.maxCacheSize = 10000;
+    cfg.maxSizeBytes = 10000;
     addEntry("half", 5000, 100);
 
     EvictionManager mgr(*index_, *store_, cfg);
@@ -259,7 +259,7 @@ TEST_F(EvictionManagerTest, UsagePercentCalculation) {
 
 TEST_F(EvictionManagerTest, BackgroundCleanupStartsAndStops) {
     EvictionConfig cfg;
-    cfg.maxCacheSize = 10000;
+    cfg.maxSizeBytes = 10000;
     cfg.cleanupIntervalMs = 50;
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -273,7 +273,7 @@ TEST_F(EvictionManagerTest, BackgroundCleanupEvictsExpired) {
     addEntry("willexpire", 1000, 100, now + 50);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 100 * 1024 * 1024;
+    cfg.maxSizeBytes = 100 * 1024 * 1024;
     cfg.cleanupIntervalMs = 30;
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -296,7 +296,7 @@ TEST_F(EvictionManagerTest, EvictCombinedExpiredAndLRU) {
     addEntry("new",     2000, 300);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 5000;
+    cfg.maxSizeBytes = 5000;
     EvictionManager mgr(*index_, *store_, cfg);
 
     int evicted = mgr.evict();
@@ -315,7 +315,7 @@ TEST_F(EvictionManagerTest, LFUEvictsLeastAccessedFirst) {
     addEntry("medium",  2000, now, 0, /*accessCount=*/10);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 4000;
+    cfg.maxSizeBytes = 4000;
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LFU);
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -334,7 +334,7 @@ TEST_F(EvictionManagerTest, DecayEvictsLowestScoreFirst) {
     addEntry("mid",  2000, now, 0, /*accessCount=*/5, /*score=*/5.0);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 4000;
+    cfg.maxSizeBytes = 4000;
     cfg.policy = createEvictionPolicy(EvictionPolicyType::Decay);
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -350,7 +350,7 @@ TEST_F(EvictionManagerTest, DecayPenalizesOldLastAccess) {
     addEntry("fresh",  3000, now,             0, /*accessCount=*/10, /*score=*/5.0);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 4000;
+    cfg.maxSizeBytes = 4000;
     cfg.policy = createEvictionPolicy(EvictionPolicyType::Decay);
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -366,7 +366,7 @@ TEST_F(EvictionManagerTest, DecayDefaultIsUsedWhenPolicyNotSet) {
     addEntry("b", 3000, now, 0, 10, 50.0);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 4000;
+    cfg.maxSizeBytes = 4000;
     // policy defaults to Decay
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -395,7 +395,7 @@ TEST_F(EvictionManagerTest, LRUPolicyStillWorks) {
     addEntry("newest",  2000, 300);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 4000;
+    cfg.maxSizeBytes = 4000;
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -444,7 +444,7 @@ TEST_F(EvictionManagerTest, CustomFIFOPolicyEvictsOldestCreated) {
     addEntry("third",  2000, 200, 0, 0, 0.0, /*createdAt=*/300);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 4000;
+    cfg.maxSizeBytes = 4000;
     cfg.policy = std::make_shared<FIFOEvictionPolicy>();
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -463,7 +463,7 @@ TEST_F(EvictionManagerTest, CustomPolicyOnAccessUpdatesEntry) {
     addEntry("item", 1000, 1000, 0, 0, 0.0);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 100 * 1024 * 1024;
+    cfg.maxSizeBytes = 100 * 1024 * 1024;
     auto policy = std::make_shared<FIFOEvictionPolicy>();
     cfg.policy = policy;
     EvictionManager mgr(*index_, *store_, cfg);
@@ -482,7 +482,7 @@ TEST_F(EvictionManagerTest, ExpiredAlwaysRemovedRegardlessOfPolicy) {
     addEntry("valid",    3000, 300, now + 60000);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 100 * 1024 * 1024;
+    cfg.maxSizeBytes = 100 * 1024 * 1024;
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LFU);
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -500,7 +500,7 @@ TEST_F(EvictionManagerTest, ProactiveSweepEvictsWhenOverTarget) {
     addEntry("c", 3000, 300);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 20000;
+    cfg.maxSizeBytes = 20000;
     cfg.proactiveSweep.enabled = true;
     cfg.proactiveSweep.targetPercent = 40.0;  // target = 8000, total = 10000
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
@@ -517,7 +517,7 @@ TEST_F(EvictionManagerTest, ProactiveSweepRunsOnDemandWhenDisabled) {
     addEntry("a", 8000, 100);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 10000;
+    cfg.maxSizeBytes = 10000;
     cfg.proactiveSweep.enabled = false;
     cfg.proactiveSweep.targetPercent = 50.0;  // target = 5000, total = 8000
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
@@ -536,7 +536,7 @@ TEST_F(EvictionManagerTest, ProtectedKeyIsNotEvictedBySizeLimit) {
     addEntry("other", 6000, 200);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 8000;  // total 12000 → must drop one 6000 entry
+    cfg.maxSizeBytes = 8000;  // total 12000 → must drop one 6000 entry
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager mgr(*index_, *store_, cfg);
     mgr.setKeyProtectedPredicate(
@@ -556,7 +556,7 @@ TEST_F(EvictionManagerTest, ProtectedKeyEvictedOnceNoLongerInFlight) {
     addEntry("other", 6000, 200);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 8000;
+    cfg.maxSizeBytes = 8000;
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager mgr(*index_, *store_, cfg);
     mgr.setKeyProtectedPredicate(
@@ -574,7 +574,7 @@ TEST_F(EvictionManagerTest, BackgroundSweepSkipsProactiveWhenDisabled) {
     addEntry("a", 8000, 100);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 10000;
+    cfg.maxSizeBytes = 10000;
     cfg.proactiveSweep.enabled = false;
     cfg.proactiveSweep.targetPercent = 50.0;
     cfg.idleCacheDecay.enabled = false;
@@ -590,7 +590,7 @@ TEST_F(EvictionManagerTest, ProactiveSweepNoOpWhenUnderTarget) {
     addEntry("a", 2000, 100);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 10000;
+    cfg.maxSizeBytes = 10000;
     cfg.proactiveSweep.enabled = true;
     cfg.proactiveSweep.targetPercent = 50.0;
     EvictionManager mgr(*index_, *store_, cfg);
@@ -604,7 +604,7 @@ TEST_F(EvictionManagerTest, ProactiveSweepNoOpWhenUnderTarget) {
 
 TEST_F(EvictionManagerTest, IdleBudgetFullWhenJustActive) {
     EvictionConfig cfg;
-    cfg.maxCacheSize = 10000;
+    cfg.maxSizeBytes = 10000;
     cfg.idleCacheDecay.enabled = true;
     cfg.idleCacheDecay.halfLifeDays = 7.0;
     cfg.idleCacheDecay.minBudgetBytes = 0;
@@ -617,7 +617,7 @@ TEST_F(EvictionManagerTest, IdleBudgetFullWhenJustActive) {
 
 TEST_F(EvictionManagerTest, IdleBudgetHalvesAfterHalfLife) {
     EvictionConfig cfg;
-    cfg.maxCacheSize = 10000;
+    cfg.maxSizeBytes = 10000;
     cfg.idleCacheDecay.enabled = true;
     cfg.idleCacheDecay.halfLifeDays = 7.0;
     cfg.idleCacheDecay.minBudgetBytes = 0;
@@ -634,7 +634,7 @@ TEST_F(EvictionManagerTest, IdleBudgetHalvesAfterHalfLife) {
 
 TEST_F(EvictionManagerTest, IdleBudgetRespectsMinBudgetFloor) {
     EvictionConfig cfg;
-    cfg.maxCacheSize = 10000;
+    cfg.maxSizeBytes = 10000;
     cfg.idleCacheDecay.enabled = true;
     cfg.idleCacheDecay.halfLifeDays = 1.0;
     cfg.idleCacheDecay.minBudgetBytes = 3000;
@@ -650,7 +650,7 @@ TEST_F(EvictionManagerTest, IdleBudgetRespectsMinBudgetFloor) {
 
 TEST_F(EvictionManagerTest, MarkActiveResetsIdleBudget) {
     EvictionConfig cfg;
-    cfg.maxCacheSize = 10000;
+    cfg.maxSizeBytes = 10000;
     cfg.idleCacheDecay.enabled = true;
     cfg.idleCacheDecay.halfLifeDays = 7.0;
     cfg.idleCacheDecay.minBudgetBytes = 0;
@@ -672,7 +672,7 @@ TEST_F(EvictionManagerTest, IdleSweepEvictsOverBudget) {
     addEntry("c", 3000, 300);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 20000;
+    cfg.maxSizeBytes = 20000;
     cfg.idleCacheDecay.enabled = true;
     cfg.idleCacheDecay.halfLifeDays = 1.0;
     cfg.idleCacheDecay.minBudgetBytes = 0;
@@ -690,11 +690,11 @@ TEST_F(EvictionManagerTest, IdleSweepEvictsOverBudget) {
 
 TEST_F(EvictionManagerTest, IdleBudgetEqualsMaxWhenDisabled) {
     EvictionConfig cfg;
-    cfg.maxCacheSize = 50000;
+    cfg.maxSizeBytes = 50000;
     cfg.idleCacheDecay.enabled = false;
     EvictionManager mgr(*index_, *store_, cfg);
 
-    // Even after simulating long idle time, budget should equal maxCacheSize
+    // Even after simulating long idle time, budget should equal maxSizeBytes
     int64_t thirtyDaysAgoMs = nowMs() - 30LL * 86400000LL;
     index_->setLastActiveAt(thirtyDaysAgoMs);
 
@@ -706,7 +706,7 @@ TEST_F(EvictionManagerTest, IdleSweepNoOpWhenDisabled) {
     addEntry("a", 8000, 100);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 10000;
+    cfg.maxSizeBytes = 10000;
     cfg.idleCacheDecay.enabled = false;
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -720,7 +720,7 @@ TEST_F(EvictionManagerTest, BackgroundSweepRunsBoth) {
     addEntry("c", 3000, 300);
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 20000;
+    cfg.maxSizeBytes = 20000;
     cfg.proactiveSweep.enabled = true;
     cfg.proactiveSweep.targetPercent = 30.0;  // 6000 target
     cfg.idleCacheDecay.enabled = true;
@@ -754,7 +754,7 @@ TEST_F(EvictionManagerTest, PinnedEntrySurvivesEviction) {
     index_->pin("pinned_item");
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 6000;
+    cfg.maxSizeBytes = 6000;
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -769,7 +769,7 @@ TEST_F(EvictionManagerTest, PinnedEntrySurvivesProactiveSweep) {
     index_->pin("pinned_item");
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 20000;
+    cfg.maxSizeBytes = 20000;
     cfg.proactiveSweep.enabled = true;
     cfg.proactiveSweep.targetPercent = 30.0;  // target = 6000
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
@@ -786,7 +786,7 @@ TEST_F(EvictionManagerTest, PinnedEntrySurvivesIdleSweep) {
     index_->pin("pinned_item");
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 20000;
+    cfg.maxSizeBytes = 20000;
     cfg.idleCacheDecay.enabled = true;
     cfg.idleCacheDecay.halfLifeDays = 1.0;
     cfg.idleCacheDecay.minBudgetBytes = 0;
@@ -807,7 +807,7 @@ TEST_F(EvictionManagerTest, PinnedEntryStillRemovedByTTL) {
     index_->pin("pinned_expired");
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 100 * 1024 * 1024;
+    cfg.maxSizeBytes = 100 * 1024 * 1024;
     EvictionManager mgr(*index_, *store_, cfg);
 
     int evicted = mgr.evict();
@@ -821,7 +821,7 @@ TEST_F(EvictionManagerTest, UnpinAllowsEviction) {
     index_->pin("was_pinned");
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 6000;
+    cfg.maxSizeBytes = 6000;
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -853,7 +853,7 @@ TEST_F(EvictionManagerTest, AllPinnedPreventsFurtherEviction) {
     index_->pin("b");
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 4000;
+    cfg.maxSizeBytes = 4000;
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager mgr(*index_, *store_, cfg);
 
@@ -1015,7 +1015,7 @@ TEST_F(EvictionManagerTest, ChunkLevelEvictionRemovesLowValueChunks) {
     }
 
     EvictionConfig config;
-    config.maxCacheSize = 500 * 1024;  // 500KB < 5 * 200KB = 1000KB
+    config.maxSizeBytes = 500 * 1024;  // 500KB < 5 * 200KB = 1000KB
     config.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager em(*index_, *store_, config);
 
@@ -1059,7 +1059,7 @@ TEST_F(EvictionManagerTest, VideoLevelEvictionRemovesAllChunks) {
     addEntry("keep.jpg", 100 * 1024, 5000);
 
     EvictionConfig config;
-    config.maxCacheSize = 300 * 1024;
+    config.maxSizeBytes = 300 * 1024;
     config.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager em(*index_, *store_, config);
 
@@ -1101,7 +1101,7 @@ TEST_F(EvictionManagerTest, PinnedParentProtectsChunksFromEviction) {
     }
 
     EvictionConfig config;
-    config.maxCacheSize = 100 * 1024;  // Very small -- would evict everything if not pinned
+    config.maxSizeBytes = 100 * 1024;  // Very small -- would evict everything if not pinned
     config.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager em(*index_, *store_, config);
 

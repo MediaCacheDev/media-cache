@@ -656,8 +656,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const cache = this.getCache(options.cacheId);
     const s = await cache.stats();
     return {
-      totalSize: s.totalSize ?? 0,
-      maxSize: s.maxSize ?? 0,
+      totalSizeBytes: s.totalSizeBytes ?? 0,
+      maxSizeBytes: s.maxSizeBytes ?? 0,
       entryCount: s.entryCount ?? s.totalFiles ?? 0,
       usagePercent: s.usagePercent ?? 0,
       activeDownloads: s.activeDownloads ?? 0,

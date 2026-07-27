@@ -86,8 +86,8 @@ export interface BackendCachedMedia {
 
 /** Cache statistics — common shape across backends. */
 export interface BackendCacheStats {
-  totalSize: number;
-  maxSize: number;
+  totalSizeBytes: number;
+  maxSizeBytes: number;
   entryCount: number;
   activeDownloads: number;
   queuedDownloads: number;

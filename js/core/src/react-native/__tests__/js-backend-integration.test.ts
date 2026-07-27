@@ -125,7 +125,7 @@ describe("JsBackend — real integration", () => {
     it("stats reflect cached data", async () => {
       await backend.get(URL_A);
       const s = await backend.stats();
-      expect(s.totalSize).toBeGreaterThan(0);
+      expect(s.totalSizeBytes).toBeGreaterThan(0);
       expect(s.entryCount).toBe(1);
     });
 

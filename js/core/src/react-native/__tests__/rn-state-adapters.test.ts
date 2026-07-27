@@ -59,8 +59,8 @@ function createMockBackend() {
   };
 
   const stats: BackendCacheStats = {
-    totalSize: 0,
-    maxSize: 100 * 1024 * 1024,
+    totalSizeBytes: 0,
+    maxSizeBytes: 100 * 1024 * 1024,
     entryCount: 0,
     activeDownloads: 0,
     queuedDownloads: 0,

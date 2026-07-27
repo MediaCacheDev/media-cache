@@ -94,7 +94,7 @@ std::unique_ptr<MediaCache> makeCache(const fs::path& dir,
                                       std::shared_ptr<PlatformHttp> http) {
     MediaCacheConfig cfg;
     cfg.basePath = dir.string();
-    cfg.maxCacheSize = 100 * 1024 * 1024;
+    cfg.maxSizeBytes = 100 * 1024 * 1024;
     cfg.http = std::move(http);
     return std::make_unique<MediaCache>(cfg);
 }
@@ -174,7 +174,7 @@ TEST_F(TeardownRaceTest, CancelQueuedDownloadWakesParkedLeader) {
     // second get()'s queue entry is still queued when the cancel lands.
     MediaCacheConfig cfg;
     cfg.basePath = tmpDir.string();
-    cfg.maxCacheSize = 100 * 1024 * 1024;
+    cfg.maxSizeBytes = 100 * 1024 * 1024;
     cfg.http = http;
     cfg.maxConcurrentDownloads = 1;
     auto cache = std::make_unique<MediaCache>(cfg);

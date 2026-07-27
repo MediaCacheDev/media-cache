@@ -60,8 +60,8 @@ class MediaCacheParsingTest {
     @Test
     fun `stats JSON parsed correctly`() {
         val json = JSONObject().apply {
-            put("totalSize", 1024000L)
-            put("maxSize", 5000000L)
+            put("totalSizeBytes", 1024000L)
+            put("maxSizeBytes", 5000000L)
             put("entryCount", 42)
             put("usagePercent", 20.48)
             put("activeDownloads", 2)
@@ -70,8 +70,8 @@ class MediaCacheParsingTest {
 
         val stats = parseStats(json)
 
-        assertEquals(1024000L, stats.totalSize)
-        assertEquals(5000000L, stats.maxSize)
+        assertEquals(1024000L, stats.totalSizeBytes)
+        assertEquals(5000000L, stats.maxSizeBytes)
         assertEquals(42, stats.entryCount)
         assertEquals(20.48, stats.usagePercent, 0.01)
         assertEquals(2, stats.activeDownloads)
@@ -82,7 +82,7 @@ class MediaCacheParsingTest {
     fun `stats JSON with missing fields uses defaults`() {
         val stats = parseStats(JSONObject())
 
-        assertEquals(0L, stats.totalSize)
+        assertEquals(0L, stats.totalSizeBytes)
         assertEquals(0, stats.entryCount)
     }
 
@@ -378,8 +378,8 @@ class MediaCacheParsingTest {
     }
 
     private fun parseStats(json: JSONObject) = CacheStats(
-        totalSize = json.optLong("totalSize", 0),
-        maxSize = json.optLong("maxSize", 0),
+        totalSizeBytes = json.optLong("totalSizeBytes", 0),
+        maxSizeBytes = json.optLong("maxSizeBytes", 0),
         entryCount = json.optInt("entryCount", 0),
         usagePercent = json.optDouble("usagePercent", 0.0),
         activeDownloads = json.optInt("activeDownloads", 0),

@@ -24,7 +24,7 @@ protected:
 
         MediaCacheConfig config;
         config.basePath = tmpDir.string();
-        config.maxCacheSize = 10 * 1024 * 1024;
+        config.maxSizeBytes = 10 * 1024 * 1024;
         config.defaultStrategy = CacheStrategy::CacheFirst;
         config.maxConcurrentDownloads = 2;
         config.http = mockHttp;
@@ -141,9 +141,9 @@ TEST_F(MediaCacheTest, Stats) {
     cache->get("https://example.com/s2.mp4");
 
     auto s = cache->stats();
-    EXPECT_GT(s.totalSize, 0);
+    EXPECT_GT(s.totalSizeBytes, 0);
     EXPECT_EQ(s.entryCount, 2);
-    EXPECT_EQ(s.maxSize, 10 * 1024 * 1024);
+    EXPECT_EQ(s.maxSizeBytes, 10 * 1024 * 1024);
 }
 
 TEST_F(MediaCacheTest, Metrics) {
@@ -539,13 +539,13 @@ TEST(BasePathIsolation, TwoInstancesWithDifferentBasePaths) {
 
     MediaCacheConfig cfgA;
     cfgA.basePath = dirA.string();
-    cfgA.maxCacheSize = 10 * 1024 * 1024;
+    cfgA.maxSizeBytes = 10 * 1024 * 1024;
     cfgA.http = http;
     auto cacheA = std::make_unique<MediaCache>(cfgA);
 
     MediaCacheConfig cfgB;
     cfgB.basePath = dirB.string();
-    cfgB.maxCacheSize = 10 * 1024 * 1024;
+    cfgB.maxSizeBytes = 10 * 1024 * 1024;
     cfgB.http = http;
     auto cacheB = std::make_unique<MediaCache>(cfgB);
 
@@ -596,7 +596,7 @@ TEST(EvictionIntegration, GetEvictsWhenOverBudget) {
 
     MediaCacheConfig cfg;
     cfg.basePath = dir.string();
-    cfg.maxCacheSize = 50 * 1024;  // 50 KB
+    cfg.maxSizeBytes = 50 * 1024;  // 50 KB
     cfg.http = http;
 
     auto cache = std::make_unique<MediaCache>(cfg);
@@ -606,8 +606,9 @@ TEST(EvictionIntegration, GetEvictsWhenOverBudget) {
     cache->get("https://example.com/c.bin");
 
     auto s = cache->stats();
-    EXPECT_LE(s.totalSize, 50 * 1024)
-        << "Cache totalSize (" << s.totalSize << ") should be <= maxSize (51200) after eviction";
+    EXPECT_LE(s.totalSizeBytes, 50 * 1024)
+        << "Cache totalSizeBytes (" << s.totalSizeBytes
+        << ") should be <= maxSizeBytes (51200) after eviction";
 
     cache.reset();
     fs::remove_all(dir);
@@ -808,7 +809,7 @@ TEST(IgnoreServerHeadersThreading, CacheLevelTrue_IgnoresNoStore) {
 
     MediaCacheConfig cfg;
     cfg.basePath = dir.string();
-    cfg.maxCacheSize = 10 * 1024 * 1024;
+    cfg.maxSizeBytes = 10 * 1024 * 1024;
     cfg.defaultStrategy = CacheStrategy::CacheFirst;
     cfg.maxConcurrentDownloads = 2;
     cfg.ignoreServerHeaders = true;
@@ -843,7 +844,7 @@ TEST(IgnoreServerHeadersThreading, CacheLevelDefault_CachesNoStorePayload) {
 
     MediaCacheConfig cfg;
     cfg.basePath = dir.string();
-    cfg.maxCacheSize = 10 * 1024 * 1024;
+    cfg.maxSizeBytes = 10 * 1024 * 1024;
     cfg.defaultStrategy = CacheStrategy::CacheFirst;
     cfg.maxConcurrentDownloads = 2;
     cfg.http = http;
@@ -873,7 +874,7 @@ TEST(IgnoreServerHeadersThreading, PerRequestOverridesCacheLevelFalse) {
 
     MediaCacheConfig cfg;
     cfg.basePath = dir.string();
-    cfg.maxCacheSize = 10 * 1024 * 1024;
+    cfg.maxSizeBytes = 10 * 1024 * 1024;
     cfg.defaultStrategy = CacheStrategy::CacheFirst;
     cfg.maxConcurrentDownloads = 2;
     cfg.http = http;
@@ -905,7 +906,7 @@ TEST(IgnoreServerHeadersThreading, CacheFirstOnPrefetchedData) {
 
     MediaCacheConfig cfg;
     cfg.basePath = dir.string();
-    cfg.maxCacheSize = 10 * 1024 * 1024;
+    cfg.maxSizeBytes = 10 * 1024 * 1024;
     cfg.defaultStrategy = CacheStrategy::CacheFirst;
     cfg.maxConcurrentDownloads = 2;
     cfg.ignoreServerHeaders = true;

@@ -18,10 +18,10 @@
 #
 #   "Verification checksum was incorrect, expected <new>, got <old>"
 #
-# Likewise, `~/Library/Caches/CocoaPods/Pods/Release/<name>/<ver>-<fp>/`
-# keeps the EXTRACTED framework from the previous build. Even when the
-# auto-mirror is in sync, a stale Release cache means `pod install` re-
-# links the OLD xcframework (missing newly-added headers, etc.).
+# Likewise, `<cache-root>/Pods/Release/<name>/<ver>-<fp>/` keeps the
+# EXTRACTED framework from the previous build. Even when the auto-mirror is
+# in sync, a stale Release cache means `pod install` re-links the OLD
+# xcframework (missing newly-added headers, etc.).
 #
 # Both caches are purely derived state — wiping them forces the next
 # `pod install` to re-clone the spec repo from $SPEC_REPO_DIR and re-
@@ -42,6 +42,20 @@ set -euo pipefail
 
 COCOAPODS_LOCAL_REPO="${COCOAPODS_LOCAL_REPO:-$HOME/.cocoapods/repos/media-cache-local}"
 
+# Where CocoaPods keeps its derived state. `CP_HOME_DIR` relocates both the
+# spec-repo clones (`$CP_HOME_DIR/repos`) and the download cache
+# (`$CP_HOME_DIR/cache`); some sandboxed dev environments set it. Clearing only
+# the default locations there leaves the stale copies that this script exists to
+# remove, and the next `pod install` re-links the previous xcframework — which
+# surfaces as "no member named …" in a bridge file that plainly has it.
+if [ -n "${CP_HOME_DIR:-}" ]; then
+  REPOS_DIR="$CP_HOME_DIR/repos"
+  CP_CACHE="$CP_HOME_DIR/cache/Pods"
+else
+  REPOS_DIR="$HOME/.cocoapods/repos"
+  CP_CACHE="$HOME/Library/Caches/CocoaPods/Pods"
+fi
+
 # CocoaPods mangles a file:// spec-repo path by lowercasing it, stripping
 # the leading slash, and replacing '/' with '-'. We compute it here rather
 # than globbing so we only ever touch the mirror belonging to *this* spec
@@ -49,14 +63,13 @@ COCOAPODS_LOCAL_REPO="${COCOAPODS_LOCAL_REPO:-$HOME/.cocoapods/repos/media-cache
 MIRROR_NAME="$(printf '%s' "$COCOAPODS_LOCAL_REPO" \
   | sed 's:^/::; s:/:-:g' \
   | tr '[:upper:]' '[:lower:]')"
-MIRROR_DIR="$HOME/.cocoapods/repos/$MIRROR_NAME"
+MIRROR_DIR="$REPOS_DIR/$MIRROR_NAME"
 
 if [ -d "$MIRROR_DIR" ]; then
   rm -rf "$MIRROR_DIR"
   echo "🧹  Invalidated CocoaPods auto-mirror → $MIRROR_DIR"
 fi
 
-CP_CACHE="$HOME/Library/Caches/CocoaPods/Pods"
 for pod in CMediaCache MediaCacheKit; do
   for sub in Release Specs/Release; do
     if [ -d "$CP_CACHE/$sub/$pod" ]; then

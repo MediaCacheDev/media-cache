@@ -550,7 +550,7 @@ const VideoPage: React.FC = () => {
         {stats && (
           <div className="card">
             <div className="card-title">Cache Stats</div>
-            <InfoRow label="Total Cached" value={formatBytes(stats.totalSize)} />
+            <InfoRow label="Total Cached" value={formatBytes(stats.totalSizeBytes)} />
             <InfoRow label="Entries" value={String(stats.entryCount)} />
             <InfoRow label="Active DL" value={String(stats.activeDownloads)} />
             <InfoRow label="Queued DL" value={String(stats.queuedDownloads)} />

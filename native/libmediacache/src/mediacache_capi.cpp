@@ -337,7 +337,7 @@ void ensureIndexEntry(MediaCache* cache, const std::string& key, const std::stri
 static MediaCacheConfig configFromC(const mc_config_t* c) {
     MediaCacheConfig cfg;
     if (c->base_path) cfg.basePath = c->base_path;
-    if (c->max_size_bytes > 0) cfg.maxCacheSize = c->max_size_bytes;
+    if (c->max_size_bytes > 0) cfg.maxSizeBytes = c->max_size_bytes;
     cfg.defaultStrategy = intToStrategy(c->default_strategy);
     cfg.defaultTTL = c->default_ttl;
     if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
@@ -989,8 +989,8 @@ mc_stats_t mc_get_stats(mc_cache_t cache) {
     MC_CAPI_REQUIRE(cache != nullptr, "mc_get_stats", "null-handle", mc_stats_t{});
     auto s = cast(cache)->stats();
     mc_stats_t out;
-    out.total_size = s.totalSize;
-    out.max_size = s.maxSize;
+    out.total_size_bytes = s.totalSizeBytes;
+    out.max_size_bytes = s.maxSizeBytes;
     out.entry_count = s.entryCount;
     out.active_downloads = s.activeDownloads;
     out.queued_downloads = s.queuedDownloads;

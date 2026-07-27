@@ -34,7 +34,7 @@ protected:
 
         MediaCacheConfig config;
         config.basePath = tmpDir.string();
-        config.maxCacheSize = TOTAL_SIZE * 4;
+        config.maxSizeBytes = TOTAL_SIZE * 4;
         config.defaultStrategy = CacheStrategy::CacheFirst;
         config.maxConcurrentDownloads = 2;
         config.http = mockHttp;

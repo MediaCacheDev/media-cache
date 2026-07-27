@@ -101,7 +101,7 @@ struct DownloadsView: View {
         Section {
             LabeledContent("Active Downloads", value: "\(stats?.activeDownloads ?? 0)")
             LabeledContent("Queued Downloads", value: "\(stats?.queuedDownloads ?? 0)")
-            LabeledContent("Total Cached", value: formatBytes(stats?.totalSize ?? 0))
+            LabeledContent("Total Cached", value: formatBytes(stats?.totalSizeBytes ?? 0))
             LabeledContent("Entries", value: "\(stats?.entryCount ?? 0)")
         } header: {
             Label("Queue", systemImage: "list.number")

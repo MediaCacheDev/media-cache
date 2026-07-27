@@ -513,7 +513,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                       const SizedBox(height: 4),
                       _InfoRow(
                         label: 'Total Cached',
-                        value: _formatBytes(_stats!.totalSize),
+                        value: _formatBytes(_stats!.totalSizeBytes),
                       ),
                       _InfoRow(label: 'Entries', value: '${_stats!.entryCount}'),
                       _InfoRow(

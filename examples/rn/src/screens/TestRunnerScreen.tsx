@@ -1332,8 +1332,8 @@ export function TestRunnerScreen() {
           const s = await smallCache.stats();
           const maxSize = 50 * 1024;
           return {
-            ok: s.totalSize <= maxSize,
-            data: { totalSize: s.totalSize, maxSize },
+            ok: s.totalSizeBytes <= maxSize,
+            data: { totalSize: s.totalSizeBytes, maxSize },
           };
         } finally {
           await smallCache.destroy();

@@ -49,10 +49,10 @@ SPEC CHECKSUMS:
   CapacitorApp: a19ccb4f5f32d2534be5c6f524d5a9b614a1e8a7
   CapacitorCordova: 8d93e14982f440181be7304aa9559ca631d77fff
   CapacitorFilesystem: 5b9aec35c0212bd0064e26d278c93e925864f212
-  CMediaCache: 64ecf0a2741dbd568f8f21d8f0fa985d5f47c0f7
+  CMediaCache: cab5a4db46759929cc142ee109c1d544ce04bfd3
   DemoPlugins: 3b15c91a61cc120168f8b3e6b082f8c312285c28
   MediaCacheCapacitor: dbf001ac0cf848ea9046b0cec0c927ce3dd3e5ae
-  MediaCacheKit: 6cd414407c56c489c2b76bb0a19d252568c9b303
+  MediaCacheKit: c363518dcf8b6562fd1e7a1223ced1cf35b98ba7
 
 PODFILE CHECKSUM: a821a689c26df19b69f3add9936ad3c85db5ba46
 

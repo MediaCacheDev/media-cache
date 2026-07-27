@@ -448,14 +448,14 @@ class SqliteVideoE2ETest {
         factory.destroyBackgroundSession()
 
         cache.runProactiveSweep()
-        waitUntil(30_000, "budget enforcement (total=${cache.stats().totalSize})") {
+        waitUntil(30_000, "budget enforcement (total=${cache.stats().totalSizeBytes})") {
             cache.runProactiveSweep()
-            cache.stats().totalSize <= budget
+            cache.stats().totalSizeBytes <= budget
         }
         val ranges = cache.bufferedRanges(url)
         assertTrue(
             "chunk eviction should leave partial ranges, not wipe the entry: $ranges",
-            cache.stats().totalSize > 0 || ranges.isNotEmpty()
+            cache.stats().totalSizeBytes > 0 || ranges.isNotEmpty()
         )
     }
 

@@ -1178,10 +1178,11 @@ class MediaCache {
     if (_useChannel) return _channel!.stats();
     final s = _bindings!.getStats(_native);
     return CacheStats(
-      totalSize: s.totalSize,
-      maxSize: s.maxSize,
+      totalSizeBytes: s.totalSizeBytes,
+      maxSizeBytes: s.maxSizeBytes,
       entryCount: s.entryCount,
-      usagePercent: s.maxSize > 0 ? s.totalSize / s.maxSize * 100.0 : 0,
+      usagePercent:
+          s.maxSizeBytes > 0 ? s.totalSizeBytes / s.maxSizeBytes * 100.0 : 0,
       activeDownloads: s.activeDownloads,
       queuedDownloads: s.queuedDownloads,
     );

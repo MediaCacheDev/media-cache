@@ -64,7 +64,7 @@ int64_t resolvePrefetchSecondsToBytes(int64_t prefetchSeconds,
 
 struct MediaCacheConfig {
     std::string basePath;
-    int64_t maxCacheSize = 500 * 1024 * 1024;  // 500MB
+    int64_t maxSizeBytes = 500 * 1024 * 1024;  // 500MB
     CacheStrategy defaultStrategy = CacheStrategy::CacheFirst;
     int64_t defaultTTL = -1;  // kTtlUnset: use server headers by default
     /**
@@ -393,8 +393,8 @@ public:
 
     // Query & Audit
     struct CacheStats {
-        int64_t totalSize = 0;
-        int64_t maxSize = 0;
+        int64_t totalSizeBytes = 0;
+        int64_t maxSizeBytes = 0;
         int entryCount = 0;
         double usagePercent = 0;
         int activeDownloads = 0;

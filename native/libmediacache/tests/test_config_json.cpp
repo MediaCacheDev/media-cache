@@ -14,7 +14,7 @@ TEST(ConfigJson, EmptyStringIsNoOpSuccess) {
     std::string err = "untouched";
     EXPECT_TRUE(parseMediaCacheConfigJson("", cfg, &err));
     EXPECT_EQ(err, "untouched");
-    EXPECT_EQ(cfg.maxCacheSize, defaults.maxCacheSize);
+    EXPECT_EQ(cfg.maxSizeBytes, defaults.maxSizeBytes);
     EXPECT_EQ(cfg.includeQueryString, defaults.includeQueryString);
     EXPECT_EQ(cfg.layout, defaults.layout);
     // No eviction policy set by a no-op parse (caller/core supplies the default).
@@ -97,7 +97,7 @@ TEST(ConfigJson, CoreScalars) {
     })";
     ASSERT_TRUE(parseMediaCacheConfigJson(j, cfg, nullptr));
     EXPECT_EQ(cfg.basePath, "/tmp/mc");
-    EXPECT_EQ(cfg.maxCacheSize, 12345678);
+    EXPECT_EQ(cfg.maxSizeBytes, 12345678);
     EXPECT_EQ(cfg.defaultStrategy, CacheStrategy::StaleWhileRevalidate);
     EXPECT_EQ(cfg.defaultTTL, 60);
     EXPECT_EQ(cfg.maxConcurrentDownloads, 4);
@@ -115,7 +115,7 @@ TEST(ConfigJson, NumbersAcceptedAsIntOrDouble) {
     // JS routinely sends integral values as JSON doubles.
     ASSERT_TRUE(parseMediaCacheConfigJson(
         R"({"maxSizeBytes": 2048.0, "cleanupIntervalMs": 1000.0})", cfg, nullptr));
-    EXPECT_EQ(cfg.maxCacheSize, 2048);
+    EXPECT_EQ(cfg.maxSizeBytes, 2048);
     EXPECT_EQ(cfg.cleanupIntervalMs, 1000);
 }
 
@@ -134,7 +134,7 @@ TEST(ConfigJson, GuardsPreserveDefaults) {
     ASSERT_TRUE(parseMediaCacheConfigJson(
         R"({"maxSizeBytes": 0, "maxConcurrentDownloads": 0, "cleanupIntervalMs": -5})",
         cfg, nullptr));
-    EXPECT_EQ(cfg.maxCacheSize, defaults.maxCacheSize);
+    EXPECT_EQ(cfg.maxSizeBytes, defaults.maxSizeBytes);
     EXPECT_EQ(cfg.maxConcurrentDownloads, defaults.maxConcurrentDownloads);
     EXPECT_EQ(cfg.cleanupIntervalMs, defaults.cleanupIntervalMs);
 }
@@ -363,5 +363,5 @@ TEST(ConfigJson, UnknownKeysIgnored) {
     EXPECT_TRUE(parseMediaCacheConfigJson(
         R"({"name":"images","location":"cache","somethingNew":123,"maxSizeBytes":4096})",
         cfg, nullptr));
-    EXPECT_EQ(cfg.maxCacheSize, 4096);
+    EXPECT_EQ(cfg.maxSizeBytes, 4096);
 }

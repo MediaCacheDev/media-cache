@@ -42,8 +42,8 @@ function createMockBackend(overrides?: Partial<{
   };
 
   const defaultStats: BackendCacheStats = {
-    totalSize: 0,
-    maxSize: 500 * 1024 * 1024,
+    totalSizeBytes: 0,
+    maxSizeBytes: 500 * 1024 * 1024,
     entryCount: 0,
     activeDownloads: 0,
     queuedDownloads: 0,
@@ -1049,7 +1049,7 @@ describe("createBackendCacheStore — JSI index fast path", () => {
   it("reads stats/metrics from the index on initial load, not the bridge", async () => {
     const id = 21;
     const stats: BackendCacheStats = {
-      totalSize: 4096, maxSize: 500 * 1024 * 1024, entryCount: 1,
+      totalSizeBytes: 4096, maxSizeBytes: 500 * 1024 * 1024, entryCount: 1,
       activeDownloads: 2, queuedDownloads: 5,
     };
     const metrics: BackendCacheMetrics = {
@@ -1081,7 +1081,7 @@ describe("createBackendCacheStore — JSI index fast path", () => {
   it("refreshes stats/metrics from the index on events, not the bridge", async () => {
     const id = 22;
     const stats: BackendCacheStats = {
-      totalSize: 0, maxSize: 500 * 1024 * 1024, entryCount: 0,
+      totalSizeBytes: 0, maxSizeBytes: 500 * 1024 * 1024, entryCount: 0,
       activeDownloads: 0, queuedDownloads: 0,
     };
     const metrics: BackendCacheMetrics = {

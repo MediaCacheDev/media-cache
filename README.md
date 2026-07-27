@@ -1695,7 +1695,7 @@ core](#consuming-the-c-core).
 
 mediacache::MediaCacheConfig config;
 config.basePath = "/tmp/mediacache";
-config.maxCacheSize = 100 * 1024 * 1024;
+config.maxSizeBytes = 100 * 1024 * 1024;
 config.maxConcurrentDownloads = 4;
 // Storage layout & filenaming — see §"Storage Layout & Filenaming"
 config.layout = mediacache::StorageLayout::Mirror;  // ::Mirror (default) | ::Flat | ::Hashed
@@ -6068,7 +6068,7 @@ mc_metrics_t m = mc_get_metrics(cache);
 <!-- docs:/tabs -->
 
 Alongside the snapshot: **`cache.stats()`** answers the storage question
-(`totalFiles` / `totalSize` / `maxSize` — what's on disk right now, used by
+(`totalFiles` / `totalSizeBytes` / `maxSizeBytes` — what's on disk right now, used by
 quota UIs), while metrics answer the behavior question (how well is the cache
 performing). For *push*-style observability — feeding live dashboards, logging
 failures, tracking per-key progress — subscribe to the 18 events in the

@@ -77,12 +77,12 @@ class EvictionInstrumentedTest {
 
         repeat(5) { i -> fetchAssertOk("/file$i.txt") }
         // Inline eviction caps at maxSize; proactive target is 50% = 4000
-        assertTrue("Cache should exceed proactive target before sweep", cache.stats().totalSize > 4000)
+        assertTrue("Cache should exceed proactive target before sweep", cache.stats().totalSizeBytes > 4000)
 
         val evicted = cache.runProactiveSweep()
 
         assertTrue("Expected entries to be evicted", evicted > 0)
-        assertTrue("Cache should be <= 50% of max", cache.stats().totalSize <= 4000)
+        assertTrue("Cache should be <= 50% of max", cache.stats().totalSizeBytes <= 4000)
     }
 
     // ─── Pinned entry survives eviction ──────────────────────────
@@ -204,12 +204,12 @@ class EvictionInstrumentedTest {
         repeat(6) { i -> fetchAssertOk("/sz$i.txt") }
 
         // Inline eviction caps at maxSize; still above proactive target of 4000
-        val before = cache.stats().totalSize
+        val before = cache.stats().totalSizeBytes
         assertTrue("Should exceed proactive target before sweep", before > 4000)
 
         cache.runProactiveSweep()
 
-        val after = cache.stats().totalSize
+        val after = cache.stats().totalSizeBytes
         assertTrue("Size should decrease", after < before)
         assertTrue("Size should be <= 50% target (4000)", after <= 4000)
     }
@@ -264,7 +264,7 @@ class EvictionInstrumentedTest {
 
         cache.runProactiveSweep()
 
-        assertTrue("Cache should be under target after sweep", cache.stats().totalSize <= 4000)
+        assertTrue("Cache should be under target after sweep", cache.stats().totalSizeBytes <= 4000)
     }
 
     // ─── Stats entryCount decreases after eviction ───────────────

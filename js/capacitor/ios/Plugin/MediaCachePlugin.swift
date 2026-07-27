@@ -692,8 +692,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let s = cache.stats
         call.resolve([
-            "totalSize": s.totalSize,
-            "maxSize": s.maxSize,
+            "totalSizeBytes": s.totalSizeBytes,
+            "maxSizeBytes": s.maxSizeBytes,
             "entryCount": s.entryCount,
             "usagePercent": s.usagePercent,
             "activeDownloads": s.activeDownloads,

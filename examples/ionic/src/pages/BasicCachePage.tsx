@@ -139,7 +139,7 @@ const BasicCachePage: React.FC = () => {
           {stats ? (
             <>
               <div style={{ display: 'flex', justifyContent: 'space-around', marginBottom: 12 }}>
-                <StatBox label="Size" value={formatBytes(stats.totalSize)} />
+                <StatBox label="Size" value={formatBytes(stats.totalSizeBytes)} />
                 <StatBox label="Entries" value={String(stats.entryCount)} />
                 <StatBox label="Usage" value={`${stats.usagePercent.toFixed(1)}%`} />
               </div>

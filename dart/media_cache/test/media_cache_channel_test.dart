@@ -276,16 +276,16 @@ void main() {
     test('stats parses CacheStats from native JSON', () async {
       await initWithDefaults();
       nextResult = jsonEncode({
-        'totalSize': 5000,
-        'maxSize': 100000,
+        'totalSizeBytes': 5000,
+        'maxSizeBytes': 100000,
         'entryCount': 10,
         'usagePercent': 5.0,
         'activeDownloads': 2,
         'queuedDownloads': 1,
       });
       final s = await cache.stats();
-      expect(s.totalSize, 5000);
-      expect(s.maxSize, 100000);
+      expect(s.totalSizeBytes, 5000);
+      expect(s.maxSizeBytes, 100000);
       expect(s.entryCount, 10);
       expect(s.usagePercent, 5.0);
     });

@@ -117,7 +117,7 @@ protected:
     std::unique_ptr<MediaCache> makeCache(VideoPrefetchDefaults defaults = {}) {
         MediaCacheConfig cfg;
         cfg.basePath = tmpDir.string();
-        cfg.maxCacheSize = 32 * 1024 * 1024;
+        cfg.maxSizeBytes = 32 * 1024 * 1024;
         cfg.defaultStrategy = CacheStrategy::CacheFirst;
         cfg.maxConcurrentDownloads = 2;
         cfg.http = http;

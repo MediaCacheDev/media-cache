@@ -51,7 +51,7 @@ protected:
 TEST_F(CompositeEvictionBudgetTest, MemberWritesUpdateParentCachedBytes) {
     MediaCacheConfig config;
     config.basePath = tmpDir_.string();
-    config.maxCacheSize = 1'000'000;  // generous: no eviction here
+    config.maxSizeBytes = 1'000'000;  // generous: no eviction here
     config.http = http_;
     cache_ = std::make_unique<MediaCache>(config);
 
@@ -81,7 +81,7 @@ TEST_F(CompositeEvictionBudgetTest, MemberWritesUpdateParentCachedBytes) {
 TEST_F(CompositeEvictionBudgetTest, MemberEvictDecrementsParentCachedBytes) {
     MediaCacheConfig config;
     config.basePath = tmpDir_.string();
-    config.maxCacheSize = 1'000'000;
+    config.maxSizeBytes = 1'000'000;
     config.http = http_;
     cache_ = std::make_unique<MediaCache>(config);
 
@@ -110,7 +110,7 @@ TEST_F(CompositeEvictionBudgetTest, MemberEvictDecrementsParentCachedBytes) {
 TEST_F(CompositeEvictionBudgetTest, ScheduledSweepReclaimsCompositeOverBudget) {
     MediaCacheConfig config;
     config.basePath = tmpDir_.string();
-    config.maxCacheSize = 1'000;  // tiny budget
+    config.maxSizeBytes = 1'000;  // tiny budget
     config.http = http_;
     config.proactiveSweep.enabled = true;
     config.proactiveSweep.targetPercent = 50;  // sweep down to 500 bytes
@@ -143,7 +143,7 @@ TEST_F(CompositeEvictionBudgetTest, ScheduledSweepReclaimsCompositeOverBudget) {
 TEST_F(CompositeEvictionBudgetTest, PackedChunkTableRecordsMembers) {
     MediaCacheConfig config;
     config.basePath = tmpDir_.string();
-    config.maxCacheSize = 1'000'000;
+    config.maxSizeBytes = 1'000'000;
     config.http = http_;
     cache_ = std::make_unique<MediaCache>(config);
 
@@ -185,7 +185,7 @@ TEST_F(CompositeEvictionBudgetTest, PackedChunkTableRecordsMembers) {
 TEST_F(CompositeEvictionBudgetTest, EvictDropsPackedChunkRecord) {
     MediaCacheConfig config;
     config.basePath = tmpDir_.string();
-    config.maxCacheSize = 1'000'000;
+    config.maxSizeBytes = 1'000'000;
     config.http = http_;
     cache_ = std::make_unique<MediaCache>(config);
 
@@ -215,7 +215,7 @@ TEST_F(CompositeEvictionBudgetTest, PackedChunkTableSurvivesReload) {
     const std::string parentKey = [&] {
         MediaCacheConfig config;
         config.basePath = tmpDir_.string();
-        config.maxCacheSize = 1'000'000;
+        config.maxSizeBytes = 1'000'000;
         config.http = http_;
         cache_ = std::make_unique<MediaCache>(config);
 
@@ -236,7 +236,7 @@ TEST_F(CompositeEvictionBudgetTest, PackedChunkTableSurvivesReload) {
     cache_.reset();
     MediaCacheConfig config;
     config.basePath = tmpDir_.string();
-    config.maxCacheSize = 1'000'000;
+    config.maxSizeBytes = 1'000'000;
     config.http = http_;
     cache_ = std::make_unique<MediaCache>(config);
 
@@ -254,7 +254,7 @@ TEST_F(CompositeEvictionBudgetTest, PackedChunkTableSurvivesReload) {
 TEST_F(CompositeEvictionBudgetTest, ChunkGranularitySweepEvictsIndividualChunks) {
     MediaCacheConfig config;
     config.basePath = tmpDir_.string();
-    config.maxCacheSize = 1'000;  // tiny budget
+    config.maxSizeBytes = 1'000;  // tiny budget
     config.http = http_;
     config.proactiveSweep.enabled = true;
     config.proactiveSweep.targetPercent = 50;  // sweep down to 500 bytes
@@ -301,7 +301,7 @@ TEST_F(CompositeEvictionBudgetTest, SyncAfterRestartKeepsCompositeEntry) {
     const std::string parentKey = [&] {
         MediaCacheConfig config;
         config.basePath = tmpDir_.string();
-        config.maxCacheSize = 1'000'000;
+        config.maxSizeBytes = 1'000'000;
         config.http = http_;
         cache_ = std::make_unique<MediaCache>(config);
 
@@ -319,7 +319,7 @@ TEST_F(CompositeEvictionBudgetTest, SyncAfterRestartKeepsCompositeEntry) {
     cache_.reset();
     MediaCacheConfig config;
     config.basePath = tmpDir_.string();
-    config.maxCacheSize = 1'000'000;
+    config.maxSizeBytes = 1'000'000;
     config.http = http_;
     cache_ = std::make_unique<MediaCache>(config);
 
@@ -335,7 +335,7 @@ TEST_F(CompositeEvictionBudgetTest, SyncAfterRestartKeepsCompositeEntry) {
 TEST_F(CompositeEvictionBudgetTest, SparseStorageStaysVideoGranularity) {
     MediaCacheConfig config;
     config.basePath = tmpDir_.string();
-    config.maxCacheSize = 1'000'000;
+    config.maxSizeBytes = 1'000'000;
     config.http = http_;
     cache_ = std::make_unique<MediaCache>(config);
 
@@ -364,7 +364,7 @@ TEST_F(CompositeEvictionBudgetTest, CompositeStateFoldedIntoIndexAndSurvivesRest
     {
         MediaCacheConfig config;
         config.basePath = tmpDir_.string();
-        config.maxCacheSize = 1'000'000;
+        config.maxSizeBytes = 1'000'000;
         config.http = http_;
         cache_ = std::make_unique<MediaCache>(config);
 
@@ -412,7 +412,7 @@ TEST_F(CompositeEvictionBudgetTest, CompositeStateFoldedIntoIndexAndSurvivesRest
     {
         MediaCacheConfig config;
         config.basePath = tmpDir_.string();
-        config.maxCacheSize = 1'000'000;
+        config.maxSizeBytes = 1'000'000;
         config.http = http_;
         cache_ = std::make_unique<MediaCache>(config);
 
@@ -440,7 +440,7 @@ TEST_F(CompositeEvictionBudgetTest, VersionStampPersistsOnParentAndSurvivesResta
     {
         MediaCacheConfig config;
         config.basePath = tmpDir_.string();
-        config.maxCacheSize = 1'000'000;
+        config.maxSizeBytes = 1'000'000;
         config.http = http_;
         cache_ = std::make_unique<MediaCache>(config);
 
@@ -462,7 +462,7 @@ TEST_F(CompositeEvictionBudgetTest, VersionStampPersistsOnParentAndSurvivesResta
     {
         MediaCacheConfig config;
         config.basePath = tmpDir_.string();
-        config.maxCacheSize = 1'000'000;
+        config.maxSizeBytes = 1'000'000;
         config.http = http_;
         cache_ = std::make_unique<MediaCache>(config);
 

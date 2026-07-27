@@ -40,7 +40,7 @@ protected:
 
         MediaCacheConfig config;
         config.basePath = tmpDir.string();
-        config.maxCacheSize = 10 * 1024 * 1024;
+        config.maxSizeBytes = 10 * 1024 * 1024;
         config.defaultStrategy = CacheStrategy::CacheFirst;
         config.maxConcurrentDownloads = 2;
         config.http = mockHttp;

@@ -77,7 +77,7 @@ struct VideoChunkingConfig {
 };
 
 struct EvictionConfig {
-    int64_t maxCacheSize = 500 * 1024 * 1024;  // 500MB default
+    int64_t maxSizeBytes = 500 * 1024 * 1024;  // 500MB default
     int64_t cleanupIntervalMs = 3600000;         // 1 hour
     bool lazyTTLCheck = true;
     std::shared_ptr<IEvictionPolicy> policy;
@@ -111,7 +111,7 @@ public:
     void stopBackgroundCleanup();
 
     int64_t currentCacheSize() const;
-    int64_t maxCacheSize() const;
+    int64_t maxSizeBytes() const;
     double usagePercent() const;
 
     IEvictionPolicy* policy() const { return config_.policy.get(); }
@@ -120,7 +120,7 @@ public:
     void markActive();
     int64_t lastActiveAt() const;
 
-    // Reclaim down to `proactiveSweep.targetPercent` of maxCacheSize. Runs
+    // Reclaim down to `proactiveSweep.targetPercent` of maxSizeBytes. Runs
     // on demand regardless of `proactiveSweep.enabled` — that flag only
     // controls the automatic timer (runBackgroundSweep / background cleanup).
     int runProactiveSweep();

@@ -64,9 +64,9 @@ protected:
     }
 
     EvictionManager makeManager(StoragePressureConfig sp,
-                                int64_t maxCacheSize = 100 * KB) {
+                                int64_t maxSizeBytes = 100 * KB) {
         EvictionConfig cfg;
-        cfg.maxCacheSize = maxCacheSize;
+        cfg.maxSizeBytes = maxSizeBytes;
         cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
         cfg.storagePressure = sp;
         return EvictionManager(*index_, *store_, cfg);
@@ -331,7 +331,7 @@ TEST(StoragePressureMediaCache, PushCheckEvictsAndPersistsIndex) {
     {
         MediaCacheConfig cfg;
         cfg.basePath = dir.string();
-        cfg.maxCacheSize = 100 * KB;
+        cfg.maxSizeBytes = 100 * KB;
         cfg.storagePressure.enabled = true;
         cfg.storagePressure.thresholdBytes = 1 * GB;
         cfg.storagePressure.targetFreeBytes = 10 * GB;

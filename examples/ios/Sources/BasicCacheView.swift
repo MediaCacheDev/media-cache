@@ -58,8 +58,8 @@ struct BasicCacheView: View {
 
     private var statsSection: some View {
         Section {
-            LabeledContent("Total Size", value: formatBytes(stats?.totalSize ?? 0))
-            LabeledContent("Max Size", value: formatBytes(stats?.maxSize ?? 0))
+            LabeledContent("Total Size", value: formatBytes(stats?.totalSizeBytes ?? 0))
+            LabeledContent("Max Size", value: formatBytes(stats?.maxSizeBytes ?? 0))
             LabeledContent("Entries", value: "\(stats?.entryCount ?? 0)")
             LabeledContent("Usage", value: String(format: "%.1f%%", stats?.usagePercent ?? 0))
             LabeledContent("Active Downloads", value: "\(stats?.activeDownloads ?? 0)")

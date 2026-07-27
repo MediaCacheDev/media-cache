@@ -1059,16 +1059,16 @@ class CachedMedia {
 }
 
 class CacheStats {
-  final int totalSize;
-  final int maxSize;
+  final int totalSizeBytes;
+  final int maxSizeBytes;
   final int entryCount;
   final double usagePercent;
   final int activeDownloads;
   final int queuedDownloads;
 
   const CacheStats({
-    required this.totalSize,
-    required this.maxSize,
+    required this.totalSizeBytes,
+    required this.maxSizeBytes,
     required this.entryCount,
     required this.usagePercent,
     required this.activeDownloads,

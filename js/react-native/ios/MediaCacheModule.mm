@@ -81,8 +81,8 @@ static dispatch_queue_t MCGetQueue(void) {
 
 static NSDictionary* statsToDict(const mediacache::MediaCache::CacheStats& s) {
     return @{
-        @"totalSize": @(s.totalSize),
-        @"maxSize": @(s.maxSize),
+        @"totalSizeBytes": @(s.totalSizeBytes),
+        @"maxSizeBytes": @(s.maxSizeBytes),
         @"entryCount": @(s.entryCount),
         @"usagePercent": @(s.usagePercent),
         @"activeDownloads": @(s.activeDownloads),

@@ -561,8 +561,8 @@ void mc_cancel_download(mc_cache_t cache, const char* key);
 
 // Stats
 typedef struct {
-    int64_t total_size;
-    int64_t max_size;
+    int64_t total_size_bytes;
+    int64_t max_size_bytes;
     int entry_count;
     int active_downloads;
     int queued_downloads;

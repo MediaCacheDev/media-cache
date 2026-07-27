@@ -41,7 +41,7 @@ function createMockBackend(
     invalidate: vi.fn(async () => {}),
     clear: vi.fn(async () => {}),
     stats: vi.fn(async () => ({
-      totalSize: 0, maxSize: 500_000_000, entryCount: 0,
+      totalSizeBytes: 0, maxSizeBytes: 500_000_000, entryCount: 0,
       activeDownloads: 0, queuedDownloads: 0,
     })),
     metrics: vi.fn(async () => ({

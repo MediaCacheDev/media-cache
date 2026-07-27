@@ -18,7 +18,7 @@ function createMockBackend(tag?: string): MediaCacheBackend {
     has: vi.fn().mockResolvedValue(false),
     invalidate: vi.fn().mockResolvedValue(undefined),
     clear: vi.fn().mockResolvedValue(undefined),
-    stats: vi.fn().mockResolvedValue({ totalSize: 0, maxSize: 0, entryCount: 0, activeDownloads: 0, queuedDownloads: 0 }),
+    stats: vi.fn().mockResolvedValue({ totalSizeBytes: 0, maxSizeBytes: 0, entryCount: 0, activeDownloads: 0, queuedDownloads: 0 }),
     metrics: vi.fn().mockResolvedValue({} as any),
     list: vi.fn().mockResolvedValue([]),
     getEntry: vi.fn().mockResolvedValue(null),

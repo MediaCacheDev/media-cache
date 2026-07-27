@@ -165,7 +165,7 @@ private:
 // ─── Policy 3: Never-evict ─────────────────────────────────────────────────
 //
 // Returns an empty candidate list no matter what. Proves that the engine
-// genuinely honours the policy's decision — a `maxCacheSize`-overflow
+// genuinely honours the policy's decision — a `maxSizeBytes`-overflow
 // scenario with this policy MUST leave every entry intact, or the test
 // fails. Also forms a useful "does the policy even get called?" smoke
 // check: if the test is red, either the factory didn't register or the

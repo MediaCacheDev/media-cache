@@ -1856,8 +1856,8 @@ export interface QueueState {
 /** Cache statistics. */
 export interface CacheStats {
   totalFiles: number;
-  totalSize: number;
-  maxSize: number | null;
+  totalSizeBytes: number;
+  maxSizeBytes: number | null;
 }
 
 /** Metrics snapshot. */

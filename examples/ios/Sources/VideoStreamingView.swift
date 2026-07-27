@@ -231,7 +231,7 @@ struct VideoStreamingView: View {
 
     private var cacheStatsSection: some View {
         GroupBox {
-            LabeledContent("Total Cached", value: formatBytes(cacheStats?.totalSize ?? 0))
+            LabeledContent("Total Cached", value: formatBytes(cacheStats?.totalSizeBytes ?? 0))
             LabeledContent("Entries", value: "\(cacheStats?.entryCount ?? 0)")
             LabeledContent("Active DL", value: "\(cacheStats?.activeDownloads ?? 0)")
             LabeledContent("Queued DL", value: "\(cacheStats?.queuedDownloads ?? 0)")

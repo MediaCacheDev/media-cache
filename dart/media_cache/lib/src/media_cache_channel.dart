@@ -642,8 +642,8 @@ class MediaCacheChannel {
     });
     final s = jsonDecode(json!) as Map<String, dynamic>;
     return CacheStats(
-      totalSize: (s['totalSize'] as num?)?.toInt() ?? 0,
-      maxSize: (s['maxSize'] as num?)?.toInt() ?? 0,
+      totalSizeBytes: (s['totalSizeBytes'] as num?)?.toInt() ?? 0,
+      maxSizeBytes: (s['maxSizeBytes'] as num?)?.toInt() ?? 0,
       entryCount: (s['entryCount'] as num?)?.toInt() ?? 0,
       usagePercent: (s['usagePercent'] as num?)?.toDouble() ?? 0,
       activeDownloads: (s['activeDownloads'] as num?)?.toInt() ?? 0,

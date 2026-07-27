@@ -380,7 +380,7 @@ export function VideoStreamingScreen() {
       {/* ── Cache stats card ── */}
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Cache Stats</Text>
-        <InfoRow label="Total Cached" value={formatBytes(stats.totalSize)} />
+        <InfoRow label="Total Cached" value={formatBytes(stats.totalSizeBytes)} />
         <InfoRow label="Entries" value={String(stats.entryCount)} />
         <InfoRow label="Active DL" value={String(stats.activeDownloads)} />
         <InfoRow label="Queued DL" value={String(stats.queuedDownloads)} />

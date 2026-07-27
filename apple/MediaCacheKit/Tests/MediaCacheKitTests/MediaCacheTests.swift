@@ -293,8 +293,8 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
         let stats = cache.stats
         XCTAssertEqual(stats.entryCount, 1)
-        XCTAssertGreaterThan(stats.totalSize, 0)
-        XCTAssertEqual(stats.maxSize, 10 * 1024 * 1024)
+        XCTAssertGreaterThan(stats.totalSizeBytes, 0)
+        XCTAssertEqual(stats.maxSizeBytes, 10 * 1024 * 1024)
     }
 
     func testMetricsTrackRequests() async throws{
@@ -943,12 +943,12 @@ final class MediaCacheEvictionTests: XCTestCase {
         for i in 0..<5 { server.enqueue(b); _ = try await fetchOk(cache, "/file\(i).txt") }
 
         // Inline eviction caps at maxSize; proactive target is 50% = 4000
-        XCTAssertGreaterThan(cache.stats.totalSize, 4000)
+        XCTAssertGreaterThan(cache.stats.totalSizeBytes, 4000)
 
         let evicted = cache.runProactiveSweep()
 
         XCTAssertGreaterThan(evicted, 0)
-        XCTAssertLessThanOrEqual(cache.stats.totalSize, 4000)
+        XCTAssertLessThanOrEqual(cache.stats.totalSizeBytes, 4000)
     }
 
     // ─── Pinned entry survives eviction ──────────────────────────
@@ -1038,12 +1038,12 @@ final class MediaCacheEvictionTests: XCTestCase {
         for i in 0..<6 { server.enqueue(b); _ = try await fetchOk(cache, "/sz\(i).txt") }
 
         // Inline eviction caps at maxSize; still above proactive target of 4000
-        let before = cache.stats.totalSize
+        let before = cache.stats.totalSizeBytes
         XCTAssertGreaterThan(before, 4000)
 
         cache.runProactiveSweep()
 
-        let after = cache.stats.totalSize
+        let after = cache.stats.totalSizeBytes
         XCTAssertLessThan(after, before)
         XCTAssertLessThanOrEqual(after, 4000)
     }
@@ -1091,7 +1091,7 @@ final class MediaCacheEvictionTests: XCTestCase {
 
         cache.runProactiveSweep()
 
-        XCTAssertLessThanOrEqual(cache.stats.totalSize, 4000)
+        XCTAssertLessThanOrEqual(cache.stats.totalSizeBytes, 4000)
     }
 
     // ─── Decay eviction policy works ─────────────────────────────
@@ -1107,7 +1107,7 @@ final class MediaCacheEvictionTests: XCTestCase {
 
         let evicted = cache.runProactiveSweep()
         XCTAssertGreaterThan(evicted, 0)
-        XCTAssertLessThanOrEqual(cache.stats.totalSize, 4000)
+        XCTAssertLessThanOrEqual(cache.stats.totalSizeBytes, 4000)
     }
 
     // ─── LFU eviction policy works ───────────────────────────────
@@ -1134,8 +1134,8 @@ final class MediaCacheEvictionTests: XCTestCase {
         for i in 0..<3 { server.enqueue(b); _ = try await fetchOk(cache, "/evict\(i).bin") }
 
         XCTAssertLessThanOrEqual(
-            cache.stats.totalSize, maxSize,
-            "Cache totalSize (\(cache.stats.totalSize)) should be <= maxSize (\(maxSize)) after inline eviction"
+            cache.stats.totalSizeBytes, maxSize,
+            "Cache totalSize (\(cache.stats.totalSizeBytes)) should be <= maxSize (\(maxSize)) after inline eviction"
         )
     }
 }

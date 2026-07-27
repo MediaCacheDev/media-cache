@@ -390,7 +390,7 @@ TEST(Logging, LifecycleRecordsCarryTheInstanceIdentity) {
     Recorder recorder;
     MediaCacheConfig config;
     config.basePath = tempDir("lifecycle");
-    config.maxCacheSize = 1024 * 1024;
+    config.maxSizeBytes = 1024 * 1024;
     config.logLevel = MC_LOG_INFO;
     config.logCallback = &Recorder::callback;
     config.logCallbackUserData = &recorder;

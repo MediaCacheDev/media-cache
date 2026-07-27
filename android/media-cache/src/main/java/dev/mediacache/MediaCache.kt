@@ -828,8 +828,8 @@ data class StreamingSessionOptions @JvmOverloads constructor(
 }
 
 data class CacheStats(
-    val totalSize: Long,
-    val maxSize: Long,
+    val totalSizeBytes: Long,
+    val maxSizeBytes: Long,
     val entryCount: Int,
     val usagePercent: Double,
     val activeDownloads: Int,
@@ -1437,8 +1437,8 @@ class MediaCache private constructor(nativePtr: Long) {
         checkNotDestroyed()
         val json = JSONObject(NativeBridge.getStatsJSON(nativePtr))
         return CacheStats(
-            totalSize = json.optLong("totalSize", 0),
-            maxSize = json.optLong("maxSize", 0),
+            totalSizeBytes = json.optLong("totalSizeBytes", 0),
+            maxSizeBytes = json.optLong("maxSizeBytes", 0),
             entryCount = json.optInt("entryCount", 0),
             usagePercent = json.optDouble("usagePercent", 0.0),
             activeDownloads = json.optInt("activeDownloads", 0),

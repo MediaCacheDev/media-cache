@@ -363,8 +363,8 @@ export interface CachedMedia extends CachedMediaWire {
 }
 
 export interface CacheStats {
-  totalSize: number;
-  maxSize: number;
+  totalSizeBytes: number;
+  maxSizeBytes: number;
   entryCount: number;
   usagePercent: number;
   activeDownloads: number;

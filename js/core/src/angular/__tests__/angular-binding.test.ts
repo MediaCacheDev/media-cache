@@ -79,7 +79,7 @@ describe("Angular binding", () => {
       });
 
       expect(stats).toHaveProperty("totalFiles");
-      expect(stats).toHaveProperty("totalSize");
+      expect(stats).toHaveProperty("totalSizeBytes");
     });
 
     it("state() emits snapshots", async () => {

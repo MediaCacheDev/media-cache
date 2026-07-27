@@ -26,8 +26,8 @@ const STATS_EVENTS: BackendEventType[] = [
 ];
 
 const EMPTY_STATS: BackendCacheStats = {
-  totalSize: 0,
-  maxSize: 0,
+  totalSizeBytes: 0,
+  maxSizeBytes: 0,
   entryCount: 0,
   activeDownloads: 0,
   queuedDownloads: 0,
@@ -152,13 +152,13 @@ export function BasicCacheScreen() {
       <View style={styles.statsCard}>
         <Text style={styles.statsTitle}>Cache Stats</Text>
         <View style={styles.statsRow}>
-          <StatBox label="Size" value={formatBytes(stats.totalSize)} />
+          <StatBox label="Size" value={formatBytes(stats.totalSizeBytes)} />
           <StatBox label="Entries" value={String(stats.entryCount)} />
           <StatBox
             label="Usage"
             value={
-              stats.maxSize > 0
-                ? `${((stats.totalSize / stats.maxSize) * 100).toFixed(1)}%`
+              stats.maxSizeBytes > 0
+                ? `${((stats.totalSizeBytes / stats.maxSizeBytes) * 100).toFixed(1)}%`
                 : '0.0%'
             }
           />
@@ -168,7 +168,7 @@ export function BasicCacheScreen() {
             style={[
               styles.usageFill,
               {
-                width: `${stats.maxSize > 0 ? Math.min((stats.totalSize / stats.maxSize) * 100, 100) : 0}%`,
+                width: `${stats.maxSizeBytes > 0 ? Math.min((stats.totalSizeBytes / stats.maxSizeBytes) * 100, 100) : 0}%`,
               },
             ]}
           />

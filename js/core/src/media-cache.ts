@@ -1548,8 +1548,8 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     await ensureInitialized();
     return {
       totalFiles: metadata.getTopLevelCount(),
-      totalSize: await config.storage.getTotalSize(),
-      maxSize: config.maxSizeBytes ?? DEFAULT_MAX_CACHE_SIZE_BYTES,
+      totalSizeBytes: await config.storage.getTotalSize(),
+      maxSizeBytes: config.maxSizeBytes ?? DEFAULT_MAX_CACHE_SIZE_BYTES,
     };
   }
 

@@ -188,7 +188,7 @@ void main() {
       await cache.get(testUrlA);
       final s = await cache.stats();
       expect(s.entryCount, greaterThanOrEqualTo(1));
-      expect(s.totalSize, greaterThan(0));
+      expect(s.totalSizeBytes, greaterThan(0));
     });
   });
 
@@ -386,7 +386,7 @@ void main() {
         await smallCache.get(testUrlC);
 
         final s = await smallCache.stats();
-        expect(s.totalSize, lessThanOrEqualTo(50 * 1024));
+        expect(s.totalSizeBytes, lessThanOrEqualTo(50 * 1024));
       } finally {
         await smallCache.dispose();
       }

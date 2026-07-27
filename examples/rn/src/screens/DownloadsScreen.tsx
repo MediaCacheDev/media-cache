@@ -33,8 +33,8 @@ const STRUCTURAL_EVENTS: BackendEventType[] = [
 ];
 
 const EMPTY_STATS: BackendCacheStats = {
-  totalSize: 0,
-  maxSize: 0,
+  totalSizeBytes: 0,
+  maxSizeBytes: 0,
   entryCount: 0,
   activeDownloads: 0,
   queuedDownloads: 0,
@@ -170,7 +170,7 @@ export function DownloadsScreen() {
           <StatPill label="Active" value={stats.activeDownloads} color="#4caf50" />
           <StatPill label="Queued" value={stats.queuedDownloads} color="#ff9800" />
           <StatPill label="Entries" value={stats.entryCount} color="#2196f3" />
-          <StatPill label="Size" value={formatBytes(stats.totalSize)} color="#e94560" />
+          <StatPill label="Size" value={formatBytes(stats.totalSizeBytes)} color="#e94560" />
         </View>
       </View>
 

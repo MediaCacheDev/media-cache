@@ -33,10 +33,10 @@ protected:
     void TearDown() override { fs::remove_all(tmpDir); }
 
     std::unique_ptr<MediaCache> makeCache(int progressIntervalMs,
-                                          int64_t maxCacheSize = 10 * 1024 * 1024) {
+                                          int64_t maxSizeBytes = 10 * 1024 * 1024) {
         MediaCacheConfig config;
         config.basePath = tmpDir.string();
-        config.maxCacheSize = maxCacheSize;
+        config.maxSizeBytes = maxSizeBytes;
         config.defaultStrategy = CacheStrategy::CacheFirst;
         config.maxConcurrentDownloads = 2;
         config.http = mockHttp;
@@ -169,7 +169,7 @@ TEST_F(CacheProgressEventsTest, CoalescingCollapsesFastChunks) {
 // ── CacheEvicted (reason "size") on size-budget reclaim ───────────────────
 TEST_F(CacheProgressEventsTest, SizeEvictionEmitsReasonSize) {
     // Small budget so the second store forces the first out.
-    auto cache = makeCache(/*progressIntervalMs=*/0, /*maxCacheSize=*/128 * 1024);
+    auto cache = makeCache(/*progressIntervalMs=*/0, /*maxSizeBytes=*/128 * 1024);
 
     std::mutex m;
     std::vector<CacheEvent> evicted;

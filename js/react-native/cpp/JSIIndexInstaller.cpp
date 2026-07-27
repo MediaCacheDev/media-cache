@@ -44,8 +44,8 @@ jsi::Object entryToObject(jsi::Runtime& rt, const mediacache::CacheEntry& e) {
 // intentionally dropped to match the bridge shape exactly.
 jsi::Object statsToObject(jsi::Runtime& rt, const mediacache::MediaCache::CacheStats& s) {
   jsi::Object obj(rt);
-  obj.setProperty(rt, "totalSize", jsi::Value(static_cast<double>(s.totalSize)));
-  obj.setProperty(rt, "maxSize", jsi::Value(static_cast<double>(s.maxSize)));
+  obj.setProperty(rt, "totalSizeBytes", jsi::Value(static_cast<double>(s.totalSizeBytes)));
+  obj.setProperty(rt, "maxSizeBytes", jsi::Value(static_cast<double>(s.maxSizeBytes)));
   obj.setProperty(rt, "entryCount", jsi::Value(static_cast<double>(s.entryCount)));
   obj.setProperty(rt, "activeDownloads", jsi::Value(static_cast<double>(s.activeDownloads)));
   obj.setProperty(rt, "queuedDownloads", jsi::Value(static_cast<double>(s.queuedDownloads)));

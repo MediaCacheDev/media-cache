@@ -227,8 +227,8 @@ fun BasicCacheScreen(cache: MediaCache) {
                         Column(Modifier.padding(16.dp)) {
                             Text("Cache Stats", style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(8.dp))
-                            StatsRow("Total Size", formatBytes(s.totalSize))
-                            StatsRow("Max Size", formatBytes(s.maxSize))
+                            StatsRow("Total Size", formatBytes(s.totalSizeBytes))
+                            StatsRow("Max Size", formatBytes(s.maxSizeBytes))
                             StatsRow("Entries", s.entryCount.toString())
                             StatsRow("Usage", "${"%.1f".format(s.usagePercent)}%")
                             Spacer(Modifier.height(8.dp))

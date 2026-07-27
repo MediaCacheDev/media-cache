@@ -29,8 +29,8 @@ EvictionManager::~EvictionManager() {
 int EvictionManager::evict() {
     int total = evictExpired();
 
-    if (index_.getTotalCachedSize() > config_.maxCacheSize) {
-        total += evictByPolicy(config_.maxCacheSize);
+    if (index_.getTotalCachedSize() > config_.maxSizeBytes) {
+        total += evictByPolicy(config_.maxSizeBytes);
     }
 
     return total;
@@ -49,8 +49,8 @@ int EvictionManager::evict() {
 // sites that cannot tolerate stale serving (non-SWR strategies already do
 // this via the strategy engine).
 int EvictionManager::enforceSizeLimit() {
-    if (index_.getTotalCachedSize() <= config_.maxCacheSize) return 0;
-    return evictByPolicy(config_.maxCacheSize);
+    if (index_.getTotalCachedSize() <= config_.maxSizeBytes) return 0;
+    return evictByPolicy(config_.maxSizeBytes);
 }
 
 void EvictionManager::emitEvicted(const std::string& key,
@@ -370,7 +370,7 @@ int EvictionManager::runProactiveSweep() {
     // disabled config still has a sensible targetPercent (default 50), so a
     // caller can reclaim down to that watermark whenever they choose.
     int64_t targetSize = static_cast<int64_t>(
-        config_.maxCacheSize * config_.proactiveSweep.targetPercent / 100.0);
+        config_.maxSizeBytes * config_.proactiveSweep.targetPercent / 100.0);
 
     int total = evictExpired();
     if (index_.getTotalCachedSize() > targetSize) {
@@ -408,23 +408,23 @@ int EvictionManager::runBackgroundSweep() {
 }
 
 int64_t EvictionManager::computeIdleBudget() const {
-    if (!config_.idleCacheDecay.enabled) return config_.maxCacheSize;
+    if (!config_.idleCacheDecay.enabled) return config_.maxSizeBytes;
 
     int64_t last = index_.lastActiveAt();
     int64_t now = nowMs();
     double idleMs = static_cast<double>(now - last);
-    if (idleMs <= 0) return config_.maxCacheSize;
+    if (idleMs <= 0) return config_.maxSizeBytes;
 
     double idleDays = idleMs / 86400000.0;
     double halfLifeDays = config_.idleCacheDecay.halfLifeDays;
     if (halfLifeDays <= 0) halfLifeDays = 7.0;
 
-    // budget = maxCacheSize * exp(-ln2 / halfLifeDays * idleDays)
+    // budget = maxSizeBytes * exp(-ln2 / halfLifeDays * idleDays)
     double decayFactor = std::exp(-std::log(2.0) / halfLifeDays * idleDays);
-    int64_t budget = static_cast<int64_t>(config_.maxCacheSize * decayFactor);
+    int64_t budget = static_cast<int64_t>(config_.maxSizeBytes * decayFactor);
 
     budget = std::max(budget, config_.idleCacheDecay.minBudgetBytes);
-    budget = std::min(budget, config_.maxCacheSize);
+    budget = std::min(budget, config_.maxSizeBytes);
 
     return budget;
 }
@@ -645,12 +645,12 @@ int64_t EvictionManager::currentCacheSize() const {
     return index_.getTotalCachedSize();
 }
 
-int64_t EvictionManager::maxCacheSize() const {
-    return config_.maxCacheSize;
+int64_t EvictionManager::maxSizeBytes() const {
+    return config_.maxSizeBytes;
 }
 
 double EvictionManager::usagePercent() const {
-    return static_cast<double>(currentCacheSize()) / config_.maxCacheSize * 100.0;
+    return static_cast<double>(currentCacheSize()) / config_.maxSizeBytes * 100.0;
 }
 
 }  // namespace mediacache

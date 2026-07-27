@@ -349,14 +349,14 @@ TEST(LoggingCoverage, EvictionThatCannotFreeAnythingExplainsItself) {
     store.writeRange("pinned", 0, bytes.data(), bytes.size());
 
     EvictionConfig cfg;
-    cfg.maxCacheSize = 4096;
+    cfg.maxSizeBytes = 4096;
     EvictionManager eviction(index, store, cfg);
     eviction.setLog(logger);
 
     EXPECT_EQ(eviction.enforceSizeLimit(), 0);
 
     // Over budget and unable to do anything about it. Silently, this is a cache
-    // that ignores maxCacheSize forever and a disk that never stops growing.
+    // that ignores maxSizeBytes forever and a disk that never stops growing.
     Record blocked;
     ASSERT_TRUE(recorder.find("eviction.blocked", &blocked));
     EXPECT_EQ(blocked.level, MC_LOG_WARN);

@@ -525,7 +525,7 @@ test.describe("V3 HLS adaptive — variants, live, signed, invalidate", () => {
       w.__ad.handle.cancel();
       const members = await w.__ad.cache.composite(w.__ad.url).members().list();
       const stats = await w.__ad.cache.stats();
-      return { members, totalSize: stats.totalSize };
+      return { members, totalSize: stats.totalSizeBytes };
     });
     expect(before.members.length).toBeGreaterThan(2);
     expect(before.members.every((m: { present: boolean }) => m.present)).toBe(true);
@@ -536,7 +536,7 @@ test.describe("V3 HLS adaptive — variants, live, signed, invalidate", () => {
       await w.__ad.cache.invalidate(w.__ad.url);
       const members = await w.__ad.cache.composite(w.__ad.url).members().list();
       const stats = await w.__ad.cache.stats();
-      return { members, totalSize: stats.totalSize };
+      return { members, totalSize: stats.totalSizeBytes };
     });
     // Every member's bytes are gone (presence derives from Layer-1 coverage).
     expect(after.members.every((m: { present: boolean }) => !m.present)).toBe(true);

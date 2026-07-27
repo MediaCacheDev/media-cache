@@ -318,7 +318,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
 
     {
         EvictionConfig ecfg;
-        ecfg.maxCacheSize = config.maxCacheSize;
+        ecfg.maxSizeBytes = config.maxSizeBytes;
         ecfg.cleanupIntervalMs = config.cleanupIntervalMs;
         ecfg.lazyTTLCheck = true;
         ecfg.policy = config.evictionPolicy;
@@ -523,7 +523,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     // any cache log: which cache, rooted where, with how much room.
     MC_INFO(log_, MC_LOG_EVENT_LIFECYCLE_CREATED,
             log::str(MC_LOG_FIELD_BASE_PATH, config_.basePath),
-            log::i64(MC_LOG_FIELD_MAX_SIZE_BYTES, config_.maxCacheSize));
+            log::i64(MC_LOG_FIELD_MAX_SIZE_BYTES, config_.maxSizeBytes));
 }
 
 MediaCache::OpGuard::OpGuard(MediaCache& cache) : cache_(cache) {
@@ -756,9 +756,16 @@ std::string MediaCache::putFromPath(const std::string& urlOrEmpty,
     return key;
 }
 
-bool MediaCache::has(const std::string& key) {
+bool MediaCache::has(const std::string& urlOrKey) {
     OpGuard _op(*this);
-    return index_->has(key);
+    // A resolved key is checked first: it is the cheaper answer, and for a
+    // default-derived key the two are the same string anyway. Only when that
+    // misses is the input treated as a URL — which is what callers who never
+    // set a custom cacheKey naturally reach for, and what the web engine has
+    // always accepted.
+    if (index_->has(urlOrKey)) return true;
+    const std::string derived = resolveCacheKey(urlOrKey);
+    return derived != urlOrKey && index_->has(derived);
 }
 
 void MediaCache::prefetch(const std::vector<PrefetchItem>& items,
@@ -1025,8 +1032,8 @@ std::optional<MappedFile> MediaCache::mapFile(const std::string& key) {
 
 MediaCache::CacheStats MediaCache::stats() const {
     CacheStats s;
-    s.totalSize = index_->getTotalCachedSize();
-    s.maxSize = eviction_->maxCacheSize();
+    s.totalSizeBytes = index_->getTotalCachedSize();
+    s.maxSizeBytes = eviction_->maxSizeBytes();
     s.entryCount = index_->getEntryCountTopLevel();
     s.usagePercent = eviction_->usagePercent();
     auto qs = downloads_->getQueueState();
