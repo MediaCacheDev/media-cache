@@ -2064,7 +2064,15 @@ export interface MediaCache {
   stats(): Promise<CacheStats>;
   getMetrics(): CacheMetrics;
   getQueueState(): QueueState;
-  has(url: string): Promise<boolean>;
+  /**
+   * Is there an entry for this URL or cache key? Accepts either — the argument
+   * is tried as a key first, then resolved as a URL.
+   *
+   * Existence only: an expired entry answers `true`, and so does a video with
+   * a single byte range cached. For "can I play this offline?" inspect the
+   * entry's coverage instead.
+   */
+  has(urlOrKey: string): Promise<boolean>;
   /**
    * Subscribe to a cache-level event. Pass `opts` to throttle high-frequency
    * streams (`downloadProgress` / `cacheProgress`) at the cache level — same
@@ -2104,8 +2112,11 @@ export interface MediaCache {
    * Synchronous cache-read-only methods.
    * These only inspect in-memory metadata — they never touch the network.
    * Call after at least one async operation (which triggers initialization).
+   *
+   * There is deliberately no sync `has`: either of these answers existence
+   * with `!== null` and tells you the size and expiry too, which is what a
+   * "have I got this?" question usually turns out to need.
    */
-  hasSync(url: string): boolean;
   getMetadataSync(url: string): CacheEntry | null;
   getEntrySync(key: string): CacheEntry | null;
 

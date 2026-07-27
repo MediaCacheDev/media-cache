@@ -1572,10 +1572,18 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     return queue.getState();
   }
 
-  async function has(url: string): Promise<boolean> {
+  async function has(urlOrKey: string): Promise<boolean> {
     await ensureInitialized();
-    const key = resolveCacheKey(url, {}, config);
+    // Either form is accepted. The argument is tried as a key first — for a
+    // default-derived key it *is* the normalized URL, so that single read
+    // answers the common case — and only a miss pays for resolving it as a URL.
+    // A custom cacheKey is stored verbatim and would not survive normalization,
+    // which is why the raw lookup comes first rather than second.
+    //
     // Coherent read (§9.6): reflects a cross-realm create/delete.
+    if ((await metadata.getCoherent(urlOrKey)) !== null) return true;
+    const key = resolveCacheKey(urlOrKey, {}, config);
+    if (key === urlOrKey) return false;
     return (await metadata.getCoherent(key)) !== null;
   }
 
@@ -1658,11 +1666,6 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     void metadata.dispose();
     unregisterNamespace();
     log.info("lifecycle.destroyed", { durationMs: Date.now() - createdAt });
-  }
-
-  function hasSync(url: string): boolean {
-    const key = resolveCacheKey(url, {}, config);
-    return metadata.has(key);
   }
 
   function getMetadataSync(url: string): import("./types.js").CacheEntry | null {
@@ -1871,7 +1874,6 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     on,
     once,
     destroy: destroyWithSync,
-    hasSync,
     getMetadataSync,
     getEntrySync,
     sync,

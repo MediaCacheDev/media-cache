@@ -200,8 +200,8 @@ export class JsBackend implements MediaCacheBackend {
     return this._cache.put(url, data, putOptions);
   }
 
-  has(key: string): Promise<boolean> {
-    return this._cache.has(key);
+  has(urlOrKey: string): Promise<boolean> {
+    return this._cache.has(urlOrKey);
   }
 
   invalidate(key: string): Promise<void> {

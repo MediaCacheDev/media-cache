@@ -31,6 +31,7 @@ Two parallel engines power every platform: a **JavaScript core** for web framewo
 - [Configuration](#configuration)
 - [Per-Request Options](#per-request-options)
 - [Reading Cached Data](#reading-cached-data)
+- [Checking What's Cached — `has()`](#checking-whats-cached--has)
 - [Cache Strategies](#cache-strategies)
 - [Prefetching](#prefetching)
 - [Pluggable Storage & Index](#pluggable-storage--index)
@@ -2974,6 +2975,114 @@ The only place the *names* differ is the array helper — Kotlin uses
 `jsonArray()` and Flutter uses `jsonList()` to match each language's
 native naming for the array primitive (`JSONArray` vs `List`); web / RN /
 Capacitor / Swift fold the array case into the typed `json<T>()` overload.
+
+---
+
+## Checking What's Cached — `has()`
+
+`has()` is an index lookup available on every platform: is there an entry for
+this? Two things about it are worth knowing before you build on the answer —
+what it accepts, and what `true` actually promises.
+
+**It takes a URL or a cache key.** The argument is tried as a key first and then
+resolved as a URL, so the URL you called `get()` with is always a valid
+argument — including one you haven't normalized, with a fragment or query params
+in another order. An entry stored under an explicit `cacheKey` answers to that
+key and not to the URL it came from, because the URL resolves to a derived key
+nothing ever wrote.
+
+**It means existence, not readiness.** Two things it deliberately does not tell
+you:
+
+- **Freshness.** An expired entry answers `true`. It is still in the index —
+  that is what lets stale-while-revalidate serve it — so `has()` is not "is this
+  fresh?".
+- **Completeness.** A video with one byte range cached answers `true`. For
+  "can I play this offline?", ask for the entry instead and look at its ranges —
+  `getMetadataSync()` on the web, `getMetadata()` on native — or simply call
+  `get()` and let the strategy decide.
+
+Reach for it to decide *what to show*, not *what is playable*: an offline badge,
+gating a prefetch you'd rather skip, a branch that avoids constructing a request
+at all. When you need the size, expiry, or coverage as well, ask for the entry
+directly instead — one call answers existence and everything else with it.
+
+<!-- docs:tabs -->
+
+### Checking what's cached (Web / JavaScript)
+
+```typescript
+if (await cache.has("https://cdn.example.com/video.mp4")) {
+  // ...
+}
+
+// Custom keys answer to themselves
+await cache.put(null, bytes, { cacheKey: "poster:42" })
+await cache.has("poster:42")   // true
+
+// Need more than a yes/no? One synchronous call, no await:
+const entry = cache.getMetadataSync("https://cdn.example.com/video.mp4")
+if (entry && entry.expiresAt > Date.now()) {
+  // cached *and* fresh
+}
+```
+
+There is deliberately no `hasSync`: `getMetadataSync()` answers existence with
+`!== null` and hands you the size and expiry in the same call.
+
+### Checking what's cached (React Native)
+
+```typescript
+const cached = await cache.has("https://cdn.example.com/video.mp4")
+```
+
+### Checking what's cached (Flutter)
+
+```dart
+final cached = await cache.has('https://cdn.example.com/video.mp4');
+```
+
+### Checking what's cached (Ionic / Capacitor)
+
+```typescript
+const { value } = await MediaCache.has({
+  cacheId,
+  key: 'https://cdn.example.com/video.mp4',
+});
+```
+
+The `{ value }` wrapper is Capacitor's plugin convention, not a different API —
+every method on the plugin returns an object.
+
+### Checking what's cached (iOS / Swift)
+
+```swift
+if cache.has("https://cdn.example.com/video.mp4") {
+    // ...
+}
+```
+
+Synchronous — it is an index lookup, so there is nothing to await.
+
+### Checking what's cached (Android / Kotlin)
+
+```kotlin
+if (cache.has("https://cdn.example.com/video.mp4")) {
+    // ...
+}
+```
+
+Synchronous — an index lookup, safe to call from anywhere.
+
+### Checking what's cached (C++)
+
+```cpp
+if (cache.has("https://cdn.example.com/video.mp4")) {
+    // ...
+}
+```
+
+<!-- docs:/tabs -->
 
 ---
 

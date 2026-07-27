@@ -859,14 +859,13 @@ describe("createMediaCache", () => {
   // ─── Sync API ───────────────────────────────────────────
 
   describe("sync API", () => {
-    it("hasSync returns false for uncached URL", async () => {
-      await cache.has("https://cdn.example.com/nope.jpg"); // ensure init
-      expect(cache.hasSync("https://cdn.example.com/nope.jpg")).toBe(false);
-    });
-
-    it("hasSync returns true after caching", async () => {
-      await cache.get("https://cdn.example.com/sync-test.jpg");
-      expect(cache.hasSync("https://cdn.example.com/sync-test.jpg")).toBe(true);
+    it("has() finds a custom cache key, which normalization would not", async () => {
+      await cache.get("https://cdn.example.com/custom-key.jpg", {
+        cacheKey: "https://cdn.example.com/other?b=2&a=1",
+      });
+      // Stored verbatim: resolving it as a URL would sort the query params and
+      // miss, so the raw lookup has to come first.
+      expect(await cache.has("https://cdn.example.com/other?b=2&a=1")).toBe(true);
     });
 
     it("getMetadataSync returns null for uncached URL", async () => {
@@ -900,14 +899,14 @@ describe("createMediaCache", () => {
     it("detects orphaned index entries (file missing from storage)", async () => {
       // Cache an item
       await cache.get("https://cdn.example.com/orphan-test.jpg");
-      expect(cache.hasSync("https://cdn.example.com/orphan-test.jpg")).toBe(true);
+      expect(cache.getMetadataSync("https://cdn.example.com/orphan-test.jpg")).not.toBeNull();
 
       // Directly delete the file from storage (simulating OS cache clear)
       await storage.delete("__fixture__::https://cdn.example.com/orphan-test.jpg");
 
       const result = await cache.sync();
       expect(result.orphanedEntries).toContain("https://cdn.example.com/orphan-test.jpg");
-      expect(cache.hasSync("https://cdn.example.com/orphan-test.jpg")).toBe(false);
+      expect(cache.getMetadataSync("https://cdn.example.com/orphan-test.jpg")).toBeNull();
     });
 
     it("detects orphaned files (in storage but not indexed)", async () => {

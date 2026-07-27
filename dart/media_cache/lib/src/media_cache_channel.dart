@@ -490,11 +490,12 @@ class MediaCacheChannel {
     if (opts.version != null) 'version': opts.version,
   };
 
-  Future<bool> has(String key) async {
+  /// See `MediaCache.has` — accepts a URL or a cache key.
+  Future<bool> has(String urlOrKey) async {
     _checkDisposed();
     return await _channel.invokeMethod<bool>('has', {
       'cachePtr': _cachePtr,
-      'key': key,
+      'key': urlOrKey,
     }) ?? false;
   }
 

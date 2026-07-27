@@ -18,7 +18,8 @@
         { "h2": "Quick Start", "slug": "quick-start" },
         { "h2": "Configuration", "slug": "configuration" },
         { "h2": "Per-Request Options", "slug": "per-request-options" },
-        { "h2": "Reading Cached Data", "slug": "reading-cached-data" }
+        { "h2": "Reading Cached Data", "slug": "reading-cached-data" },
+        { "h2": "Checking What's Cached — `has()`", "slug": "checking-whats-cached", "title": "Checking What's Cached" }
       ]
     },
     {

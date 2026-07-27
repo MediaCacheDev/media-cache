@@ -1102,6 +1102,13 @@ export interface MediaCachePlugin {
 
   // Get / Has
   get(options: { cacheId: string; url: string; options?: GetOptions }): Promise<CachedMediaWire | null>;
+  /**
+   * Is there an entry for this URL or cache key? `key` accepts either — it is
+   * tried as a key first, then resolved as a URL.
+   *
+   * Existence only: an expired entry answers `true`, and so does a video with
+   * a single byte range cached.
+   */
   has(options: { cacheId: string; key: string }): Promise<{ value: boolean }>;
 
   /**

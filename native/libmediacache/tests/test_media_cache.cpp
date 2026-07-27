@@ -71,6 +71,33 @@ TEST_F(MediaCacheTest, Has) {
     EXPECT_TRUE(cache->has(url));
 }
 
+// `has` takes a URL or a key. A URL the caller has not normalized — a fragment,
+// query params in another order — resolves to the same key `get` stored under,
+// so asking with the URL you fetched with is always right.
+TEST_F(MediaCacheTest, HasAcceptsAnUnnormalizedUrl) {
+    std::string url = "https://example.com/has-raw.mp4?b=2&a=1";
+    setMockResponse(url, {1, 2, 3});
+    cache->get(url);
+
+    const std::string key = cache->resolveCacheKey(url);
+    ASSERT_TRUE(cache->has(key));
+    EXPECT_TRUE(cache->has(url + "#t=30"));
+}
+
+// A custom cache key is stored verbatim, so it answers to itself and not to the
+// URL it was fetched from — the URL resolves to a derived key nothing wrote.
+TEST_F(MediaCacheTest, HasFindsACustomKeyButNotItsUrl) {
+    std::string url = "https://example.com/has-custom.mp4";
+    setMockResponse(url, {1, 2, 3});
+
+    GetOptions opts;
+    opts.cacheKey = "poster:42";
+    cache->get(url, opts);
+
+    EXPECT_TRUE(cache->has("poster:42"));
+    EXPECT_FALSE(cache->has(url));
+}
+
 TEST_F(MediaCacheTest, Invalidate) {
     std::string url = "https://example.com/invalidate.mp4";
     setMockResponse(url, {1, 2, 3});

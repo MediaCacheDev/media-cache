@@ -293,8 +293,8 @@ export interface MediaCacheBackend {
     options?: BackendPutOptions,
   ): Promise<string>;
 
-  /** Check whether a key exists in the cache. */
-  has(key: string): Promise<boolean>;
+  /** Existence check — accepts a URL or an already-resolved cache key. */
+  has(urlOrKey: string): Promise<boolean>;
 
   /** Invalidate a cached entry. */
   invalidate(key: string): Promise<void>;

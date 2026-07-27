@@ -1040,9 +1040,16 @@ export class MediaCache {
     );
   }
 
-  async has(key: string): Promise<boolean> {
+  /**
+   * Is there an entry for this URL or cache key? Accepts either — the argument
+   * is tried as a key first, then resolved as a URL.
+   *
+   * Existence only: an expired entry answers `true`, and so does a video with
+   * a single byte range cached.
+   */
+  async has(urlOrKey: string): Promise<boolean> {
     this.ensureAlive();
-    return this._nm.has(this._instanceId, key);
+    return this._nm.has(this._instanceId, urlOrKey);
   }
 
   /**

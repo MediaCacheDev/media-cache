@@ -1138,9 +1138,19 @@ class MediaCache private constructor(nativePtr: Long) {
     fun getBlocking(url: String, options: GetOptions): CachedMedia? =
         performBlockingGet(url, options)
 
-    fun has(key: String): Boolean {
+    /**
+     * Is there an entry for this URL or cache key?
+     *
+     * Accepts either — the argument is tried as a key first, then resolved as a
+     * URL — so passing the URL you called [get] with is always correct.
+     *
+     * Existence only: an expired entry returns `true`, and so does a video with
+     * a single byte range cached. For "can I play this offline?" inspect the
+     * entry's coverage instead.
+     */
+    fun has(urlOrKey: String): Boolean {
         checkNotDestroyed()
-        return NativeBridge.has(nativePtr, key)
+        return NativeBridge.has(nativePtr, urlOrKey)
     }
 
     // Prefetch ───────────────────────────────────────────────────────────

@@ -756,9 +756,16 @@ std::string MediaCache::putFromPath(const std::string& urlOrEmpty,
     return key;
 }
 
-bool MediaCache::has(const std::string& key) {
+bool MediaCache::has(const std::string& urlOrKey) {
     OpGuard _op(*this);
-    return index_->has(key);
+    // A resolved key is checked first: it is the cheaper answer, and for a
+    // default-derived key the two are the same string anyway. Only when that
+    // misses is the input treated as a URL — which is what callers who never
+    // set a custom cacheKey naturally reach for, and what the web engine has
+    // always accepted.
+    if (index_->has(urlOrKey)) return true;
+    const std::string derived = resolveCacheKey(urlOrKey);
+    return derived != urlOrKey && index_->has(derived);
 }
 
 void MediaCache::prefetch(const std::vector<PrefetchItem>& items,

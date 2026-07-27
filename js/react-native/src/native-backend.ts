@@ -177,8 +177,8 @@ export class NativeBackend implements MediaCacheBackend {
     return this._cache.put(url, data, options);
   }
 
-  async has(key: string): Promise<boolean> {
-    return this._cache.has(key);
+  async has(urlOrKey: string): Promise<boolean> {
+    return this._cache.has(urlOrKey);
   }
 
   async invalidate(key: string): Promise<void> {

@@ -307,7 +307,18 @@ public:
                             const GetOptions& opts = {},
                             bool move = false);
 
-    bool has(const std::string& key);
+    /**
+     * Is there an entry for this URL or cache key?
+     *
+     * Accepts either: the argument is tried as a key first, then resolved as a
+     * URL. For a default-derived key those are the same string, so passing the
+     * URL you called `get()` with is always correct.
+     *
+     * Existence only — it does not mean fresh (an expired entry answers true)
+     * and it does not mean complete (a video with one range cached answers
+     * true). For "can I play this offline?" ask about coverage instead.
+     */
+    bool has(const std::string& urlOrKey);
     /**
      * Warm the cache with N URLs, low priority, fire-and-forget. See
      * {@link StrategyEngine::prefetch}: each item runs the full `get()` path

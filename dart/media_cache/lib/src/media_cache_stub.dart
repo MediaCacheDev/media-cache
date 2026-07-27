@@ -47,7 +47,8 @@ class MediaCache {
   Future<String> putFromPath(String? url, String srcPath,
           {bool move = false, PutOptions? options}) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<bool> has(String key) async => throw UnsupportedError(_kUnsupported);
+  Future<bool> has(String urlOrKey) async =>
+      throw UnsupportedError(_kUnsupported);
   Future<void> invalidate(String key) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> pin(String key) async => throw UnsupportedError(_kUnsupported);

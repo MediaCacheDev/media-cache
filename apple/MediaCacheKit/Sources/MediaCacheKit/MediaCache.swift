@@ -1474,8 +1474,16 @@ public final class MediaCache: @unchecked Sendable {
         get(url.absoluteString, options: options)
     }
 
-    public func has(_ key: String) -> Bool {
-        native.has(key)
+    /// Is there an entry for this URL or cache key?
+    ///
+    /// Accepts either: the argument is tried as a key first, then resolved as a
+    /// URL, so passing the URL you called `get()` with is always correct.
+    ///
+    /// Existence only — an expired entry answers `true`, and so does a video
+    /// with a single byte range cached. For "can I play this offline?" inspect
+    /// the entry's coverage instead.
+    public func has(_ urlOrKey: String) -> Bool {
+        native.has(urlOrKey)
     }
 
     // MARK: Prefetch

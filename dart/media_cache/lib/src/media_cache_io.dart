@@ -1115,10 +1115,18 @@ class MediaCache {
 
   // ── Has / Invalidate / Clear ─────────────────────────────────────────
 
-  Future<bool> has(String key) async {
+  /// Is there an entry for this URL or cache key?
+  ///
+  /// Accepts either — the argument is tried as a key first, then resolved as a
+  /// URL — so passing the URL you called [get] with is always correct.
+  ///
+  /// Existence only: an expired entry returns `true`, and so does a video with
+  /// a single byte range cached. For "can I play this offline?" inspect the
+  /// entry's coverage instead.
+  Future<bool> has(String urlOrKey) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.has(key);
-    final keyPtr = key.toNativeUtf8();
+    if (_useChannel) return _channel!.has(urlOrKey);
+    final keyPtr = urlOrKey.toNativeUtf8();
     final result = _bindings!.has(_native, keyPtr) != 0;
     calloc.free(keyPtr);
     return result;
