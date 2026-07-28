@@ -27,7 +27,11 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
+  - EXConstants (17.0.8):
+    - ExpoModulesCore
   - Expo (52.0.49):
+    - ExpoModulesCore
+  - ExpoAsset (11.0.5):
     - ExpoModulesCore
   - ExpoFileSystem (18.0.12):
     - ExpoModulesCore
@@ -1726,7 +1730,9 @@ DEPENDENCIES:
   - DemoPlugins (from `..`)
   - DoubleConversion (from `../node_modules/react-native/third-party-podspecs/DoubleConversion.podspec`)
   - "dr-pogodin-react-native-fs (from `../node_modules/@dr.pogodin/react-native-fs`)"
+  - EXConstants (from `../node_modules/expo-constants/ios`)
   - Expo (from `../node_modules/expo`)
+  - ExpoAsset (from `../node_modules/expo-asset/ios`)
   - ExpoFileSystem (from `../node_modules/expo-file-system/ios`)
   - ExpoModulesCore (from `../node_modules/expo-modules-core`)
   - FBLazyVector (from `../node_modules/react-native/Libraries/FBLazyVector`)
@@ -1813,8 +1819,12 @@ EXTERNAL SOURCES:
     :podspec: "../node_modules/react-native/third-party-podspecs/DoubleConversion.podspec"
   dr-pogodin-react-native-fs:
     :path: "../node_modules/@dr.pogodin/react-native-fs"
+  EXConstants:
+    :path: "../node_modules/expo-constants/ios"
   Expo:
     :path: "../node_modules/expo"
+  ExpoAsset:
+    :path: "../node_modules/expo-asset/ios"
   ExpoFileSystem:
     :path: "../node_modules/expo-file-system/ios"
   ExpoModulesCore:
@@ -1953,11 +1963,13 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   boost: 1dca942403ed9342f98334bf4c3621f011aa7946
-  CMediaCache: cab5a4db46759929cc142ee109c1d544ce04bfd3
+  CMediaCache: 536bc9cc8d4cb4848beca4636ede8c6188301c35
   DemoPlugins: a41cb7b2ca67042d487df378d749c72eab1ae14b
   DoubleConversion: f16ae600a246532c4020132d54af21d0ddb2a385
   dr-pogodin-react-native-fs: 2667f4c21fd0a1013400555945f336baae6f7f1d
+  EXConstants: fcfc75800824ac2d5c592b5bc74130bad17b146b
   Expo: 4bb70893882e6382b41d1e910d7226c6a1b85f0a
+  ExpoAsset: 48386d40d53a8c1738929b3ed509bcad595b5516
   ExpoFileSystem: 42d363d3b96f9afab980dcef60d5657a4443c655
   ExpoModulesCore: 98297c2cc7977c43740a2e52d850d94ac8dbf176
   FBLazyVector: ca8044c9df513671c85167838b4188791b6f37e1
@@ -1965,7 +1977,7 @@ SPEC CHECKSUMS:
   glog: 08b301085f15bcbb6ff8632a8ebaf239aae04e6a
   hermes-engine: eb4a80f6bf578536c58a44198ec93a30f6e69218
   media-cache-react-native: 5436a70a54f120fe0771047ea86e02a61514fdaf
-  MediaCacheKit: c363518dcf8b6562fd1e7a1223ced1cf35b98ba7
+  MediaCacheKit: 60e0304f2d37bf61bb328fb87e6d138edca60257
   RCT-Folly: 84578c8756030547307e4572ab1947de1685c599
   RCTDeprecation: 7691283dd69fed46f6653d376de6fa83aaad774c
   RCTRequired: eac044a04629288f272ee6706e31f81f3a2b4bfe
