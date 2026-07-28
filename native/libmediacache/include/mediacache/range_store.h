@@ -244,6 +244,23 @@ public:
 
     void deleteAll(const std::string& key);
     void deleteAllData();  // wipes every key's data from disk + memory
+
+    /**
+     * Drop every byte and all coverage for `key` while keeping its physical
+     * identity — filename and segment mode — so an in-flight transfer keeps
+     * writing to the same object.
+     *
+     * A whole-asset download pwrites over the live object from offset 0, and
+     * `RangeMap` coverage only ever unions, so without a reset first: a
+     * replacement shorter than the cached copy leaves the old tail in place, and
+     * one that dies part-way leaves a prefix of the new asset spliced onto the
+     * tail of the old — in both cases with coverage still claiming a complete
+     * file. This is the no-staging answer to that (design doc §6.1); the
+     * DownloadManager calls it on the first body byte of a whole-asset transfer.
+     * Ranged transfers must never call it — accumulating coverage is the point.
+     */
+    void resetKey(const std::string& key);
+
     void deleteRange(const std::string& key, int64_t start, int64_t end);
 
     void persistIndex(const std::string& key);

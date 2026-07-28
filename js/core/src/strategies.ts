@@ -767,6 +767,16 @@ async function doFetchAndStoreLeader(
       )
     : null;
 
+  // Discard a staged native download (error body or stale bytes). The live
+  // cache file at `key` is never touched — only the `.part` sibling. Declared
+  // out here so the catch below can reach it: an abort or a dropped socket
+  // strands a staging file too, and nothing else ever comes back for it.
+  const discardStaging = async (): Promise<void> => {
+    if (!useNativeDownload) return;
+    await safeDelete(ctx, stagingKey);
+    nativePersistedSize = null;
+  };
+
   let response: Response;
   const fetchStart = performance.now();
   try {
@@ -795,14 +805,6 @@ async function doFetchAndStoreLeader(
         onProgress: progress?.onProgress,
         credentials,
       });
-    };
-
-    // Discard a staged native download (error body or stale bytes). The live
-    // cache file at `key` is never touched — only the `.part` sibling.
-    const discardStaging = async (): Promise<void> => {
-      if (!useNativeDownload) return;
-      await safeDelete(ctx, stagingKey);
-      nativePersistedSize = null;
     };
 
     const doFetch = async (): Promise<Response> => {
@@ -864,6 +866,10 @@ async function doFetchAndStoreLeader(
     }
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
+    // Whatever reached the staging file is a truncated copy of the asset that
+    // nothing resumes from, and it is keyed where no metadata row points at it,
+    // so leaving it behind is a file that never gets read and never gets swept.
+    await discardStaging();
     ctx.emitter.emit({
       type: "downloadFailed",
       timestamp: Date.now(),

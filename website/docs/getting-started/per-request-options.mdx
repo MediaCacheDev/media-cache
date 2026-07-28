@@ -42,7 +42,6 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   // ── Queue & lifecycle ─────────────────────────────────────────────
   priority: "normal",                                  // "high" | "normal" | "low" | "background"
   signal: undefined,                                   // AbortSignal — cancels download (and pending retries)
-  onCancel: "discard",                                 // "discard" | "keep" partial bytes
 
   // Progress is observed via `handle.on("downloadProgress", ...)` — see
   // "Per-handle events" below. This avoids paying for progress when nobody

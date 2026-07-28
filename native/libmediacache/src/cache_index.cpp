@@ -14,6 +14,22 @@
 
 namespace mediacache {
 
+bool isCompositeEntry(const CacheEntry& entry) {
+    return !entry.chunkType.empty() || !entry.chunks.empty() ||
+           !entry.parentKey.empty();
+}
+
+bool isProvisionalEntry(const CacheEntry& entry) {
+    // All three have to hold. A `put` from a local file has no URL either, but
+    // it lands complete and sized, so the conjunction leaves it alone.
+    return entry.url.empty() && !entry.complete && entry.totalSize <= 0;
+}
+
+bool isKnownIncomplete(const CacheEntry& entry, int64_t cachedBytes) {
+    if (isCompositeEntry(entry)) return false;
+    return entry.totalSize > 0 && cachedBytes < entry.totalSize;
+}
+
 namespace {
 
 static const char* backoffToString(BackoffStrategy b) {

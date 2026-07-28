@@ -104,7 +104,6 @@ function perItemCtx(platform: string) {
       perItemHttpRetryMode: "override",
       perItemTransportRetryMode: "override",
       perItemMethod: "post",
-      perItemOnCancel: "keep",
       perItemRange: "bytes",
       perItemNaming: "uuid",
       perItemCredentials: "include",
@@ -122,16 +121,16 @@ function perItemCtx(platform: string) {
 
 const PER_ITEM_EXPECT: Record<string, { has: RegExp[]; hasNot: RegExp[] }> = {
   vanilla: {
-    has: [/retry: \{/, /enabled: true/, /maxRetries: 5/, /enabled: false/, /fromByte: 0/, /method: "POST"/, /onCancel: "keep"/, /naming: "uuid"/, /filename: "custom\.bin"/],
+    has: [/retry: \{/, /enabled: true/, /maxRetries: 5/, /enabled: false/, /fromByte: 0/, /method: "POST"/, /naming: "uuid"/, /filename: "custom\.bin"/],
     hasNot: [],
   },
   "react-native": {
     has: [/retry: \{/, /range: \{ start: 0/],
-    hasNot: [/naming:/, /credentials:/, /filename:/, /method:/, /onCancel:/],
+    hasNot: [/naming:/, /credentials:/, /filename:/, /method:/],
   },
   ionic: {
     has: [/retry: \{/, /range: \{ start: 0/],
-    hasNot: [/naming:/, /credentials:/, /method:/, /onCancel:/],
+    hasNot: [/naming:/, /credentials:/, /method:/],
   },
   flutter: {
     has: [/retry: RetryConfig\(/, /HttpRetryConfig\(/, /TransportRetryConfig\(/, /ByteRange\(start: 0/],
@@ -147,7 +146,7 @@ const PER_ITEM_EXPECT: Record<string, { has: RegExp[]; hasNot: RegExp[] }> = {
   },
   "desktop-cpp": {
     has: [/retry_config_json/, /"maxRetries": 5/, /opts\.range_start = 0/, /opts\.naming = "uuid"/, /opts\.credentials = "include"/, /opts\.priority = 1/],
-    hasNot: [/method/, /onCancel/],
+    hasNot: [/method/],
   },
 };
 
@@ -186,14 +185,17 @@ function defaultCtx(platform: string) {
   };
 }
 
-const FULL_VIEW_RETRY: Record<string, RegExp> = {
-  vanilla: /retry: \{[\s\S]*http: \{[\s\S]*maxRetries: 3[\s\S]*transport: \{[\s\S]*backoffJitter/,
-  "react-native": /retry: \{[\s\S]*http: \{[\s\S]*maxRetries: 3[\s\S]*transport: \{/,
-  ionic: /retry: \{[\s\S]*http: \{[\s\S]*maxRetries: 3[\s\S]*transport: \{/,
-  flutter: /retry: RetryConfig\([\s\S]*HttpRetryConfig\([\s\S]*maxRetries: 3[\s\S]*TransportRetryConfig\(/,
-  ios: /retry: RetryConfig\([\s\S]*HttpRetryConfig\([\s\S]*maxRetries: 3[\s\S]*TransportRetryConfig\(/,
-  android: /retry = RetryConfig\([\s\S]*HttpRetryConfig\([\s\S]*maxRetries = 3[\s\S]*TransportRetryConfig\(/,
-  "desktop-cpp": /retry_config_json[\s\S]*"http"[\s\S]*"maxRetries": 3[\s\S]*"transport"/,
+// Both lanes and the shared default have to appear; which lane the generator
+// prints first is presentation, not contract, so these are matched
+// independently rather than as one ordered pattern.
+const FULL_VIEW_RETRY: Record<string, RegExp[]> = {
+  vanilla: [/retry: \{/, /http: \{/, /transport: \{/, /maxRetries: 3/, /backoffJitter/],
+  "react-native": [/retry: \{/, /http: \{/, /transport: \{/, /maxRetries: 3/],
+  ionic: [/retry: \{/, /http: \{/, /transport: \{/, /maxRetries: 3/],
+  flutter: [/retry: RetryConfig\(/, /HttpRetryConfig\(/, /TransportRetryConfig\(/, /maxRetries: 3/],
+  ios: [/retry: RetryConfig\(/, /HttpRetryConfig\(/, /TransportRetryConfig\(/, /maxRetries: 3/],
+  android: [/retry = RetryConfig\(/, /HttpRetryConfig\(/, /TransportRetryConfig\(/, /maxRetries = 3/],
+  "desktop-cpp": [/retry_config_json/, /"http"/, /"transport"/, /"maxRetries": 3/],
 };
 
 const FULL_VIEW_INDEX: Record<string, RegExp> = {
@@ -213,8 +215,11 @@ for (const platform of Object.keys(FULL_VIEW_RETRY)) {
     console.error(`✗ full-view ${platform}: minimal mode leaked a retry block at all-defaults`);
     failures++;
   }
-  if (!FULL_VIEW_RETRY[platform].test(full.init)) {
-    console.error(`✗ full-view ${platform}: verbose init missing the full retry block`);
+  const missingRetry = FULL_VIEW_RETRY[platform].filter((re) => !re.test(full.init));
+  if (missingRetry.length > 0) {
+    console.error(
+      `✗ full-view ${platform}: verbose init missing from the retry block: ${missingRetry.join(", ")}`,
+    );
     failures++;
   }
   if (!FULL_VIEW_INDEX[platform].test(full.init)) {

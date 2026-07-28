@@ -158,7 +158,6 @@ export type {
   HttpMethod,
   NamingStrategy,
   InvalidationMode,
-  CancelBehaviour,
   Fetcher,
   FetcherInit,
   CacheEntry,

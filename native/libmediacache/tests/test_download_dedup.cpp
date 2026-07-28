@@ -134,7 +134,13 @@ TEST_F(DownloadDedupTest, DifferentKeys_NoDedupe) {
     EXPECT_EQ(mockHttp->getRequestCount(url2), 1);
 }
 
-TEST_F(DownloadDedupTest, PartialCancel_DoesNotAbort) {
+// Cancellation is keyed, not refcounted: `cancel(key)` sets `cancelled_[key]`
+// unconditionally, so one subscriber's cancel ends the shared download for all
+// of them. Whatever the outcome, every registered completion callback still has
+// to fire exactly once — that fan-out through `inFlight_` is what wakes a leader
+// parked in `future.get()`, and orphaning those callbacks is what once turned a
+// `handle.cancel()` into an indefinite teardown hang (`download_manager.cpp:817`).
+TEST_F(DownloadDedupTest, CancelReachesEverySubscriberExactlyOnce) {
     std::string url = "https://example.com/partial_cancel.mp4";
     std::string key = "cancel-key";
     setMockResponse(url, {1, 2, 3, 4, 5, 6, 7, 8});
@@ -145,43 +151,57 @@ TEST_F(DownloadDedupTest, PartialCancel_DoesNotAbort) {
     req.key = key;
     req.url = url;
 
-    // First subscriber
     manager->enqueue(req, nullptr,
-        [&](const DownloadResult& r) { completionCount.fetch_add(1); });
-    // Second subscriber
+        [&](const DownloadResult&) { completionCount.fetch_add(1); });
     manager->enqueue(req, nullptr,
-        [&](const DownloadResult& r) { completionCount.fetch_add(1); });
+        [&](const DownloadResult&) { completionCount.fetch_add(1); });
 
-    // Cancel once — should decrement subscriber count but not abort
+    // The second cancel is a no-op, not a second decrement — there is no count
+    // to decrement.
+    manager->cancel(key);
     manager->cancel(key);
 
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
-    // The second subscriber should still get a result (the download continues)
-    EXPECT_GE(completionCount.load(), 1);
+    EXPECT_EQ(completionCount.load(), 2);
 }
 
-TEST_F(DownloadDedupTest, AllCancel_AbortsDownload) {
+// The same rule seen on the wire rather than in the callbacks: a transfer big
+// enough to still be streaming when the cancel lands stops for both
+// subscribers, and both are told why.
+TEST_F(DownloadDedupTest, OneSubscribersCancelStopsTheDownloadForAll) {
     std::string url = "https://example.com/full_cancel.mp4";
     std::string key = "full-cancel-key";
-    setMockResponse(url, {1, 2, 3});
+    setMockResponse(url, std::vector<uint8_t>(32 * 1024 * 1024, 0xAB));
+
+    std::mutex resultsMutex;
+    std::vector<DownloadResult> results;
+    auto record = [&](const DownloadResult& r) {
+        std::lock_guard<std::mutex> lock(resultsMutex);
+        results.push_back(r);
+    };
 
     DownloadRequest req;
     req.key = key;
     req.url = url;
 
-    // Two subscribers
-    manager->enqueue(req, nullptr, nullptr);
-    manager->enqueue(req, nullptr, nullptr);
+    manager->enqueue(req, nullptr, record);
+    manager->enqueue(req, nullptr, record);
 
-    // Cancel both
-    manager->cancel(key);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
     manager->cancel(key);
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
 
-    // After both cancel, the download should be aborted
-    // (request may or may not have completed already depending on timing)
+    std::lock_guard<std::mutex> lock(resultsMutex);
+    ASSERT_EQ(results.size(), 2u);
+    if (results[0].success) {
+        GTEST_SKIP() << "download completed before the cancel landed";
+    }
+    for (const auto& r : results) {
+        EXPECT_FALSE(r.success);
+        EXPECT_EQ(r.errorMessage, "Cancelled");
+    }
 }
 
 TEST_F(DownloadDedupTest, SequentialSameKey_SecondIsNewRequest) {

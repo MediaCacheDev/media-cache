@@ -326,7 +326,7 @@ static void applyCacheWillWrite(CachePluginRegistry* plugins, const std::string&
     plugins->runCacheWillWrite(ctx, filePath);
 }
 
-bool StrategyEngine::hasCachedDataOrSelfHeal(const std::string& key, const CacheEntry& entry) {
+bool StrategyEngine::canServeCachedOrSelfHeal(const std::string& key, const CacheEntry& entry) {
     int64_t bytes = store_.getCachedBytes(key);
     if (bytes == 0) {
         // Cold coverage after a restart: hydrate this key's range manifest from
@@ -334,6 +334,21 @@ bool StrategyEngine::hasCachedDataOrSelfHeal(const std::string& key, const Cache
         // entry whose coverage simply isn't in memory yet as a miss/phantom).
         store_.loadIndex(key);
         bytes = store_.getCachedBytes(key);
+    }
+
+    // Bytes are not the asset. Coverage counts what arrived, and a whole-asset
+    // get needs all of it: a partial range warm, and (before the discard on the
+    // fetch path) an interrupted download, both leave a row holding bytes that
+    // `assembleFile` will refuse to assemble — which reached the caller as
+    // fromCache=true with an empty URI, on every call, forever. A provisional
+    // row is coverage with no entry behind it at all. Neither is a hit; both
+    // keep their bytes and fall through to the network
+    // (docs/partial-bytes-cancellation-and-coverage.md §4).
+    if (isProvisionalEntry(entry) || isKnownIncomplete(entry, bytes)) {
+        MC_DEBUG(log_, MC_LOG_EVENT_CACHE_MISS, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                 log::i64(MC_LOG_FIELD_BYTES, bytes),
+                 log::reason(isProvisionalEntry(entry) ? "provisional-entry" : "incomplete-entry"));
+        return false;
     }
 
     // `hasPhysicalData` is a pure physical probe: true when the blob is present
@@ -349,8 +364,7 @@ bool StrategyEngine::hasCachedDataOrSelfHeal(const std::string& key, const Cache
     // phantom (coverage still claims bytes) and the coverage-lost+blob-gone case.
     // Composite parents, fresh empty placeholders, and any unverifiable backend
     // are left intact — never delete recoverable data.
-    const bool composite = !entry.chunkType.empty() || !entry.chunks.empty() ||
-                           !entry.parentKey.empty();
+    const bool composite = isCompositeEntry(entry);
     const bool claimsData = entry.cachedBytes > 0 || entry.complete;
     if (!physical && !composite && claimsData) {
         // Debug, not warn, on purpose: an OS-driven purge of the cache
@@ -417,7 +431,7 @@ std::optional<GetResult> StrategyEngine::tryServeStaleOnError(const std::string&
     auto entry = index_.get(key);
     if (!entry.has_value()) return std::nullopt;
     if (isExpired(*entry) && !staleIfErrorAllows(*entry, opts)) return std::nullopt;
-    if (!hasCachedDataOrSelfHeal(key, *entry)) return std::nullopt;
+    if (!canServeCachedOrSelfHeal(key, *entry)) return std::nullopt;
 
     eviction_.touch(key);
     applyRequestDefaultsToEntry(*entry, opts);
@@ -458,7 +472,7 @@ GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::s
                                             const GetOptions& opts) {
     const auto startedAt = std::chrono::steady_clock::now();
     auto entry = index_.get(key);
-    if (entry.has_value() && !entry->stale && !isExpired(*entry) && hasCachedDataOrSelfHeal(key, *entry)) {
+    if (entry.has_value() && !entry->stale && !isExpired(*entry) && canServeCachedOrSelfHeal(key, *entry)) {
         eviction_.touch(key);
         // Write call-time options into entry.requestDefaults (last-wins).
         applyRequestDefaultsToEntry(*entry, opts);
@@ -507,7 +521,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
                                      const GetOptions& opts) {
     const auto startedAt = std::chrono::steady_clock::now();
     auto entry = index_.get(key);
-    if (entry.has_value() && hasCachedDataOrSelfHeal(key, *entry)) {
+    if (entry.has_value() && canServeCachedOrSelfHeal(key, *entry)) {
         bool expired = isExpired(*entry);
         bool requiresRevalidation = entry->stale;
 
@@ -677,7 +691,7 @@ GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::st
                                            const GetOptions& opts) {
     const auto startedAt = std::chrono::steady_clock::now();
     auto entry = index_.get(key);
-    if (entry.has_value() && !isExpired(*entry) && hasCachedDataOrSelfHeal(key, *entry)) {
+    if (entry.has_value() && !isExpired(*entry) && canServeCachedOrSelfHeal(key, *entry)) {
         eviction_.touch(key);
         applyRequestDefaultsToEntry(*entry, opts);
         index_.put(*entry);
@@ -941,6 +955,24 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     }
 
     if (!dr.success) {
+        // Bytes landed and the transfer then failed or was cancelled. This is a
+        // whole-asset fetch, so what is on disk is a truncated copy of the *new*
+        // asset (the attempt reset the object before its first byte) and nothing
+        // resumes from it — a retry restarts at zero. Leaving it behind is what
+        // turned a cancel into a key that reported a hit and served an empty URI
+        // for the rest of the process's life. Drop the bytes and the row
+        // together.
+        //
+        // A fetch that never got a byte — 403, 500, DNS, offline — takes none of
+        // this: the previous copy is untouched, which is exactly what
+        // stale-if-error goes on to serve below.
+        if (dr.bytesDownloaded > 0) {
+            MC_DEBUG(log_, MC_LOG_EVENT_CACHE_STORE_SKIPPED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                     log::i64(MC_LOG_FIELD_BYTES, dr.bytesDownloaded),
+                     log::reason("partial-discarded"));
+            store_.deleteAll(key);
+            index_.remove(key);
+        }
         if (events_) {
             CacheEvent ev{};
             ev.type = EventType::DownloadFailed;

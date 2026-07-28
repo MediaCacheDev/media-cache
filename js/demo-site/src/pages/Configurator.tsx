@@ -2041,17 +2041,17 @@ const PER_ITEM_BODY_OPTION: TextOption = {
  *
  * - Web JS core (`CacheRequestOptions`): the full surface.
  * - C ABI (`mc_get_options_t`): identity bucket (credentials / naming /
- *   filename) exists; method/body/onCancel do not.
+ *   filename) exists; method/body do not.
  * - Swift / Kotlin / RN / Flutter / Capacitor `GetOptions`: neither bucket.
  *
  * `version` is its own bucket: a change-detection re-render stamp valid on
  * `get()` on EVERY binding (web, RN, Flutter, Capacitor, iOS, Android, C ABI).
  */
-function perItemCaps(platform: string): { identity: boolean; version: boolean; methodBody: boolean; onCancel: boolean } {
+function perItemCaps(platform: string): { identity: boolean; version: boolean; methodBody: boolean } {
   const webJs = ["react", "vue", "angular", "svelte", "solid", "preact", "vanilla"].includes(platform);
-  if (webJs) return { identity: true, version: true, methodBody: true, onCancel: true };
-  if (platform === "desktop-cpp") return { identity: true, version: true, methodBody: false, onCancel: false };
-  return { identity: false, version: true, methodBody: false, onCancel: false };
+  if (webJs) return { identity: true, version: true, methodBody: true };
+  if (platform === "desktop-cpp") return { identity: true, version: true, methodBody: false };
+  return { identity: false, version: true, methodBody: false };
 }
 
 const PER_ITEM_METHOD: FeatureSection = {
@@ -2066,19 +2066,6 @@ const PER_ITEM_METHOD: FeatureSection = {
     { id: "put", label: "PUT", description: "PUT with an optional body." },
     { id: "patch", label: "PATCH", description: "PATCH with an optional body." },
     { id: "head", label: "HEAD", description: "Headers only - useful for existence / revalidation probes." },
-  ],
-};
-
-const PER_ITEM_ONCANCEL: FeatureSection = {
-  id: "perItemOnCancel",
-  label: "On Cancel",
-  icon: "\uD83E\uDDF9",
-  mode: "one",
-  description: "What happens to partially-downloaded bytes when this request is cancelled (JS core only)",
-  choices: [
-    { id: "inherit", label: "Inherit Default", isDefault: true, description: "Use the runtime default (discard)." },
-    { id: "discard", label: "Discard", description: "Throw away partial bytes on cancel (explicit default)." },
-    { id: "keep", label: "Keep", description: "Keep partial bytes - a later request resumes from what's cached." },
   ],
 };
 
@@ -3481,8 +3468,6 @@ interface PerItemValues {
   method?: string;
   /** Request body for POST/PUT/PATCH (JS core only). */
   body?: string;
-  /** Cancel behaviour override (JS core only). undefined = inherit. */
-  onCancel?: string;
   /** Partial-fetch window. kind "none" = whole resource. */
   range: { kind: "none" | "bytes" | "seconds"; from: number; to: number };
 }
@@ -3518,10 +3503,6 @@ function resolvePerItem(ctx: ConfigContext): PerItemValues {
       return m && m !== "default" ? m.toUpperCase() : undefined;
     })(),
     body: getText(ctx, "perItemBody"),
-    onCancel: (() => {
-      const c = ctx.singleSelections.perItemOnCancel;
-      return c && c !== "inherit" ? c : undefined;
-    })(),
     range: (() => {
       const kind = (ctx.singleSelections.perItemRange ?? "none") as "none" | "bytes" | "seconds";
       if (kind === "bytes") {
@@ -3944,9 +3925,6 @@ ${opts.join("\n").replace(/^/gm, "  ")}
     opts.push(`  method: "${v.method}", // the response body is what gets cached`);
     if (v.body && v.method !== "HEAD") opts.push(`  body: ${JSON.stringify(v.body)},`);
   }
-  if (caps.onCancel && v.onCancel) {
-    opts.push(`  onCancel: "${v.onCancel}", // ${v.onCancel === "keep" ? "keep partial bytes - a later request resumes from them" : "throw partial bytes away on cancel"}`);
-  }
   if (v.ignoreHeaders) opts.push(`  ignoreServerHeaders: true,`);
   if (v.includeQS !== undefined) opts.push(`  includeQueryString: ${v.includeQS},`);
   if (v.pinned) opts.push(`  pinned: true, // protect from eviction & proactive sweeps`);
@@ -3985,7 +3963,6 @@ ${opts.join("\n").replace(/^/gm, "  ")}
     if (!v.priority) opts.push(jsHint(`priority: "normal",                 // default - scheduler decides`));
     if (caps.identity && !v.credentials) opts.push(jsHint(`credentials: "same-origin",         // default - platform default`));
     if (caps.methodBody && !v.method) opts.push(jsHint(`method: "GET",                      // default (+ body: for POST/PUT/PATCH)`));
-    if (caps.onCancel && !v.onCancel) opts.push(jsHint(`onCancel: "discard",                // default - drop partial bytes on cancel ("keep" resumes)`));
     if (!v.ignoreHeaders) opts.push(jsHint(`ignoreServerHeaders: false,         // default`));
     if (v.includeQS === undefined) opts.push(jsHint(`includeQueryString: true,           // default`));
     if (!v.pinned) opts.push(jsHint(`pinned: false,                      // default - evictable`));
@@ -6886,7 +6863,6 @@ export function buildDefaultSingleSelections(): Record<string, string> {
     PER_ITEM_PRIORITY,
     PER_ITEM_CREDENTIALS,
     PER_ITEM_METHOD,
-    PER_ITEM_ONCANCEL,
     PER_ITEM_RANGE,
   ]) {
     const def = s.choices.find((c) => c.isDefault);
@@ -7255,7 +7231,6 @@ export function ConfiguratorPage() {
           perItemIncludeQueryString: "(includeQueryString|include_query_string)",
           perItemMethod: "(method[: =])",
           perItemBody: "(body[: =])",
-          perItemOnCancel: "(onCancel)",
           perItemRange: "(range[: =]|rangeSeconds|range_start|range_from_sec)",
           perItemRangeFromByte: "(fromByte|range_start|ByteRange|range: )",
           perItemRangeToByte: "(toByte|range_end|ByteRange|range: )",
@@ -7519,7 +7494,7 @@ export function ConfiguratorPage() {
   );
 
   // Per-item fields that only exist on some bindings (identity bucket,
-  // method/body, onCancel) gate their UI on the selected stack.
+  // method/body) gate their UI on the selected stack.
   const itemCaps = perItemCaps(platform);
 
   return (
@@ -8543,15 +8518,6 @@ export function ConfiguratorPage() {
                 </div>
               )}
             </>
-          )}
-
-          {/* Cancel behaviour - JS core only */}
-          {itemCaps.onCancel && (
-            <PillPicker
-              section={PER_ITEM_ONCANCEL}
-              selected={singleSelections.perItemOnCancel ?? "inherit"}
-              onSelect={(id) => handleSingleSelect("perItemOnCancel", id)}
-            />
           )}
 
           {/* Range (partial fetch) - every binding */}

@@ -457,6 +457,24 @@ own mechanism for delivering the cancelled completion to the parked leader:
 | worker **between attempts** (backoff / reconnect wait) | `retryCv_` / connectivity waiter wake-up, then the per-iteration gate fires the cancelled completion |
 | request **on the wire** | the platform HTTP layer retains its own handle per request (OkHttp `Call`, `NSURLSessionTask`) and cancels it directly, aborting the transfer in any phase — waiting for headers or mid body-stream |
 
+**What happens to the bytes that already landed** depends on what was being
+fetched, and the rule is the same on both cores:
+
+- A **whole-asset** `get()` — the ordinary case — either produces the whole
+  asset or produces nothing. Its bytes are written straight over the key's
+  file, so a partial transfer is a truncated copy that no later request resumes
+  from; it is discarded along with any index row created for it. A cancelled
+  key is a clean miss, not an entry that looks cached and serves an empty
+  result.
+- A **ranged** fetch, a streaming session, or `prefetchStream` keeps every range
+  it completed. That is the point of them: a later session for the same key
+  resumes from the cached head instead of starting over, which is what makes
+  scrubbing and idle-cancel cheap.
+
+A cancel that lands before the first body byte — while queued, in backoff, or
+waiting on headers — never touches the cache, so an entry that was already
+cached stays exactly as it was.
+
 ### Disposal & teardown
 
 Because a blocking `get` parks a caller thread deep in native code, disposal
@@ -2621,7 +2639,6 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   // ── Queue & lifecycle ─────────────────────────────────────────────
   priority: "normal",                                  // "high" | "normal" | "low" | "background"
   signal: undefined,                                   // AbortSignal — cancels download (and pending retries)
-  onCancel: "discard",                                 // "discard" | "keep" partial bytes
 
   // Progress is observed via `handle.on("downloadProgress", ...)` — see
   // "Per-handle events" below. This avoids paying for progress when nobody

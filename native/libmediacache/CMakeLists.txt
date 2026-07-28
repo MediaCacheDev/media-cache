@@ -254,6 +254,7 @@ if(MC_BUILD_TESTS)
         tests/test_put.cpp
         tests/test_download_progress.cpp
         tests/test_download_status_gate.cpp
+        tests/test_partial_discard.cpp
         tests/test_adapters.cpp
         tests/test_config_json.cpp
         tests/test_logging.cpp

@@ -162,6 +162,12 @@ void DownloadManager::emitRetryEvent(const RetryEvent& ev) {
 }
 
 void DownloadManager::executeDownload(QueueEntry entry) {
+    // Bytes sitting in the store from the most recent attempt. Carried into the
+    // cancelled result so the caller can tell whether there is anything to clean
+    // up — a cancel during the backoff between attempts happens after bytes have
+    // already landed, and reporting zero there would strand them.
+    int64_t bytesLanded = 0;
+
     auto fireCancelled = [&]() {
         // Surface the cancellation as a first-class event (parity across cores):
         // gated on a live listener, snapshot the emitter under the lock.
@@ -183,6 +189,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             DownloadResult result;
             result.key = entry.request.key;
             result.errorMessage = "Cancelled";
+            result.bytesDownloaded = bytesLanded;
             entry.onComplete(result);
         }
     };
@@ -286,6 +293,9 @@ void DownloadManager::executeDownload(QueueEntry entry) {
 
         DownloadResult dr = executeSingleAttempt(entry);
         lastResult = dr;
+        // Not a running total: a whole-asset attempt resets the object before
+        // its first byte, so what is on disk is whatever this attempt wrote.
+        bytesLanded = dr.bytesDownloaded;
 
         if (dr.success) {
             if (entry.onProgress) {
@@ -503,6 +513,11 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     }
 
     int64_t writeOffset = (entry.request.rangeStart >= 0) ? entry.request.rangeStart : 0;
+    // A whole-asset transfer replaces the key's contents; a ranged one adds to
+    // them. Everything downstream that differs between the two — the reset
+    // below, whether coverage is worth persisting on a failure — keys off this.
+    const bool wholeAsset = entry.request.rangeStart < 0;
+    std::atomic<bool> didReset{false};
     std::atomic<int64_t> totalReceived{0};
     std::atomic<bool> wasCancelled{false};
     std::atomic<bool> earlyTotalFired{false};
@@ -533,6 +548,14 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
             // Non-2xx (error body / 304): do not write it to the store, index,
             // or tee. The existing cached bytes + range index stay untouched.
             if (!writable.load()) return;
+
+            // First body byte of a replacement: drop what the key held before
+            // overwriting it. Deferred to here rather than done up-front so a
+            // 403/500/304 — which never reaches this line — leaves the cached
+            // copy intact for stale-if-error to serve.
+            if (wholeAsset && !didReset.exchange(true)) {
+                store_.resetKey(entry.request.key);
+            }
 
             int64_t chunkOffset = writeOffset + totalReceived.load();
             store_.writeRange(entry.request.key, chunkOffset, data, length);
@@ -613,6 +636,10 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 std::lock_guard<std::mutex> lock(mutex_);
                 cancelled_.erase(entry.request.key);
                 finalResult.errorMessage = "Cancelled";
+                // How far it got, same as the body-failure case reports it. The
+                // strategy engine needs it to know whether a whole-asset cancel
+                // left a truncated object to clean up.
+                finalResult.bytesDownloaded = totalReceived.load();
                 return;
             }
 
@@ -645,8 +672,11 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 // connection dropped mid-transfer, a read that threw. Reporting
                 // success here hands the caller a short file and tells it the
                 // download finished, which is the one thing a cache must never
-                // do. The bytes that did land stay in the store (coverage
-                // already records them), so a retry resumes rather than repeats.
+                // do. For a ranged transfer the bytes that did land stay in the
+                // store and coverage records them, so the next request gap-fills
+                // instead of repeating. For a whole-asset transfer they are a
+                // truncated copy that nothing resumes from, and the strategy
+                // engine discards them.
                 //
                 // Deliberately keyed on the error string rather than comparing
                 // bytesDownloaded against Content-Length: transparent
@@ -690,10 +720,14 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     // Streamed-coverage durability: the per-chunk writeRange() above only
     // updates the in-memory RangeMap — nothing on the streaming path persisted
     // it, so warmed/streamed bytes silently vanished from the index on process
-    // restart (V8.12). Persist once per attempt (success, failure, or cancel)
-    // whenever bytes actually landed; the ranged-get path's own persistIndex
-    // then becomes a no-op re-save.
-    if (totalReceived.load() > 0) {
+    // restart (V8.12). Persist once per attempt whenever bytes actually landed;
+    // the ranged-get path's own persistIndex then becomes a no-op re-save.
+    //
+    // A whole-asset attempt only persists when it succeeded. Its failed bytes
+    // are about to be discarded, and persisting first would upsert the very
+    // provisional row that used to make a cancelled key look cached forever
+    // (docs/partial-bytes-cancellation-and-coverage.md §4).
+    if (totalReceived.load() > 0 && (!wholeAsset || finalResult.success)) {
         store_.persistIndex(entry.request.key);
     }
 

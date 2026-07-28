@@ -237,9 +237,6 @@ export type VideoStorageMode = "chunked" | "segmented" | "sparse";
 /** Invalidation mode — soft marks stale, hard deletes immediately. */
 export type InvalidationMode = "soft" | "hard";
 
-/** What to do with partial downloads when cancelled. */
-export type CancelBehaviour = "discard" | "keep";
-
 /** Network fetcher function signature — pluggable networking. */
 /**
  * Init bag passed to a {@link Fetcher}. Extends the standard `RequestInit`
@@ -1002,7 +999,6 @@ export interface CacheRequestOptions {
    * {@link MediaCacheConfig.staleIfError}. `true`/`false`/seconds window.
    */
   staleIfError?: boolean | number;
-  onCancel?: CancelBehaviour;
   retry?: RetryConfig;
   resolveSignedUrl?: SignedUrlResolver;
   /** Include query-string parameters in the cache key for this request. Overrides global config. */
@@ -1925,7 +1921,7 @@ export interface MediaCache {
    * `naming`, `filename`, `tags`, `pinned`, `version`, `ttl`) is stored on
    * the entry as request defaults and replayed on every later refetch via
    * the 3-tier resolver (call > entry > cache config). Fetch-time-only
-   * fields (`method`, `body`, `onCancel`, `resolveSignedUrl`) are silently
+   * fields (`method`, `body`, `resolveSignedUrl`) are silently
    * ignored at put-time. Note: `resolveSignedUrl` is a function reference
    * and never persists — set it once on `MediaCacheConfig.resolveSignedUrl`
    * for refetches that need fresh signed URLs to survive app restarts.

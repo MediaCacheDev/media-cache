@@ -185,6 +185,38 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     await cache.destroy();
   });
 
+  it("abort mid-download: discards the staging file (nothing comes back for it)", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
+    // The native downloader writes what it got, then the transfer is aborted.
+    // Only the status and length paths used to clean up after themselves, so a
+    // cancel left a `.part` no metadata row points at and no sweep removes.
+    storage.downloadToStorage = async (key: string) => {
+      storage.store.set(key, BODY.slice().buffer);
+      throw Object.assign(new Error("Aborted"), { name: "AbortError" });
+    };
+    const cache = createMediaCache({ storage });
+
+    await expect(cache.get(URL_A)).rejects.toThrow();
+    expect(storage.store.has(`${NK}.part`)).toBe(false);
+    expect(storage.store.has(NK)).toBe(false);
+
+    await cache.destroy();
+  });
+
+  it("transport failure mid-download: discards the staging file", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
+    storage.downloadToStorage = async (key: string) => {
+      storage.store.set(key, BODY.slice(0, 4).buffer);
+      throw new Error("Connection reset by peer");
+    };
+    const cache = createMediaCache({ storage, retry: { transport: { enabled: false } } });
+
+    await expect(cache.get(URL_A)).rejects.toThrow();
+    expect(storage.store.has(`${NK}.part`)).toBe(false);
+
+    await cache.destroy();
+  });
+
   it("commits via move() — never write() — and the staging file is gone afterwards", async () => {
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
     const cache = createMediaCache({ storage });
