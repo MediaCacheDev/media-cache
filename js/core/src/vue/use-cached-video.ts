@@ -5,6 +5,7 @@ import type {
   DownloadHandle,
 } from "../types.js";
 import type { Ref, VueApi } from "./types.js";
+import { isCancellation } from "../errors.js";
 
 export interface UseCachedVideoResult {
   src: Ref<string | null>;
@@ -57,7 +58,7 @@ export function useCachedVideo(
       src.value = result.src;
       loading.value = false;
     }).catch((err: unknown) => {
-      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (isCancellation(err)) return;
       error.value = err instanceof Error ? err : new Error(String(err));
       loading.value = false;
     });

@@ -5,6 +5,7 @@ import type {
   DownloadHandle,
 } from "../types.js";
 import type { PreactHooks } from "./types.js";
+import { isCancellation } from "../errors.js";
 
 export interface UseCachedVideoResult {
   src: string | null;
@@ -54,7 +55,7 @@ export function useCachedVideo(
     h.then((result: CachedMedia) => {
       setState({ src: result.src, loading: false, error: null });
     }).catch((err: unknown) => {
-      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (isCancellation(err)) return;
       setState({
         src: null,
         loading: false,

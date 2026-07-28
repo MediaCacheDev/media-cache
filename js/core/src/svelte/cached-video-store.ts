@@ -5,6 +5,7 @@ import type {
   DownloadHandle,
 } from "../types.js";
 import type { Readable } from "./types.js";
+import { isCancellation } from "../errors.js";
 
 export interface CachedVideoState {
   src: string | null;
@@ -57,7 +58,7 @@ export function createCachedVideoStore(
       notify();
     })
     .catch((err: unknown) => {
-      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (isCancellation(err)) return;
       state = {
         src: null,
         loading: false,

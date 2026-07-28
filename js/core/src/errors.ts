@@ -183,3 +183,36 @@ export function isAbortError(err: unknown): boolean {
     (err instanceof MediaCacheError && err.code === "ABORTED")
   );
 }
+
+/**
+ * True when a request ended because it was withdrawn — the caller called
+ * `cancel()`, or the `AbortSignal` they passed fired. Narrower than
+ * {@link isAbortError}: a timeout is a failure the app should see, not a
+ * withdrawal it asked for.
+ *
+ * Matched by name rather than by class. `DOMException` is a web platform
+ * global, and React Native's engines (Hermes, JSC) do not define it, so
+ * `err instanceof DOMException` there is not a false result but a thrown
+ * `ReferenceError` that replaces the real failure with a mystery.
+ */
+export function isCancellation(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { name?: unknown }).name === "AbortError"
+  );
+}
+
+/**
+ * The error an aborted request rejects with: a `DOMException` where the
+ * platform has one, so `instanceof DOMException` still holds for web callers
+ * who check that way, and a same-named plain `Error` everywhere else.
+ */
+export function createAbortError(message = "Aborted"): Error {
+  if (typeof DOMException === "function") {
+    return new DOMException(message, "AbortError") as unknown as Error;
+  }
+  const err = new Error(message);
+  err.name = "AbortError";
+  return err;
+}

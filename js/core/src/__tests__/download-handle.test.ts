@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createDownloadHandle } from "../download-handle.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import type { CachedMedia, HandleState, StorageAdapter } from "../types.js";
@@ -373,6 +373,54 @@ describe("createDownloadHandle", () => {
     expect(handle.loading).toBe(false);
     expect(handle.status).toBe("cancelled");
     expect(handle.error).toBeNull();
+  });
+
+  // React Native's engines have no `DOMException`, so anything that reaches for
+  // that global while handling a rejection throws a ReferenceError *instead of*
+  // the failure it was inspecting — every download error on the platform then
+  // arrives as "Property 'DOMException' doesn't exist".
+  describe("on a runtime with no DOMException", () => {
+    const platformDOMException = globalThis.DOMException;
+
+    beforeEach(() => {
+      // @ts-expect-error — emulating Hermes/JSC, where the global is absent.
+      delete globalThis.DOMException;
+    });
+
+    afterEach(() => {
+      globalThis.DOMException = platformDOMException;
+    });
+
+    it("reports cancelled on an AbortError that is a plain Error", async () => {
+      const abortError = Object.assign(new Error("cancelled"), { name: "AbortError" });
+
+      const handle = createDownloadHandle({
+        promise: Promise.reject(abortError),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+      });
+
+      await handle.catch(() => {});
+
+      expect(handle.status).toBe("cancelled");
+      expect(handle.error).toBeNull();
+    });
+
+    it("surfaces the real failure rather than a missing-global error", async () => {
+      const failure = new Error("Download interrupted.");
+
+      const handle = createDownloadHandle({
+        promise: Promise.reject(failure),
+        cancel: vi.fn(),
+        setPriority: vi.fn(),
+        immediateSrc: null,
+      });
+
+      await expect(handle).rejects.toThrow("Download interrupted.");
+      expect(handle.status).toBe("error");
+      expect(handle.error).toBe(failure);
+    });
   });
 
   // ─── cancel / setPriority delegation ──────────────────────────

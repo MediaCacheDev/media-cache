@@ -47,7 +47,7 @@ import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js"
 import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.js";
 import { resolveCacheKey } from "./cache-key.js";
 import { attachLog, createLog, logBusEvents, LOG_LEVELS, type Log, type LogLevel } from "./logging/index.js";
-import { asError, ConfigError } from "./errors.js";
+import { asError, ConfigError, createAbortError } from "./errors.js";
 import { MemoryReadCache, createMemoryReadCacheAdapter } from "./memory-read-cache.js";
 import {
   createNamespacedStorageAdapter,
@@ -890,7 +890,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         const coverage = await entryHandle.ranges();
         const gaps = computeGaps(coverage, fromByte, toByte, ignoreCache);
         for (const gap of gaps) {
-          if (outerAbort.signal.aborted) throw new DOMException("Aborted", "AbortError");
+          if (outerAbort.signal.aborted) throw createAbortError();
           const result = await fetchRange(fetchUrl, gap.start, gap.end, fetcher, {
             headers: options.headers,
             credentials: options.credentials,
@@ -1014,7 +1014,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       throw new Error(`cache-only: member "${plan.id}" not cached`);
     }
 
-    if (ctx.signal.aborted) throw new DOMException("Aborted", "AbortError");
+    if (ctx.signal.aborted) throw createAbortError();
 
     let data: ArrayBuffer;
     if (plan.byteRange) {

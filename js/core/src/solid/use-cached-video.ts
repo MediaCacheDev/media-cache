@@ -2,6 +2,7 @@ import { createSignal, createEffect, onCleanup } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { CacheRequestOptions, DownloadHandle } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
+import { isCancellation } from "../errors.js";
 
 export interface CachedVideoState {
   src: string | null;
@@ -69,7 +70,7 @@ export function createCachedVideo(
         setState({ src: result.src, loading: false, error: null, handle });
       })
       .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (isCancellation(err)) return;
         setState({
           src: null,
           loading: false,

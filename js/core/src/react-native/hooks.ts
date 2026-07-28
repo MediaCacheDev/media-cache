@@ -6,6 +6,7 @@ import type {
   BackendCachedMedia,
 } from "./backend.js";
 import type { PlayerAdapter, PlayerAdapterConfig } from "./types.js";
+import { isCancellation } from "../errors.js";
 
 /** The get handle returned by a backend — a cancellable promise. */
 export type BackendGetHandle = Promise<BackendCachedMedia> & {
@@ -87,7 +88,7 @@ export function useCachedVideo(
       });
     }).catch((err: unknown) => {
       if (cancelled) return;
-      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (isCancellation(err)) return;
       setState((prev) => ({
         ...prev,
         loading: false,

@@ -1,5 +1,5 @@
 import { deriveVersion, stampSrc } from "./derive-version.js";
-import { asError } from "./errors.js";
+import { asError, isCancellation } from "./errors.js";
 import { silentLog, type Log } from "./logging/index.js";
 import type {
   CacheEvent,
@@ -408,7 +408,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     },
     (err: unknown) => {
       finished = true;
-      if (err instanceof DOMException && err.name === "AbortError") {
+      if (isCancellation(err)) {
         // Withdrawn, not failed and not empty. `cancel()` below usually got
         // here first; this is the `options.signal` route to the same state.
         updateState({ loading: false, status: "cancelled" });

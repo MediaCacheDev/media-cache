@@ -6,6 +6,7 @@ import type {
 } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 import { isSSR } from "./ssr.js";
+import { isCancellation } from "../errors.js";
 
 export interface UseCachedVideoResult {
   /** Local URI for the video player to consume. */
@@ -71,7 +72,7 @@ export function useCachedVideo(
     h.then((result) => {
       setState({ src: result.src, loading: false, error: null });
     }).catch((err: unknown) => {
-      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (isCancellation(err)) return;
       setState({
         src: null,
         loading: false,
