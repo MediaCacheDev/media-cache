@@ -520,7 +520,7 @@ std::optional<std::vector<uint8_t>> RangeStore::readRange(
             // miss that refetches and then records the same impossible coverage
             // again. Truncating the map to the file's real length is the repair:
             // the refetch now has somewhere to land. Same idea as
-            // StrategyEngine::hasCachedDataOrSelfHeal, one level down.
+            // StrategyEngine::canServeCachedOrSelfHeal, one level down.
             const int64_t fileSize = static_cast<int64_t>(mf->size());
             MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::str(MC_LOG_FIELD_CACHE_KEY, key),
                     log::i64(MC_LOG_FIELD_RANGE_START, start),
@@ -784,6 +784,57 @@ void RangeStore::deleteAll(const std::string& key) {
         indexStore_->erase(key);
     } else {
         std::filesystem::remove(indexPath(key), ec);
+    }
+}
+
+void RangeStore::resetKey(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    hydrateLocked(key);
+
+    // Remove the physical object(s). Segment indices come from the coverage we
+    // are about to clear, so this has to happen first. The sparse remove runs
+    // unconditionally: a file left behind by a crashed process has no coverage
+    // to find it by, and it is exactly the stale tail this call exists to
+    // prevent.
+    int64_t segSize = segmentSizeFor(key);
+    if (segSize > 0) {
+        auto it = indices_.find(key);
+        if (it != indices_.end()) {
+            int64_t lastEnd = 0;
+            for (const auto& r : it->second.getAll()) lastEnd = std::max(lastEnd, r.end);
+            int64_t maxSeg = lastEnd > 0 ? (lastEnd - 1) / segSize : -1;
+            for (int64_t s = 0; s <= maxSeg; ++s) {
+                storageAdapter_->remove(physSegKey(key, s));
+            }
+        }
+    } else {
+        storageAdapter_->remove(key);
+    }
+
+    std::error_code ec;
+    std::filesystem::remove(assembledPath(key), ec);
+
+    int64_t droppedBytes = 0;
+    for (const auto& r : indices_[key].getAll()) droppedBytes += r.end - r.start;
+    const bool hadCoverage = !indices_[key].empty();
+    // Assign rather than erase: an empty-but-present map is what stops
+    // `hydrateLocked` from reloading the coverage we just dropped.
+    indices_[key] = RangeMap{};
+
+    if (hadCoverage) {
+        // The one destructive step in a refetch, and the only record of it.
+        // Without this, an asset that was cached and complete before a
+        // replacement died mid-body is simply gone, with the log showing a
+        // download that failed and nothing explaining why the previous copy did
+        // not survive it. Emitted before the persist below, which can throw:
+        // the bytes are already gone by this line, so the record is owed
+        // whether or not the coverage write lands.
+        MC_DEBUG(log_, MC_LOG_EVENT_CACHE_REPLACED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                 log::i64(MC_LOG_FIELD_BYTES, droppedBytes));
+
+        // Only touch the persisted record when there was something recorded to
+        // contradict. A cold key's reset is two adapter calls and nothing else.
+        persistIndexLocked(key);
     }
 }
 

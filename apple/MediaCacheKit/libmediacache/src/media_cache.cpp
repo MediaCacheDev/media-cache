@@ -763,9 +763,20 @@ bool MediaCache::has(const std::string& urlOrKey) {
     // misses is the input treated as a URL — which is what callers who never
     // set a custom cacheKey naturally reach for, and what the web engine has
     // always accepted.
-    if (index_->has(urlOrKey)) return true;
+    if (hasRealEntry(urlOrKey)) return true;
     const std::string derived = resolveCacheKey(urlOrKey);
-    return derived != urlOrKey && index_->has(derived);
+    return derived != urlOrKey && hasRealEntry(derived);
+}
+
+bool MediaCache::hasRealEntry(const std::string& key) const {
+    auto entry = index_->get(key);
+    if (!entry.has_value()) return false;
+    // Incompleteness deliberately does not disqualify: `has()` means "is there
+    // an entry", and a video with one range cached answers true on both cores.
+    // A provisional row is different — it is coverage the index is holding on
+    // behalf of a transfer that never produced an entry, and on the web there is
+    // no such thing, so reporting it would be native-only noise.
+    return !isProvisionalEntry(*entry);
 }
 
 void MediaCache::prefetch(const std::vector<PrefetchItem>& items,

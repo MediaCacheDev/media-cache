@@ -138,7 +138,7 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans) {
     }
 
     // One record for the whole pass. The per-entry orphan records are debug
-    // (see StrategyEngine::hasCachedDataOrSelfHeal) precisely so that this
+    // (see StrategyEngine::canServeCachedOrSelfHeal) precisely so that this
     // summary is the thing a default-level log shows.
     MC_INFO(log_, MC_LOG_EVENT_INDEX_SYNC_COMPLETED,
             log::i64(MC_LOG_FIELD_DURATION_MS,

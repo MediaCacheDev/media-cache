@@ -272,6 +272,55 @@ TEST(LoggingCoverage, AnUnwritableStorageAdapterSaysSoRatherThanLosingBytes) {
     fs::remove_all(dir);
 }
 
+// A refetch overwrites the live object in place, so the copy that was cached
+// before it is gone from the replacement's first byte. That is the one step in
+// a normal refetch that destroys data, and without a record the log for a
+// refetch that then dies mid-body shows a failed download and no hint as to
+// why the previously cached asset did not survive it.
+TEST(LoggingCoverage, AReplacedCachedCopySaysSoBeforeItGoes) {
+    Harness h("cache-replaced");
+    const std::string url = "https://example.com/replaced.mp4";
+    h.serve(url, std::string(100, 'a'));
+
+    GetOptions opts;
+    ASSERT_TRUE(h.cache->get(url, opts).error.empty());
+    h.recorder.clear();
+
+    // Same key, new asset, and a strategy that goes to the network for it.
+    h.serve(url, std::string(50, 'b'));
+    GetOptions refetch;
+    refetch.strategy = CacheStrategy::NetworkFirst;
+    refetch.strategySet = true;
+    ASSERT_TRUE(h.cache->get(url, refetch).error.empty());
+
+    Record replaced;
+    ASSERT_TRUE(h.recorder.find("cache.replaced", &replaced));
+    EXPECT_EQ(replaced.level, MC_LOG_DEBUG);
+    // What was discarded, not what replaced it.
+    EXPECT_EQ(replaced.field("bytes"), "100");
+}
+
+// The negative half, and the reason the reset waits for the first body byte: a
+// response that never becomes writable must leave the cached copy alone, so
+// there is nothing to report.
+TEST(LoggingCoverage, ARefusedRefetchReplacesNothing) {
+    Harness h("cache-not-replaced");
+    const std::string url = "https://example.com/kept.mp4";
+    h.serve(url, std::string(100, 'a'));
+
+    GetOptions opts;
+    ASSERT_TRUE(h.cache->get(url, opts).error.empty());
+    h.recorder.clear();
+
+    h.serve(url, "<Error><Code>AccessDenied</Code></Error>", 403);
+    GetOptions refetch;
+    refetch.strategy = CacheStrategy::NetworkFirst;
+    refetch.strategySet = true;
+    h.cache->get(url, refetch);
+
+    EXPECT_EQ(h.recorder.count("cache.replaced"), 0u);
+}
+
 TEST(LoggingCoverage, AThrowingListenerIsNamedRatherThanSwallowed) {
     Recorder recorder;
     log::LogTarget target;

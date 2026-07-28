@@ -168,6 +168,36 @@ struct CacheEntry {
     std::unordered_map<std::string, std::string> sidecars;
 };
 
+/**
+ * True for a composite parent or member — HLS/DASH/byte-range. Partial coverage
+ * is their normal resting state, and they are read through the range path rather
+ * than served whole, so the completeness rules below do not apply to them.
+ */
+bool isCompositeEntry(const CacheEntry& entry);
+
+/**
+ * True for a row that no completed fetch or `put` ever wrote. Coverage can reach
+ * the index before an entry does — `CompositeStore::writeMember` persists a
+ * member's bytes and only then seeds the parent — so the CacheIndex-backed
+ * `IRangeIndexStore` upserts a stub to hang that coverage on. A stub has no URL
+ * to refetch from and no size to check against; serving one is how an
+ * interrupted download used to become a permanent cache hit that returned an
+ * empty URI (docs/partial-bytes-cancellation-and-coverage.md §4).
+ */
+bool isProvisionalEntry(const CacheEntry& entry);
+
+/**
+ * True when a plain (non-composite) entry holds fewer bytes than the total the
+ * origin reported. `cachedBytes` is a parameter rather than being read off the
+ * entry so callers holding live `RangeStore` coverage can pass that instead —
+ * the row's own count can lag a write, and a stub's is simply zero.
+ *
+ * An unknown total (`totalSize <= 0`) is not incomplete: a 200 without a
+ * Content-Length is a legitimate complete download, and the fetch path back-fills
+ * `totalSize` from the bytes received in that case.
+ */
+bool isKnownIncomplete(const CacheEntry& entry, int64_t cachedBytes);
+
 class CacheIndex {
 public:
 

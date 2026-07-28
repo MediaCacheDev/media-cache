@@ -334,17 +334,27 @@ private:
                                                   const GetOptions& opts);
 
     /**
-     * Servability probe with lazy self-heal (design §9.7 #4). Returns true if
-     * `key` has real cached bytes. Because `RangeStore::indices_` is cold after
-     * a restart, a first probe of 0 bytes triggers `loadIndex(key)` to hydrate
+     * Servability probe with lazy self-heal (design §9.7 #4). Returns true when
+     * `key` holds the whole asset and can be handed to a caller.
+     *
+     * Three things make it false. A **provisional** row — coverage with no entry
+     * behind it — and a **known-incomplete** plain entry, whose coverage falls
+     * short of the total the origin reported: both hold bytes, neither can be
+     * assembled into a file, and treating them as hits is how an interrupted
+     * download became a permanent empty result
+     * (docs/partial-bytes-cancellation-and-coverage.md §4). Both keep their bytes
+     * and fall through to the network. Composite parents are exempt from the
+     * completeness test — partial coverage is their normal state.
+     *
+     * The third is a **phantom**. Because `RangeStore::indices_` is cold after a
+     * restart, a first probe of 0 bytes triggers `loadIndex(key)` to hydrate
      * coverage from the index record and re-checks. If bytes are *still* absent
      * while the entry claims to hold data (`cachedBytes>0` or `complete`), the
-     * entry is a phantom — the blob was deleted out from under the index — so it
-     * is dropped from the index (truthful stats + a clean refetch) and false is
-     * returned. A genuinely-empty in-progress entry (0 claimed bytes) is left
-     * untouched.
+     * blob was deleted out from under the index, so the entry is dropped
+     * (truthful stats + a clean refetch). A genuinely-empty in-progress entry (0
+     * claimed bytes) is left untouched.
      */
-    bool hasCachedDataOrSelfHeal(const std::string& key, const CacheEntry& entry);
+    bool canServeCachedOrSelfHeal(const std::string& key, const CacheEntry& entry);
 
     // §P1.5g: per-key in-flight coalescing for fetchAndStore.
     // K concurrent callers for the same key trigger at most one HTTP fetch +

@@ -27,6 +27,7 @@ export type LogEventName =
   | "cache.miss"
   | "cache.stored"
   | "cache.store_skipped"
+  | "cache.replaced"
   | "cache.stale_served"
   | "cache.memory_evicted"
   | "cache.evicted"
@@ -39,6 +40,7 @@ export type LogEventName =
   | "download.failed"
   | "download.retry"
   | "download.offline"
+  | "download.callback_threw"
   | "download.deduped"
   | "download.cancelled"
   | "revalidate.not_modified"
@@ -111,6 +113,8 @@ export const LogEvent = {
   cacheStored: "cache.stored",
   /** Bytes that were meant to be cached were not stored — a failed write, a quota refusal, an unusable response. Whatever asked for them still has them, so nothing fails now; the cost is paid later as a miss. Kept at warn rather than error because playback is unaffected, but a run of these means the cache is doing nothing. */
   cacheStoreSkipped: "cache.store_skipped",
+  /** A cached copy was dropped because a replacement download began writing over the same key, and `bytes` is how much was discarded. Emitted on the replacement's first body byte, so a response that never becomes writable — a 403's error body, a 304 — does not produce one. From here the key holds a partial copy of the *new* asset: if the replacement then dies mid-body there is nothing to fall back to, which is the answer to "where did my cached file go?". */
+  cacheReplaced: "cache.replaced",
   /** stale-if-error: a request failed and stale bytes were served instead. Warn because the network failed, even though the caller got data. */
   cacheStaleServed: "cache.stale_served",
   /** An entry left the in-memory read cache. Frequent and harmless — the bytes are still on disk. Only useful when working out why reads are hitting storage. */
@@ -135,6 +139,8 @@ export const LogEvent = {
   downloadRetry: "download.retry",
   /** The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it. */
   downloadOffline: "download.offline",
+  /** A callback invoked while streaming a download threw, and the exception was contained instead of being allowed to unwind. It has to be: the platform HTTP layer invokes these from a C frame (libcurl's write callback) or a delegate thread, where an escaping exception is undefined behaviour and in practice a crash. `reason` names which callback. The attempt is then reported as failed, because whatever the callback was meant to do with those bytes may not have happened. */
+  downloadCallbackThrew: "download.callback_threw",
   /** A concurrent request joined an in-flight download instead of starting its own. */
   downloadDeduped: "download.deduped",
   /** A download was cancelled by the caller. Deliberately distinct from download.failed. */
@@ -255,6 +261,7 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "cache.miss": "debug",
   "cache.stored": "debug",
   "cache.store_skipped": "warn",
+  "cache.replaced": "debug",
   "cache.stale_served": "warn",
   "cache.memory_evicted": "trace",
   "cache.evicted": "debug",
@@ -267,6 +274,7 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "download.failed": "error",
   "download.retry": "warn",
   "download.offline": "warn",
+  "download.callback_threw": "error",
   "download.deduped": "debug",
   "download.cancelled": "debug",
   "revalidate.not_modified": "debug",

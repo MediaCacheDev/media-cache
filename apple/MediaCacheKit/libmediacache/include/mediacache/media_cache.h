@@ -317,6 +317,10 @@ public:
      * Existence only — it does not mean fresh (an expired entry answers true)
      * and it does not mean complete (a video with one range cached answers
      * true). For "can I play this offline?" ask about coverage instead.
+     *
+     * A cancelled or failed whole-asset download leaves nothing behind, so it
+     * answers false — the partial bytes are discarded rather than kept as an
+     * entry that looks cached (docs/partial-bytes-cancellation-and-coverage.md).
      */
     bool has(const std::string& urlOrKey);
     /**
@@ -660,6 +664,9 @@ private:
     std::condition_variable warmCv_;
     int inflightPrefetchWarms_ = 0;
     bool shuttingDownWarms_ = false;
+
+    /** Index lookup for `has()`: an entry exists and is not a coverage stub. */
+    bool hasRealEntry(const std::string& key) const;
 
     // ── Synchronous-operation teardown barrier ─────────────────────────────
     // Binding layers (RN / Flutter / Capacitor on Android + iOS, and the C

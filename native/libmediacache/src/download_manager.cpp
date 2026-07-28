@@ -533,7 +533,45 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     DownloadResult finalResult;
     finalResult.key = entry.request.key;
 
-    http_->executeStreaming(httpReq,
+    // Nothing may escape the three callbacks below. The platform HTTP layer
+    // invokes them from inside a C frame (libcurl's write callback) or a
+    // platform delegate thread, and an exception unwinding through those is
+    // undefined behaviour — in practice a crash whose stack names none of this.
+    // The store, the tee and the host's own progress/data callbacks are all
+    // reachable from in there, so "it cannot throw" is not something this code
+    // gets to assume. A throw is recorded, the attempt is failed once
+    // `executeStreaming` returns, and the transfer stops writing.
+    std::atomic<bool> callbackThrew{false};
+    std::mutex callbackErrorMutex;
+    std::string callbackError;
+    auto recordCallbackThrow = [&](const char* stage, const char* what) noexcept {
+        try {
+            if (!callbackThrew.exchange(true)) {
+                std::lock_guard<std::mutex> lk(callbackErrorMutex);
+                callbackError = std::string("Callback threw during ") + stage + ": " + what;
+            }
+            MC_ERROR(log_, MC_LOG_EVENT_DOWNLOAD_CALLBACK_THREW,
+                     log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.key),
+                     log::i64(MC_LOG_FIELD_BYTES, totalReceived.load()),
+                     log::reason(stage), log::str(MC_LOG_FIELD_ERROR, what));
+        } catch (...) {
+            // The log sink is host code as well, and this is the last frame
+            // before the C boundary. There is nowhere left to report to.
+        }
+    };
+    auto guarded = [&](const char* stage, auto&& fn) {
+        return [&, stage, fn](auto&&... args) {
+            try {
+                fn(std::forward<decltype(args)>(args)...);
+            } catch (const std::exception& e) {
+                recordCallbackThrow(stage, e.what());
+            } catch (...) {
+                recordCallbackThrow(stage, "unknown exception");
+            }
+        };
+    };
+
+    auto onChunk =
         [&](const uint8_t* data, size_t length) {
             {
                 std::lock_guard<std::mutex> lock(mutex_);
@@ -544,6 +582,10 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 }
             }
             if (wasCancelled.load()) return;
+            // A previous chunk already threw. Whatever is wrong with the store
+            // is not going to be better this chunk, and the attempt is failed
+            // regardless, so stop feeding it.
+            if (callbackThrew.load()) return;
 
             // Non-2xx (error body / 304): do not write it to the store, index,
             // or tee. The existing cached bytes + range index stay untouched.
@@ -630,7 +672,8 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                     emitter->emit(ev);
                 }
             }
-        },
+        };
+    auto onComplete =
         [&](const HttpResponse& finalResponse) {
             if (wasCancelled.load()) {
                 std::lock_guard<std::mutex> lock(mutex_);
@@ -692,7 +735,8 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                     ? ("HTTP " + std::to_string(finalResponse.statusCode))
                     : finalResponse.error;
             }
-        },
+        };
+    auto onHeaders =
         [&](int statusCode, const std::unordered_map<std::string, std::string>& headers) {
             // Gate body writes on a successful status known up-front (headers
             // arrive before the body). A 403/4xx/5xx error body or a 304 must
@@ -714,8 +758,23 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 }
                 if (cb) cb(entry.request.key, detectedTotal);
             }
-        }
-    );
+        };
+
+    http_->executeStreaming(httpReq, guarded("chunk-callback", onChunk),
+                            guarded("complete-callback", onComplete),
+                            guarded("headers-callback", onHeaders));
+
+    // A callback that threw did not finish what it was doing, and the likeliest
+    // thing it was doing is putting a chunk in the store. Reporting success here
+    // would hand back a file with a hole in it and call it complete.
+    if (callbackThrew.load()) {
+        finalResult.success = false;
+        // Not `bodyFailed`: that lane exists for a connection that died and is
+        // worth retrying. A store that throws will throw again on the next
+        // attempt, so this takes the plain-failure path and stops.
+        std::lock_guard<std::mutex> lk(callbackErrorMutex);
+        finalResult.errorMessage = callbackError;
+    }
 
     // Streamed-coverage durability: the per-chunk writeRange() above only
     // updates the in-memory RangeMap — nothing on the streaming path persisted

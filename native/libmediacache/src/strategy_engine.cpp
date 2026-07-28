@@ -970,8 +970,26 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
             MC_DEBUG(log_, MC_LOG_EVENT_CACHE_STORE_SKIPPED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
                      log::i64(MC_LOG_FIELD_BYTES, dr.bytesDownloaded),
                      log::reason("partial-discarded"));
-            store_.deleteAll(key);
-            index_.remove(key);
+            // Cleanup runs on a path that is already reporting a failure, and it
+            // reaches a host-supplied storage adapter. Letting it throw would
+            // replace that failure with an exception raised at every coalesced
+            // caller — a worse answer than the one they were about to get, for a
+            // problem none of them can act on. The leftover bytes are the sync
+            // pass's job from here.
+            try {
+                store_.deleteAll(key);
+                index_.remove(key);
+            } catch (const std::exception& e) {
+                MC_WARN(log_, MC_LOG_EVENT_STORAGE_DELETE_FAILED,
+                        log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                        log::i64(MC_LOG_FIELD_BYTES, dr.bytesDownloaded),
+                        log::reason("partial-discard-failed"), log::err(e));
+            } catch (...) {
+                MC_WARN(log_, MC_LOG_EVENT_STORAGE_DELETE_FAILED,
+                        log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                        log::i64(MC_LOG_FIELD_BYTES, dr.bytesDownloaded),
+                        log::reason("partial-discard-failed"));
+            }
         }
         if (events_) {
             CacheEvent ev{};

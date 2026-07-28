@@ -814,14 +814,28 @@ void RangeStore::resetKey(const std::string& key) {
     std::error_code ec;
     std::filesystem::remove(assembledPath(key), ec);
 
+    int64_t droppedBytes = 0;
+    for (const auto& r : indices_[key].getAll()) droppedBytes += r.end - r.start;
     const bool hadCoverage = !indices_[key].empty();
     // Assign rather than erase: an empty-but-present map is what stops
     // `hydrateLocked` from reloading the coverage we just dropped.
     indices_[key] = RangeMap{};
 
-    // Only touch the persisted record when there was something recorded to
-    // contradict. A cold key's reset is then two adapter calls and nothing else.
-    if (hadCoverage) persistIndexLocked(key);
+    if (hadCoverage) {
+        // The one destructive step in a refetch, and the only record of it.
+        // Without this, an asset that was cached and complete before a
+        // replacement died mid-body is simply gone, with the log showing a
+        // download that failed and nothing explaining why the previous copy did
+        // not survive it. Emitted before the persist below, which can throw:
+        // the bytes are already gone by this line, so the record is owed
+        // whether or not the coverage write lands.
+        MC_DEBUG(log_, MC_LOG_EVENT_CACHE_REPLACED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                 log::i64(MC_LOG_FIELD_BYTES, droppedBytes));
+
+        // Only touch the persisted record when there was something recorded to
+        // contradict. A cold key's reset is two adapter calls and nothing else.
+        persistIndexLocked(key);
+    }
 }
 
 void RangeStore::deleteAllData() {

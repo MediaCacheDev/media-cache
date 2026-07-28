@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 #include <mediacache/download_manager.h>
 #include <mediacache/event_emitter.h>
+#include <mediacache/logging.h>
 #include <mediacache/range_store.h>
 #include <mediacache/tee_buffer.h>
 #include <mediacache/platform_http.h>
@@ -16,12 +17,75 @@
 #include <cstring>
 #include <filesystem>
 #include <future>
+#include <mutex>
 #include <optional>
+#include <stdexcept>
+#include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
 using namespace mediacache;
+
+namespace {
+
+struct Record {
+    int level = 0;
+    std::string event;
+    std::vector<std::pair<std::string, std::string>> fields;
+
+    std::string field(const std::string& key) const {
+        for (const auto& f : fields) {
+            if (f.first == key) return f.second;
+        }
+        return {};
+    }
+};
+
+/// Captures records off a `LogTarget` so a test can assert what the core said,
+/// not just what it returned.
+class Recorder {
+public:
+    static void callback(int level, const char* event, const mc_log_field_t* fields, int count,
+                         void* userData) {
+        auto* self = static_cast<Recorder*>(userData);
+        Record r;
+        r.level = level;
+        r.event = event != nullptr ? event : "";
+        for (int i = 0; i < count; ++i) {
+            const mc_log_field_t& f = fields[i];
+            std::string value;
+            switch (f.type) {
+                case MC_FIELD_STR: value = f.s != nullptr ? f.s : ""; break;
+                case MC_FIELD_I64: value = std::to_string(f.i); break;
+                case MC_FIELD_F64: value = std::to_string(f.d); break;
+                case MC_FIELD_BOOL: value = f.i != 0 ? "true" : "false"; break;
+                default: break;
+            }
+            r.fields.emplace_back(f.key != nullptr ? f.key : "", value);
+        }
+        std::lock_guard<std::mutex> lock(self->mutex_);
+        self->records_.push_back(std::move(r));
+    }
+
+    bool find(const std::string& event, Record* out = nullptr) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& r : records_) {
+            if (r.event == event) {
+                if (out != nullptr) *out = r;
+                return true;
+            }
+        }
+        return false;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::vector<Record> records_;
+};
+
+}  // namespace
 
 class DownloadStatusGateTest : public ::testing::Test {
 protected:
@@ -251,6 +315,89 @@ TEST_F(DownloadStatusGateTest, BodyFailureRetriesInTheTransportLane) {
     EXPECT_FALSE(dr.success);
     EXPECT_TRUE(dr.bodyFailed);
     EXPECT_EQ(mockHttp->getRequestCount(url), 3);  // initial + 2 transport retries
+}
+
+// ── Callbacks may not throw into the HTTP layer ─────────────────────────────
+//
+// The chunk, complete and headers callbacks are invoked by the platform HTTP
+// implementation from inside a C frame (libcurl's write callback) or a delegate
+// thread. An exception unwinding out of one of those is undefined behaviour,
+// and the callbacks reach the store, the tee and app-supplied callbacks — none
+// of which this code gets to assume are noexcept. So the throw is contained and
+// the attempt is failed instead.
+
+// The per-request progress callback belongs to the app, runs inside the chunk
+// callback, and is the easiest way in for a throw that a real deployment would
+// get from a storage adapter.
+TEST_F(DownloadStatusGateTest, AThrowingChunkCallbackFailsTheAttemptInsteadOfUnwinding) {
+    Recorder recorder;
+    log::LogTarget target;
+    target.setSink(&Recorder::callback, &recorder);
+    target.setLevel(MC_LOG_TRACE);
+    downloads->setLog(log::Logger(std::shared_ptr<log::LogTarget>(
+        &target, [](log::LogTarget*) {})));
+
+    const std::string key = "throwing.bin";
+    const std::string url = "https://cdn.test/throwing.bin";
+
+    HttpResponse resp;
+    resp.statusCode = 200;
+    resp.body.assign(100, 0xAB);
+    resp.headers["content-length"] = "100";
+    mockHttp->setResponse(url, resp);
+
+    DownloadRequest req;
+    req.key = key;
+    req.url = url;
+    req.retryOverride = noRetries();
+    std::promise<DownloadResult> done;
+    downloads->enqueue(
+        req,
+        [](const DownloadProgress&) { throw std::runtime_error("listener exploded"); },
+        [&](const DownloadResult& r) { done.set_value(r); });
+    auto fut = done.get_future();
+
+    // The process is still here, and the completion callback still fired: a
+    // throw that escaped would have taken both.
+    ASSERT_EQ(fut.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    DownloadResult dr = fut.get();
+
+    // Not reported as a finished download. Something in the chunk path did not
+    // complete, and a caller told otherwise acts on a file that may have a hole.
+    EXPECT_FALSE(dr.success);
+    EXPECT_NE(dr.errorMessage.find("chunk-callback"), std::string::npos);
+    EXPECT_NE(dr.errorMessage.find("listener exploded"), std::string::npos);
+    // Not the transport lane: a callback that throws will throw again next time.
+    EXPECT_FALSE(dr.bodyFailed);
+    EXPECT_EQ(mockHttp->getRequestCount(url), 1);
+
+    Record threw;
+    ASSERT_TRUE(recorder.find(MC_LOG_EVENT_DOWNLOAD_CALLBACK_THREW, &threw));
+    EXPECT_EQ(threw.level, MC_LOG_ERROR);
+    EXPECT_EQ(threw.field("reason"), "chunk-callback");
+    EXPECT_EQ(threw.field("error"), "listener exploded");
+    EXPECT_EQ(threw.field("cacheKey"), key);
+}
+
+// The headers callback has its own way out to app code — the total-size
+// notification — and its own wrapper.
+TEST_F(DownloadStatusGateTest, AThrowingHeadersCallbackIsContainedToo) {
+    const std::string key = "throwing-headers.bin";
+    const std::string url = "https://cdn.test/throwing-headers.bin";
+
+    HttpResponse resp;
+    resp.statusCode = 200;
+    resp.body.assign(100, 0xAB);
+    resp.headers["content-length"] = "100";
+    mockHttp->setResponse(url, resp);
+
+    downloads->setTotalSizeCallback(
+        [](const std::string&, int64_t) { throw std::runtime_error("size handler exploded"); });
+
+    DownloadResult dr = drive(url, key, noRetries());
+
+    EXPECT_FALSE(dr.success);
+    EXPECT_NE(dr.errorMessage.find("headers-callback"), std::string::npos);
 }
 
 // A 2xx that completes cleanly must stay a success — the new condition keys on
