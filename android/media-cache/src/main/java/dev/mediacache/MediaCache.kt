@@ -24,6 +24,7 @@ import org.json.JSONObject
 import org.json.JSONArray
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Structured cache event fired by the native engine. Matches the parameters
@@ -703,6 +704,17 @@ data class GetOptions(
      * [cacheKey] for genuinely different variants.
      */
     val version: String? = null,
+    /**
+     * Opaque per-call identity for subscriber-aware cancellation, for hosts that
+     * mint their own — the React Native and Capacitor bridges do, because the
+     * handle a user cancels lives in JavaScript while the fetch runs down here.
+     * `0` (the default) lets [MediaCache.get] mint one, which is what direct
+     * Kotlin callers want; [Handle.cancel] then uses whichever id was used.
+     *
+     * Only meaningful alongside [MediaCache.cancelDownloadRequest]. It is not a
+     * cache-key discriminator and is never persisted.
+     */
+    val requestId: Long = 0L,
 ) {
     companion object {
         /**
@@ -983,6 +995,11 @@ class MediaCache private constructor(nativePtr: Long) {
     // already-destroyed native EventEmitter mutex and abort the process.
     private val backgroundJob = SupervisorJob()
 
+    // Mints the per-`get()` identity that makes [Handle.cancel] subscriber-aware
+    // (see [get]). Starts at 1 because the engine reads 0 as "no identity", and
+    // is per-cache because that is the scope the engine's registry keys on.
+    private val requestIdCounter = AtomicLong(0L)
+
     constructor(config: CacheConfig) : this(
         initNative(config)
     )
@@ -1081,14 +1098,23 @@ class MediaCache private constructor(nativePtr: Long) {
     fun get(url: String, options: GetOptions): Handle {
         checkNotDestroyed()
         val resolvedKey = cacheKey(url, options)
+        // Identity for this one fetch, so that [Handle.cancel] can say "*this*
+        // caller is done" rather than "stop this key". Several handles on the
+        // same key share one download in the C++ engine; without an id the first
+        // cancel would abort it for all of them and discard the bytes. A host
+        // bridge that owns the user-visible handle supplies its own id (see
+        // [GetOptions.requestId]); everyone else gets one minted here.
+        val requestId = if (options.requestId != 0L) options.requestId
+                        else requestIdCounter.incrementAndGet()
+        val identifiedOptions = options.copy(requestId = requestId)
         // Per-handle scope — cancelling the handle cancels exactly its
         // own fetch coroutine without touching sibling handles. The
         // [SupervisorJob] keeps state-mirror coroutines (in [Handle])
         // independent so a single failure doesn't bring the whole
         // handle scope down.
         val handleScope = CoroutineScope(Dispatchers.IO + SupervisorJob(backgroundJob))
-        val deferred = handleScope.async { performBlockingGet(url, options) }
-        return makeHandle(url, resolvedKey, deferred, handleScope)
+        val deferred = handleScope.async { performBlockingGet(url, identifiedOptions) }
+        return makeHandle(url, resolvedKey, deferred, handleScope, requestId)
     }
 
     /**
@@ -1096,6 +1122,12 @@ class MediaCache private constructor(nativePtr: Long) {
      * native fetch synchronously. Kept `internal` so the handle
      * factory can call it from inside [Dispatchers.IO]; everything in
      * the public API that needs an awaitable should use [get].
+     *
+     * [GetOptions.requestId] identifies this caller to the engine's cancel
+     * bookkeeping. `0` means "no identity", which is right for a bare
+     * [getBlocking] and anything else with no handle to cancel through: the fetch
+     * still holds the shared download up while it runs, it just cannot be
+     * withdrawn individually.
      */
     internal fun performBlockingGet(url: String, options: GetOptions): CachedMedia? {
         checkNotDestroyed()
@@ -1117,7 +1149,8 @@ class MediaCache private constructor(nativePtr: Long) {
             options.rangeSeconds?.toSec ?: -1.0,
             // Change-detection re-render stamp (parity with put()); the C++ core
             // writes it onto the entry on every resolve (hit or download).
-            options.version
+            options.version,
+            options.requestId
         ))
     }
 
@@ -1615,9 +1648,31 @@ class MediaCache private constructor(nativePtr: Long) {
         NativeBridge.enqueueDownload(nativePtr, key, url, rangeStart, rangeEnd, priority.value)
     }
 
+    /**
+     * Stop the download for [key] outright. The transfer is aborted and its
+     * partial bytes discarded even if other `get()` calls were sharing it, and
+     * those callers get a cancelled result — this is an imperative statement
+     * about the download. [Handle.cancel] is the one that expresses a single
+     * caller's waning interest, and leaves the download alone while others want
+     * it.
+     */
     fun cancelDownload(key: String) {
         checkNotDestroyed()
         NativeBridge.cancelDownload(nativePtr, key)
+    }
+
+    /**
+     * Withdraw one caller's interest, identified by the [requestId] its `get()`
+     * carried, stopping the download only if nobody else is waiting on it.
+     * Backs [Handle.cancel]; see [cancelDownload] for the unconditional form.
+     *
+     * Public for host bridges that mint their own ids (see
+     * [GetOptions.requestId]) — direct Kotlin callers should use
+     * [Handle.cancel], which already carries the right id.
+     */
+    fun cancelDownloadRequest(key: String, requestId: Long) {
+        checkNotDestroyed()
+        NativeBridge.cancelDownloadRequest(nativePtr, key, requestId)
     }
 
     /**

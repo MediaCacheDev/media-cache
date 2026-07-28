@@ -120,6 +120,28 @@ struct GetOptions {
      * for the encoding. Default: unset (use the cache-level setting).
      */
     int64_t staleIfError = kStaleIfErrorUnset;
+    /**
+     * Opaque per-call identity, minted by the SDK that owns the handle, so that
+     * cancelling can be refcounted: K concurrent callers share one download, and
+     * `cancelDownload(key, requestId)` only aborts it once the last of them has
+     * let go. Without an id, cancel can only be keyed on the cache key, which
+     * means one caller's cancel stops the download for everyone sharing it.
+     *
+     * `0` (the default) means "no identity", and it is not a degraded case — it
+     * is what a participant that has no handle to cancel with should use.
+     * `prefetch()` fetches with `0` and therefore holds the download up for as
+     * long as it runs, which is the intended behaviour: a prefetch is a
+     * standing request for those bytes that no visible consumer's cancel should
+     * be able to abandon. The engine still counts such a caller; it just has no
+     * way to name it in a cancel.
+     *
+     * Ids need not be globally unique — the registry is a multiset, and a cancel
+     * removes one occurrence — so two SDK layers minting from separate counters
+     * (a JS bridge and the native SDK under it) cannot cancel each other's
+     * callers by accident. Uniqueness only buys precision about *which* caller
+     * left, and the refcount holds either way.
+     */
+    uint64_t requestId = 0;
 };
 
 struct GetResult {
@@ -202,6 +224,35 @@ public:
                   const GetOptions& shared = {});
     void prefetch(const std::vector<std::string>& urls,
                   const GetOptions& shared = {});
+
+    /**
+     * Withdraw one caller's interest in an in-flight shared fetch, and report
+     * whether that leaves nobody who still wants it.
+     *
+     * K concurrent `get()` calls for one key share a single download
+     * (`fetchAndStore`'s leader gate). Cancellation is therefore not simply
+     * "stop this key": the caller who cancels is one of K, and the other K-1 are
+     * still waiting for those bytes. This drops the entry matching `requestId`
+     * and returns true only when the key has no interested callers left, which
+     * is the point at which the transfer may actually be aborted.
+     *
+     * Returns true when `requestId` is 0 (no identity to withdraw — the caller
+     * is asking for the unconditional behaviour), and true when the id is not
+     * registered *and* nothing else is, which covers a double cancel, a handle
+     * cancelled after its `get()` already returned, and a download that was
+     * started by `enqueue`/prefetch rather than a `get()`. It returns false —
+     * meaning "leave the download alone" — only when there is a live caller
+     * other than the one withdrawing.
+     */
+    bool withdrawCaller(const std::string& key, uint64_t requestId);
+
+    /**
+     * Drop every registered caller for `key`, for the force-cancel path
+     * (`cancelDownload(key)` with no id, teardown, `clear()`). Leaves the
+     * registry in the state a fresh key would be in, so a subsequent `get()`
+     * registers cleanly.
+     */
+    void withdrawAllCallers(const std::string& key);
 
     void setDefaultStrategy(CacheStrategy strategy);
     void setDefaultTTL(int64_t seconds);
@@ -363,6 +414,25 @@ private:
     // fetchAndStore and stays per-caller.
     std::mutex inflightFetchMutex_;
     std::unordered_map<std::string, std::shared_future<GetResult>> inflightFetches_;
+
+    // Who currently wants each in-flight key, so that a cancel can tell "the
+    // only caller is leaving" from "one of five is leaving". Every caller that
+    // enters `fetchAndStore` is counted for as long as it is in there, leader and
+    // follower alike, whether or not it brought a `requestId` — an anonymous
+    // caller (prefetch) cannot be named in a cancel but still holds the download
+    // up. Hence a multiset-shaped vector rather than a set: several anonymous
+    // callers can be registered under 0 at once, and each must be released
+    // individually. Its own mutex, not `inflightFetchMutex_`, because cancel
+    // arrives on unrelated threads and has no business contending with the
+    // leader gate.
+    std::mutex callerMutex_;
+    std::unordered_map<std::string, std::vector<uint64_t>> callersByKey_;
+
+    /// Registers interest for the life of one `fetchAndStore` call.
+    void registerCaller(const std::string& key, uint64_t requestId);
+    /// Releases one registration. Unlike `withdrawCaller`, reports nothing:
+    /// this is the normal completion path, where there is nothing to decide.
+    void releaseCaller(const std::string& key, uint64_t requestId);
 
     // Drain gate for detached `getAsync`/`prefetch` worker threads. `getAsync`
     // increments `inflightAsync_` before spawning and the thread decrements it

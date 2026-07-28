@@ -1269,6 +1269,7 @@ e2e-flutter-android: build-aar install-test-app-flutter verify-tester-plugins en
 		integration_test/plugins_test.dart \
 		integration_test/eviction_policy_test.dart \
 		integration_test/sqlite_adapter_test.dart \
+		integration_test/blocking_lane_test.dart \
 		integration_test/video_playback_test.dart \
 		-d "$$device_id"
 
@@ -1284,6 +1285,7 @@ e2e-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugin
 		integration_test/plugins_test.dart \
 		integration_test/eviction_policy_test.dart \
 		integration_test/sqlite_adapter_test.dart \
+		integration_test/blocking_lane_test.dart \
 		integration_test/video_playback_test.dart \
 		-d "$(IOS_SIMULATOR)"
 

@@ -1220,8 +1220,27 @@ export interface CachedMedia {
   json<T = unknown>(): Promise<T>;
 }
 
-/** Live state exposed by a DownloadHandle — same shape regardless of SW mode. */
-export type HandleStatus = "idle" | "downloading" | "cached" | "revalidating" | "revalidated" | "error";
+/**
+ * Live state exposed by a DownloadHandle — same shape regardless of SW mode.
+ *
+ * `"cancelled"` means this caller withdrew: `handle.cancel()` was called, or the
+ * `options.signal` passed to `get()` was aborted. It is reported immediately and
+ * locally, without waiting to hear back about the download, because the download
+ * may well continue — several `get()` calls for one key share one transfer, and
+ * it only stops when the last of them lets go. So a cancelled handle says what
+ * *this* caller asked for; `cache.on("downloadCancelled")` says what happened to
+ * the download. It is distinct from `"idle"` (nothing was requested, or the
+ * request resolved to nothing) and from `"error"` (the download failed, which
+ * would have failed for everyone).
+ */
+export type HandleStatus =
+  | "idle"
+  | "downloading"
+  | "cached"
+  | "revalidating"
+  | "revalidated"
+  | "cancelled"
+  | "error";
 
 /** Snapshot of a handle's live state, passed to onChange listeners. */
 export interface HandleState {

@@ -650,6 +650,7 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
     } else if (c->stale_if_error > 0) {
         opts.staleIfError = c->stale_if_error;
     }
+    opts.requestId = c->request_id;
     return opts;
 }
 
@@ -980,6 +981,13 @@ void mc_cancel_download(mc_cache_t cache, const char* key) {
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_cancel_download", "null-handle");
     cast(cache)->cancelDownload(key);
     MC_CAPI_EXIT_VOID("mc_cancel_download");
+}
+
+void mc_cancel_download_request(mc_cache_t cache, const char* key, uint64_t request_id) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_cancel_download_request", "null-handle");
+    cast(cache)->cancelDownload(key, request_id);
+    MC_CAPI_EXIT_VOID("mc_cancel_download_request");
 }
 
 // --- Stats ---

@@ -162,10 +162,37 @@ public final class Handle: @unchecked Sendable {
     private let lock = NSLock()
     private var disposed = false
 
+    /// Identity of this handle's `get`, used by ``cancel()`` so that withdrawing
+    /// one handle does not abort a download that sibling handles on the same key
+    /// are still waiting for. See ``MediaCache/cancelDownload(_:requestId:)``.
+    private let requestId: UInt64
+
+    /// Mints the per-`get` identities above. `0` means "no identity" to the
+    /// engine, so this starts at 1. Process-wide because a handle's id only has
+    /// to be distinguishable from the other live requests it shares a key with.
+    /// A lock rather than `Synchronization.Atomic`, which needs a deployment
+    /// target this package does not set.
+    private static let requestIdLock = NSLock()
+    private static var requestIdCounter: UInt64 = 0
+    private static func nextRequestId() -> UInt64 {
+        requestIdLock.lock()
+        defer { requestIdLock.unlock() }
+        requestIdCounter += 1
+        return requestIdCounter
+    }
+
     fileprivate init(cache: MediaCache, url: String, options: GetOptions) {
         self.cache = cache
         self.url = url
         self.key = cache.cacheKey(forUrl: url, options: options)
+        // Identity for this one fetch, so `cancel()` can say "*this* caller is
+        // done" rather than "stop this key". Several handles on the same key
+        // share one download in the C++ engine; without an id the first cancel
+        // would abort it for all of them and discard the bytes. A host bridge
+        // that owns the user-visible handle supplies its own id (see
+        // ``GetOptions/requestId``); everyone else gets one minted here.
+        let requestId = options.requestId != 0 ? options.requestId : Handle.nextRequestId()
+        self.requestId = requestId
         self.stateSubject = CurrentValueSubject<HandleState, Never>(
             HandleState(status: .idle, loading: true)
         )
@@ -181,7 +208,8 @@ public final class Handle: @unchecked Sendable {
             try Task.checkCancellation()
             return try await Handle.runBlocking(cache: captureCache,
                                                 url: url,
-                                                options: options)
+                                                options: options,
+                                                requestId: requestId)
         }
 
         attachStateBindings()
@@ -244,13 +272,18 @@ public final class Handle: @unchecked Sendable {
 
     // MARK: Lifecycle
 
-    /// Cancel the in-flight fetch. Cancels the underlying `Task` AND
-    /// signals the native download manager to abort the download (so
-    /// other handles waiting on the same key also unwind). After
-    /// cancellation, awaiting `value` throws `CancellationError`.
+    /// Cancel the in-flight fetch. Cancels the underlying `Task` and withdraws
+    /// this caller from the native download. After cancellation, awaiting `value`
+    /// throws `CancellationError`.
+    ///
+    /// This handle is cancelled either way, immediately. The *download* stops only
+    /// if no other caller is still waiting on it — several `get`s for one key
+    /// share a single transfer, so closing one screen must not abandon the same
+    /// asset for the rest of the UI. Use ``MediaCache/cancelDownload(_:)`` to stop
+    /// a download regardless of who is waiting.
     public func cancel() {
         task.cancel()
-        cache.cancelDownload(key)
+        cache.cancelDownload(key, requestId: requestId)
     }
 
     /// Re-prioritise the in-flight download. No-op once the entry is
@@ -463,28 +496,42 @@ public final class Handle: @unchecked Sendable {
 
     // MARK: Private — blocking native bridge
 
-    /// Run the synchronous `MCNativeCache.get(...)` call on a background
-    /// thread, surface the result through a continuation. Honours
-    /// task cancellation.
+    /// Run the synchronous `MCNativeCache.get(...)` call off the calling thread and
+    /// surface the result through a continuation. Honours task cancellation.
+    ///
+    /// The call goes to ``NativeCallQueue``, not `DispatchQueue.global()`: it can
+    /// park for the length of a download, and that wait should come out of a lane we
+    /// own with a known ceiling rather than out of the host app's shared pool.
     private static func runBlocking(
         cache: MediaCache,
         url: String,
-        options: GetOptions
+        options: GetOptions,
+        requestId: UInt64
     ) async throws -> CachedMedia? {
         try Task.checkCancellation()
-        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<CachedMedia?, Error>) in
-            DispatchQueue.global(qos: .userInitiated).async {
-                if Task.isCancelled {
-                    cont.resume(throwing: CancellationError())
-                    return
-                }
-                do {
-                    let media = try cache.performBlockingGet(url: url, options: options)
-                    cont.resume(returning: media)
-                } catch {
-                    cont.resume(throwing: error)
+        let abandoned = CancellationFlag()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<CachedMedia?, Error>) in
+                cache.nativeCalls.enqueue {
+                    // Checked here, as the lane admits the call, rather than when it
+                    // was enqueued: the caller may have given up while this was
+                    // waiting its turn, and entering the core then would hold a slot
+                    // for a whole download whose result nobody will read.
+                    if abandoned.isSet {
+                        cont.resume(throwing: CancellationError())
+                        return
+                    }
+                    do {
+                        let media = try cache.performBlockingGet(url: url, options: options,
+                                                                requestId: requestId)
+                        cont.resume(returning: media)
+                    } catch {
+                        cont.resume(throwing: error)
+                    }
                 }
             }
+        } onCancel: {
+            abandoned.set()
         }
     }
 }

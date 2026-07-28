@@ -249,6 +249,7 @@ if(MC_BUILD_TESTS)
         tests/test_auto_prefetch.cpp
         tests/test_prefetch_stream.cpp
         tests/test_segmented_storage.cpp
+        tests/test_cancel_refcount.cpp
         tests/test_concurrent_gets.cpp
         tests/test_teardown_race.cpp
         tests/test_put.cpp

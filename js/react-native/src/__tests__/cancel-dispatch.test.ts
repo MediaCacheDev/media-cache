@@ -1,0 +1,109 @@
+/**
+ * Dispatch tests for subscriber-aware cancellation.
+ *
+ * Several `get()`s for one URL are deduplicated onto a single transfer in the
+ * C++ engine, so a cancel keyed only on the cache key abandons the bytes for
+ * every caller sharing it — closing one popup would blank the same image in a
+ * nav bar. The engine can refcount instead, but only if each caller is named:
+ * `get()` mints an id, sends it as `requestId`, and `handle.cancel()` sends the
+ * same id back so the engine can decide whether anyone is left.
+ *
+ * These guard that plumbing at the bridge boundary. The refcount *semantics*
+ * (who wins, when bytes are discarded) are covered by test_cancel_refcount.cpp
+ * in the native suite.
+ */
+import { describe, it, expect, vi, beforeEach } from "vitest";
+// Vitest aliases `react-native` to `__mocks__/react-native.ts`.
+import * as RN from "react-native";
+const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> })
+  .__mockNm;
+
+import { MediaCache } from "../MediaCache";
+
+describe("handle.cancel() — request-scoped cancellation dispatch", () => {
+  let cache: MediaCache;
+
+  beforeEach(async () => {
+    for (const fn of Object.values(__mockNm)) {
+      if (typeof fn === "function" && "mockClear" in fn) {
+        (fn as { mockClear: () => void }).mockClear();
+      }
+    }
+    delete (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes;
+    const { __resetJSIInstallStateForTests } = await import("../jsi-bridge");
+    __resetJSIInstallStateForTests();
+    cache = await MediaCache.create({ name: "cancel-dispatch" });
+  });
+
+  function nativeGetOpts(callIndex = 0): Record<string, unknown> {
+    const getMock = __mockNm.get as ReturnType<typeof vi.fn>;
+    return getMock.mock.calls[callIndex][2] as Record<string, unknown>;
+  }
+
+  it("sends a requestId with every get so the fetch has an identity to cancel", async () => {
+    const handle = cache.get("https://cdn.test/hero.jpg");
+    await handle;
+    expect(nativeGetOpts().requestId).toEqual(expect.any(Number));
+  });
+
+  it("gives two handles for the same url different identities", async () => {
+    await Promise.all([
+      cache.get("https://cdn.test/hero.jpg"),
+      cache.get("https://cdn.test/hero.jpg"),
+    ]);
+    expect(nativeGetOpts(0).requestId).not.toBe(nativeGetOpts(1).requestId);
+  });
+
+  it("cancels by identity, so the shared download survives while others wait", async () => {
+    const handle = cache.get("https://cdn.test/hero.jpg");
+    const sentId = nativeGetOpts().requestId;
+
+    handle.cancel();
+
+    expect(__mockNm.cancelDownloadRequest).toHaveBeenCalledWith(
+      expect.any(Number),
+      "https://cdn.test/hero.jpg",
+      sentId,
+    );
+    // The unconditional form is `cache.cancelDownload(key)`, and a handle must
+    // not reach for it — that would stop the download for everyone.
+    expect(__mockNm.cancelDownload).not.toHaveBeenCalled();
+    expect(handle.state.status).toBe("cancelled");
+    await handle;
+  });
+
+  it("stops the whole download when the caller asks the cache directly", async () => {
+    await cache.cancelDownload("https://cdn.test/hero.jpg");
+    expect(__mockNm.cancelDownload).toHaveBeenCalledWith(
+      expect.any(Number),
+      "https://cdn.test/hero.jpg",
+    );
+    expect(__mockNm.cancelDownloadRequest).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the key-wide cancel against a native module that predates ids", async () => {
+    const withdraw = __mockNm.cancelDownloadRequest;
+    // Simulate an older build: the symbol simply isn't there.
+    delete (__mockNm as Record<string, unknown>).cancelDownloadRequest;
+    try {
+      const handle = cache.get("https://cdn.test/hero.jpg");
+      handle.cancel();
+      expect(__mockNm.cancelDownload).toHaveBeenCalledWith(
+        expect.any(Number),
+        "https://cdn.test/hero.jpg",
+      );
+      expect(handle.state.status).toBe("cancelled");
+      await handle;
+    } finally {
+      (__mockNm as Record<string, unknown>).cancelDownloadRequest = withdraw;
+    }
+  });
+
+  it("is idempotent — a second cancel does not withdraw twice", async () => {
+    const handle = cache.get("https://cdn.test/hero.jpg");
+    handle.cancel();
+    handle.cancel();
+    expect(__mockNm.cancelDownloadRequest).toHaveBeenCalledTimes(1);
+    await handle;
+  });
+});

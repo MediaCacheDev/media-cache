@@ -351,11 +351,16 @@ class MediaCacheChannel {
     }
   }
 
-  Future<CachedMedia?> get(String url, GetOptions opts) async {
+  Future<CachedMedia?> get(String url, GetOptions opts,
+      {int requestId = 0}) async {
     _checkDisposed();
     final json = await _channel.invokeMethod<String>('get', {
       'cachePtr': _cachePtr,
       'url': url,
+      // Per-call identity for subscriber-aware cancellation; omitted when 0 so
+      // the wire shape is unchanged for plain gets. The plugin's handleGet maps
+      // it to mc_get_options_t.request_id.
+      if (requestId != 0) 'requestId': requestId,
       'strategy': opts.strategy.value,
       'ttl': opts.ttl ?? -1,
       'cacheKey': opts.cacheKey,
@@ -729,11 +734,14 @@ class MediaCacheChannel {
     });
   }
 
-  Future<void> cancelDownload(String key) async {
+  /// [requestId] withdraws just that caller, stopping the download only if
+  /// nobody else is waiting on it. Omitted / 0 = stop it regardless.
+  Future<void> cancelDownload(String key, {int requestId = 0}) async {
     _checkDisposed();
     await _channel.invokeMethod('cancelDownload', {
       'cachePtr': _cachePtr,
       'key': key,
+      if (requestId != 0) 'requestId': requestId,
     });
   }
 

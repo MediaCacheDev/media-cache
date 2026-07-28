@@ -41,6 +41,9 @@ import dev.mediacache.VideoPrefetchConfig
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModuleSpec(reactContext) {
 
@@ -117,7 +120,52 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.ArrayBlockingQueue<SignedUrlReply>>()
     private val nextSignedUrlRequestId = java.util.concurrent.atomic.AtomicInteger(1)
 
+    // Everything that is quick, or that must never be made to wait: teardown,
+    // listener bookkeeping, stats, invalidation. Unbounded on purpose — a
+    // `destroyCache` that queued behind the calls it is supposed to force-cancel
+    // would deadlock, which is exactly why the lanes below are separate pools
+    // rather than a cap on this one.
     private val executor: ExecutorService = Executors.newCachedThreadPool()
+
+    /**
+     * Bounded lanes for the calls that block inside libmediacache.
+     *
+     * A `get()` holds its thread for as long as the download it is waiting on, and
+     * since refcounted cancellation that wait is no longer cut short by the caller
+     * giving up (see docs/refcounted-cancellation-design.md §4.3). On a cached
+     * thread pool each new call spawns another thread, so a screen that mounts and
+     * cancels the same URL through one long download grows the pool without limit —
+     * a thread and its stack per abandoned caller, until `pthread_create` fails.
+     * The standalone Android SDK parks these on `Dispatchers.IO`, which is capped
+     * at 64; this module bypasses that by calling `getBlocking` itself, so it needs
+     * its own ceiling.
+     *
+     * Queued work holds no thread: a bounded `ThreadPoolExecutor` over an unbounded
+     * queue only ever runs `width` tasks at once. Core threads time out so an idle
+     * app pays nothing for the ceiling.
+     *
+     * Two lanes, matching the iOS module: a long `warmVideoSection` must not be
+     * able to fill the lane `get()` needs, and vice versa.
+     */
+    private fun boundedLane(name: String, width: Int): ExecutorService {
+        val counter = java.util.concurrent.atomic.AtomicInteger(1)
+        return ThreadPoolExecutor(
+            width, width, 60L, TimeUnit.SECONDS, LinkedBlockingQueue()
+        ) { runnable -> Thread(runnable, "mediacache-rn-$name-${counter.getAndIncrement()}") }
+            .apply { allowCoreThreadTimeOut(true) }
+    }
+
+    // `get()` / `put()` / `putFromPath()`. Wide enough that parallel callers still
+    // race into libmediacache's leader gate — the §P1.5g dedup contract uses K=5,
+    // under the floor of 8.
+    private val getLane: ExecutorService = boundedLane(
+        "get",
+        minOf(maxOf(Runtime.getRuntime().availableProcessors() * 4, 8), 32)
+    )
+
+    // The video-store control plane, which parks on signed-URL resolver round-trips
+    // and on long warms. Narrower: one player's control plane never needs more.
+    private val videoLane: ExecutorService = boundedLane("video", 8)
 
     private fun resolveBasePath(name: String, location: String): String {
         val base = when (location) {
@@ -633,7 +681,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     @ReactMethod
     override fun get(instanceId: Double, url: String, options: ReadableMap, promise: Promise) {
-        executor.execute {
+        getLane.execute {
             try {
                 val strategyEnum = CacheStrategy.entries.getOrElse(
                     if (options.hasKey("strategy")) options.getInt("strategy") else 0
@@ -692,6 +740,12 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     // Change-detection re-render stamp on the entry (parity with
                     // put()); the C++ core persists it on every resolve.
                     version = if (options.hasKey("version")) options.getString("version") else null,
+                    // Identity of the JS handle behind this fetch, so its
+                    // `cancel()` withdraws one caller instead of stopping a
+                    // download sibling handles are still waiting for. Absent ⇒ 0
+                    // ⇒ no identity (nothing to withdraw individually).
+                    requestId = if (options.hasKey("requestId"))
+                        options.getDouble("requestId").toLong() else 0L,
                 )
                 val result = getInstance(instanceId.toInt()).getBlocking(url, opts)
                 if (result == null) {
@@ -1204,7 +1258,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     @ReactMethod
     override fun videoMemberFetchThrough(instanceId: Double, storeId: Double, url: String, kind: Double, rangeStart: Double, rangeEnd: Double, promise: Promise) {
-        executor.execute {
+        videoLane.execute {
             try {
                 val store = videoStores[storeId.toInt()] ?: return@execute promise.reject("VMS_ERROR", "Invalid store")
                 val memberKind = dev.mediacache.MemberKind.entries.getOrElse(kind.toInt()) { dev.mediacache.MemberKind.SEGMENT }
@@ -1222,7 +1276,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     @ReactMethod
     override fun videoMemberSignUrl(instanceId: Double, storeId: Double, url: String, forceRefresh: Boolean, promise: Promise) {
-        executor.execute {
+        videoLane.execute {
             try {
                 val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve(url)
                 promise.resolve(store.signUrl(url, forceRefresh))
@@ -1236,7 +1290,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // native control-plane. Bytes never cross the bridge.
     @ReactMethod
     override fun warmVideoSection(instanceId: Double, storeId: Double, manifestUrl: String, fromSec: Double, toSec: Double, variantPreference: Double, maxBitrate: Double, promise: Promise) {
-        executor.execute {
+        videoLane.execute {
             try {
                 val cache = instances[instanceId.toInt()]
                     ?: return@execute promise.reject("VMS_ERROR", "Invalid instance")
@@ -1583,7 +1637,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     @ReactMethod
     override fun put(instanceId: Double, url: String?, dataBase64: String, options: ReadableMap, promise: Promise) {
-        executor.execute {
+        getLane.execute {
             try {
                 val cache = getInstance(instanceId.toInt())
                 val opts = putOptionsFromMap(options)
@@ -1601,7 +1655,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     @ReactMethod
     override fun putFromPath(instanceId: Double, url: String?, srcPath: String,
                              move: Boolean, options: ReadableMap, promise: Promise) {
-        executor.execute {
+        getLane.execute {
             try {
                 if (srcPath.isEmpty()) {
                     promise.reject("PUT_INVALID", "putFromPath() requires a non-empty srcPath")
@@ -1655,6 +1709,29 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         executor.execute {
             try {
                 getInstance(instanceId.toInt()).cancelDownload(key)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("CANCEL_DOWNLOAD_ERROR", e.message, e)
+            }
+        }
+    }
+
+    /**
+     * Withdraw one caller's interest, stopping the download only if nobody else
+     * is waiting on it. Backs `handle.cancel()`; [cancelDownload] above is the
+     * unconditional form used by `cache.cancelDownload(key)`.
+     */
+    @ReactMethod
+    override fun cancelDownloadRequest(
+        instanceId: Double,
+        key: String,
+        requestId: Double,
+        promise: Promise,
+    ) {
+        executor.execute {
+            try {
+                getInstance(instanceId.toInt())
+                    .cancelDownloadRequest(key, requestId.toLong())
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("CANCEL_DOWNLOAD_ERROR", e.message, e)
@@ -2165,7 +2242,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             }
         }
         instances.clear()
+        // After `cache.destroy()`, so the parked calls in the lanes have already
+        // been forced down by teardown's cancel and have nothing left to wait for.
         executor.shutdown()
+        getLane.shutdown()
+        videoLane.shutdown()
         super.onCatalystInstanceDestroy()
     }
 }

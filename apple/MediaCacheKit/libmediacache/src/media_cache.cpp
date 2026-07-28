@@ -1134,6 +1134,23 @@ void MediaCache::setEvictionGranularity(const std::string& key, const std::strin
 // --- Downloads ---
 
 void MediaCache::cancelDownload(const std::string& key) {
+    // Unconditional: drop every registration for the key so a caller still
+    // parked in `fetchAndStore` cannot later be mistaken for a reason to keep a
+    // *new* download alive, then abort.
+    strategy_->withdrawAllCallers(key);
+    downloads_->cancel(key);
+}
+
+void MediaCache::cancelDownload(const std::string& key, uint64_t requestId) {
+    if (!strategy_->withdrawCaller(key, requestId)) {
+        // Someone else is still waiting for these bytes. The withdrawal itself
+        // is the whole effect: this caller stops being a reason to keep the
+        // transfer alive, and the last one out will abort it.
+        MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_CANCEL_WITHHELD,
+                 log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                 log::reason("other-callers-waiting"));
+        return;
+    }
     downloads_->cancel(key);
 }
 

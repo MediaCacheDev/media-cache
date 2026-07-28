@@ -686,6 +686,12 @@ function getNativeModule(): NativeMediaCache {
 }
 
 export class MediaCache {
+  /**
+   * Mints the per-`get()` identity that makes `handle.cancel()` subscriber-aware
+   * (see {@link get}). Starts at 1 because the engine reads 0 as "no identity".
+   */
+  private static _requestIdCounter = 0;
+
   private _nm: NativeMediaCache;
   private _instanceId: number;
   private _destroyed = false;
@@ -888,7 +894,14 @@ export class MediaCache {
     this.ensureAlive();
 
     const key = this.cacheKey(url, opts);
-    const promise = this._performGet(url, opts);
+    // Identity for this one fetch, so `handle.cancel()` can say "*this* caller is
+    // done" rather than "stop this key". Several handles on the same key share
+    // one download in the native engine; without an id the first cancel would
+    // abort it for all of them and discard the bytes. (Unrelated to the
+    // `requestId` used by the signed-URL round trip — that one names a reply,
+    // this one names a caller.)
+    const requestId = ++MediaCache._requestIdCounter;
+    const promise = this._performGet(url, opts, requestId);
 
     return createHandle({
       cache: {
@@ -904,6 +917,7 @@ export class MediaCache {
       key,
       options: opts ?? {},
       promise,
+      requestId,
     });
   }
 
@@ -926,7 +940,11 @@ export class MediaCache {
    * hard failures — including cache-only misses — reject with the
    * native error). Wrapped by the public `get()` into a {@link Handle}.
    */
-  private async _performGet(url: string, opts?: GetOptions): Promise<CachedMedia | null> {
+  private async _performGet(
+    url: string,
+    opts?: GetOptions,
+    requestId = 0,
+  ): Promise<CachedMedia | null> {
     const resolver = opts?.resolveSignedUrl ?? this._configResolver;
     let fetchUrl = url;
     const cacheKey = opts?.cacheKey ?? url;
@@ -939,6 +957,9 @@ export class MediaCache {
     }
 
     const nativeOpts = serializeRequestOptions(opts);
+    // Per-call identity for subscriber-aware cancellation; omitted when 0 so the
+    // wire shape is unchanged for callers with no handle to cancel through.
+    if (requestId !== 0) nativeOpts.requestId = requestId;
     // Strategy + ttl are intentionally NOT force-injected here: the native
     // bridge interprets a present `strategy` key as "caller specified it"
     // and flips `strategySet=true` on the C++ GetOptions, which short-
@@ -1503,6 +1524,13 @@ export class MediaCache {
     return this._nm.sync(this._instanceId, removeOrphans);
   }
 
+  /**
+   * Stop the download for `key` outright. The transfer is aborted and its partial
+   * bytes discarded even if other `get()` calls were sharing it, and those callers
+   * get a cancelled result — this is an imperative statement about the download.
+   * `handle.cancel()` is the one that expresses a single caller's waning interest
+   * and leaves the download alone while others want it.
+   */
   async cancelDownload(key: string): Promise<void> {
     this.ensureAlive();
     await this._nm.cancelDownload(this._instanceId, key);

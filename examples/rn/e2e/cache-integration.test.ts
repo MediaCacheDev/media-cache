@@ -1308,6 +1308,72 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
   });
 
+  // ── Blocking-call lanes (refcounted-cancellation-design §4.3) ──
+  // A native `get()` occupies a thread until its download ends, so both RN
+  // modules run them on bounded lanes rather than on an unbounded pool. These
+  // three pin what the ceiling must not break. They can only be checked from
+  // here: the ceiling is a property of the native module, and no JS-level unit
+  // test can see whether a queued call was admitted or a thread was spent.
+  it("lane: more concurrent gets than the ceiling all still resolve", async () => {
+    const r = await tapAndWaitForResult("lane-over-ceiling-concurrency", 60000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    if ((r.data as any)?._skipped) return;
+    const data = r.data as any;
+    // The point: 48 callers against a ceiling of at most 32 means work waits
+    // its turn, and waiting must not mean lost. A promise that never settles
+    // shows up as the tap timeout above; a promise that settles empty shows up
+    // here.
+    assert.strictEqual(data?.resolved, data?.N, "every caller must settle");
+    assert.strictEqual(
+      data?.distinctKeys,
+      data?.N,
+      "each distinct URL should land as its own entry",
+    );
+    assert.ok(
+      data?.smallestSizeBytes > 0,
+      `every caller should receive bytes, smallest was ${data?.smallestSizeBytes}`,
+    );
+  });
+
+  it("lane: cancelling callers does not take the download from the last one", async () => {
+    const r = await tapAndWaitForResult("lane-cancel-leaves-survivor", 30000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    if ((r.data as any)?._skipped) return;
+    const data = r.data as any;
+    // Before subscriber-aware cancel, the first of the six cancels aborted the
+    // shared download and the survivor failed or refetched. Exactly one HTTP
+    // request plus a survivor holding bytes is the whole contract.
+    assert.strictEqual(data?.survivorError, null, "the survivor must not fail");
+    assert.ok(
+      data?.survivorSize > 0,
+      `the survivor should receive bytes, got ${data?.survivorSize}`,
+    );
+    assert.strictEqual(
+      data?.httpRequests,
+      1,
+      `the transfer should survive the cancels as one fetch, saw ${data?.httpRequests}`,
+    );
+    // Keeps the case honest: had the 1500 ms transfer finished inside the 250 ms
+    // before the cancels, everything above would hold trivially.
+    assert.ok(
+      data?.elapsedMs > 1200,
+      `the cancels must land mid-download, took ${data?.elapsedMs}ms`,
+    );
+  });
+
+  it("lane: a cheap call answers while the lane is full of parked gets", async () => {
+    const r = await tapAndWaitForResult("lane-split-keeps-cheap-calls-live", 30000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    if ((r.data as any)?._skipped) return;
+    // `stats()` is deliberately not on the fetch lane. If someone routes it
+    // there, it queues behind ten three-second downloads and this inverts.
+    assert.strictEqual(
+      (r.data as any)?.statsAnsweredFirst,
+      true,
+      `stats() queued behind the parked fetches: ${JSON.stringify((r.data as any)?.completionOrder)}`,
+    );
+  });
+
   it("handle.on throttle: every:200 ms is respected between deliveries", async () => {
     const r = await tapAndWaitForResult("handle-throttle-every");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);

@@ -107,6 +107,12 @@ export interface Spec extends TurboModule {
   setEvictionGranularity(instanceId: number, key: string, granularity: string): Promise<void>;
   sync(instanceId: number, removeOrphans: boolean): Promise<Object>;
   cancelDownload(instanceId: number, key: string): Promise<void>;
+  /**
+   * Withdraw one caller's interest — the `requestId` its `get` carried — and stop
+   * the download only if nobody else is waiting on it. Backs `handle.cancel()`;
+   * `cancelDownload` above is the unconditional form.
+   */
+  cancelDownloadRequest(instanceId: number, key: string, requestId: number): Promise<void>;
   cancelAllDownloads(instanceId: number): Promise<void>;
   /**
    * Reprioritise an in-flight download. Mirrors `MediaCache::setPriority`

@@ -43,6 +43,11 @@ class MediaCache {
   bool _disposed = false;
   SignedUrlResolver? _configResolver;
 
+  /// Mints the per-`getLive` identity that makes [DownloadHandle.cancel]
+  /// subscriber-aware. Starts at 1 because the engine reads 0 as "no identity".
+  /// Dart is single-threaded per isolate, so `++` needs no synchronisation.
+  int _requestIdCounter = 0;
+
   /// Subscription-driven native producer cadence (design §10). Fed by per-key
   /// `DownloadHandle.on(…, everyMs: …)` for progress events; pushes resolved
   /// intervals to native and relaxes them as observers leave. See
@@ -371,7 +376,16 @@ class MediaCache {
 
   // ── Get ──────────────────────────────────────────────────────────────
 
-  Future<CachedMedia?> get(String url, {GetOptions? options}) async {
+  Future<CachedMedia?> get(String url, {GetOptions? options}) =>
+      _getWithRequestId(url, options, 0);
+
+  /// [requestId] identifies this caller to the engine's cancel bookkeeping so
+  /// that [DownloadHandle.cancel] withdraws one caller rather than stopping a
+  /// download other callers still want. `0` = no identity, which is what a plain
+  /// [get] or a [prefetch] passes: the fetch still holds the shared download up
+  /// while it runs, it just cannot be withdrawn individually.
+  Future<CachedMedia?> _getWithRequestId(
+      String url, GetOptions? options, int requestId) async {
     _checkDisposed();
     final opts = options ?? const GetOptions();
 
@@ -405,8 +419,10 @@ class MediaCache {
 
     Future<CachedMedia?> callOnce(String u) async {
       try {
-        if (_useChannel) return await _channel!.get(u, effectiveOpts);
-        return _getNative(u, effectiveOpts);
+        if (_useChannel) {
+          return await _channel!.get(u, effectiveOpts, requestId: requestId);
+        }
+        return _getNative(u, effectiveOpts, requestId);
       } catch (e) {
         final msg = e.toString();
         if (resolver != null &&
@@ -503,12 +519,18 @@ class MediaCache {
   DownloadHandle getLive(String url, {GetOptions? options}) {
     final opts = options ?? const GetOptions();
     final key = cacheKey(url, opts);
+    // Identity for this one fetch, so [DownloadHandle.cancel] can say "*this*
+    // caller is done" rather than "stop this key". Several handles on the same
+    // key share one download in the native engine; without an id the first
+    // cancel would abort it for all of them and discard the bytes.
+    final requestId = ++_requestIdCounter;
     return DownloadHandle.internalFromCacheGet(
       cache: this,
       url: url,
       key: key,
       options: opts,
-      future: get(url, options: opts),
+      requestId: requestId,
+      future: _getWithRequestId(url, opts, requestId),
     );
   }
 
@@ -609,7 +631,7 @@ class MediaCache {
     }
   }
 
-  CachedMedia? _getNative(String url, GetOptions opts) {
+  CachedMedia? _getNative(String url, GetOptions opts, [int requestId = 0]) {
     final b = _bindings!;
     final urlPtr = url.toNativeUtf8();
     final optsPtr = calloc<McGetOptions>();
@@ -617,6 +639,8 @@ class MediaCache {
     optsPtr.ref.strategy = opts.strategy.value;
     optsPtr.ref.ttl = opts.ttl ?? -1;
     optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
+    // Per-call identity for subscriber-aware cancellation; 0 = none.
+    optsPtr.ref.requestId = requestId;
 
     Pointer<Utf8>? cacheKeyPtr;
     Pointer<Utf8>? versionPtr;
@@ -1480,11 +1504,34 @@ class MediaCache {
     calloc.free(urlPtr);
   }
 
+  /// Stop the download for [key] outright. The transfer is aborted and its
+  /// partial bytes discarded even if other `get()` calls were sharing it, and
+  /// those callers get a cancelled result — this is an imperative statement about
+  /// the download. [DownloadHandle.cancel] is the one that expresses a single
+  /// caller's waning interest and leaves the download alone while others want it.
   Future<void> cancelDownload(String key) async {
     _checkDisposed();
     if (_useChannel) return _channel!.cancelDownload(key);
     final keyPtr = key.toNativeUtf8();
     _bindings!.cancelDownload(_native, keyPtr);
+    calloc.free(keyPtr);
+  }
+
+  /// Withdraw one caller's interest, identified by the [requestId] its `get()`
+  /// carried, stopping the download only if nobody else is waiting on it. Backs
+  /// [DownloadHandle.cancel]; see [cancelDownload] for the unconditional form.
+  Future<void> _cancelDownloadRequest(String key, int requestId) async {
+    _checkDisposed();
+    if (requestId == 0) return cancelDownload(key);
+    if (_useChannel) {
+      return _channel!.cancelDownload(key, requestId: requestId);
+    }
+    final fn = _bindings!.cancelDownloadRequest;
+    // An older embedded library without the symbol keeps the pre-refcount
+    // behaviour rather than failing the cancel outright.
+    if (fn == null) return cancelDownload(key);
+    final keyPtr = key.toNativeUtf8();
+    fn(_native, keyPtr, requestId);
     calloc.free(keyPtr);
   }
 
@@ -2691,12 +2738,19 @@ class DownloadHandle {
   bool _cancelled = false;
   bool _disposed = false;
 
+  /// Identity of this handle's fetch, used by [cancel] so that withdrawing one
+  /// handle does not abort a download that sibling handles on the same key are
+  /// still waiting for. `0` for subscribe-only handles, which own no fetch.
+  final int _requestId;
+
   DownloadHandle._({
     required MediaCache cache,
     required this.url,
     required this.key,
     required Future<CachedMedia?> future,
+    int requestId = 0,
   })  : _cache = cache,
+        _requestId = requestId,
         _future = future {
     _emit(_state);
 
@@ -2820,6 +2874,12 @@ class DownloadHandle {
   /// parity note: Swift and JS surface a `CancellationError`, but Dart
   /// has no equivalent in `Future`'s standard error space — rely on
   /// `state.status == HandleStatus.cancelled` to branch.
+  ///
+  /// This handle is cancelled either way. The *download* stops only if no other
+  /// caller is still waiting on it — several `get()` calls for one key share a
+  /// single transfer, so closing one screen must not abandon the same asset for
+  /// the rest of the UI. Use [MediaCache.cancelDownload] to stop a download
+  /// regardless of who is waiting.
   void cancel() {
     if (_cancelled) return;
     _cancelled = true;
@@ -2831,7 +2891,8 @@ class DownloadHandle {
     // Best-effort: the channel call may reject if the native side has
     // already finalised the download. There's no useful action from
     // Dart so we swallow the error.
-    unawaited(_cache.cancelDownload(key).catchError((_) {}));
+    unawaited(
+        _cache._cancelDownloadRequest(key, _requestId).catchError((_) {}));
   }
 
   /// Reprioritise the in-flight download. No-op when the engine has
@@ -2939,6 +3000,7 @@ class DownloadHandle {
     required String key,
     required GetOptions options,
     required Future<CachedMedia?> future,
+    int requestId = 0,
   }) {
     // `options` is currently descriptive — it shapes the underlying
     // `future` that's already in flight. Reserved for future
@@ -2948,6 +3010,7 @@ class DownloadHandle {
       url: url,
       key: key,
       future: future,
+      requestId: requestId,
     );
   }
 }

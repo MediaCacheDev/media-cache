@@ -218,6 +218,58 @@ void main() {
       expect(result.sizeBytes, 2048);
     });
 
+    // Several handles on one key share a single native transfer, so a cancel
+    // has to name its caller or it abandons the bytes for all of them. These
+    // two guard the wire; the refcount semantics live in the native suite.
+    test('get carries the caller identity that cancel will withdraw', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({
+        'src': '/cached/video.mp4',
+        'fromCache': true,
+        'sizeBytes': 2048,
+        'key': 'video.mp4',
+      });
+
+      await cache.get(
+        'https://cdn.example.com/v.mp4',
+        const GetOptions(),
+        requestId: 77,
+      );
+
+      expect(log[0].arguments['requestId'], 77);
+    });
+
+    test('get omits the identity when there is no handle to cancel', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({
+        'src': '/cached/video.mp4',
+        'fromCache': true,
+        'sizeBytes': 2048,
+        'key': 'video.mp4',
+      });
+
+      await cache.get('https://cdn.example.com/v.mp4', const GetOptions());
+
+      expect(log[0].arguments.containsKey('requestId'), isFalse);
+    });
+
+    test('cancelDownload withdraws one caller when given an identity', () async {
+      await initWithDefaults();
+      await cache.cancelDownload('video.mp4', requestId: 77);
+
+      expect(log[0].method, 'cancelDownload');
+      expect(log[0].arguments['key'], 'video.mp4');
+      expect(log[0].arguments['requestId'], 77);
+    });
+
+    test('cancelDownload without an identity stops the download outright',
+        () async {
+      await initWithDefaults();
+      await cache.cancelDownload('video.mp4');
+
+      expect(log[0].arguments.containsKey('requestId'), isFalse);
+    });
+
     test('get returns null on empty result', () async {
       await initWithDefaults();
       nextResult = jsonEncode({

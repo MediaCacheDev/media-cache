@@ -405,6 +405,15 @@ typedef struct {
     // cache-level setting; MC_STALE_IF_ERROR_NEVER / MC_STALE_IF_ERROR_UNLIMITED
     // / >0 seconds — see the constants above.
     int64_t stale_if_error;
+    // Opaque per-call identity, so that cancelling this request can be told
+    // apart from cancelling the key. K concurrent mc_get calls for one key share
+    // one transfer; mc_cancel_download_request(cache, key, request_id) withdraws
+    // just this caller and aborts the transfer only once the last one has gone.
+    // SDKs mint one per handle — any non-zero value unique among that cache's
+    // live requests will do. 0 (calloc default) = no identity: the request still
+    // holds the download up for as long as it runs, it simply cannot be named in
+    // a cancel, which is the right shape for a prefetch.
+    uint64_t request_id;
 } mc_get_options_t;
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
@@ -557,7 +566,19 @@ int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
 // Downloads
 void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
                          int64_t range_start, int64_t range_end, int priority);
+// Stop the download for `key` outright: the transfer is aborted and its partial
+// bytes discarded even if other mc_get callers were sharing it, and they receive
+// a cancelled result. The imperative form — a statement about the download.
 void mc_cancel_download(mc_cache_t cache, const char* key);
+
+// Withdraw one caller's interest, identified by the `request_id` it passed in
+// its mc_get_options_t, and stop the download only if nobody else wants it. This
+// is what an SDK's handle.cancel() should call: closing one screen must not
+// abandon the same asset for the other places still waiting on it. A request_id
+// of 0, an unrecognised id with nothing else registered, or a key with no
+// registered callers all behave as mc_cancel_download. `DownloadCancelled` is
+// emitted only when the transfer actually stops.
+void mc_cancel_download_request(mc_cache_t cache, const char* key, uint64_t request_id);
 
 // Stats
 typedef struct {

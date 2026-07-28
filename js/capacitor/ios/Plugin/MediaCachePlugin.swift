@@ -440,6 +440,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             }
         }
 
+        // Top-level (not inside `options`) because it identifies the caller, not
+        // the request — see the JS `getLive`.
+        let requestId = UInt64(call.getInt("requestId") ?? 0)
+
         // `cache.get(...).value` is async, but `DispatchQueue.global().async`
         // expects a synchronous closure. Use a detached `Task` so the
         // structured-concurrency runtime hosts the await; pin to
@@ -459,7 +463,12 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     retry: retry,
                     priority: priority,
                     range: range,
-                    rangeSeconds: rangeSeconds
+                    rangeSeconds: rangeSeconds,
+                    // Identity of the JS handle behind this fetch, so its
+                    // `cancel()` withdraws one caller instead of stopping a
+                    // download sibling handles are still waiting for. Absent ⇒ 0
+                    // ⇒ no identity (a plain `get` has no handle here).
+                    requestId: requestId
                 )).value
                 call.resolve([
                     "src": result?.src ?? "",
@@ -818,6 +827,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
+    /// `requestId` present ⇒ one caller withdrawing (a JS handle's `cancel()`),
+    /// which stops the download only if nobody else is waiting on it. Absent or 0
+    /// ⇒ the unconditional `cancelDownload(key)`.
     @objc func cancelDownload(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
@@ -825,7 +837,12 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId and key required")
             return
         }
-        cache.cancelDownload(key)
+        let requestId = UInt64(call.getInt("requestId") ?? 0)
+        if requestId != 0 {
+            cache.cancelDownload(key, requestId: requestId)
+        } else {
+            cache.cancelDownload(key)
+        }
         call.resolve()
     }
 

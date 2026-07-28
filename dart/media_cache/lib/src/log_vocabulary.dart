@@ -71,6 +71,8 @@ class LogEvents {
   static const String downloadRetry = 'download.retry';
   /// The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it.
   static const String downloadOffline = 'download.offline';
+  /// A caller cancelled, and the download carried on because other callers are still waiting for the same bytes. Their `get()` calls were deduplicated onto one transfer, so aborting it would abandon requests that nobody cancelled. The cancelling caller's own handle is cancelled either way; this record is the answer to "why is this still downloading after I cancelled it?", and the transfer stops as soon as the last interested caller lets go.
+  static const String downloadCancelWithheld = 'download.cancel_withheld';
   /// A callback invoked while streaming a download threw, and the exception was contained instead of being allowed to unwind. It has to be: the platform HTTP layer invokes these from a C frame (libcurl's write callback) or a delegate thread, where an escaping exception is undefined behaviour and in practice a crash. `reason` names which callback. The attempt is then reported as failed, because whatever the callback was meant to do with those bytes may not have happened.
   static const String downloadCallbackThrew = 'download.callback_threw';
   /// A concurrent request joined an in-flight download instead of starting its own.

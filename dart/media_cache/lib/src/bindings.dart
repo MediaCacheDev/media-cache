@@ -270,6 +270,14 @@ final class McGetOptions extends Struct {
   /// expiry. Mirrors the C `mc_get_options_t.stale_if_error` trailing field.
   @Int64()
   external int staleIfError;
+  /// Opaque per-call identity for subscriber-aware cancellation. `0` (the
+  /// `calloc` default) = none. Several `mc_get`s for one key share a single
+  /// transfer, so a handle's `cancel()` passes this to
+  /// `mc_cancel_download_request` to withdraw just its own caller instead of
+  /// stopping the download for everyone waiting on it. Mirrors the C
+  /// `mc_get_options_t.request_id` trailing field.
+  @Uint64()
+  external int requestId;
 }
 
 // ── mc_put ────────────────────────────────────────────────────────────────
@@ -501,6 +509,13 @@ typedef McCancelDownloadNative = Void Function(
     Pointer<Void> cache, Pointer<Utf8> key);
 typedef McCancelDownloadDart = void Function(
     Pointer<Void> cache, Pointer<Utf8> key);
+
+// Withdraw one caller's interest (the `requestId` its `mc_get` carried) and stop
+// the download only if nobody else is waiting on it.
+typedef McCancelDownloadRequestNative = Void Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Uint64 requestId);
+typedef McCancelDownloadRequestDart = void Function(
+    Pointer<Void> cache, Pointer<Utf8> key, int requestId);
 
 // Subscription-driven producer cadence (design §10). kind: 0=downloadProgress,
 // 1=cacheProgress; key = cache key or "*" for a global floor; a negative
@@ -941,6 +956,11 @@ class MediaCacheBindings {
   late final McSyncDart sync;
   late final McEnqueueDownloadDart enqueueDownload;
   late final McCancelDownloadDart cancelDownload;
+  /// Optional — absent from `libmediacache` binaries built before
+  /// subscriber-aware cancellation. When null, a handle's `cancel()` falls back
+  /// to [cancelDownload], which is the old behaviour (stops the download for
+  /// every caller sharing it) rather than a failure.
+  McCancelDownloadRequestDart? cancelDownloadRequest;
   late final McCreateSessionDart createSession;
   late final McCreateSessionOptsDart createSessionOpts;
   late final McPrefetchStreamDart prefetchStream;
@@ -1063,6 +1083,12 @@ class MediaCacheBindings {
     cancelDownload =
         _lib.lookupFunction<McCancelDownloadNative, McCancelDownloadDart>(
             'mc_cancel_download');
+    try {
+      cancelDownloadRequest = _lib.lookupFunction<McCancelDownloadRequestNative,
+          McCancelDownloadRequestDart>('mc_cancel_download_request');
+    } on ArgumentError {
+      cancelDownloadRequest = null;
+    }
     createSession =
         _lib.lookupFunction<McCreateSessionNative, McCreateSessionDart>(
             'mc_create_session');

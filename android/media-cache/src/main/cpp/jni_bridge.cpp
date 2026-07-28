@@ -860,6 +860,14 @@ Java_dev_mediacache_NativeBridge_cancelDownload(JNIEnv* env, jobject, jlong ptr,
 }
 
 JNIEXPORT void JNICALL
+Java_dev_mediacache_NativeBridge_cancelDownloadRequest(
+        JNIEnv* env, jobject, jlong ptr, jstring key, jlong requestId) {
+    auto* cache = toCache(ptr);
+    std::string k = jstringToString(env, key);
+    cache->cancelDownload(k, static_cast<uint64_t>(requestId));
+}
+
+JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_cancelAllDownloads(JNIEnv*, jobject, jlong ptr) {
     toCache(ptr)->cancelAllDownloads();
 }
@@ -1030,13 +1038,15 @@ Java_dev_mediacache_NativeBridge_get(
         jstring retryConfigJson, jint priority,
         jlong rangeStart, jlong rangeEnd,
         jdouble rangeFromSec, jdouble rangeToSec,
-        jstring version) {
+        jstring version, jlong requestId) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
     mediacache::GetOptions opts;
     opts.strategy = static_cast<mediacache::CacheStrategy>(strategy);
     opts.ttl = ttl;
+    // Per-call identity for subscriber-aware cancellation; 0 = none.
+    opts.requestId = static_cast<uint64_t>(requestId);
     if (cacheKey) opts.cacheKey = jstringToString(env, cacheKey);
     opts.ignoreServerHeaders = ignoreServerHeaders != 0;
     // Change-detection re-render stamp — the C++ core writes it onto the entry

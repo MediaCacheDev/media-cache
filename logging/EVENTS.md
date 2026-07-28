@@ -26,7 +26,7 @@ level means the same thing in every SDK.
 
 ## Events
 
-76 events across 15 subsystems. **Always** lists the fields
+77 events across 15 subsystems. **Always** lists the fields
 every record of that event carries; **Sometimes** lists those that appear when
 the situation provides them.
 
@@ -70,6 +70,7 @@ the situation provides them.
 | `download.failed` | `error` | A fetch failed terminally, after any retries were exhausted. `bytes` is how much of the body landed before it died, and `reason` separates a request that never produced a usable response (`request-failed`) from one whose headers were fine and whose body broke partway through (`body-failed`). | `cacheKey` | `url`, `httpStatus`, `error`, `errorCode`, `reason`, `attempt`, `bytes`, `durationMs`, `rangeStart`, `rangeLength` |
 | `download.retry` | `warn` | A retry was scheduled. Recovered-and-reported per the design doc's bucket B. | `cacheKey`, `attempt`, `maxAttempts`, `delayMs`, `reason` | — |
 | `download.offline` | `warn` | The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it. | `reason` | `attempt`, `delayMs`, `error` |
+| `download.cancel_withheld` | `debug` | A caller cancelled, and the download carried on because other callers are still waiting for the same bytes. Their `get()` calls were deduplicated onto one transfer, so aborting it would abandon requests that nobody cancelled. The cancelling caller's own handle is cancelled either way; this record is the answer to "why is this still downloading after I cancelled it?", and the transfer stops as soon as the last interested caller lets go. | `cacheKey`, `reason` | — |
 | `download.callback_threw` | `error` | A callback invoked while streaming a download threw, and the exception was contained instead of being allowed to unwind. It has to be: the platform HTTP layer invokes these from a C frame (libcurl's write callback) or a delegate thread, where an escaping exception is undefined behaviour and in practice a crash. `reason` names which callback. The attempt is then reported as failed, because whatever the callback was meant to do with those bytes may not have happened. | `reason` | `cacheKey`, `bytes`, `error` |
 | `download.deduped` | `debug` | A concurrent request joined an in-flight download instead of starting its own. | `cacheKey`, `subscribers` | — |
 | `download.cancelled` | `debug` | A download was cancelled by the caller. Deliberately distinct from download.failed. | `cacheKey` | `reason` |

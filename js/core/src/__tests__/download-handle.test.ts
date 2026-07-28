@@ -355,7 +355,10 @@ describe("createDownloadHandle", () => {
     expect(handle.error!.message).toBe("string error");
   });
 
-  it("sets idle status on AbortError (cancellation)", async () => {
+  // An aborted request was withdrawn, which is neither a failure (`error`) nor
+  // an absence of one (`idle`) — a consumer showing a spinner, a placeholder and
+  // an error message needs to tell the three apart.
+  it("reports cancelled, not idle, on AbortError", async () => {
     const abortError = new DOMException("cancelled", "AbortError");
 
     const handle = createDownloadHandle({
@@ -368,7 +371,7 @@ describe("createDownloadHandle", () => {
     await handle.catch(() => {});
 
     expect(handle.loading).toBe(false);
-    expect(handle.status).toBe("idle");
+    expect(handle.status).toBe("cancelled");
     expect(handle.error).toBeNull();
   });
 
@@ -385,6 +388,63 @@ describe("createDownloadHandle", () => {
 
     handle.cancel();
     expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  // The point of doing this locally: several `get()` calls for one key share a
+  // transfer, so one caller cancelling usually does not stop it, and no
+  // `downloadCancelled` event is coming. A handle that waited for the bus would
+  // sit at `downloading` forever in the case only it knows about.
+  it("reports cancelled immediately, without waiting for the download", () => {
+    const handle = createDownloadHandle({
+      promise: new Promise(() => {}),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateSrc: null,
+    });
+    const seen: string[] = [];
+    handle.onChange((s) => seen.push(s.status));
+
+    handle.cancel();
+
+    expect(handle.status).toBe("cancelled");
+    expect(handle.loading).toBe(false);
+    expect(seen).toContain("cancelled");
+  });
+
+  // The other callers' download completing is not this caller's request coming
+  // back to life.
+  it("stays cancelled when the shared download later succeeds", async () => {
+    const result = makeCacheEntry();
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(result),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateSrc: "https://cdn.test/a.jpg",
+    });
+
+    handle.cancel();
+    // Awaiting still yields the bytes — they are cached, and hiding them would
+    // help nobody. It is the live state that keeps the caller's decision.
+    await expect(handle).resolves.toBe(result);
+
+    expect(handle.status).toBe("cancelled");
+    expect(handle.loading).toBe(false);
+    expect(handle.error).toBeNull();
+  });
+
+  it("does not rewrite the status of a handle that already resolved", async () => {
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(makeCacheEntry()),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateSrc: "https://cdn.test/a.jpg",
+    });
+    await handle;
+    expect(handle.status).toBe("cached");
+
+    handle.cancel();
+
+    expect(handle.status).toBe("cached");
   });
 
   it("delegates setPriority to init.setPriority", () => {

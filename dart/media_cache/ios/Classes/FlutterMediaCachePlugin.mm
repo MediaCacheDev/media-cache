@@ -89,20 +89,45 @@ static void flutterLogSink(int level, const char* event,
 
 @interface FlutterMediaCachePlugin ()
 @property (nonatomic, copy) FlutterEventSink eventSink;
-// Background queue for blocking native calls (see `handleGet:` for why).
-// A concurrent queue lets K parallel `cache.get(url)` calls from Dart
-// actually race inside libmediacache instead of being serialized behind
-// each other on the Flutter platform (main) thread.
-@property (nonatomic, strong) dispatch_queue_t workQueue;
+// Background lanes for blocking native calls (see `handleGet:` for why they are
+// not on Flutter's platform thread). Concurrent, so K parallel `cache.get(url)`
+// calls from Dart actually race inside libmediacache instead of being serialized
+// behind each other — but bounded, because a `get()` holds its thread for as long
+// as the download it is waiting on, and since refcounted cancellation that wait is
+// no longer cut short by the caller giving up (see
+// docs/refcounted-cancellation-design.md §4.3). A private
+// `DISPATCH_QUEUE_CONCURRENT` queue is private in name only: its threads come out
+// of the process-wide libdispatch pool, so an unbounded width lets this plugin park
+// an unbounded number of the host app's worker threads.
+//
+// `NSOperationQueue` rather than a dispatch queue for one reason: operations past
+// `maxConcurrentOperationCount` wait in the queue's own list and hold no thread,
+// which a semaphore inside a dispatched block could not do.
+//
+// Two lanes, matching the RN modules: a long `warmVideoSection` must not be able to
+// fill the lane `get()` needs, and vice versa.
+@property (nonatomic, strong) NSOperationQueue *getLane;
+@property (nonatomic, strong) NSOperationQueue *videoLane;
 @end
 
 @implementation FlutterMediaCachePlugin
 
+static NSOperationQueue* MCFlutterLane(NSString* name, NSInteger width) {
+    NSOperationQueue* lane = [NSOperationQueue new];
+    lane.name = [@"dev.mediacache.flutter." stringByAppendingString:name];
+    lane.maxConcurrentOperationCount = width;
+    lane.qualityOfService = NSQualityOfServiceUserInitiated;
+    return lane;
+}
+
 - (instancetype)init {
     if ((self = [super init])) {
-        _workQueue = dispatch_queue_create(
-            "dev.mediacache.flutter.work",
-            DISPATCH_QUEUE_CONCURRENT);
+        // Wide enough that ordinary use never reaches the ceiling, and far enough
+        // below the ~64 threads libdispatch will hand out that the app keeps most
+        // of them. The video control plane needs far less than one player's worth.
+        NSInteger cores = (NSInteger)NSProcessInfo.processInfo.activeProcessorCount;
+        _getLane = MCFlutterLane(@"get", MIN(MAX(cores * 4, 8), 32));
+        _videoLane = MCFlutterLane(@"video", 8);
     }
     return self;
 }
@@ -427,8 +452,20 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             cache->downloadManager().enqueue(req);
             result(nil);
         }
+        // `requestId` present ⇒ one caller withdrawing (a handle's `cancel()`),
+        // which stops the download only if nobody else is waiting on it. Absent
+        // or 0 ⇒ the unconditional `cancelDownload(key)`.
         else if ([m isEqualToString:@"cancelDownload"]) {
-            toCache(llArg(args, @"cachePtr"))->cancelDownload(std::string([strArg(args, @"key") UTF8String]));
+            auto *cache = toCache(llArg(args, @"cachePtr"));
+            std::string key = std::string([strArg(args, @"key") UTF8String]);
+            id ridVal = args[@"requestId"];
+            uint64_t requestId = (ridVal && ridVal != [NSNull null])
+                ? static_cast<uint64_t>([ridVal unsignedLongLongValue]) : 0;
+            if (requestId != 0) {
+                cache->cancelDownload(key, requestId);
+            } else {
+                cache->cancelDownload(key);
+            }
             result(nil);
         }
         else if ([m isEqualToString:@"setPriority"]) {
@@ -952,7 +989,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             auto kind = static_cast<mediacache::MemberKind>(intArg(args, @"kind", 1));
             mediacache::MemberFetchOptions opts;
             opts.range = vmsRange(llArg(args, @"rangeStart"), llArg(args, @"rangeEnd"));
-            dispatch_async(self.workQueue, ^{
+            [self.videoLane addOperationWithBlock:^{
                 // Objective-C++ forbids mixing an ObjC @catch and a C++ catch on
                 // the same @try, so nest them: the outer C++ try/catch(...) swallows
                 // the VideoMemberException fetchThrough throws on a soft-miss; the
@@ -970,7 +1007,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 } catch (...) {
                     dispatch_async(dispatch_get_main_queue(), ^{ result(nil); });
                 }
-            });
+            }];
         }
         else if ([m isEqualToString:@"videoMemberSignUrl"]) {
             auto s = (*toVms(llArg(args, @"storePtr")))->signUrl(
@@ -1011,7 +1048,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                         mediacache::MediaCache::VariantPreference::Highest;
                     break;
             }
-            dispatch_async(self.workQueue, ^{
+            [self.videoLane addOperationWithBlock:^{
                 // Nested try/@try: Objective-C++ can't mix a C++ catch and an ObjC
                 // @catch on one @try. Outer C++ catch(...) swallows any core
                 // exception from warmVideoSection; inner @catch covers ObjC.
@@ -1033,7 +1070,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                         result(@{@"membersWarmed": @0, @"membersFailed": @0});
                     });
                 }
-            });
+            }];
         }
 
         else { result(FlutterMethodNotImplemented); }
@@ -1228,6 +1265,15 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         [(NSString *)args[@"version"] length] > 0) {
         opts.version = std::string([(NSString *)args[@"version"] UTF8String]);
     }
+    // Per-call identity, minted by the Dart handle, so its `cancel()` can
+    // withdraw just this caller instead of stopping a download that sibling
+    // handles on the same key are still waiting for. Omitted ⇒ 0 ⇒ no identity.
+    {
+        id ridVal = args[@"requestId"];
+        if (ridVal && ridVal != [NSNull null]) {
+            opts.requestId = static_cast<uint64_t>([ridVal unsignedLongLongValue]);
+        }
+    }
 
     // Per-request retry override — shallow-merge cache-level policy with the
     // caller's JSON so missing fields fall through to the cache default.
@@ -1245,7 +1291,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 
     std::string urlCxx = std::string(url.UTF8String);
 
-    dispatch_async(self.workQueue, ^{
+    [self.getLane addOperationWithBlock:^{
         @try {
             auto r = cache->get(urlCxx, opts);
             NSDictionary *dict = @{
@@ -1271,7 +1317,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                                            details:nil]);
             });
         }
-    });
+    }];
 }
 
 #pragma mark - put
@@ -1387,10 +1433,10 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
     mediacache::GetOptions opts = optsFromPutDict(args, cache);
     std::string urlCxx = (url && url.length > 0) ? std::string(url.UTF8String) : std::string();
 
-    // Same `workQueue` rationale as `handleGet:` — `put()` shares the
-    // leader gate so let the C++ core race concurrent inserts on a
-    // background queue rather than serialising on Flutter's main thread.
-    dispatch_async(self.workQueue, ^{
+    // Same lane rationale as `handleGet:` — `put()` shares the leader gate so let
+    // the C++ core race concurrent inserts on a background lane rather than
+    // serialising on Flutter's main thread.
+    [self.getLane addOperationWithBlock:^{
         @try {
             std::string key = cache->put(
                 urlCxx,
@@ -1413,7 +1459,7 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
                                            details:nil]);
             });
         }
-    });
+    }];
 }
 
 - (void)handlePutFromPath:(NSDictionary *)args result:(FlutterResult)result {
@@ -1448,7 +1494,7 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
     std::string urlCxx = (url && url.length > 0) ? std::string(url.UTF8String) : std::string();
     std::string srcCxx(srcPath.UTF8String);
 
-    dispatch_async(self.workQueue, ^{
+    [self.getLane addOperationWithBlock:^{
         @try {
             std::string key = cache->putFromPath(urlCxx, srcCxx, opts, move ? true : false);
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -1468,7 +1514,7 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
                                            details:nil]);
             });
         }
-    });
+    }];
 }
 
 #pragma mark - stats / metrics

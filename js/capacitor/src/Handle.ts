@@ -119,6 +119,12 @@ export interface HandleInit {
   options: GetOptions;
   promise: Promise<CachedMedia | null>;
   /**
+   * Identity of this handle's fetch, used by `cancel()` so that withdrawing one
+   * handle does not abort a download that sibling handles on the same key are
+   * still waiting for. Omitted (0) for handles with no fetch of their own.
+   */
+  requestId?: number;
+  /**
    * Cache-level event subscription used to drive per-handle listeners
    * on the JS side. Capacitor's plugin event API is async (each
    * subscription is a Promise<PluginListenerHandle>), so we accept it
@@ -182,6 +188,8 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   };
   private _changeListeners = new Set<(state: HandleState) => void>();
   private _cancelled = false;
+  /** See {@link HandleInit.requestId}. */
+  private _requestId: number;
   /** Silent under a partial test double that supplied no logger. */
   private _log: Log = silentLog;
   private _lifecycleHandlePromise: Promise<PluginListenerHandle> | null = null;
@@ -192,6 +200,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     if (init.log) this._log = init.log;
     this.url = init.url;
     this.key = init.key;
+    this._requestId = init.requestId ?? 0;
     // `init.options` is captured by the caller (`getLive`) for the
     // underlying fetch; the Handle itself doesn't re-read it.
     this._subscribe = init.subscribe;
@@ -302,11 +311,22 @@ export class Handle implements PromiseLike<CachedMedia | null> {
 
   // ─── Lifecycle control ──────────────────────────────────────────────────
 
+  /**
+   * Cancel this caller's fetch. The handle reports `cancelled` immediately; the
+   * *download* stops only if no other caller is still waiting on it — several
+   * `getLive()` calls for one key share a single transfer, so closing one screen
+   * must not abandon the same asset for the rest of the UI. Use
+   * `MediaCache.cancelDownload` to stop a download regardless of who is waiting.
+   */
   cancel(): void {
     if (this._cancelled) return;
     this._cancelled = true;
     void this._plugin
-      .cancelDownload({ cacheId: this._cacheId, key: this.key })
+      .cancelDownload({
+        cacheId: this._cacheId,
+        key: this.key,
+        ...(this._requestId !== 0 ? { requestId: this._requestId } : {}),
+      })
       .catch((error: unknown) => {
         // The handle is cancelled from the caller's point of view either way —
         // most of these are a download that finalised first. Worth a line for

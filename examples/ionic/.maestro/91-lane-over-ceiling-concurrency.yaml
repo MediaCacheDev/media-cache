@@ -1,0 +1,21 @@
+# Dispatches op 'lane-over-ceiling-concurrency' via deep link (mctest://run/<id>).
+# 48 concurrent gets against a lane whose ceiling is at most 32, so work has to
+# queue: the op passes only if every caller still settles with bytes. Capacitor
+# has no lane of its own — this rides MediaCacheKit's NativeCallQueue on iOS and
+# the Kotlin SDK's Dispatchers.IO on Android
+# (docs/refcounted-cancellation-design.md §4.3).
+#
+# Longer timeout than most flows: 48 downloads at 150 ms of server delay each,
+# throttled by both the lane and the core's download concurrency.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/lane-over-ceiling-concurrency"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 120000
+- assertVisible: "RESULT OK"

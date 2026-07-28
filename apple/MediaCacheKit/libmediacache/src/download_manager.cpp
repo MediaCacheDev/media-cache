@@ -168,9 +168,14 @@ void DownloadManager::executeDownload(QueueEntry entry) {
     // already landed, and reporting zero there would strand them.
     int64_t bytesLanded = 0;
 
-    auto fireCancelled = [&]() {
-        // Surface the cancellation as a first-class event (parity across cores):
-        // gated on a live listener, snapshot the emitter under the lock.
+    // Surface the cancellation as a first-class event (parity across cores):
+    // gated on a live listener, snapshot the emitter under the lock. Shared by
+    // both cancel exits — the one below, which catches a cancel between
+    // attempts, and `finish`, which is where a cancel that landed mid-body ends
+    // up. That second path is the common one (a player moving on mid-transfer),
+    // and it used to log the cancellation without emitting it, so the event was
+    // missing from exactly the case observers care about.
+    auto emitCancelledEvent = [&]() {
         EventEmitter* emitter;
         {
             std::lock_guard<std::mutex> lk(mutex_);
@@ -183,6 +188,10 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             ev.key = entry.request.key;
             emitter->emit(ev);
         }
+    };
+
+    auto fireCancelled = [&]() {
+        emitCancelledEvent();
         MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_CANCELLED,
                  log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.key), log::reason("cancelled"));
         if (entry.onComplete) {
@@ -234,6 +243,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                      log::i64(MC_LOG_FIELD_DURATION_MS, static_cast<int64_t>(elapsedMs)),
                      log::i64(MC_LOG_FIELD_ATTEMPT, attempts));
         } else if (dr.errorMessage == "Cancelled") {
+            emitCancelledEvent();
             // A cancelled download is a decision, not a failure — usually a
             // player that moved on. Reporting it at error level would train
             // people to ignore the level.

@@ -1280,6 +1280,14 @@ export interface NativeMediaCache {
   setEvictionGranularity(instanceId: number, key: string, granularity: string): Promise<void>;
   sync(instanceId: number, removeOrphans: boolean): Promise<SyncResult>;
   cancelDownload(instanceId: number, key: string): Promise<void>;
+  /**
+   * Withdraw one caller's interest — the `requestId` its `get` carried — so the
+   * download stops only if nobody else is waiting on it. Optional in the runtime
+   * type so older native modules without the symbol don't trip a hard crash:
+   * `Handle.cancel` falls back to `cancelDownload` when it is missing, which is
+   * the pre-refcount behaviour.
+   */
+  cancelDownloadRequest?(instanceId: number, key: string, requestId: number): Promise<void>;
   cancelAllDownloads(instanceId: number): Promise<void>;
   /**
    * Reprioritise an in-flight download (added with the unified

@@ -548,6 +548,11 @@ class MediaCachePlugin : Plugin() {
                         version = if (opts.has("version")) opts.getString("version") else null,
                         range = byteRange,
                         rangeSeconds = secondsRange,
+                        // Identity of the JS handle behind this fetch, so its
+                        // `cancel()` withdraws one caller instead of stopping a
+                        // download sibling handles are still waiting for. Absent
+                        // ⇒ 0 ⇒ no identity (a plain `get` has no handle here).
+                        requestId = call.getDouble("requestId")?.toLong() ?: 0L,
                     ),
                 )
                 val result: CachedMedia? = handle.await()
@@ -1194,12 +1199,22 @@ class MediaCachePlugin : Plugin() {
         call.resolve()
     }
 
+    /**
+     * `requestId` present ⇒ one caller withdrawing (a JS handle's `cancel()`),
+     * which stops the download only if nobody else is waiting on it. Absent or 0
+     * ⇒ the unconditional `cancelDownload(key)`.
+     */
     @PluginMethod
     fun cancelDownload(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val key = call.getString("key") ?: return call.reject("key required")
-        cache.cancelDownload(key)
+        val requestId = call.getDouble("requestId")?.toLong() ?: 0L
+        if (requestId != 0L) {
+            cache.cancelDownloadRequest(key, requestId)
+        } else {
+            cache.cancelDownload(key)
+        }
         call.resolve()
     }
 

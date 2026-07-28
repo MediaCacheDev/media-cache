@@ -169,6 +169,13 @@ class Handle internal constructor(
      * C++ engine to drop the in-flight HTTP request.
      */
     private val scope: CoroutineScope,
+    /**
+     * Identity of this handle's `get()` call, used by [cancel] so that
+     * withdrawing one handle does not abort a download that sibling handles on
+     * the same key are still waiting for. `0` for subscribe-only handles from
+     * [MediaCache.handle], which own no fetch to withdraw.
+     */
+    private val requestId: Long = 0L,
 ) {
 
     private val versionCounter = AtomicLong(0L)
@@ -283,11 +290,17 @@ class Handle internal constructor(
      * Cancel the in-flight fetch (if still running) and emit
      * [HandleStatus.CANCELLED]. Subsequent `await()` calls throw a
      * [kotlinx.coroutines.CancellationException]. Idempotent.
+     *
+     * This handle is cancelled either way, immediately. The *download* stops
+     * only if no other caller is still waiting on it — several `get()` calls for
+     * one key share a single transfer, so closing one screen must not abandon the
+     * same asset for the rest of the UI. Use [MediaCache.cancelDownload] to stop
+     * a download regardless of who is waiting.
      */
     fun cancel() {
         if (deferred.isCompleted) return
         deferred.cancel()
-        cache.cancelDownload(key)
+        cache.cancelDownloadRequest(key, requestId)
         mutableState.update { current ->
             current.copy(
                 status = HandleStatus.CANCELLED,
@@ -546,7 +559,8 @@ internal fun MediaCache.makeHandle(
     key: String,
     deferred: Deferred<CachedMedia?>,
     scope: CoroutineScope,
-): Handle = Handle(this, url, key, deferred, scope)
+    requestId: Long = 0L,
+): Handle = Handle(this, url, key, deferred, scope, requestId)
 
 // ─── Shared subscription throttler ────────────────────────────────────────
 //

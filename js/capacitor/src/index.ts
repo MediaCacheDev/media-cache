@@ -130,6 +130,12 @@ function registerCadence(
   return cadenceFor(cacheId).register(kind, key, everyMs);
 }
 
+/**
+ * Mints the per-`getLive` identity that makes `handle.cancel()` subscriber-aware.
+ * Starts at 1 because the native engine reads 0 as "no identity".
+ */
+let liveRequestIdCounter = 0;
+
 /** One log per live cache, keyed the way every other per-cache map here is. */
 const logs = new Map<string, Log>();
 const logSubscriptions = new Map<string, Promise<PluginListenerHandle>>();
@@ -376,6 +382,7 @@ const overrides = {
     cacheId: string;
     url: string;
     options?: GetOptions;
+    requestId?: number;
   }): Promise<CachedMedia | null> {
     const opts = options.options ?? {};
     const resolver: SignedUrlResolver | undefined =
@@ -401,6 +408,9 @@ const overrides = {
           cacheId: options.cacheId,
           url: u,
           options: nativeOpts,
+          // Survives the signed-URL retry below on purpose: a re-resolved URL is
+          // the same caller having another go, so it keeps its identity.
+          ...(options.requestId ? { requestId: options.requestId } : {}),
         });
         // Native plugins (Android/iOS) resolve with an empty placeholder
         // (`{ src: '', key: '', sizeBytes: 0, fromCache: false }`) when the
@@ -560,14 +570,21 @@ const overrides = {
     // `includeQueryString: false` case. Callers who need precise
     // filtering should pass an explicit `cacheKey`.
     const key = opts.cacheKey ?? options.url;
+    // Identity for this one fetch, so `handle.cancel()` can say "*this* caller is
+    // done" rather than "stop this key". Several handles on the same key share one
+    // download in the native engine; without an id the first cancel would abort it
+    // for all of them and discard the bytes.
+    const requestId = ++liveRequestIdCounter;
     const fetchPromise = (overrides.get as (o: {
       cacheId: string;
       url: string;
       options?: GetOptions;
+      requestId?: number;
     }) => Promise<CachedMedia | null>)({
       cacheId: options.cacheId,
       url: options.url,
       options: opts,
+      requestId,
     });
 
     return new Handle({
@@ -577,6 +594,7 @@ const overrides = {
       key,
       options: opts,
       promise: fetchPromise,
+      requestId,
       subscribe,
       registerCadence: (eventType, everyMs) =>
         registerCadence(options.cacheId, eventType, key, everyMs),

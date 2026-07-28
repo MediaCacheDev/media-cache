@@ -987,6 +987,8 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     // range is given. C++ resolves it against the moov.
     cOpts.rangeFromSec = opts.rangeFromSec;
     cOpts.rangeToSec = opts.rangeToSec;
+    // Per-call identity for subscriber-aware cancellation; 0 = none.
+    cOpts.requestId = opts.requestId;
     return cOpts;
 }
 
@@ -1210,6 +1212,10 @@ toNativeListener(MCEventHandler handler) {
 
 - (void)cancelDownload:(NSString *)key {
     _cache->cancelDownload(std::string(key.UTF8String));
+}
+
+- (void)cancelDownload:(NSString *)key requestId:(uint64_t)requestId {
+    _cache->cancelDownload(std::string(key.UTF8String), requestId);
 }
 
 - (void)setPriority:(NSString *)key priority:(int32_t)priority {

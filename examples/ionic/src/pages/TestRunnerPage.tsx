@@ -269,7 +269,12 @@ function callCreatePlayer(args: {
  * behind the local source. After `make install-test-app-ionic`
  * republishes the package, the cast becomes redundant but harmless.
  */
-type HandleLike = PromiseLike<{ src: string; fromCache: boolean; key: string } | null> & {
+type HandleLike = PromiseLike<{
+  src: string;
+  fromCache: boolean;
+  sizeBytes: number;
+  key: string;
+} | null> & {
   readonly key: string;
   readonly status: 'idle' | 'loading' | 'cached' | 'failed' | 'cancelled';
   on(
@@ -2759,6 +2764,134 @@ const TestRunnerPage: React.FC = () => {
             initialStatus === 'loading' &&
             (afterStatus === 'cancelled' || afterStatus === 'cached'),
           data: { initialStatus, afterStatus, awaited, awaitErr, status: handle.status },
+        };
+      },
+    },
+    // ── Blocking-call lanes (refcounted-cancellation-design §4.3) ──
+    // Capacitor has no lane of its own: on iOS these calls ride MediaCacheKit's
+    // `NativeCallQueue`, on Android the Kotlin SDK's `Dispatchers.IO`. Both are
+    // bounded, and these ops are the end-to-end check that the bridge inherits
+    // that correctly — a plugin that reached past the SDK into the core, or an
+    // SDK ceiling set too low, shows up here and nowhere else.
+    {
+      id: 'lane-over-ceiling-concurrency',
+      label: 'Lane: more concurrent gets than the ceiling all still resolve',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        // Comfortably over the widest ceiling any device gets (32), each URL
+        // distinct so none of them dedupe onto one download, and each slow
+        // enough that the early ones are still parked when the late ones are
+        // submitted — otherwise the lane would never actually fill.
+        const N = 48;
+        const token = `lane-width-${Date.now()}`;
+        const results = await Promise.all(
+          Array.from({ length: N }, (_unused, i) =>
+            MediaCache.get({ cacheId, url: `${TEST_URL_A}?${token}=${i}&__delay_ms=150` }),
+          ),
+        );
+        const sizes = results.map((r) => r?.sizeBytes ?? 0);
+        const keys = new Set(results.map((r) => r?.key ?? ''));
+        // Work waiting its turn must not mean work lost: a call that never
+        // settles hangs the op until the flow times out, one that settles empty
+        // fails here.
+        return {
+          ok: results.length === N && sizes.every((s) => s > 0) && keys.size === N,
+          data: {
+            N,
+            resolved: results.length,
+            distinctKeys: keys.size,
+            smallestSizeBytes: Math.min(...sizes),
+          },
+        };
+      },
+    },
+    {
+      id: 'lane-cancel-leaves-survivor',
+      label: 'Lane: cancelling callers does not take the download from the last one',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await ctlReset();
+        // K under the narrowest ceiling (8) so every caller is admitted at once
+        // and registers with the core. Were some still queued, the admitted ones
+        // could all cancel before the queued ones arrived, the download would
+        // end with nobody waiting, and the rest would refetch — a legitimate
+        // outcome, but not the one under test here.
+        const K = 6;
+        const token = `lane-cancel-${Date.now()}`;
+        const url = `${TEST_URL_B}?${token}=1&__delay_ms=1500`;
+        const startedAt = Date.now();
+        const handles = Array.from({ length: K }, () => callGetLive({ cacheId, url }));
+        // Give them a moment to reach the core, then all but the last leaves.
+        await sleep(250);
+        const leaving = handles.slice(0, K - 1);
+        for (const h of leaving) h.cancel();
+
+        const survivor = handles[K - 1];
+        let survivorSize = 0;
+        let survivorError: string | null = null;
+        try {
+          const res = await survivor;
+          survivorSize = res?.sizeBytes ?? 0;
+        } catch (e: any) {
+          survivorError = e?.message ?? String(e);
+        }
+        // Drained after the survivor so a cancelled handle's rejection cannot
+        // surface as an unhandled rejection.
+        const cancelledStatuses = await Promise.all(
+          leaving.map(async (h) => {
+            try {
+              await h;
+            } catch {
+              /* expected for a cancelled caller */
+            }
+            return h.status;
+          }),
+        );
+
+        // Before subscriber-aware cancel, the first of the five cancels aborted
+        // the shared transfer and this caller lost its bytes. `elapsedMs` keeps
+        // the case honest: had the 1500 ms transfer finished inside the 250 ms
+        // before the cancels, the rest would hold trivially.
+        const elapsedMs = Date.now() - startedAt;
+        const httpRequests = await ctlCountContains(token);
+        return {
+          ok:
+            survivorError === null &&
+            survivorSize > 0 &&
+            httpRequests === 1 &&
+            elapsedMs > 1200,
+          data: { K, cancelled: K - 1, survivorSize, survivorError, httpRequests, elapsedMs, cancelledStatuses },
+        };
+      },
+    },
+    {
+      id: 'lane-split-keeps-cheap-calls-live',
+      label: 'Lane: a cheap call answers while the lane is full of parked gets',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        // Enough parked fetches to fill the narrowest ceiling, held long enough
+        // that a `getStats()` sharing their lane could not possibly answer
+        // first. Ordering rather than a stopwatch, so a slow emulator cannot
+        // make this flaky.
+        const token = `lane-split-${Date.now()}`;
+        const order: string[] = [];
+        const parked = Array.from({ length: 10 }, (_unused, i) =>
+          MediaCache.get({ cacheId, url: `${TEST_URL_C}?${token}=${i}&__delay_ms=3000` }).then(
+            () => order.push('get'),
+            () => order.push('get'),
+          ),
+        );
+
+        const stats = await MediaCache.getStats({ cacheId });
+        order.push('stats');
+        const statsAnsweredFirst = order[0] === 'stats';
+
+        await Promise.all(parked);
+        // `getStats` is deliberately not on the fetch lane. If someone routes it
+        // there, it queues behind ten three-second downloads and this inverts.
+        return {
+          ok: statsAnsweredFirst && typeof stats.entryCount === 'number',
+          data: { statsAnsweredFirst, completionOrder: order.slice(0, 3), entryCount: stats.entryCount },
         };
       },
     },

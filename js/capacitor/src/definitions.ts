@@ -1101,7 +1101,18 @@ export interface MediaCachePlugin {
   destroy(options: { cacheId: string }): Promise<void>;
 
   // Get / Has
-  get(options: { cacheId: string; url: string; options?: GetOptions }): Promise<CachedMediaWire | null>;
+  /**
+   * `requestId` is an opaque per-call identity set by {@link MediaCache.getLive}
+   * so that the handle it returns can cancel *its own* caller without stopping a
+   * download that sibling handles on the same key are still waiting for. Omitted
+   * for a plain `get`, which has no handle to cancel through.
+   */
+  get(options: {
+    cacheId: string;
+    url: string;
+    options?: GetOptions;
+    requestId?: number;
+  }): Promise<CachedMediaWire | null>;
   /**
    * Is there an entry for this URL or cache key? `key` accepts either — it is
    * tried as a key first, then resolved as a URL.
@@ -1187,7 +1198,17 @@ export interface MediaCachePlugin {
     rangeEnd?: number;
     priority?: DownloadPriority;
   }): Promise<void>;
-  cancelDownload(options: { cacheId: string; key: string }): Promise<void>;
+  /**
+   * With `requestId` (as `handle.cancel()` sends), this withdraws just that
+   * caller and the download stops only if nobody else is waiting on it. Without
+   * it, the download is stopped regardless of who is waiting and its partial
+   * bytes are discarded.
+   */
+  cancelDownload(options: {
+    cacheId: string;
+    key: string;
+    requestId?: number;
+  }): Promise<void>;
   cancelAllDownloads(options: { cacheId: string }): Promise<void>;
 
   /**

@@ -767,8 +767,62 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
     return result;
 }
 
+void StrategyEngine::registerCaller(const std::string& key, uint64_t requestId) {
+    std::lock_guard<std::mutex> lk(callerMutex_);
+    callersByKey_[key].push_back(requestId);
+}
+
+void StrategyEngine::releaseCaller(const std::string& key, uint64_t requestId) {
+    std::lock_guard<std::mutex> lk(callerMutex_);
+    auto it = callersByKey_.find(key);
+    if (it == callersByKey_.end()) return;
+    auto& ids = it->second;
+    auto found = std::find(ids.begin(), ids.end(), requestId);
+    if (found != ids.end()) ids.erase(found);
+    if (ids.empty()) callersByKey_.erase(it);
+}
+
+bool StrategyEngine::withdrawCaller(const std::string& key, uint64_t requestId) {
+    // No identity means the caller is not claiming to be one of several — it is
+    // asking for the old, unconditional behaviour, and gets it.
+    if (requestId == 0) return true;
+
+    std::lock_guard<std::mutex> lk(callerMutex_);
+    auto it = callersByKey_.find(key);
+    if (it == callersByKey_.end()) return true;
+
+    auto& ids = it->second;
+    auto found = std::find(ids.begin(), ids.end(), requestId);
+    if (found != ids.end()) ids.erase(found);
+    if (ids.empty()) {
+        callersByKey_.erase(it);
+        return true;
+    }
+    // Somebody else is still waiting on these bytes. Note that this is also the
+    // answer when `requestId` was never registered and others are live: a stale
+    // or repeated cancel must not be able to abort a download on behalf of
+    // callers that never asked it to.
+    return false;
+}
+
+void StrategyEngine::withdrawAllCallers(const std::string& key) {
+    std::lock_guard<std::mutex> lk(callerMutex_);
+    callersByKey_.erase(key);
+}
+
 GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::string& url,
                                         const GetOptions& opts) {
+    // Registered before the leader gate and released on every way out, so the
+    // window in which a cancel can see this caller covers the whole time it is
+    // waiting for the bytes — including the follower's parked wait below.
+    registerCaller(key, opts.requestId);
+    struct CallerGuard {
+        StrategyEngine& engine;
+        const std::string& key;
+        uint64_t requestId;
+        ~CallerGuard() { engine.releaseCaller(key, requestId); }
+    } callerGuard{*this, key, opts.requestId};
+
     // §P1.5g leader gate: only one concurrent caller per key executes the
     // download + write + lifecycle-event emission. Others subscribe to the
     // leader's shared_future<GetResult> and return the same result.

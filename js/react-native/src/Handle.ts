@@ -176,6 +176,12 @@ interface HandleInit {
   options: GetOptions;
   /** Resolves with the `CachedMedia` when the underlying `get()` finishes. */
   promise: Promise<CachedMedia | null>;
+  /**
+   * Identity of this handle's `get()`, used by `cancel()` so that withdrawing one
+   * handle does not abort a download that sibling handles on the same key are
+   * still waiting for. Omitted (0) for handles with no fetch of their own.
+   */
+  requestId?: number;
 }
 
 /**
@@ -226,6 +232,8 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   };
   private _changeListeners = new Set<(state: HandleState) => void>();
   private _cancelled = false;
+  /** See {@link HandleInit.requestId}. */
+  private _requestId: number;
 
   /** The owning cache's logger, or a silent one under a partial test double. */
   private get log(): Log {
@@ -237,6 +245,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     this.url = init.url;
     this.key = init.key;
     this._options = init.options;
+    this._requestId = init.requestId ?? 0;
 
     const cancelDeferred = new Promise<CachedMedia | null>((resolve) => {
       this._resolveCancelled = () => resolve(null);
@@ -342,10 +351,27 @@ export class Handle implements PromiseLike<CachedMedia | null> {
 
   // ─── Lifecycle control ──────────────────────────────────────────────────
 
+  /**
+   * Cancel this caller's fetch. The handle reports `cancelled` immediately; the
+   * *download* stops only if no other caller is still waiting on it — several
+   * `get()` calls for one key share a single transfer, so closing one screen must
+   * not abandon the same asset for the rest of the UI. Use
+   * `cache.cancelDownload(key)` to stop a download regardless of who is waiting.
+   */
   cancel(): void {
     if (this._cancelled) return;
     this._cancelled = true;
-    void this._cache.nm.cancelDownload(this._cache.instanceId, this.key)
+    // Subscriber-aware when the native module is new enough to know about
+    // request ids; an older one falls back to stopping the whole download, which
+    // is what it did before this existed.
+    const withdraw = this._cache.nm.cancelDownloadRequest;
+    const call = withdraw && this._requestId !== 0
+      ? withdraw.call(this._cache.nm, this._cache.instanceId, this.key, this._requestId)
+      : this._cache.nm.cancelDownload(this._cache.instanceId, this.key);
+    // `Promise.resolve` because the rest of this method — the state transition and
+    // unblocking `await handle` — must happen even if the bridge hands back
+    // something that isn't a promise.
+    void Promise.resolve(call)
       .catch((error: unknown) => {
         // The handle is cancelled from the caller's point of view either way —
         // most of these are just a download that finalised first. Worth a line

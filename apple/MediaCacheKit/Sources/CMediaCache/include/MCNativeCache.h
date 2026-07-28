@@ -178,6 +178,11 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// moov, converts the window to bytes proportionally, then runs the byte path.
 @property (nonatomic) double rangeFromSec;
 @property (nonatomic) double rangeToSec;
+/// Opaque per-call identity for subscriber-aware cancellation. `0` (default) =
+/// none. Several `get`s for one key share a single transfer, so `Handle.cancel`
+/// passes this to `cancelDownload:requestId:` to withdraw just its own caller
+/// rather than stopping the download for everyone waiting on it.
+@property (nonatomic) uint64_t requestId;
 @end
 
 /// One entry in a batch `prefetch:` call — a URL plus its own (nullable)
@@ -502,7 +507,13 @@ NS_SWIFT_NAME(cacheKey(forUrl:options:));
 - (void)enqueueDownloadWithKey:(NSString *)key url:(NSString *)url
                     rangeStart:(int64_t)rangeStart rangeEnd:(int64_t)rangeEnd
                       priority:(int32_t)priority;
+/// Stop the download for `key` outright, aborting it and discarding its partial
+/// bytes even if other `get`s were sharing it.
 - (void)cancelDownload:(NSString *)key;
+/// Withdraw one caller's interest — the `requestId` its `get` carried — and stop
+/// the download only if nobody else is waiting on it. `0`, or an unknown id with
+/// nothing else registered, behaves as `cancelDownload:`.
+- (void)cancelDownload:(NSString *)key requestId:(uint64_t)requestId;
 - (void)cancelAllDownloads;
 
 /**

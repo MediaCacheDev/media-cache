@@ -342,8 +342,26 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     }
   }
 
+  // Whether the request has reached an outcome. Read by `cancel()`, which must
+  // not rewrite the status of a handle that already resolved — a cancel that
+  // arrives after the bytes did changes nothing about them.
+  let finished = false;
+  // Set by `cancel()`. The shared transfer often finishes anyway (other callers
+  // wanted it), and this handle's promise then resolves with the data. Without
+  // this the state would jump cancelled → cached, undoing the caller's own
+  // decision on their behalf.
+  let cancelledLocally = false;
+
   const settled = init.promise.then(
     async (result) => {
+      finished = true;
+      if (cancelledLocally) {
+        // Awaiting the handle still yields the result — the bytes are cached and
+        // there is no reason to hide them — but the live state stays cancelled,
+        // and no blob URL is minted for a consumer that has gone.
+        disposeEventSubscriptions();
+        return result;
+      }
       if (result == null) {
         if (init.softError) {
           // Soft reject: settle in an error state without rejecting the promise
@@ -389,8 +407,11 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
       return result;
     },
     (err: unknown) => {
+      finished = true;
       if (err instanceof DOMException && err.name === "AbortError") {
-        updateState({ loading: false, status: "idle" });
+        // Withdrawn, not failed and not empty. `cancel()` below usually got
+        // here first; this is the `options.signal` route to the same state.
+        updateState({ loading: false, status: "cancelled" });
       } else {
         const error = err instanceof Error ? err : new Error(String(err));
         updateState({ status: "error", loading: false, error });
@@ -415,7 +436,25 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     loading: { get() { return state.loading; }, configurable: true },
     error:   { get() { return state.error; },   configurable: true },
     entry:   { get() { return state.entry; },   configurable: true },
-    cancel:  { value: init.cancel, writable: false, configurable: true },
+    cancel: {
+      // Answer the caller locally and at once, rather than waiting on a
+      // `downloadCancelled` event that may never come: `get()` calls for one key
+      // are deduplicated onto a single transfer, and one caller withdrawing does
+      // not stop it while others still want those bytes (see `DownloadQueue`'s
+      // subscriber count in queue.ts, and the native equivalent in
+      // docs/refcounted-cancellation-design.md). Waiting for the bus would leave
+      // the handle stuck at `downloading` in exactly the case where the caller is
+      // the only one who knows what happened.
+      value: () => {
+        if (!finished) {
+          cancelledLocally = true;
+          updateState({ status: "cancelled", loading: false });
+        }
+        init.cancel();
+      },
+      writable: false,
+      configurable: true,
+    },
     release: { value: release, writable: false, configurable: true },
     setPriority: { value: init.setPriority, writable: false, configurable: true },
     key: { value: init.key ?? "", writable: false, configurable: true, enumerable: true },

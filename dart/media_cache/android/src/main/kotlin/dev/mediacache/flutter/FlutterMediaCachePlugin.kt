@@ -9,6 +9,9 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import dev.mediacache.EventCallback
 import dev.mediacache.KeyedEventCallback
 import dev.mediacache.LogEvents
@@ -45,6 +48,49 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     // `result.error` are posted back to the platform thread because Flutter
     // forbids invoking them from non-platform threads.
     private val work: ExecutorService = Executors.newCachedThreadPool()
+
+    /**
+     * Bounded lanes for the channel calls that can park inside libmediacache.
+     *
+     * `work` above is a cached pool: a thread per submitted task, created on demand
+     * and never capped. That is right for the short calls, but a `get()` holds its
+     * thread for as long as the download it is waiting on — and since refcounted
+     * cancellation that wait is no longer cut short by the caller giving up (see
+     * docs/refcounted-cancellation-design.md §4.3). A screen that mounts and cancels
+     * the same URL through one long download therefore grows the pool without limit,
+     * a thread and its stack per abandoned caller, until `pthread_create` fails.
+     *
+     * A bounded `ThreadPoolExecutor` over an unbounded queue runs at most `width`
+     * tasks at once and leaves the rest waiting *without* a thread. Core threads
+     * time out, so an idle app pays nothing for the ceiling.
+     *
+     * Safe against the teardown drain because `handleDestroy` runs on the platform
+     * thread — it needs no lane slot — and force-cancels downloads *before*
+     * draining, so parked tasks return promptly and queued ones then run through.
+     *
+     * Two lanes, matching the RN modules: a long `warmVideoSection` must not be able
+     * to fill the lane `get()` needs, and vice versa.
+     */
+    private fun boundedLane(name: String, width: Int): ExecutorService {
+        val counter = java.util.concurrent.atomic.AtomicInteger(1)
+        return ThreadPoolExecutor(
+            width, width, 60L, TimeUnit.SECONDS, LinkedBlockingQueue()
+        ) { runnable -> Thread(runnable, "mediacache-flutter-$name-${counter.getAndIncrement()}") }
+            .apply { allowCoreThreadTimeOut(true) }
+    }
+
+    // `get` / `put` / `putFromPath`. Wide enough that K parallel callers still race
+    // into libmediacache's leader gate, which the §P1.5g dedup semantics this pool
+    // exists for depend on (see the comment above `work`).
+    private val getLane: ExecutorService = boundedLane(
+        "get",
+        minOf(maxOf(Runtime.getRuntime().availableProcessors() * 4, 8), 32)
+    )
+
+    // The video-store control plane, which parks on signed-URL resolver round-trips
+    // and on long warms. Narrower: one player's control plane never needs more.
+    private val videoLane: ExecutorService = boundedLane("video", 8)
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var appContext: android.content.Context? = null
 
@@ -133,13 +179,16 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         result: MethodChannel.Result,
         log: MediaCacheLog = MediaCacheLog.SILENT,
         method: String = "",
+        lane: ExecutorService = work,
         crossinline block: () -> T,
     ) {
         // Count from submission (on the calling thread) so a task still queued
         // when destroy arrives is drained too — see the inflightWork comment.
+        // Covers the bounded lanes for the same reason, and matters more there:
+        // queueing is normal rather than incidental.
         beginBackgroundWork()
         try {
-            work.execute {
+            lane.execute {
                 try {
                     val value = block()
                     mainHandler.post { result.success(value) }
@@ -200,6 +249,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         logChannel.setStreamHandler(null)
         storagePressureReceivers.keys.toList().forEach(::unregisterStoragePressureReceiver)
         work.shutdown()
+        getLane.shutdown()
+        videoLane.shutdown()
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -330,8 +381,18 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     )
                     result.success(null)
                 }
+                // `requestId` present ⇒ one caller withdrawing (a handle's
+                // `cancel()`), which stops the download only if nobody else is
+                // waiting on it. Absent or 0 ⇒ the unconditional
+                // `cache.cancelDownload(key)`.
                 "cancelDownload" -> {
-                    NativeBridge.cancelDownload(call.long("cachePtr"), call.string("key"))
+                    val requestId = call.argument<Number>("requestId")?.toLong() ?: 0L
+                    if (requestId != 0L) {
+                        NativeBridge.cancelDownloadRequest(
+                            call.long("cachePtr"), call.string("key"), requestId)
+                    } else {
+                        NativeBridge.cancelDownload(call.long("cachePtr"), call.string("key"))
+                    }
                     result.success(null)
                 }
                 // Reprioritise an in-flight download. Args: cachePtr, key,
@@ -677,13 +738,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.long("rangeStart"), call.long("rangeEnd"))
                     null
                 }
-                "videoMemberFetchThrough" -> runOffThread(result, callLog, call.method) {
+                "videoMemberFetchThrough" -> runOffThread(result, callLog, call.method, videoLane) {
                     NativeBridge.videoMemberFetchThrough(
                         call.long("storePtr"), call.string("url"),
                         call.argument<Int>("kind") ?: 1,
                         call.long("rangeStart"), call.long("rangeEnd"))
                 }
-                "videoMemberSignUrl" -> runOffThread(result, callLog, call.method) {
+                "videoMemberSignUrl" -> runOffThread(result, callLog, call.method, videoLane) {
                     NativeBridge.videoMemberSignUrl(
                         call.long("storePtr"), call.string("url"),
                         call.argument<Boolean>("forceRefresh") == true)
@@ -695,7 +756,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
                 // Warm a SECTION of an HLS/DASH video into the store's composite
                 // entry. Runs off-thread (network); bytes never cross the channel.
-                "warmVideoSection" -> runOffThread(result, callLog, call.method) {
+                "warmVideoSection" -> runOffThread(result, callLog, call.method, videoLane) {
                     val r = NativeBridge.warmVideoSection(
                         call.long("cachePtr"), call.long("storePtr"),
                         call.string("manifestUrl"),
@@ -905,14 +966,19 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         // full parity with put(); the C++ core writes it onto the entry on
         // every resolve. Omitted ⇒ null ⇒ unset.
         val version = call.argument<String>("version")
+        // Per-call identity, minted by the Dart handle, so its `cancel()` can
+        // withdraw just this caller instead of stopping a download that sibling
+        // handles on the same key are still waiting for. Omitted ⇒ 0 ⇒ no
+        // identity (the fetch still holds the download up while it runs).
+        val requestId = call.argument<Number>("requestId")?.toLong() ?: 0L
 
-        runOffThread(result, logFor(call), call.method) {
+        runOffThread(result, logFor(call), call.method, getLane) {
             NativeBridge.get(
                 cachePtr, url, strategy, ttl,
                 cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, null, pinned, includeQsInt,
                 retryConfigJson, priority, rangeStart, rangeEnd,
-                rangeFromSec, rangeToSec, version
+                rangeFromSec, rangeToSec, version, requestId
             )
         }
     }
@@ -949,7 +1015,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             return
         }
 
-        runOffThread(result, logFor(call), call.method) {
+        runOffThread(result, logFor(call), call.method, getLane) {
             val key = NativeBridge.put(
                 cachePtr, url, data, ttl, cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, pinned, includeQsInt,
@@ -993,7 +1059,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             return
         }
 
-        runOffThread(result, logFor(call), call.method) {
+        runOffThread(result, logFor(call), call.method, getLane) {
             val key = NativeBridge.putFromPath(
                 cachePtr, url, srcPath, move, ttl, cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, pinned, includeQsInt,

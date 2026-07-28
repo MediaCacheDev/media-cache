@@ -1,0 +1,17 @@
+# Dispatches op 'lane-split-keeps-cheap-calls-live' via deep link
+# (mctest://run/<id>). Ten fetches park for three seconds each, filling the
+# blocking-call lane, and `getStats()` has to answer before any of them finish.
+# It only can if cheap calls are kept off that lane — route them onto it and this
+# op fails (docs/refcounted-cancellation-design.md §4.3).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/lane-split-keeps-cheap-calls-live"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 120000
+- assertVisible: "RESULT OK"

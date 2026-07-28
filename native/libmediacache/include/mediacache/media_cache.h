@@ -457,7 +457,42 @@ public:
     void setDeviceFreeBytesProvider(std::function<int64_t()> provider);
 
     // Downloads
+
+    /**
+     * Stop the download for `key`, unconditionally.
+     *
+     * This is the imperative form: it aborts the transfer and discards its
+     * partial bytes even when other `get()` callers are still waiting on them,
+     * and they receive a cancelled result. That is deliberate — a caller
+     * reaching for `cache.cancelDownload(url)` is making a statement about the
+     * download, not about their own interest in it. The form that expresses
+     * waning interest is the two-argument overload below, which is what an
+     * SDK's `handle.cancel()` uses.
+     */
     void cancelDownload(const std::string& key);
+
+    /**
+     * Withdraw one caller's interest in `key`, identified by the `requestId`
+     * that caller passed in its {@link GetOptions}, and stop the download only
+     * if nobody else is waiting on it.
+     *
+     * K concurrent `get()` calls for one key share a single transfer. Without an
+     * identity, "cancel" can only mean "cancel the key", so closing one screen
+     * would abandon the same image in the nav bar and the menu — and, since a
+     * cancelled whole-asset transfer discards its bytes, make them refetch from
+     * zero. With one, the transfer survives until its last interested caller
+     * lets go, at which point this behaves exactly like the single-argument form
+     * above: abort, discard, and emit `DownloadCancelled`. A non-final cancel
+     * emits nothing, because from the cache's point of view nothing happened.
+     *
+     * A `requestId` of 0, an unrecognised id with no other callers registered,
+     * and a key with no registered callers at all (a `prefetch`-driven or
+     * `enqueue`-driven download) all fall through to the unconditional
+     * behaviour. An in-flight `prefetch()` counts as an interested caller, so it
+     * holds a download up against handle cancels for as long as it runs.
+     */
+    void cancelDownload(const std::string& key, uint64_t requestId);
+
     void cancelAllDownloads();
     void setPriority(const std::string& key, DownloadPriority priority);
 

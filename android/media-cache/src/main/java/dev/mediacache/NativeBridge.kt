@@ -199,6 +199,13 @@ object NativeBridge {
     external fun enqueueDownload(ptr: Long, key: String, url: String,
                                   rangeStart: Long, rangeEnd: Long, priority: Int)
     external fun cancelDownload(ptr: Long, key: String)
+    /**
+     * Withdraw one caller's interest in `key` and stop the download only if
+     * nobody else is waiting on it. `requestId` is the id that caller's `get`
+     * carried; `0`, or an unknown id with nothing else registered, behaves as
+     * [cancelDownload].
+     */
+    external fun cancelDownloadRequest(ptr: Long, key: String, requestId: Long)
     external fun cancelAllDownloads(ptr: Long)
 
     /**
@@ -240,7 +247,12 @@ object NativeBridge {
         rangeEnd: Long,
         rangeFromSec: Double,
         rangeToSec: Double,
-        version: String?
+        version: String?,
+        /**
+         * Opaque per-call identity for subscriber-aware cancellation; `0` = none.
+         * See `MediaCache.get` and [cancelDownloadRequest].
+         */
+        requestId: Long
     ): String
     external fun has(ptr: Long, key: String): Boolean
 

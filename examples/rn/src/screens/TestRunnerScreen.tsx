@@ -439,7 +439,12 @@ function json(r: Result): string {
  * `MediaCache.get(...)`. After `make install-test-app-rn` republishes
  * the package, the cast becomes redundant but harmless.
  */
-type HandleLike = PromiseLike<{ src: string; fromCache: boolean; key: string } | null> & {
+type HandleLike = PromiseLike<{
+  src: string;
+  fromCache: boolean;
+  sizeBytes: number;
+  key: string;
+} | null> & {
   readonly key: string;
   readonly status: 'idle' | 'loading' | 'cached' | 'failed' | 'cancelled';
   on(
@@ -4530,6 +4535,181 @@ export function TestRunnerScreen() {
               initialStatus === 'loading' &&
               (afterStatus === 'cancelled' || afterStatus === 'cached'),
             data: { initialStatus, afterStatus, awaited, awaitErr, status: handle.status },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    // ── Blocking-call lanes (refcounted-cancellation-design §4.3) ──
+    // Every native `get()` occupies a thread until its download ends, so the
+    // bindings run them on bounded lanes. These three cases pin the properties
+    // that ceiling has to keep: work queued past it still completes, a cancelled
+    // caller does not take the download away from a live one, and cheap calls do
+    // not queue behind parked fetches.
+    {
+      id: 'lane-over-ceiling-concurrency',
+      label: 'Lane: more concurrent gets than the ceiling all still resolve',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
+        const mc = await MediaCache.create({ name: `mctest-lane-width-${Date.now()}` });
+        try {
+          await mc.clear();
+          // Comfortably over the widest ceiling any device gets (32), each URL
+          // distinct so none of them dedupe onto one download, and each slow
+          // enough that the early ones are still parked when the late ones are
+          // submitted — otherwise the lane would never actually fill.
+          const N = 48;
+          const token = `lane-width-${Date.now()}`;
+          const started = Date.now();
+          const results = await Promise.all(
+            Array.from({ length: N }, (_unused, i) =>
+              mc.get(`${TEST_URL_A}?${token}=${i}&__delay_ms=150`),
+            ),
+          );
+          const elapsedMs = Date.now() - started;
+          const sizes = results.map((r) => r?.sizeBytes ?? 0);
+          const keys = new Set(results.map((r) => r?.key ?? ''));
+          return {
+            ok:
+              results.length === N &&
+              sizes.every((s) => s > 0) &&
+              keys.size === N,
+            data: {
+              N,
+              resolved: results.length,
+              distinctKeys: keys.size,
+              smallestSizeBytes: Math.min(...sizes),
+              elapsedMs,
+            },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'lane-cancel-leaves-survivor',
+      label: 'Lane: cancelling callers does not take the download from the last one',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
+        const mc = await MediaCache.create({ name: `mctest-lane-cancel-${Date.now()}` });
+        try {
+          await mc.clear();
+          const resetResp = await fetch(`${TEST_SERVER}/_counts/reset`, { method: 'POST' });
+          if (!resetResp.ok) throw new Error('counter reset failed');
+
+          // K under the narrowest ceiling (8) so every caller is admitted at
+          // once and registers with the core. Were some still queued in the
+          // lane, the admitted ones could all cancel before the queued ones
+          // arrived, the download would end with nobody waiting, and the second
+          // wave would refetch — a legitimate outcome, but not the one under
+          // test here.
+          const K = 6;
+          const token = `lane-cancel-${Date.now()}`;
+          const url = `${TEST_URL_B}?${token}=1&__delay_ms=1500`;
+          const startedAt = Date.now();
+          const handles = Array.from(
+            { length: K },
+            () => (mc.get(url) as unknown) as HandleLike,
+          );
+          // Give them a moment to reach the core, then all but the last leaves.
+          await new Promise((r) => setTimeout(r, 250));
+          const leaving = handles.slice(0, K - 1);
+          for (const h of leaving) h.cancel();
+
+          const survivor = handles[K - 1]!;
+          let survivorSize = 0;
+          let survivorError: string | null = null;
+          try {
+            const res = await survivor;
+            survivorSize = res?.sizeBytes ?? 0;
+          } catch (e: any) {
+            survivorError = e?.message ?? String(e);
+          }
+          // Had the 1500 ms transfer finished inside the 250 ms before the
+          // cancels, everything below would hold trivially. This is what makes
+          // the case meaningful: the cancels landed mid-download.
+          const elapsedMs = Date.now() - startedAt;
+          // Drained after the survivor so a cancelled handle's rejection cannot
+          // be reported as an unhandled rejection.
+          const cancelledStatuses = await Promise.all(
+            leaving.map(async (h) => {
+              try {
+                await h;
+              } catch {
+                // expected for a cancelled caller
+              }
+              return h.status;
+            }),
+          );
+
+          const encodedUrl = encodeURIComponent(url.replace(TEST_SERVER, ''));
+          const httpResp = await fetch(`${TEST_SERVER}/_counts?url=${encodedUrl}`);
+          const httpJson = (await httpResp.json()) as { count: number };
+
+          return {
+            ok:
+              survivorError === null &&
+              survivorSize > 0 &&
+              httpJson.count === 1 &&
+              elapsedMs > 1200,
+            data: {
+              K,
+              cancelled: K - 1,
+              survivorSize,
+              survivorError,
+              httpRequests: httpJson.count,
+              elapsedMs,
+              cancelledStatuses,
+            },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'lane-split-keeps-cheap-calls-live',
+      label: 'Lane: a cheap call answers while the lane is full of parked gets',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
+        const mc = await MediaCache.create({ name: `mctest-lane-split-${Date.now()}` });
+        try {
+          await mc.clear();
+          // Enough parked fetches to fill the narrowest ceiling, held long
+          // enough that a `stats()` sharing their lane could not possibly
+          // answer first. Ordering rather than a stopwatch, so a slow emulator
+          // cannot make this flaky.
+          const token = `lane-split-${Date.now()}`;
+          const order: string[] = [];
+          const parked = Array.from({ length: 10 }, (_unused, i) =>
+            // `Promise.resolve` because a handle is only `PromiseLike` — it has
+            // `then` and no `catch`, and either outcome should mark the order.
+            Promise.resolve(mc.get(`${TEST_URL_C}?${token}=${i}&__delay_ms=3000`)).then(
+              (r) => {
+                order.push('get');
+                return r;
+              },
+              () => {
+                order.push('get');
+                return null;
+              },
+            ),
+          );
+
+          const stats = await mc.stats();
+          order.push('stats');
+          const statsAnsweredFirst = order[0] === 'stats';
+
+          await Promise.all(parked);
+          return {
+            ok: statsAnsweredFirst && typeof stats?.entryCount === 'number',
+            data: {
+              statsAnsweredFirst,
+              completionOrder: order.slice(0, 3),
+              entryCount: stats?.entryCount,
+            },
           };
         } finally {
           await mc.destroy();

@@ -810,6 +810,15 @@ public struct GetOptions: Sendable {
     /// soft miss (`nil` result, no throw). For HLS/DASH seconds, warm via
     /// ``MediaCache/warmVideoSection(_:url:fromSec:toSec:)`` instead.
     public let rangeSeconds: Range<Double>?
+    /// Opaque per-call identity for subscriber-aware cancellation, for hosts that
+    /// mint their own — the Capacitor bridge does, because the handle a user
+    /// cancels lives in JavaScript while the fetch runs down here. `0` (the
+    /// default) lets ``MediaCache/get(_:options:)`` mint one, which is what direct
+    /// Swift callers want; ``Handle/cancel()`` then uses whichever id was used.
+    ///
+    /// Only meaningful alongside ``MediaCache/cancelDownload(_:requestId:)``. It is
+    /// not a cache-key discriminator and is never persisted.
+    public let requestId: UInt64
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
@@ -825,7 +834,8 @@ public struct GetOptions: Sendable {
         retry: RetryConfig? = nil,
         priority: DownloadPriority = .normal,
         range: Range<Int64>? = nil,
-        rangeSeconds: Range<Double>? = nil
+        rangeSeconds: Range<Double>? = nil,
+        requestId: UInt64 = 0
     ) {
         self.strategy = strategy
         self.ttl = ttl
@@ -841,6 +851,7 @@ public struct GetOptions: Sendable {
         self.priority = priority
         self.range = range
         self.rangeSeconds = rangeSeconds
+        self.requestId = requestId
     }
 }
 
@@ -1554,8 +1565,14 @@ public final class MediaCache: @unchecked Sendable {
     /// failure — aligns with the JS rejection contract ("response or throw").
     /// Returns `nil` only for soft misses (e.g. an unresolvable
     /// seconds-range window).
-    internal func performBlockingGet(url: String, options: GetOptions) throws -> CachedMedia? {
+    /// `requestId` identifies this caller to the engine's cancel bookkeeping so
+    /// that ``Handle/cancel()`` withdraws one caller rather than stopping a shared
+    /// download. `0` = no identity, which is right for anything with no handle to
+    /// cancel through: the fetch still holds the download up while it runs.
+    internal func performBlockingGet(url: String, options: GetOptions,
+                                     requestId: UInt64 = 0) throws -> CachedMedia? {
         let mcOpts = MCGetOptions()
+        mcOpts.requestId = requestId
         mcOpts.strategy = options.strategy.rawValue
         mcOpts.ttl = options.ttl ?? -1
         mcOpts.cacheKey = options.cacheKey
@@ -2293,8 +2310,30 @@ public final class MediaCache: @unchecked Sendable {
                                priority: priority.rawValue)
     }
 
+    /// Stop the download for `key` outright. The transfer is aborted and its
+    /// partial bytes discarded even if other `get`s were sharing it, and those
+    /// callers get a cancelled result — this is an imperative statement about the
+    /// download. ``Handle/cancel()`` is the one that expresses a single caller's
+    /// waning interest and leaves the download alone while others want it.
     public func cancelDownload(_ key: String) {
         native.cancelDownload(key)
+    }
+
+    /// The lane this cache's blocking `get`s run on. Process-wide by default — see
+    /// ``NativeCallQueue`` for why the waiting is kept off `DispatchQueue.global()`.
+    /// Settable so a test can watch a narrow lane instead of the real one.
+    internal var nativeCalls: NativeCallQueue = .shared
+
+    /// Withdraw one caller's interest, identified by the `requestId` its `get`
+    /// carried, stopping the download only if nobody else is waiting on it.
+    /// Backs ``Handle/cancel()``; see ``cancelDownload(_:)`` for the
+    /// unconditional form.
+    ///
+    /// Public for host bridges that mint their own ids (see
+    /// ``GetOptions/requestId``) — direct Swift callers should use
+    /// ``Handle/cancel()``, which already carries the right id.
+    public func cancelDownload(_ key: String, requestId: UInt64) {
+        native.cancelDownload(key, requestId: requestId)
     }
 
     public func cancelAllDownloads() {

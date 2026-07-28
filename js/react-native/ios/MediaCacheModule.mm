@@ -58,25 +58,63 @@ static dispatch_queue_t MCBackgroundQueue(void) {
     return queue;
 }
 
-// Concurrent queue dedicated to `get()`. We can't make the general
-// MCBackgroundQueue concurrent without auditing every handler on it
-// (create/destroy/listener registration have ordering requirements), but
-// `get()` is the one method that MUST support K parallel calls racing
-// into libmediacache's leader gate to satisfy the §P1.5g contract
-// ("deduplicate work, not observability"). A serial queue here would
-// cause follower callers to arrive after the leader has already written
-// to cache, so they'd observe `cacheHit` instead of `cacheMiss` — which
-// broke e2e-rn-ios until this separation. libmediacache is internally
-// thread-safe (the Swift MediaCacheKit, Flutter iOS, and Capacitor iOS
-// bindings all call `cache->get(...)` from concurrent dispatch queues).
-static dispatch_queue_t MCGetQueue(void) {
-    static dispatch_queue_t queue;
+// Concurrent lanes for the calls that block inside libmediacache. We can't make
+// the general MCBackgroundQueue concurrent without auditing every handler on it
+// (create/destroy/listener registration have ordering requirements), but `get()`
+// is the one method that MUST support K parallel calls racing into
+// libmediacache's leader gate to satisfy the §P1.5g contract ("deduplicate work,
+// not observability"). A serial queue here would cause follower callers to arrive
+// after the leader has already written to cache, so they'd observe `cacheHit`
+// instead of `cacheMiss` — which broke e2e-rn-ios until this separation.
+// libmediacache is internally thread-safe (the Swift MediaCacheKit, Flutter iOS,
+// and Capacitor iOS bindings all call `cache->get(...)` from concurrent queues).
+//
+// Concurrent, but not unlimited. A private `DISPATCH_QUEUE_CONCURRENT` queue is
+// private in name only: its threads come out of the process-wide libdispatch
+// pool, so an unbounded width lets this module park an unbounded number of the
+// host app's worker threads — and a `get()` parks for as long as the download it
+// is waiting on, a wait that since refcounted cancellation is no longer cut short
+// by the caller giving up (see docs/refcounted-cancellation-design.md §4.3).
+// `NSOperationQueue` rather than a dispatch queue for one reason: operations past
+// `maxConcurrentOperationCount` wait in the queue's own list and hold no thread,
+// which a semaphore inside a dispatched block could not do.
+//
+// Two lanes rather than one, because a long `warmVideoSection` must not be able
+// to fill the lane `get()` needs, and a burst of `get()`s must not stall
+// playback's control plane. MediaCacheKit's `NativeCallQueue` splits them the
+// same way.
+
+// `get()`, `put()`, `installFile()`. Wide enough that parallel callers still race
+// into the leader gate — §P1.5g uses K=5, comfortably under the floor of 8 — and
+// far enough below the ~64 threads libdispatch will hand out that the app keeps
+// most of them.
+static NSOperationQueue* MCGetLane(void) {
+    static NSOperationQueue* lane;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        queue = dispatch_queue_create("dev.mediacache.reactnative.get",
-                                      DISPATCH_QUEUE_CONCURRENT);
+        lane = [NSOperationQueue new];
+        lane.name = @"dev.mediacache.reactnative.get";
+        NSInteger cores = (NSInteger)NSProcessInfo.processInfo.activeProcessorCount;
+        lane.maxConcurrentOperationCount = MIN(MAX(cores * 4, 8), 32);
+        lane.qualityOfService = NSQualityOfServiceUserInitiated;
     });
-    return queue;
+    return lane;
+}
+
+// The video-store control plane (`videoMemberFetchThrough`, `videoMemberSignUrl`,
+// `warmVideoSection`), which parks on signed-URL resolver round-trips and on long
+// warms. Narrower on purpose: one player's control plane never needs more, so the
+// two ceilings together stay a modest share of the pool.
+static NSOperationQueue* MCVideoLane(void) {
+    static NSOperationQueue* lane;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        lane = [NSOperationQueue new];
+        lane.name = @"dev.mediacache.reactnative.video";
+        lane.maxConcurrentOperationCount = 8;
+        lane.qualityOfService = NSQualityOfServiceUserInitiated;
+    });
+    return lane;
 }
 
 static NSDictionary* statsToDict(const mediacache::MediaCache::CacheStats& s) {
@@ -325,6 +363,13 @@ static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::Me
     NSString *version = options[@"version"];
     if ([version isKindOfClass:[NSString class]] && version.length > 0) {
         opts.version = version.UTF8String;
+    }
+    // Identity of the JS handle behind this fetch, so its `cancel()` withdraws
+    // one caller instead of stopping a download sibling handles are still
+    // waiting for. Absent ⇒ 0 ⇒ no identity.
+    id requestId = options[@"requestId"];
+    if ([requestId isKindOfClass:[NSNumber class]]) {
+        opts.requestId = [requestId unsignedLongLongValue];
     }
 
     return opts;
@@ -694,13 +739,13 @@ RCT_EXPORT_METHOD(get:(double)instanceId
         reject(@"CACHE_ERROR", @"Invalid instance", nil);
         return;
     }
-    // Intentionally on the CONCURRENT get-queue (not the serial
-    // MCBackgroundQueue). See `MCGetQueue()` comment: K parallel `get()`
+    // Intentionally on the CONCURRENT get-lane (not the serial
+    // MCBackgroundQueue). See `MCGetLane()` comment: K parallel `get()`
     // calls from JS must actually race at the C++ layer to satisfy §P1.5g
     // ("deduplicate work, not observability"). A serial queue here would
     // serialise followers behind the leader → follower callers would
     // observe `cacheHit` instead of `cacheMiss`.
-    dispatch_async(MCGetQueue(), ^{
+    [MCGetLane() addOperationWithBlock:^{
         @try {
             mediacache::GetOptions opts = optsFromDict(options, cache);
             auto r = cache->get(std::string(url.UTF8String), opts);
@@ -727,7 +772,7 @@ RCT_EXPORT_METHOD(get:(double)instanceId
         } @catch (NSException *exception) {
             reject(@"CACHE_ERROR", exception.reason, nil);
         }
-    });
+    }];
 }
 
 RCT_EXPORT_METHOD(put:(double)instanceId
@@ -741,11 +786,11 @@ RCT_EXPORT_METHOD(put:(double)instanceId
         reject(@"PUT_ERROR", @"Invalid instance", nil);
         return;
     }
-    // Same `MCGetQueue` rationale as `get()` — `put()` shares the leader
+    // Same `MCGetLane` rationale as `get()` — `put()` shares the leader
     // gate (a leader put can fan a single fetch out to multiple followers
     // arriving via concurrent JS calls) and we want followers to actually
     // race the leader at the C++ layer rather than serialise behind it.
-    dispatch_async(MCGetQueue(), ^{
+    [MCGetLane() addOperationWithBlock:^{
         @try {
             // URL nullability matches the cross-SDK `put(url|null, ...)`
             // contract: null/empty means "key-only entry" — no refetch URL
@@ -782,7 +827,7 @@ RCT_EXPORT_METHOD(put:(double)instanceId
         } @catch (NSException *exception) {
             reject(@"PUT_ERROR", exception.reason, nil);
         }
-    });
+    }];
 }
 
 RCT_EXPORT_METHOD(putFromPath:(double)instanceId
@@ -797,9 +842,9 @@ RCT_EXPORT_METHOD(putFromPath:(double)instanceId
         reject(@"PUT_ERROR", @"Invalid instance", nil);
         return;
     }
-    // Same `MCGetQueue` rationale as `put` — file install also wants to
+    // Same `MCGetLane` rationale as `put` — file install also wants to
     // race against any in-flight leader fetch / put for the same key.
-    dispatch_async(MCGetQueue(), ^{
+    [MCGetLane() addOperationWithBlock:^{
         @try {
             BOOL hasUrl = [url isKindOfClass:[NSString class]] && url.length > 0;
             NSString *cacheKey = options[@"cacheKey"];
@@ -828,7 +873,7 @@ RCT_EXPORT_METHOD(putFromPath:(double)instanceId
         } @catch (NSException *exception) {
             reject(@"PUT_ERROR", exception.reason, nil);
         }
-    });
+    }];
 }
 
 RCT_EXPORT_METHOD(invalidate:(double)instanceId
@@ -1696,9 +1741,9 @@ RCT_EXPORT_METHOD(videoMemberFetchThrough:(double)instanceId
                   rangeEnd:(double)rangeEnd
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
-    // Concurrent queue: `fetchThrough` may park on the signed-URL resolver
+    // Video lane: `fetchThrough` may park on the signed-URL resolver
     // round-trip, so it must NOT serialise behind other background work.
-    dispatch_async(MCGetQueue(), ^{
+    [MCVideoLane() addOperationWithBlock:^{
         @try {
             auto* store = videoStoreForId((int)storeId);
             if (!store) { reject(@"VMS_ERROR", @"Invalid store", nil); return; }
@@ -1722,7 +1767,7 @@ RCT_EXPORT_METHOD(videoMemberFetchThrough:(double)instanceId
         } @catch (NSException *exception) {
             reject(@"VMS_ERROR", exception.reason, nil);
         }
-    });
+    }];
 }
 
 RCT_EXPORT_METHOD(videoMemberSignUrl:(double)instanceId
@@ -1731,8 +1776,8 @@ RCT_EXPORT_METHOD(videoMemberSignUrl:(double)instanceId
                   forceRefresh:(BOOL)forceRefresh
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
-    // Concurrent queue: `signUrl` may park on the resolver round-trip too.
-    dispatch_async(MCGetQueue(), ^{
+    // Video lane: `signUrl` may park on the resolver round-trip too.
+    [MCVideoLane() addOperationWithBlock:^{
         @try {
             auto* store = videoStoreForId((int)storeId);
             if (!store) { resolve(url); return; }
@@ -1741,7 +1786,7 @@ RCT_EXPORT_METHOD(videoMemberSignUrl:(double)instanceId
         } @catch (NSException *exception) {
             reject(@"VMS_ERROR", exception.reason, nil);
         }
-    });
+    }];
 }
 
 RCT_EXPORT_METHOD(videoMemberInvalidateSignedUrl:(double)instanceId
@@ -1761,8 +1806,9 @@ RCT_EXPORT_METHOD(videoMemberInvalidateSignedUrl:(double)instanceId
 }
 
 // Warm a SECTION of an HLS/DASH video into the store's composite entry — the
-// native control-plane. Bytes never cross the bridge. Concurrent queue: the
-// warm runs many network fetches (+ may park on the resolver).
+// native control-plane. Bytes never cross the bridge. Video lane: the warm runs
+// many network fetches (+ may park on the resolver), and holding a slot there for
+// that long must not cost `get()` one.
 RCT_EXPORT_METHOD(warmVideoSection:(double)instanceId
                   storeId:(double)storeId
                   manifestUrl:(NSString *)manifestUrl
@@ -1773,7 +1819,7 @@ RCT_EXPORT_METHOD(warmVideoSection:(double)instanceId
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     int instId = (int)instanceId;
-    dispatch_async(MCGetQueue(), ^{
+    [MCVideoLane() addOperationWithBlock:^{
         @try {
             auto* cache = [self cacheForInstance:instId];
             auto* store = videoStoreForId((int)storeId);
@@ -1805,7 +1851,7 @@ RCT_EXPORT_METHOD(warmVideoSection:(double)instanceId
         } @catch (NSException *exception) {
             reject(@"VMS_ERROR", exception.reason, nil);
         }
-    });
+    }];
 }
 
 // Signed-URL resolver replies — run inline (no queue) so they can never be
@@ -1902,6 +1948,28 @@ RCT_EXPORT_METHOD(cancelDownload:(double)instanceId
         @try {
             auto* cache = [self cacheForInstance:(int)instanceId];
             if (cache) cache->cancelDownload(std::string(key.UTF8String));
+            resolve(nil);
+        } @catch (NSException *exception) {
+            reject(@"CANCEL_DOWNLOAD_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+// Withdraw one caller's interest, stopping the download only if nobody else is
+// waiting on it. Backs `handle.cancel()`; `cancelDownload` above is the
+// unconditional form used by `cache.cancelDownload(key)`.
+RCT_EXPORT_METHOD(cancelDownloadRequest:(double)instanceId
+                  key:(NSString *)key
+                  requestId:(double)requestId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (cache) {
+                cache->cancelDownload(std::string(key.UTF8String),
+                                      static_cast<uint64_t>(requestId));
+            }
             resolve(nil);
         } @catch (NSException *exception) {
             reject(@"CANCEL_DOWNLOAD_ERROR", exception.reason, nil);
@@ -2016,8 +2084,8 @@ RCT_EXPORT_METHOD(on:(double)instanceId
                   reject:(RCTPromiseRejectBlock)reject) {
     // IMPORTANT: listener registration runs SYNCHRONOUSLY on the RN method
     // queue (no `dispatch_async`). If we punted this to `MCBackgroundQueue`
-    // it would race with `get()` calls on `MCGetQueue` (they're separate
-    // queues — see MCGetQueue comment). A follower `get()` dispatched
+    // it would race with `get()` calls on `MCGetLane` (they're separate
+    // queues — see MCGetLane comment). A follower `get()` dispatched
     // immediately after a JS-side `backend.on(...)` could reach the C++
     // layer and emit `mediaRequested` / `cacheMiss` before the C++ event
     // callback was registered — silently dropping events. libmediacache's
