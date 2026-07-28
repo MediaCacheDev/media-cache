@@ -46,7 +46,7 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
   webServer: [
     {
-      command: 'node ../test-server/index.js',
+      command: 'node ../../test-server/index.js',
       port: TEST_SERVER_PORT,
       reuseExistingServer: !process.env.CI,
       stdout: 'ignore',
