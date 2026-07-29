@@ -32,6 +32,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.mediacache.CacheConfig
+import dev.mediacache.LogLevel
 import dev.mediacache.MediaCache
 import dev.mediacache.demo.android.screens.BasicCacheScreen
 import dev.mediacache.demo.android.screens.DownloadsScreen
