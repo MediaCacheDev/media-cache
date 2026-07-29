@@ -92,8 +92,8 @@ class NativeBridgeInstrumentedTest {
     fun statsJSONReturnsValidJSON() {
         val json = NativeBridge.getStatsJSON(cachePtr)
         val obj = org.json.JSONObject(json)
-        assertEquals(0L, obj.getLong("totalSize"))
-        assertEquals(10L * 1024 * 1024, obj.getLong("maxSize"))
+        assertEquals(0L, obj.getLong("totalSizeBytes"))
+        assertEquals(10L * 1024 * 1024, obj.getLong("maxSizeBytes"))
         assertEquals(0, obj.getInt("entryCount"))
     }
 
