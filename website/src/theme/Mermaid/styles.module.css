@@ -120,6 +120,15 @@
   color: var(--ifm-color-emphasis-600);
 }
 
+/* Fills the panel so the zoom surface — and the double-click-to-fit target —
+   covers the whole chart area. */
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
 .diagramHost {
   padding: 24px;
 }

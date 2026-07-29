@@ -12,6 +12,35 @@ import styles from "./styles.module.css";
 
 type Props = WrapperProps<typeof MermaidType>;
 
+/** Duration of the fit animation, and of the toolbar's reset. */
+const FIT_MS = 150;
+
+/** Ceiling for zooming in, and therefore for the derived floor as well. */
+const MAX_SCALE = 12;
+
+/**
+ * The floor to use before a diagram has been measured. Low enough never to
+ * clamp the first fit, which is what establishes the real floor.
+ */
+const UNMEASURED_FLOOR = 0.05;
+
+/**
+ * The scale at which the whole diagram is on screen — the same calculation
+ * `zoomToElement` does, so fitting never has to fight the floor we derive
+ * from it. Not 1: the overlay lets the SVG past its inline `max-width`, so a
+ * wide diagram fits well below 1 and a small one above it.
+ */
+function fitScaleOf(api: ReactZoomPanPinchRef, svg: SVGElement): number | null {
+  const wrapper = api.instance.wrapperComponent;
+  if (!wrapper) return null;
+  const rect = svg.getBoundingClientRect();
+  const scale = api.instance.state.scale || 1;
+  const width = rect.width / scale;
+  const height = rect.height / scale;
+  if (!width || !height) return null;
+  return Math.min(wrapper.offsetWidth / width, wrapper.offsetHeight / height);
+}
+
 /**
  * Wraps the theme's Mermaid renderer so any diagram can be opened in a
  * full-viewport overlay with zoom / pan / reset (like a maximised image
@@ -21,11 +50,38 @@ type Props = WrapperProps<typeof MermaidType>;
  */
 export default function MermaidWrapper(props: Props): React.JSX.Element {
   const [open, setOpen] = useState(false);
+  // Zooming out past the fitted view only shrinks the diagram into the middle
+  // of an increasingly empty panel — nothing more of it comes into view — so
+  // the fit is where zooming out stops.
+  const [minScale, setMinScale] = useState(UNMEASURED_FLOOR);
   const apiRef = useRef<ReactZoomPanPinchRef | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
 
   const openLightbox = useCallback(() => setOpen(true), []);
   const close = useCallback(() => setOpen(false), []);
+
+  /** Show the whole diagram, and make that scale the new floor. */
+  const fitToViewport = useCallback(() => {
+    const api = apiRef.current;
+    if (!api) return;
+    const svg = hostRef.current?.querySelector("svg");
+    if (!svg) {
+      api.resetTransform();
+      return;
+    }
+    const fit = fitScaleOf(api, svg);
+    if (fit) {
+      // Capped, so a diagram small enough to fit several times over cannot put
+      // the floor above the ceiling.
+      const floor = Math.min(fit, MAX_SCALE);
+      // Applied to the live instance as well as to state: the fit below runs
+      // before React re-renders with the new prop, and a floor left over from
+      // a larger window would otherwise clamp it.
+      api.instance.setup.minScale = floor;
+      setMinScale(floor);
+    }
+    api.zoomToElement(svg as unknown as HTMLElement, undefined, FIT_MS);
+  }, []);
 
   // Lock body scroll + close on Escape while the overlay is open.
   useEffect(() => {
@@ -51,19 +107,21 @@ export default function MermaidWrapper(props: Props): React.JSX.Element {
     let fitted = false;
     const fit = () => {
       if (fitted) return;
-      const svg = host.querySelector("svg");
-      if (svg && apiRef.current) {
+      if (host.querySelector("svg") && apiRef.current) {
         fitted = true;
-        requestAnimationFrame(() =>
-          apiRef.current?.zoomToElement(svg as unknown as HTMLElement, undefined, 150),
-        );
+        requestAnimationFrame(fitToViewport);
       }
     };
     fit();
     const mo = new MutationObserver(fit);
     mo.observe(host, { childList: true, subtree: true });
-    return () => mo.disconnect();
-  }, [open]);
+    return () => {
+      mo.disconnect();
+      // The next diagram — or this one at a different window size — measures
+      // its own floor, and must not inherit this one.
+      setMinScale(UNMEASURED_FLOOR);
+    };
+  }, [open, fitToViewport]);
 
   return (
     <>
@@ -118,12 +176,7 @@ export default function MermaidWrapper(props: Props): React.JSX.Element {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    const svg = hostRef.current?.querySelector("svg");
-                    if (svg)
-                      apiRef.current?.zoomToElement(svg as unknown as HTMLElement, undefined, 150);
-                    else apiRef.current?.resetTransform();
-                  }}
+                  onClick={fitToViewport}
                   aria-label="Reset view"
                   title="Reset / fit"
                 >
@@ -140,33 +193,38 @@ export default function MermaidWrapper(props: Props): React.JSX.Element {
                 </button>
               </div>
 
-              <TransformWrapper
-                ref={apiRef}
-                minScale={0.2}
-                maxScale={12}
-                limitToBounds={false}
-                centerOnInit
-                doubleClick={{ mode: "reset" }}
-                wheel={{ step: 0.15 }}
-              >
-                <TransformComponent
-                  wrapperStyle={{ width: "100%", height: "100%" }}
-                  contentStyle={{
-                    width: "100%",
-                    height: "100%",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
+              {/* Double-click anywhere in the stage refits, rather than the
+                  library's reset-to-1 — with a floor at the fitted scale, 1 is
+                  an arbitrary place to land and can sit below the floor. */}
+              <div className={styles.stage} onDoubleClick={fitToViewport}>
+                <TransformWrapper
+                  ref={apiRef}
+                  minScale={minScale}
+                  maxScale={MAX_SCALE}
+                  limitToBounds={false}
+                  centerOnInit
+                  doubleClick={{ disabled: true }}
+                  wheel={{ step: 0.15 }}
                 >
-                  <div ref={hostRef} className={styles.diagramHost}>
-                    <Mermaid {...props} />
-                  </div>
-                </TransformComponent>
-              </TransformWrapper>
+                  <TransformComponent
+                    wrapperStyle={{ width: "100%", height: "100%" }}
+                    contentStyle={{
+                      width: "100%",
+                      height: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <div ref={hostRef} className={styles.diagramHost}>
+                      <Mermaid {...props} />
+                    </div>
+                  </TransformComponent>
+                </TransformWrapper>
+              </div>
 
               <div className={styles.hint}>
-                scroll to zoom · drag to pan · double-click to reset · Esc to close
+                scroll to zoom · drag to pan · double-click to fit · Esc to close
               </div>
             </div>
           </div>,
