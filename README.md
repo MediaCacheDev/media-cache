@@ -3920,7 +3920,10 @@ Set `resolveSignedUrl` once in the config and **every** `cache.get()` call
 becomes key-addressed: the first argument is the stable cache key, and the
 resolver mints the fetch URL.
 
+<!-- docs:tabs fences -->
+
 ```typescript
+// Web / JS — the resolver is an async function returning { url, expiresAt? }
 const cache = createMediaCache({
   storage,
   resolveSignedUrl: async (key) => {
@@ -3937,6 +3940,82 @@ await cache.get("products/hero-banner");
 // The options-only, key-addressed form works too:
 await cache.get({ cacheKey: "user-avatars/alice" });
 ```
+
+```typescript
+// React Native — the resolver stays in JS; the bridge calls it before fetching
+const cache = await MediaCache.create({
+  name: "media",
+  resolveSignedUrl: async (key) => {
+    const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
+    return res.json();                        // { url, expiresAt? }
+  },
+});
+
+await cache.get("user-avatars/alice");
+```
+
+```dart
+// Flutter — SignedUrlResolver is Future<SignedUrlResult> Function(String key)
+final cache = await MediaCache.create(
+  config: CacheConfig(
+    basePath: dir.path,
+    resolveSignedUrl: (key) async {
+      final res = await http.get(signingUri(key));
+      return SignedUrlResult(url: jsonDecode(res.body)['url'] as String);
+    },
+  ),
+);
+
+await cache.get('user-avatars/alice');
+```
+
+```swift
+// iOS / Swift — a @Sendable async closure, so awaiting your backend is fine
+let cache = MediaCache(config: CacheConfig(
+    resolveSignedUrl: { key in
+        let (data, _) = try await URLSession.shared.data(from: signingURL(key))
+        let signed = try JSONDecoder().decode(Signed.self, from: data)
+        return SignedUrlResult(url: signed.url)   // expiresAt read from the URL
+    }
+))
+
+let media = try await cache.get("user-avatars/alice").value
+```
+
+```kotlin
+// Android / Kotlin — SignedUrlResolver is a SAM interface, and resolves *synchronously*
+val cache = MediaCache(CacheConfig(
+    basePath = File(context.cacheDir, "media").path,
+    resolveSignedUrl = SignedUrlResolver { key ->
+        SignedUrlResult(url = api.signBlocking(key))   // expiresAt read from the URL
+    },
+))
+
+val media = cache.get("user-avatars/alice").await()
+```
+
+```typescript
+// Ionic / Capacitor — the resolver stays in JS, bound to the cacheId it was created with
+const { cacheId } = await MediaCache.create({
+  config: {
+    name: "media",
+    resolveSignedUrl: async (key) => {
+      const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
+      return res.json();                      // { url, expiresAt? }
+    },
+  },
+});
+
+await MediaCache.get({ cacheId, url: "user-avatars/alice" });
+```
+
+<!-- docs:/tabs -->
+
+The callback's *shape* is the only thing that changes: Kotlin's resolver is a
+synchronous SAM invoked on the thread driving the fetch, so block in it rather
+than launching a coroutine; Swift's is `async throws`; Dart's returns a
+`Future`; on React Native and Capacitor the resolver never leaves JavaScript,
+and the bridge calls it before crossing into the native cache.
 
 With a cache-level resolver active, passing a URL *and* a `cacheKey` in the
 same call is contradictory — the resolver owns URL minting, so the passed URL
@@ -3960,28 +4039,52 @@ console.log(media.src); // local/cached path
 ```
 
 Define the resolver once on the cache for the common case; override per item
-only when a specific asset signs differently.
+only when a specific asset signs differently. Every binding takes the same
+callback in its per-request options — `GetOptions(resolveSignedUrl:)` in Swift,
+`GetOptions(resolveSignedUrl = …)` in Kotlin and Dart — with the shapes shown
+in the tabs above.
 
 ### How resolution works
 
 1. The first argument is the cache key (path / slug / UUID / …).
-2. `resolveSignedUrl(key)` is called; your backend returns `{ url, expiresAt }`.
+2. `resolveSignedUrl(key)` is called; your backend returns `{ url }`, optionally
+   with `expiresAt`.
 3. The file is fetched from the signed URL and stored under the stable cache key.
 4. Subsequent requests serve from storage **without calling the resolver**.
 5. If `expiresAt` lapses or the signed URL answers `403`, the resolver is
    called again automatically and the fetch retried — key and cached bytes
    untouched.
 
+**`expiresAt` is optional — the deadline is read from the URL.** Every major
+signer already encodes its expiry in the query string, so a resolver that
+returns nothing but a `url` still gets proactive refresh:
+
+| Signer | Read from |
+|---|---|
+| AWS S3 and S3-compatible | `X-Amz-Date` + `X-Amz-Expires` |
+| Google Cloud Storage | `X-Goog-Date` + `X-Goog-Expires` |
+| Azure Blob SAS | `se` |
+| Cloudflare and other `exp`-style signers | `exp` (Unix seconds) |
+
+An `expiresAt` you return always wins, which is how you cover a signer that
+isn't on that list, or a deadline that differs from the one in the URL (a CDN
+that will reject the link earlier than the signature says, for instance). URLs
+with a known expiry are re-minted 30 seconds before it lands, so a request is
+never issued against a link that dies mid-flight.
+
+When neither source gives a deadline the URL is simply reused until the origin
+rejects it, and step 5's `403` path re-mints from there. That works, but it
+spends one failed request per expiry — with a parsed or supplied `expiresAt`,
+it spends none.
+
 The same flow works through `store.resolve()` (which forwards
 `resolveSignedUrl` to `cache.get()` unchanged) and through every framework
 hook layered on top (`useCachedMedia`, `useCachedEntry`, the Capacitor /
 Flutter watchers, etc.).
 
-**Cross-platform parity.** Key semantics, precedence, and the re-mint-on-403
-behavior are identical on every platform: the native SDKs (Swift
-`SignedUrlResolver`, Kotlin `SignedUrlResolver`, Flutter callbacks) resolve
-exactly like the JS core, and on React Native / Capacitor the resolver lives
-in JavaScript — the bridge invokes it before crossing into the native cache.
+**Cross-platform parity.** Key semantics, resolver precedence, expiry parsing
+and the re-mint-on-403 behavior are identical on every platform — only the
+callback's language shape differs, as above.
 
 <!-- docs:platforms web -->
 
