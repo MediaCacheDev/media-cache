@@ -19,6 +19,7 @@ sidebar_position: 1
 | `logger` (injectable sink) | Yes (`Logger`) | Yes (C callback) | Yes (`MediaCacheLogger` protocol) | Yes (`MediaCacheLogger` fun interface) | Yes (JS sink, native records forwarded) | Yes (function typedef) | Yes (JS sink, native records forwarded) |
 | `forwardTrace` | N/A (no bridge) | N/A | Yes | Yes | Yes | Yes | Yes |
 | `redactUrls` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `cookies` (app cookie store) | N/A (browser jar, via `credentials`) | No (curl adapter sends none) | Yes (`HTTPCookieStorage`) | Yes (WebView store) | Yes | Yes | Yes |
 | `evictionPolicy` | Yes (LRU/LFU/Decay) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `proactiveSweep` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `idleCacheDecay` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

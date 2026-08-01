@@ -23,6 +23,20 @@ static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out)
     return mediacache::parseRetryPolicyJson(std::string_view(json.UTF8String), out);
 }
 
+/// Whether a JSON config asks for the app's cookie store. Anything other than
+/// an explicit `false` means yes, so an older bridge that has never heard of
+/// the key gets the default every other SDK has.
+static bool cookiesEnabledInConfigJSON(NSString *json) {
+    if (!json || json.length == 0) return true;
+    NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
+    if (!data) return true;
+    id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![parsed isKindOfClass:NSDictionary.class]) return true;
+    id value = ((NSDictionary *)parsed)[@"cookies"];
+    if (![value isKindOfClass:NSNumber.class]) return true;
+    return [value boolValue];
+}
+
 /// Everything the log sink needs, owned by the cache that installed it.
 ///
 /// Held by `shared_ptr` and captured into the callback's user data so that a
@@ -666,6 +680,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
                          layout:(NSString *)layout
                   defaultNaming:(NSString *)defaultNaming
             ignoreServerHeaders:(BOOL)ignoreServerHeaders
+                        cookies:(BOOL)cookies
           resolveSignedUrl:(MCSignedUrlResolverBlock)resolveSignedUrl
                         plugins:(NSArray<NSValue *> *)plugins
               storageAdapterType:(nullable NSString *)storageAdapterType
@@ -708,7 +723,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
         cfg.logCallback = &osLogSink;
     }
     cfg.ignoreServerHeaders = ignoreServerHeaders;
-    cfg.http = mediacache::createURLSessionHttp();
+    cfg.http = mediacache::createURLSessionHttp(cookies);
 
     bool retryJsonRejected = false;
     if (retryConfigJson && retryConfigJson.length > 0) {
@@ -876,7 +891,10 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
     } else {
         cfg.logCallback = &osLogSink;
     }
-    cfg.http = mediacache::createURLSessionHttp();
+    // `cookies` is read here rather than by the shared parser: it selects a
+    // *transport*, and the transport is the one part of the config each
+    // platform builds for itself. Absent means on, matching every other SDK.
+    cfg.http = mediacache::createURLSessionHttp(cookiesEnabledInConfigJSON(configJSON));
     if (cfg.retryPolicy.transport.enabled && cfg.retryPolicy.transport.waitForReconnect) {
         _connectivity = std::make_shared<mediacache::ConnectivityObserver>();
         cfg.connectivity = _connectivity;

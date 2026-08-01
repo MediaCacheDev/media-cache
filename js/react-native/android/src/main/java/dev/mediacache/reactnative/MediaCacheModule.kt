@@ -345,6 +345,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     redactUrls = redactUrls,
                 )
                 val ignoreServerHeaders = config.hasKey("ignoreServerHeaders") && config.getBoolean("ignoreServerHeaders")
+                val cookies = if (config.hasKey("cookies")) config.getBoolean("cookies") else true
                 val includeQueryString = if (config.hasKey("includeQueryString")) config.getBoolean("includeQueryString") else true
                 // Stale-if-error window (C-ABI encoding: -1 unlimited / 0 never / >0 s).
                 val staleIfError: Long? = if (config.hasKey("staleIfError"))
@@ -525,6 +526,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     forwardTrace = forwardTrace,
                     redactUrls = redactUrls,
                     ignoreServerHeaders = ignoreServerHeaders,
+                    cookies = cookies,
                     retry = retryConfig,
                     evictionPolicy = evictionPolicy,
                     proactiveSweep = ProactiveSweepConfig(pSweepEnabled, pSweepTarget, pSweepInterval),

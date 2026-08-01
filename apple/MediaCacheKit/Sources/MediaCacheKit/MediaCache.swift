@@ -409,6 +409,20 @@ public struct CacheConfig: @unchecked Sendable {
     /// `GetOptions.ignoreServerHeaders` can still override this to `true` on a per-call
     /// basis even when this cache-level default is `false`.
     public let ignoreServerHeaders: Bool
+    /// Whether the app's shared cookie storage is attached to cache requests.
+    ///
+    /// On, which is `URLSession`'s own default: a session your app established
+    /// elsewhere — a `WKWebView` login, your own `URLSession`, anything sharing
+    /// `HTTPCookieStorage` — is presented by the cache too, and a `Set-Cookie`
+    /// a cache request receives is stored for the next one. The cache never
+    /// keeps a cookie itself; storage belongs to the transport. The Android SDK
+    /// matches this behaviour.
+    ///
+    /// Turn it off for a cache that must never send ambient credentials — a
+    /// shared or public asset origin, say, where a stray session cookie would
+    /// fragment a CDN's cache or be logged by it. A `Cookie` header passed to
+    /// `get` is honoured either way, and takes precedence over storage.
+    public let cookies: Bool
     /// stale-if-error (RFC 5861): may an EXPIRED cached entry be served as a
     /// last resort when the network attempt fails? Applies to `.cacheFirst`,
     /// `.networkFirst`, and the too-stale `.staleWhileRevalidate` branch;
@@ -477,6 +491,7 @@ public struct CacheConfig: @unchecked Sendable {
         layout: String = "mirror",
         defaultNaming: String = "original",
         ignoreServerHeaders: Bool = false,
+        cookies: Bool = true,
         staleIfError: Int64? = nil,
         resolveSignedUrl: SignedUrlResolver? = nil,
         plugins: [NativeCustomCachePlugin] = [],
@@ -517,6 +532,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.layout = layout
         self.defaultNaming = defaultNaming
         self.ignoreServerHeaders = ignoreServerHeaders
+        self.cookies = cookies
         self.staleIfError = staleIfError
         self.resolveSignedUrl = resolveSignedUrl
         self.plugins = plugins
@@ -1377,6 +1393,7 @@ public final class MediaCache: @unchecked Sendable {
             layout: config.layout,
             defaultNaming: config.defaultNaming,
             ignoreServerHeaders: config.ignoreServerHeaders,
+            cookies: config.cookies,
             resolveSignedUrl: config.resolveSignedUrl.map { resolver in
                 // The local rather than `self.log`: this closure outlives the
                 // initializer and must not capture a half-built self.

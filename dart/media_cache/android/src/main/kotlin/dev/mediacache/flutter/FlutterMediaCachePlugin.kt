@@ -828,7 +828,10 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             redactUrls = call.argument<Boolean>("redactUrls") ?: true,
         )
         val configJson = org.json.JSONObject(cfgMap as Map<*, *>).toString()
-        val http = OkHttpExecutor().also { it.log = cacheLog }
+        // `cookies` never reaches the C++ parser: it picks a transport, and the
+        // transport is this executor. Absent means on, as everywhere else.
+        val http = OkHttpExecutor(cookies = call.argument<Boolean>("cookies") ?: true)
+            .also { it.log = cacheLog }
         val cachePtr = NativeBridge.createCacheFromJson(
             configJson, http, connectivityPtr, 0L, LongArray(0), null,
             logSinkForCache?.let { sink ->

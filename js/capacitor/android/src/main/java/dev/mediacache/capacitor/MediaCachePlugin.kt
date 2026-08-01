@@ -458,6 +458,7 @@ class MediaCachePlugin : Plugin() {
             layout = config.optString("layout", "mirror"),
             defaultNaming = config.optString("defaultNaming", "original"),
             ignoreServerHeaders = config.optBoolean("ignoreServerHeaders", false),
+            cookies = config.optBoolean("cookies", true),
             plugins = plugins,
             storageAdapterType = storageAdapterType,
             storageAdapterConfig = storageAdapterConfig,

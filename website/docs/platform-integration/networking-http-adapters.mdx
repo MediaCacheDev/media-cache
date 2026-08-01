@@ -197,6 +197,49 @@ const cache = createMediaCache({
 });
 ```
 
+## Cookies and sessions
+
+Cookies work the way they do everywhere else in your app, because MediaCache
+deliberately does not get involved: the cache keeps no jar of its own, and the
+platform's HTTP stack — the one your other requests already use — stores what
+`Set-Cookie` returns and presents it on the next request to that host.
+
+That means a session established anywhere in the app is one cache requests
+already have. Log in through a WebView, your own HTTP client, or a `get()` that
+happens to hit the login endpoint, and the cookie is in place for the media
+fetches that follow, including background revalidation and range requests.
+
+| Platform | Where the cookies live |
+|---|---|
+| Apple (iOS / macOS) | `HTTPCookieStorage`, shared with the rest of the app |
+| Android | The WebView cookie store, shared with `WKWebView`'s counterpart, React Native's `fetch`, and anything else using it |
+| Web | The browser's jar, subject to `credentials`: `"include"` for cross-origin, `"same-origin"` otherwise |
+| C++ core (curl) | Not handled — desktop builds on the curl adapter send no cookies unless you pass the header |
+
+Turn the whole thing off with `cookies: false` on the cache config, for a cache
+that must never present ambient credentials — a public CDN origin, say, where a
+stray session cookie fragments the edge cache or ends up in its logs:
+
+```typescript
+const cache = await createMediaCache({ name: "public-assets", cookies: false });
+```
+
+You can always send one explicitly instead, which works on every platform
+including curl, and wins over whatever the store holds for that request:
+
+```typescript
+const media = await cache.get(url, {
+  headers: { Cookie: `sid=${session.id}` },
+});
+```
+
+Two things to know before you rely on either. A credential passed as a header is
+persisted with the entry so it can be replayed on revalidation — see
+[Signed URLs](/docs/core-concepts/signed-urls-custom-keys) for the alternative when you would
+rather not store one. And cookies play no part in the cache key: an asset cached
+while one user's session was active is served to the next user from cache without
+a request. If entries are per-user, put the identity in the key with `cacheKey`.
+
 <PlatformSection platforms="react-native electron">
 
 

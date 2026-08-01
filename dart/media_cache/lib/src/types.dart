@@ -528,6 +528,19 @@ class CacheConfig {
   /// Default: `false`.
   final bool ignoreServerHeaders;
 
+  /// Whether the app's cookie store is attached to cache requests.
+  ///
+  /// On. The cache never stores a cookie itself — the platform HTTP stack
+  /// does, in the store the rest of the app already shares: `URLSession`'s on
+  /// iOS, the WebView store on Android. A session established elsewhere is
+  /// therefore presented by cache requests too, and a `Set-Cookie` a cache
+  /// request receives is stored for the next one.
+  ///
+  /// Turn it off for a cache that must never send ambient credentials. A
+  /// `Cookie` header passed to a request is honoured either way and takes
+  /// precedence over the store.
+  final bool cookies;
+
   /// stale-if-error (RFC 5861): may an EXPIRED cached entry be served as a
   /// last resort when the network attempt fails? Applies to
   /// [CacheStrategy.cacheFirst], [CacheStrategy.networkFirst], and the
@@ -629,6 +642,7 @@ class CacheConfig {
     this.layout = 'mirror',
     this.defaultNaming = 'original',
     this.ignoreServerHeaders = false,
+    this.cookies = true,
     this.staleIfError,
     this.resolveSignedUrl,
     this.plugins = const [],

@@ -360,6 +360,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             layout: config["layout"] as? String ?? "mirror",
             defaultNaming: config["defaultNaming"] as? String ?? "original",
             ignoreServerHeaders: config["ignoreServerHeaders"] as? Bool ?? false,
+            cookies: config["cookies"] as? Bool ?? true,
             // JS layer normalizes staleIfError to a number (-1 unlimited / 0 never / >0 s).
             staleIfError: (config["staleIfError"] as? NSNumber)?.int64Value,
             plugins: plugins,

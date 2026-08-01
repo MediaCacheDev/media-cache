@@ -1,6 +1,7 @@
 package dev.mediacache
 
 import okhttp3.Call
+import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -9,7 +10,17 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
-class OkHttpExecutor {
+class OkHttpExecutor @JvmOverloads constructor(
+    /**
+     * Whether the app's cookie store is attached to these requests — see
+     * `CookieJars.kt`. On by default, which matches `URLSession` on Apple
+     * platforms and React Native's own networking here. Turn it off for a cache
+     * that should never present ambient credentials.
+     */
+    private val cookies: Boolean = true,
+    /** Overridden by tests that want a store they can reason about. */
+    private val cookieJar: CookieJar? = null,
+) {
     /**
      * Set by the cache that owns this executor, so HTTP-layer records reach the
      * same sink at the same level as everything else. A property rather than a
@@ -18,11 +29,41 @@ class OkHttpExecutor {
      */
     public var log: MediaCacheLog = MediaCacheLog.SILENT
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    // Built on first use rather than at construction: owners assign [log]
+    // afterwards, and resolving the cookie store is the one part of this setup
+    // that has something to say when it cannot do what was asked.
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .cookieJar(
+                cookieJar ?: if (cookies) platformCookieJar(log) else CookieJar.NO_COOKIES
+            )
+            .build()
+    }
+
+    /**
+     * For requests that carry a `Cookie` header of their own.
+     *
+     * OkHttp resolves the collision in the jar's favour — it *replaces* the
+     * header with whatever the store has for that URL — which would quietly
+     * discard a session the caller passed deliberately. A caller who names the
+     * cookie has made the decision, so those requests run on a client with no
+     * jar at all: nothing is substituted on the way out, and nothing is learned
+     * from the response on the way back.
+     *
+     * `newBuilder()` shares the connection pool and the dispatcher, so this is
+     * the same client in every respect that matters — including [cancel],
+     * which sweeps the dispatcher both of them are on.
+     */
+    private val clientWithoutJar: OkHttpClient by lazy {
+        client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
+    }
+
+    private fun clientFor(headers: Map<String, String>): OkHttpClient =
+        if (headers.keys.any { it.equals("Cookie", ignoreCase = true) }) clientWithoutJar
+        else client
 
     // Every in-flight Call, keyed by an internal id, retained from *before*
     // `execute()` until the request is fully done. This is what makes cancel
@@ -49,7 +90,7 @@ class OkHttpExecutor {
     @Suppress("unused") // Called from JNI
     fun execute(url: String, method: String, headers: Map<String, String>): Array<Any?> {
         val callId = nextCallId.getAndIncrement()
-        val call = client.newCall(buildRequest(url, method, headers))
+        val call = clientFor(headers).newCall(buildRequest(url, method, headers))
         inFlight[callId] = Holder(call, url)
         return try {
             val response = call.execute()
@@ -66,7 +107,7 @@ class OkHttpExecutor {
     @Suppress("unused") // Called from JNI — opens HTTP connection, returns metadata without reading body
     fun openStream(url: String, method: String, headers: Map<String, String>): Array<Any?> {
         val callId = nextCallId.getAndIncrement()
-        val call = client.newCall(buildRequest(url, method, headers))
+        val call = clientFor(headers).newCall(buildRequest(url, method, headers))
         val holder = Holder(call, url)
         // Register BEFORE execute() so a cancel arriving while we're parked
         // waiting for response headers (e.g. a server-side pre-header delay)

@@ -581,6 +581,7 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     layout: config.layout ?? 'mirror',
     defaultNaming: config.defaultNaming ?? 'original',
     ignoreServerHeaders: config.ignoreServerHeaders ?? false,
+    cookies: config.cookies ?? true,
     videoChunkingEnabled: config.videoChunking?.enabled ?? false,
     videoChunkSizeBytes: config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
     videoChunkDefaultEvictionGranularity: config.videoChunking?.defaultEvictionGranularity ?? 'video',

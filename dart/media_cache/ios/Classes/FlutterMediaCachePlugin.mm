@@ -1116,7 +1116,12 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     }
 
     // Platform-owned bits the shared parser deliberately leaves unset.
-    cfg.http = mediacache::createURLSessionHttp();
+    // `cookies` is one of them: it picks a transport, and the transport is
+    // built here rather than by the shared parser. Absent means on.
+    BOOL cookies = YES;
+    id cookiesArg = cfgDict[@"cookies"];
+    if ([cookiesArg isKindOfClass:NSNumber.class]) cookies = [cookiesArg boolValue];
+    cfg.http = mediacache::createURLSessionHttp(cookies);
 
     // Log forwarding, when Dart installed a sink. With none, the core writes to
     // os_log itself and nothing crosses the channel. Wired before construction

@@ -130,6 +130,9 @@ class MediaCacheChannel {
       'layout': config.layout,
       'defaultNaming': config.defaultNaming,
       'configIgnoreServerHeaders': config.ignoreServerHeaders ? 1 : 0,
+      // Read by the plugins rather than the shared C++ parser: it selects the
+      // platform HTTP transport, which each side builds for itself.
+      'cookies': config.cookies,
       // stale-if-error (RFC 5861) — parsed by the shared C++ config parser
       // (`parseMediaCacheConfigJson`): 0 = never, >0 = seconds, omitted =
       // default (unlimited window).

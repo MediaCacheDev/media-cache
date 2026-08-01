@@ -392,6 +392,20 @@ export interface CacheConfigBase {
    * Default: `false`.
    */
   ignoreServerHeaders?: boolean;
+  /**
+   * Whether the app's cookie store is attached to cache requests.
+   *
+   * On. The cache never stores a cookie itself — the platform HTTP stack does,
+   * in the store the rest of the app already shares: `HTTPCookieStorage` on
+   * iOS, the WebView store on Android. So a session established elsewhere (a
+   * WebView login, another `fetch`) is presented by cache requests too, and a
+   * `Set-Cookie` a cache request receives is stored for the next one.
+   *
+   * Turn it off for a cache that must never send ambient credentials. A
+   * `Cookie` header you pass yourself is honoured either way and takes
+   * precedence over the store.
+   */
+  cookies?: boolean;
 
   /**
    * Native C++ cache plugins registered via `registerCachePluginFactory()`

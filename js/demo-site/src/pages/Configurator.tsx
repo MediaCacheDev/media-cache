@@ -1668,6 +1668,7 @@ const customLoggerOn = (ctx: ConfigContext): boolean => ctx.toggles.customLogger
 const forwardTraceOn = (ctx: ConfigContext): boolean => ctx.toggles.forwardTrace === true;
 /** On by default - signed URLs carry their authorisation in the query string. */
 const redactUrlsOn = (ctx: ConfigContext): boolean => ctx.toggles.redactUrls !== false;
+const cookiesOn = (ctx: ConfigContext): boolean => ctx.toggles.cookies !== false;
 
 /**
  * A sink definition to paste above the config, per language. One method
@@ -4212,6 +4213,11 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     } else if (opts.verbose) {
       swiftLines.push(`    includeQueryString: true, // default`);
     }
+    if (!cookiesOn(ctx)) {
+      swiftLines.push(`    cookies: false, // the cache presents no cookies of the app's - an explicit Cookie header still works`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    cookies: true, // default - HTTPCookieStorage, shared with the rest of the app`);
+    }
     if (!(ctx.toggles.staleIfError ?? true)) {
       swiftLines.push(`    staleIfError: 0, // never serve expired bytes - even as an offline fallback`);
     } else if (opts.verbose) {
@@ -4415,6 +4421,11 @@ player.play()`,
       ktLines.push(`    includeQueryString = false,`);
     } else if (opts.verbose) {
       ktLines.push(`    includeQueryString = true, // default`);
+    }
+    if (!cookiesOn(ctx)) {
+      ktLines.push(`    cookies = false, // the cache presents no cookies of the app's - an explicit Cookie header still works`);
+    } else if (opts.verbose) {
+      ktLines.push(`    cookies = true, // default - the WebView cookie store, shared with the rest of the app`);
     }
     if (!(ctx.toggles.staleIfError ?? true)) {
       ktLines.push(`    staleIfError = 0, // never serve expired bytes - even as an offline fallback`);
@@ -4830,6 +4841,11 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         lines.push(`${indent}includeQueryString: false,`);
       } else if (opts.verbose) {
         lines.push(`${indent}includeQueryString: true, // default`);
+      }
+      if (!cookiesOn(ctx)) {
+        lines.push(`${indent}cookies: false, // the cache presents no cookies of the app's - an explicit Cookie header still works`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}cookies: true, // default - the app's cookie store on both platforms`);
       }
       if (!(ctx.toggles.staleIfError ?? true)) {
         lines.push(`${indent}staleIfError: false, // never serve expired bytes - even as an offline fallback`);
@@ -5312,6 +5328,11 @@ function Player({ url }) {
     } else if (opts.verbose) {
       flutterLines.push(`    includeQueryString: true, // default`);
     }
+    if (!cookiesOn(ctx)) {
+      flutterLines.push(`    cookies: false, // the cache presents no cookies of the app's - an explicit Cookie header still works`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    // cookies: true, // default - the app's cookie store on both platforms`);
+    }
     if (!(ctx.toggles.staleIfError ?? true)) {
       flutterLines.push(`    staleIfError: 0, // never serve expired bytes - even as an offline fallback`);
     } else if (opts.verbose) {
@@ -5506,6 +5527,11 @@ await controller.initialize();
       ionicLines.push(`  includeQueryString: false,`);
     } else if (opts.verbose) {
       ionicLines.push(`  includeQueryString: true, // default`);
+    }
+    if (!cookiesOn(ctx)) {
+      ionicLines.push(`  cookies: false, // the cache presents no cookies of the app's - an explicit Cookie header still works`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  cookies: true, // default - the app's cookie store on both platforms`);
     }
     if (!(ctx.toggles.staleIfError ?? true)) {
       ionicLines.push(`  staleIfError: false, // never serve expired bytes - even as an offline fallback`);
@@ -6915,6 +6941,10 @@ export function buildDefaultToggles(): Record<string, boolean> {
   t.customLogger = false;
   t.forwardTrace = false;
   t.redactUrls = true;
+  // The app's cookie store attached to cache requests, as URLSession does by
+  // default and the Android SDK now matches. Native only - on the web the
+  // browser's jar decides, via `credentials`.
+  t.cookies = true;
   // Strongly recommended on the web: the SW serves cached bytes straight to
   // the browser's decoders - no blob URLs pinning payloads in memory.
   t.serviceWorker = true;
@@ -7910,6 +7940,18 @@ export function ConfiguratorPage() {
                 <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry - the query is stripped before hashing.</p>
               </div>
             </div>
+
+            {["react-native", "flutter", "ionic", "ios", "android"].includes(platform) && (
+              <div className="cfg-toggle-inline" data-cfg-control="cookies" onClick={() => handleToggle("cookies")}>
+                <div className={`cfg-switch small${toggles.cookies !== false ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>App cookie store <span className="cfg-explainer-default">default on</span></span>
+                  <p className="cfg-toggle-desc">Cache requests take part in the session the rest of your app already has - <code>HTTPCookieStorage</code> on iOS, the WebView store on Android - so a login performed anywhere is presented here, and a <code>Set-Cookie</code> is stored for the next request. The cache never keeps a cookie itself. Turn off for a public or shared origin that should never see ambient credentials; a <code>Cookie</code> header you pass yourself still works either way.</p>
+                </div>
+              </div>
+            )}
 
             <div className="cfg-toggle-inline" onClick={() => handleToggle("staleIfError")}>
               <div className={`cfg-switch small${toggles.staleIfError ? " on" : ""}`}>

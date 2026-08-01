@@ -212,6 +212,7 @@ const backend = createNativeBackend({
   defaultStrategy: "cache-first",                      // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
   defaultTTL: undefined,                               // seconds; undefined = use server headers; 0 = revalidate; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
+  cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
   includeQueryString: true,                            // include ?query in derived cache keys
   staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch — true (default) = unlimited | false = never | seconds past expiry
   maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
@@ -350,6 +351,7 @@ final cache = MediaCache(
     defaultStrategy: CacheStrategy.cacheFirst,        // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
     defaultTTL: null,                                 // seconds; null = server headers; 0 = revalidate; >0 = explicit
     ignoreServerHeaders: false,
+    cookies: true,                                    // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
     includeQueryString: true,
     staleIfError: null,                               // serve EXPIRED bytes after a FAILED fetch — null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
     maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
@@ -455,6 +457,7 @@ const { cacheId } = await MediaCache.create({
     defaultStrategy: 'cache-first',                      // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
     defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = revalidate; >0 = explicit
     ignoreServerHeaders: false,
+    cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
     includeQueryString: true,
     staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch — true (default) = unlimited | false = never | seconds past expiry
     maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
@@ -554,6 +557,7 @@ const { cacheId } = await MediaCache.create({
 | `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
 | `defaultTTL` | `number` | — | All | Default TTL in **seconds**. Omitted = honour server `Cache-Control` / `Expires` headers; `0` = always revalidate; `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. |
+| `cookies` | `boolean` | `true` | Native | Attach the app's cookie store to cache requests. See [Cookies and sessions](/docs/platform-integration/networking-http-adapters#cookies-and-sessions). |
 | `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | All | Minimum severity to emit. See [Logging & Error Handling](/docs/core-concepts/logging-error-handling). |
 | `logger` | `Logger` | console sink | All | Where records go — one `log(level, event, context)` method |
@@ -564,6 +568,7 @@ const { cacheId } = await MediaCache.create({
 | `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
 | `ageWeight` | `number` | `0` | All | Age influence on decay scoring |
 | `retry` | `RetryConfig` | see §Retry | All | Two-lane retry policy (`transport` + `http` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](/docs/core-concepts/retry-network-reconnect). |
+| `cookies` | `boolean` | `true` | iOS / Android | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. See [Cookies and sessions](/docs/platform-integration/networking-http-adapters#cookies-and-sessions). |
 | `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
 | `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
 | `web.evictionPolicy` | `string \| WebEvictionPolicy` | — | Web | Object-style eviction (web only) |
@@ -642,6 +647,7 @@ let cache = MediaCache(config: CacheConfig(
     // ── Behaviour flags ─────────────────────────────────────────────
     includeQueryString: true,
     ignoreServerHeaders: false,
+    cookies: true,                                     // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl: nil,                              // @Sendable (String) async throws -> SignedUrlResult
@@ -673,6 +679,7 @@ val cache = MediaCache(CacheConfig(
     maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs = 3_600_000L,
     ignoreServerHeaders = false,
+    cookies = true,                                     // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
 
     // ── Logging ─────────────────────────────────────────────────────
     logLevel = LogLevel.WARN,                           // TRACE | DEBUG | INFO | WARN (default) | ERROR | SILENT

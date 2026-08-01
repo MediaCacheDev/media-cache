@@ -80,13 +80,38 @@ class URLSessionPlatformHttp : public PlatformHttp {
         [activeTasks_ removeObject:task];
     }
 
+    // Whether this cache takes part in the app's shared cookie storage. The
+    // cache never keeps a cookie itself: storage is `URLSession`'s, shared with
+    // everything else in the process, which is how a session established by a
+    // `WKWebView` login or another client is one these requests already have.
+    bool cookies_ = true;
+
+    void applyCookiePolicy(NSURLSessionConfiguration* config) const {
+        if (cookies_) return;
+        config.HTTPCookieStorage = nil;
+        config.HTTPShouldSetCookies = NO;
+    }
+
+    // A caller who names a cookie has decided. `URLSession` would otherwise
+    // overwrite the header from storage, so that request opts out entirely —
+    // nothing substituted going out, nothing learned coming back.
+    static void applyRequestCookiePolicy(NSMutableURLRequest* req, const HttpRequest& request) {
+        for (const auto& [key, value] : request.headers) {
+            if (key.size() == 6 && strcasecmp(key.c_str(), "cookie") == 0) {
+                req.HTTPShouldHandleCookies = NO;
+                return;
+            }
+        }
+    }
+
 public:
-    URLSessionPlatformHttp() {
+    explicit URLSessionPlatformHttp(bool cookies) : cookies_(cookies) {
         NSURLSessionConfiguration* config = [NSURLSessionConfiguration defaultSessionConfiguration];
         config.timeoutIntervalForRequest = 30;
         config.timeoutIntervalForResource = 300;
         config.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
         config.URLCache = nil;
+        applyCookiePolicy(config);
         session_ = [NSURLSession sessionWithConfiguration:config];
         activeTasks_ = [NSMutableSet set];
     }
@@ -112,6 +137,7 @@ public:
             for (const auto& [key, value] : request.headers) {
                 [req setValue:@(value.c_str()) forHTTPHeaderField:@(key.c_str())];
             }
+            applyRequestCookiePolicy(req, request);
 
             NSURLSessionDataTask* task = [session_ dataTaskWithRequest:req
                 completionHandler:^(NSData* data, NSURLResponse* urlResponse, NSError* error) {
@@ -164,6 +190,7 @@ public:
             for (const auto& [key, value] : request.headers) {
                 [req setValue:@(value.c_str()) forHTTPHeaderField:@(key.c_str())];
             }
+            applyRequestCookiePolicy(req, request);
 
             MCStreamingDelegate* delegate = [[MCStreamingDelegate alloc] init];
             delegate.completionSemaphore = dispatch_semaphore_create(0);
@@ -187,6 +214,7 @@ public:
             NSURLSessionConfiguration* streamConfig = [NSURLSessionConfiguration defaultSessionConfiguration];
             streamConfig.timeoutIntervalForRequest = 30;
             streamConfig.timeoutIntervalForResource = 600;
+            applyCookiePolicy(streamConfig);
             streamConfig.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
             streamConfig.URLCache = nil;
             NSOperationQueue* delegateQueue = [[NSOperationQueue alloc] init];
@@ -245,8 +273,8 @@ public:
     }
 };
 
-std::shared_ptr<PlatformHttp> createURLSessionHttp() {
-    return std::make_shared<URLSessionPlatformHttp>();
+std::shared_ptr<PlatformHttp> createURLSessionHttp(bool cookies) {
+    return std::make_shared<URLSessionPlatformHttp>(cookies);
 }
 
 } // namespace mediacache
@@ -275,7 +303,9 @@ mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
     cfg.logCallback = c->log_callback;
     cfg.logCallbackUserData = c->log_user_data;
     if (c->name) cfg.name = c->name;
-    cfg.http = mediacache::createURLSessionHttp();
+    // The C config has no cookie field, so this path takes the default the SDKs
+    // take: the app's shared cookie storage, as URLSession would anyway.
+    cfg.http = mediacache::createURLSessionHttp(true);
     return static_cast<mc_cache_t>(new mediacache::MediaCache(cfg));
     MC_CAPI_EXIT("mc_create_with_urlsession", nullptr);
 }

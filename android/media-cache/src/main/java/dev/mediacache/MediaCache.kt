@@ -464,6 +464,23 @@ data class CacheConfig(
      * aggregator. Turn it off only for local debugging.
      */
     val redactUrls: Boolean = true,
+    /**
+     * Whether the app's cookie store is attached to cache requests.
+     *
+     * On, so a session your app established elsewhere — a WebView login, a
+     * `fetch`, your own OkHttp client — is presented by the cache too, and a
+     * `Set-Cookie` a cache request receives is stored for the next one. Cookies
+     * live in the WebView store, shared with the rest of the app, exactly as
+     * they do on Apple platforms via `URLSession`. The cache never keeps a
+     * cookie of its own.
+     *
+     * Turn it off for a cache that must never send ambient credentials — a
+     * shared or public asset origin, say, where a stray session cookie would
+     * fragment the CDN's cache or, worse, be logged by it. A `Cookie` header
+     * you pass to `get()` yourself is honoured either way, and takes precedence
+     * over the store.
+     */
+    val cookies: Boolean = true,
     val ignoreServerHeaders: Boolean = false,
     /**
      * stale-if-error (RFC 5861): may an EXPIRED cached entry be served as a
@@ -2672,7 +2689,7 @@ class MediaCache private constructor(nativePtr: Long) {
 
             val ptr = NativeBridge.createCacheFromJson(
                 cfgJson.toString(),
-                OkHttpExecutor().also { it.log = log },
+                OkHttpExecutor(cookies = config.cookies).also { it.log = log },
                 connPtr,
                 customHandle,
                 pluginHandles,

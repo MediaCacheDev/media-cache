@@ -349,6 +349,7 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
                          layout:(NSString *)layout
                   defaultNaming:(NSString *)defaultNaming
             ignoreServerHeaders:(BOOL)ignoreServerHeaders
+                        cookies:(BOOL)cookies
           resolveSignedUrl:(nullable MCSignedUrlResolverBlock)resolveSignedUrl
                         plugins:(nullable NSArray<NSValue *> *)plugins
               storageAdapterType:(nullable NSString *)storageAdapterType

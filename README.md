@@ -2000,6 +2000,7 @@ const backend = createNativeBackend({
   defaultStrategy: "cache-first",                      // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
   defaultTTL: undefined,                               // seconds; undefined = use server headers; 0 = revalidate; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
+  cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
   includeQueryString: true,                            // include ?query in derived cache keys
   staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch — true (default) = unlimited | false = never | seconds past expiry
   maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
@@ -2137,6 +2138,7 @@ final cache = MediaCache(
     defaultStrategy: CacheStrategy.cacheFirst,        // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
     defaultTTL: null,                                 // seconds; null = server headers; 0 = revalidate; >0 = explicit
     ignoreServerHeaders: false,
+    cookies: true,                                    // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
     includeQueryString: true,
     staleIfError: null,                               // serve EXPIRED bytes after a FAILED fetch — null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
     maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
@@ -2241,6 +2243,7 @@ const { cacheId } = await MediaCache.create({
     defaultStrategy: 'cache-first',                      // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
     defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = revalidate; >0 = explicit
     ignoreServerHeaders: false,
+    cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
     includeQueryString: true,
     staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch — true (default) = unlimited | false = never | seconds past expiry
     maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
@@ -2340,6 +2343,7 @@ const { cacheId } = await MediaCache.create({
 | `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
 | `defaultTTL` | `number` | — | All | Default TTL in **seconds**. Omitted = honour server `Cache-Control` / `Expires` headers; `0` = always revalidate; `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. |
+| `cookies` | `boolean` | `true` | Native | Attach the app's cookie store to cache requests. See [Cookies and sessions](#cookies-and-sessions). |
 | `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | All | Minimum severity to emit. See [Logging & Error Handling](#logging--error-handling). |
 | `logger` | `Logger` | console sink | All | Where records go — one `log(level, event, context)` method |
@@ -2350,6 +2354,7 @@ const { cacheId } = await MediaCache.create({
 | `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
 | `ageWeight` | `number` | `0` | All | Age influence on decay scoring |
 | `retry` | `RetryConfig` | see §Retry | All | Two-lane retry policy (`transport` + `http` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](#retry--network-reconnect). |
+| `cookies` | `boolean` | `true` | iOS / Android | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. See [Cookies and sessions](#cookies-and-sessions). |
 | `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
 | `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
 | `web.evictionPolicy` | `string \| WebEvictionPolicy` | — | Web | Object-style eviction (web only) |
@@ -2427,6 +2432,7 @@ let cache = MediaCache(config: CacheConfig(
     // ── Behaviour flags ─────────────────────────────────────────────
     includeQueryString: true,
     ignoreServerHeaders: false,
+    cookies: true,                                     // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl: nil,                              // @Sendable (String) async throws -> SignedUrlResult
@@ -2457,6 +2463,7 @@ val cache = MediaCache(CacheConfig(
     maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs = 3_600_000L,
     ignoreServerHeaders = false,
+    cookies = true,                                     // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
 
     // ── Logging ─────────────────────────────────────────────────────
     logLevel = LogLevel.WARN,                           // TRACE | DEBUG | INFO | WARN (default) | ERROR | SILENT
@@ -5797,6 +5804,49 @@ const cache = createMediaCache({
   },
 });
 ```
+
+### Cookies and sessions
+
+Cookies work the way they do everywhere else in your app, because MediaCache
+deliberately does not get involved: the cache keeps no jar of its own, and the
+platform's HTTP stack — the one your other requests already use — stores what
+`Set-Cookie` returns and presents it on the next request to that host.
+
+That means a session established anywhere in the app is one cache requests
+already have. Log in through a WebView, your own HTTP client, or a `get()` that
+happens to hit the login endpoint, and the cookie is in place for the media
+fetches that follow, including background revalidation and range requests.
+
+| Platform | Where the cookies live |
+|---|---|
+| Apple (iOS / macOS) | `HTTPCookieStorage`, shared with the rest of the app |
+| Android | The WebView cookie store, shared with `WKWebView`'s counterpart, React Native's `fetch`, and anything else using it |
+| Web | The browser's jar, subject to `credentials`: `"include"` for cross-origin, `"same-origin"` otherwise |
+| C++ core (curl) | Not handled — desktop builds on the curl adapter send no cookies unless you pass the header |
+
+Turn the whole thing off with `cookies: false` on the cache config, for a cache
+that must never present ambient credentials — a public CDN origin, say, where a
+stray session cookie fragments the edge cache or ends up in its logs:
+
+```typescript
+const cache = await createMediaCache({ name: "public-assets", cookies: false });
+```
+
+You can always send one explicitly instead, which works on every platform
+including curl, and wins over whatever the store holds for that request:
+
+```typescript
+const media = await cache.get(url, {
+  headers: { Cookie: `sid=${session.id}` },
+});
+```
+
+Two things to know before you rely on either. A credential passed as a header is
+persisted with the entry so it can be replayed on revalidation — see
+[Signed URLs](#signed-urls--custom-cache-keys) for the alternative when you would
+rather not store one. And cookies play no part in the cache key: an asset cached
+while one user's session was active is served to the next user from cache without
+a request. If entries are per-user, put the identity in the key with `cacheKey`.
 
 <!-- docs:platforms react-native electron -->
 
@@ -12162,6 +12212,7 @@ If you write your own `PlatformHttp`, disable that client's response cache — s
 | `logger` (injectable sink) | Yes (`Logger`) | Yes (C callback) | Yes (`MediaCacheLogger` protocol) | Yes (`MediaCacheLogger` fun interface) | Yes (JS sink, native records forwarded) | Yes (function typedef) | Yes (JS sink, native records forwarded) |
 | `forwardTrace` | N/A (no bridge) | N/A | Yes | Yes | Yes | Yes | Yes |
 | `redactUrls` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `cookies` (app cookie store) | N/A (browser jar, via `credentials`) | No (curl adapter sends none) | Yes (`HTTPCookieStorage`) | Yes (WebView store) | Yes | Yes | Yes |
 | `evictionPolicy` | Yes (LRU/LFU/Decay) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `proactiveSweep` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `idleCacheDecay` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
