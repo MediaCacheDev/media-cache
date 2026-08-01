@@ -76,6 +76,19 @@ public:
     void setResponse(const std::string& url, HttpResponse response);
     void setRangeResponse(const std::string& url, std::vector<uint8_t> fullData);
 
+    /// Answers `url` from a function of the request rather than a fixed
+    /// response. Authentication is the case that needs it: one URL has to
+    /// answer 401 or 200 depending on what the caller sent, which a canned
+    /// response cannot express. Takes precedence over `setResponse` and
+    /// `setRangeResponse` for the same URL.
+    ///
+    /// Returning a response with `statusCode == 0` means "I have no opinion" —
+    /// the canned response and range machinery then handle the request as
+    /// usual, so a responder can gate on credentials without also
+    /// reimplementing 206 slicing.
+    void setResponder(const std::string& url,
+                      std::function<HttpResponse(const HttpRequest&)> responder);
+
     /// Streams the canned body for `url` up to `bytesBeforeFailure` and then
     /// completes carrying `error` — headers intact, body cut short, which is
     /// what a dropped connection looks like from the download manager's side.
@@ -97,6 +110,7 @@ private:
     mutable std::mutex mockMutex_;
     std::unordered_map<std::string, HttpResponse> responses_;
     std::unordered_map<std::string, std::vector<uint8_t>> rangeData_;
+    std::unordered_map<std::string, std::function<HttpResponse(const HttpRequest&)>> responders_;
     struct StreamFailure {
         size_t bytesBeforeFailure = 0;
         std::string error;

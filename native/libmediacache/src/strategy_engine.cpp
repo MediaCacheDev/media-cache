@@ -147,6 +147,20 @@ std::string generateUuidV4Se() {
     return oss.str();
 }
 
+/**
+ * The headers a request should go out with, for the two paths that build one
+ * without `resolveFetchContext`: what the entry remembers, with what this call
+ * supplied layered over the top. Same per-key last-wins precedence as the
+ * three-tier resolver, minus the config tier those paths do not have.
+ */
+std::unordered_map<std::string, std::string> replayRequestHeaders(const CacheEntry* entry,
+                                                                  const GetOptions& opts) {
+    std::unordered_map<std::string, std::string> headers;
+    if (entry != nullptr) headers = entry->requestHeaders;
+    for (const auto& [name, value] : opts.headers) headers[name] = value;
+    return headers;
+}
+
 }  // namespace
 
 std::string StrategyEngine::resolveDownloadFilename(const std::string& url,
@@ -573,12 +587,17 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
             applyCacheWillRead(plugins_, url, key, &opts, result.uri);
             reportHit(key, entry->cachedBytes, startedAt);
 
-            // Background revalidation with conditional headers
+            // Background revalidation with conditional headers. The credentials
+            // come from the entry as well as the call: nobody is waiting on this
+            // request, so a caller that omitted the token it originally supplied
+            // would otherwise send an unauthenticated conditional GET, take a
+            // 401, and quietly never refresh. `resolveFetchContext` applies the
+            // same precedence on the foreground paths.
             DownloadRequest req;
             req.key = key;
             req.url = url;
             req.priority = DownloadPriority::Low;
-            req.headers = opts.headers;
+            req.headers = replayRequestHeaders(&*entry, opts);
             if (!entry->etag.empty()) {
                 req.headers["If-None-Match"] = entry->etag;
             }
@@ -732,7 +751,13 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
     HttpRequest req;
     req.url = url;
     req.method = "GET";
-    req.headers = opts.headers;
+    // Network-only bypasses the cache as a *source of bytes*; it does not
+    // discard what the entry remembers about how to reach the origin. The JS
+    // core resolves the same three tiers here (`resolveFetchContext` with the
+    // stored entry), and a caller repeating a network-only get without
+    // restating its token expects it to keep working.
+    auto storedEntry = index_.get(key);
+    req.headers = replayRequestHeaders(storedEntry.has_value() ? &*storedEntry : nullptr, opts);
 
     HttpResponse resp = downloads_.http().execute(req);
 
