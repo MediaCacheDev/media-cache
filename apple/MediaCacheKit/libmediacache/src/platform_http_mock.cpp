@@ -17,6 +17,12 @@ void MockPlatformHttp::setRangeResponse(const std::string& url, std::vector<uint
     rangeData_[url] = std::move(fullData);
 }
 
+void MockPlatformHttp::setResponder(const std::string& url,
+                                    std::function<HttpResponse(const HttpRequest&)> responder) {
+    std::lock_guard<std::mutex> lock(mockMutex_);
+    responders_[url] = std::move(responder);
+}
+
 void MockPlatformHttp::setStreamFailure(const std::string& url, size_t bytesBeforeFailure,
                                         std::string error) {
     std::lock_guard<std::mutex> lock(mockMutex_);
@@ -59,6 +65,17 @@ HttpResponse MockPlatformHttp::execute(const HttpRequest& request) {
         std::lock_guard<std::mutex> lock(mockMutex_);
         requestCounts_[request.url]++;
         requestHeaders_[request.url].push_back(request.headers);
+    }
+
+    std::function<HttpResponse(const HttpRequest&)> responder;
+    {
+        std::lock_guard<std::mutex> lock(mockMutex_);
+        auto it = responders_.find(request.url);
+        if (it != responders_.end()) responder = it->second;
+    }
+    if (responder) {
+        HttpResponse answered = responder(request);
+        if (answered.statusCode != 0) return answered;
     }
 
     auto cannedIt = responses_.find(request.url);
