@@ -92,28 +92,51 @@ void DownloadManager::workerLoop() {
             std::lock_guard<std::mutex> lock(mutex_);
             activeCount_--;
             activeUrls_.erase(entry.request.key);
+            pruneCancelEpochLocked(entry.request.key);
         }
     }
 }
 
-bool DownloadManager::isKeyCancelled(const std::string& key) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto it = cancelled_.find(key);
-    return it != cancelled_.end() && it->second;
+uint64_t DownloadManager::cancelEpochLocked(const std::string& key) const {
+    auto it = cancelEpoch_.find(key);
+    return it != cancelEpoch_.end() ? it->second : 0;
 }
 
-bool DownloadManager::interruptibleSleep(const std::string& key, int64_t ms) {
+void DownloadManager::pruneCancelEpochLocked(const std::string& key) {
+    // A key's counter only has to outlive the transfers it cancelled. Once
+    // nothing for the key is queued or on the wire, drop it: the next request
+    // starts from zero with nothing behind it. Otherwise one entry per
+    // cancelled key would accumulate for the life of the cache — small, but
+    // with no upper bound in a feed that cancels as it scrolls. The lookup is a
+    // single hash hit for the overwhelmingly common never-cancelled key.
+    auto it = cancelEpoch_.find(key);
+    if (it == cancelEpoch_.end()) return;
+    for (const auto& [inFlightKey, inFlightEntry] : inFlight_) {
+        if (inFlightEntry.baseKey == key) return;
+    }
+    for (const auto& queued : pqContainer(queue_)) {
+        if (queued.request.key == key) return;
+    }
+    cancelEpoch_.erase(it);
+}
+
+bool DownloadManager::isEntryCancelledLocked(const QueueEntry& entry) const {
+    return cancelEpochLocked(entry.request.key) > entry.cancelEpoch;
+}
+
+bool DownloadManager::isEntryCancelled(const QueueEntry& entry) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return isEntryCancelledLocked(entry);
+}
+
+bool DownloadManager::interruptibleSleep(const QueueEntry& entry, int64_t ms) {
     if (ms <= 0) return true;
     std::unique_lock<std::mutex> lock(mutex_);
-    retryCv_.wait_for(lock, std::chrono::milliseconds(ms), [this, &key] {
-        if (!running_.load()) return true;
-        auto it = cancelled_.find(key);
-        return it != cancelled_.end() && it->second;
+    retryCv_.wait_for(lock, std::chrono::milliseconds(ms), [this, &entry] {
+        return !running_.load() || isEntryCancelledLocked(entry);
     });
     if (!running_.load()) return false;
-    auto it = cancelled_.find(key);
-    if (it != cancelled_.end() && it->second) return false;
-    return true;
+    return !isEntryCancelledLocked(entry);
 }
 
 void DownloadManager::emitRetryEvent(const RetryEvent& ev) {
@@ -204,20 +227,9 @@ void DownloadManager::executeDownload(QueueEntry entry) {
     };
 
     // Fast-path cancel check at dequeue.
-    {
-        bool cancelledAtTop = false;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            auto it = cancelled_.find(entry.request.key);
-            if (it != cancelled_.end() && it->second) {
-                cancelled_.erase(it);
-                cancelledAtTop = true;
-            }
-        }
-        if (cancelledAtTop) {
-            fireCancelled();
-            return;
-        }
+    if (isEntryCancelled(entry)) {
+        fireCancelled();
+        return;
     }
 
     const auto startedAt = std::chrono::steady_clock::now();
@@ -288,9 +300,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         bool cancelledNow = false;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            auto it = cancelled_.find(entry.request.key);
-            if (it != cancelled_.end() && it->second) {
-                cancelled_.erase(it);
+            if (isEntryCancelledLocked(entry)) {
                 cancelledNow = true;
             } else if (!running_.load()) {
                 return;
@@ -322,6 +332,24 @@ void DownloadManager::executeDownload(QueueEntry entry) {
 
         if (dr.errorMessage == "Cancelled") {
             finish(dr, httpAttempt + transportAttempt + 1);
+            return;
+        }
+
+        // A transfer that died because we cancelled it is not a failure to
+        // retry. The platform reports our own `http_->cancel(url)` as an
+        // ordinary transport error — URLSession calls it "cancelled", OkHttp
+        // "Socket closed" — and the streaming path only recognises it as a
+        // cancel when a chunk happens to arrive after the flag is set, which a
+        // promptly-killed socket never delivers. Retrying then resurrects a
+        // download the caller has already walked away from: the request goes
+        // out again a backoff later, with nobody left to receive it, and runs
+        // to the end of the file.
+        if (isEntryCancelled(entry)) {
+            DownloadResult cancelledResult;
+            cancelledResult.key = entry.request.key;
+            cancelledResult.errorMessage = "Cancelled";
+            cancelledResult.bytesDownloaded = bytesLanded;
+            finish(cancelledResult, httpAttempt + transportAttempt + 1);
             return;
         }
 
@@ -370,14 +398,10 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                 if (cb) cb();
             }
 
-            if (!interruptibleSleep(entry.request.key, delayMs)) {
+            if (!interruptibleSleep(entry, delayMs)) {
                 // Interrupted — honour cancel / shutdown.
                 if (!running_.load()) return;
                 fireCancelled();
-                {
-                    std::lock_guard<std::mutex> lk(mutex_);
-                    cancelled_.erase(entry.request.key);
-                }
                 return;
             }
             httpAttempt++;
@@ -437,7 +461,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             // externally notified via wakeWaiters() on per-key cancel.
             auto shouldAbort = [this, &entry]() {
                 if (!running_.load()) return true;
-                return isKeyCancelled(entry.request.key);
+                return isEntryCancelled(entry);
             };
 
             auto waitResult = connectivity_->waitForOnline(
@@ -446,10 +470,6 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             if (waitResult == ConnectivityObserver::WaitResult::Aborted) {
                 if (!running_.load()) return;
                 fireCancelled();
-                {
-                    std::lock_guard<std::mutex> lk(mutex_);
-                    cancelled_.erase(entry.request.key);
-                }
                 return;
             }
             if (waitResult == ConnectivityObserver::WaitResult::Timeout) {
@@ -485,13 +505,9 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             }
             if (cb) cb();
         }
-        if (!interruptibleSleep(entry.request.key, delayMs)) {
+        if (!interruptibleSleep(entry, delayMs)) {
             if (!running_.load()) return;
             fireCancelled();
-            {
-                std::lock_guard<std::mutex> lk(mutex_);
-                cancelled_.erase(entry.request.key);
-            }
             return;
         }
         transportAttempt++;
@@ -585,8 +601,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
         [&](const uint8_t* data, size_t length) {
             {
                 std::lock_guard<std::mutex> lock(mutex_);
-                auto it = cancelled_.find(entry.request.key);
-                if (it != cancelled_.end() && it->second) {
+                if (isEntryCancelledLocked(entry)) {
                     wasCancelled.store(true);
                     return;
                 }
@@ -686,8 +701,6 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     auto onComplete =
         [&](const HttpResponse& finalResponse) {
             if (wasCancelled.load()) {
-                std::lock_guard<std::mutex> lock(mutex_);
-                cancelled_.erase(entry.request.key);
                 finalResult.errorMessage = "Cancelled";
                 // How far it got, same as the body-failure case reports it. The
                 // strategy engine needs it to know whether a whole-asset cancel
@@ -871,6 +884,7 @@ void DownloadManager::enqueue(const DownloadRequest& request,
 
         QueueEntry entry;
         entry.request = request;
+        entry.cancelEpoch = cancelEpochLocked(request.key);
         entry.onProgress = std::move(fanOutProgress);
         entry.onComplete = std::move(fanOutComplete);
         queue_.push(std::move(entry));
@@ -884,7 +898,7 @@ void DownloadManager::cancel(const std::string& key) {
         std::lock_guard<std::mutex> lock(mutex_);
 
         // NOTE: do NOT touch inFlight_ here. Cancelling by base key cancels the
-        // download for *every* subscriber (`cancelled_[key] = true` below is
+        // download for *every* subscriber (the epoch bump below is
         // unconditional), so each registered completion callback must still be
         // invoked — with the "Cancelled" result — by the worker's cancel paths
         // (dequeue fast-path / per-iteration gate / mid-stream abort), all of
@@ -894,7 +908,7 @@ void DownloadManager::cancel(const std::string& key) {
         // ~MediaCache drain barrier then turned into an indefinite teardown
         // hang (observed as a 30s e2e timeout on handle.cancel()).
 
-        cancelled_[key] = true;
+        cancelEpoch_[key]++;
         auto it = activeUrls_.find(key);
         if (it != activeUrls_.end()) {
             url = it->second;
@@ -909,11 +923,6 @@ void DownloadManager::cancel(const std::string& key) {
     }
 }
 
-void DownloadManager::clearCancel(const std::string& key) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    cancelled_.erase(key);
-}
-
 void DownloadManager::cancelAll() {
     std::vector<QueueEntry> drained;
     std::unordered_map<std::string, std::string> urlsToCancel;
@@ -924,12 +933,12 @@ void DownloadManager::cancelAll() {
         while (!queue_.empty()) {
             auto entry = std::move(const_cast<QueueEntry&>(queue_.top()));
             queue_.pop();
-            cancelled_[entry.request.key] = true;
+            cancelEpoch_[entry.request.key]++;
             drained.push_back(std::move(entry));
         }
 
         for (const auto& [key, url] : activeUrls_) {
-            cancelled_[key] = true;
+            cancelEpoch_[key]++;
         }
         urlsToCancel = activeUrls_;
     }

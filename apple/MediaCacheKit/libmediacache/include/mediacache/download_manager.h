@@ -117,7 +117,6 @@ public:
                  CompletionCallback onComplete = nullptr);
 
     void cancel(const std::string& key);
-    void clearCancel(const std::string& key);
     void cancelAll();
 
     void setPriority(const std::string& key, DownloadPriority priority);
@@ -202,6 +201,16 @@ private:
         DownloadRequest request;
         ProgressCallback onProgress;
         CompletionCallback onComplete;
+        /**
+         * The key's cancel counter as it stood when this request was queued.
+         * `cancel(key)` bumps the counter, so every transfer that existed at
+         * that moment — queued or already streaming — is left behind it and
+         * knows it was cancelled, however many of them share the key. Work
+         * queued afterwards carries the new value and runs: a cancel speaks
+         * about the transfers alive when it is called, not about the key
+         * forever.
+         */
+        uint64_t cancelEpoch = 0;
         bool operator>(const QueueEntry& other) const {
             return static_cast<int>(request.priority) > static_cast<int>(other.request.priority);
         }
@@ -220,7 +229,11 @@ private:
      *  stop(), cancel(), cancelAll(), so waits abort promptly. */
     std::condition_variable retryCv_;
     std::priority_queue<QueueEntry, std::vector<QueueEntry>, std::greater<QueueEntry>> queue_;
-    std::unordered_map<std::string, bool> cancelled_;
+    /** Per-key cancel counter, bumped by `cancel`/`cancelAll`. A key absent
+     *  from the map has never been cancelled (epoch 0). Read against a queue
+     *  entry's stamp rather than consumed, so one cancel reaches every transfer
+     *  sharing the key instead of only whichever worker looked first. */
+    std::unordered_map<std::string, uint64_t> cancelEpoch_;
     std::unordered_map<std::string, DownloadPriority> priorityOverrides_;
     std::unordered_map<std::string, std::string> activeUrls_;
     int activeCount_ = 0;
@@ -256,12 +269,17 @@ private:
     void workerLoop();
     void executeDownload(QueueEntry entry);
     DownloadResult executeSingleAttempt(QueueEntry& entry);
-    /** Sleep up to `ms` on retryCv_ — wakes early if the engine stops or the
-     *  key is cancelled. Returns true if the wait completed normally, false
+    /** Sleep up to `ms` on retryCv_ — wakes early if the engine stops or this
+     *  entry is cancelled. Returns true if the wait completed normally, false
      *  if it was interrupted. */
-    bool interruptibleSleep(const std::string& key, int64_t ms);
-    /** Returns true if the given key has a pending cancel flag set. */
-    bool isKeyCancelled(const std::string& key) const;
+    bool interruptibleSleep(const QueueEntry& entry, int64_t ms);
+    /** Whether a cancel has landed on this entry's key since it was queued. */
+    bool isEntryCancelled(const QueueEntry& entry) const;
+    bool isEntryCancelledLocked(const QueueEntry& entry) const;
+    /** The key's current cancel counter. Caller holds `mutex_`. */
+    uint64_t cancelEpochLocked(const std::string& key) const;
+    /** Forget a key's cancel counter once no work for it is left. Caller holds `mutex_`. */
+    void pruneCancelEpochLocked(const std::string& key);
     void emitRetryEvent(const RetryEvent& ev);
     int64_t parseTotalSizeFromHeaders(const std::unordered_map<std::string, std::string>& headers,
                                        int statusCode) const;

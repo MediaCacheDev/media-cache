@@ -68,7 +68,9 @@ void StreamingSession::requestRange(int64_t start, int64_t end) {
     MC_TRACE(log_, MC_LOG_EVENT_VIDEO_WINDOW_EXTENDED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
              log::i64(MC_LOG_FIELD_RANGE_START, start),
              log::i64(MC_LOG_FIELD_RANGE_LENGTH, end > start ? end - start : 0));
-    downloads_.clearCancel(key_);
+    // No cancel state to clear: a request queued now is stamped with the key's
+    // current cancel epoch, so an earlier session's cancel cannot reach it and
+    // this one's cannot be undone by the next window extension.
     if (end > start) {
         downloads_.downloadMissing(key_, url_, start, end,
                                    DownloadPriority::Normal, nullptr, nullptr,

@@ -134,9 +134,9 @@ TEST_F(DownloadDedupTest, DifferentKeys_NoDedupe) {
     EXPECT_EQ(mockHttp->getRequestCount(url2), 1);
 }
 
-// Cancellation is keyed, not refcounted: `cancel(key)` sets `cancelled_[key]`
-// unconditionally, so one subscriber's cancel ends the shared download for all
-// of them. Whatever the outcome, every registered completion callback still has
+// Cancellation is keyed, not refcounted: `cancel(key)` bumps the key's cancel
+// epoch unconditionally, so one subscriber's cancel ends the shared download for
+// all of them. Whatever the outcome, every registered completion callback still has
 // to fire exactly once — that fan-out through `inFlight_` is what wakes a leader
 // parked in `future.get()`, and orphaning those callbacks is what once turned a
 // `handle.cancel()` into an indefinite teardown hang (`download_manager.cpp:817`).

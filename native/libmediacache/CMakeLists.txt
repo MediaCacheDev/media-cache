@@ -250,6 +250,7 @@ if(MC_BUILD_TESTS)
         tests/test_prefetch_stream.cpp
         tests/test_segmented_storage.cpp
         tests/test_cancel_refcount.cpp
+        tests/test_cancel_teardown.cpp
         tests/test_auth_schemes.cpp
         tests/test_concurrent_gets.cpp
         tests/test_teardown_race.cpp
