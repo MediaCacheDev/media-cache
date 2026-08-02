@@ -60,10 +60,12 @@
 #        dart pub global activate unpub
 #        export PATH="$PATH:$HOME/.pub-cache/bin"
 #
-#   3. mongosh (modern MongoDB shell — ships with mongodb-community
-#      5.0+; install separately on older versions via:
-#        brew install mongosh
-#      Used only by --force mode to drop the metadata collection.)
+#   3. A MongoDB client, used only by --force mode to drop the metadata
+#      collection. Any one of these will do:
+#        brew install mongosh              # modern shell, preferred
+#        brew install mongodb-database-tools   # mongoimport --drop fallback
+#      Without one, force mode can only wipe tarballs and republishing at
+#      the same version fails with "already exists".
 #
 # Usage
 # ─────
@@ -143,8 +145,25 @@ if [ "$FORCE" -eq 1 ]; then
     mongo "$MONGO_URI" --quiet \
         --eval "db.packages.drop()" >/dev/null 2>&1 || true
     echo "    ✅ MongoDB collection dropped (legacy shell)"
+  elif command -v mongoimport >/dev/null 2>&1; then
+    # No shell on PATH, but mongodb-database-tools is installed — and
+    # `mongoimport --drop` drops the collection before it imports, so
+    # importing an empty file is a drop with extra steps. Worth the
+    # detour: the tools are a far more common install than mongosh, and
+    # without a drop of some kind every republish at the same version
+    # dies with "already exists".
+    echo "    🗄   mongoimport: dropping collection \`packages\` (no mongosh on PATH)..."
+    empty_import="$(mktemp -t unpub-empty)"
+    : > "$empty_import"
+    if mongoimport --uri "$MONGO_URI" --collection packages --drop \
+        --type json --file "$empty_import" >/dev/null 2>&1; then
+      echo "    ✅ MongoDB collection dropped"
+    else
+      echo "    ⚠️   mongoimport exited non-zero — collection may not have existed yet (fine for first run)" >&2
+    fi
+    rm -f "$empty_import"
   else
-    echo "    ⚠️   Neither \`mongosh\` nor \`mongo\` found on PATH." >&2
+    echo "    ⚠️   No MongoDB client found on PATH (mongosh, mongo, mongoimport)." >&2
     echo "       Install with:  brew install mongosh" >&2
     echo "       (force mode falls back to tarball-only wipe — MongoDB metadata stays put;" >&2
     echo "        the next publish will fail with 'version already exists'. Either install" >&2

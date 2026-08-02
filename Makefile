@@ -804,8 +804,15 @@ clean-local-registries:
 		echo "🗄   Dropping unpub's MongoDB collection (legacy mongo shell)..."; \
 		mongo mongodb://localhost:27017/dart_pub --quiet \
 			--eval "db.packages.drop()" 2>/dev/null || true; \
+	elif command -v mongoimport >/dev/null 2>&1; then \
+		echo "🗄   Dropping unpub's MongoDB collection (mongoimport --drop)..."; \
+		: > /tmp/unpub-empty.json; \
+		mongoimport --uri mongodb://localhost:27017/dart_pub \
+			--collection packages --drop --type json \
+			--file /tmp/unpub-empty.json >/dev/null 2>&1 || true; \
+		rm -f /tmp/unpub-empty.json; \
 	else \
-		echo "⚠️   Neither mongosh nor mongo found — MongoDB metadata not wiped."; \
+		echo "⚠️   No MongoDB client found (mongosh, mongo, mongoimport) — metadata not wiped."; \
 		echo "   Install:  brew install mongosh"; \
 	fi
 	@echo "✅  Local registries reset."
