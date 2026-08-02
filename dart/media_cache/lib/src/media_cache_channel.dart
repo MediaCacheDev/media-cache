@@ -498,6 +498,27 @@ class MediaCacheChannel {
     if (opts.version != null) 'version': opts.version,
   };
 
+  /// The `Cookie` header the native client would send to [url], empty when it
+  /// has nothing to send. See `MediaCacheCookies`.
+  Future<String> cookiesLoad(String url) async {
+    _checkDisposed();
+    return await _channel.invokeMethod<String>('cookiesLoad', {
+      'cachePtr': _cachePtr,
+      'url': url,
+    }) ?? '';
+  }
+
+  /// Teaches the native cookie store the `Set-Cookie` lines [url] answered
+  /// with, as if this cache had made the request itself.
+  Future<void> cookiesStore(String url, List<String> setCookie) async {
+    _checkDisposed();
+    await _channel.invokeMethod('cookiesStore', {
+      'cachePtr': _cachePtr,
+      'url': url,
+      'setCookie': setCookie,
+    });
+  }
+
   /// See `MediaCache.has` — accepts a URL or a cache key.
   Future<bool> has(String urlOrKey) async {
     _checkDisposed();

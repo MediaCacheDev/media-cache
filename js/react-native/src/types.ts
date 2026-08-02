@@ -1168,6 +1168,8 @@ export interface NativeCreateConfig {
   /** Cache-level default naming strategy. */
   defaultNaming: 'original' | 'uuid' | 'custom';
   ignoreServerHeaders: boolean;
+  /** Whether the native HTTP client takes part in the app's cookie store. */
+  cookies: boolean;
   videoChunkingEnabled: boolean;
   videoChunkSizeBytes: number;
   videoChunkDefaultEvictionGranularity: string;

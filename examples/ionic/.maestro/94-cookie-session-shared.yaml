@@ -1,0 +1,17 @@
+# Dispatches op 'cookie-session-shared' via deep link (mctest://run/<id>).
+# The op logs in through CapacitorHttp and then asks the cache for a
+# cookie-gated URL, so RESULT OK means the session crossed from the app's
+# HTTP client into the native one (WebView CookieManager on Android,
+# HTTPCookieStorage.shared on iOS).
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/cookie-session-shared"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

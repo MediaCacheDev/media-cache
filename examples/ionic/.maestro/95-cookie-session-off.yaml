@@ -1,0 +1,15 @@
+# Dispatches op 'cookie-session-off' via deep link (mctest://run/<id>).
+# A cache created with `cookies: false` must not pick up the session the app
+# just established, so the op passes only when the gated get is refused.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/cookie-session-off"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

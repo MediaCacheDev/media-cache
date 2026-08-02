@@ -1,7 +1,9 @@
 package dev.mediacache
 
 import okhttp3.Call
+import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -32,14 +34,27 @@ class OkHttpExecutor @JvmOverloads constructor(
     // Built on first use rather than at construction: owners assign [log]
     // afterwards, and resolving the cookie store is the one part of this setup
     // that has something to say when it cannot do what was asked.
+    /**
+     * The store these requests draw on, resolved once. Held separately from the
+     * client because [loadCookies] and [storeCookies] hand it to callers whose
+     * own HTTP client has no way of reaching it — Flutter's `dart:io`
+     * `HttpClient`, most of all, which keeps cookies in the Dart VM and would
+     * otherwise leave a logged-in app unauthenticated here.
+     *
+     * `NO_COOKIES` when the owner opted out, which makes both of those methods
+     * no-ops without a special case: a cache told not to take part in the app
+     * session should not become a back door into it either.
+     */
+    private val jar: CookieJar by lazy {
+        cookieJar ?: if (cookies) platformCookieJar(log) else CookieJar.NO_COOKIES
+    }
+
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)
-            .cookieJar(
-                cookieJar ?: if (cookies) platformCookieJar(log) else CookieJar.NO_COOKIES
-            )
+            .cookieJar(jar)
             .build()
     }
 
@@ -64,6 +79,70 @@ class OkHttpExecutor @JvmOverloads constructor(
     private fun clientFor(headers: Map<String, String>): OkHttpClient =
         if (headers.keys.any { it.equals("Cookie", ignoreCase = true) }) clientWithoutJar
         else client
+
+    /**
+     * The `Cookie` header this executor would send to [url] right now, or an
+     * empty string when the store has nothing (or is switched off).
+     */
+    fun loadCookies(url: String): String {
+        val target = url.toHttpUrlOrNull() ?: return ""
+        return try {
+            val header = jar.loadForRequest(target).joinToString("; ") { "${it.name}=${it.value}" }
+            log.debug(LogEvents.HTTP_COOKIES_BRIDGED) {
+                mapOf(LogFields.URL to url, LogFields.MODE to "load", LogFields.COUNT to
+                    (if (header.isEmpty()) 0 else header.count { it == ';' } + 1))
+            }
+            header
+        } catch (t: Throwable) {
+            log.warn(LogEvents.HTTP_COOKIE_BRIDGE_FAILED) {
+                mapOf(
+                    LogFields.URL to url,
+                    LogFields.MODE to "load",
+                    LogFields.ERROR to (t.message ?: t.javaClass.simpleName),
+                )
+            }
+            ""
+        }
+    }
+
+    /**
+     * Teaches the store the `Set-Cookie` lines an HTTP response carried, as if
+     * this executor had made the request itself. Values that don't parse
+     * against [url] are dropped rather than failing the batch — a response can
+     * legitimately carry a cookie scoped to a domain this URL isn't in.
+     */
+    fun storeCookies(url: String, setCookieHeaders: List<String>) {
+        val target = url.toHttpUrlOrNull() ?: return
+        val parsed = setCookieHeaders.mapNotNull { Cookie.parse(target, it) }
+        if (parsed.isEmpty()) {
+            if (setCookieHeaders.isNotEmpty()) {
+                log.warn(LogEvents.HTTP_COOKIE_BRIDGE_FAILED) {
+                    mapOf(
+                        LogFields.URL to url,
+                        LogFields.MODE to "store",
+                        LogFields.COUNT to setCookieHeaders.size,
+                        LogFields.REASON to "no-cookie-parsed-for-url",
+                    )
+                }
+            }
+            return
+        }
+        try {
+            jar.saveFromResponse(target, parsed)
+            log.debug(LogEvents.HTTP_COOKIES_BRIDGED) {
+                mapOf(LogFields.URL to url, LogFields.MODE to "store", LogFields.COUNT to parsed.size)
+            }
+        } catch (t: Throwable) {
+            log.warn(LogEvents.HTTP_COOKIE_BRIDGE_FAILED) {
+                mapOf(
+                    LogFields.URL to url,
+                    LogFields.MODE to "store",
+                    LogFields.COUNT to parsed.size,
+                    LogFields.ERROR to (t.message ?: t.javaClass.simpleName),
+                )
+            }
+        }
+    }
 
     // Every in-flight Call, keyed by an internal id, retained from *before*
     // `execute()` until the request is fully done. This is what makes cancel

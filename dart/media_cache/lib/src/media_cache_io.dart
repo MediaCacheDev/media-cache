@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import 'bindings.dart';
+import 'cookies.dart';
+import 'http_overrides_io.dart';
 import 'log_vocabulary.dart';
 import 'logging.dart';
 import 'media_cache_channel.dart';
@@ -42,6 +44,18 @@ class MediaCache {
 
   bool _disposed = false;
   SignedUrlResolver? _configResolver;
+  bool _cookiesEnabled = true;
+
+  /// Whether this cache put the `dart:io` cookie bridge in place, and so owes
+  /// the app its removal at [dispose].
+  bool _sharingDartCookies = false;
+
+  /// The cookie store this cache's HTTP client draws on — the seam Flutter
+  /// needs and the other SDKs don't, because Dart's `HttpClient` keeps its
+  /// cookies where OkHttp and `URLSession` cannot see them. See
+  /// [MediaCacheCookies], and [MediaCacheHttpOverrides] for the automatic
+  /// version.
+  late final MediaCacheCookies cookies = _ChannelCookies(this);
 
   /// Mints the per-`getLive` identity that makes [DownloadHandle.cancel]
   /// subscriber-aware. Starts at 1 because the engine reads 0 as "no identity".
@@ -61,14 +75,29 @@ class MediaCache {
   static Future<MediaCache> create({required CacheConfig config}) async {
     final mc = MediaCache._();
     mc._configResolver = config.resolveSignedUrl;
+    mc._cookiesEnabled = config.cookies;
     mc._log = _logFor(config);
     if (_useChannel) {
       mc._channel = MediaCacheChannel(mc._log);
       await mc._channel!.init(config);
+      mc._shareDartCookies(config);
     } else {
       mc._initNative(config);
     }
     return mc;
+  }
+
+  /// Joins `dart:io`'s cookies to the ones the cache's own client sends, which
+  /// is the difference between a logged-in Flutter app and one that gets 401s
+  /// from every media request. Every other SDK's HTTP client is already the
+  /// cache's; Dart's keeps its jar in the VM.
+  ///
+  /// Off on desktop and on a `cookies: false` cache, where there is no shared
+  /// store to reach — [MediaCacheCookies.available] is the same question.
+  void _shareDartCookies(CacheConfig config) {
+    if (!config.shareDartCookies || !cookies.available) return;
+    MediaCacheHttpOverrides.install(cookies);
+    _sharingDartCookies = true;
   }
 
   /// The SDK's own logger, built from the same config the native half gets so
@@ -86,6 +115,7 @@ class MediaCache {
     }
     final mc = MediaCache._();
     mc._configResolver = config.resolveSignedUrl;
+    mc._cookiesEnabled = config.cookies;
     mc._log = _logFor(config);
     mc._initNative(config);
     return mc;
@@ -315,6 +345,10 @@ class MediaCache {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    if (_sharingDartCookies) {
+      _sharingDartCookies = false;
+      MediaCacheHttpOverrides.uninstall(cookies);
+    }
     if (_useChannel) {
       await _channel!.dispose();
     } else {
@@ -2568,6 +2602,55 @@ class MediaCache {
         prev = m;
       });
     }();
+  }
+}
+
+/// [MediaCacheCookies] over the platform channel — see that class for why
+/// Flutter is the only SDK that needs one.
+class _ChannelCookies extends MediaCacheCookies {
+  _ChannelCookies(this._cache);
+
+  final MediaCache _cache;
+
+  @override
+  bool get available =>
+      MediaCache._useChannel && _cache._cookiesEnabled && !_cache._disposed;
+
+  @override
+  Future<String?> load(Uri url) async {
+    _requireAvailable();
+    final header = await _cache._channel!.cookiesLoad(url.toString());
+    return header.isEmpty ? null : header;
+  }
+
+  @override
+  Future<void> store(Uri url, List<String> setCookieHeaders) async {
+    if (setCookieHeaders.isEmpty) return;
+    _requireAvailable();
+    await _cache._channel!.cookiesStore(url.toString(), setCookieHeaders);
+  }
+
+  /// Refusing beats no-oping: a silently dropped session is indistinguishable
+  /// from an origin that rejected it, and the two are fixed very differently.
+  void _requireAvailable() {
+    if (_cache._disposed) {
+      throw StateError('MediaCache has been disposed');
+    }
+    if (!MediaCache._useChannel) {
+      throw CookieSharingUnavailableError(
+        'Cookie sharing is available on Android and iOS only. The desktop '
+        'build reaches the network through curl, which has no cookie store in '
+        "common with the app's HTTP client. Pass a Cookie header on the "
+        'request instead: get(url, options: GetOptions(headers: {...})).',
+      );
+    }
+    if (!_cache._cookiesEnabled) {
+      throw CookieSharingUnavailableError(
+        'This cache was created with cookies: false, so it takes no part in '
+        "the app's cookie store — including through this API. Create it with "
+        'cookies: true, or pass a Cookie header per request.',
+      );
+    }
   }
 }
 

@@ -7,6 +7,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'cookies.dart';
 import 'types.dart';
 
 const String _kUnsupported =
@@ -29,6 +30,8 @@ class MediaCache {
       {required String basePath, int maxSizeBytes = 500000000}) {
     throw UnsupportedError(_kUnsupported);
   }
+
+  MediaCacheCookies get cookies => throw UnsupportedError(_kUnsupported);
 
   Future<void> dispose() async => throw UnsupportedError(_kUnsupported);
   Future<void> setOnline(bool online) async =>

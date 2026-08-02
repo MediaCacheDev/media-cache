@@ -216,6 +216,14 @@ fetches that follow, including background revalidation and range requests.
 | Web | The browser's jar, subject to `credentials`: `"include"` for cross-origin, `"same-origin"` otherwise |
 | C++ core (curl) | Not handled — desktop builds on the curl adapter send no cookies unless you pass the header |
 
+One exception to "anywhere in the app": Flutter. Cache requests use the platform
+stores above like everywhere else, but Dart's own `HttpClient` does not — it
+keeps cookies inside the Dart VM, where OkHttp and `URLSession` cannot see them.
+`MediaCache.create` joins the two for you, so a `package:http` or dio login is a
+cache session too;
+[Flutter: sharing the session with Dart](#flutter-sharing-the-session-with-dart)
+below describes what it installs, and how to take it back.
+
 Turn the whole thing off with `cookies: false` on the cache config, for a cache
 that must never present ambient credentials — a public CDN origin, say, where a
 stray session cookie fragments the edge cache or ends up in its logs:
@@ -239,6 +247,98 @@ persisted with the entry so it can be replayed on revalidation — see
 rather not store one. And cookies play no part in the cache key: an asset cached
 while one user's session was active is served to the next user from cache without
 a request. If entries are per-user, put the identity in the key with `cacheKey`.
+
+<PlatformSection platforms="flutter">
+
+
+### Flutter: sharing the session with Dart
+
+React Native's `fetch` *is* OkHttp on Android and `URLSession` on iOS, and
+Capacitor bridges the WebView's cookies into both, so in those SDKs a login
+anywhere in the app is already presented on cache requests. Dart is the
+exception: `dart:io`'s `HttpClient` — and therefore `package:http` and dio —
+keeps cookies in the VM, where the cache's client cannot reach them.
+
+**You don't have to do anything about it.** Creating the cache installs the
+bridge, so a login through whatever HTTP client the app already uses is a
+session the cache has too:
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:media_cache/media_cache.dart';
+import 'package:path_provider/path_provider.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final dir = await getTemporaryDirectory();
+  final cache = await MediaCache.create(
+    config: CacheConfig(basePath: '${dir.path}/media-cache'),
+  );
+
+  runApp(MyApp(cache: cache));
+}
+
+/// An ordinary package:http login — nothing here knows about the cache.
+Future<CachedMedia?> signIn(MediaCache cache, String email, String pass) async {
+  await http.post(
+    Uri.parse('https://api.example.com/login'),
+    body: {'email': email, 'password': pass},
+  );
+
+  // The session cookie that login just set is presented by this request.
+  return cache.get('https://api.example.com/me/avatar.jpg');
+}
+```
+
+Behind that: `MediaCache.create` installs a global
+[`HttpOverrides`](https://api.dart.dev/dart-io/HttpOverrides-class.html) that
+puts the cache's cookies on outgoing `dart:io` requests and hands their
+`Set-Cookie` responses back before your code sees them. `await login()` followed
+immediately by `cache.get(...)` is safe: the hand-off completes inside
+`close()`, not after it. `cache.dispose()` removes the bridge again, and an
+override the app or another package had already installed is delegated to rather
+than replaced.
+
+Two reasons you might not want a global. It touches every `dart:io` request the
+app makes, including ones to hosts the cache never sees, and each costs a
+platform channel round trip. Opt out with `shareDartCookies: false` and either
+scope the bridge to the origins that matter, or hand cookies over yourself —
+both come from the same `package:media_cache/media_cache.dart` import as
+everything else:
+
+```dart
+final cache = await MediaCache.create(
+  config: CacheConfig(basePath: path, shareDartCookies: false),
+);
+
+// scoped: identical behaviour, one origin
+MediaCacheHttpOverrides.install(
+  cache.cookies,
+  shouldSync: (url) => url.host == 'api.example.com',
+);
+
+// or by hand, once per login — no override installed at all
+final response = await http.post(loginUri, body: credentials);
+await cache.cookies.storeFromHeaders(loginUri, response.headers['set-cookie']);
+
+// and the other direction, if your own client needs the cache's session
+final header = await cache.cookies.load(mediaUri);
+```
+
+Three limits worth knowing. A request that already carries a `Cookie` header is
+left untouched, because naming a cookie is a decision. A `Set-Cookie` issued on
+a redirect hop that `dart:io` followed internally cannot be seen — log in with
+`followRedirects: false` if your origin sets the session on a 302. And on
+desktop, or on a cache created with `cookies: false`, there is no shared store to
+join: nothing is installed, and `cache.cookies` throws
+`CookieSharingUnavailableError` rather than pretending, since curl has no store
+to share and an opted-out cache should not become a back door into the app
+session. `cache.cookies.available` answers that question up front.
+
+
+</PlatformSection>
 
 <PlatformSection platforms="react-native electron">
 

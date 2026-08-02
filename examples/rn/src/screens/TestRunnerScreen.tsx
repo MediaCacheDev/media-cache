@@ -292,6 +292,28 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The server request-path a fixture is fetched under (for /_ranges accounting). */
 const mediaPath = (id: VideoAssetId) => `/media/${VIDEO_ASSETS[id].file}`;
 
+/**
+ * Blocks until the app's own HTTP client presents `session` back to the server,
+ * or the budget runs out. Returns whatever the last read saw, so a test that
+ * goes on to fail can say which half of the handoff broke.
+ *
+ * Needed because RN writes cookies into the WebView store off-thread: a login
+ * whose promise has resolved is not yet a cookie the cache can read.
+ */
+async function waitForSession(session: string, timeoutMs = 5000): Promise<string | null> {
+  const deadline = Date.now() + timeoutMs;
+  let seen: string | null = null;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch(`${TEST_SERVER}/auth/whoami`, { credentials: 'include' });
+      seen = ((await r.json()) as { session: string | null }).session;
+      if (seen === session) return seen;
+    } catch {}
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+  }
+  return seen;
+}
+
 /** Reset the test-server request-count + Range-header logs. */
 async function ctlReset(): Promise<void> {
   try {
@@ -2126,6 +2148,107 @@ export function TestRunnerScreen() {
           };
         } finally {
           await mcCache.destroy();
+        }
+      },
+    },
+    // ── Cookie session tests (require test-server /auth/* endpoints) ──
+    //
+    // The one thing no unit test can stand in for: a login performed by the
+    // *app's* HTTP client being presented on a cache request made by the
+    // *native* one. On Android RN's fetch reaches OkHttp through
+    // ForwardingCookieHandler, which writes into the WebView CookieManager the
+    // cache reads; on iOS both sides are on HTTPCookieStorage.shared. If
+    // either of those ever stops being true, these are the tests that notice.
+    {
+      id: 'cookie-session-shared',
+      label: 'Cookies: fetch login is presented on a native get',
+      fn: async () => {
+        await backend.clear();
+        await fetch(`${TEST_SERVER}/auth/reset`, { method: 'POST' });
+        const login = await fetch(`${TEST_SERVER}/auth/login`, {
+          method: 'POST',
+          credentials: 'include',
+        });
+        const { session } = (await login.json()) as { session: string };
+
+        // RN's ForwardingCookieHandler writes into the WebView CookieManager
+        // off-thread, so the login resolving does not mean the store has the
+        // cookie yet. Round-tripping it back through fetch is the barrier: a
+        // read that returns the session means CookieManager holds it, and
+        // CookieManager is what the cache reads.
+        const settled = await waitForSession(session);
+
+        const r = await backend.get(`${TEST_SERVER}/auth/protected?t=${Date.now()}`);
+        return {
+          ok: !!r && !r.fromCache && r.sizeBytes === 8192,
+          data: {
+            fromCache: r?.fromCache,
+            sizeBytes: r?.sizeBytes,
+            session,
+            // Distinguishes "the app never had the cookie" from "the app had
+            // it and the native client did not" when this fails.
+            fetchSideSession: settled,
+          },
+        };
+      },
+    },
+    {
+      id: 'cookie-session-off',
+      label: 'Cookies: a cache opted out of the store gets a 401',
+      fn: async () => {
+        await fetch(`${TEST_SERVER}/auth/reset`, { method: 'POST' });
+        const login = await fetch(`${TEST_SERVER}/auth/login`, {
+          method: 'POST',
+          credentials: 'include',
+        });
+        const { session } = (await login.json()) as { session: string };
+        // Otherwise a store that had simply not caught up yet would look like
+        // an opt-out that worked.
+        const settled = await waitForSession(session);
+        if (settled !== session) {
+          return { ok: false, error: 'the app never established a session to opt out of' };
+        }
+        const mc = await MediaCache.create({
+          name: `cookies_off_${Date.now()}`,
+          cookies: false,
+        });
+        try {
+          let failed = false;
+          let error: string | undefined;
+          try {
+            const r = await mc.get(`${TEST_SERVER}/auth/protected?t=${Date.now()}`);
+            failed = r == null;
+          } catch (e: any) {
+            failed = true;
+            error = String(e?.message ?? e);
+          }
+          return { ok: failed, data: { failed, error } };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'cookie-session-explicit-header',
+      label: 'Cookies: an explicit Cookie header works with the store off',
+      fn: async () => {
+        await fetch(`${TEST_SERVER}/auth/reset`, { method: 'POST' });
+        const login = await fetch(`${TEST_SERVER}/auth/login`, { method: 'POST' });
+        const { session } = (await login.json()) as { session: string };
+        const mc = await MediaCache.create({
+          name: `cookies_explicit_${Date.now()}`,
+          cookies: false,
+        });
+        try {
+          const r = await mc.get(`${TEST_SERVER}/auth/protected?t=${Date.now()}`, {
+            headers: { Cookie: `mcsession=${session}` },
+          });
+          return {
+            ok: !!r && r.sizeBytes === 8192,
+            data: { sizeBytes: r?.sizeBytes, session },
+          };
+        } finally {
+          await mc.destroy();
         }
       },
     },

@@ -183,6 +183,10 @@ class LogEvents {
   static const String apiCallFailed = 'api.call_failed';
   /// A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only.
   static const String bridgeCallFailed = 'bridge.call_failed';
+  /// Cookies were handed between the app's own HTTP client and the cache's, in the `mode` direction (load or store). Only Flutter needs this: its `dart:io` client keeps cookies inside the Dart VM, where OkHttp and URLSession cannot see them.
+  static const String httpCookiesBridged = 'http.cookies_bridged';
+  /// A cookie hand-off failed, so requests will go out without the session the app believes it established. The request itself is not failed for this — the origin's 401 is the honest answer — but the cause would otherwise be invisible.
+  static const String httpCookieBridgeFailed = 'http.cookie_bridge_failed';
 }
 
 /// Canonical log context field names.

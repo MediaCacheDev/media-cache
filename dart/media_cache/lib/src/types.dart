@@ -541,6 +541,31 @@ class CacheConfig {
   /// precedence over the store.
   final bool cookies;
 
+  /// Whether Dart's own HTTP client joins that store too.
+  ///
+  /// On. No other SDK needs this: React Native's `fetch` *is* OkHttp and
+  /// `URLSession`, and Capacitor bridges the WebView's cookies into both, so a
+  /// login anywhere in those apps is already presented on cache requests.
+  /// `dart:io`'s `HttpClient` — and therefore `package:http` and dio — keeps
+  /// its cookies inside the VM, where the cache's client cannot see them, so
+  /// [MediaCache.create] installs a global `HttpOverrides` that carries them
+  /// across: Dart requests present what the cache holds for that host, and the
+  /// `Set-Cookie` they receive is handed back before the response reaches your
+  /// code.
+  ///
+  /// It is a global, which is the thing to know before leaving it on. Every
+  /// `dart:io` request the app makes passes through the bridge, including ones
+  /// to hosts the cache never touches, and each costs a platform channel round
+  /// trip. Whatever override was already installed is kept and delegated to
+  /// rather than replaced, and [MediaCache.dispose] takes the bridge back out.
+  ///
+  /// Turn it off to do the join yourself: `MediaCacheHttpOverrides.install`
+  /// takes a `shouldSync` predicate that scopes it to the origins you name, and
+  /// `cache.cookies` performs a single hand-off by hand. Ignored where there is
+  /// no shared store to reach — web, desktop, and any cache with
+  /// `cookies: false`.
+  final bool shareDartCookies;
+
   /// stale-if-error (RFC 5861): may an EXPIRED cached entry be served as a
   /// last resort when the network attempt fails? Applies to
   /// [CacheStrategy.cacheFirst], [CacheStrategy.networkFirst], and the
@@ -643,6 +668,7 @@ class CacheConfig {
     this.defaultNaming = 'original',
     this.ignoreServerHeaders = false,
     this.cookies = true,
+    this.shareDartCookies = true,
     this.staleIfError,
     this.resolveSignedUrl,
     this.plugins = const [],

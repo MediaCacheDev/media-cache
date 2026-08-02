@@ -605,6 +605,20 @@
       "fields": ["method"],
       "optional": ["error", "errorCode", "cacheKey", "reason", "stack", "count"],
       "doc": "A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only."
+    },
+    {
+      "name": "http.cookies_bridged",
+      "level": "debug",
+      "fields": ["url", "mode"],
+      "optional": ["count"],
+      "doc": "Cookies were handed between the app's own HTTP client and the cache's, in the `mode` direction (load or store). Only Flutter needs this: its `dart:io` client keeps cookies inside the Dart VM, where OkHttp and URLSession cannot see them."
+    },
+    {
+      "name": "http.cookie_bridge_failed",
+      "level": "warn",
+      "fields": ["url", "mode"],
+      "optional": ["count", "reason", "error"],
+      "doc": "A cookie hand-off failed, so requests will go out without the session the app believes it established. The request itself is not failed for this — the origin's 401 is the honest answer — but the cause would otherwise be invisible."
     }
   ],
 

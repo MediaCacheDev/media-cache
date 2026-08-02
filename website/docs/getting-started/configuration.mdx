@@ -352,6 +352,7 @@ final cache = MediaCache(
     defaultTTL: null,                                 // seconds; null = server headers; 0 = revalidate; >0 = explicit
     ignoreServerHeaders: false,
     cookies: true,                                    // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
+    shareDartCookies: true,                           // also join dart:io (package:http, dio) to that store — installs a global HttpOverrides
     includeQueryString: true,
     staleIfError: null,                               // serve EXPIRED bytes after a FAILED fetch — null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
     maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap

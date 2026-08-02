@@ -194,6 +194,45 @@ void main() {
   // Core API
   // ═══════════════════════════════════════════════════════════════
 
+  group('Cookie bridge', () {
+    // Dart's HttpClient keeps cookies in the VM, so these two calls are the
+    // only way a Flutter login reaches the jar OkHttp and URLSession use.
+    test('cookiesLoad names the cache and the URL it is asking about', () async {
+      await initWithDefaults();
+      nextResult = 'sid=abc123; theme=dark';
+
+      final header = await cache.cookiesLoad('https://example.com/media/a.mp4');
+
+      expect(log[0].method, 'cookiesLoad');
+      expect(log[0].arguments['cachePtr'], 42);
+      expect(log[0].arguments['url'], 'https://example.com/media/a.mp4');
+      expect(header, 'sid=abc123; theme=dark');
+    });
+
+    test('cookiesLoad reads a store with nothing in it as empty', () async {
+      await initWithDefaults();
+      nextResult = null;
+      expect(await cache.cookiesLoad('https://example.com/a'), '');
+    });
+
+    test('cookiesStore forwards the Set-Cookie lines unaltered', () async {
+      await initWithDefaults();
+
+      await cache.cookiesStore('https://example.com/login', const [
+        'sid=abc123; Path=/; HttpOnly',
+        'theme=dark; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT',
+      ]);
+
+      expect(log[0].method, 'cookiesStore');
+      expect(log[0].arguments['cachePtr'], 42);
+      expect(log[0].arguments['url'], 'https://example.com/login');
+      expect(log[0].arguments['setCookie'], [
+        'sid=abc123; Path=/; HttpOnly',
+        'theme=dark; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT',
+      ]);
+    });
+  });
+
   group('Core API', () {
     test('get serializes options and parses CachedMedia', () async {
       await initWithDefaults();

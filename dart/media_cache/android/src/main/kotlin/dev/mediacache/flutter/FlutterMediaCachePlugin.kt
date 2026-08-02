@@ -259,6 +259,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             when (call.method) {
                 "create" -> handleCreate(call, result)
                 "destroy" -> handleDestroy(call, result)
+                "cookiesLoad" -> handleCookiesLoad(call, result)
+                "cookiesStore" -> handleCookiesStore(call, result)
                 "createConnectivityObserver" -> {
                     result.success(NativeBridge.createConnectivityObserver())
                 }
@@ -842,7 +844,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             call.argument<Boolean>("forwardTrace") ?: false
         )
 
-        if (cachePtr != 0L) logs[cachePtr] = cacheLog
+        if (cachePtr != 0L) {
+            logs[cachePtr] = cacheLog
+            // Kept so `cookiesLoad`/`cookiesStore` can reach the same jar these
+            // requests use. Dart's own HttpClient has no way to; see the cookie
+            // bridge in `lib/src/cookies.dart`.
+            executors[cachePtr] = http
+        }
 
         // Event-driven storage-pressure trigger (design §4): only Android has
         // a real OS low-storage broadcast; wire it when the config opts in.
@@ -895,6 +903,38 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     /** One per live cache, so plugin-level records match the cache's config. */
     private val logs = java.util.concurrent.ConcurrentHashMap<Long, MediaCacheLog>()
 
+    /** One per live cache — the HTTP client, and so the cookie jar, it uses. */
+    private val executors = java.util.concurrent.ConcurrentHashMap<Long, OkHttpExecutor>()
+
+    /**
+     * Hands Dart the session the cache would present to a URL, and takes back
+     * the one the app's own client was given.
+     *
+     * Dart's `HttpClient` keeps cookies in the VM, so a Flutter app that logs
+     * in through it leaves this jar empty and every cache request unauthorised
+     * — unlike React Native, whose fetch is this jar. These two calls are what
+     * close that gap; `MediaCacheHttpOverrides` drives them automatically.
+     */
+    private fun handleCookiesLoad(call: MethodCall, result: MethodChannel.Result) {
+        val executor = executors[call.long("cachePtr")]
+        val url = call.argument<String>("url")
+        if (executor == null || url == null) {
+            result.success("")
+            return
+        }
+        result.success(executor.loadCookies(url))
+    }
+
+    private fun handleCookiesStore(call: MethodCall, result: MethodChannel.Result) {
+        val executor = executors[call.long("cachePtr")]
+        val url = call.argument<String>("url")
+        val headers = call.argument<List<String>>("setCookie") ?: emptyList()
+        if (executor != null && url != null && headers.isNotEmpty()) {
+            executor.storeCookies(url, headers)
+        }
+        result.success(null)
+    }
+
     /**
      * The log for whichever cache a call names. Silent when the call carries no
      * pointer or the cache is already gone — a diagnostic is never worth
@@ -928,6 +968,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
         // After the teardown above, so anything it logs still has a route.
         logs.remove(cachePtr)
+        executors.remove(cachePtr)
         result.success(null)
     }
 

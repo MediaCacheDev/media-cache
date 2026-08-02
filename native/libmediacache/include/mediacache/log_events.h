@@ -202,6 +202,10 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_API_CALL_FAILED "api.call_failed"
 /* A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only. */
 #define MC_LOG_EVENT_BRIDGE_CALL_FAILED "bridge.call_failed"
+/* Cookies were handed between the app's own HTTP client and the cache's, in the `mode` direction (load or store). Only Flutter needs this: its `dart:io` client keeps cookies inside the Dart VM, where OkHttp and URLSession cannot see them. */
+#define MC_LOG_EVENT_HTTP_COOKIES_BRIDGED "http.cookies_bridged"
+/* A cookie hand-off failed, so requests will go out without the session the app believes it established. The request itself is not failed for this — the origin's 401 is the honest answer — but the cause would otherwise be invisible. */
+#define MC_LOG_EVENT_HTTP_COOKIE_BRIDGE_FAILED "http.cookie_bridge_failed"
 
 /* ── Context field names ───────────────────────────────────── */
 

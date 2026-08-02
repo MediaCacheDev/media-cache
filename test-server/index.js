@@ -26,6 +26,24 @@
  *   GET  /swr/changed         — max-age=0 + swr=3600; returns new body on revalidation
  *   GET  /signed/*?token=X    — 403 for token=expired, 200 otherwise (signed URL sim)
  *
+ *   POST /auth/login          — mints a session and returns it both as a `Set-Cookie`
+ *                               and in the JSON body ({ ok, session, cookie }). GET works
+ *                               too, for clients that can only issue a GET. The cookie is
+ *                               HttpOnly and deliberately NOT Secure: emulators reach this
+ *                               server over plain http, and a Secure cookie would be
+ *                               dropped by every jar in the chain.
+ *   GET  /auth/logout         — expires the session cookie
+ *   GET  /auth/protected      — 8 KB body, but only for a live session cookie; 401 otherwise
+ *   GET  /auth/whoami         — { session: <value>|null } — what the caller presented,
+ *                               without gating, for diagnosing a failed handoff
+ *   GET  /auth/media/*        — the /media/* fixtures behind the same session gate
+ *   POST /auth/reset          — forgets every issued session (control plane, not counted)
+ *
+ * The /auth/* routes exist for the framework e2e suites, which log in through the app's
+ * own HTTP client (RN `fetch`, Capacitor, Dart) and then ask the cache for a gated URL.
+ * That crosses from the framework's cookie jar into the native one, which is the whole
+ * point: nothing below the app can be substituted for it in a unit test.
+ *
  *   GET  /retry/flaky?fail=N&id=K — first N hits return 503; subsequent hits return 200.
  *                                    Counter is keyed by `id` so parallel test cases
  *                                    don't interfere. Default `id=default`.
@@ -86,14 +104,44 @@ const SIGNED_BODY = Buffer.alloc(8 * 1024, 0xDD); // 8 KB
 const flakyHits = new Map(); // id → int
 const FLAKY_BODY = Buffer.from('retry-flaky-recovered');
 
+// Sessions minted by /auth/login. Held so a forged cookie fails the gate —
+// a test that passes must have carried the real value the server issued.
+const sessions = new Set();
+let sessionSeq = 0;
+const SESSION_COOKIE = 'mcsession';
+const AUTH_BODY = Buffer.alloc(8 * 1024, 0xEE); // 8 KB
+
+function presentedSession(req) {
+  const header = req.headers['cookie'];
+  if (!header) return null;
+  for (const pair of header.split(';')) {
+    const eq = pair.indexOf('=');
+    if (eq < 0) continue;
+    if (pair.slice(0, eq).trim() === SESSION_COOKIE) return pair.slice(eq + 1).trim();
+  }
+  return null;
+}
+
 function handler(req, res) {
   const parsed = new URL(req.url, `http://localhost:${PORT}`);
   const path = parsed.pathname;
   const ifNoneMatch = req.headers['if-none-match'];
 
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', '*');
+  // A credentialed cross-origin request (the WebView case: the app is served
+  // from its own origin and logs in against this one) is refused by the browser
+  // when the allow list is `*`, so echo the caller's origin and headers back
+  // whenever there is one. Same permissiveness, expressed the way the fetch
+  // spec insists on for cookies.
+  const origin = req.headers['origin'];
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Vary', 'Origin');
+  } else {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', req.headers['access-control-request-headers'] || '*');
   res.setHeader('Access-Control-Expose-Headers', '*');
 
   if (req.method === 'OPTIONS') {
@@ -108,6 +156,15 @@ function handler(req, res) {
     const id = parsed.searchParams.get('id');
     if (id == null) flakyHits.clear();
     else flakyHits.delete(id);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ ok: true }));
+  }
+
+  // Forgetting every session invalidates the cookies already handed out, which
+  // is how a test asks for "your session just expired". Not counted, for the
+  // same reason /retry/reset isn't.
+  if (path === '/auth/reset' && req.method === 'POST') {
+    sessions.clear();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ok: true }));
   }
@@ -247,6 +304,63 @@ function dispatch(req, res, parsed, path, ifNoneMatch) {
   if (path === '/retry/always-fail') {
     res.writeHead(503, { 'Content-Type': 'text/plain' });
     return res.end('always-503');
+  }
+
+  // ── Cookie session endpoints ───────────────────────────
+  if (path === '/auth/login') {
+    const session = `s${++sessionSeq}-${Math.random().toString(36).slice(2, 10)}`;
+    sessions.add(session);
+    // Max-Age rather than a session cookie: a session cookie is dropped by
+    // some jars on process boundaries, and these tests span app restarts.
+    const cookie = `${SESSION_COOKIE}=${session}; Path=/; Max-Age=3600; HttpOnly; SameSite=Lax`;
+    const body = Buffer.from(JSON.stringify({ ok: true, session, cookie }));
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Content-Length': String(body.length),
+      'Cache-Control': 'no-store',
+      'Set-Cookie': cookie,
+    });
+    return res.end(body);
+  }
+
+  if (path === '/auth/logout') {
+    const session = presentedSession(req);
+    if (session) sessions.delete(session);
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      'Set-Cookie': `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`,
+    });
+    return res.end(JSON.stringify({ ok: true }));
+  }
+
+  if (path === '/auth/whoami') {
+    const session = presentedSession(req);
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ session, valid: session != null && sessions.has(session) }));
+  }
+
+  if (path === '/auth/protected' || path.startsWith('/auth/media/')) {
+    const session = presentedSession(req);
+    if (session == null || !sessions.has(session)) {
+      res.writeHead(401, {
+        'Content-Type': 'text/plain',
+        'Cache-Control': 'no-store',
+        'WWW-Authenticate': 'Cookie realm="media-cache"',
+      });
+      return res.end(session == null ? 'no session cookie' : 'unknown session');
+    }
+    if (path === '/auth/protected') {
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(AUTH_BODY.length),
+        'Cache-Control': 'max-age=3600',
+      });
+      return res.end(AUTH_BODY);
+    }
+    return serveMediaLogged(
+      req, res, parsed, decodeURIComponent(path.slice('/auth/media/'.length)),
+    );
   }
 
   // ── Signed URL endpoints (token-gated) ─────────────────

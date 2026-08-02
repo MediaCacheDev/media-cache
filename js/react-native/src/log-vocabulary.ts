@@ -95,7 +95,9 @@ export type LogEventName =
   | "video.proxy_failed"
   | "api.misuse"
   | "api.call_failed"
-  | "bridge.call_failed";
+  | "bridge.call_failed"
+  | "http.cookies_bridged"
+  | "http.cookie_bridge_failed";
 
 export const LogEvent = {
   /** A cache instance finished construction. */
@@ -252,6 +254,10 @@ export const LogEvent = {
   apiCallFailed: "api.call_failed",
   /** A call across the RN/Capacitor/Flutter boundary failed. Emitted by the bridge layer only. */
   bridgeCallFailed: "bridge.call_failed",
+  /** Cookies were handed between the app's own HTTP client and the cache's, in the `mode` direction (load or store). Only Flutter needs this: its `dart:io` client keeps cookies inside the Dart VM, where OkHttp and URLSession cannot see them. */
+  httpCookiesBridged: "http.cookies_bridged",
+  /** A cookie hand-off failed, so requests will go out without the session the app believes it established. The request itself is not failed for this — the origin's 401 is the honest answer — but the cause would otherwise be invisible. */
+  httpCookieBridgeFailed: "http.cookie_bridge_failed",
 } as const;
 
 /** The level each event is emitted at by default. */
@@ -333,6 +339,8 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "api.misuse": "warn",
   "api.call_failed": "warn",
   "bridge.call_failed": "error",
+  "http.cookies_bridged": "debug",
+  "http.cookie_bridge_failed": "warn",
 };
 
 /** Canonical context field names, reused across events and platforms. */

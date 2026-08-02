@@ -446,6 +446,40 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.configCalls, 2, "config-level resolver should retry after 403 (expired + fresh)");
   });
 
+  // ── Cookie session tests (require test-server /auth/* endpoints) ──
+  //
+  // Cross-stack, and deliberately so: the login is issued by RN's `fetch` and
+  // the protected read by the native cache, so these fail if the two ever stop
+  // sharing a cookie jar — the WebView CookieManager on Android,
+  // HTTPCookieStorage.shared on iOS.
+  it("Cookies: a fetch login is presented on a native cache get", async () => {
+    const r = await tapAndWaitForResult("cookie-session-shared", 20000);
+    assert.strictEqual(
+      r.ok,
+      true,
+      `login session did not reach the native HTTP client: ${JSON.stringify(r)}`,
+    );
+    assert.strictEqual(r.data?.fromCache, false, "gated asset should come from the network");
+    assert.strictEqual(r.data?.sizeBytes, 8192, "should have received the full gated body");
+    assert.strictEqual(
+      r.data?.fetchSideSession,
+      r.data?.session,
+      "fetch and the server should agree on which session was issued",
+    );
+  });
+
+  it("Cookies: a cache with cookies disabled is refused", async () => {
+    const r = await tapAndWaitForResult("cookie-session-off", 20000);
+    assert.strictEqual(r.ok, true, `expected the gated get to fail, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.failed, true, "cookies:false must not pick up the ambient session");
+  });
+
+  it("Cookies: an explicit Cookie header works with the store off", async () => {
+    const r = await tapAndWaitForResult("cookie-session-explicit-header", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.sizeBytes, 8192, "caller-supplied cookie should satisfy the gate");
+  });
+
   // ── Retry tests (RN bridge round-trip — see ops definition for
   //    rationale; native engine semantics are exhaustively covered by
   //    MediaCacheKitTests/RetryInstrumentedTest). ───────────

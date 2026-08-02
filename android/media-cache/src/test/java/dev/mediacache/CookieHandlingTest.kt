@@ -184,6 +184,78 @@ class CookieHandlingTest {
         assertEquals("sid=manual", server.takeRequest().getHeader("Cookie"))
     }
 
+    // ─── the bridge Flutter reaches the store through ─────────
+    //
+    // Dart's HttpClient keeps its cookies in the VM, so a Flutter login has to
+    // be handed over explicitly. These two methods are that hand-over, and the
+    // contract is that afterwards the executor behaves exactly as if it had
+    // made the login request itself.
+
+    @Test
+    fun `a cookie deposited from outside is sent on the next request`() {
+        executor.storeCookies(url("/login"), listOf("sid=from-dart; Path=/"))
+        server.enqueue(MockResponse().setBody("ok"))
+
+        executor.execute(url("/asset.bin"), "GET", emptyMap())
+
+        assertEquals("sid=from-dart", server.takeRequest().getHeader("Cookie"))
+    }
+
+    @Test
+    fun `several Set-Cookie lines are all deposited`() {
+        executor.storeCookies(
+            url("/login"),
+            listOf("sid=abc; Path=/", "theme=dark; Path=/"),
+        )
+        server.enqueue(MockResponse().setBody("ok"))
+
+        executor.execute(url("/asset.bin"), "GET", emptyMap())
+
+        val sent = server.takeRequest().getHeader("Cookie")
+        assertTrue(sent!!.contains("sid=abc"))
+        assertTrue(sent.contains("theme=dark"))
+    }
+
+    @Test
+    fun `loadCookies reports what the next request would carry`() {
+        executor.storeCookies(url("/login"), listOf("sid=abc; Path=/"))
+
+        assertEquals("sid=abc", executor.loadCookies(url("/asset.bin")))
+    }
+
+    @Test
+    fun `loadCookies is empty for a path the cookie is not scoped to`() {
+        executor.storeCookies(url("/area"), listOf("sid=abc; Path=/area"))
+
+        assertEquals("", executor.loadCookies(url("/elsewhere")))
+    }
+
+    @Test
+    fun `a session learned from the wire is readable back through the bridge`() {
+        server.enqueue(MockResponse().setBody("ok").addHeader("Set-Cookie", "sid=abc; Path=/"))
+
+        executor.execute(url("/login"), "GET", emptyMap())
+
+        assertEquals("sid=abc", executor.loadCookies(url("/asset.bin")))
+    }
+
+    @Test
+    fun `the bridge is closed on a cache that opted out of the store`() {
+        val noCookies = OkHttpExecutor(cookies = false)
+
+        noCookies.storeCookies(url("/login"), listOf("sid=abc; Path=/"))
+
+        assertEquals("", noCookies.loadCookies(url("/asset.bin")))
+    }
+
+    @Test
+    fun `a malformed deposit is dropped rather than throwing`() {
+        executor.storeCookies(url("/login"), listOf("this is not a cookie"))
+        executor.storeCookies("not a url at all", listOf("sid=abc; Path=/"))
+
+        assertEquals("", executor.loadCookies(url("/asset.bin")))
+    }
+
     // ─── the store itself ─────────────────────────────────────
 
     @Test

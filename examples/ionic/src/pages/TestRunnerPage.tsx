@@ -71,6 +71,30 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 // on https://localhost (capacitor androidScheme:'https'), so fetch() to
 // http://10.0.2.2:4567 is blocked by Mixed Content + CORS preflight. CapacitorHttp
 // bypasses both (same rationale as the event-cold-fanin op); on web it shims to fetch.
+/**
+ * Blocks until the app's own HTTP client presents `session` back to the server,
+ * or the budget runs out. Returns what the last read saw, so a test that fails
+ * afterwards can say which half of the handoff broke.
+ */
+async function waitForSession(session: string, timeoutMs = 5000): Promise<string | null> {
+  const deadline = Date.now() + timeoutMs;
+  let seen: string | null = null;
+  while (Date.now() < deadline) {
+    try {
+      const resp = await CapacitorHttp.request({
+        url: `${TEST_SERVER}/auth/whoami`,
+        method: 'GET',
+      });
+      seen = (resp.data as { session?: string | null })?.session ?? null;
+      if (seen === session) return seen;
+    } catch {
+      /* server may be down in unit contexts — the op asserts on the real result */
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+  }
+  return seen;
+}
+
 async function ctlReset(): Promise<void> {
   try {
     await CapacitorHttp.request({ url: `${TEST_SERVER}/_ranges/reset`, method: 'POST' });
@@ -1111,6 +1135,108 @@ const TestRunnerPage: React.FC = () => {
           };
         } finally {
           await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    // ── Cookie session tests (require test-server /auth/* endpoints) ──
+    //
+    // The login goes through CapacitorHttp for the same reason the control
+    // plane does — the WebView is on https://localhost and cannot reach a
+    // plain-http origin — but the sharing being proved is the same either way:
+    // on Android Capacitor installs a CookieHandler over the WebView
+    // CookieManager, on iOS it keeps HTTPCookieStorage.shared in step with the
+    // WKWebView store, and the cache reads exactly those.
+    {
+      id: 'cookie-session-shared',
+      label: 'cookies: a Capacitor login is presented on a native get',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await CapacitorHttp.request({ url: `${TEST_SERVER}/auth/reset`, method: 'POST' });
+        const login = await CapacitorHttp.request({
+          url: `${TEST_SERVER}/auth/login`,
+          method: 'POST',
+        });
+        const session = (login.data as { session?: string })?.session;
+
+        // On iOS the WKWebView store is copied into HTTPCookieStorage.shared by
+        // an observer, which is asynchronous; reading the session back through
+        // the app's client is the barrier that says the copy has happened.
+        const settled = await waitForSession(session ?? '');
+
+        const r = await MediaCache.get({
+          cacheId,
+          url: `${TEST_SERVER}/auth/protected?t=${Date.now()}`,
+        });
+        return {
+          ok: r !== null && !r.fromCache && r.sizeBytes === 8192,
+          data: {
+            fromCache: r?.fromCache,
+            sizeBytes: r?.sizeBytes,
+            session,
+            httpSideSession: settled,
+          },
+        };
+      },
+    },
+    {
+      id: 'cookie-session-off',
+      label: 'cookies: a cache opted out of the store gets a 401',
+      fn: async (): Promise<Result> => {
+        await CapacitorHttp.request({ url: `${TEST_SERVER}/auth/reset`, method: 'POST' });
+        const login = await CapacitorHttp.request({
+          url: `${TEST_SERVER}/auth/login`,
+          method: 'POST',
+        });
+        const session = (login.data as { session?: string })?.session ?? '';
+        // A store that had not caught up yet would look like an opt-out that
+        // worked, so establish the session for real before opting out of it.
+        if ((await waitForSession(session)) !== session) {
+          return { ok: false, error: 'the app never established a session to opt out of' };
+        }
+        const { cacheId: offId } = await MediaCache.create({
+          config: { name: `cookies_off_ionic_${Date.now()}`, cookies: false },
+        });
+        try {
+          let failed = false;
+          let error: string | undefined;
+          try {
+            const r = await MediaCache.get({
+              cacheId: offId,
+              url: `${TEST_SERVER}/auth/protected?t=${Date.now()}`,
+            });
+            failed = r === null;
+          } catch (e: any) {
+            failed = true;
+            error = String(e?.message ?? e);
+          }
+          return { ok: failed, data: { failed, error } };
+        } finally {
+          await MediaCache.destroy({ cacheId: offId });
+        }
+      },
+    },
+    {
+      id: 'cookie-session-explicit-header',
+      label: 'cookies: an explicit Cookie header works with the store off',
+      fn: async (): Promise<Result> => {
+        await CapacitorHttp.request({ url: `${TEST_SERVER}/auth/reset`, method: 'POST' });
+        const login = await CapacitorHttp.request({
+          url: `${TEST_SERVER}/auth/login`,
+          method: 'POST',
+        });
+        const session = (login.data as { session?: string })?.session;
+        const { cacheId: offId } = await MediaCache.create({
+          config: { name: `cookies_explicit_ionic_${Date.now()}`, cookies: false },
+        });
+        try {
+          const r = await MediaCache.get({
+            cacheId: offId,
+            url: `${TEST_SERVER}/auth/protected?t=${Date.now()}`,
+            options: { headers: { Cookie: `mcsession=${session}` } },
+          });
+          return { ok: r !== null && r.sizeBytes === 8192, data: { sizeBytes: r?.sizeBytes, session } };
+        } finally {
+          await MediaCache.destroy({ cacheId: offId });
         }
       },
     },

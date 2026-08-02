@@ -19,6 +19,11 @@ static std::mutex g_listenerMutex;
 static int g_nextListenerId = 1;
 static std::unordered_map<int, std::function<void()>> g_unsubscribers;
 
+// Whether each live cache takes part in the app's cookie store, keyed by the
+// pointer Dart holds. Read by the cookie bridge below.
+static std::mutex g_cookiePolicyMutex;
+static std::unordered_map<long long, bool> g_cookiesEnabled;
+
 #import "FlutterMediaCachePlugin.h"
 
 #pragma mark - Log forwarding
@@ -312,6 +317,8 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 
         if ([m isEqualToString:@"create"])                       { [self handleCreate:args result:result]; }
         else if ([m isEqualToString:@"destroy"])                 { [self handleDestroy:args result:result]; }
+        else if ([m isEqualToString:@"cookiesLoad"])             { [self handleCookiesLoad:args result:result]; }
+        else if ([m isEqualToString:@"cookiesStore"])            { [self handleCookiesStore:args result:result]; }
         else if ([m isEqualToString:@"createConnectivityObserver"]) {
             auto* obs = new mediacache::ConnectivityObserver();
             result(@((long long)(intptr_t)obs));
@@ -1166,6 +1173,14 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         });
     }
 
+    // Remembered so the cookie bridge answers for this cache the way its own
+    // requests behave: a cache that opted out of the store must not become a
+    // way to read or write it either.
+    {
+        std::lock_guard<std::mutex> lock(g_cookiePolicyMutex);
+        g_cookiesEnabled[(long long)(intptr_t)cache] = cookies;
+    }
+
     result(@{
         @"cachePtr": @((long long)(intptr_t)cache),
         @"connectivityPtr": @((long long)(intptr_t)connectivityPtr),
@@ -1175,9 +1190,60 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 - (void)handleDestroy:(NSDictionary *)args result:(FlutterResult)result {
     auto* cache = toCache(llArg(args, @"cachePtr"));
     long long connPtr = llArg(args, @"connectivityPtr");
+    {
+        std::lock_guard<std::mutex> lock(g_cookiePolicyMutex);
+        g_cookiesEnabled.erase(llArg(args, @"cachePtr"));
+    }
     delete cache;
     if (connPtr != 0) {
         delete reinterpret_cast<mediacache::ConnectivityObserver*>(static_cast<intptr_t>(connPtr));
+    }
+    result(nil);
+}
+
+#pragma mark - cookie bridge
+
+// `URLSession` here runs on `HTTPCookieStorage.shared`, so an app that logs in
+// with `URLSession` is already recognised. Dart's `HttpClient` is not: it keeps
+// cookies inside the VM, and a Flutter app that logs in through it would find
+// every cache request unauthorised. These two calls let Dart deposit what it
+// was given and read back what would be sent — see `lib/src/cookies.dart`.
+
+- (BOOL)cookiesEnabledFor:(long long)cachePtr {
+    std::lock_guard<std::mutex> lock(g_cookiePolicyMutex);
+    auto it = g_cookiesEnabled.find(cachePtr);
+    return it == g_cookiesEnabled.end() ? YES : it->second;
+}
+
+- (void)handleCookiesLoad:(NSDictionary *)args result:(FlutterResult)result {
+    NSURL *url = [NSURL URLWithString:strArg(args, @"url")];
+    if (!url || ![self cookiesEnabledFor:llArg(args, @"cachePtr")]) {
+        result(@"");
+        return;
+    }
+    NSArray<NSHTTPCookie *> *cookies =
+        [NSHTTPCookieStorage.sharedHTTPCookieStorage cookiesForURL:url];
+    NSDictionary *fields = [NSHTTPCookie requestHeaderFieldsWithCookies:cookies ?: @[]];
+    result(fields[@"Cookie"] ?: @"");
+}
+
+- (void)handleCookiesStore:(NSDictionary *)args result:(FlutterResult)result {
+    NSURL *url = [NSURL URLWithString:strArg(args, @"url")];
+    NSArray *lines = args[@"setCookie"];
+    if (!url || ![lines isKindOfClass:NSArray.class] ||
+        ![self cookiesEnabledFor:llArg(args, @"cachePtr")]) {
+        result(nil);
+        return;
+    }
+    // One header line at a time: `cookiesWithResponseHeaderFields:` splits a
+    // joined value on commas, and an `Expires` date has a comma in it.
+    for (id line in lines) {
+        if (![line isKindOfClass:NSString.class]) continue;
+        NSArray<NSHTTPCookie *> *parsed =
+            [NSHTTPCookie cookiesWithResponseHeaderFields:@{@"Set-Cookie": line} forURL:url];
+        for (NSHTTPCookie *cookie in parsed) {
+            [NSHTTPCookieStorage.sharedHTTPCookieStorage setCookie:cookie];
+        }
     }
     result(nil);
 }

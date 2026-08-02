@@ -26,7 +26,7 @@ level means the same thing in every SDK.
 
 ## Events
 
-77 events across 15 subsystems. **Always** lists the fields
+79 events across 15 subsystems. **Always** lists the fields
 every record of that event carries; **Sometimes** lists those that appear when
 the situation provides them.
 
@@ -112,6 +112,8 @@ the situation provides them.
 | Event | Level | Meaning | Always | Sometimes |
 |---|---|---|---|---|
 | `http.range_unsupported` | `debug` | A range probe determined the origin does not support range requests. | `url` | `reason`, `httpStatus`, `error` |
+| `http.cookies_bridged` | `debug` | Cookies were handed between the app's own HTTP client and the cache's, in the `mode` direction (load or store). Only Flutter needs this: its `dart:io` client keeps cookies inside the Dart VM, where OkHttp and URLSession cannot see them. | `url`, `mode` | `count` |
+| `http.cookie_bridge_failed` | `warn` | A cookie hand-off failed, so requests will go out without the session the app believes it established. The request itself is not failed for this — the origin's 401 is the honest answer — but the cause would otherwise be invisible. | `url`, `mode` | `count`, `reason`, `error` |
 
 ### `signed_url`
 
