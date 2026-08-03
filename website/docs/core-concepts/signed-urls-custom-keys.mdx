@@ -32,7 +32,7 @@ const handle = cache.get("https://cdn.example.com/avatars/alice.jpg", {
 
 Useful when the same logical asset lives at rotating CDN hosts, or when you
 want slash-shaped keys to shape the on-disk tree (see
-[Storage Layout & Filenaming](/docs/storage/storage-layout-filenaming)).
+[Storage Layout & Filenaming](/storage/storage-layout-filenaming)).
 
 ## Cache-level resolver
 
@@ -228,7 +228,7 @@ callback's language shape differs, as above.
 
 ## Signed URLs in the Service Worker (web)
 
-The optional [Service Worker](/docs/web-serving/service-worker) serves streamed video from its
+The optional [Service Worker](/web-serving/service-worker) serves streamed video from its
 **own realm**, which adds two hard constraints worth knowing even before you
 touch video:
 
@@ -274,7 +274,7 @@ files are downloaded whole by the page and served read-only by the SW — their
 signed-URL state lives on the `CacheEntry` and the SW never re-mints it. The
 wiring (`createMediaCacheSWHandler({ rangeStorage: { resolveSignedUrl, … } })`
 + `connectSignedUrlBridge(cache)`) and full examples:
-[Custom Cache Keys & Signed URLs for Streamed Video](/docs/video/video-signed-urls).
+[Custom Cache Keys & Signed URLs for Streamed Video](/video/video-signed-urls).
 
 
 </PlatformSection>

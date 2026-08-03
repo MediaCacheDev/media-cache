@@ -1,0 +1,1895 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   Configurator
+   ──────────────────────────────────────────────────────────────────────────
+   Ported from the demo site's global stylesheet. Imported by
+   src/components/configurator/Configurator.tsx, so webpack only ships it on
+   the route that renders the Configurator.
+
+   The rules below were written against the demo site's palette variables.
+   Rather than rename ~1,600 lines of them, the names are re-declared here on
+   `.cfg-page` in terms of Infima's: scoped to the configurator's own subtree,
+   so nothing leaks into the surrounding theme, and resolved from variables
+   Docusaurus already flips between light and dark, so the panel follows the
+   site rather than carrying a second palette that drifts from it.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── The page around it ───────────────────────────────────────────
+   The Configurator is a doc page (docs/configurator.mdx, slug `/`) so that it
+   sits in the sidebar with everything else, but it wants the whole viewport
+   rather than a centred article column. Everything here is scoped to that one
+   page's `docs-doc-id-` class, which Docusaurus puts on <html>, so the rules
+   are inert on every other route this stylesheet happens to be loaded on. */
+
+/* The doc shell is a stack of wrappers that size to their content. Pinning
+   the outermost one to the viewport and handing 100% down the chain is what
+   keeps the page itself from scrolling: without it the wrappers' padding and
+   margins add up to ~100px of empty scrollable space under the panes. */
+html.docs-doc-id-configurator main {
+  height: calc(100vh - var(--ifm-navbar-height));
+  overflow: hidden;
+}
+
+html.docs-doc-id-configurator main > .container {
+  max-width: none;
+  height: 100%;
+}
+
+/* Every wrapper between the container and the panes, or the chain of
+   percentage heights breaks at the first one that is left `auto` - and then
+   the panes size to their content and scroll nothing, because `main` above
+   is quietly clipping the overflow. The theme gives one of them only a
+   CSS-module class; the hash changes between releases but the readable
+   prefix does not. */
+html.docs-doc-id-configurator main .row,
+html.docs-doc-id-configurator main .col,
+html.docs-doc-id-configurator main [class*="docItemContainer"],
+html.docs-doc-id-configurator main article,
+html.docs-doc-id-configurator main .theme-doc-markdown {
+  height: 100%;
+  /* Flex/grid children default to min-height:auto, which would let the panes
+     push their parent taller than the space it was given. */
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+/* The article furniture goes too. The breadcrumb trail and the <h1> the front
+   matter generates would cost a quarter of a laptop screen to repeat what the
+   sidebar entry, the browser tab and the panel headings already say. */
+html.docs-doc-id-configurator .theme-doc-breadcrumbs,
+html.docs-doc-id-configurator .theme-doc-markdown > header {
+  display: none;
+}
+
+/* The pane owns the viewport below the navbar and scrolls internally, so a
+   footer under it is unreachable - and a page scrollbar next to two scrolling
+   columns is just confusing. */
+html.docs-doc-id-configurator .theme-doc-footer,
+html.docs-doc-id-configurator .footer {
+  display: none;
+}
+
+.cfg-page {
+  /* Not `var(--ifm-background-color)`: Infima leaves that `transparent` in
+     light mode, where the page looks white only because the browser's own
+     body colour shows through. Fine for a page, wrong for everything here
+     that has to hide what scrolls underneath it - the sticky panel headings
+     and the code pane when it slides in over the selections on a phone. Only
+     dark mode, which does set a real colour, reads the theme's. */
+  --bg: #ffffff;
+  --bg-surface: var(--ifm-background-surface-color);
+  --bg-elevated: var(--ifm-card-background-color);
+  --surface: var(--ifm-background-surface-color);
+  --bg-soft: var(--ifm-color-emphasis-100);
+  --code-bg: var(--ifm-code-background);
+
+  --text: var(--ifm-font-color-base);
+  --text-primary: var(--ifm-font-color-base);
+  --text-secondary: var(--ifm-color-emphasis-700);
+  --border: var(--ifm-color-emphasis-300);
+
+  --accent: var(--ifm-color-primary);
+  --accent-hover: var(--ifm-color-primary-dark);
+  --accent-subtle: var(--ifm-color-primary-contrast-background);
+  --accent-soft: var(--ifm-color-primary-lighter);
+
+  --success: var(--ifm-color-success);
+  --warning: var(--ifm-color-warning);
+  --danger: var(--ifm-color-danger);
+
+  --radius: var(--ifm-global-radius);
+  --shadow: var(--ifm-global-shadow-lw);
+  --shadow-lg: var(--ifm-global-shadow-md);
+  --font-mono: var(--ifm-font-family-monospace);
+}
+
+[data-theme="dark"] .cfg-page {
+  --bg: var(--ifm-background-color);
+}
+
+.cfg-page {
+  max-width: 1600px;
+  /* The doc container's `padding-top--md padding-bottom--lg` is 1rem above
+     and 2rem below, which reads as dead space under a pane whose content is
+     cut off mid-scroll. It cannot be overridden from here - those utilities
+     are !important *inside* Docusaurus's cascade layer, and layered important
+     declarations outrank unlayered ones however specific the selector - so it
+     is cancelled with margins and paid back in height instead. */
+  margin: -1rem auto -2rem;
+  height: calc(100% + 3rem);
+  padding: 12px 16px;
+}
+
+.cfg-header {
+  margin-bottom: 32px;
+}
+
+.cfg-header h1 {
+  font-size: 28px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.cfg-subtitle {
+  color: var(--text-secondary);
+  font-size: 15px;
+  max-width: 600px;
+  line-height: 1.5;
+}
+
+/* ── Two-column layout ────────────────────────────────────────── */
+.cfg-layout {
+  display: grid;
+  /* The code column width is user-resizable via the divider between the
+     columns (`--cfg-code-w` is set inline from React state). The 12px gap
+     on either side of the 9px divider adds up to roughly the old 32px
+     gutter. */
+  grid-template-columns: 1fr auto var(--cfg-code-w, 420px);
+  gap: 12px;
+  /* Grid fills the configurator page (which already accounts for the
+     `.main-content` padding). Each column gets its own internal scroll
+     container so no outer page scroll is needed. */
+  height: 100%;
+  min-height: 400px;
+}
+
+/* Draggable divider between the pickers and the code panel. The visible
+   line is thinner than the 9px hit target; it widens and takes the accent
+   colour on hover / while dragging. */
+.cfg-resizer {
+  width: 9px;
+  align-self: stretch;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.cfg-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--border);
+  transition: width 120ms ease, background 120ms ease;
+}
+
+.cfg-resizer:hover::before,
+.cfg-resizer.dragging::before {
+  width: 3px;
+  background: var(--accent);
+}
+
+.cfg-pickers {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  padding-right: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.cfg-pickers > * {
+  flex-shrink: 0;
+}
+
+.cfg-pickers::-webkit-scrollbar {
+  width: 6px;
+}
+
+.cfg-pickers::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cfg-pickers::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+.cfg-code-panel {
+  min-width: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.cfg-code-panel::-webkit-scrollbar {
+  width: 6px;
+}
+
+.cfg-code-panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cfg-code-panel::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+.cfg-code-sticky {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 4px;
+}
+
+.cfg-code-title {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+/* Sticks to the top of the right column while the code blocks below
+   scroll. Uses a solid background + bottom border so the snippet text
+   that scrolls underneath doesn't bleed through. The negative top + a
+   matching padding-top compensate for the parent's `gap: 12px` so the
+   sticky surface lines up flush with the code-panel edge. */
+.cfg-code-title-row {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -8px 0 0 0;
+  padding: 12px 4px 8px 0;
+  background: var(--bg, #ffffff);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: saturate(140%);
+}
+
+.cfg-code-title-row .cfg-code-title {
+  margin-bottom: 0;
+}
+
+.cfg-code-mode {
+  display: inline-flex;
+  background: var(--bg-soft, #f3f4f6);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.cfg-code-mode-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 4px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.cfg-code-mode-btn:hover {
+  color: var(--text);
+}
+
+.cfg-code-mode-btn.active {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* Opt-in sections (Hooks, State Management) \u2014 a subtle border accent
+   so the section reads as gated by the switch above the picker. */
+.cfg-optin-section {
+  border-left: 3px solid var(--accent-soft, #c4b5fd);
+}
+
+/* ---- Code panel flash + scroll feedback --------------------------------
+   When the user changes a config value, the matching CodePanel pulses
+   briefly and (when we know the field) the specific line flashes too,
+   so the connection between picker and snippet is unambiguous. The two
+   `cfg-flash-0` / `cfg-flash-1` classes alternate so successive rapid
+   changes still re-trigger the animation (CSS won't re-run the same
+   keyframe on the same class without a teardown).
+*/
+@keyframes cfg-pulse-block {
+  0%   { box-shadow: 0 0 0 2px var(--accent, #8b5cf6); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.cfg-flash-0,
+.cfg-flash-1 {
+  animation: cfg-pulse-block 900ms ease-out;
+}
+
+@keyframes cfg-pulse-line {
+  0%   { background: rgba(139, 92, 246, 0.30); }
+  100% { background: rgba(139, 92, 246, 0.00); }
+}
+
+.cfg-code-line {
+  display: block;
+  padding: 0 4px;
+  margin: 0 -4px;
+  border-radius: 3px;
+  white-space: pre;
+}
+
+.cfg-code-line-flash {
+  animation: cfg-pulse-line 1300ms ease-out;
+}
+
+/* ── Section ────────────────────────────────────────────────────── */
+.cfg-section {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 20px;
+}
+
+.cfg-section-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.cfg-section-icon {
+  font-size: 20px;
+  line-height: 1;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.cfg-section-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.cfg-section-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 2px 0 0;
+  line-height: 1.4;
+}
+
+.cfg-section-mode {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  padding: 2px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ── Pills ───────────────────────────────────────────────────────── */
+.cfg-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cfg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 14px;
+  border-radius: 20px;
+  border: 1.5px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-family: inherit;
+  line-height: 1.3;
+}
+
+.cfg-pill:hover {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.cfg-pill.selected {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.3);
+}
+
+.cfg-pill-icon {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.cfg-pill-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+}
+
+.cfg-pill-logo svg {
+  display: block;
+}
+
+.cfg-pill-platform {
+  padding: 8px 16px;
+  font-size: 13.5px;
+}
+
+/* ── Platform group ──────────────────────────────────────────────── */
+.cfg-platform-section .cfg-pills {
+  margin-bottom: 4px;
+}
+
+.cfg-platform-group {
+  margin-bottom: 10px;
+}
+
+.cfg-platform-group:last-child {
+  margin-bottom: 0;
+}
+
+.cfg-platform-group-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+/* ── Core engine indicator ──────────────────────────────────────── */
+.cfg-engines {
+  display: flex;
+  gap: 12px;
+}
+
+.cfg-engine {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  border: 1.5px solid var(--border);
+  background: var(--bg-surface);
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0.4;
+  transition: all 0.2s ease;
+}
+
+.cfg-engine.active {
+  opacity: 1;
+  /* Tint to match the platform sticky header that owns these cards. */
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+[data-theme="dark"] .cfg-engine.active {
+  background: rgba(16, 185, 129, 0.18);
+}
+
+.cfg-engine-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.cfg-engine-dot.js {
+  background: #f7df1e;
+}
+
+.cfg-engine-dot.cpp {
+  background: #00599c;
+}
+
+.cfg-engine.active .cfg-engine-dot.js {
+  box-shadow: 0 0 8px rgba(247, 223, 30, 0.5);
+}
+
+.cfg-engine.active .cfg-engine-dot.cpp {
+  box-shadow: 0 0 8px rgba(0, 89, 156, 0.5);
+}
+
+.cfg-engine-detail {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-left: auto;
+  font-family: var(--font-mono);
+}
+
+/* ── Sticky section headers ──────────────────────────────────────── */
+/* Approximate height of the cache-init header when stuck. Used to
+   stack the per-item header directly below it. Keep in sync with
+   `.cfg-sticky-bar` padding/content. */
+/* Each sticky wrapper publishes its measured height to one of these
+   custom properties via a ResizeObserver in `StickyHeader`, so the
+   next wrapper below can pin exactly under it regardless of font,
+   zoom, or text wrapping. Defaults are conservative no-op fallbacks
+   in case JS hasn't measured yet. */
+.cfg-pickers {
+  --cfg-sticky-templates-h: 0px;
+  --cfg-sticky-platform-h: 0px;
+  --cfg-sticky-cache-h: 0px;
+  --cfg-sticky-item-h: 0px;
+  /* Visual gap between stacked sticky headers (top *and* bottom).
+     The wrapper's own padding paints in `var(--bg)`, so the gap is
+     opaque page background — no content can peek through. */
+  --cfg-sticky-gap: 4px;
+}
+
+/* Sticky wrapper — opaque, square-edged backplate that fully covers
+   the bounding rect when stuck, so content scrolling underneath
+   cannot peek through the rounded corners of the bar inside. The
+   wrapper background matches the page background. Vertical padding
+   creates a small breathing strip on each side of the bar; when two
+   wrappers stack, the combined padding renders as a clean opaque
+   gap between the rounded buttons. */
+.cfg-sticky-wrap {
+  position: sticky;
+  background: var(--bg);
+  display: block;
+  padding: calc(var(--cfg-sticky-gap) / 2) 0;
+}
+
+/* Four-level stack — all four headers are always visible at all
+   scroll positions, either at the top or stacked at the bottom.
+
+   - Templates pins at the very top (its content is first, so it never
+     needs a bottom teaser).
+   - The middle headers (platform, cache) are dual-sticky: when their
+     content is in view they pin below the headers above them; when
+     their content is far below the viewport they pin to the bottom
+     *just above* the headers below them (each `bottom` inset equals
+     the sum of the heights of the headers that come after it).
+   - Per-item is dual-sticky: pinned to the very bottom as a teaser,
+     then transitions up to pin below cache once you scroll into it.
+
+   The wrappers never visually overlap: each one's in-flow path moves
+   smoothly between its bottom-pinned position and its top-pinned
+   position. */
+.cfg-sticky-wrap-templates {
+  top: 0;
+  z-index: 8;
+}
+
+.cfg-sticky-wrap-platform {
+  top: var(--cfg-sticky-templates-h);
+  bottom: calc(var(--cfg-sticky-cache-h) + var(--cfg-sticky-item-h));
+  z-index: 7;
+}
+
+.cfg-sticky-wrap-cache {
+  top: calc(var(--cfg-sticky-templates-h) + var(--cfg-sticky-platform-h));
+  bottom: var(--cfg-sticky-item-h);
+  z-index: 6;
+}
+
+.cfg-sticky-wrap-item {
+  top: calc(
+    var(--cfg-sticky-templates-h) + var(--cfg-sticky-platform-h) +
+      var(--cfg-sticky-cache-h)
+  );
+  bottom: 0;
+  z-index: 5;
+}
+
+.cfg-sticky-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.18);
+  /* Render as <button>: reset native styling, keep clickability. */
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow 140ms ease;
+}
+
+.cfg-sticky-bar:hover {
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 10px 26px -10px rgba(0, 0, 0, 0.28);
+}
+
+.cfg-sticky-bar:focus-visible {
+  outline: 2px solid var(--accent, #6366f1);
+  outline-offset: 2px;
+}
+
+/* Each header's full border tinted to its accent. The thicker left
+   edge stays for emphasis. */
+.cfg-sticky-templates {
+  border-color: #a855f7;
+  border-left: 4px solid #a855f7;
+}
+
+.cfg-sticky-platform {
+  border-color: #10b981;
+  border-left: 4px solid #10b981;
+}
+
+.cfg-sticky-cache {
+  border-color: #6366f1;
+  border-left: 4px solid #6366f1;
+}
+
+.cfg-sticky-item {
+  border-color: #f59e0b;
+  border-left: 4px solid #f59e0b;
+}
+
+/* Tint cards (`.cfg-section`) and the JS / C++ engine indicators
+   (`.cfg-engine`) to match the sticky header they sit under. Same-
+   specificity rules in source order — later wins, so item beats
+   cache beats platform when an element follows multiple headers. */
+.cfg-sticky-wrap-templates ~ .cfg-section,
+.cfg-sticky-wrap-templates ~ .cfg-engines .cfg-engine {
+  border-color: #a855f7;
+}
+
+.cfg-sticky-wrap-platform ~ .cfg-section,
+.cfg-sticky-wrap-platform ~ .cfg-engines .cfg-engine {
+  border-color: #10b981;
+}
+
+.cfg-sticky-wrap-cache ~ .cfg-section,
+.cfg-sticky-wrap-cache ~ .cfg-engines .cfg-engine {
+  border-color: #6366f1;
+}
+
+.cfg-sticky-wrap-item ~ .cfg-section,
+.cfg-sticky-wrap-item ~ .cfg-engines .cfg-engine {
+  border-color: #f59e0b;
+}
+
+.cfg-sticky-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+
+/* Single-line header: title + inline description, ellipsized when the
+   bar runs out of room so the tag on the right never wraps. */
+.cfg-sticky-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cfg-sticky-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.cfg-sticky-subtitle {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.cfg-sticky-tag {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+
+.cfg-sticky-tag.tag-templates {
+  background: rgba(168, 85, 247, 0.15);
+  color: #a855f7;
+}
+
+.cfg-sticky-tag.tag-platform {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+}
+
+.cfg-sticky-tag.tag-cache {
+  background: rgba(99, 102, 241, 0.15);
+  color: #6366f1;
+}
+
+.cfg-sticky-tag.tag-item {
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+}
+
+/* ── Retry & Reconnect (two-lane) ───────────────────────────────── */
+.cfg-retry-lanes {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.cfg-retry-lane {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.cfg-retry-lane-shared {
+  background: var(--bg-surface);
+}
+
+.cfg-retry-lane-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.cfg-retry-lane-tag {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: 10px;
+  font-family: var(--font-mono);
+}
+
+.cfg-retry-lane-tag.tag-transport {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+}
+
+.cfg-retry-lane-tag.tag-http {
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+}
+
+.cfg-retry-lane-tag.tag-shared {
+  background: rgba(99, 102, 241, 0.15);
+  color: #6366f1;
+}
+
+.cfg-retry-lane-default {
+  font-size: 11px;
+  font-style: italic;
+  color: var(--text-secondary);
+}
+
+.cfg-retry-lane-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 4px 0 10px;
+  line-height: 1.45;
+}
+
+.cfg-retry-lane .cfg-toggle-inline {
+  margin: 8px 0;
+}
+
+/* ── Text input fields ──────────────────────────────────────────── */
+.cfg-text-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.cfg-text-input {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cfg-text-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cfg-text-icon {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.cfg-text-field {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  resize: vertical;
+}
+
+.cfg-text-field:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-subtle);
+}
+
+.cfg-text-field.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.cfg-text-helper {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  margin: 0;
+}
+
+/* ── Divider ─────────────────────────────────────────────────────── */
+.cfg-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0;
+}
+
+.cfg-divider::before,
+.cfg-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.cfg-divider span {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* ── Number stepper ──────────────────────────────────────────────── */
+.cfg-numbers-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cfg-number {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cfg-number-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.cfg-number-icon {
+  font-size: 14px;
+}
+
+.cfg-number-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cfg-stepper-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  font-family: inherit;
+  padding: 0;
+  line-height: 1;
+}
+
+.cfg-stepper-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.cfg-number-input {
+  width: 72px;
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  background: var(--bg);
+  color: var(--text);
+  -moz-appearance: textfield;
+}
+
+.cfg-number-input::-webkit-inner-spin-button,
+.cfg-number-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.cfg-number-unit {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  min-width: 24px;
+}
+
+/* ── Toggle card ─────────────────────────────────────────────────── */
+.cfg-toggle-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  transition: border-color 0.2s;
+}
+
+.cfg-toggle-card.enabled {
+  border-color: var(--accent);
+}
+
+.cfg-toggle-card.disabled {
+  opacity: 0.6;
+}
+
+.cfg-toggle-disabled-msg {
+  color: var(--warning);
+  font-style: italic;
+}
+
+.cfg-eviction-explainer {
+  margin-top: 8px;
+  flex-shrink: 0;
+}
+
+.cfg-explainer-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cfg-explainer-card {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  transition: border-color 0.2s, background 0.2s;
+  cursor: pointer;
+}
+
+.cfg-explainer-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+}
+
+.cfg-explainer-card.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  color: var(--text-primary);
+}
+
+.cfg-explainer-card strong {
+  color: var(--text-primary);
+}
+
+.cfg-explainer-card em {
+  font-style: italic;
+}
+
+.cfg-explainer-default {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+
+.cfg-decay-config {
+  margin-top: 8px;
+  flex-shrink: 0;
+}
+
+/* ── Eviction Simulation ─────────────────────────────────── */
+
+.cfg-sim {
+  margin-top: 12px;
+  flex-shrink: 0;
+}
+
+.cfg-sim-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.cfg-sim-table {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 0.8rem;
+}
+
+.cfg-sim-row {
+  display: grid;
+  grid-template-columns: 32px 1fr 64px 72px 44px 40px 1fr;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.3s, transform 0.3s;
+}
+
+.cfg-sim-row:last-child {
+  border-bottom: none;
+}
+
+.cfg-sim-row-header {
+  background: var(--surface);
+  font-weight: 600;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  padding: 5px 10px;
+}
+
+.cfg-sim-row.evict {
+  background: color-mix(in srgb, #e74c3c 8%, var(--bg));
+  opacity: 0.7;
+}
+
+.cfg-sim-row.evict .cfg-sim-rank {
+  color: #e74c3c;
+}
+
+.cfg-sim-row.keep {
+  background: transparent;
+}
+
+.cfg-sim-cell {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cfg-sim-rank {
+  text-align: center;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.cfg-sim-row.evict-first .cfg-sim-rank {
+  font-size: 0.9rem;
+}
+
+.cfg-sim-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+}
+
+.cfg-sim-icon {
+  font-size: 0.9rem;
+  flex-shrink: 0;
+}
+
+.cfg-sim-size,
+.cfg-sim-access,
+.cfg-sim-count,
+.cfg-sim-age {
+  color: var(--text-secondary);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cfg-sim-score {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  height: 22px;
+  border-radius: 3px;
+}
+
+.cfg-sim-bar {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: var(--accent);
+  opacity: 0.2;
+  transform-origin: left;
+  transition: width 0.4s ease;
+}
+
+.cfg-sim-row.evict .cfg-sim-bar {
+  background: #e74c3c;
+  opacity: 0.3;
+}
+
+.cfg-sim-cutoff {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+}
+
+.cfg-sim-cutoff-line {
+  flex: 1;
+  height: 1px;
+  background: #e74c3c;
+  opacity: 0.5;
+}
+
+.cfg-sim-cutoff-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #e74c3c;
+  white-space: nowrap;
+}
+
+.cfg-sim-score-val {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.cfg-sim-legend {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.cfg-sim-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cfg-decay-config .cfg-section-desc code {
+  background: var(--code-bg);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.85em;
+  font-family: var(--font-mono);
+}
+
+.cfg-decay-hint {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  padding: 4px 0 4px 8px;
+  border-left: 2px solid var(--border);
+  margin-top: -4px;
+  margin-bottom: 8px;
+}
+
+.cfg-decay-weight-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.cfg-toggle-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.cfg-toggle-header:hover {
+  background: var(--bg-surface);
+}
+
+.cfg-toggle-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.cfg-toggle-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.cfg-toggle-label {
+  font-size: 14px;
+  font-weight: 600;
+  display: block;
+}
+
+.cfg-toggle-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  display: block;
+  margin-top: 1px;
+}
+
+.cfg-switch {
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--border);
+  position: relative;
+  flex-shrink: 0;
+  transition: background 0.2s;
+}
+
+.cfg-switch.on {
+  background: var(--accent);
+}
+
+.cfg-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  transition: transform 0.2s;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+}
+
+.cfg-switch.on .cfg-switch-thumb {
+  transform: translateX(16px);
+}
+
+.cfg-switch.small {
+  width: 32px;
+  height: 18px;
+  border-radius: 9px;
+}
+
+.cfg-switch.small .cfg-switch-thumb {
+  width: 12px;
+  height: 12px;
+  top: 3px;
+  left: 3px;
+}
+
+.cfg-switch.small.on .cfg-switch-thumb {
+  transform: translateX(14px);
+}
+
+.cfg-toggle-children {
+  padding: 0 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  margin-top: 0;
+}
+
+.cfg-toggle-inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 8px 0;
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* ── Interface code block ────────────────────────────────────────── */
+.cfg-interface-block {
+  margin-top: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.cfg-interface-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-secondary);
+  padding: 8px 12px 0;
+}
+
+.cfg-interface-block pre {
+  margin: 0;
+  padding: 8px 12px 12px;
+  overflow-x: auto;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.cfg-interface-block code {
+  font-family: var(--font-mono);
+}
+
+/* ── Code panel (right side) ─────────────────────────────────────── */
+.cfg-code-block {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.cfg-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cfg-code-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-secondary);
+}
+
+.cfg-copy-btn {
+  padding: 2px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s;
+}
+
+.cfg-copy-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.cfg-code-block pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-size: 11.5px;
+  line-height: 1.55;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.cfg-code-block code {
+  font-family: var(--font-mono);
+  white-space: pre;
+}
+
+/* ── Responsive ──────────────────────────────────────────────────── */
+/* ── Templates ───────────────────────────────────────────────────── */
+.cfg-templates-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+  user-select: none;
+  margin-bottom: 0;
+}
+
+.cfg-templates:has(.cfg-template-split) .cfg-templates-header {
+  margin-bottom: 12px;
+}
+
+.cfg-templates-toggle {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #a855f7;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* Split layout: compact template list on the left, detail pane with
+   the changed-from-default pills on the right. */
+.cfg-template-split {
+  display: grid;
+  grid-template-columns: minmax(200px, 260px) 1fr;
+  gap: 10px;
+  align-items: stretch;
+}
+
+@media (max-width: 640px) {
+  .cfg-template-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cfg-template-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cfg-template-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 7px 10px;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.cfg-template-row:hover,
+.cfg-template-row.previewed {
+  border-color: var(--accent);
+}
+
+.cfg-template-row.active {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.cfg-template-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+
+.cfg-template-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cfg-template-icon {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.cfg-template-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cfg-template-badge {
+  margin-left: auto;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #fff;
+  background: var(--accent);
+  padding: 2px 7px;
+  border-radius: 10px;
+}
+
+.cfg-template-tagline {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin: 0;
+  line-height: 1.45;
+}
+
+.cfg-template-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.cfg-template-chip {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+
+.cfg-template-footnote {
+  font-size: 11px;
+  color: var(--text-secondary);
+  opacity: 0.75;
+  margin: 10px 0 0;
+}
+
+/* ── Pane states ──────────────────────────────────────────────────
+   Wide screens keep both columns and the draggable divider. Dragging the
+   divider hard against an edge parks it there: the grid keeps its three
+   tracks so nothing reflows, and the parked column simply loses its width.
+   The tab (below) is the way back. */
+
+.cfg-page[data-pane-mode="pickers-only"] .cfg-layout {
+  grid-template-columns: 1fr auto 0;
+}
+
+.cfg-page[data-pane-mode="code-only"] .cfg-layout {
+  grid-template-columns: 0 auto 1fr;
+}
+
+.cfg-page[data-pane-mode="pickers-only"] .cfg-code-panel,
+.cfg-page[data-pane-mode="code-only"] .cfg-pickers {
+  display: none;
+}
+
+/* ── One pane at a time ───────────────────────────────────────────
+   996px is Docusaurus's own sidebar breakpoint, so this begins exactly
+   where the docs sidebar folds into the hamburger and the Configurator
+   inherits the full page. Below it the code pane stops being a column and
+   becomes an overlay that slides in from the right over the selections. */
+
+@media (max-width: 996px) {
+  /* dvh rather than vh: on mobile Safari the address bar makes 100vh taller
+     than what you can actually see, which would push the bottom of whichever
+     pane is open under the browser chrome. */
+  html.docs-doc-id-configurator main {
+    height: calc(100dvh - var(--ifm-navbar-height));
+  }
+
+  .cfg-page {
+    padding: 8px 10px;
+  }
+
+  .cfg-layout,
+  .cfg-page[data-pane-mode="pickers-only"] .cfg-layout,
+  .cfg-page[data-pane-mode="code-only"] .cfg-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .cfg-resizer {
+    display: none;
+  }
+
+  .cfg-page[data-narrow="true"] .cfg-pickers {
+    /* Kept mounted while the code is over it: unmounting would throw away
+       the scroll position the reader is coming back to. */
+    display: flex;
+  }
+
+  .cfg-page[data-narrow="true"] .cfg-code-panel {
+    display: block;
+    position: fixed;
+    top: var(--ifm-navbar-height);
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 10;
+    /* No padding above: it would sit inside the scroll area, leaving a band
+       between the top of the pane and the sticky heading for the snippets to
+       scroll through. The heading brings its own padding. */
+    padding: 0 14px 12px;
+    background: var(--bg);
+    border-left: 1px solid var(--border);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translateX(100%);
+  }
+
+  .cfg-page[data-narrow="true"][data-pane-mode="code-only"] .cfg-code-panel {
+    transform: translateX(0);
+  }
+
+  /* The negative margin compensates for a gap the desktop column has and
+     this one does not; left in, it lifts the heading above the pane's top
+     edge and reopens the same bleed. */
+  .cfg-page[data-narrow="true"] .cfg-code-title-row {
+    margin-top: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .cfg-page[data-narrow="true"] .cfg-code-panel {
+      transition: transform 240ms cubic-bezier(0.2, 0, 0, 1);
+    }
+  }
+}
+
+/* ── The edge tab ─────────────────────────────────────────────────
+   Anchored to whichever edge the hidden pane is behind. Deliberately not
+   an icon on top of the divider: with a pane parked, the divider is a 9px
+   strip against the screen edge, which is a poor target on a phone and
+   sits in the iOS back-gesture zone. */
+
+.cfg-pane-tab {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  min-height: 96px;
+  padding: 12px 2px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+}
+
+.cfg-pane-tab[data-target="code"] {
+  right: 0;
+  border-right: none;
+  border-radius: 10px 0 0 10px;
+}
+
+.cfg-pane-tab[data-target="pickers"] {
+  left: 0;
+  border-left: none;
+  border-radius: 0 10px 10px 0;
+}
+
+.cfg-pane-tab:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.cfg-pane-tab-label {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.cfg-pane-tab[data-target="pickers"] .cfg-pane-tab-label {
+  transform: rotate(180deg);
+}
+
+/* A selection changed the code while it was out of sight. The dot carries
+   the message on its own, so the pulse can be dropped for anyone who has
+   asked for less motion without the signal going with it. */
+.cfg-pane-tab[data-unseen="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.cfg-pane-tab[data-unseen="true"]::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.cfg-pane-tab[data-target="pickers"][data-unseen="true"]::after {
+  right: auto;
+  left: 7px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cfg-pane-tab[data-unseen="true"] {
+    animation: cfg-tab-nudge 1.6s ease-in-out 3;
+  }
+}
+
+@keyframes cfg-tab-nudge {
+  0%,
+  100% {
+    box-shadow: var(--shadow-lg);
+  }
+  50% {
+    box-shadow: 0 0 0 4px var(--accent-subtle), var(--shadow-lg);
+  }
+}
+
+@media (max-width: 600px) {
+  .cfg-pill {
+    font-size: 12px;
+    padding: 5px 10px;
+  }
+  .cfg-section {
+    padding: 12px 14px;
+  }
+}
+
+/* TTL explainer */
+.cfg-ttl-explainer {
+  margin-top: 14px;
+}
+
+.cfg-ttl-zero-hint {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  opacity: 0.7;
+}
+
+.cfg-ttl-cascade {
+  margin-top: 12px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.cfg-ttl-cascade strong {
+  color: var(--text-primary);
+  font-size: 0.84rem;
+}
+
+.cfg-ttl-cascade ol {
+  margin: 6px 0 0 18px;
+  padding: 0;
+}
+
+.cfg-ttl-cascade ol li {
+  padding: 2px 0;
+}
+
+.cfg-ttl-cascade code {
+  font-size: 0.78rem;
+  background: var(--surface);
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}
+
+.cfg-ttl-cascade-note {
+  margin-top: 8px;
+  font-size: 0.78rem;
+  font-style: italic;
+  opacity: 0.8;
+}
+
+/* Toggle description text */
+.cfg-toggle-desc {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  opacity: 0.8;
+  line-height: 1.4;
+}
+
+/* Service Worker details */
+.cfg-sw-details {
+  margin-top: 10px;
+}
+
+.cfg-sw-explainer-list {
+  margin: 0;
+  padding: 0 0 0 18px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.7;
+}
+
+.cfg-sw-explainer-list strong {
+  color: var(--text-primary);
+}
+
+.cfg-sw-explainer-list code {
+  font-size: 0.78rem;
+  background: var(--surface);
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}
+
+/* Backend pickers (RN) */
+.cfg-backend-pickers {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cfg-backend-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cfg-backend-label {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  min-width: 130px;
+}
+
+.cfg-pills-compact {
+  gap: 6px !important;
+}
+
+.cfg-pill-sm {
+  font-size: 0.76rem !important;
+  padding: 4px 10px !important;
+}

@@ -14,7 +14,7 @@ Plugins are intentionally split across two tiers:
 | **JS plugins** | JavaScript (web, RN web layer) | `ArrayBuffer` / string | Per-request transforms in browser/web runtimes, or auditing in JS code |
 | **Native C++ plugins** | C++ core (iOS/Android/desktop) | File path (on-disk, zero-copy) | Heavy-duty transforms on native — encryption, hashing, compression |
 
-> **The data-bridge rule.** When running on a hybrid framework (React Native, Capacitor, Flutter), **only the plugin's string type name and scalar config cross the native bridge**, and they do so exactly once, at cache-creation time. Cache bytes **never** cross the bridge for plugin invocations. If you want to encrypt or hash every cache entry on mobile, you must write your plugin in C++ and register it in your app's native code — exactly like the [Custom C++ Eviction Policies](/docs/eviction-cleanup/eviction-expiry#custom-c-eviction-policies-ios--android) flow.
+> **The data-bridge rule.** When running on a hybrid framework (React Native, Capacitor, Flutter), **only the plugin's string type name and scalar config cross the native bridge**, and they do so exactly once, at cache-creation time. Cache bytes **never** cross the bridge for plugin invocations. If you want to encrypt or hash every cache entry on mobile, you must write your plugin in C++ and register it in your app's native code — exactly like the [Custom C++ Eviction Policies](/eviction-cleanup/eviction-expiry#custom-c-eviction-policies-ios--android) flow.
 
 ## The 6 Hooks
 
@@ -27,7 +27,7 @@ Plugins are intentionally split across two tiers:
 | `cacheWillEvict` | Before the eviction manager removes an entry | Veto to keep the entry |
 | `handlerDidError` | After any hook throws or a handler fails | Recover by returning a replacement value |
 
-All hooks are **synchronous and blocking** — the cache operation waits for them to complete. For passive observation (analytics, metrics, logging of hits/misses) use the [event system](/docs/core-concepts/event-system) instead; events are async and fire-and-forget.
+All hooks are **synchronous and blocking** — the cache operation waits for them to complete. For passive observation (analytics, metrics, logging of hits/misses) use the [event system](/core-concepts/event-system) instead; events are async and fire-and-forget.
 
 <PlatformSection platforms="js">
 
@@ -187,7 +187,7 @@ The cache does not ship a built-in content-integrity feature — you own the tru
 //                 the handlerDidError hook can then force a refetch.
 ```
 
-For a server-revalidation model (ETag / If-None-Match / `stale-while-revalidate`), use the [`stale-while-revalidate` strategy](/docs/core-concepts/cache-strategies#reactive-stale-while-revalidate) — revalidation is already built in.
+For a server-revalidation model (ETag / If-None-Match / `stale-while-revalidate`), use the [`stale-while-revalidate` strategy](/core-concepts/cache-strategies#reactive-stale-while-revalidate) — revalidation is already built in.
 
 ### Working examples in the tester apps
 
@@ -219,7 +219,7 @@ Run `make verify-tester-plugins` from the repo root to confirm all tester-plugin
 
 ## Installing Cache Plugins in Your App
 
-The plugin API and wire-format is covered under [Cache Plugins](/docs/advanced/cache-plugins); this section focuses on **where the code lives** and **what you have to add to your native build** for each framework. The rule of thumb: JS plugins are a pure `npm install` + config change; native C++ plugins require compiling **your** `.cpp` file into the host app's native target alongside `libmediacache` — same story as [Custom C++ Eviction Policies](/docs/eviction-cleanup/eviction-expiry#custom-c-eviction-policies-ios--android).
+The plugin API and wire-format is covered under [Cache Plugins](/advanced/cache-plugins); this section focuses on **where the code lives** and **what you have to add to your native build** for each framework. The rule of thumb: JS plugins are a pure `npm install` + config change; native C++ plugins require compiling **your** `.cpp` file into the host app's native target alongside `libmediacache` — same story as [Custom C++ Eviction Policies](/eviction-cleanup/eviction-expiry#custom-c-eviction-policies-ios--android).
 
 <PlatformSection platforms="js">
 

@@ -33,7 +33,7 @@ in progressive mode a `ProgressiveBufferController` watches the playback
 position and pauses/resumes downloads around a byte window computed from
 `fetchAheadSeconds` — `duration + size` when known, else `bitrate × seconds`,
 else a clamped default (see
-[Progressive Window Sizing](/docs/video/video-prefetch-strategies#progressive-window-sizing)).
+[Progressive Window Sizing](/video/video-prefetch-strategies#progressive-window-sizing)).
 
 ```kotlin
 val factory = cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
@@ -68,7 +68,7 @@ window has no iOS equivalent.
 One hard delegate limitation: AVFoundation refuses to route **HLS segment**
 loading through a resource-loader delegate (error `-12881`). MediaCacheKit
 ships a lightweight `NWListener` local HTTP proxy on `127.0.0.1` for HLS —
-see [iOS HLS Caching (Local Proxy)](/docs/video/hls-dash-streaming#ios-hls-caching-local-proxy).
+see [iOS HLS Caching (Local Proxy)](/video/hls-dash-streaming#ios-hls-caching-local-proxy).
 
 ## Both paths are pull-driven
 
@@ -80,10 +80,10 @@ play". `downloadMode` / `fetchAheadSeconds` bound how much the cache pulls,
 and the player signals `playerIdle()` to cancel downloads once its buffer is
 full. For exact head-warming *before* a player attaches, use
 `prefetchStream()` /
-[head warming](/docs/video/video-prefetch-strategies#head-warming--prefetchstream-the-everyday-video-prefetch-verb),
+[head warming](/video/video-prefetch-strategies#head-warming--prefetchstream-the-everyday-video-prefetch-verb),
 which is precise on every platform. The full per-platform exactness table
 lives in
-[Prefetch / fetch-ahead support by platform](/docs/video/video-prefetch-strategies#prefetch--fetch-ahead-support-by-platform).
+[Prefetch / fetch-ahead support by platform](/video/video-prefetch-strategies#prefetch--fetch-ahead-support-by-platform).
 
 ## Who sits on top of these two classes
 
@@ -94,7 +94,7 @@ playback pipeline per platform:
   `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS).
 - **Flutter** — `CachedVideoPlayerController`'s forked `video_player` plugins
   read through the same two classes.
-- **Ionic / Capacitor** — the [`<media-cache-player>`](/docs/video/inline-video-player)
+- **Ionic / Capacitor** — the [`<media-cache-player>`](/video/inline-video-player)
   inline player drives the same native players over the C++ core.
 
 ## Bring your own player
@@ -103,7 +103,7 @@ Both entry points are public, so a custom ExoPlayer/AVPlayer setup gets
 cache-backed streaming with two lines: `cache.dataSourceFactory(mode)` on
 Android, `cache.playerItem(for:downloadMode:)` on iOS. Third-party web players
 (Shaka, hls.js, dash.js, Video.js) are covered by
-[Web: Player Adapters](/docs/video/hls-dash-streaming#web-player-adapters).
+[Web: Player Adapters](/video/hls-dash-streaming#web-player-adapters).
 
 
 </PlatformSection>

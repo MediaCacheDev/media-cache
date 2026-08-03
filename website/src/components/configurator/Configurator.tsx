@@ -15,19 +15,7 @@ import {
   SiCplusplus,
 } from "react-icons/si";
 
-// ─── Resizable code column ──────────────────────────────────────────────────
-//
-// The two-column layout's right (code) column is user-resizable via a
-// draggable divider. Width is persisted; the mobile single-column media
-// query overrides the grid template, so these only apply on wide screens.
-
-const CODE_PANEL_WIDTH_KEY = "cfg-code-panel-w";
-const CODE_PANEL_DEFAULT_W = 420;
-const CODE_PANEL_MIN_W = 300;
-/** Minimum width left for the pickers column while dragging. */
-const PICKERS_MIN_W = 480;
-/** Gap between the divider centre and the code column's left edge. */
-const CODE_PANEL_GUTTER = 12;
+import { useSplitPane } from "./useSplitPane";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -1669,6 +1657,13 @@ const forwardTraceOn = (ctx: ConfigContext): boolean => ctx.toggles.forwardTrace
 /** On by default - signed URLs carry their authorisation in the query string. */
 const redactUrlsOn = (ctx: ConfigContext): boolean => ctx.toggles.redactUrls !== false;
 const cookiesOn = (ctx: ConfigContext): boolean => ctx.toggles.cookies !== false;
+/**
+ * Flutter only, and on by default: every other SDK's HTTP client is already the
+ * cache's, while `dart:io` keeps its cookies in the VM until something joins
+ * the two.
+ */
+const shareDartCookiesOn = (ctx: ConfigContext): boolean =>
+  cookiesOn(ctx) && ctx.toggles.shareDartCookies !== false;
 
 /**
  * A sink definition to paste above the config, per language. One method
@@ -5333,6 +5328,11 @@ function Player({ url }) {
     } else if (opts.verbose) {
       flutterLines.push(`    // cookies: true, // default - the app's cookie store on both platforms`);
     }
+    if (cookiesOn(ctx) && !shareDartCookiesOn(ctx)) {
+      flutterLines.push(`    shareDartCookies: false, // no global HttpOverrides - hand a login over yourself with cache.cookies.storeFromHeaders(...)`);
+    } else if (cookiesOn(ctx) && opts.verbose) {
+      flutterLines.push(`    // shareDartCookies: true, // default - package:http / dio logins are presented on cache requests too`);
+    }
     if (!(ctx.toggles.staleIfError ?? true)) {
       flutterLines.push(`    staleIfError: 0, // never serve expired bytes - even as an offline fallback`);
     } else if (opts.verbose) {
@@ -6945,6 +6945,9 @@ export function buildDefaultToggles(): Record<string, boolean> {
   // default and the Android SDK now matches. Native only - on the web the
   // browser's jar decides, via `credentials`.
   t.cookies = true;
+  // Flutter only: dart:io requests join that same store, which is the parity
+  // the other SDKs get from their own HTTP clients for nothing.
+  t.shareDartCookies = true;
   // Strongly recommended on the web: the SW serves cached bytes straight to
   // the browser's decoders - no blob URLs pinning payloads in memory.
   t.serviceWorker = true;
@@ -7474,53 +7477,16 @@ export function ConfiguratorPage() {
   // code generator.
   const [verboseCode, setVerboseCode] = useState(false);
 
-  // Draggable divider between the pickers and the code panel. The code
-  // column width feeds the grid via a CSS custom property (so the mobile
-  // single-column media query can still win) and persists across visits.
-  const [codePanelW, setCodePanelW] = useState<number>(() => {
-    const saved = Number(localStorage.getItem(CODE_PANEL_WIDTH_KEY));
-    return Number.isFinite(saved) && saved >= CODE_PANEL_MIN_W ? saved : CODE_PANEL_DEFAULT_W;
-  });
-  const layoutRef = useRef<HTMLDivElement>(null);
-  const resizeDrag = useRef<{ pointerId: number } | null>(null);
-
-  const handleResizeStart = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    resizeDrag.current = { pointerId: e.pointerId };
-    e.currentTarget.classList.add("dragging");
-  }, []);
-
-  const handleResizeMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (!resizeDrag.current || resizeDrag.current.pointerId !== e.pointerId) return;
-    const layout = layoutRef.current;
-    if (!layout) return;
-    const rect = layout.getBoundingClientRect();
-    // Width measured from the pointer to the grid's right edge; clamp so
-    // both columns always stay usable.
-    const max = Math.max(CODE_PANEL_MIN_W, rect.width - PICKERS_MIN_W);
-    const w = Math.round(Math.min(max, Math.max(CODE_PANEL_MIN_W, rect.right - e.clientX - CODE_PANEL_GUTTER)));
-    setCodePanelW(w);
-  }, []);
-
-  const handleResizeEnd = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (!resizeDrag.current || resizeDrag.current.pointerId !== e.pointerId) return;
-    resizeDrag.current = null;
-    e.currentTarget.classList.remove("dragging");
-    setCodePanelW((w) => {
-      localStorage.setItem(CODE_PANEL_WIDTH_KEY, String(w));
-      return w;
-    });
-  }, []);
-
-  const handleResizeReset = useCallback(() => {
-    setCodePanelW(CODE_PANEL_DEFAULT_W);
-    localStorage.removeItem(CODE_PANEL_WIDTH_KEY);
-  }, []);
-
   const code = useMemo(
     () => generateCode(ctx, { verbose: verboseCode }),
     [ctx, verboseCode],
+  );
+
+  // The two panes: draggable on a wide screen, one at a time on a narrow one.
+  // The signature is what tells the pane whether a selection changed anything
+  // the reader cannot currently see.
+  const pane = useSplitPane(
+    `${code.install}\u0000${code.init}\u0000${code.usage}\u0000${code.perItem}\u0000${code.sw ?? ""}`,
   );
 
   // Per-item fields that only exist on some bindings (identity bucket,
@@ -7528,11 +7494,11 @@ export function ConfiguratorPage() {
   const itemCaps = perItemCaps(platform);
 
   return (
-    <div className="cfg-page">
+    <div className="cfg-page" data-pane-mode={pane.mode} data-narrow={pane.narrow}>
       <div
-        ref={layoutRef}
+        ref={pane.layoutRef}
         className="cfg-layout"
-        style={{ "--cfg-code-w": `${codePanelW}px` } as React.CSSProperties}
+        style={{ "--cfg-code-w": `${pane.codePanelW}px` } as React.CSSProperties}
       >
         {/* Left: Pickers */}
         <div className="cfg-pickers">
@@ -7949,6 +7915,18 @@ export function ConfiguratorPage() {
                 <div>
                   <span>App cookie store <span className="cfg-explainer-default">default on</span></span>
                   <p className="cfg-toggle-desc">Cache requests take part in the session the rest of your app already has - <code>HTTPCookieStorage</code> on iOS, the WebView store on Android - so a login performed anywhere is presented here, and a <code>Set-Cookie</code> is stored for the next request. The cache never keeps a cookie itself. Turn off for a public or shared origin that should never see ambient credentials; a <code>Cookie</code> header you pass yourself still works either way.</p>
+                </div>
+              </div>
+            )}
+
+            {platform === "flutter" && toggles.cookies !== false && (
+              <div className="cfg-toggle-inline" data-cfg-control="shareDartCookies" onClick={() => handleToggle("shareDartCookies")}>
+                <div className={`cfg-switch small${toggles.shareDartCookies !== false ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>Share cookies with Dart's HTTP client <span className="cfg-explainer-default">default on</span></span>
+                  <p className="cfg-toggle-desc">Flutter is the one SDK where the app's HTTP client is not the cache's: <code>dart:io</code> - and so <code>package:http</code> and dio - keeps its cookies in the VM, where <code>URLSession</code> and OkHttp cannot see them, so a login would leave cache requests unauthenticated. Creating the cache installs a global <code>HttpOverrides</code> that carries cookies both ways, and <code>dispose()</code> takes it back out. Turn off if a process-wide override is too much reach - every <code>dart:io</code> request passes through it - and either scope it yourself with <code>MediaCacheHttpOverrides.install(cache.cookies, shouldSync: ...)</code> or hand each login over through <code>cache.cookies</code>.</p>
                 </div>
               </div>
             )}
@@ -8689,11 +8667,11 @@ export function ConfiguratorPage() {
           aria-orientation="vertical"
           aria-label="Resize code panel"
           title="Drag to resize - double-click to reset"
-          onPointerDown={handleResizeStart}
-          onPointerMove={handleResizeMove}
-          onPointerUp={handleResizeEnd}
-          onPointerCancel={handleResizeEnd}
-          onDoubleClick={handleResizeReset}
+          onPointerDown={pane.onResizeStart}
+          onPointerMove={pane.onResizeMove}
+          onPointerUp={pane.onResizeEnd}
+          onPointerCancel={pane.onResizeEnd}
+          onDoubleClick={pane.onResizeReset}
         />
 
         {/* Right: Code Output */}
@@ -8736,6 +8714,29 @@ export function ConfiguratorPage() {
           </div>
         </div>
       </div>
+
+      {/* The handle that swaps panes where only one fits, and un-parks a pane
+          dragged off the edge where both do. It rides whichever edge the
+          hidden pane is behind, so it always points at what it will reveal. */}
+      {pane.tabVisible && (
+        <button
+          type="button"
+          className="cfg-pane-tab"
+          data-target={pane.tabTarget}
+          data-unseen={pane.unseenChanges}
+          onClick={pane.toggleTab}
+          aria-expanded={pane.tabTarget === "pickers"}
+          title={
+            pane.tabTarget === "code"
+              ? "Show the generated code"
+              : "Back to the selections"
+          }
+        >
+          <span className="cfg-pane-tab-label">
+            {pane.tabTarget === "code" ? "Code" : "Options"}
+          </span>
+        </button>
+      )}
     </div>
   );
 }

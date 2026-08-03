@@ -9,9 +9,9 @@ Pick your platform. Each quick start is self-contained and covers the same
 ground: install, create a cache, then pull four things through it — an image,
 a stream-while-cache video, a download-then-play video, and a JSON API
 response. The **complete config surface** and **per-request
-options** for every platform live in [Configuration](/docs/getting-started/configuration) and
-[Per-Request Options](/docs/getting-started/per-request-options); body readers are covered in
-[Reading Cached Data](/docs/getting-started/reading-cached-data).
+options** for every platform live in [Configuration](/getting-started/configuration) and
+[Per-Request Options](/getting-started/per-request-options); body readers are covered in
+[Reading Cached Data](/getting-started/reading-cached-data).
 
 All web frameworks share the same `media-cache` npm package. Framework-specific bindings are available via sub-path imports (`media-cache/react`, `media-cache/vue`, etc.).
 
@@ -93,7 +93,7 @@ function Version() {
 
 > **Two video tiers, every framework.** `<StreamingVideo>` (hook:
 > `useVideoStream`) is **stream-while-cache** — it wraps
-> [`cache.stream()`](/docs/video/video-streaming#web--cachestream-mse--service-worker-auto-selected) and
+> [`cache.stream()`](/video/video-streaming#web--cachestream-mse--service-worker-auto-selected) and
 > manages the handle's lifecycle for you (attach on mount, teardown on
 > unmount), so you only reach for `cache.stream()` directly in vanilla JS or
 > custom player integrations. `<CachedVideo>` (hook: `useCachedVideo`) is
@@ -103,7 +103,7 @@ function Version() {
 > components, Solid has `createVideoStream`/`createCachedVideo` plus the
 > components, Svelte has `createVideoStreamStore`/`createCachedVideoStore`,
 > Angular has `MediaCacheService.videoStream()`. Full comparison:
-> [Framework video bindings (simple vs streaming)](/docs/video/video-streaming#framework-video-bindings-simple-vs-streaming).
+> [Framework video bindings (simple vs streaming)](/video/video-streaming#framework-video-bindings-simple-vs-streaming).
 
 </TabItem>
 <TabItem value="vue" label="Vue">
@@ -457,10 +457,10 @@ The framework hooks above call `release()` for you on unmount — in vanilla JS
 it's your call to make. If you'd rather have no blob URLs at all, add the
 optional Service Worker: `src` then stays the original URL and there is
 nothing to release. See
-[Service Worker — Do You Need One?](/docs/web-serving/service-worker-do-you-need-one) for the
-trade-offs and [Service Worker](/docs/web-serving/service-worker) for the 3-step setup. For
+[Service Worker — Do You Need One?](/web-serving/service-worker-do-you-need-one) for the
+trade-offs and [Service Worker](/web-serving/service-worker) for the 3-step setup. For
 streaming options (download modes, prefetch, HLS/DASH) see
-[Web — `cache.stream()`](/docs/video/video-streaming#web--cachestream-mse--service-worker-auto-selected).
+[Web — `cache.stream()`](/video/video-streaming#web--cachestream-mse--service-worker-auto-selected).
 
 **No bundler?** An IIFE build ships in the package and is served by jsDelivr /
 unpkg — everything hangs off a `MediaCache` global:
@@ -588,13 +588,13 @@ export default function App() {
 > range responses out of the box, and integrates with the optional
 > Service Worker for streaming video. Full comparison of every adapter
 > (OPFS, IndexedDB, memory, filesystem) and the pluggable index:
-> [Pluggable Storage & Index](/docs/core-concepts/pluggable-storage-index).
+> [Pluggable Storage & Index](/core-concepts/pluggable-storage-index).
 
 > **Metro hot reload / Fast Refresh caveat.** A cache `name` identifies a
 > live instance — Fast Refresh re-runs the effect above and creates a
 > **second** native instance over the same directory without destroying the
 > first. Guard the creation at module scope: see [Hot reload during
-> development](/docs/core-concepts/multi-cache#hot-reload-during-development).
+> development](/core-concepts/multi-cache#hot-reload-during-development).
 
 ### Using the cache
 
@@ -652,11 +652,11 @@ function Gallery() {
 ```
 
 That's the whole quick start. The React Native deep dives live in their own chapters:
-[video components](/docs/video/video-streaming#react-native-video-components),
-[streaming sessions](/docs/video/video-streaming#react-native-streaming-session-api),
-[prefetch & fetch-ahead control](/docs/video/video-prefetch-strategies#controlling-when-a-stream-caches--prefetch-fetch-ahead-and-autostart),
-[native cache configuration](/docs/getting-started/configuration#react-native-native-cache-configuration),
-[events](/docs/core-concepts/event-system#react-native-events), and [hooks](/docs/core-concepts/hooks-and-reactivity#react-native-hooks).
+[video components](/video/video-streaming#react-native-video-components),
+[streaming sessions](/video/video-streaming#react-native-streaming-session-api),
+[prefetch & fetch-ahead control](/video/video-prefetch-strategies#controlling-when-a-stream-caches--prefetch-fetch-ahead-and-autostart),
+[native cache configuration](/getting-started/configuration#react-native-native-cache-configuration),
+[events](/core-concepts/event-system#react-native-events), and [hooks](/core-concepts/hooks-and-reactivity#react-native-hooks).
 
 </TabItem>
 <TabItem value="flutter" label="Flutter">
@@ -714,8 +714,8 @@ final Map<String, dynamic> config = await api!.json();
 ```
 
 The video package is a separate dependency (`media_cache_video_player`) — see
-[Flutter cache-backed video player](/docs/video/video-streaming#flutter-cache-backed-video-player) and the
-[low-level streaming session API](/docs/video/video-streaming#flutter-low-level-streaming-session-api).
+[Flutter cache-backed video player](/video/video-streaming#flutter-cache-backed-video-player) and the
+[low-level streaming session API](/video/video-streaming#flutter-low-level-streaming-session-api).
 
 ### Platform Support
 
@@ -810,19 +810,19 @@ web, both reading through the cache:
 
 Eviction policies, proactive sweep, idle decay, and video chunking are all
 configured through the same shared config shape shown above and behave
-identically on every platform — see [Eviction & Expiry](/docs/eviction-cleanup/eviction-expiry),
-[Proactive Storage Sweep](/docs/eviction-cleanup/proactive-storage-sweep), [Idle Cache
-Decay](/docs/eviction-cleanup/idle-cache-decay), and [Chunk-Level Video
-Eviction](/docs/video/chunk-level-video-eviction). On **web** the `web` config section
+identically on every platform — see [Eviction & Expiry](/eviction-cleanup/eviction-expiry),
+[Proactive Storage Sweep](/eviction-cleanup/proactive-storage-sweep), [Idle Cache
+Decay](/eviction-cleanup/idle-cache-decay), and [Chunk-Level Video
+Eviction](/video/chunk-level-video-eviction). On **web** the `web` config section
 additionally accepts object-style eviction policies (including custom
 implementations), exactly like the core JS library. For the inline native
 video player component, see [Inline Video Player (Capacitor /
-Ionic)](/docs/video/inline-video-player).
+Ionic)](/video/inline-video-player).
 
 The Capacitor deep dives live in their own chapters:
-[per-platform configuration](/docs/getting-started/configuration#capacitor-per-platform-configuration),
-[pluggable web storage](/docs/core-concepts/pluggable-storage-index#capacitor-pluggable-web-storage), and
-[events](/docs/core-concepts/event-system#capacitor-events).
+[per-platform configuration](/getting-started/configuration#capacitor-per-platform-configuration),
+[pluggable web storage](/core-concepts/pluggable-storage-index#capacitor-pluggable-web-storage), and
+[events](/core-concepts/event-system#capacitor-events).
 
 </TabItem>
 <TabItem value="ios" label="iOS">
@@ -837,9 +837,9 @@ pod 'MediaCacheKit', '~> 1.0'   # CMediaCache is pulled in transitively
 ```
 
 Both channels resolve the same prebuilt xcframeworks from GitHub Releases —
-see [SwiftPM consumer install](/docs/development/packaging-and-releases#swiftpm-consumer-install), [CocoaPods
-consumer install](/docs/development/packaging-and-releases#cocoapods-consumer-install), and [SwiftPM vs
-CocoaPods](/docs/development/packaging-and-releases#swiftpm-vs-cocoapods--which-should-i-use).
+see [SwiftPM consumer install](/development/packaging-and-releases#swiftpm-consumer-install), [CocoaPods
+consumer install](/development/packaging-and-releases#cocoapods-consumer-install), and [SwiftPM vs
+CocoaPods](/development/packaging-and-releases#swiftpm-vs-cocoapods--which-should-i-use).
 
 ```swift
 import AVFoundation
@@ -874,7 +874,7 @@ let api = try await cache.get("https://api.example.com/config.json").value
 let config = try api?.json(AppConfig.self)
 ```
 
-The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme and serves them through the C++ core. Full mechanism — chunked serving, TeeBuffer/mmap paths, full-mode background fill, and the HLS proxy: [Native Video Playback — DataSource & Resource Loader](/docs/video/native-playback).
+The `CacheResourceLoaderDelegate` intercepts AVPlayer's byte-range requests via a custom `mediacache://` URL scheme and serves them through the C++ core. Full mechanism — chunked serving, TeeBuffer/mmap paths, full-mode background fill, and the HLS proxy: [Native Video Playback — DataSource & Resource Loader](/video/native-playback).
 
 </TabItem>
 <TabItem value="android" label="Android">
@@ -933,7 +933,7 @@ lifecycleScope.launch {
 }
 ```
 
-The `MediaCacheDataSource` implements ExoPlayer's `DataSource` interface, so every byte the player reads flows through the C++ core. Full mechanism — `open()`/`read()` flow, TeeBuffer/mmap paths, and the progressive sliding window: [Native Video Playback — DataSource & Resource Loader](/docs/video/native-playback).
+The `MediaCacheDataSource` implements ExoPlayer's `DataSource` interface, so every byte the player reads flows through the C++ core. Full mechanism — `open()`/`read()` flow, TeeBuffer/mmap paths, and the progressive sliding window: [Native Video Playback — DataSource & Resource Loader](/video/native-playback).
 
 </TabItem>
 <TabItem value="desktop" label="C++ / Desktop">
@@ -957,7 +957,7 @@ target_link_libraries(myapp PRIVATE MediaCache::curl_http)   # or MediaCache::me
 The core ships **no HTTP client** — you inject one, which is what
 `CurlPlatformHttp` below is. CPM, `find_package`, and writing your own
 `PlatformHttp` are covered in [Consuming the C++
-core](/docs/advanced/cpp-core-internals#consuming-the-c-core).
+core](/advanced/cpp-core-internals#consuming-the-c-core).
 
 ```cpp
 #include <mediacache/media_cache.h>
@@ -1012,7 +1012,7 @@ std::cout << "Entries: " << stats.entryCount
 </TabItem>
 <TabItem value="electron" label="Electron">
 
-media-cache works in Electron with no code changes. The **renderer process** is a full Chromium browser — use it exactly like the [Web Quick Start](/docs/getting-started/quick-start). The **main process** uses the filesystem storage adapter for persistent disk-backed caching:
+media-cache works in Electron with no code changes. The **renderer process** is a full Chromium browser — use it exactly like the [Web Quick Start](/getting-started/quick-start). The **main process** uses the filesystem storage adapter for persistent disk-backed caching:
 
 ```typescript
 // main.ts (Electron main process)
@@ -1038,7 +1038,7 @@ const config = await (await cache.get("https://api.example.com/config.json"))
   .json<{ version: number }>();
 ```
 
-For IPC bridging between main and renderer, hybrid patterns, and a full feature compatibility matrix, see [Electron Integration](/docs/web-serving/electron).
+For IPC bridging between main and renderer, hybrid patterns, and a full feature compatibility matrix, see [Electron Integration](/web-serving/electron).
 
 </TabItem>
 </PlatformTabs>

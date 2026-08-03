@@ -18,7 +18,7 @@ two paths explains every capability difference you'll run into.
 ## How each path works
 
 **SW pull (serve-and-fill).** The page binds a plain `<video src>`; a
-controlling [Service Worker](/docs/web-serving/service-worker) intercepts the browser's own
+controlling [Service Worker](/web-serving/service-worker) intercepts the browser's own
 HTTP Range requests and answers them with `206 Partial Content` straight from
 the `RangeStore`, fetching and persisting any uncached ranges from the network
 on demand. The **browser owns buffering** — it decides what to request and
@@ -27,7 +27,7 @@ Serving is manifest-driven: the page's `cache.stream()` call registers a
 self-describing manifest (cached-range map + `totalSize` + `contentType`) that
 tells the SW the key is streamable — a bare `<video src>` that was never
 streamed falls through to the network untouched. Setup and wiring:
-[SW Range Video Serving (serve-and-fill)](/docs/web-serving/service-worker#sw-range-video-serving-serve-and-fill).
+[SW Range Video Serving (serve-and-fill)](/web-serving/service-worker#sw-range-video-serving-serve-and-fill).
 
 **MSE feed (SW-less).** Without a controlling SW, the handle drives the
 [Media Source Extensions](https://developer.mozilla.org/en-US/docs/Web/API/Media_Source_Extensions_API)
@@ -47,7 +47,7 @@ browser plays). Force a path only when you need its specific behavior:
   browser streams from the network (still warmed/cached for next time, but no
   cache-served playback). Supply `mimeType` to enable the MSE feed.
 - **Need HLS / DASH segment caching** → that's the adaptive path (hls.js /
-  dash.js on MSE) — see [HLS & DASH Streaming](/docs/video/hls-dash-streaming); the SW
+  dash.js on MSE) — see [HLS & DASH Streaming](/video/hls-dash-streaming); the SW
   path serves progressive files only.
 - **Need in-memory or custom non-persistent storage** → MSE feed; the SW can
   only serve from a persistent adapter it can also open (OPFS, IndexedDB,

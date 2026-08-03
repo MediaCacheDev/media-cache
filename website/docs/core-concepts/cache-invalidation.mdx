@@ -80,10 +80,10 @@ cache — no key bookkeeping.
 
 **Observability:** each invalidation emits a `cacheInvalidated` event (with the
 `mode`), and `clear()` emits `cacheCleared` — subscribe via the
-[Event System](/docs/core-concepts/event-system) to keep UI or state stores in sync.
+[Event System](/core-concepts/event-system) to keep UI or state stores in sync.
 
 For *policy-driven* removal (size budgets, TTL expiry, decay), see
-[Eviction & Expiry](/docs/eviction-cleanup/eviction-expiry) — invalidation and eviction share the
+[Eviction & Expiry](/eviction-cleanup/eviction-expiry) — invalidation and eviction share the
 delete machinery but are triggered differently. To refresh a signed URL rather
 than the cached bytes, nothing is needed — the resolver re-mints automatically
-on expiry or `403` (see [Signed URLs & Custom Cache Keys](/docs/core-concepts/signed-urls-custom-keys)).
+on expiry or `403` (see [Signed URLs & Custom Cache Keys](/core-concepts/signed-urls-custom-keys)).

@@ -70,7 +70,7 @@ To fetch **without** persisting, choose the `network-only` strategy — that is 
 
 ## `pin` vs TTL
 
-`pinned: true` prevents an entry from being evicted by size/policy pressure, but it is **orthogonal to TTL**. A pinned entry can still expire (become stale) based on its TTL — it simply won't be removed to make room for other content. See [Pinned Entries](/docs/eviction-cleanup/pinned-entries).
+`pinned: true` prevents an entry from being evicted by size/policy pressure, but it is **orthogonal to TTL**. A pinned entry can still expire (become stale) based on its TTL — it simply won't be removed to make room for other content. See [Pinned Entries](/eviction-cleanup/pinned-entries).
 
 ## Common pitfalls
 

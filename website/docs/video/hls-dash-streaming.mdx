@@ -9,7 +9,7 @@ MediaCache supports adaptive streaming formats (HLS, DASH) on every platform. On
 
 **One entry per video.** Both the web adapters and the native players store a
 whole video as a **single
-[composite entry](/docs/video/composite-entries-byte-ranges)** keyed by its
+[composite entry](/video/composite-entries-byte-ranges)** keyed by its
 master-manifest URL: the manifest, media playlists, encryption keys, and every
 segment of every variant are **members** under that one parent key. So you can
 `invalidate()` / `invalidateByTag()` / measure / pin / evict a video as one unit,
@@ -297,4 +297,4 @@ const videoReps = dashSession.getVideoRepresentations();
 await dashSession.prefetchSegments(cache, videoReps[0].id, 0, 10);
 ```
 
-For detailed integration examples, see [Third-Party Video Players](/docs/video/third-party-video-players).
+For detailed integration examples, see [Third-Party Video Players](/video/third-party-video-players).

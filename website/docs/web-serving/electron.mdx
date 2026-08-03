@@ -29,7 +29,7 @@ process. Electron's two process types have different capabilities:
 The renderer is a full Chromium browser, so the entire web feature set works
 unchanged: web storage adapters, the Service Worker, MSE streaming, framework
 hooks, blob-URL handles — everything in this README's web sections applies
-as-is (see the [web quick start](/docs/getting-started/quick-start)). Use this when the cache only
+as-is (see the [web quick start](/getting-started/quick-start)). Use this when the cache only
 needs to live while a window is open, or for maximum parity with a web
 deployment.
 
@@ -122,7 +122,7 @@ And playback always happens in the renderer: bridge pre-cached video over IPC,
 a shared `file://` path, or a `protocol.handle` stream handler.
 
 **Minimum versions:** Electron 25+ / Node 18+ (native `fetch`); on older
-runtimes pass a custom [`request` fetcher](/docs/platform-integration/networking-http-adapters).
+runtimes pass a custom [`request` fetcher](/platform-integration/networking-http-adapters).
 
 
 </PlatformSection>

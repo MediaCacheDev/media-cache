@@ -17,7 +17,7 @@ read identically on all of them.
 | `totalBytesDownloaded` / `totalBytesServedFromCache` | Byte counters for network vs cache serving |
 | `bandwidthSaved` / `bandwidthSavedPercent` | Bytes served from cache; share of all bytes served (0–1) |
 | `avgCacheLatencyMs` / `avgNetworkLatencyMs` | Mean serve latency per source |
-| `totalErrors` / `totalRetries` / `failedDownloads` | Failure + [retry](/docs/core-concepts/retry-network-reconnect) counters |
+| `totalErrors` / `totalRetries` / `failedDownloads` | Failure + [retry](/core-concepts/retry-network-reconnect) counters |
 | `activeDownloads` / `queuedDownloads` / `completedDownloads` | Live download-queue gauges |
 
 <PlatformTabs>
@@ -92,8 +92,8 @@ Alongside the snapshot: **`cache.stats()`** answers the storage question
 quota UIs), while metrics answer the behavior question (how well is the cache
 performing). For *push*-style observability — feeding live dashboards, logging
 failures, tracking per-key progress — subscribe to the 18 events in the
-[Event System](/docs/core-concepts/event-system) (`cacheHit`, `cacheMiss`, `downloadFailed`,
+[Event System](/core-concepts/event-system) (`cacheHit`, `cacheMiss`, `downloadFailed`,
 `retryScheduled`, `cacheEvicted`, …) or bind a state adapter
-([Redux / Zustand / MobX / Vuex / Pinia](/docs/core-concepts/event-system#state-adapters-js)) and read the
+([Redux / Zustand / MobX / Vuex / Pinia](/core-concepts/event-system#state-adapters-js)) and read the
 live snapshot from your store. Metrics are in-memory and reset with the
 process; persist them yourself if you need history across launches.

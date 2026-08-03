@@ -7,7 +7,7 @@ sidebar_position: 3
 
 Options accepted by every `cache.get(...)` call, per platform. Every field
 is optional; item-level `retry` sparse-merges per lane onto the cache-level
-policy ([Retry & Network Reconnect](/docs/core-concepts/retry-network-reconnect)).
+policy ([Retry & Network Reconnect](/core-concepts/retry-network-reconnect)).
 
 <PlatformTabs>
 <TabItem value="vanilla" label="Vanilla JS / TypeScript">
@@ -55,7 +55,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
 `cache.get()` returns a `DownloadHandle` — a Promise you can also poll
 synchronously via `handle.src` / `handle.status` / `handle.loading`,
 subscribe to via `handle.onChange()`, or bind directly to a DOM element via
-`handle.bind(imgEl)`. See the [DownloadHandle](/docs/core-concepts/the-handle) section
+`handle.bind(imgEl)`. See the [DownloadHandle](/core-concepts/the-handle) section
 below for the full surface.
 
 </TabItem>
@@ -205,7 +205,7 @@ On the web, the framework hooks append the resolved stamp to the media URL as a
 the fragment only makes the browser's in-memory **decode** cache re-decode the
 same resource (mobile behaves the same — RN's image loader keys on the full URI
 string, while the file path is opened with the fragment stripped). This is what
-lets a `<img>`/`<video>` visibly refresh after [stale-while-revalidate](/docs/core-concepts/cache-strategies)
+lets a `<img>`/`<video>` visibly refresh after [stale-while-revalidate](/core-concepts/cache-strategies)
 lands fresh bytes on the same URL. The fragment never reaches the server (HTTP
 strips fragments before the request goes out, and the Service Worker normalises
 it off before cache lookup), so it is safe alongside `<video>` range requests.

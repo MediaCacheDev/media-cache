@@ -1,7 +1,7 @@
 {
   "$comment": "Maps README.md H2 sections to docs-site pages. Consumed by scripts/sync-docs.mjs. `h2` values must match README headings exactly. Gates become sidebar_custom_props (page-level platform/version gating).",
   "intro": {
-    "slug": "index",
+    "slug": "introduction",
     "title": "Introduction",
     "preamble": true,
     "h2": ["Architecture", "Platforms & Bindings"]
@@ -132,7 +132,7 @@
             "Same-version republish — the dev-loop reality",
             "Re-publishing the C++ core only"
           ],
-          "intro": "The dev loop installs the test apps from **real registries**, not symlinks — Verdaccio for npm, unpub (backed by MongoDB) for pub.dev. These sections cover the local-publish workflow; shipping to public registries lives in [Packaging & Releases](/docs/development/packaging-and-releases)."
+          "intro": "The dev loop installs the test apps from **real registries**, not symlinks — Verdaccio for npm, unpub (backed by MongoDB) for pub.dev. These sections cover the local-publish workflow; shipping to public registries lives in [Packaging & Releases](/development/packaging-and-releases)."
         },
         { "h2": "Packaging & Distribution", "slug": "packaging-and-releases", "title": "Packaging & Releases" },
         { "h2": "Repository Structure", "slug": "repository-structure" }

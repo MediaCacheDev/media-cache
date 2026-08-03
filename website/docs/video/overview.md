@@ -20,11 +20,11 @@ One streaming engine, three moving parts:
 2. **The TeeBuffer keeps the hot zone in RAM.** A small (~2 MB) per-stream
    buffer holds bytes near the playback position, so freshly downloaded data
    reaches the decoder without a disk round-trip. See
-   [TeeBuffer — Zero-Copy Streaming](/docs/video/video-streaming#teebuffer--zero-copy-streaming).
+   [TeeBuffer — Zero-Copy Streaming](/video/video-streaming#teebuffer--zero-copy-streaming).
 3. **Everything lands in the RangeStore.** Sparse byte ranges persist across
    sessions; seeking ahead creates a second range and the ranges merge as the
    gaps fill. See
-   [Composite Entries & Byte-Range Caching](/docs/video/composite-entries-byte-ranges).
+   [Composite Entries & Byte-Range Caching](/video/composite-entries-byte-ranges).
 
 Because the engine caches **byte ranges**, a partially watched video is a
 partially cached video — the second viewing starts instantly and only fetches
@@ -34,24 +34,24 @@ what is still missing.
 
 | Concern | Knob | Where |
 |---|---|---|
-| How much downloads beyond the playhead | `downloadMode: "progressive"` (sliding window) vs `"full"` (grab everything) | [Video Prefetch Strategies](/docs/video/video-prefetch-strategies) |
-| Head-warming before playback | `prefetchSeconds` / `prefetchStream()` | [Video Prefetch Strategies](/docs/video/video-prefetch-strategies) |
-| Adaptive streams | HLS / DASH manifest + segment caching, variant pinning | [HLS & DASH Streaming](/docs/video/hls-dash-streaming) |
-| Storage reclamation | Chunk-level eviction keeps heads, drops tails | [Chunk-Level Video Eviction](/docs/video/chunk-level-video-eviction) |
-| Expiring / signed CDN URLs | Custom cache keys + smart resolve | [Custom Cache Keys & Signed URLs for Streamed Video](/docs/video/video-signed-urls) |
-| Third-party players | Shaka, hls.js, dash.js, Video.js adapters | [Web: Player Adapters](/docs/video/hls-dash-streaming#web-player-adapters) |
+| How much downloads beyond the playhead | `downloadMode: "progressive"` (sliding window) vs `"full"` (grab everything) | [Video Prefetch Strategies](/video/video-prefetch-strategies) |
+| Head-warming before playback | `prefetchSeconds` / `prefetchStream()` | [Video Prefetch Strategies](/video/video-prefetch-strategies) |
+| Adaptive streams | HLS / DASH manifest + segment caching, variant pinning | [HLS & DASH Streaming](/video/hls-dash-streaming) |
+| Storage reclamation | Chunk-level eviction keeps heads, drops tails | [Chunk-Level Video Eviction](/video/chunk-level-video-eviction) |
+| Expiring / signed CDN URLs | Custom cache keys + smart resolve | [Custom Cache Keys & Signed URLs for Streamed Video](/video/video-signed-urls) |
+| Third-party players | Shaka, hls.js, dash.js, Video.js adapters | [Web: Player Adapters](/video/hls-dash-streaming#web-player-adapters) |
 
 ## One engine, every platform
 
 | Platform | Entry point | Player | Details |
 |---|---|---|---|
-| **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` — auto-selected | [Web quick start](/docs/getting-started/quick-start) |
-| **React Native** | `<StreamingVideo>` component | ExoPlayer / AVPlayer native views | [React Native quick start](/docs/getting-started/quick-start) |
-| **Flutter** | `CachedVideoPlayerController` | Forked `video_player` (ExoPlayer / AVPlayer) | [Flutter quick start](/docs/getting-started/quick-start) |
-| **Ionic / Capacitor** | `<media-cache-player>` inline player | Native players over the C++ core | [Ionic quick start](/docs/getting-started/quick-start) |
-| **iOS** | `cache.playerItem(for:)` | AVPlayer | [iOS quick start](/docs/getting-started/quick-start) |
-| **Android** | `cache.dataSourceFactory()` | ExoPlayer | [Android quick start](/docs/getting-started/quick-start) |
-| **C++ / Desktop** | `mc_create_session()` | Any player that reads ranges | [C++ quick start](/docs/getting-started/quick-start) |
+| **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` — auto-selected | [Web quick start](/getting-started/quick-start) |
+| **React Native** | `<StreamingVideo>` component | ExoPlayer / AVPlayer native views | [React Native quick start](/getting-started/quick-start) |
+| **Flutter** | `CachedVideoPlayerController` | Forked `video_player` (ExoPlayer / AVPlayer) | [Flutter quick start](/getting-started/quick-start) |
+| **Ionic / Capacitor** | `<media-cache-player>` inline player | Native players over the C++ core | [Ionic quick start](/getting-started/quick-start) |
+| **iOS** | `cache.playerItem(for:)` | AVPlayer | [iOS quick start](/getting-started/quick-start) |
+| **Android** | `cache.dataSourceFactory()` | ExoPlayer | [Android quick start](/getting-started/quick-start) |
+| **C++ / Desktop** | `mc_create_session()` | Any player that reads ranges | [C++ quick start](/getting-started/quick-start) |
 
 On native platforms the streaming path lives in the shared C++ core, so iOS,
 Android, React Native, Flutter, and desktop all get the identical TeeBuffer /
@@ -60,10 +60,10 @@ MSE and the Service Worker.
 
 ## Where to go next
 
-- New to the engine? Start with [Video Streaming](/docs/video/video-streaming) — the
+- New to the engine? Start with [Video Streaming](/video/video-streaming) — the
   full chapter on how bytes flow.
 - Building a feed or a gallery? Read
-  [Video Prefetch Strategies](/docs/video/video-prefetch-strategies) for the
+  [Video Prefetch Strategies](/video/video-prefetch-strategies) for the
   warm-the-head pattern.
 - Serving HLS or DASH? Go straight to
-  [HLS & DASH Streaming](/docs/video/hls-dash-streaming).
+  [HLS & DASH Streaming](/video/hls-dash-streaming).

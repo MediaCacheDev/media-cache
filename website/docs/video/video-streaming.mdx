@@ -38,7 +38,7 @@ Player reads:
 This optimization is implemented in the shared C++ core, so all platforms (iOS, Android, React Native, desktop) benefit automatically with zero platform-specific code. On JS/Web, an equivalent in-memory buffer is used in the MSE session to avoid IndexedDB round-trips for freshly fetched data.
 
 > Not to be confused with the opt-in
-> [`memoryReadCache`](/docs/web-serving/in-memory-read-cache) config option, which is a
+> [`memoryReadCache`](/web-serving/in-memory-read-cache) config option, which is a
 > **whole-blob** LRU over the storage adapter for repeat reads. The TeeBuffer
 > is always on for streaming and needs no configuration; `memoryReadCache` is
 > off by default and covers the non-streaming read path.
@@ -94,7 +94,7 @@ await handle.prefetched;        // initial head-warm finished (runs in backgroun
   from a volatile/signed URL on **both** paths (`cache.stream({ cacheKey,
   resolveSignedUrl })`), including SW-side resolver tiers and an opt-in
   `postMessage` client round-trip. See
-  [Custom Cache Keys & Signed URLs for Streamed Video](/docs/video/video-signed-urls).
+  [Custom Cache Keys & Signed URLs for Streamed Video](/video/video-signed-urls).
 
 
 </PlatformSection>
@@ -423,7 +423,7 @@ function CustomPlayer({ url }) {
 > **Per-item vs cache-wide.** `prefetchSeconds` / `prefetchBytes` /
 > `fetchAheadSeconds` / `downloadMode` can all be set per-stream (shown above)
 > *or* defaulted once on the cache via
-> [`videoPrefetch`](/docs/video/video-prefetch-strategies) — the per-item value wins, and
+> [`videoPrefetch`](/video/video-prefetch-strategies) — the per-item value wins, and
 > when omitted the stream inherits the cache-level default.
 
 > **React Native has no video hook — use the component.** The RN package

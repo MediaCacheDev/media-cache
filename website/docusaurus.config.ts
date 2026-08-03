@@ -66,7 +66,9 @@ const config: Config = {
       {
         docs: {
           path: "docs",
-          routeBasePath: "docs",
+          // Docs are the site: `/` is the Configurator (docs/configurator.mdx,
+          // slug `/`), and every other page hangs off the root beside it.
+          routeBasePath: "/",
           sidebarPath: "./sidebars.ts",
           editUrl: undefined,
           // ```bash npm2yarn fences (plain bash on GitHub) become synced
@@ -90,7 +92,7 @@ const config: Config = {
       {
         hashed: true,
         indexBlog: false,
-        docsRouteBasePath: ["docs"],
+        docsRouteBasePath: ["/"],
         highlightSearchTermsOnTargetPage: true,
       },
     ],
@@ -101,6 +103,11 @@ const config: Config = {
     colorMode: {
       respectPrefersColorScheme: true,
     },
+    docs: {
+      // The Configurator wants the full width, so the sidebar has to be
+      // something a reader can put away.
+      sidebar: { hideable: true },
+    },
     navbar: {
       title: "MediaCache",
       logo: {
@@ -108,12 +115,10 @@ const config: Config = {
         src: "img/logo.svg",
       },
       items: [
-        {
-          type: "docSidebar",
-          sidebarId: "docs",
-          position: "left",
-          label: "Docs",
-        },
+        // Not a docSidebar item: that links to the sidebar's first entry,
+        // which is now the Configurator the logo already points at.
+        { to: "/introduction", label: "Docs", position: "left" },
+        { to: "/", label: "Configurator", position: "left", activeBaseRegex: "^/$" },
         // Global content-dimension selectors (src/theme/NavbarItem/ComponentTypes.tsx).
         { type: "custom-platformDropdown", position: "right" },
         { type: "custom-versionDropdown", position: "right" },
@@ -130,17 +135,18 @@ const config: Config = {
         {
           title: "Docs",
           items: [
-            { label: "Introduction", to: "/docs/" },
-            { label: "Quick Start", to: "/docs/getting-started/quick-start" },
+            { label: "Configurator", to: "/" },
+            { label: "Introduction", to: "/introduction" },
+            { label: "Quick Start", to: "/getting-started/quick-start" },
           ],
         },
         {
           title: "Platforms",
           items: [
-            { label: "Web / JS", to: "/docs/getting-started/quick-start?platform=react" },
-            { label: "React Native", to: "/docs/getting-started/quick-start?platform=react-native" },
-            { label: "Flutter", to: "/docs/getting-started/quick-start?platform=flutter" },
-            { label: "iOS / Android", to: "/docs/getting-started/quick-start?platform=ios" },
+            { label: "Web / JS", to: "/getting-started/quick-start?platform=react" },
+            { label: "React Native", to: "/getting-started/quick-start?platform=react-native" },
+            { label: "Flutter", to: "/getting-started/quick-start?platform=flutter" },
+            { label: "iOS / Android", to: "/getting-started/quick-start?platform=ios" },
           ],
         },
         {

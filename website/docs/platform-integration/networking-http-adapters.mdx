@@ -13,7 +13,7 @@ point:
 - **C++ core** — the `PlatformHttp` interface: `URLSessionPlatformHttp` on
   iOS/macOS and `OkHttpPlatformHttp` on Android are built into the SDKs
   (streaming delegates, no full-response buffering); desktop hosts provide
-  their own (e.g. cURL). See [PlatformHttp Interface](/docs/advanced/cpp-core-internals#platformhttp-interface).
+  their own (e.g. cURL). See [PlatformHttp Interface](/advanced/cpp-core-internals#platformhttp-interface).
 
 ## Avoid double-caching: disable other caches
 
@@ -59,7 +59,7 @@ library's disk + network layer, so the library's own **disk** cache has to be
 off, or every image is stored twice — once by MediaCache, and again re-encoded
 by the library. Keep its **memory** cache on; that division of labour is the
 whole point of [Third-Party Image Library
-Integration](/docs/platform-integration/third-party-image-libraries).
+Integration](/platform-integration/third-party-image-libraries).
 
 | Library | Disable its disk cache with |
 |---|---|
@@ -82,7 +82,7 @@ Nothing to disable, but worth knowing why: on Android, `MediaCacheDataSource`
 flows through the C++ core — don't additionally wrap it in ExoPlayer's
 `CacheDataSource` / `SimpleCache`. The iOS path is equivalent via
 `AVAssetResourceLoaderDelegate`. See [Native Video Playback — DataSource &
-Resource Loader](/docs/video/native-playback).
+Resource Loader](/video/native-playback).
 
 The rest of this section covers the JS core's `request` fetcher.
 
@@ -170,7 +170,7 @@ const cache = createMediaCache({
 ```
 
 ky returns a standard `Response` — no wrapping needed. If you use both ky's
-retry and MediaCache's [retry](/docs/core-concepts/retry-network-reconnect), disable one to
+retry and MediaCache's [retry](/core-concepts/retry-network-reconnect), disable one to
 avoid double-retrying.
 
 
@@ -243,7 +243,7 @@ const media = await cache.get(url, {
 
 Two things to know before you rely on either. A credential passed as a header is
 persisted with the entry so it can be replayed on revalidation — see
-[Signed URLs](/docs/core-concepts/signed-urls-custom-keys) for the alternative when you would
+[Signed URLs](/core-concepts/signed-urls-custom-keys) for the alternative when you would
 rather not store one. And cookies play no part in the cache key: an asset cached
 while one user's session was active is served to the next user from cache without
 a request. If entries are per-user, put the identity in the key with `cacheKey`.
@@ -373,5 +373,5 @@ const cache = createMediaCache({
 4. **Return raw binary** — the body must be the raw bytes
    (`responseType: "arraybuffer"` on axios and friends), never parsed JSON.
 5. **Return non-ok `Response`s, don't throw** — MediaCache needs the status
-   code for its [retry](/docs/core-concepts/retry-network-reconnect) and error handling; only
+   code for its [retry](/core-concepts/retry-network-reconnect) and error handling; only
    transport-level failures should reject.

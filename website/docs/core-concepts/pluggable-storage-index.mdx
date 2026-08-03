@@ -29,12 +29,12 @@ const cache = await createMediaCache({
 | Adapter | Import | Durable | Video / large media | Service Worker serving | Browser support | Best for |
 | --- | --- | --- | --- | --- | --- | --- |
 | `IndexedDBStorageAdapter` *(default)* | `media-cache/web` | Yes | OK — transaction + structured-clone overhead on big blobs | Via the generic `storage` option or `RangeStore` serve-and-fill | Universal | All-round default: images, API responses, moderate media |
-| `CacheApiStorageAdapter` | `media-cache/web` | Yes | Good — HTTP-native `Response` storage, range responses out of the box | **Zero-copy** — the SW fetch handler reads the *same bucket* via `caches.match()` with the shared `keyToUrl` (no duplication) | Universal (browsers + service workers) | Apps running the [Service Worker](/docs/web-serving/service-worker); request/response-shaped caching |
+| `CacheApiStorageAdapter` | `media-cache/web` | Yes | Good — HTTP-native `Response` storage, range responses out of the box | **Zero-copy** — the SW fetch handler reads the *same bucket* via `caches.match()` with the shared `keyToUrl` (no duplication) | Universal (browsers + service workers) | Apps running the [Service Worker](/web-serving/service-worker); request/response-shaped caching |
 | `OPFSStorageAdapter` | `media-cache/web` | Yes | **Best** — near-direct disk I/O, bypasses IDB transaction overhead | Via `RangeStore` serve-and-fill (`rangeStorage.adapter`) | Chrome 102+, Firefox 111+, Safari 15.2+ | Large media, MSE streaming, predictable quotas |
 | `MemoryStorageAdapter` | `media-cache` | No — volatile | Fine (RAM-bound) | — | Universal | Tests, ephemeral caches, SSR |
 | `FilesystemStorageAdapter` | `media-cache/node` | Yes | **Best** — plain files on disk | n/a (no SW in Node) | Node.js / Electron main process | Electron main, Node servers, CLI tools |
 
-**Which to pick:** `CacheApiStorageAdapter` is the recommended default when you use the optional Service Worker — it's durable, supports HTTP range responses out of the box, and the SW serves it zero-copy. For large video libraries or predictable quota behavior use `OPFSStorageAdapter`. `IndexedDBStorageAdapter` is the safe universal default when neither applies, and `MemoryStorageAdapter` (root export) covers tests and in-memory scenarios. On-disk/key layout is configurable per adapter (`mirror` / `flat` / `hashed`) — see [Storage Layout & Filenaming](/docs/storage/storage-layout-filenaming).
+**Which to pick:** `CacheApiStorageAdapter` is the recommended default when you use the optional Service Worker — it's durable, supports HTTP range responses out of the box, and the SW serves it zero-copy. For large video libraries or predictable quota behavior use `OPFSStorageAdapter`. `IndexedDBStorageAdapter` is the safe universal default when neither applies, and `MemoryStorageAdapter` (root export) covers tests and in-memory scenarios. On-disk/key layout is configurable per adapter (`mirror` / `flat` / `hashed`) — see [Storage Layout & Filenaming](/storage/storage-layout-filenaming).
 
 ## Web index adapters — comparison
 
@@ -49,16 +49,16 @@ The index is always held in memory as a `Map` (O(1) hot-path lookups); the adapt
 | `MemoryIndexAdapter` | `media-cache` | 0 | Non-persistent; tests / ephemeral caches. |
 | `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index — the default. |
 
-Why tiers matter: a 1000-segment video that would rewrite the whole index on every segment at the blob tier writes **one record** (tier 1) or **one chunk row** (tier 2) per segment instead. Full detail — tier semantics, persistence cadence (`indexPersistence`), cross-realm coherence, query pushdown, and the custom-adapter tutorial — lives in [The Metadata Index](/docs/storage/metadata-index).
+Why tiers matter: a 1000-segment video that would rewrite the whole index on every segment at the blob tier writes **one record** (tier 1) or **one chunk row** (tier 2) per segment instead. Full detail — tier semantics, persistence cadence (`indexPersistence`), cross-realm coherence, query pushdown, and the custom-adapter tutorial — lives in [The Metadata Index](/storage/metadata-index).
 
 ## Native (C++ core) backends
 
-On iOS / Android / desktop both surfaces live in the C++ core and are **swappable by registered type name** — the built-in filesystem storage and granular per-entry JSON index need no configuration, an example **SQLite** backend (single-file storage + tier-3 queryable index) compiles into your app from `tester-plugins/`, and user-authored C++ `IStorageAdapter` / `IIndexAdapter` implementations register the same way. See [Native pluggable backends (C++)](/docs/storage/metadata-index#native-pluggable-backends-c--swappable-storage--index).
+On iOS / Android / desktop both surfaces live in the C++ core and are **swappable by registered type name** — the built-in filesystem storage and granular per-entry JSON index need no configuration, an example **SQLite** backend (single-file storage + tier-3 queryable index) compiles into your app from `tester-plugins/`, and user-authored C++ `IStorageAdapter` / `IIndexAdapter` implementations register the same way. See [Native pluggable backends (C++)](/storage/metadata-index#native-pluggable-backends-c--swappable-storage--index).
 
 ## Custom adapters
 
-- **`StorageAdapter`** (data plane): implement `read` / `write` / `delete` / `exists` (+ optional range reads) — back it with a remote API, an encrypted store, anything. The [Electron main-process example](/docs/getting-started/quick-start) is just the filesystem adapter.
-- **`IndexAdapter`** (metadata): implement the tier-0 blob methods and you're done — declare `granularEntries` / `granularChunks` / `query` capabilities only if your backend can honor them, and the core unlocks the corresponding fast paths. Tutorial: [Writing a custom index adapter](/docs/storage/metadata-index#writing-a-custom-index-adapter).
+- **`StorageAdapter`** (data plane): implement `read` / `write` / `delete` / `exists` (+ optional range reads) — back it with a remote API, an encrypted store, anything. The [Electron main-process example](/getting-started/quick-start) is just the filesystem adapter.
+- **`IndexAdapter`** (metadata): implement the tier-0 blob methods and you're done — declare `granularEntries` / `granularChunks` / `query` capabilities only if your backend can honor them, and the core unlocks the corresponding fast paths. Tutorial: [Writing a custom index adapter](/storage/metadata-index#writing-a-custom-index-adapter).
 
 <PlatformSection platforms="ionic">
 
@@ -84,7 +84,7 @@ const { cacheId } = await MediaCache.create({
 });
 ```
 
-All built-in web adapters (IndexedDB, Cache API, OPFS, in-memory) work here, and you can implement the `StorageAdapter` interface for a custom backend — see the full comparison in [Pluggable Storage & Index](/docs/core-concepts/pluggable-storage-index).
+All built-in web adapters (IndexedDB, Cache API, OPFS, in-memory) work here, and you can implement the `StorageAdapter` interface for a custom backend — see the full comparison in [Pluggable Storage & Index](/core-concepts/pluggable-storage-index).
 
 
 </PlatformSection>

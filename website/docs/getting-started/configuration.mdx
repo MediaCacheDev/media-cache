@@ -169,7 +169,7 @@ names on both sides.
 
 A complete `createReactNativeCache` setup wires all three platform factories
 — only the factory matching the current runtime is invoked (details in the
-[React Native quick start](/docs/getting-started/quick-start)):
+[React Native quick start](/getting-started/quick-start)):
 
 ```tsx
 import { createReactNativeCache } from "media-cache/react-native"
@@ -311,7 +311,7 @@ const backend = createNativeBackend({
 
 The web factory takes the same fields as `createMediaCache(...)` — every
 knob from the [Vanilla JS configuration
-surface](/docs/getting-started/configuration) applies — plus
+surface](/getting-started/configuration) applies — plus
 a **required** `storage` adapter. Web-only knobs (`request`, `headers`,
 `credentials`, `serviceWorker`, eviction-policy *instances*) work here and
 are simply not part of the native shape:
@@ -553,14 +553,14 @@ const { cacheId } = await MediaCache.create({
 |-------|------|---------|-----------|-------------|
 | `name` | `string` | `'mediacache'` | All | Cache directory name |
 | `basePath` | `string` | — | Native | Full path override (ignores `name`) |
-| `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | All | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](/docs/storage/storage-layout-filenaming). |
+| `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | All | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](/storage/storage-layout-filenaming). |
 | `defaultNaming` | `'original' \| 'uuid' \| 'custom'` | `'original'` | All | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension; `custom` defers entirely to per-call `options.filename`. Per-call `options.naming` overrides this. |
 | `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
 | `defaultTTL` | `number` | — | All | Default TTL in **seconds**. Omitted = honour server `Cache-Control` / `Expires` headers; `0` = always revalidate; `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. |
-| `cookies` | `boolean` | `true` | Native | Attach the app's cookie store to cache requests. See [Cookies and sessions](/docs/platform-integration/networking-http-adapters#cookies-and-sessions). |
+| `cookies` | `boolean` | `true` | Native | Attach the app's cookie store to cache requests. See [Cookies and sessions](/platform-integration/networking-http-adapters#cookies-and-sessions). |
 | `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
-| `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | All | Minimum severity to emit. See [Logging & Error Handling](/docs/core-concepts/logging-error-handling). |
+| `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | All | Minimum severity to emit. See [Logging & Error Handling](/core-concepts/logging-error-handling). |
 | `logger` | `Logger` | console sink | All | Where records go — one `log(level, event, context)` method |
 | `forwardTrace` | `boolean` | `false` | All | Let `trace` records from the native core cross into `logger` |
 | `redactUrls` | `boolean` | `true` | All | Strip query strings and credentials from logged URLs |
@@ -568,8 +568,8 @@ const { cacheId } = await MediaCache.create({
 | `decayHalfLifeMs` | `number` | `604800000` | All | Decay half-life (7 days) |
 | `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
 | `ageWeight` | `number` | `0` | All | Age influence on decay scoring |
-| `retry` | `RetryConfig` | see §Retry | All | Two-lane retry policy (`transport` + `http` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](/docs/core-concepts/retry-network-reconnect). |
-| `cookies` | `boolean` | `true` | iOS / Android | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. See [Cookies and sessions](/docs/platform-integration/networking-http-adapters#cookies-and-sessions). |
+| `retry` | `RetryConfig` | see §Retry | All | Two-lane retry policy (`transport` + `http` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](/core-concepts/retry-network-reconnect). |
+| `cookies` | `boolean` | `true` | iOS / Android | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. See [Cookies and sessions](/platform-integration/networking-http-adapters#cookies-and-sessions). |
 | `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
 | `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
 | `web.evictionPolicy` | `string \| WebEvictionPolicy` | — | Web | Object-style eviction (web only) |
@@ -755,7 +755,7 @@ Each `createNativeBackend()` (or `MediaCache.create()`) call creates a separate 
 | `basePath` | `string` | — | Full path override (ignores `location`+`name`) |
 | `maxSizeBytes` | `number` | `500MB` | Maximum cache size in bytes |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
-| `defaultTTL` | `number \| undefined` | `undefined` | Default entry TTL in seconds. `undefined` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](/docs/core-concepts/ttl-and-cache-headers). |
+| `defaultTTL` | `number \| undefined` | `undefined` | Default entry TTL in seconds. `undefined` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](/core-concepts/ttl-and-cache-headers). |
 | `maxConcurrentDownloads` | `number` | `0` | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Minimum severity to emit, on both sides of the bridge |
 | `logger` | `Logger` | console sink | Receives the JS records *and* the native ones forwarded across the bridge |

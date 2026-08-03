@@ -9,7 +9,7 @@ The core is a standalone C++17 library with no platform dependencies — the
 same binary logic runs on iOS, Android, macOS, Linux, and Windows, and backs
 every native SDK (Swift, Kotlin, React Native, Flutter, Capacitor). Hosts talk
 to it through a stable **C ABI** (`mc_*` functions — see
-[C API Reference](/docs/reference/c-api-reference)); platform specifics (HTTP, connectivity)
+[C API Reference](/reference/c-api-reference)); platform specifics (HTTP, connectivity)
 are injected through narrow interfaces rather than compiled in.
 
 **How a streamed read flows through the core:** a player asks the
@@ -24,7 +24,7 @@ It provides:
 
 - **RangeStore** — Sparse byte-range storage with mmap-backed I/O. Writes stream directly to disk; reads are zero-copy via memory mapping.
 - **DownloadManager** — Priority queue with configurable concurrency. Streams HTTP response bodies chunk-by-chunk to the RangeStore without buffering the full response.
-- **TeeBuffer** — Per-key in-memory buffer (~2 MB) that holds recently-arrived network data near the active playback position. Eliminates the disk round-trip for fresh data — the player reads directly from memory while the same bytes are persisted to disk in parallel. See [TeeBuffer](/docs/video/video-streaming#teebuffer--zero-copy-streaming).
+- **TeeBuffer** — Per-key in-memory buffer (~2 MB) that holds recently-arrived network data near the active playback position. Eliminates the disk round-trip for fresh data — the player reads directly from memory while the same bytes are persisted to disk in parallel. See [TeeBuffer](/video/video-streaming#teebuffer--zero-copy-streaming).
 - **BlockingReader** — Condition-variable-based reader that blocks until a requested byte range is available. Checks the TeeBuffer first (in-memory, no I/O) before falling back to the RangeStore (mmap from disk). Wakes immediately when new data arrives.
 - **StreamingSession** — Manages a single asset's download state, tracks total size, supports range requests and MP4 layout probing.
 - **StrategyEngine** — Implements cache-first, network-first, stale-while-revalidate, cache-only, and network-only strategies.
@@ -123,4 +123,4 @@ The core defines a `PlatformHttp` abstract class. Each platform provides an impl
 
 All native implementations use streaming delegates (`NSURLSessionDataDelegate` / OkHttp streaming body) to forward chunks directly to the C++ `onChunk` callback without buffering the full response in memory. Flutter and React Native both use these same implementations via their respective native SDK dependencies (`media-cache` and `MediaCacheKit`).
 
-If you write your own `PlatformHttp`, disable that client's response cache — see [Avoid double-caching: disable other caches](/docs/platform-integration/networking-http-adapters#avoid-double-caching-disable-other-caches).
+If you write your own `PlatformHttp`, disable that client's response cache — see [Avoid double-caching: disable other caches](/platform-integration/networking-http-adapters#avoid-double-caching-disable-other-caches).

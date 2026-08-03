@@ -41,7 +41,7 @@ never for composite videos or backends whose bytes it can't cheaply verify, so i
   layout reclaims data directories owned by no live entry (even non-empty ones);
   other layouts fall back to a conservative empty-dir sweep.
 
-Drive it automatically via the [`sync` config](/docs/getting-started/configuration)
+Drive it automatically via the [`sync` config](/getting-started/configuration)
 (`onStartup`, `periodic` + `intervalMs`, `removeOrphanedFiles`) — both wired
 natively — or call `cache.sync()` on demand. It emits `cacheSyncOrphaned` per orphan and
 `cacheSyncCompleted` when done.

@@ -20,7 +20,7 @@ What keeps instances apart is **identity**, and it differs by core:
 - **JS core** — the `name` field. It namespaces both the on-disk bytes and
   the index inside the storage adapter (two caches can even share one
   adapter — see [Multi-cache naming — index + data
-  isolation](/docs/storage/metadata-index#multi-cache-naming--index--data-isolation)). Creating a second
+  isolation](/storage/metadata-index#multi-cache-naming--index--data-isolation)). Creating a second
   *live* cache with a name already in use throws — call `destroy()` first
   (see [Hot reload during development](#hot-reload-during-development)).
 - **C++ core** — the resolved directory: `basePath`, or the `location` +
@@ -218,13 +218,13 @@ Platform notes:
 
 - **Web with a Service Worker** — one SW serves any number of instances; the
   URL prefix routes each request to the right cache. See [Multiple Cache
-  Instances (SW Routing)](/docs/web-serving/service-worker#multiple-cache-instances-sw-routing).
+  Instances (SW Routing)](/web-serving/service-worker#multiple-cache-instances-sw-routing).
 - **Android WorkManager / iOS `BGProcessingTask` sweeps** register per cache —
   each instance sweeps and reacts to [storage
-  pressure](/docs/eviction-cleanup/storage-pressure-eviction) independently.
+  pressure](/eviction-cleanup/storage-pressure-eviction) independently.
 - **`indexCoherence.shared` is the opposite feature** — several *realms*
   (tabs, SW, workers) sharing **one** cache, not one app holding several. See
-  [Cross-realm coherence](/docs/storage/metadata-index#cross-realm-coherence--indexcoherence).
+  [Cross-realm coherence](/storage/metadata-index#cross-realm-coherence--indexcoherence).
 
 <PlatformSection platforms="react preact vue solid react-native">
 

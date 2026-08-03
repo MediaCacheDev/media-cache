@@ -256,8 +256,8 @@ import type { StorageLayout } from "media-cache";
 
 On the native core (iOS / Android / desktop) **both** persistence surfaces are
 host-swappable, selected **by type name** with an optional **scalar config map**
-— exactly the mechanism used for [custom C++ eviction policies](/docs/eviction-cleanup/eviction-expiry#custom-c-eviction-policies-ios--android)
-and [native cache plugins](/docs/advanced/cache-plugins#native-c-plugins). The default is the filesystem
+— exactly the mechanism used for [custom C++ eviction policies](/eviction-cleanup/eviction-expiry#custom-c-eviction-policies-ios--android)
+and [native cache plugins](/advanced/cache-plugins#native-c-plugins). The default is the filesystem
 backend (zero config, unchanged behaviour); you opt into another by naming it:
 
 | Field | Selects | Config map |
@@ -433,7 +433,7 @@ plugin — the factory's `__attribute__((constructor))` runs when the binary loa
 | --- | --- |
 | **RN / Flutter / Capacitor — Android** | app-level `CMakeLists.txt` builds `libapp_adapters.so`, links the prebuilt `mediacache_jni`; `System.loadLibrary` at startup runs the constructor. |
 | **RN / Flutter / Capacitor — iOS** | add the `.cpp` to the app's Xcode target; it sees the `mediacache/` headers via the Pod / xcframework. |
-| **Native Swift / Kotlin app** | same as the [custom C++ eviction setup](/docs/eviction-cleanup/eviction-expiry#custom-c-eviction-policies-ios--android) — Xcode target / `externalNativeBuild`. |
+| **Native Swift / Kotlin app** | same as the [custom C++ eviction setup](/eviction-cleanup/eviction-expiry#custom-c-eviction-policies-ios--android) — Xcode target / `externalNativeBuild`. |
 
 > Register **before** the cache is created. `__attribute__((constructor))` covers
 > this once the library is loaded; on Android make sure the app's adapter `.so` is

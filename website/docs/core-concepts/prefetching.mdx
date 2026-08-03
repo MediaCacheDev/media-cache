@@ -13,7 +13,7 @@ network round-trip. MediaCache has **two distinct prefetch surfaces**; pick by
 | You want to warm… | Use | Section |
 |---|---|---|
 | **Whole files, in a batch** (app shell, image lists, API payloads, offline seeding) | `cache.prefetch(...)` | this section |
-| **The head of one streaming video** (feed autoplay, tap-to-play) | `prefetchStream(...)` / `stream({ prefetchBytes })` | [Video Prefetch Strategies](/docs/video/video-prefetch-strategies) |
+| **The head of one streaming video** (feed autoplay, tap-to-play) | `prefetchStream(...)` / `stream({ prefetchBytes })` | [Video Prefetch Strategies](/video/video-prefetch-strategies) |
 
 Both are **low-priority, fire-and-forget, and idempotent** — they never block a
 foreground `get()`, never reject on a single bad URL, and skip anything already
@@ -22,7 +22,7 @@ fresh in the cache.
 ## `cache.prefetch(...)` — batch file warm
 
 `prefetch` warms **N whole files** through the same strategy-aware, deduplicated,
-retry-backed path as `get()`, but at [`DownloadPriority.low`](/docs/getting-started/per-request-options)
+retry-backed path as `get()`, but at [`DownloadPriority.low`](/getting-started/per-request-options)
 by default. It returns once the batch is *dispatched* (`void` / resolved
 `Promise`); individual URL failures are swallowed. Re-prefetching a fresh entry
 is a **no-op**.
@@ -130,6 +130,6 @@ Whole-file `prefetch` is the wrong tool for a large streaming video — you rare
 want the entire file, just enough of the **head** for playback to start
 instantly. That is a streaming concern with its own verb, `prefetchStream(...)`
 (and the `prefetchBytes` / `prefetchSeconds` session options), covered in
-[Video Prefetch Strategies](/docs/video/video-prefetch-strategies). It registers a
+[Video Prefetch Strategies](/video/video-prefetch-strategies). It registers a
 first-class cache entry, warms only the head, and releases the session — so a
 later player for the same key resumes from cache instantly.

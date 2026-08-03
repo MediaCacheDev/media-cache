@@ -14,7 +14,7 @@ import {
   buildDefaultNumbers,
   generateCode,
   type ConfigTemplate,
-} from "../src/pages/Configurator.js";
+} from "../src/components/configurator/Configurator.js";
 
 function ctxFor(t: ConfigTemplate) {
   return {
