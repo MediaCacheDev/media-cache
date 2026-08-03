@@ -13,7 +13,7 @@ Provides a unified TypeScript API that works across **Web**, **Android**, and **
 ## Install
 
 ```bash
-npm install media-cache-capacitor
+npm install media-cache media-cache-capacitor
 npx cap sync
 ```
 

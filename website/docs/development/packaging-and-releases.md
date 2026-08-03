@@ -29,8 +29,8 @@ At ship time, the same artifacts are pushed to public registries:
 | SDK | Public registry | Consumer-facing install |
 |-----|-----------------|-------------------------|
 | `media-cache` (JS core) | npm | `npm install media-cache` |
-| `media-cache-react-native` | npm + CocoaPods Trunk (iOS source-form podspec references `CMediaCache` + `MediaCacheKit`) + Maven Central (transitive `media-cache-android`) | `npm install media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively |
-| `media-cache-capacitor` | npm + CocoaPods Trunk + Maven Central | `npm install media-cache-capacitor && npx cap sync` |
+| `media-cache-react-native` | npm + CocoaPods Trunk (iOS source-form podspec references `CMediaCache` + `MediaCacheKit`) + Maven Central (transitive `media-cache-android`) | `npm install media-cache media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively |
+| `media-cache-capacitor` | npm + CocoaPods Trunk + Maven Central | `npm install media-cache media-cache-capacitor && npx cap sync` |
 | `media_cache` | pub.dev (metadata + iOS podspec embedded) + Maven Central (transitive) | `flutter pub add media_cache` |
 | `media_cache_video_player` (federated) | pub.dev — app-facing API + 2 implementation packages (`_android` + `_avfoundation`) | `flutter pub add media_cache_video_player` (impls pulled in transitively) |
 | `media-cache-android` | Maven Central (`dev.mediacache:media-cache`) | `implementation 'dev.mediacache:media-cache:<v>'` |

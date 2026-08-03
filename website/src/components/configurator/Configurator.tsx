@@ -5626,7 +5626,13 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`
       : undefined;
     return {
-      install: `npm install media-cache-capacitor${customLoggerOn(ctx) ? " pino" : ""}`,
+      // `media-cache` is a required peer of `media-cache-capacitor` (the web
+      // adapter imports the JS core lazily), so the app installs both - the
+      // same shape as the React Native line above. `cap sync` is what copies
+      // the plugin's native halves into the iOS / Android projects, so the
+      // snippet is only copy-paste complete with it.
+      install: `npm install media-cache media-cache-capacitor${customLoggerOn(ctx) ? " pino" : ""}
+npx cap sync`,
       // The Capacitor binding follows the plugin convention: every
       // method returns a Promise. Cache instances are created via
       // `MediaCache.create({ config })` and routed by `cacheId`. On
