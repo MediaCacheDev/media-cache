@@ -32,6 +32,12 @@ html.docs-doc-id-configurator main {
 html.docs-doc-id-configurator main > .container {
   max-width: none;
   height: 100%;
+  /* Horizontal only - the vertical padding is !important inside a layer and
+     is dealt with on .cfg-page below. Dropping it leaves every horizontal
+     measure on the page under one variable rather than two that have to be
+     kept in step. */
+  padding-left: 0;
+  padding-right: 0;
 }
 
 /* Every wrapper between the container and the panes, or the chain of
@@ -101,6 +107,13 @@ html.docs-doc-id-configurator .footer {
   --shadow: var(--ifm-global-shadow-lw);
   --shadow-lg: var(--ifm-global-shadow-md);
   --font-mono: var(--ifm-font-family-monospace);
+
+  /* The one horizontal measure in the layout. Every edge is this far from
+     whatever is beside it: the sidebar and the selections, the selections and
+     the divider, the divider and the code, the code and the window. The
+     divider's column is two of them, with the line down the middle, which is
+     what makes the two sides of it match. */
+  --cfg-gutter: 16px;
 }
 
 [data-theme="dark"] .cfg-page {
@@ -117,7 +130,7 @@ html.docs-doc-id-configurator .footer {
      is cancelled with margins and paid back in height instead. */
   margin: -1rem auto -2rem;
   height: calc(100% + 3rem);
-  padding: 12px 16px;
+  padding: 12px var(--cfg-gutter);
 }
 
 .cfg-header {
@@ -140,24 +153,38 @@ html.docs-doc-id-configurator .footer {
 /* ── Two-column layout ────────────────────────────────────────── */
 .cfg-layout {
   display: grid;
-  /* The code column width is user-resizable via the divider between the
-     columns (`--cfg-code-w` is set inline from React state). The 12px gap
-     on either side of the 9px divider adds up to roughly the old 32px
-     gutter. */
-  grid-template-columns: 1fr auto var(--cfg-code-w, 420px);
-  gap: 12px;
-  /* Grid fills the configurator page (which already accounts for the
-     `.main-content` padding). Each column gets its own internal scroll
-     container so no outer page scroll is needed. */
+  /* Three tracks: selections, divider, code. The code width is
+     user-resizable (`--cfg-code-w` is set inline from React state). The
+     divider's track carries the whole space between the panes - no grid gap -
+     so the line down its middle has exactly one gutter on either side. */
+  grid-template-columns: 1fr calc(2 * var(--cfg-gutter)) var(--cfg-code-w, 420px);
+  gap: 0;
+  /* Grid fills the configurator page. Each column gets its own internal
+     scroll container so no outer page scroll is needed. */
   height: 100%;
   min-height: 400px;
 }
 
-/* Draggable divider between the pickers and the code panel. The visible
-   line is thinner than the 9px hit target; it widens and takes the accent
-   colour on hover / while dragging. */
+/* Placed explicitly rather than left to auto-placement: parking a pane hides
+   it, and a hidden grid item stops being one, which would slide the two
+   survivors into the wrong tracks - it is how the code pane ended up in the
+   middle track, sized to its content, with the 1fr track empty beside it. */
+.cfg-pickers {
+  grid-column: 1;
+}
+
 .cfg-resizer {
-  width: 9px;
+  grid-column: 2;
+}
+
+.cfg-code-panel {
+  grid-column: 3;
+}
+
+/* Draggable divider between the panes. The hit target is the full width of
+   its track; the line down the middle is a hairline that widens and takes
+   the accent colour on hover / while dragging. */
+.cfg-resizer {
   align-self: stretch;
   position: relative;
   cursor: col-resize;
@@ -188,7 +215,9 @@ html.docs-doc-id-configurator .footer {
   flex-direction: column;
   gap: 16px;
   overflow-y: auto;
-  padding-right: 8px;
+  /* No padding-right: it would sit inside the column and push the cards a
+     further 8px off the divider, so one side of the line read wider than the
+     other. The scrollbar is a thin overlay and rides the column edge. */
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
@@ -234,7 +263,6 @@ html.docs-doc-id-configurator .footer {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-right: 4px;
 }
 
 .cfg-code-title {
@@ -247,10 +275,10 @@ html.docs-doc-id-configurator .footer {
 }
 
 /* Sticks to the top of the right column while the code blocks below
-   scroll. Uses a solid background + bottom border so the snippet text
-   that scrolls underneath doesn't bleed through. The negative top + a
-   matching padding-top compensate for the parent's `gap: 12px` so the
-   sticky surface lines up flush with the code-panel edge. */
+   scroll. The solid background is what keeps the snippet text that scrolls
+   underneath from bleeding through. The negative top + a matching padding-top
+   compensate for the parent's `gap: 12px` so the sticky surface lines up
+   flush with the code-panel edge. */
 .cfg-code-title-row {
   position: sticky;
   top: 0;
@@ -260,10 +288,8 @@ html.docs-doc-id-configurator .footer {
   justify-content: space-between;
   gap: 12px;
   margin: -8px 0 0 0;
-  padding: 12px 4px 8px 0;
+  padding: 12px 0 8px;
   background: var(--bg, #ffffff);
-  border-bottom: 1px solid var(--border);
-  backdrop-filter: saturate(140%);
 }
 
 .cfg-code-title-row .cfg-code-title {
@@ -1591,16 +1617,30 @@ html.docs-doc-id-configurator .footer {
 
 /* ── Pane states ──────────────────────────────────────────────────
    Wide screens keep both columns and the draggable divider. Dragging the
-   divider hard against an edge parks it there: the grid keeps its three
-   tracks so nothing reflows, and the parked column simply loses its width.
-   The tab (below) is the way back. */
+   divider hard against an edge parks it there: the surviving pane takes the
+   whole width, and the divider stays behind as the handle that brings the
+   other one back (so does the tab, below).
+
+   The page's padding on the parked side is dropped so the divider lands one
+   gutter from the window rather than two - the line keeps a gutter on either
+   side of it in every state, which is the whole point of its track being two
+   gutters wide. That only holds where there is a divider to make room for:
+   narrow layouts have none, so they keep their padding on both sides. */
+
+.cfg-page[data-narrow="false"][data-pane-mode="pickers-only"] {
+  padding-right: 0;
+}
 
 .cfg-page[data-pane-mode="pickers-only"] .cfg-layout {
-  grid-template-columns: 1fr auto 0;
+  grid-template-columns: 1fr calc(2 * var(--cfg-gutter)) 0;
+}
+
+.cfg-page[data-narrow="false"][data-pane-mode="code-only"] {
+  padding-left: 0;
 }
 
 .cfg-page[data-pane-mode="code-only"] .cfg-layout {
-  grid-template-columns: 0 auto 1fr;
+  grid-template-columns: 0 calc(2 * var(--cfg-gutter)) 1fr;
 }
 
 .cfg-page[data-pane-mode="pickers-only"] .cfg-code-panel,

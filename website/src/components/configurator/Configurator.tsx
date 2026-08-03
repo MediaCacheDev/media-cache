@@ -8678,7 +8678,7 @@ export function ConfiguratorPage() {
         <div className="cfg-code-panel">
           <div className="cfg-code-sticky">
             <div className="cfg-code-title-row">
-              <div className="cfg-code-title">Generated Code</div>
+              <div className="cfg-code-title">Code</div>
               <div
                 className="cfg-code-mode"
                 role="tablist"

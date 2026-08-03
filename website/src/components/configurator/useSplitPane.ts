@@ -37,8 +37,12 @@ export const CODE_PANEL_MAX_W = 620;
  * numeric fields still lay out.
  */
 export const PICKERS_MIN_W = 340;
-/** Gap between the divider centre and the code column's left edge. */
-export const CODE_PANEL_GUTTER = 12;
+/**
+ * Distance from the divider's line to the code column's left edge - half of
+ * the divider's track, and the same gutter every other edge in the layout
+ * keeps (`--cfg-gutter` in configurator.css).
+ */
+export const CODE_PANEL_GUTTER = 16;
 /**
  * How far past a pane's minimum the drag has to go before that pane is parked
  * rather than clamped. Wide enough that you cannot collapse a pane by
