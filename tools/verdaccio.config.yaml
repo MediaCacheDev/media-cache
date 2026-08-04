@@ -1,11 +1,11 @@
 # Verdaccio config — local npm registry for media-cache dev workflow.
 #
-# Used exclusively by `make publish-local-npm` (publish) and the test
-# apps' `.npmrc` (resolve). The registry binds to localhost only, has
-# no auth requirement (anonymous publish + read), and uses an
-# in-repo-relative storage path so `make clean-local-registries`
-# can wipe it without affecting any other Verdaccio instance the
-# user might run.
+# Used by `make publish-local-npm` (publish) and the test apps' `.npmrc`
+# (resolve), and it is fine to host unrelated packages here too. Reads are
+# anonymous; publishing is anonymous for our three packages and requires a
+# login for anything else. Storage is an in-repo-relative path, so
+# `make clean-local-registries` can remove our packages from it without
+# touching another Verdaccio instance — or the rest of this one.
 #
 # Verdaccio docs: https://verdaccio.org/docs/configuration
 
@@ -40,8 +40,9 @@ auth:
     # (no `max_users` line) allows up to 1000 signups, which is
     # plenty for a dev registry that needs exactly one user.
     #
-    # The package-level `publish/unpublish: $all` rules below are
-    # what actually grant the token-bearer publish/unpublish rights.
+    # A token from that signup is what satisfies `$authenticated` in the
+    # catch-all package rules below, so it is also what you would use to
+    # publish a package of your own here.
 
 # Upstream — proxies any package NOT in our local store to npmjs.org.
 # This is the trick that makes `npm install` in a test app "just work":
@@ -58,9 +59,13 @@ uplinks:
     fail_timeout: 5m
 
 packages:
-  # Our packages — local-only, no upstream lookup. Anonymous read +
-  # publish allowed. The `unpublish: $anonymous` opens up
-  # `npm unpublish` so test scripts can clean up cleanly.
+  # Our packages — local-only, no upstream lookup. Anonymous read, publish
+  # and unpublish, so that the force-republish step in
+  # `scripts/publish_local_npm.sh` works even when no token has been
+  # provisioned (a Verdaccio started by hand rather than by
+  # `make verdaccio-start` has no `.npmrc` beside it). These three names are
+  # rebuilt from source by `make publish-local-npm`, so nothing here is worth
+  # protecting; the catch-all rules at the bottom are the ones that matter.
   'media-cache':
     access: $all
     publish: $all
@@ -80,16 +85,31 @@ packages:
     publish: $all
     unpublish: $all
 
+  # Everything else: anonymous *read*, because that is what makes a test
+  # app's `npm install` work against this registry, but authenticated
+  # publish and unpublish.
+  #
+  # These two rules used to say `$all` for all three verbs, which meant any
+  # process that could reach the port — and the registry listens on 0.0.0.0,
+  # see the bottom of this file — could overwrite or delete any package here
+  # without credentials. That is harmless while the only packages present are
+  # the three above, which we republish from source several times an hour
+  # anyway. It stops being harmless the moment you host something else here
+  # that you cannot regenerate from a `make` target.
+  #
+  # To publish your own packages, log in once — htpasswd signup is enabled
+  # above — and npm will keep the token:
+  #   npm login --registry http://localhost:4873
   '@*/*':
     access: $all
-    publish: $all
-    unpublish: $all
+    publish: $authenticated
+    unpublish: $authenticated
     proxy: npmjs
 
   '**':
     access: $all
-    publish: $all
-    unpublish: $all
+    publish: $authenticated
+    unpublish: $authenticated
     proxy: npmjs
 
 server:
@@ -102,5 +122,10 @@ logs:
   format: pretty
   level: info
 
-# No HTTPS in dev — localhost-only, no exposure surface.
+# No HTTPS in dev. Note that this is every interface, not just loopback: an
+# Android emulator reaches the host through 10.0.2.2 either way, but a phone or
+# anything else on the network can reach this registry as it stands. Reads are
+# open to them; writes need a login except for our own three packages, which are
+# regenerated from source. Narrow it to 127.0.0.1:4873 if you would rather not
+# serve the network at all.
 listen: 0.0.0.0:4873

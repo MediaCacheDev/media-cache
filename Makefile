@@ -171,7 +171,7 @@ QUIET := scripts/quiet-build.sh
         launch-test-app-rn-android launch-test-app-rn-ios launch-test-app-rn-web \
         launch-test-app-ionic-android launch-test-app-ionic-ios launch-test-app-ionic-web \
         launch-test-app-flutter-android launch-test-app-flutter-ios \
-        reset-rn-metro clean
+        reset-rn-metro clean clean-all
 
 # Tarball locations — derived from each package's "version" field. Bump these
 # (or query them dynamically) if you cut a new version of any of these packages.
@@ -420,10 +420,7 @@ sync-cpp:
 	if [ $$status -ne 0 ]; then exit $$status; fi; \
 	if printf '%s\n' "$$out" | grep -q 'updated'; then \
 		echo "🔄 C++ sources changed — clearing Xcode DerivedData to force recompile..."; \
-		rm -rf ~/Library/Developer/Xcode/DerivedData/MediaCacheDemo-* \
-		       ~/Library/Developer/Xcode/DerivedData/Runner-* \
-		       ~/Library/Developer/Xcode/DerivedData/App-* \
-		       ~/Library/Developer/Xcode/DerivedData/Pods-*; \
+		./scripts/clean_derived_data.sh; \
 	fi
 
 # ── Verify tester-plugins symlinks ────────────────────────────
@@ -525,6 +522,12 @@ verify-tester-plugins:
 # ~/.m2. Bumping the dependency coordinate / toolchain requires an
 # explicit rebuild (the user deletes ~/.m2/.../media-cache-android).
 AAR_PATH := $(HOME)/.m2/repository/dev/mediacache/media-cache/1.0.0/media-cache-1.0.0.aar
+
+# Everything we publish to mavenLocal, and nothing anyone else did: ~/.m2 is
+# shared with every Maven and Gradle project on the machine, but `dev.mediacache`
+# is our group id alone. `clean` removes this so the stamp above cannot outlive
+# it and skip the rebuild.
+MAVEN_LOCAL_GROUP_DIR := $(HOME)/.m2/repository/dev/mediacache
 
 build-aar:
 	@if [ -f "$(AAR_PATH)" ] && \
@@ -812,42 +815,23 @@ unpub-logs:
 mongo-status:
 	@./scripts/unpub_daemon.sh check-mongo
 
-# Stops both daemons, wipes their on-disk state, AND drops unpub's
-# MongoDB metadata collection. Useful when a test app's `npm install`
-# / `flutter pub get` resolved a stale package and you want to start
-# completely fresh.
+# Removes THIS REPO's packages from both local registries and leaves
+# everything else alone: the proxied npm cache, the registry accounts
+# and token secret, and any unrelated package you host locally. Useful
+# when a test app's `npm install` / `flutter pub get` resolved a stale
+# version of ours and you want a clean slate for our packages.
 #
 # For most "republish at the same version" cases you do NOT need this
-# — `make publish-local-{npm,pub}` defaults to force mode which wipes
-# only the affected packages' state, not the whole registry. Reach
-# for clean-local-registries if force mode failed mid-run, or if you
-# want to scrub everything before a clean reproduction of an install
-# bug.
+# — `make publish-local-{npm,pub}` defaults to force mode, which
+# unpublishes just the version it is about to replace. Reach for
+# clean-local-registries when force mode failed mid-run, or before a
+# clean reproduction of an install bug.
+#
+# Pass ARGS=--dry-run to see what it would remove first. The package
+# names are read from the manifests; see the script's header for what
+# it protects and why.
 clean-local-registries:
-	-./scripts/verdaccio_daemon.sh stop
-	-./scripts/unpub_daemon.sh stop
-	rm -rf .local-registries/verdaccio/storage .local-registries/verdaccio/htpasswd
-	rm -rf .local-registries/unpub
-	@if command -v mongosh >/dev/null 2>&1; then \
-		echo "🗄   Dropping unpub's MongoDB collection (dart_pub.packages)..."; \
-		mongosh mongodb://localhost:27017/dart_pub --quiet \
-			--eval "db.packages.drop()" 2>/dev/null || true; \
-	elif command -v mongo >/dev/null 2>&1; then \
-		echo "🗄   Dropping unpub's MongoDB collection (legacy mongo shell)..."; \
-		mongo mongodb://localhost:27017/dart_pub --quiet \
-			--eval "db.packages.drop()" 2>/dev/null || true; \
-	elif command -v mongoimport >/dev/null 2>&1; then \
-		echo "🗄   Dropping unpub's MongoDB collection (mongoimport --drop)..."; \
-		: > /tmp/unpub-empty.json; \
-		mongoimport --uri mongodb://localhost:27017/dart_pub \
-			--collection packages --drop --type json \
-			--file /tmp/unpub-empty.json >/dev/null 2>&1 || true; \
-		rm -f /tmp/unpub-empty.json; \
-	else \
-		echo "⚠️   No MongoDB client found (mongosh, mongo, mongoimport) — metadata not wiped."; \
-		echo "   Install:  brew install mongosh"; \
-	fi
-	@echo "✅  Local registries reset."
+	./scripts/clean_local_registries.sh $(ARGS)
 
 # ── Versioning ────────────────────────────────────────────────
 #
@@ -931,8 +915,9 @@ install-test-app-rn: publish-local-npm
 	fi
 	@# Drop npm's content-addressed cache for our two packages so it
 	@# can't serve a stale tarball that matches the old integrity hash
-	@# even when the lockfile is gone.
-	@cd examples/rn && npm cache clean --force media-cache media-cache-react-native >/dev/null 2>&1 || true
+	@# even when the lockfile is gone. `npm cache clean <pkg>` does not do
+	@# this — it wants cacache keys, not names — so the script finds ours.
+	@./scripts/npm_cache_drop.sh media-cache media-cache-react-native || true
 	@cd examples/rn && npm install --no-audit --no-fund >/dev/null
 	@# Metro caches transformer output keyed by `(absolute path, mtime,
 	@# transform options)`. When npm replaces node_modules/<pkg>/, mtime
@@ -961,10 +946,20 @@ install-test-app-rn: publish-local-npm
 # `expo start` on the next run. If you see the TreeFS error or suspect
 # stale JS, run this target, then restart `npm start` yourself.
 reset-rn-metro:
-	@echo "🧹 Resetting Metro / watchman / metro-file-map disk caches..."
+	@echo "🧹 Resetting this app's Metro / watchman / metro-file-map disk caches..."
 	@rm -rf examples/rn/node_modules/.cache
-	@rm -rf /tmp/metro-* /tmp/haste-map-* 2>/dev/null || true
-	@command -v watchman >/dev/null 2>&1 && watchman watch-del-all >/dev/null 2>&1 || true
+	@# examples/rn/metro.config.js points both Metro caches here. They used to
+	@# live in $$TMPDIR, one directory shared by every React Native project on
+	@# the machine, so clearing ours meant clearing theirs. (The old glob was
+	@# `/tmp/metro-*`, which on macOS matched nothing at all — os.tmpdir() is
+	@# /var/folders/…/T — so this target was quietly doing nothing here.)
+	@rm -rf examples/rn/.metro-cache
+	@# `watch-del <dir>`, not `watch-del-all`: the latter drops every watch on
+	@# the machine, including other projects' running watchers. The `sh -c`
+	@# wrapper keeps a watchman that aborts — it does when its service is not
+	@# running — from printing a signal line the caller can do nothing with.
+	@command -v watchman >/dev/null 2>&1 && \
+		sh -c 'watchman watch-del "$(CURDIR)/examples/rn" >/dev/null 2>&1' 2>/dev/null || true
 	@echo "✅ Disk caches cleared. If Metro is currently running, stop it and"
 	@echo "   restart \`cd examples/rn && npm start\` to rebuild the file map."
 
@@ -979,7 +974,7 @@ install-test-app-ionic: publish-local-npm
 		rm -f examples/ionic/package-lock.json; \
 		rm -rf examples/ionic/node_modules/media-cache examples/ionic/node_modules/media-cache-capacitor; \
 	fi
-	@cd examples/ionic && npm cache clean --force media-cache media-cache-capacitor >/dev/null 2>&1 || true
+	@./scripts/npm_cache_drop.sh media-cache media-cache-capacitor || true
 	@cd examples/ionic && npm install --no-audit --no-fund >/dev/null
 	@echo "✅ examples/ionic installed (Verdaccio @ http://localhost:4873):"
 	@echo "   • media-cache           → $$(node -e "console.log(require('./examples/ionic/node_modules/media-cache/package.json').version)")"
@@ -1119,10 +1114,20 @@ launch-test-app-flutter-ios: build-xcframework install-test-app-flutter verify-t
 	@echo "🚀 Building + launching examples/flutter on iOS ($(IOS_SIMULATOR); hot reload in the foreground; Ctrl-C to stop)..."
 	cd examples/flutter && PUB_HOSTED_URL=http://localhost:4000 flutter run -d "$(IOS_SIMULATOR)"
 
-# ── Clean all build caches ────────────────────────────────────
+# ── Clean build caches ────────────────────────────────────────
+#
+# `clean` is this repo: its build directories, its Pods, its Gradle state, its
+# Metro cache, and the Xcode DerivedData belonging to its own workspaces.
+# Another project on the machine notices nothing.
+#
+# `clean-all` is the wider sweep for when you suspect a shared cache rather than
+# this repo — it adds the machine-wide counterpart of each of those, which means
+# deleting build state that belongs to other projects and costs their owner a
+# rebuild or a re-download. It asks first; `YES=1 make clean-all` skips the
+# prompt.
 
 clean:
-	@echo "🧹 Cleaning build caches..."
+	@echo "🧹 Cleaning this repo's build caches..."
 	@# C++ / CMake
 	-rm -rf native/libmediacache/build native/libmediacache/build-cov
 	-rm -rf native/desktop_example/build
@@ -1140,8 +1145,8 @@ clean:
 	-rm -rf js/capacitor/android/build
 	@# Flutter
 	-rm -rf examples/flutter/.dart_tool examples/flutter/build
-	@# Metro / RN cache
-	-rm -rf /tmp/metro-* /tmp/haste-map-*
+	@# Metro / RN cache. Only this app's — see reset-rn-metro.
+	-rm -rf examples/rn/.metro-cache
 	-rm -rf examples/rn/node_modules/.cache
 	@# RN native module SDK build artifacts
 	-rm -rf js/react-native/android/build
@@ -1158,12 +1163,26 @@ clean:
 	-rm -rf $(COCOAPODS_LOCAL_REPO)
 	-rm -rf ~/Library/Caches/CocoaPods/Pods/External/CMediaCache
 	-rm -rf ~/Library/Caches/CocoaPods/Pods/External/MediaCacheKit
-	@# Xcode DerivedData (all test app iOS builds)
-	-rm -rf ~/Library/Developer/Xcode/DerivedData/MediaCacheDemo-*
-	-rm -rf ~/Library/Developer/Xcode/DerivedData/Runner-*
-	-rm -rf ~/Library/Developer/Xcode/DerivedData/App-*
-	-rm -rf ~/Library/Developer/Xcode/DerivedData/Pods-*
-	@echo "✅ All build caches cleared."
+	@# Our AAR in the shared local Maven repo (Android mavenLocal). Only our own
+	@# group id, so another project's ~/.m2 is untouched.
+	-rm -rf $(MAVEN_LOCAL_GROUP_DIR)
+	@# Xcode DerivedData for this repo's tester apps only. `Runner-*` and
+	@# `App-*` are what Flutter and Capacitor call every app they generate,
+	@# so the script matches on the workspace each build came from instead.
+	-./scripts/clean_derived_data.sh
+	@echo "✅ This repo's build caches cleared. 'make clean-all' also clears the shared ones."
+
+# Everything `clean` does, plus the caches this repo's builds share with every
+# other project: all Xcode DerivedData, Metro's caches in $TMPDIR, every
+# watchman watch, the whole CocoaPods cache, Gradle's shared caches. Those are
+# where "it must be stale, but I cannot see how" usually turns out to be true,
+# and the only way to clear ours is to clear the lot.
+#
+# It asks first, before deleting anything at all — the script's header explains
+# what each line costs the other projects on the machine. `YES=1 make clean-all`
+# skips the prompt; `ARGS=--dry-run` prints the sweep without running it.
+clean-all:
+	@MAKE="$(MAKE)" ./scripts/clean_shared_caches.sh $(if $(YES),--yes,) $(ARGS)
 
 # ── Emulator/Simulator helpers ────────────────────────────────
 

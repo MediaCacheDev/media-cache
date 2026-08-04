@@ -72,12 +72,19 @@ VERDACCIO_NPMRC="$REPO_ROOT/.local-registries/verdaccio/.npmrc"
 
 FORCE=1
 SKIP_LIST=""
+DRY_RUN=0
 PASSTHROUGH=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-force) FORCE=0 ;;
     --force)    FORCE=1 ;;
+    --dry-run)
+      # Captured as well as passed through: a dry run that unpublishes the
+      # versions it was only asked to describe is not a dry run.
+      DRY_RUN=1
+      PASSTHROUGH+=("$1")
+      ;;
     --skip)
       # Capture --skip <pkg> for our unpublish step AND pass it
       # through to publish_npm.sh so both halves agree on what to skip.
@@ -144,6 +151,11 @@ if [ "$FORCE" -eq 1 ]; then
     local pkg="$1" ver="$2"
     if skip_pkg "$pkg"; then
       echo "    ↪️  skip $pkg (--skip)"
+      return 0
+    fi
+
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "    ↪️  dry run: would unpublish $pkg@$ver"
       return 0
     fi
 

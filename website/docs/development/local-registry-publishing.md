@@ -94,10 +94,12 @@ The whole point of local registries is **iterating without bumping versions**. `
 | Registry | What "force" does | Triggered by |
 |----------|-------------------|--------------|
 | **Verdaccio (npm)** | `npm unpublish <pkg>@<ver> --force --registry=...` for each package, then publish | `make publish-local-npm` (default ON) |
-| **unpub (pub.dev)** | Stop unpub → drop MongoDB `dart_pub.packages` collection (via `mongosh`) → wipe tarball storage → restart unpub → publish | `make publish-local-pub` (default ON) |
+| **unpub (pub.dev)** | Stop unpub → delete our four packages' documents from MongoDB `dart_pub.packages` and their tarballs → restart unpub → publish | `make publish-local-pub` (default ON) |
 | **mavenLocal (Android AAR)** | `./gradlew publishToMavenLocal` overwrites by default — same-version semantics already correct | implicit (`make build-aar`) |
 | **CocoaPods local spec repo** | Filesystem overwrite — same-version semantics already correct | implicit (`make build-xcframework`) |
 | **SwiftPM** | In-repo `dist/*.xcframework` is rebuilt in-place — same-version semantics already correct | implicit (`make build-xcframework`) |
+
+Force mode only ever removes the packages it is about to publish, by name — including on the unpub side, which used to drop the whole `packages` collection and wipe the tarball directory on every publish, taking any other package you host locally with it. `--skip <pkg>` therefore keeps that package *in* the registry as well as out of the publish, since nothing would put it back. `--dry-run` describes the removal instead of performing it (it used to unpublish for real and then do a dry publish).
 
 Pass `--no-force` to opt out of the wipe (rare — useful for verifying that the same-version idempotent branch in `publish_npm.sh` / `publish_pub.sh` runs in the local mirror flow):
 
@@ -162,9 +164,31 @@ The redirect to local registries happens via standard ecosystem mechanisms:
 **Resetting local registries** — `make publish-local` already handles same-version republishes via force mode (above). Reach for the deeper reset only if force mode failed mid-run, or before reproducing a clean-install bug:
 
 ```bash
-make clean-local-registries    # stops both daemons + wipes on-disk state + drops MongoDB collection
-make publish-local             # republish everything fresh
+make clean-local-registries                 # remove this repo's packages from both registries
+make clean-local-registries ARGS=--dry-run  # print what that would remove, remove nothing
+make publish-local                          # republish everything fresh
 ```
+
+The reset takes out **only this repo's packages** — the names in `js/*/package.json` and `dart/*/pubspec.yaml`, plus the ones we published under before the rename. Both registries are shared, so a `rm -rf` of their storage would take far more with it than ours:
+
+| Left alone | Why it matters |
+| --- | --- |
+| Verdaccio's proxied npm cache (`@babel`, `@expo`, …) | Hundreds of upstream tarballs sit in the same storage directory. Losing them costs you a cold, slow `npm install` on the next run. |
+| Any other package you host in Verdaccio | It is your local registry; nothing says it may only hold ours. |
+| `verdaccio/htpasswd` | The registry's user accounts. |
+| `secret` in `storage/.verdaccio-db.json` | Signs every token this registry has issued. Delete the file and unrelated `npm` tokens stop working, so the file is edited — our names come out of `list`, the secret stays. |
+| Other packages' documents in `dart_pub.packages` | The old reset dropped the whole collection; now it deletes our names only. |
+
+A registry you started by hand rather than through `make verdaccio-start` has no PID file, so the reset cannot stop it and will say so. Stop it yourself if you want the pruned `list` to stick.
+
+**Hosting your own packages in the same Verdaccio** — that works, and `tools/verdaccio.config.yaml` is set up so this repo cannot tread on them. Reads are anonymous, so any test app's `npm install` resolves without credentials. Writes are anonymous only for our own three packages, which `make publish-local-npm` regenerates from source; everything else needs a login:
+
+```bash
+npm login --registry http://localhost:4873   # once; npm keeps the token
+npm publish --registry http://localhost:4873
+```
+
+The catch-all rules previously granted anonymous publish *and* unpublish to every package name, which was harmless when the registry only ever held packages we could rebuild with a `make` target, and stops being harmless once it holds something you cannot. Note also that the registry listens on `0.0.0.0:4873`, so it answers the network, not just loopback — narrow it to `127.0.0.1:4873` in the config if you would rather it did not. Changes to the config apply on `make verdaccio-restart`.
 
 ## Re-publishing the C++ core only
 

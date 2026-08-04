@@ -58,9 +58,33 @@ manage it manually. Android emulators reach it via `10.0.2.2:4567`.
   by `scripts/quiet-build.sh`: stdout shows a compact ✓/✗ line and the full
   log lands in `.build-logs/<step>.log` (on failure the tail is dumped
   inline). Test runners keep their live output.
-- `make reset-rn-metro` clears Metro / watchman / haste-map caches;
-  `make clean` wipes every build cache (C++, Pods, Gradle, Flutter, Metro,
-  DerivedData, local CocoaPods repo).
+- `make reset-rn-metro` clears the RN tester app's Metro, watchman and
+  file-map caches; `make clean` wipes every build cache of this repo (C++, Pods,
+  Gradle, Flutter, Metro, DerivedData, local CocoaPods repo, and our own
+  `dev.mediacache` artifacts in `~/.m2` so `build-aar` really does rebuild).
+- Both stay inside this repo's own state. `examples/rn/metro.config.js` points
+  Metro's transform and file-map caches at `examples/rn/.metro-cache` rather
+  than the `$TMPDIR/metro-cache` that every React Native project on the machine
+  shares, and DerivedData is matched by the workspace each build came from
+  (`scripts/clean_derived_data.sh`) rather than by name — `Runner-*` and `App-*`
+  are what Flutter and Capacitor call every app they generate, not just ours.
+- `make clean-all` is the escape hatch for when the stale cache turns out to be
+  a shared one. It runs `clean` and then clears the machine-wide counterparts:
+
+| Cleared by `clean-all` and not by `clean` | Who else pays for it |
+|------------------------------------------|----------------------|
+| All Xcode DerivedData, plus `ModuleCache.noindex` and friends | Every Xcode project rebuilds cold |
+| `$TMPDIR/metro-cache`, `$TMPDIR/metro-file-map-*` | Every other RN project re-transforms its bundle |
+| Every watchman watch (`watch-del-all`) | Watches re-establish on the next start |
+| `~/Library/Caches/CocoaPods`, downloaded specs included | Every CocoaPods project re-downloads pods and specs |
+| `~/.gradle/caches` | Every Gradle project re-downloads its dependencies |
+
+  Nothing there survives only in a cache, so the cost is time rather than data.
+  It prints the sizes and asks before deleting anything — `make clean` included,
+  so declining leaves the machine untouched. `YES=1 make clean-all` skips the
+  prompt, and `make clean-all ARGS=--dry-run` prints the sweep without running
+  it. `~/.m2/repository` stays out of even this: it also holds artifacts someone
+  installed from a working copy, which no build here can reproduce.
 
 ## Prerequisites
 

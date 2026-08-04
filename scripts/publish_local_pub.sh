@@ -16,25 +16,33 @@
 # `make publish-local-pub`, see the new code in your test app, no
 # version bump required.
 #
-# Force mode (default) takes the cleanest path: **stop unpub → wipe
-# both stores → start unpub → publish fresh**. This works because
-# unpub's storage is split:
+# Force mode (default) takes the cleanest path: **stop unpub → remove
+# the packages we are about to publish → start unpub → publish fresh**.
+# This works because unpub's storage is split:
 #
 #   • Package metadata     →  MongoDB collection `dart_pub.packages`
-#   • Package tarballs     →  `.local-registries/unpub/unpub-packages/`
+#   • Package tarballs     →  `.local-registries/unpub/`
 #
-# We drop the MongoDB collection (keeps the database — clean re-init)
-# and wipe the tarball directory. Both ops are idempotent. Restart
-# is fast (~2 s); first publish recreates everything.
+# Both halves are removed per package name, by `scripts/lib/unpub_local.sh`,
+# which the reset in `make clean-local-registries` shares. Idempotent:
+# a package that was never published is a quiet no-op. Restart is fast
+# (~2 s); the publish recreates everything.
 #
-# Why nuclear instead of per-version? unpub's HTTP API doesn't expose
-# a clean delete-version endpoint, and mongosh-driven `db.packages.update(...)`
-# to surgically pull a specific version from the `versions[]` array
-# is fragile (touches a schema we don't own). The full reset is the
-# operation we'd want anyway 95% of the time during dev.
+# Per package rather than per version, because unpub's HTTP API exposes
+# no delete-version endpoint and pulling a single entry out of the
+# `versions[]` array means editing a schema we do not own. Removing the
+# whole package and immediately republishing it reaches the same place —
+# in local dev the registry only ever holds the current version.
 #
-# `--no-force` skips the wipe — useful for the rare case of layering
-# new packages onto an existing store.
+# It is *not* the whole registry, though it used to be: this step dropped
+# the `packages` collection and rm -rf'd the tarball directory, which
+# takes any other package you host in unpub with it on every publish.
+# `make clean-local-registries` has the same boundary.
+#
+# `--no-force` skips the removal — useful for the rare case of layering
+# new packages onto an existing store. `--skip <pkg>` leaves a package
+# in place *and* out of the publish, so nothing removes what will not be
+# put back.
 #
 # How it works
 # ────────────
@@ -60,17 +68,17 @@
 #        dart pub global activate unpub
 #        export PATH="$PATH:$HOME/.pub-cache/bin"
 #
-#   3. A MongoDB client, used only by --force mode to drop the metadata
-#      collection. Any one of these will do:
-#        brew install mongosh              # modern shell, preferred
-#        brew install mongodb-database-tools   # mongoimport --drop fallback
-#      Without one, force mode can only wipe tarballs and republishing at
+#   3. A MongoDB client, used only by --force mode to remove our metadata
+#      documents. Any one of these will do:
+#        brew install mongosh                  # modern shell, preferred
+#        brew install mongodb-database-tools   # mongoimport --mode=delete fallback
+#      Without one, force mode can only remove tarballs and republishing at
 #      the same version fails with "already exists".
 #
 # Usage
 # ─────
-#   scripts/publish_local_pub.sh                # republish all (default — wipes first)
-#   scripts/publish_local_pub.sh --no-force     # additive (skip wipe)
+#   scripts/publish_local_pub.sh                # republish all (default — removes ours first)
+#   scripts/publish_local_pub.sh --no-force     # additive (skip the removal)
 #   scripts/publish_local_pub.sh --skip media_cache_video_player_avfoundation
 #   scripts/publish_local_pub.sh --dry-run
 
@@ -87,12 +95,27 @@ STORAGE_DIR="$REPO_ROOT/.local-registries/unpub"
 # ── Args ──────────────────────────────────────────────────────────
 
 FORCE=1
+SKIP_LIST=""
+DRY_RUN=0
 PASSTHROUGH=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-force) FORCE=0 ;;
     --force)    FORCE=1 ;;
+    --dry-run)
+      # Captured as well as passed through: a dry run that deletes the metadata
+      # it was only asked to describe is not a dry run.
+      DRY_RUN=1
+      PASSTHROUGH+=("$1")
+      ;;
+    --skip)
+      # Captured for the removal step below as well as passed through, so both
+      # halves agree on what is being left alone.
+      SKIP_LIST="${SKIP_LIST}${SKIP_LIST:+ }${2:?--skip needs an arg}"
+      PASSTHROUGH+=("$1" "$2")
+      shift
+      ;;
     --help|-h)
       sed -n '2,/^set -euo pipefail$/p' "$0" | sed -E 's/^# ?//'
       exit 0
@@ -102,83 +125,65 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# ── Force-republish: wipe MongoDB collection + tarball storage ───────
+# ── Force-republish: remove the packages we are about to publish ──────
+
+skip_pkg() {
+  local name="$1"
+  for s in $SKIP_LIST; do
+    [ "$s" = "$name" ] && return 0
+  done
+  return 1
+}
 
 if [ "$FORCE" -eq 1 ]; then
   echo ""
-  echo "🗑   Force mode: wiping unpub state for fresh republish..."
+  echo "🗑   Force mode: removing our packages from unpub for a fresh republish..."
   echo "    (run with --no-force to skip — only publishes if versions are fresh)"
   echo ""
 
-  # 1. Stop unpub if running. publish_pub.sh re-ensures unpub is up
-  #    via the daemon `ensure` call below, so this is just "release
-  #    file/db handles before we wipe their backing stores".
-  if "$REPO_ROOT/scripts/unpub_daemon.sh" status >/dev/null 2>&1; then
-    "$REPO_ROOT/scripts/unpub_daemon.sh" stop
-  fi
-
-  # 2. Drop the MongoDB metadata collection (keeps the database — a
-  #    fresh `db.packages.insertOne` call from unpub re-creates the
-  #    collection on first publish, so we don't need to drop the db
-  #    itself).
-  if command -v mongosh >/dev/null 2>&1; then
-    # Extract the database name from MONGO_URI using pure bash parameter
-    # expansion — avoids BSD-vs-GNU sed regex incompatibilities (BSD sed
-    # on macOS doesn't support the `+?` non-greedy quantifier even with
-    # `-E`). Given `mongodb://host:port/dbname?opts=...` we want `dbname`.
-    mongo_db_name="${MONGO_URI##*/}"          # "dbname" or "dbname?opts=..."
-    mongo_db_name="${mongo_db_name%%\?*}"     # strip query string if present
-    if [ -z "$mongo_db_name" ] || [ "$mongo_db_name" = "$MONGO_URI" ]; then
-      mongo_db_name="dart_pub"
-    fi
-
-    echo "    🗄   mongosh: dropping collection \`$mongo_db_name.packages\`..."
-    if mongosh "$MONGO_URI" --quiet \
-        --eval "db.packages.drop()" 2>/dev/null | sed 's/^/        /'; then
-      echo "    ✅ MongoDB collection dropped"
+  # The four packages publish_pub.sh publishes, minus anything --skip'd. A
+  # skipped package must stay in the registry: nothing is going to put it back.
+  FORCE_PACKAGES=()
+  for pkg in media_cache media_cache_video_player \
+             media_cache_video_player_android media_cache_video_player_avfoundation; do
+    if skip_pkg "$pkg"; then
+      echo "    ↪️  skip $pkg (--skip)"
     else
-      echo "    ⚠️   mongosh exited non-zero — collection may not have existed yet (fine for first run)" >&2
+      FORCE_PACKAGES+=("$pkg")
     fi
-  elif command -v mongo >/dev/null 2>&1; then
-    # Legacy `mongo` shell — supported up through MongoDB 5.x.
-    echo "    🗄   mongo (legacy): dropping collection \`dart_pub.packages\`..."
-    mongo "$MONGO_URI" --quiet \
-        --eval "db.packages.drop()" >/dev/null 2>&1 || true
-    echo "    ✅ MongoDB collection dropped (legacy shell)"
-  elif command -v mongoimport >/dev/null 2>&1; then
-    # No shell on PATH, but mongodb-database-tools is installed — and
-    # `mongoimport --drop` drops the collection before it imports, so
-    # importing an empty file is a drop with extra steps. Worth the
-    # detour: the tools are a far more common install than mongosh, and
-    # without a drop of some kind every republish at the same version
-    # dies with "already exists".
-    echo "    🗄   mongoimport: dropping collection \`packages\` (no mongosh on PATH)..."
-    empty_import="$(mktemp -t unpub-empty)"
-    : > "$empty_import"
-    if mongoimport --uri "$MONGO_URI" --collection packages --drop \
-        --type json --file "$empty_import" >/dev/null 2>&1; then
-      echo "    ✅ MongoDB collection dropped"
-    else
-      echo "    ⚠️   mongoimport exited non-zero — collection may not have existed yet (fine for first run)" >&2
-    fi
-    rm -f "$empty_import"
+  done
+
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "    ↪️  dry run: would remove ${FORCE_PACKAGES[*]} from unpub, and nothing else"
+    echo ""
   else
-    echo "    ⚠️   No MongoDB client found on PATH (mongosh, mongo, mongoimport)." >&2
-    echo "       Install with:  brew install mongosh" >&2
-    echo "       (force mode falls back to tarball-only wipe — MongoDB metadata stays put;" >&2
-    echo "        the next publish will fail with 'version already exists'. Either install" >&2
-    echo "        mongosh or run \`make clean-local-registries\` for a deeper reset.)" >&2
-  fi
+    # 1. Stop unpub if running. publish_pub.sh re-ensures unpub is up via the
+    #    daemon `ensure` call below, so this is just "release file/db handles
+    #    before we touch their backing stores".
+    if "$REPO_ROOT/scripts/unpub_daemon.sh" status >/dev/null 2>&1; then
+      "$REPO_ROOT/scripts/unpub_daemon.sh" stop
+    fi
 
-  # 3. Wipe the tarball storage directory. unpub's `bin/unpub.dart`
-  #    creates `unpub-packages/` relative to its cwd, which our
-  #    daemon launches inside $STORAGE_DIR — so tarballs live at
-  #    $STORAGE_DIR/unpub-packages/.
-  echo "    🗑   Wiping tarball storage: $STORAGE_DIR/unpub-packages/"
-  rm -rf "$STORAGE_DIR/unpub-packages" 2>/dev/null || true
-  mkdir -p "$STORAGE_DIR"
-  echo "    ✅ Tarball storage wiped"
-  echo ""
+    # 2. Delete our metadata documents and our tarballs, by name. This used to
+    #    drop the whole `packages` collection and rm -rf the tarball directory,
+    #    which is a fine way to republish and a poor way to share a registry:
+    #    anything else hosted in unpub went with it, on every publish.
+    UNPUB_LOG_PREFIX="    "
+    # shellcheck source=lib/unpub_local.sh
+    . "$REPO_ROOT/scripts/lib/unpub_local.sh"
+
+    if ! unpub_delete_names "$MONGO_URI" ${FORCE_PACKAGES[@]+"${FORCE_PACKAGES[@]}"}; then
+      echo "    ⚠️   No MongoDB client found on PATH (mongosh, mongo, mongoimport)." >&2
+      echo "       Install with:  brew install mongosh" >&2
+      echo "       (unpub's metadata stays put, so the publish below will fail with" >&2
+      echo "        'version already exists'.)" >&2
+    fi
+
+    unpub_delete_tarballs "$STORAGE_DIR" ${FORCE_PACKAGES[@]+"${FORCE_PACKAGES[@]}"}
+    mkdir -p "$STORAGE_DIR"
+    echo "    ✅ ${#FORCE_PACKAGES[@]} package(s) cleared; anything else in unpub is untouched"
+    echo ""
+  fi
 fi
 
 # ── Ensure unpub is up ────────────────────────────────────────────────
