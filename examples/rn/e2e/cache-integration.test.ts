@@ -81,6 +81,19 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.fromCache, true);
   });
 
+  // A native-only app installs `media-cache-react-native` alone and drives
+  // the cache directly — no `<CacheProvider>`, no hooks, no JS engine. That
+  // the package *installs* that way is checked by `make verify-rn-standalone`;
+  // this checks the surface behaves on a device.
+  it("native-only: MediaCache.create serves a miss then a hit with no provider", async () => {
+    const r = await tapAndWaitForResult("native-only-standalone");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.missFromCache, false);
+    assert.strictEqual(r.data?.hitFromCache, true);
+    assert.strictEqual(r.data?.has, true);
+    assert.ok((r.data?.byteLength ?? 0) > 0, `expected bytes, got: ${JSON.stringify(r)}`);
+  });
+
   it("has: returns true for cached key", async () => {
     const r = await tapAndWaitForResult("has-true");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);

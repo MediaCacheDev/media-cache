@@ -82,6 +82,11 @@
       "import": "./dist/react-native.js",
       "require": "./dist/react-native.cjs"
     },
+    "./react-native/hooks": {
+      "types": "./dist/react-native-hooks.d.ts",
+      "import": "./dist/react-native-hooks.js",
+      "require": "./dist/react-native-hooks.cjs"
+    },
     "./react-native/adapters": {
       "types": "./dist/react-native-adapters.d.ts",
       "import": "./dist/react-native-adapters.js",

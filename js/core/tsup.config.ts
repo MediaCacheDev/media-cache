@@ -18,6 +18,12 @@ export default defineConfig([
       angular: "src/angular/index.ts",
       solid: "src/solid/index.ts",
       "react-native": "src/react-native/index.ts",
+      // The engine-free half of the entry above. A separate entry rather than a
+      // separate file because Metro bundles by graph, not by file: this is what
+      // keeps `createMediaCache` out of a C++-engine app's bundle. Splitting
+      // puts the shared modules in shared chunks, so both entries hand out the
+      // same store and context objects.
+      "react-native-hooks": "src/react-native/hooks-entry.ts",
       "react-native-adapters": "src/react-native/adapters/index.ts",
       sw: "src/sw/index.ts",
       "sw-register": "src/sw-register.ts",

@@ -741,6 +741,39 @@ export function TestRunnerScreen() {
       },
     },
     {
+      // The shape a native-only app has: `MediaCache.create()` at startup,
+      // the instance passed around by hand, nothing from `media-cache` — no
+      // provider, no hooks, no JS engine. That app can install the binding on
+      // its own (docs/react-native-core-peer-dependency.md §10), which is
+      // checked at build time by `make verify-rn-standalone`; this proves the
+      // same surface actually works on a device.
+      id: 'native-only-standalone',
+      label: 'native-only: MediaCache.create, no provider',
+      fn: async () => {
+        if (Platform.OS === 'web') {
+          return { ok: false, error: 'native-only op: there is no native module on web' };
+        }
+        const cache = await MediaCache.create({ name: `standalone_${Date.now()}` });
+        try {
+          const miss = await cache.get(TEST_URL_A);
+          const hit = await cache.get(TEST_URL_A);
+          const has = await cache.has(TEST_URL_A);
+          const bytes = await hit?.data();
+          return {
+            ok: miss?.fromCache === false && hit?.fromCache === true && has && !!bytes?.byteLength,
+            data: {
+              missFromCache: miss?.fromCache,
+              hitFromCache: hit?.fromCache,
+              has,
+              byteLength: bytes?.byteLength ?? 0,
+            },
+          };
+        } finally {
+          await cache.destroy();
+        }
+      },
+    },
+    {
       id: 'has-true',
       label: 'has (true)',
       fn: async () => {

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { useCachedVideo, useBackendEvents, usePlayerAdapter } from "../hooks.js";
+import { useCachedVideo, useBackendEvents } from "../hooks.js";
+import { usePlayerAdapter } from "../use-player-adapter.js";
 import type {
   MediaCacheBackend,
   BackendCacheEvent,

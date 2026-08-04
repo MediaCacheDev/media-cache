@@ -1665,6 +1665,37 @@ const cookiesOn = (ctx: ConfigContext): boolean => ctx.toggles.cookies !== false
 const shareDartCookiesOn = (ctx: ConfigContext): boolean =>
   cookiesOn(ctx) && ctx.toggles.shareDartCookies !== false;
 
+// ─── Credentials mode (web) ─────────────────────────────────────────────────
+//
+// The web counterpart of the native `cookies` switch, and the reason that
+// switch does not appear on web: a browser's cookie jar belongs to the
+// document, not to us, so there is nothing to opt into or out of. What fetch
+// does offer is a credentials mode, which the JS core accepts cache-wide as
+// well as per request - so "send the session with everything" is one line at
+// init rather than an option repeated on every get().
+//
+// "Default" emits nothing: leaving `credentials` unset is not the same as
+// setting it, since fetch's own default varies with how the request is made.
+
+const CACHE_CREDENTIALS_CHOICES: Choice[] = [
+  { id: "default", label: "Default", icon: "\u2699\uFE0F", isDefault: true, description: "Leave `credentials` unset - fetch decides, which for a plain fetch() means same-origin." },
+  { id: "same-origin", label: "Same-Origin", icon: "\uD83C\uDFE0", description: "Say it explicitly: cookies travel to your own origin and nowhere else." },
+  { id: "include", label: "Include", icon: "\uD83C\uDF6A", description: "Carry cookies cross-origin too. The origin must answer with Access-Control-Allow-Credentials and a specific Allow-Origin - a wildcard is rejected." },
+  { id: "omit", label: "Omit", icon: "\uD83D\uDEAB", description: "Never send cookies, not even same-origin - for a cache that must not carry the user's session." },
+];
+
+const DEFAULT_CACHE_CREDENTIALS = "default";
+
+/** Trailing comment for the emitted line - short enough for a narrow pane. */
+const CACHE_CREDENTIALS_NOTES: Record<string, string> = {
+  "same-origin": "cookies only to your own origin (fetch's default, said out loud)",
+  include: "cookies on every request, cross-origin included",
+  omit: "no cookies, not even same-origin",
+};
+
+const cacheCredentialsOf = (ctx: ConfigContext): string =>
+  ctx.singleSelections.cacheCredentials ?? DEFAULT_CACHE_CREDENTIALS;
+
 /**
  * A sink definition to paste above the config, per language. One method
  * everywhere; the level was already applied, so an implementation never
@@ -3070,6 +3101,23 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
     configLines.push(`  redactUrls: false, // logs full URLs - signed URLs included`);
   } else if (opts.verbose) {
     configLines.push(`  redactUrls: true, // default - strip query strings and credentials from logged URLs`);
+  }
+
+  const cacheCredentials = cacheCredentialsOf(ctx);
+  if (cacheCredentials !== DEFAULT_CACHE_CREDENTIALS) {
+    if (cacheCredentials === "include" && opts.verbose) {
+      configLines.push(
+        `  // Cross-origin cookies need the origin's cooperation: Access-Control-Allow-Credentials`,
+        `  // plus a specific Allow-Origin - a wildcard is rejected for credentialed requests.`,
+      );
+    }
+    configLines.push(
+      `  credentials: "${cacheCredentials}", // ${CACHE_CREDENTIALS_NOTES[cacheCredentials]}`,
+    );
+  } else if (opts.verbose) {
+    configLines.push(
+      `  // credentials: "include", // default unset - fetch decides; set once here or per get()`,
+    );
   }
 
   if (cacheResolverOn(ctx)) {
@@ -4758,22 +4806,30 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     const jsBackendUsed = webActive || (iosActive && ctx.singleSelections.iosBackend === "js") || (androidActive && ctx.singleSelections.androidBackend === "js");
     const nativeBackendUsed = (iosActive && ctx.singleSelections.iosBackend !== "js") || (androidActive && ctx.singleSelections.androidBackend !== "js");
 
-    const coreSymbols = ["createReactNativeCache", "CacheProvider"];
-    coreImports.push(`import { ${coreSymbols.join(", ")} } from "media-cache/react-native";`);
+    // A package is an engine: the JS engine and everything React-side ship in
+    // `media-cache`, the C++ engine in `media-cache-react-native`. This config
+    // uses `createReactNativeCache` and `<CacheProvider>`, so the core is
+    // always in; the binding joins only when a native backend is selected.
+    //
+    // With no JS backend anywhere, everything the core supplies here is
+    // engine-free, so the subpath that leaves the engine out of the graph does
+    // the job — Metro does not tree-shake, so this is the difference between
+    // ~20 KB and ~220 KB of bundle. Both paths export the same names.
+    const coreRN = jsBackendUsed ? "media-cache/react-native" : "media-cache/react-native/hooks";
+    const coreSymbols = [
+      "createReactNativeCache",
+      "CacheProvider",
+      ...(jsBackendUsed ? ["createJSBackend"] : []),
+    ];
+    coreImports.push(`import { ${coreSymbols.join(", ")} } from "${coreRN}";`);
 
-    // `createNativeBackend` and `createJSBackend` are both re-exported
-    // from `media-cache-react-native`. On web, `createNativeBackend`
-    // resolves to a stub via the package's `"browser"` field; on native
-    // it resolves to the C++-backed real implementation. One import,
-    // platform-aware.
-    if (nativeBackendUsed || jsBackendUsed) {
+    // On web, `createNativeBackend` resolves to a throwing stub via the
+    // package's `"browser"` field, so this import is safe to make
+    // unconditionally — the per-platform factories below decide what runs.
+    if (nativeBackendUsed) {
       pkgs.add("media-cache-react-native");
-      const rnSymbols = [
-        ...(nativeBackendUsed ? ["createNativeBackend"] : []),
-        ...(jsBackendUsed ? ["createJSBackend"] : []),
-      ];
       coreImports.push(
-        `import { ${rnSymbols.join(", ")} } from "media-cache-react-native";`,
+        `import { createNativeBackend } from "media-cache-react-native";`,
       );
     }
 
@@ -5105,7 +5161,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`;
         : binding === "zustand" ? ", createZustandSlice"
         : binding === "mobx" ? ", createMobxBinding"
         : ""
-      } } from "media-cache/react-native";`);
+      } } from "${coreRN}";`);
       rnStateLines.push("", "// State binding - native cache events land in the CacheStore snapshot");
       rnStateLines.push("const cacheStore = createBackendCacheStore(cache);");
       if (binding === "redux") {
@@ -5194,7 +5250,11 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`;
           return selectedHooks(ctx)
             .map((h) => [
               `// \u2500\u2500 ${h.label} \u2500\u2500`,
-              ...(h.importLine ? [h.importLine] : []),
+              // The hook definitions name the full entry; retarget them at the
+              // engine-free one when no JS backend is in play.
+              ...(h.importLine
+                ? [h.importLine.replaceAll('"media-cache/react-native"', `"${coreRN}"`)]
+                : []),
               h.render(opts.verbose),
             ].join("\n"))
             .join("\n\n");
@@ -5208,7 +5268,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`;
 
 // Video, stream-while-cache \u2014 <StreamingVideo> drives ExoPlayer / AVPlayer
 // (native) or MSE (web) through the cache while it fills behind the playhead:
-import { StreamingVideo } from "media-cache-react-native";
+import { StreamingVideo } from "${nativeBackendUsed ? "media-cache-react-native" : "media-cache/react-native"}";
 
 <StreamingVideo
   source={{
@@ -5224,7 +5284,7 @@ await cache.prefetchStream("https://cdn.example.com/movie.mp4", { cacheKey: "mov
 ` : ""}
 // Video, download-then-play \u2014 useCachedVideo caches the whole file, then
 // plays from the local src. Best for short clips:
-import { useCachedVideo, useCacheBackend } from "media-cache/react-native";
+import { useCachedVideo, useCacheBackend } from "${coreRN}";
 function Player({ url }) {
   const cache = useCacheBackend();     // from the nearest CacheProvider
   const { src, loading } = useCachedVideo(cache, url);
@@ -7344,6 +7404,9 @@ export function ConfiguratorPage() {
         ignoreServerHeaders: "(ignoreServerHeaders|ignore_server_headers)",
         includeQueryString: "(includeQueryString|include_query_string)",
         staleIfError: "(staleIfError|stale_if_error)",
+        cookies: "(cookies[ :=])",
+        shareDartCookies: "(shareDartCookies|HttpOverrides)",
+        cacheCredentials: "(credentials[: =])",
         logLevel: "(logLevel|log_level)",
         customLogger: "(logger[ :=]|log_callback|MyLogger|my_log_sink|myLogger)",
         forwardTrace: "(forwardTrace|forward_trace)",
@@ -7922,6 +7985,41 @@ export function ConfiguratorPage() {
                   <span>App cookie store <span className="cfg-explainer-default">default on</span></span>
                   <p className="cfg-toggle-desc">Cache requests take part in the session the rest of your app already has - <code>HTTPCookieStorage</code> on iOS, the WebView store on Android - so a login performed anywhere is presented here, and a <code>Set-Cookie</code> is stored for the next request. The cache never keeps a cookie itself. Turn off for a public or shared origin that should never see ambient credentials; a <code>Cookie</code> header you pass yourself still works either way.</p>
                 </div>
+              </div>
+            )}
+
+            {WEB_FRAMEWORKS.includes(platform) && (
+              <div className="cfg-section" data-cfg-control="cacheCredentials">
+                <div className="cfg-section-header">
+                  <span className="cfg-section-icon">{"\uD83C\uDF6A"}</span>
+                  <div>
+                    <h3 className="cfg-section-title">Credentials Mode <span className="cfg-explainer-default">default unset</span></h3>
+                    <p className="cfg-section-desc">
+                      Whether cache requests carry the user's cookies. The
+                      browser owns the jar - there is no store to opt into the
+                      way there is on iOS and Android - so this is
+                      fetch's <code>credentials</code> mode, set once for every
+                      request the cache makes. Still overridable per{" "}
+                      <code>get()</code>.
+                    </p>
+                  </div>
+                </div>
+                <div className="cfg-pills" style={{ marginTop: 12 }}>
+                  {CACHE_CREDENTIALS_CHOICES.map((c) => (
+                    <button
+                      key={c.id}
+                      className={`cfg-pill${(singleSelections.cacheCredentials ?? DEFAULT_CACHE_CREDENTIALS) === c.id ? " selected" : ""}`}
+                      onClick={() => handleSingleSelect("cacheCredentials", c.id)}
+                      title={c.description}
+                    >
+                      <span className="cfg-pill-icon">{c.icon}</span>
+                      <span>{c.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="cfg-text-helper">
+                  {CACHE_CREDENTIALS_CHOICES.find((c) => c.id === (singleSelections.cacheCredentials ?? DEFAULT_CACHE_CREDENTIALS))?.description}
+                </p>
               </div>
             )}
 

@@ -6,7 +6,11 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import { useCacheBackend, type BackendCacheEvent, type BackendEventType } from 'media-cache/react-native';
+// The engine-free entry, deliberately: this screen needs only the provider
+// lookup and the event types, and one screen importing it keeps the subpath
+// exercised by Metro and by tsc on every run of this app. The rest of the app
+// uses the full entry because it drives the JS engine too.
+import { useCacheBackend, type BackendCacheEvent, type BackendEventType } from 'media-cache/react-native/hooks';
 import { DemoConfig } from '../cache-context';
 
 const EVENT_TYPES: BackendEventType[] = [

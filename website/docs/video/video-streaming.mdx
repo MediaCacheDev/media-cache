@@ -279,9 +279,10 @@ stream store / `service.videoStream(...)` handle's `cacheProgress`,
 
 #### React Native (native players)
 
-React Native now ships its **own** `<CacheBufferBar>` — a `<View>`-based bar (the
-web one renders `<div>`s and can't be used in RN) — plus `mapBytesToTimeline()`
-(pure JS, re-exported from `media-cache-react-native`). And `<StreamingVideo>`
+React Native ships its **own** `<CacheBufferBar>` — a `<View>`-based bar (the
+web one renders `<div>`s and can't be used in RN) — plus `mapBytesToTimeline()`,
+both pure JS and exported by *both* RN packages, so the import below works
+whichever engine you're on. And `<StreamingVideo>`
 exposes an **`onCacheProgress`** push event carrying `{ cachedBytes, totalSize,
 percent, ranges }` (the native parallel of web's `cacheProgress`), so you no
 longer have to poll:
@@ -523,7 +524,11 @@ function VideoPlayer() {
 
 Both components connect the native video view to the same `libmediacache` C++ instance created by the JS `MediaCache` (enabling cache stats and buffered ranges to be queried from JS). That instance is resolved automatically from the nearest `<CacheProvider value={cache}>` — wrap your tree once and the components pick it up, so neither `cache` nor `cacheInstanceId` needs to be threaded through props. Pass `cacheInstanceId` explicitly only to override the provider (e.g. multiple cache instances). The `ref` exposes a `seekTo(seconds)` method for programmatic seeking.
 
-Both components are split into platform-specific files (`*.native.tsx` for iOS/Android, `*.tsx` for web) so Metro never bundles web-only imports on native builds. On native, `<CachedVideo>` adds a `playbackMode` prop to the native view: `"stream"` keeps the cache data source / resource loader in the path; `"file"` plays an already-downloaded local file directly with no cache in the playback path.
+Only the native components live in `media-cache-react-native`, under their plain names; the web ones live in `media-cache` and this package's web entry forwards to them, so the single import above gives you the native player on a device and the core's `<video>` in a browser. Plain names on the native side are deliberate — a consumer's `tsc` has no notion of platform extensions, and left to resolve a `.web` sibling it would follow it into `media-cache`, which an app shipping only native does not install.
+
+Underneath, both components render the *same* native view, and `playbackMode` is how it knows which one it is serving: `<StreamingVideo>` renders it with `playbackMode="stream"`, keeping the cache data source (ExoPlayer) / resource loader (AVPlayer) in the playback path, and `<CachedVideo>` with `playbackMode="file"`, pointing the player at the already-downloaded local file with no cache in the path. It is not an app-facing prop — you choose it by choosing the component.
+
+How much runs ahead of the playhead is a different knob, `source.downloadMode`, and it belongs to `<StreamingVideo>`: `"progressive"` (the default) keeps a window ahead of the playhead, `"full"` carries on to the end of the file. `<CachedVideo>` accepts the field for source-shape symmetry and ignores it — the download-then-play tier always fetches the whole file before playback starts.
 
 
 </PlatformSection>

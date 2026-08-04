@@ -1256,13 +1256,66 @@ No configuration is needed — `media-cache-react-native` checks `TurboModuleReg
 
 #### Installation
 
-```bash npm2yarn
-# Always required — JS engine, hooks, storage adapters, factory
-npm install media-cache
+A package is an engine. `media-cache` ships the JavaScript engine, the hooks,
+the storage adapters and the video components that render a `<video>` element
+under React Native Web; `media-cache-react-native` ships the C++ engine and the
+video components that render the native player. What you install follows from
+which engine runs where — nothing forces you to carry both:
 
-# Optional — native C++ backend (adds native build step)
+| What you ship | Install | Notes |
+|---|---|---|
+| iOS + Android on the C++ core | `media-cache-react-native` | The JS engine is never loaded, so it isn't installed either. `createNativeBackend()` + the `<CacheProvider>` this package exports covers the components; `MediaCache.create()` is the imperative route, and its components take `cacheInstanceId={cache.instanceId}`. The reactive hooks (`useCachedMedia` and friends) live in `media-cache` — add it and import them from `media-cache/react-native/hooks`, which is the same hooks without the JS engine (see below). |
+| iOS + Android on the JS core | `media-cache` | No native build, so this is the Expo Go path. `<CachedVideo>` / `<StreamingVideo>` render a native view and are not available here; drive your own player from `useCachedMedia`. |
+| React Native Web | `media-cache` | The engine runs in the browser against the Cache API or OPFS, and the components render a `<video>` element. The binding is not needed. |
+| C++ core on device **and** React Native Web | both | Import components from `media-cache-react-native` on both: its web entry forwards them to the core, so one import path serves device and browser. |
+
+```bash npm2yarn
+# C++ core on iOS / Android
 npm install media-cache-react-native
+
+# JS core — Expo Go, React Native Web, or any build without native compilation
+npm install media-cache
 ```
+
+`media-cache` is an *optional* peer of `media-cache-react-native` and is meant
+literally: nothing reachable from the binding's native entry imports it, and
+[a test in the binding](js/react-native/src/__tests__/native-graph.test.ts)
+walks the module graph the way Metro does to keep it that way. The web entry is
+the exception, deliberately — reaching it means a web bundler already chose the
+`"browser"` field, where the core is present by definition.
+
+##### Hooks on the C++ engine, without the JS one
+
+The reactive layer — `useCachedMedia`, `useCacheState`, the `CacheStore`, the
+Redux / Zustand / MobX bindings, `<CacheBufferBar>` — works against the backend
+interface that *both* engines implement, so it is useful to an app running the
+C++ engine. It ships in `media-cache` because that is where it is written, and
+importing it from `media-cache/react-native` would bring the JavaScript engine
+along: Metro does not tree-shake, so one import from an entry pulls that entry's
+whole graph, and `createJSBackend` puts `createMediaCache` in it.
+
+`media-cache/react-native/hooks` is the same code with the engine left out of
+the graph — 20 KB minified against 223 KB:
+
+```tsx
+// C++ engine for the cache, media-cache for the reactive layer only.
+import { createNativeBackend, CacheProvider } from "media-cache-react-native";
+import { useCachedMedia, useCacheState } from "media-cache/react-native/hooks";
+```
+
+Both paths export the same names and share one copy of the store and the
+context, so `media-cache/react-native` still works and mixing the two is safe —
+the subpath only narrows what your bundle has to carry. `usePlayerAdapter` is
+the one hook absent from it, because it takes a `MediaCache` and is therefore
+the JS engine's; import it from `media-cache/react-native`.
+[`make check-entry-graphs`](scripts/check_entry_graphs.mjs) walks the built
+bundle and fails if anything ever reconnects the two.
+
+Same-named components on both sides means app code moves between engines
+unchanged. The props are asserted mutually assignable by
+[a conformance test](js/react-native/src/__tests__/video-props-conformance.test.ts),
+with two documented exceptions: `options` takes each engine's own request bag,
+and `cache` is web-only.
 
 #### Creating the cache and wrapping your app
 
@@ -1274,13 +1327,18 @@ Create a single cache instance at app startup and wrap your app with `<CacheProv
 
 ```tsx
 import { useEffect, useState } from "react";
-import { CacheProvider, createReactNativeCache, type MediaCacheBackend } from "media-cache/react-native";
-// `createNativeBackend` and `createJSBackend` are both re-exported from
-// `media-cache-react-native` so the import line is identical on every platform.
+// Each engine comes from its own package: the JS engine from `media-cache`,
+// the C++ engine from `media-cache-react-native`.
+import {
+  CacheProvider,
+  createReactNativeCache,
+  createJSBackend,
+  type MediaCacheBackend,
+} from "media-cache/react-native";
 // On web, `createNativeBackend` resolves to a throwing stub (via the package's
 // `"browser"` field) — it's never invoked unless you call it, and the factory
 // pattern below guarantees you only call the right one for the current runtime.
-import { createNativeBackend, createJSBackend } from "media-cache-react-native";
+import { createNativeBackend } from "media-cache-react-native";
 
 export default function App() {
   const [cache, setCache] = useState<MediaCacheBackend | null>(null);
@@ -1299,11 +1357,12 @@ export default function App() {
           maxSizeBytes: 500 * 1024 * 1024,
         }),
         web: () => {
-          // Lazy-load the web subpath so Metro / webpack / vite don't pull
-          // browser-only code into the native bundles. `require()` (rather
-          // than `await import()`) keeps Metro happy on Expo Web — both
-          // bundlers tree-shake unused subpaths cleanly when scoped to the
-          // factory body.
+          // Keep the web subpath inside the factory so browser-only code is
+          // never *evaluated* on a device — the factory for another platform
+          // is not called. `require()` rather than `await import()` because
+          // Metro wants it on Expo Web. Note this is about evaluation, not
+          // bundle size: webpack and vite drop the unused subpath, Metro does
+          // not tree-shake and ships it either way.
           const { CacheApiStorageAdapter } = require("media-cache/web");
           return createJSBackend({
             name: "media",
@@ -1354,7 +1413,9 @@ export default function App() {
 Below the provider, the hooks read the same as on web. The two video
 components come from `media-cache-react-native` and render real native
 players (ExoPlayer / AVPlayer) over the C++ core; their `source` takes a
-`key` and a `url` rather than the web components' `{ uri }`:
+`key` and a `url` rather than the web components' `{ uri }`. Under React
+Native Web the same import resolves to the core's `<video>` implementation,
+so the JSX below is written once:
 
 ```tsx
 import { useEffect, useState } from "react";
@@ -1960,8 +2021,8 @@ A complete `createReactNativeCache` setup wires all three platform factories
 [React Native quick start](#react-native)):
 
 ```tsx
-import { createReactNativeCache } from "media-cache/react-native"
-import { createNativeBackend, createJSBackend } from "media-cache-react-native"
+import { createReactNativeCache, createJSBackend } from "media-cache/react-native"
+import { createNativeBackend } from "media-cache-react-native"
 
 const cache = await createReactNativeCache({
   backends: {
@@ -2105,7 +2166,7 @@ a **required** `storage` adapter. Web-only knobs (`request`, `headers`,
 are simply not part of the native shape:
 
 ```typescript
-import { createJSBackend } from "media-cache-react-native"
+import { createJSBackend } from "media-cache/react-native"
 import { CacheApiStorageAdapter } from "media-cache/web"
 
 const backend = createJSBackend({
@@ -9203,9 +9264,10 @@ stream store / `service.videoStream(...)` handle's `cacheProgress`,
 
 ##### React Native (native players)
 
-React Native now ships its **own** `<CacheBufferBar>` — a `<View>`-based bar (the
-web one renders `<div>`s and can't be used in RN) — plus `mapBytesToTimeline()`
-(pure JS, re-exported from `media-cache-react-native`). And `<StreamingVideo>`
+React Native ships its **own** `<CacheBufferBar>` — a `<View>`-based bar (the
+web one renders `<div>`s and can't be used in RN) — plus `mapBytesToTimeline()`,
+both pure JS and exported by *both* RN packages, so the import below works
+whichever engine you're on. And `<StreamingVideo>`
 exposes an **`onCacheProgress`** push event carrying `{ cachedBytes, totalSize,
 percent, ranges }` (the native parallel of web's `cacheProgress`), so you no
 longer have to poll:
@@ -9443,7 +9505,11 @@ function VideoPlayer() {
 
 Both components connect the native video view to the same `libmediacache` C++ instance created by the JS `MediaCache` (enabling cache stats and buffered ranges to be queried from JS). That instance is resolved automatically from the nearest `<CacheProvider value={cache}>` — wrap your tree once and the components pick it up, so neither `cache` nor `cacheInstanceId` needs to be threaded through props. Pass `cacheInstanceId` explicitly only to override the provider (e.g. multiple cache instances). The `ref` exposes a `seekTo(seconds)` method for programmatic seeking.
 
-Both components are split into platform-specific files (`*.native.tsx` for iOS/Android, `*.tsx` for web) so Metro never bundles web-only imports on native builds. On native, `<CachedVideo>` adds a `playbackMode` prop to the native view: `"stream"` keeps the cache data source / resource loader in the path; `"file"` plays an already-downloaded local file directly with no cache in the playback path.
+Only the native components live in `media-cache-react-native`, under their plain names; the web ones live in `media-cache` and this package's web entry forwards to them, so the single import above gives you the native player on a device and the core's `<video>` in a browser. Plain names on the native side are deliberate — a consumer's `tsc` has no notion of platform extensions, and left to resolve a `.web` sibling it would follow it into `media-cache`, which an app shipping only native does not install.
+
+Underneath, both components render the *same* native view, and `playbackMode` is how it knows which one it is serving: `<StreamingVideo>` renders it with `playbackMode="stream"`, keeping the cache data source (ExoPlayer) / resource loader (AVPlayer) in the playback path, and `<CachedVideo>` with `playbackMode="file"`, pointing the player at the already-downloaded local file with no cache in the path. It is not an app-facing prop — you choose it by choosing the component.
+
+How much runs ahead of the playhead is a different knob, `source.downloadMode`, and it belongs to `<StreamingVideo>`: `"progressive"` (the default) keeps a window ahead of the playhead, `"full"` carries on to the end of the file. `<CachedVideo>` accepts the field for source-shape symmetry and ignores it — the download-then-play tier always fetches the whole file before playback starts.
 
 <!-- docs:/platforms -->
 
@@ -11032,7 +11098,7 @@ final cache = MediaCacheAndroid(config: CacheConfig(
 
 ```typescript
 // React Native
-const cache = new MediaCache({
+const cache = await MediaCache.create({
   name: 'my-cache',
   videoChunking: {
     enabled: true,
@@ -12721,7 +12787,7 @@ At ship time, the same artifacts are pushed to public registries:
 | SDK | Public registry | Consumer-facing install |
 |-----|-----------------|-------------------------|
 | `media-cache` (JS core) | npm | `npm install media-cache` |
-| `media-cache-react-native` | npm + CocoaPods Trunk (iOS source-form podspec references `CMediaCache` + `MediaCacheKit`) + Maven Central (transitive `media-cache-android`) | `npm install media-cache media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively |
+| `media-cache-react-native` | npm + CocoaPods Trunk (iOS source-form podspec references `CMediaCache` + `MediaCacheKit`) + Maven Central (transitive `media-cache-android`) | `npm install media-cache-react-native` → `pod install` + Gradle sync pull native SDKs transitively. Add `media-cache` only for the JS engine (React Native Web, or a web target alongside native) |
 | `media-cache-capacitor` | npm + CocoaPods Trunk + Maven Central | `npm install media-cache media-cache-capacitor && npx cap sync` |
 | `media_cache` | pub.dev (metadata + iOS podspec embedded) + Maven Central (transitive) | `flutter pub add media_cache` |
 | `media_cache_video_player` (federated) | pub.dev — app-facing API + 2 implementation packages (`_android` + `_avfoundation`) | `flutter pub add media_cache_video_player` (impls pulled in transitively) |

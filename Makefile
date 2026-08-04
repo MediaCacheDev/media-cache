@@ -12,6 +12,12 @@
 #   make check-core-headers    # assert the public headers stay nlohmann-free
 #   make verify-cpp-consumer   # install + build a throwaway out-of-tree consumer
 #
+# React Native packaging:
+#   make gen-rn-shared             # copy what both RN packages need
+#   make check-rn-shared           # fail if a generated copy drifted
+#   make verify-rn-standalone      # typecheck the binding from an app without media-cache
+#   make check-entry-graphs        # assert media-cache/react-native/hooks stays engine-free
+#
 # Coverage:
 #   make coverage-js          # JS/TS coverage (vitest + v8)
 #   make coverage-cpp         # C++ coverage (gcov + lcov)
@@ -147,6 +153,7 @@ QUIET := scripts/quiet-build.sh
         start-test-server stop-test-server fixtures \
         sync-cpp verify-tester-plugins \
         gen-log-vocabulary check-log-vocabulary check-log-sinks \
+        gen-rn-shared check-rn-shared verify-rn-standalone check-entry-graphs \
         build-aar build-xcframework build-sdks \
         build-bridges build-bridges-android build-bridges-ios build-bridges-web \
         build-bridge-rn-android build-bridge-capacitor-android build-bridge-flutter-android \
@@ -374,6 +381,31 @@ check-log-vocabulary:
 # what it covers and the two ways out of it.
 check-log-sinks:
 	@./scripts/check-log-sinks.sh
+
+# ── Copy what both React Native packages need ────────────────
+#
+# The two RN packages are one engine each and neither may import the other, so
+# the few things both need — the backend contract, the buffer bar, the byte→
+# timeline mapping — are copied between them. Generated, so they cannot drift.
+
+gen-rn-shared:
+	@node scripts/gen-rn-shared.mjs
+
+check-rn-shared:
+	@node scripts/gen-rn-shared.mjs --check
+
+# Packs the binding and typechecks it from a scratch app that has react,
+# react-native and deliberately no media-cache — the only way to catch a type
+# import of the core, which resolves fine inside the monorepo.
+verify-rn-standalone:
+	@./scripts/verify_rn_standalone.sh
+
+# Walks the built chunk graph and asserts what each subpath entry may reach.
+# `media-cache/react-native/hooks` is engine-free only as long as nothing it
+# imports leads back to createMediaCache, and Metro would bundle the engine
+# without complaining. Needs `make build-js` first — it reads dist/.
+check-entry-graphs:
+	@node scripts/check_entry_graphs.mjs
 
 # ── Sync C++ sources to all SDK targets ──────────────────────
 

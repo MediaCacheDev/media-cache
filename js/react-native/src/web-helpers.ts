@@ -1,8 +1,13 @@
 /**
- * Web-only helpers for React Native Web projects using media-cache-react-native.
+ * Native counterpart of the core's `setupWebServiceWorker`, which registers the
+ * Service Worker under react-native-web.
  *
- * These are tree-shaken on native builds (where `media-cache/sw-register` is
- * never resolved), so they add zero overhead to iOS/Android bundles.
+ * The real one lives in `media-cache/react-native` — a Service Worker only
+ * fronts the JS engine — and `./index.web.ts` forwards to it. On a device there
+ * is nothing to register, and the import would demand the core for a branch
+ * that can never run (docs/react-native-core-peer-dependency.md §10), so the
+ * native entry gets these no-ops instead. The surface is identical either way,
+ * which is what lets `index.ts` skip the platform branch.
  */
 
 export interface WebServiceWorkerOptions {
@@ -14,46 +19,14 @@ export interface WebServiceWorkerOptions {
   waitForControl?: boolean;
 }
 
-/**
- * Register a media-cache Service Worker for React Native Web.
- *
- * Call this once at app startup (e.g. in your root `App.tsx` or `index.web.ts`)
- * **before** rendering any `<CachedVideo>` or cache operations.
- *
- * The SW intercepts fetch requests and serves cached responses directly from
- * the Cache API, avoiding blob URL overhead for images and enabling efficient
- * video range serving from OPFS.
- *
- * ```ts
- * import { setupWebServiceWorker } from 'media-cache-react-native';
- *
- * if (Platform.OS === 'web') {
- *   await setupWebServiceWorker({ scriptUrl: '/media-cache-sw.js' });
- * }
- * ```
- */
+/** No-op on iOS/Android: there is no Service Worker to register. */
 export async function setupWebServiceWorker(
-  options: WebServiceWorkerOptions,
+  _options: WebServiceWorkerOptions,
 ): Promise<boolean> {
-  try {
-    const { registerMediaCacheSW } = await import('media-cache/sw-register');
-    await registerMediaCacheSW(options.scriptUrl, {
-      scope: options.scope,
-      waitForControl: options.waitForControl,
-    });
-    return true;
-  } catch (err) {
-    console.warn('[media-cache-react-native] Service Worker registration failed:', err);
-    return false;
-  }
+  return false;
 }
 
-/**
- * Check if a Service Worker is currently controlling this page.
- * Useful for deciding whether to use direct URLs (SW serves from cache)
- * or blob URLs (fallback).
- */
+/** Always false on iOS/Android: no Service Worker can control a native app. */
 export async function isWebServiceWorkerActive(): Promise<boolean> {
-  const { isServiceWorkerControlling } = await import('media-cache/sw-register');
-  return isServiceWorkerControlling();
+  return false;
 }

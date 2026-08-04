@@ -10,4 +10,11 @@ export default defineConfig({
       "e2e/**",
     ],
   },
+  resolve: {
+    alias: {
+      // The real package is Flow-typed and vite cannot parse it.
+      // See src/__mocks__/react-native.ts.
+      "react-native": new URL("./src/__mocks__/react-native.ts", import.meta.url).pathname,
+    },
+  },
 });

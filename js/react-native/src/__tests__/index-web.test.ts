@@ -14,13 +14,17 @@
  *     mistakenly invokes `createNativeBackend()` from a web execution
  *     context gets a migration message pointing at the
  *     `createReactNativeCache({ backends: { web: () => ... } })` shape.
- *  3. **`createJSBackend` is re-exported.** Web users only need a
- *     single import path: `import { createNativeBackend, createJSBackend
- *     } from "media-cache-react-native"`.
- *  4. **Web-only helpers (`setupWebServiceWorker`,
- *     `isWebServiceWorkerActive`) are exported.** They live in
- *     `web-helpers.ts` which is shared with native (the SW-register
- *     dynamic import tree-shakes out of native bundles).
+ *  3. **`createJSBackend` is not re-exported.** The JS engine ships in
+ *     `media-cache/react-native` and is imported from there. Re-exporting
+ *     it here would give the web entry a symbol the native entry cannot
+ *     have — code would compile on web and fail on device — and would put
+ *     the core into every native build. See
+ *     docs/react-native-core-peer-dependency.md §10.
+ *  4. **The web-only surface is forwarded from the core.** The DOM video
+ *     components and the Service Worker helpers run on the JS engine, so
+ *     they are implemented in `media-cache/react-native` and re-exported
+ *     here — an app targeting device and web keeps importing components
+ *     from one place. See docs/react-native-core-peer-dependency.md §11.
  */
 
 import { describe, it, expect } from "vitest";
@@ -47,14 +51,25 @@ describe("media-cache-react-native — web entry stub", () => {
       expect(typeof webEntry.serializeConfig).toBe("function");
     });
 
-    it("re-exports createJSBackend from media-cache/react-native", () => {
-      expect(typeof webEntry.createJSBackend).toBe("function");
-      expect(typeof webEntry.JsBackend).toBe("function");
+    it("does not re-export the JS engine — that lives in media-cache/react-native", () => {
+      const surface = webEntry as Record<string, unknown>;
+      expect(surface.createJSBackend).toBeUndefined();
+      expect(surface.JsBackend).toBeUndefined();
     });
 
     it("exports setupWebServiceWorker / isWebServiceWorkerActive", () => {
       expect(typeof webEntry.setupWebServiceWorker).toBe("function");
       expect(typeof webEntry.isWebServiceWorkerActive).toBe("function");
+    });
+
+    it("forwards the video components from the core, so one import path serves both", () => {
+      expect(webEntry.CachedVideo).toBeDefined();
+      expect(webEntry.StreamingVideo).toBeDefined();
+    });
+
+    it("keeps the engine-free buffer bar local, since native needs it too", () => {
+      expect(webEntry.CacheBufferBar).toBeDefined();
+      expect(typeof webEntry.mapBytesToTimeline).toBe("function");
     });
   });
 

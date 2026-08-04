@@ -74,8 +74,10 @@ export type {
   SubscribeKeyOptions,
 } from "../state-store.js";
 
-// Hooks
-export { useCachedVideo, usePlayerAdapter, useBackendEvents } from "./hooks.js";
+// Hooks. `usePlayerAdapter` comes from its own module because it is the only
+// one bound to the JS engine — see ./use-player-adapter.ts.
+export { useCachedVideo, useBackendEvents } from "./hooks.js";
+export { usePlayerAdapter } from "./use-player-adapter.js";
 export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";
 export type {
   UseCachedEntryOptions,
@@ -103,6 +105,40 @@ export {
   withCachedEntry,
   withCacheDownload,
 } from "./with-media-cache.js";
+
+// Video components for react-native-web. These render a `<video>` element over
+// the JS engine, which is why they ship here rather than in the binding —
+// `media-cache-react-native` exports same-named components that render the
+// native player over the C++ engine, with props declared to match. See
+// docs/react-native-core-peer-dependency.md §11.
+export { CachedVideo } from "./CachedVideo.js";
+export type {
+  CachedVideoProps,
+  CachedVideoSource,
+  CachedVideoHandle,
+} from "./CachedVideo.js";
+export { StreamingVideo } from "./StreamingVideo.js";
+export type {
+  StreamingVideoProps,
+  StreamingVideoSource,
+  StreamingVideoHandle,
+} from "./StreamingVideo.js";
+export type { VideoPlaybackProps, VideoCacheProgressEvent } from "./video-playback.js";
+
+// Cached-range bar + byte→timeline mapping. Engine-free, so the binding ships
+// a generated copy of both (scripts/gen-rn-shared.mjs) and an app on either
+// engine draws the same bar.
+export { CacheBufferBar } from "./CacheBufferBar.js";
+export type { CacheBufferBarProps } from "./CacheBufferBar.js";
+export {
+  mapBytesToTimeline,
+  computeBufferedDurationPercent,
+} from "./buffer-timeline.js";
+export type { TimeRange, KeyframeEntry } from "./buffer-timeline.js";
+
+// Service Worker registration for react-native-web.
+export { setupWebServiceWorker, isWebServiceWorkerActive } from "./web-helpers.js";
+export type { WebServiceWorkerOptions } from "./web-helpers.js";
 
 // Platform-aware storage
 export { resolvePlatformStorage, detectPlatform } from "./platform-storage.js";

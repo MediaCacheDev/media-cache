@@ -1053,6 +1053,13 @@ export interface PrefetchItem {
  *
  * `strategy` is the full string — `"stale-while-revalidate"`, not `"swr"`.
  */
+/**
+ * How a streamed video is fetched: sequential head-first (`"progressive"`) or
+ * the whole file at once (`"full"`). Same name and values on every binding —
+ * the React Native components take it as a `source.downloadMode` shorthand.
+ */
+export type DownloadMode = "progressive" | "full";
+
 export interface StreamOptions extends CacheRequestOptions {
   // ── MSE-only (ignored under SW; the browser demuxes `<video src>`) ──
   /**
@@ -1112,7 +1119,7 @@ export interface StreamOptions extends CacheRequestOptions {
   onReady?: (player: unknown) => void;
 
   /** Sequential head-first (`"progressive"`) vs whole-file (`"full"`). */
-  downloadMode?: "progressive" | "full";
+  downloadMode?: DownloadMode;
   /** Stop fetching while the player is paused (MSE feed). */
   pauseOnPause?: boolean;
   /** How often the MSE feed appends to the SourceBuffer, in ms (MSE feed). */

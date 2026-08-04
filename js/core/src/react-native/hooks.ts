@@ -5,7 +5,6 @@ import type {
   BackendCacheEvent,
   BackendCachedMedia,
 } from "./backend.js";
-import type { PlayerAdapter, PlayerAdapterConfig } from "./types.js";
 import { isCancellation } from "../errors.js";
 
 /** The get handle returned by a backend — a cancellable promise. */
@@ -153,33 +152,8 @@ export function useBackendEvents(
   }, [backend, eventType]);
 }
 
-/**
- * Hook that returns a player adapter for a video URL.
- * Requires a `MediaCache` instance (from `JsBackend.inner`) — this is a
- * lower-level API for streaming mode with the JS backend.
- */
-export function usePlayerAdapter(
-  cache: import("../types.js").MediaCache,
-  url: string | null | undefined,
-  config?: PlayerAdapterConfig,
-): PlayerAdapter | null {
-  const adapterRef = useRef<PlayerAdapter | null>(null);
-
-  useEffect(() => {
-    if (!url) return;
-
-    // Dynamic import to avoid pulling in the adapter when unused
-    import("./adapters/player-adapter.js").then(({ createPlayerAdapter }) => {
-      const adapter = createPlayerAdapter(cache, url, config);
-      adapterRef.current = adapter;
-    });
-
-    return () => {
-      adapterRef.current?.destroy();
-      adapterRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, cache]);
-
-  return adapterRef.current;
-}
+// `usePlayerAdapter` is deliberately *not* re-exported here. It lives in
+// ./use-player-adapter.ts and is exported from ./index.ts, so that these two
+// hooks — which need only the backend interface — can be served by the
+// engine-free `media-cache/react-native/hooks` entry
+// (docs/react-native-core-peer-dependency.md §15.7).

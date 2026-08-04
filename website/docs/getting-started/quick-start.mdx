@@ -503,13 +503,66 @@ No configuration is needed — `media-cache-react-native` checks `TurboModuleReg
 
 ### Installation
 
-```bash npm2yarn
-# Always required — JS engine, hooks, storage adapters, factory
-npm install media-cache
+A package is an engine. `media-cache` ships the JavaScript engine, the hooks,
+the storage adapters and the video components that render a `<video>` element
+under React Native Web; `media-cache-react-native` ships the C++ engine and the
+video components that render the native player. What you install follows from
+which engine runs where — nothing forces you to carry both:
 
-# Optional — native C++ backend (adds native build step)
+| What you ship | Install | Notes |
+|---|---|---|
+| iOS + Android on the C++ core | `media-cache-react-native` | The JS engine is never loaded, so it isn't installed either. `createNativeBackend()` + the `<CacheProvider>` this package exports covers the components; `MediaCache.create()` is the imperative route, and its components take `cacheInstanceId={cache.instanceId}`. The reactive hooks (`useCachedMedia` and friends) live in `media-cache` — add it and import them from `media-cache/react-native/hooks`, which is the same hooks without the JS engine (see below). |
+| iOS + Android on the JS core | `media-cache` | No native build, so this is the Expo Go path. `<CachedVideo>` / `<StreamingVideo>` render a native view and are not available here; drive your own player from `useCachedMedia`. |
+| React Native Web | `media-cache` | The engine runs in the browser against the Cache API or OPFS, and the components render a `<video>` element. The binding is not needed. |
+| C++ core on device **and** React Native Web | both | Import components from `media-cache-react-native` on both: its web entry forwards them to the core, so one import path serves device and browser. |
+
+```bash npm2yarn
+# C++ core on iOS / Android
 npm install media-cache-react-native
+
+# JS core — Expo Go, React Native Web, or any build without native compilation
+npm install media-cache
 ```
+
+`media-cache` is an *optional* peer of `media-cache-react-native` and is meant
+literally: nothing reachable from the binding's native entry imports it, and
+[a test in the binding](https://github.com/media-cache/media-cache/tree/main/js/react-native/src/__tests__/native-graph.test.ts)
+walks the module graph the way Metro does to keep it that way. The web entry is
+the exception, deliberately — reaching it means a web bundler already chose the
+`"browser"` field, where the core is present by definition.
+
+#### Hooks on the C++ engine, without the JS one
+
+The reactive layer — `useCachedMedia`, `useCacheState`, the `CacheStore`, the
+Redux / Zustand / MobX bindings, `<CacheBufferBar>` — works against the backend
+interface that *both* engines implement, so it is useful to an app running the
+C++ engine. It ships in `media-cache` because that is where it is written, and
+importing it from `media-cache/react-native` would bring the JavaScript engine
+along: Metro does not tree-shake, so one import from an entry pulls that entry's
+whole graph, and `createJSBackend` puts `createMediaCache` in it.
+
+`media-cache/react-native/hooks` is the same code with the engine left out of
+the graph — 20 KB minified against 223 KB:
+
+```tsx
+// C++ engine for the cache, media-cache for the reactive layer only.
+import { createNativeBackend, CacheProvider } from "media-cache-react-native";
+import { useCachedMedia, useCacheState } from "media-cache/react-native/hooks";
+```
+
+Both paths export the same names and share one copy of the store and the
+context, so `media-cache/react-native` still works and mixing the two is safe —
+the subpath only narrows what your bundle has to carry. `usePlayerAdapter` is
+the one hook absent from it, because it takes a `MediaCache` and is therefore
+the JS engine's; import it from `media-cache/react-native`.
+[`make check-entry-graphs`](https://github.com/media-cache/media-cache/tree/main/scripts/check_entry_graphs.mjs) walks the built
+bundle and fails if anything ever reconnects the two.
+
+Same-named components on both sides means app code moves between engines
+unchanged. The props are asserted mutually assignable by
+[a conformance test](https://github.com/media-cache/media-cache/tree/main/js/react-native/src/__tests__/video-props-conformance.test.ts),
+with two documented exceptions: `options` takes each engine's own request bag,
+and `cache` is web-only.
 
 ### Creating the cache and wrapping your app
 
@@ -521,13 +574,18 @@ Create a single cache instance at app startup and wrap your app with `<CacheProv
 
 ```tsx
 import { useEffect, useState } from "react";
-import { CacheProvider, createReactNativeCache, type MediaCacheBackend } from "media-cache/react-native";
-// `createNativeBackend` and `createJSBackend` are both re-exported from
-// `media-cache-react-native` so the import line is identical on every platform.
+// Each engine comes from its own package: the JS engine from `media-cache`,
+// the C++ engine from `media-cache-react-native`.
+import {
+  CacheProvider,
+  createReactNativeCache,
+  createJSBackend,
+  type MediaCacheBackend,
+} from "media-cache/react-native";
 // On web, `createNativeBackend` resolves to a throwing stub (via the package's
 // `"browser"` field) — it's never invoked unless you call it, and the factory
 // pattern below guarantees you only call the right one for the current runtime.
-import { createNativeBackend, createJSBackend } from "media-cache-react-native";
+import { createNativeBackend } from "media-cache-react-native";
 
 export default function App() {
   const [cache, setCache] = useState<MediaCacheBackend | null>(null);
@@ -546,11 +604,12 @@ export default function App() {
           maxSizeBytes: 500 * 1024 * 1024,
         }),
         web: () => {
-          // Lazy-load the web subpath so Metro / webpack / vite don't pull
-          // browser-only code into the native bundles. `require()` (rather
-          // than `await import()`) keeps Metro happy on Expo Web — both
-          // bundlers tree-shake unused subpaths cleanly when scoped to the
-          // factory body.
+          // Keep the web subpath inside the factory so browser-only code is
+          // never *evaluated* on a device — the factory for another platform
+          // is not called. `require()` rather than `await import()` because
+          // Metro wants it on Expo Web. Note this is about evaluation, not
+          // bundle size: webpack and vite drop the unused subpath, Metro does
+          // not tree-shake and ships it either way.
           const { CacheApiStorageAdapter } = require("media-cache/web");
           return createJSBackend({
             name: "media",
@@ -601,7 +660,9 @@ export default function App() {
 Below the provider, the hooks read the same as on web. The two video
 components come from `media-cache-react-native` and render real native
 players (ExoPlayer / AVPlayer) over the C++ core; their `source` takes a
-`key` and a `url` rather than the web components' `{ uri }`:
+`key` and a `url` rather than the web components' `{ uri }`. Under React
+Native Web the same import resolves to the core's `<video>` implementation,
+so the JSX below is written once:
 
 ```tsx
 import { useEffect, useState } from "react";

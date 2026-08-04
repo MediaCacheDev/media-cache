@@ -90,7 +90,7 @@ final cache = MediaCacheAndroid(config: CacheConfig(
 
 ```typescript
 // React Native
-const cache = new MediaCache({
+const cache = await MediaCache.create({
   name: 'my-cache',
   videoChunking: {
     enabled: true,

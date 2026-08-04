@@ -8,6 +8,7 @@
   "browser": "src/index.web.ts",
   "files": [
     "src/",
+    "!src/__tests__/",
     "cpp/",
     "android/src/",
     "android/build.gradle",

@@ -1,6 +1,11 @@
 /**
  * Cross-platform playback props shared by `<CachedVideo>` and `<StreamingVideo>`.
  *
+ * The JS core declares the same props for its web components
+ * (`js/core/src/react-native/video-playback.ts`) rather than importing them
+ * from here, because a react-native-web app installs that package alone. The
+ * conformance test in `__tests__` asserts the two do not drift.
+ *
  * These are *playback* concerns (volume, mute, loop, …) — orthogonal to the
  * cache/streaming options (prefetch, fetch-ahead, downloadMode). The
  * cross-platform fields (`muted` / `loop` / `volume` / `rate`) map to both the
@@ -29,34 +34,4 @@ export interface VideoPlaybackProps {
    * **Web only.**
    */
   videoProps?: Record<string, unknown>;
-}
-
-/**
- * Apply {@link VideoPlaybackProps} to a web `<video>` element. Call this before
- * `video.play()` so `muted` is in place for autoplay policies. No-op for unset
- * fields so it composes with the element's existing defaults.
- */
-export function applyWebPlaybackProps(
-  video: HTMLVideoElement,
-  p: VideoPlaybackProps,
-): void {
-  if (p.muted != null) video.muted = p.muted;
-  if (p.loop != null) video.loop = p.loop;
-  if (p.volume != null) video.volume = Math.max(0, Math.min(1, p.volume));
-  if (p.rate != null) video.playbackRate = p.rate;
-  if (p.poster != null) video.poster = p.poster;
-  if (p.preload != null) video.preload = p.preload;
-  if (p.playsInline === false) {
-    video.playsInline = false;
-    video.removeAttribute('playsinline');
-  }
-  if (p.videoProps) {
-    for (const [k, v] of Object.entries(p.videoProps)) {
-      try {
-        (video as unknown as Record<string, unknown>)[k] = v;
-      } catch {
-        /* read-only / unknown attribute — ignore */
-      }
-    }
-  }
 }

@@ -172,8 +172,8 @@ A complete `createReactNativeCache` setup wires all three platform factories
 [React Native quick start](/getting-started/quick-start)):
 
 ```tsx
-import { createReactNativeCache } from "media-cache/react-native"
-import { createNativeBackend, createJSBackend } from "media-cache-react-native"
+import { createReactNativeCache, createJSBackend } from "media-cache/react-native"
+import { createNativeBackend } from "media-cache-react-native"
 
 const cache = await createReactNativeCache({
   backends: {
@@ -317,7 +317,7 @@ a **required** `storage` adapter. Web-only knobs (`request`, `headers`,
 are simply not part of the native shape:
 
 ```typescript
-import { createJSBackend } from "media-cache-react-native"
+import { createJSBackend } from "media-cache/react-native"
 import { CacheApiStorageAdapter } from "media-cache/web"
 
 const backend = createJSBackend({

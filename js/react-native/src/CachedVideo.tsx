@@ -1,27 +1,45 @@
 /**
- * Web implementation of CachedVideo — the simple tier (download-then-play).
+ * Native implementation of CachedVideo — the simple tier (download-then-play).
  *
- * Downloads the whole file via the cache's `get()` (a first-class cache entry —
- * TTL / tags / pinned / eviction parity), then plays the resulting local blob
- * URL in a plain `<video>` element. No MSE / streaming machinery is involved in
- * playback. For progressive stream-while-cache, use `<StreamingVideo>` instead.
+ * Approach 1: the whole file is downloaded on the JS side via the native cache's
+ * `backend.get()` (a first-class cache entry — TTL / tags / pinned / eviction
+ * parity), which returns a complete local `file://` URI. That URI is then handed
+ * to the native `CachedVideoView` in `playbackMode="file"`, where it plays
+ * through a plain ExoPlayer / AVPlayer with NO cache data source / resource
+ * loader in the playback path (instant/exact seek, fully decoupled from the
+ * cache).
  *
- * On native (iOS/Android), Metro picks CachedVideo.native.tsx instead, so this
- * file (and its media-cache imports) are never bundled on native.
+ * For progressive stream-while-cache, use `<StreamingVideo>` instead.
  */
-import React, { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  forwardRef,
+  useImperativeHandle,
+} from 'react';
 import {
   StyleSheet,
+  UIManager,
   View,
+  findNodeHandle,
+  type HostComponent,
+  type StyleProp,
   type ViewStyle,
+  type NativeSyntheticEvent,
 } from 'react-native';
+import { NativeCachedVideoView as SharedCachedVideoView } from './NativeCachedVideoView';
 import type {
   DownloadMode,
   CacheStrategy,
   GetOptions,
   VideoCacheProgressEvent,
 } from './types';
-import { applyWebPlaybackProps, type VideoPlaybackProps } from './video-playback';
+import NativeMediaCache from './NativeMediaCache';
+import type { VideoPlaybackProps } from './video-playback';
+import { CacheBackendContext } from './backend-context';
 
 export interface CachedVideoSource {
   key: string;
@@ -50,16 +68,16 @@ export interface CachedVideoProps extends VideoPlaybackProps {
    * `options.strategy` / `options.cacheKey` wins).
    */
   options?: GetOptions;
-  cacheInstanceId?: number;
   /**
-   * MediaCache instance to use on web. When omitted, the cache/backend is
-   * obtained from the nearest CacheProvider context.
+   * Native cache instance for buffered-range / total-size queries. When
+   * omitted, it is resolved from the nearest `<CacheProvider>`
+   * (`backend.cacheInstanceId`).
    */
-  cache?: any;
+  cacheInstanceId?: number;
   paused?: boolean;
   controls?: boolean;
   resizeMode?: 'contain' | 'cover' | 'stretch';
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   onLoad?: (data: { duration: number }) => void;
   /** **Playback** progress (playhead + buffered duration). For **cache**
    * progress use {@link onCacheProgress}. */
@@ -68,223 +86,285 @@ export interface CachedVideoProps extends VideoPlaybackProps {
     playableDuration: number;
   }) => void;
   /**
-   * **Cache** (download) progress push event. Forwarded from the `get()`
-   * handle; `ranges` is the single contiguous `[{ start: 0, end: cachedBytes }]`
-   * that download-then-play produces. Mirrors the web `cacheProgress` shape.
+   * **Cache** (download) progress push event. Since the simple tier downloads
+   * the whole file before playback, `ranges` is a single contiguous
+   * `[{ start: 0, end: cachedBytes }]` that grows to `totalSize`. Mirrors the
+   * web `cacheProgress` shape for a consistent buffer-bar API.
    */
   onCacheProgress?: (data: VideoCacheProgressEvent) => void;
   onEnd?: () => void;
   onPlaybackStateChanged?: (data: { isPlaying: boolean }) => void;
 }
 
-const RESIZE_MODE_TO_OBJECT_FIT: Record<string, string> = {
-  contain: 'contain',
-  cover: 'cover',
-  stretch: 'fill',
-};
-
-let BackendContext: React.Context<any>;
-try {
-  const rnPkg = require('media-cache/react-native');
-  BackendContext = rnPkg.CacheBackendContext;
-} catch {
-  BackendContext = createContext(null);
+interface NativeProps {
+  source: {
+    key: string;
+    url: string;
+    downloadMode: string;
+    cacheStrategy: string;
+  };
+  cacheInstanceId: number;
+  playbackMode: string;
+  paused: boolean;
+  controls: boolean;
+  resizeMode: string;
+  muted?: boolean;
+  loop?: boolean;
+  volume?: number;
+  rate?: number;
+  style?: StyleProp<ViewStyle>;
+  onLoad?: (e: NativeSyntheticEvent<{ duration: number }>) => void;
+  onProgress?: (
+    e: NativeSyntheticEvent<{
+      currentTime: number;
+      playableDuration: number;
+    }>,
+  ) => void;
+  onEnd?: (e: NativeSyntheticEvent<{}>) => void;
+  onPlaybackStateChanged?: (
+    e: NativeSyntheticEvent<{ isPlaying: boolean }>,
+  ) => void;
 }
 
-export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(function CachedVideo({
-  source,
-  options,
-  cache: cacheProp,
-  paused = false,
-  controls = true,
-  resizeMode = 'contain',
-  style,
-  onLoad,
-  onProgress,
-  onCacheProgress,
-  onEnd,
-  onPlaybackStateChanged,
-  muted,
-  loop,
-  volume,
-  rate,
-  poster,
-  playsInline,
-  preload,
-  videoProps,
-}, ref) {
-  const backend: any = useContext(BackendContext);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [, setReady] = useState(false);
+// Shared single registration (see ./NativeCachedVideoView) — re-cast to the
+// props this component uses. Registering the view name twice throws
+// "Tried to register two views with the same name CachedVideoView".
+const NativeCachedVideoView =
+  SharedCachedVideoView as unknown as HostComponent<NativeProps>;
 
-  // Latest playback props, read by the setup effect without forcing a rebuild.
-  const playback: VideoPlaybackProps = { muted, loop, volume, rate, poster, playsInline, preload, videoProps };
-  const playbackRef = useRef(playback);
-  playbackRef.current = playback;
+// The context object is shared with `media-cache/react-native` through a
+// global, so a `<CacheProvider>` mounted from either package is visible here.
+// This used to be a `require()` of the core in a try/catch, which Metro
+// resolves at build time — see ./backend-context.ts.
+const BackendContext = CacheBackendContext;
 
-  useImperativeHandle(ref, () => ({
-    seekTo(seconds: number) {
-      const v = videoRef.current;
-      if (v) v.currentTime = seconds;
+function resolveBackend(provider: any): any {
+  if (!provider) return null;
+  // Single backend has a `get` function; a registry is a plain object.
+  if (typeof provider.get === 'function') return provider;
+  return provider.default ?? null;
+}
+
+export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
+  function CachedVideo(
+    {
+      source,
+      options,
+      cacheInstanceId: cacheInstanceIdProp,
+      paused = false,
+      controls = true,
+      resizeMode = 'contain',
+      style,
+      onLoad,
+      onProgress,
+      onCacheProgress,
+      onEnd,
+      onPlaybackStateChanged,
+      muted,
+      loop,
+      volume,
+      rate,
     },
-    async getBufferedRanges() {
-      const v = videoRef.current;
-      if (!v) return [];
-      const out: Array<{ start: number; end: number }> = [];
-      for (let i = 0; i < v.buffered.length; i++) {
-        out.push({ start: v.buffered.start(i), end: v.buffered.end(i) });
+    ref,
+  ) {
+    const provider = useContext(BackendContext);
+    // Explicit prop wins; otherwise resolve from the nearest <CacheProvider>.
+    const cacheInstanceId =
+      cacheInstanceIdProp ?? resolveBackend(provider)?.cacheInstanceId ?? 0;
+    const nativeRef = useRef<any>(null);
+    const [localSrc, setLocalSrc] = useState<string | null>(null);
+    // `totalSize` is a synchronous getter; the native lookup is async — cache
+    // the last known value and refresh it on load / on demand.
+    const totalSizeRef = useRef(0);
+
+    const refreshTotalSize = useCallback(async () => {
+      try {
+        const ts = await NativeMediaCache.getTotalSize(
+          cacheInstanceId,
+          source.key,
+        );
+        if (typeof ts === 'number' && ts > 0) {
+          totalSizeRef.current = ts;
+        }
+      } catch {
+        // keep the last known value
       }
-      return out;
-    },
-    get totalSize() {
-      return 0;
-    },
-  }), []);
+    }, [cacheInstanceId, source.key]);
 
-  const sourceRef = useRef(source);
-  sourceRef.current = source;
-  const optionsRef = useRef(options);
-  optionsRef.current = options;
+    useImperativeHandle(
+      ref,
+      () => ({
+        seekTo(seconds: number) {
+          const handle = findNodeHandle(nativeRef.current);
+          if (handle != null) {
+            UIManager.dispatchViewManagerCommand(handle, 'seekTo', [seconds]);
+          }
+        },
+        async getBufferedRanges() {
+          try {
+            const ranges = (await NativeMediaCache.getBufferedRanges(
+              cacheInstanceId,
+              source.key,
+            )) as Array<{ start: number; end: number }>;
+            if (totalSizeRef.current <= 0) {
+              void refreshTotalSize();
+            }
+            return ranges ?? [];
+          } catch {
+            return [];
+          }
+        },
+        get totalSize() {
+          return totalSizeRef.current;
+        },
+      }),
+      [cacheInstanceId, source.key, refreshTotalSize],
+    );
 
-  const onLoadRef = useRef(onLoad);
-  onLoadRef.current = onLoad;
-  const onProgressRef = useRef(onProgress);
-  onProgressRef.current = onProgress;
-  const onCacheProgressRef = useRef(onCacheProgress);
-  onCacheProgressRef.current = onCacheProgress;
-  const onEndRef = useRef(onEnd);
-  onEndRef.current = onEnd;
-  const onPlaybackStateRef = useRef(onPlaybackStateChanged);
-  onPlaybackStateRef.current = onPlaybackStateChanged;
+    // Download-then-play: fully cache the file on the JS side, then feed the
+    // resulting local file URI to the native plain-file player.
+    useEffect(() => {
+      let cancelled = false;
+      let cancelGet: (() => void) | null = null;
+      setLocalSrc(null);
 
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    let destroyed = false;
-    let cancelGet: (() => void) | null = null;
-
-    (async () => {
-      // Resolve the cache/backend: explicit prop > context backend.
-      const resolved: any = cacheProp ?? backend ?? null;
-      if (!resolved || typeof resolved.get !== 'function') {
+      const backend = resolveBackend(provider);
+      if (!backend) {
         console.error(
-          'CachedVideo (web): No cache/backend available. ' +
-            'Pass a `cache` prop or wrap your app with ' +
+          'CachedVideo (native): No backend available. Wrap your app with ' +
             '<CacheProvider value={backend}> from media-cache/react-native.',
         );
         return;
       }
 
-      let localSrc = sourceRef.current.url;
-      try {
-        const handle = resolved.get(sourceRef.current.url, {
-          cacheKey: sourceRef.current.key,
-          strategy: sourceRef.current.cacheStrategy,
-          ...optionsRef.current,
-        });
-        if (handle && typeof handle.cancel === 'function') {
-          cancelGet = handle.cancel;
-        }
-        // Forward download progress as cache progress (single contiguous range).
-        if (onCacheProgressRef.current && handle && typeof handle.onChange === 'function') {
-          handle.onChange((st: any) => {
-            const totalSize = st?.totalBytes ?? 0;
-            const cachedBytes = st?.bytesReceived ?? 0;
-            onCacheProgressRef.current?.({
-              cachedBytes,
-              totalSize,
-              percent: totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0,
-              ranges: cachedBytes > 0 ? [{ start: 0, end: cachedBytes }] : [],
-            });
-          });
-        }
-        const result = await handle;
-        if (destroyed) return;
-        localSrc = result?.src ?? sourceRef.current.url;
-      } catch {
-        // Fall back to direct playback from the origin URL on failure.
-        if (destroyed) return;
+      const handle = backend.get(source.url, {
+        cacheKey: source.key,
+        strategy: source.cacheStrategy,
+        ...options,
+      });
+      if (handle && typeof handle.cancel === 'function') {
+        cancelGet = handle.cancel;
       }
 
-      const objectFit = RESIZE_MODE_TO_OBJECT_FIT[resizeMode] ?? 'contain';
-      const video = document.createElement('video');
-      video.src = localSrc;
-      video.controls = controls;
-      video.autoplay = !paused;
-      video.playsInline = true;
-      video.setAttribute('playsinline', '');
-      applyWebPlaybackProps(video, playbackRef.current);
-      video.style.width = '100%';
-      video.style.height = '100%';
-      video.style.objectFit = objectFit;
-      video.style.backgroundColor = '#000';
+      Promise.resolve(handle)
+        .then((result: any) => {
+          if (cancelled) return;
+          setLocalSrc(result?.src ?? source.url);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          // Fall back to direct playback from the origin URL.
+          setLocalSrc(source.url);
+        });
 
-      video.addEventListener('loadedmetadata', () => {
-        onLoadRef.current?.({ duration: video.duration });
-      });
-      video.addEventListener('timeupdate', () => {
-        const buffered =
-          video.buffered.length > 0
-            ? video.buffered.end(video.buffered.length - 1)
-            : 0;
-        onProgressRef.current?.({
-          currentTime: video.currentTime,
-          playableDuration: buffered,
+      return () => {
+        cancelled = true;
+        cancelGet?.();
+        cancelGet = null;
+      };
+    }, [source.key, source.url, source.cacheStrategy, options, provider]);
+
+    // Cache (download) progress: the simple tier caches on the JS side via
+    // `backend.get()`, so there's no native cache-write stream to listen to —
+    // forward per-key `downloadProgress` instead, synthesizing the single
+    // contiguous byte range that download-then-play produces.
+    useEffect(() => {
+      if (!onCacheProgress) return;
+      const backend = resolveBackend(provider);
+      if (!backend || typeof backend.on !== 'function') return;
+      const unsub = backend.on('downloadProgress', (e: any) => {
+        if (e?.key !== source.key) return;
+        const totalSize =
+          totalSizeRef.current > 0
+            ? totalSizeRef.current
+            : typeof e.sizeBytes === 'number'
+              ? e.sizeBytes
+              : 0;
+        const percent = typeof e.percent === 'number' ? e.percent : 0;
+        const cachedBytes =
+          totalSize > 0 ? Math.round((percent / 100) * totalSize) : 0;
+        onCacheProgress({
+          cachedBytes,
+          totalSize,
+          percent,
+          ranges: cachedBytes > 0 ? [{ start: 0, end: cachedBytes }] : [],
         });
       });
-      video.addEventListener('playing', () =>
-        onPlaybackStateRef.current?.({ isPlaying: true }),
-      );
-      video.addEventListener('pause', () =>
-        onPlaybackStateRef.current?.({ isPlaying: false }),
-      );
-      video.addEventListener('ended', () => onEndRef.current?.());
+      return () => {
+        try {
+          unsub?.();
+        } catch {
+          /* ignore */
+        }
+      };
+    }, [onCacheProgress, provider, source.key]);
 
-      videoRef.current = video;
-      container.appendChild(video);
-      setReady(true);
+    const handleLoad = useCallback(
+      (e: NativeSyntheticEvent<{ duration: number }>) => {
+        void refreshTotalSize();
+        onLoad?.(e.nativeEvent);
+      },
+      [onLoad, refreshTotalSize],
+    );
 
-      if (!paused) video.play().catch(() => {});
-    })();
+    const handleProgress = useCallback(
+      (
+        e: NativeSyntheticEvent<{
+          currentTime: number;
+          playableDuration: number;
+        }>,
+      ) => {
+        onProgress?.(e.nativeEvent);
+      },
+      [onProgress],
+    );
 
-    return () => {
-      destroyed = true;
-      cancelGet?.();
-      cancelGet = null;
-      videoRef.current = null;
-      if (container) container.innerHTML = '';
-    };
-  }, [source.key, source.url, options, backend, cacheProp, controls, resizeMode, paused]);
+    const handleEnd = useCallback(
+      (_e: NativeSyntheticEvent<{}>) => {
+        onEnd?.();
+      },
+      [onEnd],
+    );
 
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    if (paused) v.pause();
-    else v.play().catch(() => {});
-  }, [paused]);
+    const handlePlaybackState = useCallback(
+      (e: NativeSyntheticEvent<{ isPlaying: boolean }>) => {
+        onPlaybackStateChanged?.(e.nativeEvent);
+      },
+      [onPlaybackStateChanged],
+    );
 
-  // Live-update playback props on the bound element without rebuilding it.
-  useEffect(() => {
-    const v = videoRef.current;
-    if (v) applyWebPlaybackProps(v, playbackRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [muted, loop, volume, rate, poster, playsInline, preload]);
+    // Until the file is cached, render a black placeholder.
+    if (!localSrc) {
+      return <View style={[styles.default, style]} />;
+    }
 
-  const containerElement = React.createElement('div', {
-    ref: containerRef,
-    style: {
-      width: '100%',
-      height: '100%',
-      backgroundColor: '#000',
-    },
-  });
-
-  return (
-    <View style={[styles.default, style]}>{containerElement}</View>
-  );
-});
+    return (
+      <NativeCachedVideoView
+        ref={nativeRef}
+        source={{
+          key: source.key,
+          url: localSrc,
+          downloadMode: 'full',
+          cacheStrategy: source.cacheStrategy ?? 'cache-first',
+        }}
+        cacheInstanceId={cacheInstanceId}
+        playbackMode="file"
+        paused={paused}
+        controls={controls}
+        resizeMode={resizeMode}
+        muted={muted}
+        loop={loop}
+        volume={volume}
+        rate={rate}
+        style={[styles.default, style]}
+        onLoad={handleLoad}
+        onProgress={handleProgress}
+        onEnd={handleEnd}
+        onPlaybackStateChanged={handlePlaybackState}
+      />
+    );
+  },
+);
 
 const styles = StyleSheet.create({
   default: {

@@ -2,8 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { Platform, Text, View, ActivityIndicator, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { CacheProvider, createReactNativeCache, type MediaCacheBackend } from 'media-cache/react-native';
-import { createNativeBackend, createJSBackend } from 'media-cache-react-native';
+import {
+  CacheProvider,
+  createReactNativeCache,
+  createJSBackend,
+  type MediaCacheBackend,
+} from 'media-cache/react-native';
+import { createNativeBackend } from 'media-cache-react-native';
 import { BasicCacheScreen } from './src/screens/BasicCacheScreen';
 import { StrategiesScreen } from './src/screens/StrategiesScreen';
 import { DownloadsScreen } from './src/screens/DownloadsScreen';

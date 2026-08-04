@@ -95,10 +95,11 @@ document.querySelector("img")!.src = media.src
 ## Install (React Native)
 
 ```bash
-# Always required — JS engine, hooks, storage adapters, factory
+# The JS engine, hooks, storage adapters and the factory
 npm install media-cache
 
-# Optional — native C++ backend (adds native build step)
+# The C++ engine and the native video components (adds a native build step).
+# On its own for a native-only app; alongside media-cache when you also ship web.
 npm install media-cache-react-native
 ```
 
@@ -107,8 +108,8 @@ Create a single cache instance at app startup and wrap your app with
 platform — only the factory matching the current runtime is invoked:
 
 ```tsx
-import { CacheProvider, createReactNativeCache } from "media-cache/react-native"
-import { createNativeBackend, createJSBackend } from "media-cache-react-native"
+import { CacheProvider, createReactNativeCache, createJSBackend } from "media-cache/react-native"
+import { createNativeBackend } from "media-cache-react-native"
 
 const cache = await createReactNativeCache({
   backends: {

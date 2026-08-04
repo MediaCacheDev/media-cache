@@ -1,3 +1,15 @@
+/**
+ * Native entry point for `media-cache-react-native` — the C++ engine's package.
+ *
+ * Every file in this package is the native implementation, under its plain
+ * name. The web ones now live in the core and `./index.web.ts` forwards them
+ * (§11); what is left here must stay free of platform suffixes, because a
+ * consumer's `tsc` has no notion of them — left to resolve `./StreamingVideo`
+ * it would happily pick a `.web` sibling and follow it into `media-cache`,
+ * which a native-only app does not install. See
+ * docs/react-native-core-peer-dependency.md §10.
+ */
+
 // ── Platform marker for media-cache/react-native ──────────────────
 //
 // `media-cache/react-native` ships through tsup and its bundle wraps
@@ -22,6 +34,15 @@ export { MediaCache, serializeConfig, mergePrefetchOptions } from './MediaCache'
 export { Handle } from './Handle';
 export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
 export { NativeBackend, createNativeBackend } from './native-backend';
+
+// The provider the components read. Shipping it here means a native-only app
+// can mount one without `media-cache` — and because the context object is
+// shared through a global (see ./backend-context.ts), an app that has both
+// packages can mount either and both packages' components will see it. The
+// hooks that read this same provider are the core's, and stay there
+// (docs/react-native-core-peer-dependency.md §15).
+export { CacheProvider, CacheBackendContext, resolveBackend } from './backend-context';
+export type { CacheBackendProviderValue } from './backend-context';
 export { CachedVideo } from './CachedVideo';
 export type { CachedVideoProps, CachedVideoSource, CachedVideoHandle } from './CachedVideo';
 export { StreamingVideo } from './StreamingVideo';
@@ -37,9 +58,11 @@ export type { TimeRange, KeyframeEntry } from './buffer-timeline';
 export { setupWebServiceWorker, isWebServiceWorkerActive } from './web-helpers';
 export type { WebServiceWorkerOptions } from './web-helpers';
 
-// Re-export `createJSBackend` from `media-cache/react-native` for cross-platform
-// symmetry — this lets users import both backend factories from a single
-// package and pass them to `createReactNativeCache` as factory functions per
-// platform. The same re-export exists in `./index.web.ts` so the import
-// `{ createNativeBackend, createJSBackend }` works on every platform.
-export { createJSBackend, JsBackend } from 'media-cache/react-native';
+// `createJSBackend` is NOT re-exported here. This package is the C++ core's
+// package; the JS engine lives in `media-cache/react-native` and an app that
+// wants it imports it from there. Re-exporting it made `media-cache` a hard
+// dependency of every native build — including the ones that never run a line
+// of it. See docs/react-native-core-peer-dependency.md §10.
+//
+//   import { createNativeBackend } from 'media-cache-react-native';
+//   import { createReactNativeCache, createJSBackend } from 'media-cache/react-native';

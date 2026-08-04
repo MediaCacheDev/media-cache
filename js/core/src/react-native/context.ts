@@ -6,75 +6,19 @@ import type {
   CacheName,
 } from "../cache-registry.js";
 import { createBackendCacheStore } from "./backend-store.js";
+import {
+  CacheBackendContext,
+  CacheProvider,
+  resolveBackend,
+  type CacheBackendProviderValue,
+} from "./backend-context.js";
 
-/**
- * Provider value shape for React Native — either a single backend
- * (the common case) or a name → backend registry for multi-cache
- * apps.
- */
-export type CacheBackendProviderValue =
-  | MediaCacheBackend
-  | Record<string, MediaCacheBackend>;
-
-const CacheBackendContext = createContext<CacheBackendProviderValue | null>(null);
-
-/**
- * Provides one or more {@link MediaCacheBackend} instances to the
- * component tree.
- *
- * ```tsx
- * // Single backend
- * <CacheProvider value={backend}>
- *   <App />
- * </CacheProvider>
- *
- * // Named registry
- * <CacheProvider value={{ default: appBackend, thumbs, videos }}>
- *   <App />
- * </CacheProvider>
- * ```
- *
- * `createReactNativeCache` is async — wrap in `useEffect` /
- * top-level await and only render `<CacheProvider>` once the
- * backend resolves.
- */
-export const CacheProvider = CacheBackendContext.Provider;
-
-function isBackendRegistry(
-  value: CacheBackendProviderValue,
-): value is Record<string, MediaCacheBackend> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as MediaCacheBackend).get !== "function"
-  );
-}
-
-function resolveBackend(
-  provider: CacheBackendProviderValue,
-  selector?: CacheName | string | MediaCacheBackend,
-): MediaCacheBackend {
-  if (selector && typeof selector !== "string") {
-    return selector;
-  }
-  if (!isBackendRegistry(provider)) {
-    if (selector && selector !== "default") {
-      throw new Error(
-        `[MediaCache] Cannot resolve backend "${selector}": provider is a single backend, not a registry.`,
-      );
-    }
-    return provider;
-  }
-  const name = selector ?? "default";
-  const hit = provider[name];
-  if (!hit) {
-    const known = Object.keys(provider).join(", ") || "(empty registry)";
-    throw new Error(
-      `[MediaCache] Backend "${name}" not found in registry. Known: ${known}.`,
-    );
-  }
-  return hit;
-}
+// The context, the provider and the lookup live in `./backend-context.ts`
+// because `media-cache-react-native` needs them too and cannot import them
+// (docs/react-native-core-peer-dependency.md §15). Re-exported here so this
+// stays the module callers reach for.
+export { CacheProvider };
+export type { CacheBackendProviderValue };
 
 /**
  * Returns a {@link MediaCacheBackend} from the nearest

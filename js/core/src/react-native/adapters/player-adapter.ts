@@ -140,7 +140,10 @@ export function createPlayerAdapter(
       return;
     }
 
-    import("../../video/index.js").then(({ createStreamingAdapter }) => {
+    // The module, not `../../video/index.js`: Metro does not tree-shake, so a
+    // barrel specifier puts every sibling in the bundle — 83 KB against the
+    // 32 KB this needs (docs/react-native-core-peer-dependency.md §15.7).
+    import("../../video/streaming-adapter.js").then(({ createStreamingAdapter }) => {
       if (destroyed) return;
 
       const fetchAheadSeconds = cache._config?.videoPrefetch?.fetchAheadSeconds;

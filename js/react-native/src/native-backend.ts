@@ -14,7 +14,7 @@ import type {
   BackendCompositeMemberInfo,
   BackendVideoMemberStore,
   BackendVideoMemberStoreConfig,
-} from "media-cache/react-native";
+} from "./backend-contract";
 import { MediaCache } from "./MediaCache";
 import type {
   MediaCacheConfig,
@@ -332,8 +332,7 @@ export class NativeBackend implements MediaCacheBackend {
  *
  * @example
  * ```ts
- * import { createNativeBackend } from "media-cache-react-native";
- * import { CacheProvider } from "media-cache/react-native";
+ * import { createNativeBackend, CacheProvider } from "media-cache-react-native";
  *
  * const cache = await createNativeBackend({
  *   name: "media",
