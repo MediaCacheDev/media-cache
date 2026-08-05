@@ -2024,8 +2024,11 @@ class MediaCache {
       cfgPtr.ref.format = formatPtr;
       cfgPtr.ref.resolveSignedUrl = nullptr; // inherit cache-level resolver
       cfgPtr.ref.resolveSignedUrlCtx = nullptr;
-      // Parent-entry request defaults.
-      cfgPtr.ref.ttlSec = (config.ttl != null && config.ttl! > 0) ? config.ttl! : -1;
+      // Parent-entry request defaults. `null` is the only absent value, and it
+      // is the only one that becomes the `-1` sentinel: a `> 0` test also sent
+      // `0` there, which reads as "no TTL set, use server headers" rather than
+      // the "expire immediately" the caller asked for.
+      cfgPtr.ref.ttlSec = config.ttl ?? -1;
       final tags = config.tags;
       if (tags.isNotEmpty) {
         tagArr = calloc<Pointer<Utf8>>(tags.length);

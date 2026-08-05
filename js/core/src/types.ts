@@ -557,11 +557,20 @@ export interface MediaCacheConfig {
   /**
    * Default TTL in seconds applied to every entry.
    *
-   * `undefined` / `null` (default) means "fall through to server headers"
-   * (`Cache-Control: max-age`, `Expires`). Pass a positive number to override
-   * server hints with a fixed cache lifetime; pass `0` to disable caching.
-   * Aligned with `defaultTTL` on every native binding (Swift, Kotlin, RN
-   * native, Flutter, Capacitor).
+   * - `undefined` / `null` (default) — fall through to server headers
+   *   (`Cache-Control: max-age`, `Expires`).
+   * - `> 0` — a fixed lifetime in seconds; server hints are ignored.
+   * - `0` — expire immediately. Entries are still written and still served;
+   *   they just start out stale, so every read revalidates. This is *not* a way
+   *   to disable caching — for that, use the `network-only` strategy.
+   *
+   * With the `stale-while-revalidate` strategy and no `stale-while-revalidate`
+   * response directive, the stale window is unlimited, so `0` gives you "always
+   * serve the cached copy, always revalidate behind it".
+   *
+   * `0` means the same thing in every binding (Swift, Kotlin, RN native,
+   * Flutter, Capacitor) and in the C++ core, which spells *absent* as `-1`
+   * because `int64_t` has no null.
    */
   defaultTTL?: number;
   /**

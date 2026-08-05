@@ -363,7 +363,12 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       const ttlSec = options.ttl ?? config.defaultTTL;
       if (ttlSec != null) {
         entry.ttl = ttlSec;
-        entry.expiresAt = ttlSec > 0 ? Date.now() + ttlSec * 1000 : null;
+        // Not `ttlSec > 0 ? … : null`: a TTL of 0 is a freshness window of zero
+        // ("expire immediately"), and mapping it to a null expiry said the
+        // opposite — never expires — so a cache built to revalidate on every
+        // read would pin its videos forever. Absent is already ruled out by the
+        // `!= null` guard, which is what createEntry() relies on too.
+        entry.expiresAt = Date.now() + ttlSec * 1000;
       }
       metadata.set(parentKey, entry);
     },
@@ -2070,7 +2075,8 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       const ttlSec = options.ttl ?? config.defaultTTL;
       if (ttlSec != null) {
         entry.ttl = ttlSec;
-        entry.expiresAt = ttlSec > 0 ? Date.now() + ttlSec * 1000 : null;
+        // 0 means "expire immediately", as it does for get() — see onParent.
+        entry.expiresAt = Date.now() + ttlSec * 1000;
       }
 
       metadata.set(key, entry);

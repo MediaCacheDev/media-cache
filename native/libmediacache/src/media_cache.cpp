@@ -1230,13 +1230,15 @@ void MediaCache::applyVideoParentEntry(const std::string& parentKey,
     opts.headers = config.headers;
 
     // TTL: per-call > cache default (only when no expiry set yet) — mirrors
-    // makeStreamingSession.
+    // makeStreamingSession, 0 included. The kTtlUnset guards already exclude
+    // absent, so plain arithmetic is right: a TTL of 0 lands on `now`, which
+    // reads as expired. Note 0 means the opposite as an *expiresAt* — that is
+    // the sentinel for no expiry — and conflating the two let a manifest cached
+    // under `defaultTTL: 0` outlive the revalidation it was meant to force.
     if (config.ttl != kTtlUnset) {
-        entry->expiresAt = config.ttl > 0 ? now + config.ttl * 1000
-                                          : (config.ttl == 0 ? now : 0);
+        entry->expiresAt = now + config.ttl * 1000;
     } else if (config_.defaultTTL != kTtlUnset && entry->expiresAt == 0) {
-        entry->expiresAt =
-            config_.defaultTTL > 0 ? now + config_.defaultTTL * 1000 : 0;
+        entry->expiresAt = now + config_.defaultTTL * 1000;
     }
 
     applyRequestDefaultsToEntry(*entry, opts);

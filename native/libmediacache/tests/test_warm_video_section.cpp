@@ -30,6 +30,12 @@ HttpResponse okBody(std::vector<uint8_t> body) {
     return r;
 }
 
+int64_t nowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
 }  // namespace
 
 // Exercises MediaCache::warmVideoSection — the native mirror of the web
@@ -333,6 +339,39 @@ TEST_F(WarmVideoSectionTest, ParentEntryGetsRequestDefaults) {
     EXPECT_EQ(meta->priority, static_cast<int>(DownloadPriority::High));
     EXPECT_GT(meta->expiresAt, 0);
     EXPECT_EQ(meta->chunkType, "hls");
+}
+
+// A cache-level `defaultTTL` of 0 means "expire immediately" on this path too,
+// exactly as it does for get(): the parent entry is written, and starts out
+// stale, so the next read revalidates. Reading 0 as "no expiry" — which the
+// arithmetic here used to do, while the per-call `ttl` beside it got it right —
+// left a manifest cached under `defaultTTL: 0` outliving every revalidation it
+// was configured to force.
+TEST_F(WarmVideoSectionTest, ParentEntryHonoursZeroDefaultTtl) {
+    const std::string media =
+        "#EXTM3U\n#EXT-X-TARGETDURATION:2\n"
+        "#EXTINF:2.0,\ns0.ts\n#EXT-X-ENDLIST\n";
+    http_->setResponse(url("zero.m3u8"), okBody(bytesOf(media)));
+    http_->setResponse(url("s0.ts"), okBody(makeData(16)));
+
+    MediaCacheConfig zeroCfg;
+    zeroCfg.basePath = (testDir_ / "zero-ttl").string();
+    zeroCfg.defaultTTL = 0;
+    zeroCfg.http = http_;
+    MediaCache zeroCache(zeroCfg);
+
+    // No per-call TTL: `VideoMemberStoreConfig::ttl` defaults to kTtlUnset, so
+    // the cache default is what decides.
+    auto store = zeroCache.createVideoMemberStore(VideoMemberStoreConfig{});
+    auto r = zeroCache.warmVideoSection(*store, url("zero.m3u8"));
+    ASSERT_FALSE(r.parentKey.empty());
+
+    auto meta = zeroCache.getMetadata(r.parentKey);
+    ASSERT_TRUE(meta.has_value());
+    // 0 is the sentinel for "never expires", so that is the one value it cannot
+    // be — and the expiry has to be in the past, not the future.
+    EXPECT_NE(meta->expiresAt, 0);
+    EXPECT_LE(meta->expiresAt, nowMs());
 }
 
 TEST_F(WarmVideoSectionTest, ParentEntryDefaultsToHighestStrategyPersist) {

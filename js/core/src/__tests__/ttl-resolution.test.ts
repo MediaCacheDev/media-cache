@@ -54,6 +54,40 @@ describe("TTL Resolution — user-first cascade", () => {
     expect(entry!.ttl).toBe(120);
   });
 
+  // `defaultTTL: 0` means "expire immediately", the same as it does in Dart,
+  // Kotlin, Swift and the C++ core — never "do not cache" and never "cache
+  // forever". Callers reach for it to force revalidation on every read, so an
+  // entry written under it has to come out already expired.
+  it("defaultTTL 0 expires a get() entry immediately", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "max-age=3600" });
+    cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
+
+    await cache.get(URL_A);
+    const entry = cache.getEntrySync(URL_A);
+
+    // Written, not skipped: 0 is a freshness window of zero, not opting out.
+    expect(entry).not.toBeNull();
+    expect(entry!.ttl).toBe(0);
+    expect(entry!.expiresAt).not.toBeNull();
+    expect(entry!.expiresAt!).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("defaultTTL 0 expires a streamed entry immediately too", async () => {
+    const fetcher = headerFetcher();
+    cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
+
+    // The streaming entry paths apply the same TTL cascade as get(), and used
+    // to read a cache-level 0 as "no expiry" — which turns "revalidate every
+    // time" into "cache this video forever".
+    cache._registerStream(URL_A, URL_A, { evictionGranularity: "video" });
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry).not.toBeNull();
+    expect(entry!.ttl).toBe(0);
+    expect(entry!.expiresAt).not.toBeNull();
+    expect(entry!.expiresAt!).toBeLessThanOrEqual(Date.now());
+  });
+
   it("ignoreServerHeaders (config) returns no expiry", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "max-age=10" });
     cache = createMediaCache({ storage, request: fetcher, ignoreServerHeaders: true });

@@ -1520,8 +1520,11 @@ toNativeListener(MCEventHandler handler) {
         }
         cfg.segmentSize = config.segmentSize;
         if (config.format) cfg.format = config.format.UTF8String;
-        // Parent-entry request defaults (mirror MCGetOptions).
-        cfg.ttl = config.ttl > 0 ? config.ttl : -1;
+        // Parent-entry request defaults (mirror MCGetOptions). Straight through,
+        // like the three TTLs above: Swift already encoded absent as `-1`
+        // (`config.ttl ?? -1`), so a `> 0` test here would fold `0` — "expire
+        // immediately" — back into "no TTL set, use server headers".
+        cfg.ttl = config.ttl;
         for (NSString *tag in config.tags) {
             cfg.tags.emplace_back(tag.UTF8String);
         }

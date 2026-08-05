@@ -2071,7 +2071,12 @@ Java_dev_mediacache_NativeBridge_createVideoMemberStore(
     if (format) cfg.format = jstringToString(env, format);
 
     // Parent-entry request defaults (mirror the get path).
-    cfg.ttl = ttl > 0 ? ttl : -1;
+    //
+    // Straight through, like manifestTtl/segmentTtl/keyTtl above: Kotlin has
+    // already encoded the absent case as `-1` (`config.ttl ?: -1L`), so the
+    // three states arrive distinguishable and a `> 0` test here would fold
+    // `0` — "expire immediately" — back into "no TTL set, use server headers".
+    cfg.ttl = ttl;
     if (tags) {
         int tagCount = env->GetArrayLength(tags);
         for (int i = 0; i < tagCount; ++i) {
