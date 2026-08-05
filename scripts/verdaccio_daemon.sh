@@ -31,6 +31,8 @@
 #   scripts/verdaccio_daemon.sh stop      # kill the daemon
 #   scripts/verdaccio_daemon.sh status    # exit 0 if running, 1 if not
 #   scripts/verdaccio_daemon.sh ensure    # start if not running, no-op if running (used by publish_local_npm.sh)
+#   scripts/verdaccio_daemon.sh token     # mint an auth token if the current one is not accepted
+#   scripts/verdaccio_daemon.sh remint    # mint a fresh auth token unconditionally
 #   scripts/verdaccio_daemon.sh logs      # tail .build-logs/verdaccio.log
 #   scripts/verdaccio_daemon.sh restart   # stop + start
 #
@@ -54,11 +56,12 @@ VERDACCIO_PORT="${VERDACCIO_PORT:-4873}"
 VERDACCIO_BIN="${VERDACCIO_BIN:-npx --yes verdaccio@latest}"
 REGISTRY_URL="http://localhost:${VERDACCIO_PORT}"
 
-# Default user created on first daemon start. Both fields are committed
-# to source — this is local-only auth, no secrets at stake. The bcrypt
-# token Verdaccio mints in response is what actually authorises
-# publish/unpublish; we just need *some* user to exist so npm doesn't
-# 401 before sending the request.
+# Default user created on first daemon start. All three fields are committed to
+# source — this is local-only auth, no secrets at stake. We need *some* user to
+# exist so npm has a token to send at all (it will not publish without one), and
+# the token that user gets back is a real login, which is what the catch-all
+# rules in tools/verdaccio.config.yaml require of anything that is not one of our
+# own three packages.
 VERDACCIO_USER="${VERDACCIO_USER:-mediacache-dev}"
 VERDACCIO_PASS="${VERDACCIO_PASS:-local-only-dev-password}"
 VERDACCIO_EMAIL="${VERDACCIO_EMAIL:-dev@local}"
@@ -136,45 +139,102 @@ start_daemon() {
   return 1
 }
 
-# Ensure a Verdaccio auth token exists for $REGISTRY_URL.
+# Does $REGISTRY_URL still accept the token in $NPMRC_FILE?
 #
-# Why we need this
-# ────────────────
-# Even though tools/verdaccio.config.yaml grants `$all` (anonymous)
-# publish + unpublish on every package, **npm itself refuses to send a
-# publish request without a non-empty `_authToken` in `.npmrc` first**.
-# That's an `ENEEDAUTH` error before Verdaccio ever sees the request.
+# Presence is not validity. A Verdaccio token is AES-encrypted with the
+# `secret` in `storage/.verdaccio-db.json`, so it stops being decodable the
+# moment that secret is regenerated — which is what happens when the storage
+# directory is recreated, and what left a token minted in April being refused
+# in August. Nothing about the file says so.
+#
+# Two things make a stale token hard to spot, which is why this check exists
+# rather than a comment claiming tokens last forever:
+#
+#   • `GET /-/whoami` answers 200 with an empty `{}` for a token it cannot
+#     decode, not 401, so an HTTP status is no evidence at all.
+#   • Verdaccio treats an undecodable token as *anonymous* rather than
+#     rejecting it. Our own three packages grant anonymous publish and
+#     unpublish, so writes to them keep working and the staleness stays
+#     invisible; every other package requires `$authenticated`, and those fail
+#     with `E401 Unable to authenticate, your authentication token seems to be
+#     invalid`. A registry that hosts anything besides our packages therefore
+#     breaks long before this flow notices.
+#
+# `npm whoami` is the check because it is the same code path a publish takes:
+# it parses this `.npmrc`, matches the registry URL to the `_authToken` key,
+# and asks the server who it is. A curl with a hand-extracted token would pass
+# even when npm cannot match the key to the URL.
+token_is_valid() {
+  if [ ! -f "$NPMRC_FILE" ]; then
+    return 1
+  fi
+  if ! grep -q '_authToken=' "$NPMRC_FILE" 2>/dev/null; then
+    return 1
+  fi
+
+  local who
+  who="$(NPM_CONFIG_USERCONFIG="$NPMRC_FILE" \
+    npm whoami --registry "$REGISTRY_URL" 2>/dev/null || true)"
+  [ -n "$who" ]
+}
+
+# Ensure $NPMRC_FILE holds a token this registry accepts, minting one if not.
+# Pass `--force` to mint unconditionally.
+#
+# Why we need a token at all
+# ──────────────────────────
+# tools/verdaccio.config.yaml grants `$all` (anonymous) publish and unpublish
+# on our three packages, but **npm itself refuses to send a publish request
+# without a non-empty `_authToken` in `.npmrc`**. That is an `ENEEDAUTH` error
+# before Verdaccio ever sees the request.
 #
 # Verdaccio supports anonymous publish in two ways:
 #   1. Pre-populate `htpasswd` with a user, login via API, save token.
 #   2. Use the `verdaccio-auth-anonymous` plugin (extra install).
 #
-# Option 1 needs zero extra deps and is what we do here. The "auth"
-# is fake (local-only, password committed to source); the token just
-# satisfies npm's pre-flight check. Verdaccio is configured with
-# `unpublish: $all` so the token-bearer can also unpublish, which is
-# what enables the same-version-republish flow in publish_local_npm.sh.
+# Option 1 needs zero extra deps and is what we do here. The "auth" is fake
+# (local-only, password committed to source). It has since become load-bearing
+# for a second reason: the catch-all package rules require `$authenticated`, so
+# this token is also what lets you publish packages of your own here.
 #
-# Idempotent — re-running this against an already-set-up Verdaccio
-# is a no-op (the create-user API returns 409 Conflict, the existing
-# token in $NPMRC_FILE stays valid).
+# Idempotent, and self-healing: a token the registry no longer accepts is
+# replaced rather than trusted, so no flow needs a human to delete a file.
 ensure_auth_token() {
-  # If we already have an .npmrc with a token, trust it. The token
-  # remains valid for the lifetime of the Verdaccio storage dir;
-  # `make clean-local-registries` wipes both together.
-  if [ -f "$NPMRC_FILE" ] && grep -q '_authToken=' "$NPMRC_FILE" 2>/dev/null; then
+  local force=0
+  if [ "${1:-}" = "--force" ]; then
+    force=1
+  fi
+
+  if [ "$force" -eq 0 ] && token_is_valid; then
     return 0
   fi
 
-  echo "🔐  Provisioning Verdaccio auth token (one-time, anonymous-equivalent)..."
+  if [ -f "$NPMRC_FILE" ] && [ "$force" -eq 0 ]; then
+    echo "🔐  Verdaccio no longer accepts the saved token — re-minting..."
+    echo "    (expected after the storage secret was regenerated; nothing to clean up by hand)"
+  else
+    echo "🔐  Provisioning Verdaccio auth token (one-time, anonymous-equivalent)..."
+  fi
 
-  # PUT /-/user/org.couchdb.user:<username> works for BOTH create and
-  # login on Verdaccio:
-  #   • New user      → 201 Created   + {"token": "...", ...}
-  #   • Existing user → 200 OK        + {"token": "...", ...}     (password matches)
-  #   • Wrong password → 401 Unauthorized
-  # We use `curl -s` (no -f) so we always get the body regardless of
-  # status — the token presence in the JSON tells us if it worked.
+  # PUT /-/user/org.couchdb.user:<username> is npm's legacy login endpoint, and
+  # it serves as both signup and login — but only if the request carries the
+  # credentials as HTTP Basic auth. Without them Verdaccio reads the PUT as a
+  # signup and answers an existing user with `{"error":"username is already
+  # registered"}` and no token, which is precisely the case a re-mint needs:
+  #
+  #   • New user                    → {"ok":"user '<u>' created",             "token": "..."}
+  #   • Existing user, right pass   → {"ok":"you are authenticated as '<u>'", "token": "..."}
+  #   • Existing user, wrong pass   → {"error":"unauthorized access"}         (no token)
+  #   • Existing user, no basic auth → {"error":"username is already registered"} (no token)
+  #
+  # The token it returns is Verdaccio's AES form, which has no expiry of its own
+  # — unlike the JWT from the web UI's login route, which lasts an hour and would
+  # put us right back here.
+  #
+  # `curl -s` without `-f` so we always get the body whatever the status: the
+  # presence of a token is what tells us it worked. `</dev/null` because curl
+  # prompts for a password on a malformed `-u`, and a prompt inside a `make` run
+  # is a hang rather than an error.
   local body
   body=$(printf '{"name":"%s","password":"%s","email":"%s"}' \
     "$VERDACCIO_USER" "$VERDACCIO_PASS" "$VERDACCIO_EMAIL")
@@ -183,7 +243,8 @@ ensure_auth_token() {
   resp=$(curl -s -X PUT \
     "$REGISTRY_URL/-/user/org.couchdb.user:$VERDACCIO_USER" \
     -H "Content-Type: application/json" \
-    -d "$body" 2>/dev/null || echo "")
+    -u "$VERDACCIO_USER:$VERDACCIO_PASS" \
+    -d "$body" </dev/null 2>/dev/null || echo "")
 
   # Extract the token from the JSON response. Pure shell — no jq dep.
   local token
@@ -192,8 +253,20 @@ ensure_auth_token() {
   if [ -z "$token" ]; then
     echo "⚠️   Could not provision Verdaccio auth token via API." >&2
     echo "    Server response: $resp" >&2
-    echo "    Falling back to: \`npm adduser --registry $REGISTRY_URL\`" >&2
-    echo "    (interactive — you'll be prompted for username/password/email)" >&2
+    case "$resp" in
+      *unauthorized*)
+        # The likeliest cause by far: htpasswd holds a $VERDACCIO_USER line whose
+        # password is not $VERDACCIO_PASS, so neither login nor signup can win.
+        echo "" >&2
+        echo "    '$VERDACCIO_USER' exists in $STORAGE_DIR/htpasswd with a different" >&2
+        echo "    password than this script uses. Either set VERDACCIO_PASS to match," >&2
+        echo "    or drop that user's line from htpasswd and re-run to recreate it." >&2
+        ;;
+      *)
+        echo "    Falling back to: \`npm adduser --registry $REGISTRY_URL\`" >&2
+        echo "    (interactive — you'll be prompted for username/password/email)" >&2
+        ;;
+    esac
     return 1
   fi
 
@@ -201,15 +274,29 @@ ensure_auth_token() {
   # is gitignored and gets wiped by `make clean-local-registries`.
   cat > "$NPMRC_FILE" <<EOF
 # Auto-generated by scripts/verdaccio_daemon.sh on $(date -u +"%Y-%m-%d %H:%M:%S UTC").
-# This auth token is local-only — Verdaccio binds to localhost and the
-# password is intentionally committed to the script. The token just
-# satisfies npm's "must have an _authToken" pre-flight check; the
-# actual ACL is governed by tools/verdaccio.config.yaml's \`\$all\` grants.
+# This auth token is local-only — the password is committed to that script on
+# purpose. It satisfies npm's "must have an _authToken" pre-flight check, and it
+# is a real login, which is what the \`\$authenticated\` catch-all rules in
+# tools/verdaccio.config.yaml require for any package that is not one of ours.
+#
+# Regenerate with \`make verdaccio-token\` if it is ever refused — the token is
+# tied to the storage secret and does not survive that being regenerated.
 registry=$REGISTRY_URL/
 //localhost:$VERDACCIO_PORT/:_authToken=$token
 EOF
 
-  echo "    ✅ Token persisted to $NPMRC_FILE"
+  # Verify the thing we just wrote, rather than assuming a 200 from the mint
+  # means npm can use what came back. This catches an .npmrc whose registry key
+  # does not match $REGISTRY_URL, which looks exactly like a bad token later on.
+  if ! token_is_valid; then
+    echo "❌  Minted a token that $REGISTRY_URL then refused." >&2
+    echo "    Check that the user in $STORAGE_DIR/htpasswd still matches" >&2
+    echo "    VERDACCIO_USER / VERDACCIO_PASS, then retry:" >&2
+    echo "      make verdaccio-token" >&2
+    return 1
+  fi
+
+  echo "    ✅ Token persisted to $NPMRC_FILE and accepted by $REGISTRY_URL"
   echo "    publish_local_npm.sh will inject this via \`npm publish --userconfig\`"
 }
 
@@ -256,13 +343,40 @@ case "$cmd" in
     # Used by publish_local_npm.sh as a pre-flight; idempotent.
     if is_running && is_listening; then
       echo "✅  Verdaccio already running ($REGISTRY_URL)"
-      # Daemon may have been booted by an earlier version of this
-      # script that didn't provision a token; re-check on every
-      # `ensure` so the .npmrc always exists before a publish runs.
+      # Re-checked on every `ensure`, not just when the file is missing: the
+      # token may have been minted against a storage secret that no longer
+      # exists, and the publish is the thing that would find out.
+      ensure_auth_token
+    elif is_listening; then
+      # A registry is answering but no PID file names it — someone started
+      # Verdaccio by hand, or the pid file was cleaned away. `start` is right to
+      # refuse this, but `ensure` only promises a working registry at this URL,
+      # and there is one. Publishing into it is exactly what the caller wants.
+      echo "✅  Verdaccio answering at $REGISTRY_URL (not started by us — \`stop\`/\`restart\` will not manage it)"
       ensure_auth_token
     else
       start_daemon
     fi
+    ;;
+  token)
+    # Mint only if the current token is refused. Safe to run any time.
+    if ! is_listening; then
+      echo "❌  Nothing is answering at $REGISTRY_URL — start it first: make verdaccio-start" >&2
+      exit 1
+    fi
+    if ensure_auth_token; then
+      echo "✅  $REGISTRY_URL accepts the token in $NPMRC_FILE"
+    else
+      exit 1
+    fi
+    ;;
+  remint)
+    # Mint unconditionally. For when you want a fresh token regardless.
+    if ! is_listening; then
+      echo "❌  Nothing is answering at $REGISTRY_URL — start it first: make verdaccio-start" >&2
+      exit 1
+    fi
+    ensure_auth_token --force
     ;;
   restart)
     stop_daemon
@@ -281,7 +395,7 @@ case "$cmd" in
     tail -n 200 -f "$LOG_FILE"
     ;;
   *)
-    echo "Usage: $(basename "$0") {start|stop|ensure|restart|status|logs}" >&2
+    echo "Usage: $(basename "$0") {start|stop|ensure|token|remint|restart|status|logs}" >&2
     exit 2
     ;;
 esac

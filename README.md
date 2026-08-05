@@ -13058,6 +13058,8 @@ The whole point of local registries is **iterating without bumping versions**. `
 
 Force mode only ever removes the packages it is about to publish, by name — including on the unpub side, which used to drop the whole `packages` collection and wipe the tarball directory on every publish, taking any other package you host locally with it. `--skip <pkg>` therefore keeps that package *in* the registry as well as out of the publish, since nothing would put it back. `--dry-run` describes the removal instead of performing it (it used to unpublish for real and then do a dry publish).
 
+On the npm side, whether a version is there is settled by asking the registry (`GET /<pkg>/<version>`, 200 or 404) rather than by running `npm unpublish` and reading failure as absence. Those are not the same thing, and treating them as one printed "not present (first publish)" over authentication errors. A version that *is* present and then refuses to be removed stops the run before the publish, because the alternative — publishing over a version the registry is still serving — reports success while your test app resolves the old tarball.
+
 Pass `--no-force` to opt out of the wipe (rare — useful for verifying that the same-version idempotent branch in `publish_npm.sh` / `publish_pub.sh` runs in the local mirror flow):
 
 ```bash
@@ -13136,7 +13138,7 @@ The reset takes out **only this repo's packages** — the names in `js/*/package
 | `secret` in `storage/.verdaccio-db.json` | Signs every token this registry has issued. Delete the file and unrelated `npm` tokens stop working, so the file is edited — our names come out of `list`, the secret stays. |
 | Other packages' documents in `dart_pub.packages` | The old reset dropped the whole collection; now it deletes our names only. |
 
-A registry you started by hand rather than through `make verdaccio-start` has no PID file, so the reset cannot stop it and will say so. Stop it yourself if you want the pruned `list` to stick.
+A registry you started by hand rather than through `make verdaccio-start` has no PID file, so the reset cannot stop it and will say so. Stop it yourself if you want the pruned `list` to stick. Publishing into such a registry does work — `make publish-local-npm` uses whatever is answering on the port, and only `stop` and `restart` need the PID file — it just says that it is not the one managing it.
 
 **Hosting your own packages in the same Verdaccio** — that works, and `tools/verdaccio.config.yaml` is set up so this repo cannot tread on them. Reads are anonymous, so any test app's `npm install` resolves without credentials. Writes are anonymous only for our own three packages, which `make publish-local-npm` regenerates from source; everything else needs a login:
 
@@ -13146,6 +13148,17 @@ npm publish --registry http://localhost:4873
 ```
 
 The catch-all rules previously granted anonymous publish *and* unpublish to every package name, which was harmless when the registry only ever held packages we could rebuild with a `make` target, and stops being harmless once it holds something you cannot. Note also that the registry listens on `0.0.0.0:4873`, so it answers the network, not just loopback — narrow it to `127.0.0.1:4873` in the config if you would rather it did not. Changes to the config apply on `make verdaccio-restart`.
+
+**`npm error code E401 — Unable to authenticate, your authentication token seems to be invalid`** — the saved token has stopped being decodable, and the fix is one command:
+
+```bash
+make verdaccio-token    # validate, and mint a replacement if the registry says no
+make verdaccio-remint   # mint unconditionally
+```
+
+`make publish-local-npm` now does that check for itself, so this is for publishing by hand or from another repo. Nothing needs deleting, and there is no need to guess whether the token is the problem: the check is `npm whoami` against the registry, which is the same path a publish takes.
+
+Two details make a stale token worth explaining rather than just fixing. It goes stale because Verdaccio encrypts each token with the `secret` in `storage/.verdaccio-db.json`, so regenerating that storage — which any wipe of the directory does — silently invalidates every token minted before it, with nothing in the file to say so. And the failure is lopsided: Verdaccio treats a token it cannot decode as *anonymous* rather than refusing it, so writes to our own three packages keep working (they grant anonymous publish and unpublish), while any other package — yours, under the `$authenticated` catch-all — fails with `E401`. A registry hosting only our packages can carry a dead token indefinitely without a symptom; add one of your own and it surfaces immediately.
 
 ### Re-publishing the C++ core only
 

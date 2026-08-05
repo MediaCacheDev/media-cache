@@ -162,6 +162,7 @@ QUIET := scripts/quiet-build.sh
         publish-local publish-local-npm publish-local-pub \
         publish-local-maven publish-local-pods publish-local-spm \
         verdaccio-start verdaccio-stop verdaccio-status verdaccio-restart verdaccio-logs \
+        verdaccio-token verdaccio-remint \
         unpub-start unpub-stop unpub-status unpub-restart unpub-logs \
         mongo-status \
         clean-local-registries \
@@ -793,6 +794,16 @@ verdaccio-restart:
 
 verdaccio-logs:
 	./scripts/verdaccio_daemon.sh logs
+
+# Mint an auth token if the registry no longer accepts the saved one. The publish
+# flow already does this for itself; this is for publishing to the local registry
+# by hand, or from another repo, after an `E401 Unable to authenticate`.
+verdaccio-token:
+	@./scripts/verdaccio_daemon.sh token
+
+# Same, unconditionally.
+verdaccio-remint:
+	@./scripts/verdaccio_daemon.sh remint
 
 unpub-start:
 	./scripts/unpub_daemon.sh start

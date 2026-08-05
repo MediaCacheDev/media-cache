@@ -18,10 +18,18 @@
 # `npm publish` to npmjs.org refuses same-version overwrites by design,
 # and we don't want to fight that.)
 #
-# Verdaccio's config grants anonymous unpublish (`unpublish: $all` in
-# tools/verdaccio.config.yaml) so `npm unpublish <pkg>@<ver> --force`
-# succeeds without auth. If the version doesn't exist yet (first
-# publish), the unpublish is a silent no-op.
+# Whether that version is on the registry is decided by asking the registry —
+# `GET /<pkg>/<version>`, 200 or 404 — and not by running `npm unpublish` and
+# reading a failure as absence. Those are different things, and conflating them
+# used to print "not present (first publish)" over an authentication error,
+# which sends you looking in the wrong place entirely. It also avoids handing
+# `npm unpublish --force` a version that is not there: npm's response to that is
+# to report `- <pkg>`, as though it had removed the package whole.
+#
+# A version that is present and then refuses to be unpublished aborts the run
+# before the publish. Republishing over a version that is still on the registry
+# is not something to discover afterwards from a test app resolving last week's
+# tarball.
 #
 # Pass `--no-force` to skip the unpublish step (rare — useful for
 # verifying that publish_npm.sh's "version already exists" idempotent
@@ -103,11 +111,11 @@ done
 
 # ── Ensure Verdaccio is up ────────────────────────────────────────────
 #
-# Booting Verdaccio also provisions an auth token at $VERDACCIO_NPMRC
-# (one-time PUT to /-/user/org.couchdb.user:<user> on first run; cached
-# afterwards). See verdaccio_daemon.sh::ensure_auth_token for the
-# rationale — npm refuses to publish without an _authToken even when
-# Verdaccio is configured for anonymous publish.
+# Booting Verdaccio also puts a token at $VERDACCIO_NPMRC that the registry has
+# just been asked to confirm it accepts — presence alone was not enough, since a
+# token stops working when the storage secret is regenerated and nothing about
+# the file admits it. See verdaccio_daemon.sh::token_is_valid. npm refuses to
+# publish without an _authToken even where Verdaccio allows anonymous writes.
 
 "$REPO_ROOT/scripts/verdaccio_daemon.sh" ensure
 
@@ -124,8 +132,8 @@ if [ -f "$VERDACCIO_NPMRC" ]; then
 else
   echo "⚠️   $VERDACCIO_NPMRC not found after \`verdaccio_daemon.sh ensure\`." >&2
   echo "    The publish step will fail with ENEEDAUTH. Try:" >&2
-  echo "      make verdaccio-restart" >&2
-  echo "    which forces a fresh token provisioning." >&2
+  echo "      make verdaccio-token      # mint one against the running registry" >&2
+  echo "      make verdaccio-restart    # if the registry itself is unhealthy" >&2
 fi
 
 # ── Force-republish: unpublish existing versions ──────────────────────
@@ -136,6 +144,46 @@ skip_pkg() {
     [ "$s" = "$name" ] && return 0
   done
   return 1
+}
+
+# 0 if $REGISTRY_URL is serving this exact version, 1 if it is not there, and a
+# hard exit for any other answer — an unreachable registry or a refused read is
+# not the same as an absent version and must not be rounded down to one.
+#
+# `/` is percent-encoded so a scoped name (@scope/pkg) addresses the right
+# document; ours are unscoped, but a caller with a scope would otherwise get a
+# 404 from a path that never existed and read it as "absent".
+version_on_registry() {
+  local pkg="$1" ver="$2" path code
+  path="$(printf '%s' "$pkg" | sed 's|/|%2f|g')"
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 \
+    "$REGISTRY_URL/$path/$ver" 2>/dev/null || echo 000)"
+
+  case "$code" in
+    200) return 0 ;;
+    404) return 1 ;;
+    000)
+      echo "" >&2
+      echo "❌  $REGISTRY_URL stopped answering while checking $pkg@$ver." >&2
+      echo "    Check the daemon:  make verdaccio-status && make verdaccio-logs" >&2
+      exit 1
+      ;;
+    401|403)
+      # Reads are `access: $all` for every pattern, so this means the config has
+      # changed rather than that we are missing a credential.
+      echo "" >&2
+      echo "❌  $REGISTRY_URL refused a read of $pkg@$ver (HTTP $code)." >&2
+      echo "    Every package pattern in tools/verdaccio.config.yaml is meant to" >&2
+      echo "    grant \`access: \$all\`; check what changed there." >&2
+      exit 1
+      ;;
+    *)
+      echo "" >&2
+      echo "❌  Unexpected HTTP $code from $REGISTRY_URL for $pkg@$ver." >&2
+      echo "    Logs: make verdaccio-logs" >&2
+      exit 1
+      ;;
+  esac
 }
 
 if [ "$FORCE" -eq 1 ]; then
@@ -159,19 +207,68 @@ if [ "$FORCE" -eq 1 ]; then
       return 0
     fi
 
-    # `npm unpublish <pkg>@<ver> --force` deletes the single version
-    # tarball + removes it from the package's `versions` map. If the
-    # version doesn't exist (first publish, or already wiped), npm
-    # exits non-zero with E404; we squash that — the precondition we
-    # care about ("version is gone") holds either way.
-    if npm unpublish "$pkg@$ver" --force --registry "$REGISTRY_URL" 2>/dev/null; then
-      echo "    🗑   $pkg@$ver unpublished"
-    else
-      # 404 = version wasn't there to begin with (typical for first
-      # publish or after `make clean-local-registries`). Anything else
-      # surfaces below when the publish itself fails.
-      echo "    ↪️  $pkg@$ver was not present (first publish, or already wiped)"
+    if ! version_on_registry "$pkg" "$ver"; then
+      echo "    ↪️  $pkg@$ver not on the registry — nothing to unpublish"
+      return 0
     fi
+
+    # The version is there, so from here every failure is a real one. Keep the
+    # output instead of sending it to /dev/null: it is the only thing that says
+    # which kind of failure this was.
+    local out status
+    set +e
+    out="$(npm unpublish "$pkg@$ver" --force --registry "$REGISTRY_URL" 2>&1)"
+    status=$?
+    set -e
+
+    if [ "$status" -ne 0 ]; then
+      echo "" >&2
+      if printf '%s' "$out" | grep -qE 'E401|ENEEDAUTH|EAUTHUNKNOWN|Unable to authenticate'; then
+        # Credentials were not accepted. Surprising here, because `ensure`
+        # confirmed them seconds ago — so say what would explain it rather than
+        # sending you to re-mint a token that was just validated.
+        echo "❌  $REGISTRY_URL would not accept our credentials to unpublish $pkg@$ver." >&2
+        echo "" >&2
+        echo "    \`verdaccio_daemon.sh ensure\` validated the token moments ago, so" >&2
+        echo "    something changed since: the registry was restarted onto a different" >&2
+        echo "    storage directory, or NPM_CONFIG_USERCONFIG is not the file we minted" >&2
+        echo "    into ($VERDACCIO_NPMRC)." >&2
+        echo "" >&2
+        echo "    Fresh token:  make verdaccio-token" >&2
+        echo "    Own login:    npm login --registry $REGISTRY_URL" >&2
+      elif printf '%s' "$out" | grep -qE 'E403|Forbidden|EPERM'; then
+        # Authenticated, and not allowed. That is a config question.
+        echo "❌  $REGISTRY_URL refused to unpublish $pkg@$ver — authenticated, not permitted." >&2
+        echo "" >&2
+        echo "    Check which pattern $pkg matches in tools/verdaccio.config.yaml and" >&2
+        echo "    what that pattern grants for \`unpublish\`. Our own three packages" >&2
+        echo "    allow it anonymously; every other pattern requires \$authenticated," >&2
+        echo "    and a group name no user belongs to refuses everyone." >&2
+      else
+        echo "❌  Could not unpublish $pkg@$ver from $REGISTRY_URL." >&2
+      fi
+      echo "" >&2
+      printf '%s\n' "$out" | sed 's/^/    /' >&2
+      echo "" >&2
+      # Deliberately before the publish. A republish over a version that is
+      # still there leaves the old tarball serving while this run reports
+      # success, which is the failure that takes an afternoon to find.
+      echo "    Stopping before the publish so the stale $pkg@$ver cannot be" >&2
+      echo "    mistaken for the build you just made." >&2
+      exit 1
+    fi
+
+    # npm reported success; confirm the registry agrees. Cheap, and the whole
+    # point of the force-republish step is this one postcondition.
+    if version_on_registry "$pkg" "$ver"; then
+      echo "" >&2
+      echo "❌  npm reported $pkg@$ver unpublished, but $REGISTRY_URL is still serving it." >&2
+      echo "    Publishing now would report success over the old tarball. Stopping." >&2
+      echo "    Logs: make verdaccio-logs" >&2
+      exit 1
+    fi
+
+    echo "    🗑   $pkg@$ver unpublished"
   }
 
   unpublish_one media-cache              "$MEDIA_CACHE_JS_VERSION"
@@ -185,10 +282,11 @@ echo ""
 echo "📦  Publishing to local Verdaccio registry: $REGISTRY_URL"
 echo ""
 
-# `--registry` redirects publish + the wait_for_npm_index polling to
-# Verdaccio. `npm whoami` against Verdaccio with no config returns
-# 401 (anonymous), but the publish_npm.sh script's whoami branch
-# treats anon-on-custom-registry as OK and proceeds.
+# `--registry` redirects publish + the wait_for_npm_index polling to Verdaccio.
+# publish_npm.sh gates on `npm whoami` and, for a custom registry, only warns
+# when it fails — a sensible default for a registry that might allow anonymous
+# writes, and the reason a stale token used to slip past this point unremarked.
+# By here the token has been confirmed, so that branch reports the username.
 # `${PASSTHROUGH[@]+"${PASSTHROUGH[@]}"}` is the bash-`set -u`-safe way
 # to expand an array that may be empty (a plain `"${PASSTHROUGH[@]}"`
 # blows up with `unbound variable` under `set -u` if no flags were
