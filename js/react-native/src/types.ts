@@ -325,6 +325,11 @@ export type SignedUrlResolver = (
  * sites should consume {@link CachedMedia}.
  */
 export interface CachedMediaWire {
+  /**
+   * The **bare** absolute path, as the C++ core reports it. {@link CachedMedia}
+   * exposes it as a `file://` URI instead; only body reads use this form, since
+   * they open a file rather than resolve a URI.
+   */
   src: string;
   fromCache: boolean;
   sizeBytes: number;
@@ -333,14 +338,23 @@ export interface CachedMediaWire {
 
 export interface CachedMedia extends CachedMediaWire {
   /**
-   * Local file path (or web blob/object URL) for the cached entry.
+   * `file://` URI for the cached entry (or a web blob/object URL).
    *
-   * Renamed from `uri` → `src` (April 2026) to match the canonical field
-   * name used by the cross-platform `useCachedMedia` hooks (web React/Vue/
-   * Solid/Svelte/Preact/Angular, Capacitor, Flutter) and the Swift/Kotlin
-   * bindings. Pass straight to `<Image source={{ uri: src }} />` (RN's
-   * `Image` still calls the prop `uri`, but our field is `src` everywhere
-   * for cross-platform parity).
+   * Pass straight to `<Image source={{ uri: src }} />` (RN's `Image` still
+   * calls the prop `uri`, but our field is `src` everywhere for cross-platform
+   * parity). Renamed from `uri` → `src` (April 2026) to match the canonical
+   * field name used by the cross-platform `useCachedMedia` hooks (web React/
+   * Vue/Solid/Svelte/Preact/Angular, Capacitor, Flutter) and the Swift/Kotlin
+   * bindings.
+   *
+   * A URI rather than the path the native side reports, because React Native
+   * cannot use a path: `Uri.parse` leaves the scheme null, `ImageSource` reads
+   * that as the name of a bundled drawable, and `<Image>` renders a transparent
+   * bitmap after warning `Image source "…" doesn't exist`. Path segments are
+   * percent-encoded, which both platforms undo when they resolve the file.
+   *
+   * The Kotlin and Swift SDKs keep reporting a bare path — `BitmapFactory`,
+   * `File` and `URL(fileURLWithPath:)` all want one.
    */
   src: string;
   fromCache: boolean;

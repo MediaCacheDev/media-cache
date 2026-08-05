@@ -217,6 +217,59 @@ describe("attachBodyMethods", () => {
     expect(result.key).toBe(wire.key);
   });
 
+  // The C++ core reports a bare `std::filesystem::path`, which is what the
+  // Kotlin and Swift SDKs want. React Native cannot use one: `Uri.parse` leaves
+  // `scheme == null`, `ImageSource` reads that as the name of a bundled
+  // drawable, and `<Image>` ends up rendering a transparent bitmap after
+  // logging `Image source "…" doesn't exist`.
+  describe("src normalisation for <Image> and fetch", () => {
+    const bare = (src: string) =>
+      attachBodyMethods({ ...wire, src }).src;
+
+    it("gives a bare absolute path the file:// scheme", () => {
+      expect(bare("/data/user/0/com.app/files/media/data/logo.png")).toBe(
+        "file:///data/user/0/com.app/files/media/data/logo.png",
+      );
+    });
+
+    it("leaves a path that already has the scheme alone", () => {
+      expect(bare("file:///cache/photo.jpg")).toBe("file:///cache/photo.jpg");
+    });
+
+    // A streaming session serves over a local HTTP proxy, and a `cacheWillRead`
+    // plugin can substitute a URI of its own. Neither is a filesystem path.
+    it("leaves a non-file URI alone", () => {
+      expect(bare("http://127.0.0.1:8080/stream/abc.m3u8")).toBe(
+        "http://127.0.0.1:8080/stream/abc.m3u8",
+      );
+      expect(bare("content://media/external/images/1")).toBe(
+        "content://media/external/images/1",
+      );
+    });
+
+    // A space makes `NSURL URLWithString:` return nil, and an unescaped `#` or
+    // `?` would truncate the path rather than fail outright.
+    it("percent-encodes characters that a URI cannot carry", () => {
+      expect(bare("/cache/holiday photos/one #2.png")).toBe(
+        "file:///cache/holiday%20photos/one%20%232.png",
+      );
+      expect(bare("/cache/a?b.png")).toBe("file:///cache/a%3Fb.png");
+    });
+
+    it("keeps the raw path for body reads, encoding and all", async () => {
+      const bytes = new Uint8Array([1]).buffer;
+      const readBytes = vi.fn(() => bytes);
+      (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes = readBytes;
+
+      const media = attachBodyMethods({ ...wire, src: "/cache/a b.png" });
+      expect(media.src).toBe("file:///cache/a%20b.png");
+      await media.data();
+      // Not the URI: the host function opens a file, and there is no `%20` in
+      // the name on disk.
+      expect(readBytes).toHaveBeenCalledWith("/cache/a b.png");
+    });
+  });
+
   describe("fetch fallback (no JSI binding installed)", () => {
     it("data() reads bytes from src via fetch and returns ArrayBuffer", async () => {
       const buffer = new Uint8Array([1, 2, 3, 4]).buffer;

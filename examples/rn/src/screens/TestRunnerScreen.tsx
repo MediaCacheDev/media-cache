@@ -8,6 +8,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Image,
   ScrollView,
   Text,
   TouchableOpacity,
@@ -218,6 +219,28 @@ const TEST_SERVER =
 const TEST_URL_A = `${TEST_SERVER}/image/a`;
 const TEST_URL_B = `${TEST_SERVER}/image/b`;
 const TEST_URL_C = `${TEST_SERVER}/image/c`;
+// The one endpoint serving bytes an image decoder will accept. A/B/C are
+// octet-stream blobs, so they can prove a byte arrived but never that the
+// platform image loader can open what the cache returned.
+const TEST_URL_PNG = `${TEST_SERVER}/image/png`;
+
+/**
+ * Ask React Native's own image loader to open a URI, the way `<Image>` would.
+ *
+ * `Image.getSize` runs the real platform pipeline — Fresco on Android,
+ * `RCTImageLoader` on iOS — so it parses the URI, resolves it to a file and
+ * decodes the bytes. Nothing reachable from JS alone can stand in for that:
+ * reading the bytes over the bridge proves the entry is on disk, which is
+ * exactly the part that was never in doubt when `<Image>` renders blank.
+ */
+const imageSize = (uri: string): Promise<{ width: number; height: number }> =>
+  new Promise((resolve, reject) => {
+    Image.getSize(
+      uri,
+      (width, height) => resolve({ width, height }),
+      (err) => reject(err instanceof Error ? err : new Error(String(err))),
+    );
+  });
 
 type Result = { ok: boolean; data?: unknown; error?: string };
 
@@ -729,6 +752,41 @@ export function TestRunnerScreen() {
         await backend.clear();
         const r = await backend.get(TEST_URL_A);
         return { ok: !r.fromCache, data: { fromCache: r.fromCache, sizeBytes: r.sizeBytes } };
+      },
+    },
+    {
+      // What `<Image source={{ uri: src }} />` does, minus the rendering. The
+      // C++ core reports a bare filesystem path, and React Native reads a
+      // scheme-less URI as the name of a bundled drawable: it resolves to
+      // `Uri.EMPTY`, warns `Image source "…" doesn't exist`, and draws a
+      // transparent bitmap. Nothing throws, so only the loader can catch it.
+      id: 'image-src-loads',
+      label: 'image: src loads through RN Image',
+      fn: async () => {
+        const r = await backend.get(TEST_URL_PNG);
+        const { width, height } = await imageSize(r.src);
+        return {
+          ok: r.src.startsWith('file://') && width === 8 && height === 8,
+          data: { src: r.src, width, height },
+        };
+      },
+    },
+    {
+      // `useCachedMedia` stamps `#v=<version>` onto the src so the loader
+      // re-decodes after a revalidation instead of serving its own cached
+      // bitmap. That only works if the fragment survives the trip to disk:
+      // both platforms read the file through the fragment-free path component
+      // (`Uri.getPath`, `URL.path`), and this is what says so on a device.
+      id: 'image-src-loads-with-version-fragment',
+      label: 'image: src#v= loads through RN Image',
+      fn: async () => {
+        const r = await backend.get(TEST_URL_PNG);
+        const stamped = `${r.src}#v=${encodeURIComponent(`${Date.now()}:1`)}`;
+        const { width, height } = await imageSize(stamped);
+        return {
+          ok: width === 8 && height === 8,
+          data: { stamped, width, height },
+        };
       },
     },
     {

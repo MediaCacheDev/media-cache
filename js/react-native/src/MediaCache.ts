@@ -134,7 +134,8 @@ export function attachBodyMethods(
     return readCachedBytes(wire.src, wire.key, bridgeReader);
   };
   return {
-    src: wire.src,
+    // The public `src` is a URI; `readBytes` above keeps the raw path.
+    src: toFileUri(wire.src),
     fromCache: wire.fromCache,
     sizeBytes: wire.sizeBytes,
     key: wire.key,
@@ -535,6 +536,37 @@ function stripFileUriScheme(p: string): string {
   if (p.startsWith('file://')) return p.slice('file://'.length);
   if (p.startsWith('file:/')) return p.slice('file:'.length);
   return p;
+}
+
+/** Anything of the shape `scheme:` — `file:`, `http:`, `content:`, `asset:`. */
+const URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z\d+\-.]*:/;
+
+/**
+ * Turn the absolute path the native side reports into a `file://` URI.
+ *
+ * The C++ core hands back a bare `std::filesystem::path`, which is what the
+ * Kotlin and Swift SDKs want — `BitmapFactory.decodeFile`, `File`, and
+ * ExoPlayer (which reads a null scheme as a local file) all take one. React
+ * Native is the odd one out: `Uri.parse` on a path with no scheme leaves
+ * `scheme == null`, and `ImageSource` reads that as the *name of a bundled
+ * drawable*, so it resolves to `Uri.EMPTY`, logs `Image source "…" doesn't
+ * exist`, and quietly renders a transparent bitmap. `fetch()` rejects it too.
+ *
+ * Each segment is percent-encoded because a cache key can contain characters
+ * that are not legal in a URI. A space is the common one, and `NSURL` returns
+ * nil for it, which would fail the same way on iOS. A literal `#` or `?` would
+ * be worse than a failure: it would silently truncate the path. Both platforms
+ * read the path back decoded (`Uri.getPath`, `URL.path`), so this round-trips.
+ *
+ * Only the outward-facing value is rewritten. Body reads keep using the raw
+ * path and the cache key, so no caller has to undo this.
+ */
+function toFileUri(src: string): string {
+  // A scheme means someone already decided what this is: a streaming proxy
+  // URL, or a path a `cacheWillRead` plugin rewrote.
+  if (!src || URI_SCHEME_RE.test(src)) return src;
+  if (!src.startsWith('/')) return src;
+  return `file://${src.split('/').map(encodeURIComponent).join('/')}`;
 }
 
 export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
@@ -1544,7 +1576,10 @@ export class MediaCache {
 
   async createVideoSource(key: string, url: string): Promise<VideoSource> {
     this.ensureAlive();
-    return this._nm.createVideoSource(this._instanceId, key, url);
+    const source = await this._nm.createVideoSource(this._instanceId, key, url);
+    // `uri` goes to `<Video source={{ uri }} />`. ExoPlayer would take the bare
+    // path, AVPlayer would not, and neither is worth the asymmetry.
+    return { ...source, uri: toFileUri(source.uri) };
   }
 
   async createStreamingSession(

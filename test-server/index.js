@@ -9,6 +9,9 @@
  *
  * Endpoints:
  *   GET  /health              — liveness check
+ *   GET  /image/png           — a real 8x8 PNG; the only endpoint an image
+ *                               decoder will accept (the three below are
+ *                               octet-stream blobs)
  *   GET  /image/a             — 20 KB deterministic binary (general test asset)
  *   GET  /image/b             — 25 KB deterministic binary
  *   GET  /image/c             — 30 KB deterministic binary
@@ -93,6 +96,75 @@ let blackhole = false;
 const IMAGE_A = Buffer.alloc(20 * 1024, 0xAA); // 20 KB
 const IMAGE_B = Buffer.alloc(25 * 1024, 0xBB); // 25 KB
 const IMAGE_C = Buffer.alloc(30 * 1024, 0xCC); // 30 KB
+
+/**
+ * A real, decodable PNG — the three blobs above are `application/octet-stream`
+ * and no image decoder will touch them.
+ *
+ * Needed because a platform image loader is the only thing that can answer
+ * whether a cached entry is *usable* as an image. It has to parse the URI,
+ * resolve it to a file and decode the bytes, and a test that reads the bytes
+ * itself skips all three. `Image.getSize` on React Native failing is what a
+ * user sees as a blank image.
+ *
+ * Built here rather than committed as a fixture so it stays readable: a PNG is
+ * a signature followed by length-type-data-CRC chunks.
+ */
+const PNG_IMAGE = (() => {
+  const zlib = require('zlib');
+  const WIDTH = 8;
+  const HEIGHT = 8;
+
+  const crc32 = (buf) => {
+    if (typeof zlib.crc32 === 'function') return zlib.crc32(buf);
+    let crc = 0xffffffff;
+    for (const byte of buf) {
+      crc ^= byte;
+      for (let i = 0; i < 8; i++) {
+        crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+      }
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(4);
+    head.writeUInt32BE(data.length, 0);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body), 0);
+    return Buffer.concat([head, body, crc]);
+  };
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(WIDTH, 0);
+  ihdr.writeUInt32BE(HEIGHT, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // colour type: truecolour RGB
+  // 10–12 stay 0: deflate, adaptive filtering, no interlace.
+
+  // One filter byte per row (0 = no filter), then RGB triplets.
+  const raw = Buffer.alloc(HEIGHT * (1 + WIDTH * 3));
+  for (let y = 0; y < HEIGHT; y++) {
+    const rowStart = y * (1 + WIDTH * 3);
+    for (let x = 0; x < WIDTH; x++) {
+      const p = rowStart + 1 + x * 3;
+      raw[p] = (x * 32) & 0xff;
+      raw[p + 1] = (y * 32) & 0xff;
+      raw[p + 2] = 0x80;
+    }
+  }
+
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+})();
+
+/** Dimensions of {@link PNG_IMAGE}, for tests that assert a decode succeeded. */
+const PNG_IMAGE_SIZE = { width: 8, height: 8 };
 
 const SWR_BODY_V1 = Buffer.from('swr-original-content-v1');
 const SWR_BODY_V2 = Buffer.from('swr-updated-content-v2');
@@ -384,6 +456,18 @@ function dispatch(req, res, parsed, path, ifNoneMatch) {
       return res.end('ok');
 
     // ── Image endpoints (deterministic, replace picsum) ────
+
+    // The only endpoint here whose bytes an image decoder will accept. Serves
+    // the case where the question is not "did the bytes arrive" but "can the
+    // platform's image loader open what the cache handed back".
+    case '/image/png':
+      res.writeHead(200, {
+        'Content-Type': 'image/png',
+        'Content-Length': String(PNG_IMAGE.length),
+        'Cache-Control': 'max-age=3600',
+        ETag: '"png-v1"',
+      });
+      return res.end(PNG_IMAGE);
 
     case '/image/a':
       res.writeHead(200, {

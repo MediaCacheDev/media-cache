@@ -75,6 +75,29 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.fromCache, false);
   });
 
+  // Regression guard for a cached image rendering blank. `src` used to be the
+  // bare filesystem path the C++ core reports, which React Native resolves as
+  // the name of a bundled drawable — `Uri.EMPTY`, a warning in logcat, and a
+  // transparent bitmap. Every byte-level test passed throughout, because the
+  // bytes were never the problem.
+  it("image: the returned src loads through RN's own image loader", async () => {
+    const r = await tapAndWaitForResult("image-src-loads");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.ok(
+      r.data?.src?.startsWith("file://"),
+      `src needs a scheme RN can parse, got: ${r.data?.src}`,
+    );
+    assert.strictEqual(r.data?.width, 8);
+    assert.strictEqual(r.data?.height, 8);
+  });
+
+  it("image: the #v= cache-bust fragment survives the load", async () => {
+    const r = await tapAndWaitForResult("image-src-loads-with-version-fragment");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.width, 8);
+    assert.strictEqual(r.data?.height, 8);
+  });
+
   it("get (hit): serves from cache", async () => {
     const r = await tapAndWaitForResult("get-hit");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);

@@ -204,7 +204,10 @@ On the web, the framework hooks append the resolved stamp to the media URL as a
 `#v=<stamp>` fragment (e.g. `hero.jpg#v=v3`). The bytes are unchanged on disk;
 the fragment only makes the browser's in-memory **decode** cache re-decode the
 same resource (mobile behaves the same — RN's image loader keys on the full URI
-string, while the file path is opened with the fragment stripped). This is what
+string, while the file path is opened with the fragment stripped; this is why
+`src` is a `file://` URI on React Native rather than the bare path the Kotlin
+and Swift SDKs report, since a fragment needs a URI to hang off and RN reads a
+scheme-less path as the name of a bundled drawable). This is what
 lets a `<img>`/`<video>` visibly refresh after [stale-while-revalidate](/core-concepts/cache-strategies)
 lands fresh bytes on the same URL. The fragment never reaches the server (HTTP
 strips fragments before the request goes out, and the Service Worker normalises
