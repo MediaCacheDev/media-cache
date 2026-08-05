@@ -98,6 +98,8 @@ pnpm install
 pnpm build
 ```
 
+Adding a subpath to `media-cache`'s `exports` map takes one more step: run [`make gen-subpath-stubs`](https://github.com/media-cache/media-cache/tree/main/scripts/gen-subpath-stubs.mjs) and commit the directory it writes. `exports` is the only thing mapping `media-cache/react-native/hooks` onto a file in `dist/`, and a bundler that doesn't read `exports` looks for a path of that name instead — Metro does exactly that with `unstable_enablePackageExports` off, the default up to React Native 0.78 / Expo SDK 52. Each subpath therefore also ships a directory containing nothing but a `package.json` pointing `main`/`module`/`react-native`/`types` back into `dist/`, which legacy resolvers follow and `exports`-aware ones never look at. `make check-subpath-stubs` and [a test](https://github.com/media-cache/media-cache/tree/main/js/core/src/__tests__/subpath-stubs.test.ts) in the normal suite fail if a subpath has no directory, if a shim points at a file that isn't there, or if one is missing from `files` and would be left out of the tarball. They're committed rather than built because turbo only caches `dist/`.
+
 </TabItem>
 </PlatformTabs>
 

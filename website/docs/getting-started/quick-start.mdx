@@ -558,6 +558,10 @@ the JS engine's; import it from `media-cache/react-native`.
 [`make check-entry-graphs`](https://github.com/media-cache/media-cache/tree/main/scripts/check_entry_graphs.mjs) walks the built
 bundle and fails if anything ever reconnects the two.
 
+Both paths resolve on any Metro version without setting
+`unstable_enablePackageExports`: each subpath ships a directory that older
+resolvers follow, so nothing needs enabling in `metro.config.js`.
+
 Same-named components on both sides means app code moves between engines
 unchanged. The props are asserted mutually assignable by
 [a conformance test](https://github.com/media-cache/media-cache/tree/main/js/react-native/src/__tests__/video-props-conformance.test.ts),

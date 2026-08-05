@@ -19,6 +19,8 @@
 #   make check-entry-graphs        # assert media-cache/react-native/hooks stays engine-free
 #   make gen-rn-oldarch-spec       # regenerate the old-arch Android base class
 #   make check-rn-oldarch-spec     # fail if it drifted from the TurboModule spec
+#   make gen-subpath-stubs         # regenerate the exports-less resolver shims
+#   make check-subpath-stubs       # fail if a subpath export has no shim
 #
 # Coverage:
 #   make coverage-js          # JS/TS coverage (vitest + v8)
@@ -157,6 +159,7 @@ QUIET := scripts/quiet-build.sh
         gen-log-vocabulary check-log-vocabulary check-log-sinks \
         gen-rn-shared check-rn-shared verify-rn-standalone check-entry-graphs \
         gen-rn-oldarch-spec check-rn-oldarch-spec \
+        gen-subpath-stubs check-subpath-stubs \
         build-aar build-xcframework build-sdks \
         build-bridges build-bridges-android build-bridges-ios build-bridges-web \
         build-bridge-rn-android build-bridge-capacitor-android build-bridge-flutter-android \
@@ -408,6 +411,16 @@ gen-rn-oldarch-spec:
 
 check-rn-oldarch-spec:
 	@node scripts/gen-rn-oldarch-spec.mjs --check
+
+# Every `media-cache/…` subpath needs a directory to resolve through for
+# bundlers that don't read `exports` — Metro's default up to RN 0.78 / Expo 52.
+# Committed, not built, because turbo only caches dist/.
+
+gen-subpath-stubs:
+	@node scripts/gen-subpath-stubs.mjs
+
+check-subpath-stubs:
+	@node scripts/gen-subpath-stubs.mjs --check
 
 # Packs the binding and typechecks it from a scratch app that has react,
 # react-native and deliberately no media-cache — the only way to catch a type

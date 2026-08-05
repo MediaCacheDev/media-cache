@@ -1311,6 +1311,10 @@ the JS engine's; import it from `media-cache/react-native`.
 [`make check-entry-graphs`](scripts/check_entry_graphs.mjs) walks the built
 bundle and fails if anything ever reconnects the two.
 
+Both paths resolve on any Metro version without setting
+`unstable_enablePackageExports`: each subpath ships a directory that older
+resolvers follow, so nothing needs enabling in `metro.config.js`.
+
 Same-named components on both sides means app code moves between engines
 unchanged. The props are asserted mutually assignable by
 [a conformance test](js/react-native/src/__tests__/video-props-conformance.test.ts),
@@ -12601,6 +12605,8 @@ The Capacitor plugin's Android module references `media-cache-android` as a proj
 pnpm install
 pnpm build
 ```
+
+Adding a subpath to `media-cache`'s `exports` map takes one more step: run [`make gen-subpath-stubs`](scripts/gen-subpath-stubs.mjs) and commit the directory it writes. `exports` is the only thing mapping `media-cache/react-native/hooks` onto a file in `dist/`, and a bundler that doesn't read `exports` looks for a path of that name instead — Metro does exactly that with `unstable_enablePackageExports` off, the default up to React Native 0.78 / Expo SDK 52. Each subpath therefore also ships a directory containing nothing but a `package.json` pointing `main`/`module`/`react-native`/`types` back into `dist/`, which legacy resolvers follow and `exports`-aware ones never look at. `make check-subpath-stubs` and [a test](js/core/src/__tests__/subpath-stubs.test.ts) in the normal suite fail if a subpath has no directory, if a shim points at a file that isn't there, or if one is missing from `files` and would be left out of the tarball. They're committed rather than built because turbo only caches `dist/`.
 
 <!-- docs:/tabs -->
 

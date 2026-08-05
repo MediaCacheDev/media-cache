@@ -106,7 +106,24 @@
     "./global/min": "./dist/media-cache.global.min.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "web",
+    "react",
+    "node",
+    "video",
+    "hls",
+    "dash",
+    "shaka",
+    "testing",
+    "vue",
+    "svelte",
+    "preact",
+    "angular",
+    "solid",
+    "react-native",
+    "sw",
+    "sw-register",
+    "global"
   ],
   "unpkg": "./dist/media-cache.global.min.js",
   "jsdelivr": "./dist/media-cache.global.min.js",
