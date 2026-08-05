@@ -141,7 +141,11 @@ export { setupWebServiceWorker, isWebServiceWorkerActive } from "./web-helpers.j
 export type { WebServiceWorkerOptions } from "./web-helpers.js";
 
 // Platform-aware storage
-export { resolvePlatformStorage, detectPlatform } from "./platform-storage.js";
+export {
+  resolvePlatformStorage,
+  detectPlatform,
+  detectPlatformAsync,
+} from "./platform-storage.js";
 export type { PlatformStorageConfig } from "./platform-storage.js";
 
 // Memory pressure

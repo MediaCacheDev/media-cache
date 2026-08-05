@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { MediaCacheBackend, BackendCacheEvent, BackendEventType } from "../backend.js";
 
+// Platform detection imports this dynamically when the runtime looks like React
+// Native. "android" rather than the "ios" the real hoisted copy reports in Node,
+// so the detection tests below cannot pass by coincidence.
+vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
+
 vi.mock("../backend-store.js", () => ({
   createBackendCacheStore: vi.fn(() => ({
     subscribe: vi.fn(),
@@ -29,26 +34,31 @@ function createMockBackend(tag?: string): MediaCacheBackend {
 }
 
 async function withGlobals(
-  overrides: { window?: unknown; document?: unknown },
+  overrides: { window?: unknown; document?: unknown; navigator?: unknown },
   fn: () => unknown | Promise<unknown>,
 ): Promise<void> {
-  const origWindow = (globalThis as any).window;
-  const origDocument = (globalThis as any).document;
-  const hadWindow = "window" in globalThis;
-  const hadDocument = "document" in globalThis;
+  // `__MEDIA_CACHE_PLATFORM__` is in here because detection *writes* it once it
+  // has asked React Native, and a tag left behind would decide the platform for
+  // every test after it.
+  const names = ["window", "document", "navigator", "__MEDIA_CACHE_PLATFORM__"] as const;
+  const saved = names.map((name) => ({
+    name,
+    had: name in globalThis,
+    value: (globalThis as any)[name],
+  }));
 
-  if ("window" in overrides) (globalThis as any).window = overrides.window;
-  else delete (globalThis as any).window;
-  if ("document" in overrides) (globalThis as any).document = overrides.document;
-  else delete (globalThis as any).document;
+  for (const name of names) {
+    if (name in overrides) (globalThis as any)[name] = (overrides as any)[name];
+    else delete (globalThis as any)[name];
+  }
 
   try {
     await fn();
   } finally {
-    if (hadWindow) (globalThis as any).window = origWindow;
-    else delete (globalThis as any).window;
-    if (hadDocument) (globalThis as any).document = origDocument;
-    else delete (globalThis as any).document;
+    for (const { name, had, value } of saved) {
+      if (had) (globalThis as any)[name] = value;
+      else delete (globalThis as any)[name];
+    }
   }
 }
 
@@ -97,10 +107,13 @@ describe("createReactNativeCache", () => {
       });
     });
 
+    // Nothing to go on here — no DOM, no tagged global, and Node is not a
+    // React Native runtime — so the error names that rather than an unhelpful
+    // platform called "unknown", and says how to settle it.
     it("throws when no backend matches the platform", async () => {
       await withGlobals({}, async () => {
         await expect(createReactNativeCache({ backends: {} })).rejects.toThrow(
-          /No backend configured/,
+          /Could not detect the platform/,
         );
       });
     });
@@ -108,9 +121,16 @@ describe("createReactNativeCache", () => {
     it("throws when no backends provided at all", async () => {
       await withGlobals({}, async () => {
         await expect(createReactNativeCache({})).rejects.toThrow(
-          /No backend configured/,
+          /Could not detect the platform/,
         );
       });
+    });
+
+    it("lists what was configured when the platform is known", async () => {
+      const ios = createMockBackend("ios");
+      await expect(
+        createReactNativeCache({ platform: "android", backends: { ios } }),
+      ).rejects.toThrow(/No backend configured for platform "android".*ios/s);
     });
 
     it("does not use native backends when platform is web", async () => {
@@ -120,6 +140,56 @@ describe("createReactNativeCache", () => {
         await expect(
           createReactNativeCache({ backends: { ios, android } }),
         ).rejects.toThrow(/No backend configured/);
+      });
+    });
+
+    // The arrangement this package recommends: `media-cache-react-native` is
+    // required inside the platform factory, not at module scope, so the engine
+    // stays out of a bundle that will not run it. Nothing has tagged
+    // `__MEDIA_CACHE_PLATFORM__` by the time detection runs, and Metro cannot
+    // see through the synchronous `require("react-native")` either, so this used
+    // to be the whole reason a device build reported platform "unknown".
+    it("resolves a device platform with the binding imported lazily", async () => {
+      await withGlobals(
+        { navigator: { product: "ReactNative" } },
+        async () => {
+          const android = createMockBackend("android");
+          const androidFactory = vi.fn(() => android);
+          const web = createMockBackend("web");
+
+          const result = await createReactNativeCache({
+            backends: { android: androidFactory, web },
+          });
+
+          expect(result).toBe(android);
+          expect(androidFactory).toHaveBeenCalledOnce();
+        },
+      );
+    });
+  });
+
+  describe("explicit platform", () => {
+    it("uses the given platform instead of detecting one", async () => {
+      // A DOM says "web"; the caller says otherwise and wins.
+      await withGlobals({ window: {}, document: {} }, async () => {
+        const ios = createMockBackend("ios");
+        const web = createMockBackend("web");
+        const result = await createReactNativeCache({
+          platform: "ios",
+          backends: { ios, web },
+        });
+        expect(result).toBe(ios);
+      });
+    });
+
+    it("skips detection entirely, so an undetectable runtime still resolves", async () => {
+      await withGlobals({}, async () => {
+        const ios = createMockBackend("ios");
+        const result = await createReactNativeCache({
+          platform: "ios",
+          backends: { ios },
+        });
+        expect(result).toBe(ios);
       });
     });
   });

@@ -33,7 +33,7 @@ export type {
   ReactNativeCacheEntry,
   BackendSpec,
 } from "./factory.js";
-export { detectPlatform } from "./platform-storage.js";
+export { detectPlatform, detectPlatformAsync } from "./platform-storage.js";
 
 // Provider, store lookup and the shared context.
 export {

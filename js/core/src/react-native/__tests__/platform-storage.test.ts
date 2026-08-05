@@ -9,7 +9,18 @@
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { StorageAdapter } from "../../types.js";
-import { detectPlatform, resolvePlatformStorage } from "../platform-storage.js";
+
+// `detectPlatformAsync` imports this dynamically. Mocked so the branch that
+// asks React Native for its platform reports something the real hoisted copy
+// would not — Node resolves that to "ios" — and the tests below therefore
+// prove the import happened rather than agreeing with Node by accident.
+vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
+
+import {
+  detectPlatform,
+  detectPlatformAsync,
+  resolvePlatformStorage,
+} from "../platform-storage.js";
 
 function createMockAdapter(tag?: string): StorageAdapter {
   return {
@@ -52,6 +63,48 @@ function withGlobals(
     else delete (globalThis as any).document;
     if (hadMc) (globalThis as any).__MEDIA_CACHE_PLATFORM__ = origMc;
     else delete (globalThis as any).__MEDIA_CACHE_PLATFORM__;
+  }
+}
+
+/** {@link withGlobals} for async bodies, with the React Native markers too. */
+async function withGlobalsAsync(
+  overrides: {
+    window?: unknown;
+    document?: unknown;
+    mcPlatform?: unknown;
+    navigator?: unknown;
+    hermes?: unknown;
+    bridgeConfig?: unknown;
+  },
+  fn: () => Promise<void>,
+): Promise<void> {
+  const keys = [
+    ["window", "window"],
+    ["document", "document"],
+    ["mcPlatform", "__MEDIA_CACHE_PLATFORM__"],
+    ["navigator", "navigator"],
+    ["hermes", "HermesInternal"],
+    ["bridgeConfig", "__fbBatchedBridgeConfig"],
+  ] as const;
+
+  const saved = keys.map(([, global]) => ({
+    global,
+    had: global in globalThis,
+    value: (globalThis as any)[global],
+  }));
+
+  for (const [key, global] of keys) {
+    if (key in overrides) (globalThis as any)[global] = (overrides as any)[key];
+    else delete (globalThis as any)[global];
+  }
+
+  try {
+    await fn();
+  } finally {
+    for (const { global, had, value } of saved) {
+      if (had) (globalThis as any)[global] = value;
+      else delete (globalThis as any)[global];
+    }
   }
 }
 
@@ -105,6 +158,71 @@ describe("detectPlatform", () => {
       // 42 is not a string, so we fall through. No window/document
       // either, so we end up at "unknown".
       expect(detectPlatform()).toBe("unknown");
+    });
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+// detectPlatformAsync
+// ═══════════════════════════════════════════════════════════════
+
+describe("detectPlatformAsync", () => {
+  it("takes the tagged global without asking React Native", async () => {
+    await withGlobalsAsync({ mcPlatform: "android" }, async () => {
+      expect(await detectPlatformAsync()).toBe("android");
+    });
+  });
+
+  it("takes the DOM heuristic when there is one", async () => {
+    await withGlobalsAsync({ window: {}, document: {} }, async () => {
+      expect(await detectPlatformAsync()).toBe("web");
+    });
+  });
+
+  // The case that sends the whole thing wrong if the import is unguarded:
+  // `react-native` is installed here (hoisted by the workspace) and importing
+  // it in Node resolves Platform.ios.js, so an unguarded import reports "ios"
+  // and a server-rendered app would build an iOS backend.
+  it('stays "unknown" in Node even with react-native installed', async () => {
+    await withGlobalsAsync({}, async () => {
+      expect(await detectPlatformAsync()).toBe("unknown");
+    });
+  });
+
+  // The case this exists for: nothing has tagged the global, because the app
+  // defers `require("media-cache-react-native")` into a backend factory, and
+  // there is no DOM. Asking React Native is the only way to know.
+  it("asks React Native when navigator says that is where we are", async () => {
+    await withGlobalsAsync(
+      { navigator: { product: "ReactNative" } },
+      async () => {
+        expect(await detectPlatformAsync()).toBe("android");
+      },
+    );
+  });
+
+  it("recognises a Hermes runtime whose navigator is not set up", async () => {
+    await withGlobalsAsync({ hermes: {} }, async () => {
+      expect(await detectPlatformAsync()).toBe("android");
+    });
+  });
+
+  it("recognises the old architecture's bridge global", async () => {
+    await withGlobalsAsync({ bridgeConfig: {} }, async () => {
+      expect(await detectPlatformAsync()).toBe("android");
+    });
+  });
+
+  // Otherwise the synchronous detector would keep saying "unknown" for the rest
+  // of the app's life, and `resolvePlatformStorage` — which has no async form —
+  // would contradict the backend that was just built on the async answer.
+  it("tags the global so the synchronous detector agrees from then on", async () => {
+    await withGlobalsAsync({ navigator: { product: "ReactNative" } }, async () => {
+      const native = createMockAdapter("native");
+      expect(detectPlatform()).toBe("unknown");
+      await detectPlatformAsync();
+      expect(detectPlatform()).toBe("android");
+      expect(resolvePlatformStorage({ native })).toBe(native);
     });
   });
 });

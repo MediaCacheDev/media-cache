@@ -1,7 +1,7 @@
 import type { CacheStore } from "../state-store.js";
 import type { MediaCacheBackend } from "./backend.js";
 import { createBackendCacheStore } from "./backend-store.js";
-import { detectPlatform } from "./platform-storage.js";
+import { detectPlatformAsync } from "./platform-storage.js";
 
 type Platform = "ios" | "android" | "web" | "macos" | "windows" | "unknown";
 
@@ -57,6 +57,15 @@ export interface ReactNativeCacheConfig {
    * compatible with `useSyncExternalStore`, Redux, Zustand, and MobX.
    */
   createStore?: boolean;
+
+  /**
+   * Which entry in `backends` to use, instead of detecting it.
+   *
+   * Detection handles every normal case; pass `Platform.OS` here when you would
+   * rather state it than have it worked out, or to force a particular backend
+   * in a test or on a platform this package does not recognise.
+   */
+  platform?: Platform;
 }
 
 /** Result of createReactNativeCache when `createStore` is true. */
@@ -148,13 +157,19 @@ export async function createReactNativeCache(
 export async function createReactNativeCache(
   config: ReactNativeCacheConfig,
 ): Promise<MediaCacheBackend | ReactNativeCacheEntry> {
-  const platform = detectPlatform();
+  const platform = config.platform ?? (await detectPlatformAsync());
   const spec = pickSpec(config, platform);
 
   if (spec === undefined) {
+    const configured = Object.keys(config.backends ?? {});
     throw new Error(
-      `[MediaCache] No backend configured for platform "${platform}" and no "default" backend was provided. ` +
-        `Use createJSBackend() or createNativeBackend() to create a backend for this platform.`,
+      platform === "unknown"
+        ? `[MediaCache] Could not detect the platform, so none of the configured backends ` +
+          `(${configured.join(", ") || "none"}) could be chosen. Pass \`platform: Platform.OS\` ` +
+          `from "react-native", or a "default" backend.`
+        : `[MediaCache] No backend configured for platform "${platform}" and no "default" backend ` +
+          `was provided (configured: ${configured.join(", ") || "none"}). Use createJSBackend() or ` +
+          `createNativeBackend() to create a backend for this platform.`,
     );
   }
 

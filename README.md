@@ -1412,6 +1412,26 @@ export default function App() {
 > first. Guard the creation at module scope: see [Hot reload during
 > development](#hot-reload-during-development).
 
+> **How the platform is worked out.** In order: a tag on `globalThis` that
+> `media-cache-react-native` sets when it loads, then `Platform.OS` read from
+> `react-native` itself, then a DOM check for plain-web callers. Asking
+> `react-native` is what covers the arrangement above, where the binding is
+> imported inside the `ios`/`android` factory and so has not loaded yet at the
+> moment the platform is needed. The import happens only in a React Native
+> runtime — `react-native` being installed is not the same thing as running on a
+> device, and in Node it resolves to the iOS build, which would have a
+> server-rendered app quietly choosing the native backend.
+>
+> If it still cannot tell, `createReactNativeCache` rejects rather than guess.
+> Pass `platform` to settle it yourself — worth doing on an unusual runtime, or
+> in a test:
+>
+> ```tsx
+> import { Platform } from "react-native";
+>
+> await createReactNativeCache({ platform: Platform.OS, backends: { … } });
+> ```
+
 #### Using the cache
 
 Below the provider, the hooks read the same as on web. The two video
