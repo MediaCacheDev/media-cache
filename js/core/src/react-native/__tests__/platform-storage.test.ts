@@ -1,11 +1,10 @@
 /**
  * Platform storage resolver tests.
  *
- * Note: `detectPlatform` uses `require("react-native")` which cannot be mocked
- * in vitest's ESM transform. In this test environment, `require("react-native")`
- * always throws, so detectPlatform falls through to the window/document
- * heuristic. We test the web/unknown branches directly and test
- * resolvePlatformStorage resolution logic for both platform values.
+ * `detectPlatform` answers from the global tag and the window/document
+ * heuristic only — it never asks `react-native`, which would be fatal in a
+ * release bundle (see `../../platform-tag.ts`). Only `detectPlatformAsync`
+ * consults React Native, through a dynamic import.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { StorageAdapter } from "../../types.js";
@@ -119,7 +118,10 @@ describe("detectPlatform", () => {
     });
   });
 
-  it('returns "unknown" when no RN and no window/document', () => {
+  // `react-native` is installed here and importable, so "unknown" is also the
+  // assertion that this never reaches for it — a `require` of it by name takes
+  // a release app down rather than throwing (see ../../platform-tag.ts).
+  it('returns "unknown" without asking React Native', () => {
     withGlobals({}, () => {
       expect(detectPlatform()).toBe("unknown");
     });
@@ -134,7 +136,7 @@ describe("detectPlatform", () => {
   // ── globalThis.__MEDIA_CACHE_PLATFORM__ override path ─────────────
   // This is the primary detection path for RN consumers under Metro
   // (set by `media-cache-react-native` at module init). Verify it
-  // wins over both the require-based detection and the DOM heuristic.
+  // wins over the DOM heuristic.
   it("prefers __MEDIA_CACHE_PLATFORM__ over DOM heuristic", () => {
     withGlobals({ window: {}, document: {}, mcPlatform: "ios" }, () => {
       expect(detectPlatform()).toBe("ios");

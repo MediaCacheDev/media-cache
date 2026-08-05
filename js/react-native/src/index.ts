@@ -12,15 +12,15 @@
 
 // ── Platform marker for media-cache/react-native ──────────────────
 //
-// `media-cache/react-native` ships through tsup and its bundle wraps
-// `require("react-native")` into a runtime `__require()` helper that
-// Metro's static-analysis bundler can't resolve (see
-// `js/core/src/react-native/platform-storage.ts` for the
-// full rationale). To bypass that, we publish `Platform.OS` to a
-// global tag at module-init time. Any RN consumer that imports
-// `createNativeBackend` from this package (the dominant pattern —
-// you can't have a native cache without it) implicitly arms the
-// detection path before the first `createReactNativeCache` call.
+// `media-cache/react-native` is bundled, and a bundled package cannot ask
+// `react-native` for the platform on the spot: resolving it by name at
+// runtime is fatal under Metro in release builds (see
+// `js/core/src/platform-tag.ts` for what Metro does with such a call).
+// This package is not bundled and imports it normally, so it publishes
+// `Platform.OS` to a global tag at module-init time. Any RN consumer that
+// imports `createNativeBackend` from here (the dominant pattern — you
+// can't have a native cache without it) implicitly arms the detection
+// path before the first `createReactNativeCache` call.
 //
 // Web parity: `./index.web.ts` sets this same global to `"web"`
 // before exporting, so detection works identically under

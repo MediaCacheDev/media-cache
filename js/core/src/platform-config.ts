@@ -9,6 +9,8 @@
  * Resolution order: platform-specific → native → default (undefined).
  */
 
+import { taggedPlatform } from "./platform-tag.js";
+
 export type NativePlatform = "ios" | "android";
 
 /**
@@ -91,23 +93,19 @@ export function resolveNativePlatformConfig(
 
 /**
  * Detect the current React Native platform at runtime.
- * Returns undefined outside of React Native environments.
+ *
+ * Reads the platform `media-cache-react-native` publishes when it loads, so
+ * this answers on a device once the binding is in the graph — which it is
+ * wherever a native cache exists — and `undefined` everywhere else. It does
+ * not ask `react-native` itself: doing so by name is fatal under Metro in
+ * release builds, and survivably wrong elsewhere (in Node the package resolves
+ * to its iOS build and reports `"ios"` off a server). See `./platform-tag.ts`.
+ *
+ * `createReactNativeCache` needs an answer before the binding has necessarily
+ * loaded, and uses the async detection in `./react-native/platform-storage.ts`
+ * for it.
  */
-// CommonJS `require` shim so the React Native detection below typechecks
-// without depending on `@types/node`. We deliberately do NOT add @types/node
-// to this package — it would leak Node globals (`process`, `Buffer`, …) into
-// every consumer's TS build. The `try/catch` keeps it safe to call in any env.
-declare const require: (id: string) => { Platform?: { OS?: string } } | undefined;
-
 export function detectNativePlatform(): NativePlatform | undefined {
-  try {
-    const mod = require("react-native");
-    const Platform = mod?.Platform;
-    if (Platform?.OS === "ios" || Platform?.OS === "android") {
-      return Platform.OS;
-    }
-  } catch {
-    // Not in React Native environment
-  }
-  return undefined;
+  const tagged = taggedPlatform();
+  return tagged === "ios" || tagged === "android" ? tagged : undefined;
 }
