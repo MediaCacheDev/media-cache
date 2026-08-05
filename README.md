@@ -12566,6 +12566,8 @@ npx react-native run-android
 
 The native module (`media-cache-react-native`) wraps the Android (`media-cache-android`) and iOS (`MediaCacheKit`) SDKs via NativeModules. On iOS, the Podfile must include `MediaCacheKit` as a local pod dependency. The module is compatible with both old and new React Native architectures.
 
+Adding a method to the TurboModule spec (`js/react-native/src/NativeMediaCache.ts`) has one extra step on Android: codegen only runs for the new architecture, so the old-arch base class (`android/src/oldarch/…/MediaCacheModuleSpec.kt`) has to declare the same surface itself. Run [`make gen-rn-oldarch-spec`](scripts/gen-rn-oldarch-spec.mjs) and commit the result; `make check-rn-oldarch-spec` and [a parity test](js/react-native/src/__tests__/oldarch-spec-parity.test.ts) in the normal suite fail if the two drift. It matters because the example app is new-arch: a missing entry compiles cleanly in this repo and fails only in an app built with `newArchEnabled=false`, as `'<name>' overrides nothing`.
+
 ### Flutter
 
 ```bash

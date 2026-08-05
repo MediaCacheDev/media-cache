@@ -1,3 +1,14 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// GENERATED FILE — do not edit.
+//
+//   source:     js/react-native/src/NativeMediaCache.ts
+//   regenerate: make gen-rn-oldarch-spec
+//
+// Mirrors the abstract surface codegen generates for new arch
+// (NativeMediaCacheSpec), which old arch does not get. Identical signatures are
+// what let MediaCacheModule say `override` regardless of architecture.
+// ─────────────────────────────────────────────────────────────────────────────
+
 package dev.mediacache.reactnative
 
 import com.facebook.react.bridge.Promise
@@ -5,11 +16,6 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReadableMap
 
-/**
- * Old-architecture stub that mirrors the abstract methods the codegen
- * generates for new-arch (NativeMediaCacheSpec). Keeping signatures
- * identical lets MediaCacheModule use `override` unconditionally.
- */
 abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     abstract fun create(config: ReadableMap, promise: Promise)
     abstract fun destroy(instanceId: Double, promise: Promise)
@@ -35,27 +41,23 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun setEvictionGranularity(instanceId: Double, key: String, granularity: String, promise: Promise)
     abstract fun sync(instanceId: Double, removeOrphans: Boolean, promise: Promise)
     abstract fun cancelDownload(instanceId: Double, key: String, promise: Promise)
-    abstract fun cancelDownloadRequest(
-        instanceId: Double,
-        key: String,
-        requestId: Double,
-        promise: Promise,
-    )
+    abstract fun cancelDownloadRequest(instanceId: Double, key: String, requestId: Double, promise: Promise)
     abstract fun cancelAllDownloads(instanceId: Double, promise: Promise)
     abstract fun setPriority(instanceId: Double, key: String, priority: Double, promise: Promise)
     abstract fun resolveCacheKey(instanceId: Double, url: String, options: ReadableMap, promise: Promise)
     abstract fun createVideoSource(instanceId: Double, key: String, url: String, promise: Promise)
     abstract fun on(instanceId: Double, eventType: Double, promise: Promise)
     abstract fun removeListener(instanceId: Double, id: Double)
+    abstract fun setProgressCadence(instanceId: Double, kind: Double, key: String, intervalMs: Double, minBytes: Double)
+    abstract fun clearProgressCadence(instanceId: Double, kind: Double, key: String)
     abstract fun createStreamingSession(instanceId: Double, key: String, url: String, downloadMode: Double, cacheStrategy: Double, promise: Promise)
     abstract fun createStreamingSessionWithOptions(instanceId: Double, key: String, url: String, downloadMode: Double, options: ReadableMap, promise: Promise)
+    abstract fun prefetchStream(instanceId: Double, key: String, url: String, bytes: Double, seconds: Double, options: ReadableMap, promise: Promise)
     abstract fun destroyStreamingSession(instanceId: Double, sessionId: Double, promise: Promise)
     abstract fun getBufferedRanges(instanceId: Double, key: String, promise: Promise)
     abstract fun getTotalSize(instanceId: Double, key: String, promise: Promise)
     abstract fun requestRange(instanceId: Double, sessionId: Double, start: Double, end: Double)
     abstract fun sessionPlayerIdle(instanceId: Double, sessionId: Double)
-    abstract fun setProgressCadence(instanceId: Double, kind: Double, key: String, intervalMs: Double, minBytes: Double)
-    abstract fun clearProgressCadence(instanceId: Double, kind: Double, key: String)
     abstract fun readRange(instanceId: Double, key: String, start: Double, end: Double, promise: Promise)
     abstract fun compositeWriteMember(instanceId: Double, parentKey: String, memberId: String, dataBase64: String, ttlSec: Double, promise: Promise)
     abstract fun compositeReadMember(instanceId: Double, parentKey: String, memberId: String, promise: Promise)

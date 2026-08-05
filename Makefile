@@ -17,6 +17,8 @@
 #   make check-rn-shared           # fail if a generated copy drifted
 #   make verify-rn-standalone      # typecheck the binding from an app without media-cache
 #   make check-entry-graphs        # assert media-cache/react-native/hooks stays engine-free
+#   make gen-rn-oldarch-spec       # regenerate the old-arch Android base class
+#   make check-rn-oldarch-spec     # fail if it drifted from the TurboModule spec
 #
 # Coverage:
 #   make coverage-js          # JS/TS coverage (vitest + v8)
@@ -154,6 +156,7 @@ QUIET := scripts/quiet-build.sh
         sync-cpp verify-tester-plugins \
         gen-log-vocabulary check-log-vocabulary check-log-sinks \
         gen-rn-shared check-rn-shared verify-rn-standalone check-entry-graphs \
+        gen-rn-oldarch-spec check-rn-oldarch-spec \
         build-aar build-xcframework build-sdks \
         build-bridges build-bridges-android build-bridges-ios build-bridges-web \
         build-bridge-rn-android build-bridge-capacitor-android build-bridge-flutter-android \
@@ -394,6 +397,17 @@ gen-rn-shared:
 
 check-rn-shared:
 	@node scripts/gen-rn-shared.mjs --check
+
+# New arch gets its abstract base from codegen; old arch gets nothing, so the
+# same surface is generated from the same TurboModule spec. Hand-mirroring it
+# drifted silently — our example app is new-arch, so only a consuming app on
+# `newArchEnabled=false` ever saw the "overrides nothing" compile error.
+
+gen-rn-oldarch-spec:
+	@node scripts/gen-rn-oldarch-spec.mjs
+
+check-rn-oldarch-spec:
+	@node scripts/gen-rn-oldarch-spec.mjs --check
 
 # Packs the binding and typechecks it from a scratch app that has react,
 # react-native and deliberately no media-cache — the only way to catch a type
