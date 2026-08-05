@@ -177,9 +177,100 @@ describe("TTL Resolution — user-first cascade", () => {
     cache = createMediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { ttl: undefined });
+    expect(cache.getEntrySync(URL_A)!.ttl).toBe(300);
+
+    await cache.delete(URL_A);
+    await cache.get(URL_A, { ttl: null });
+    expect(cache.getEntrySync(URL_A)!.ttl).toBe(300);
+  });
+
+  it("a null per-request TTL still lets defaultTTL through", async () => {
+    // `null` is "I am not specifying one", not "no TTL, please" — otherwise a
+    // form field bound straight to the option would silently disable the
+    // cache's own default.
+    const fetcher = headerFetcher({ "Cache-Control": "max-age=300" });
+    cache = createMediaCache({ storage, request: fetcher, defaultTTL: 120 });
+
+    await cache.get(URL_A, { ttl: null });
+
+    expect(cache.getEntrySync(URL_A)!.ttl).toBe(120);
+  });
+
+  // Negatives are not part of the contract. They arrive from arithmetic
+  // (`expiry - now` on a skewed clock) or from a binding's -1 "absent"
+  // sentinel, and both mean "I don't know" — never "expired N seconds ago".
+  it("a negative TTL means unset, not already-expired", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "max-age=300" });
+    cache = createMediaCache({ storage, request: fetcher });
+
+    await cache.get(URL_A, { ttl: -5 });
     const entry = cache.getEntrySync(URL_A);
 
     expect(entry!.ttl).toBe(300);
+    expect(entry!.expiresAt!).toBeGreaterThan(Date.now());
+  });
+
+  it("a negative defaultTTL means unset too", async () => {
+    const fetcher = headerFetcher({ "Cache-Control": "max-age=300" });
+    cache = createMediaCache({ storage, request: fetcher, defaultTTL: -1 });
+
+    await cache.get(URL_A);
+
+    expect(cache.getEntrySync(URL_A)!.ttl).toBe(300);
+  });
+});
+
+// ─── put() inherits the same way a fetched entry does ────────────
+
+describe("TTL Resolution — put()", () => {
+  let storage: MemoryStorageAdapter;
+  let cache: MediaCache;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+  });
+
+  afterEach(() => cache?.destroy());
+
+  it("inherits defaultTTL when no per-call ttl is given", async () => {
+    // There are no response headers on a put, so the cache default is the only
+    // thing left to inherit — and "applies to every entry" has to mean this one
+    // too. The C++ core has always done it; the JS core used to skip it.
+    cache = createMediaCache({ storage, request: headerFetcher(), defaultTTL: 120 });
+
+    await cache.put(URL_A, BODY);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.ttl).toBe(120);
+    expect(entry!.expiresAt!).toBeGreaterThan(Date.now());
+  });
+
+  it("a per-call ttl wins over defaultTTL", async () => {
+    cache = createMediaCache({ storage, request: headerFetcher(), defaultTTL: 120 });
+
+    await cache.put(URL_A, BODY, { ttl: 60 });
+
+    expect(cache.getEntrySync(URL_A)!.ttl).toBe(60);
+  });
+
+  it("ttl 0 expires the put entry immediately", async () => {
+    cache = createMediaCache({ storage, request: headerFetcher(), defaultTTL: 3600 });
+
+    await cache.put(URL_A, BODY, { ttl: 0 });
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.ttl).toBe(0);
+    expect(entry!.expiresAt!).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("no ttl and no defaultTTL leaves the entry without an expiry", async () => {
+    cache = createMediaCache({ storage, request: headerFetcher() });
+
+    await cache.put(URL_A, BODY);
+    const entry = cache.getEntrySync(URL_A);
+
+    expect(entry!.ttl).toBeNull();
+    expect(entry!.expiresAt).toBeNull();
   });
 });
 

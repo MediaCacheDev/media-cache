@@ -1566,7 +1566,7 @@ const DEFAULT_CLEANUP_INTERVAL_MIN = 60;
 const NUMBER_OPTIONS: NumberOption[] = [
   { id: "maxSize", label: "Max Cache Size (MB)", icon: "\uD83D\uDCBE", value: DEFAULT_MAX_CACHE_SIZE_MB, min: 50, max: 5000, step: 50, unit: "MB" },
   { id: "maxConcurrent", label: "Max Concurrent Downloads (0 = unlimited)", icon: "\u2B07\uFE0F", value: 0, min: 0, max: 20, step: 1 },
-  { id: "defaultTTL", label: "Default TTL (days, 0 = follow server headers)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" },
+  { id: "defaultTTL", label: "Default TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" },
   { id: "cleanupInterval", label: "Cleanup Sweep Interval (min)", icon: "\uD83E\uDDF9", value: DEFAULT_CLEANUP_INTERVAL_MIN, min: 5, max: 1440, step: 5, unit: "min" },
 ];
 
@@ -1604,8 +1604,47 @@ type TtlMode = "server-driven" | "explicit" | "cache-everything";
 
 function deriveTtlMode(ctx: ConfigContext): TtlMode {
   if (ctx.toggles.ignoreServerHeaders) return "cache-everything";
-  if ((ctx.numbers.defaultTTL ?? 0) > 0) return "explicit";
+  if (resolveCacheTtl(ctx).kind !== "unset") return "explicit";
   return "server-driven";
+}
+
+// ─── TTL values ──────────────────────────────────────────────────────────────
+//
+// A TTL has three states, and a day picker can only reach two of them, so each
+// one pairs with a "not specified" switch:
+//
+//   unset      — absent (`undefined` / `null` / `nil` / `MC_TTL_UNSET`). Falls
+//                through to the next tier: the cache default, then
+//                Cache-Control / Expires, then no expiry at all.
+//   immediate  — a literal 0. The entry is written but starts out stale, so
+//                every read revalidates. NOT the same as unset, and not a way
+//                to avoid caching (that is the network-only strategy).
+//   days       — an explicit lifetime; server headers are ignored.
+
+type TtlChoice =
+  | { kind: "unset" }
+  | { kind: "immediate" }
+  | { kind: "days"; days: number; seconds: number };
+
+function resolveTtlChoice(unset: boolean, days: number): TtlChoice {
+  if (unset) return { kind: "unset" };
+  if (days <= 0) return { kind: "immediate" };
+  return { kind: "days", days, seconds: days * 86_400 };
+}
+
+/** Cache-level `defaultTTL`. */
+function resolveCacheTtl(ctx: ConfigContext): TtlChoice {
+  return resolveTtlChoice(ctx.toggles.defaultTtlUnset !== false, ctx.numbers.defaultTTL ?? 0);
+}
+
+/** Per-request `ttl`. */
+function resolveItemTtl(ctx: ConfigContext): TtlChoice {
+  return resolveTtlChoice(ctx.toggles.perItemTtlUnset !== false, ctx.numbers.perItemTtl ?? 0);
+}
+
+/** `N day(s)` / `N days in seconds` suffix for a generated comment. */
+function ttlDayComment(days: number): string {
+  return `${days} day${days !== 1 ? "s" : ""}`;
 }
 
 // ─── Retry (two independent lanes) ──────────────────────────────────────────
@@ -3051,11 +3090,13 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   } else if (opts.verbose) {
     configLines.push(`  maxConcurrentDownloads: 0, // default - unlimited`);
   }
-  const ttlDays = ctx.numbers.defaultTTL ?? 0;
-  if (ttlDays > 0) {
-    configLines.push(`  defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+  const cacheTtl = resolveCacheTtl(ctx);
+  if (cacheTtl.kind === "days") {
+    configLines.push(`  defaultTTL: ${cacheTtl.days} * 86_400, // ${ttlDayComment(cacheTtl.days)} in seconds`);
+  } else if (cacheTtl.kind === "immediate") {
+    configLines.push(`  defaultTTL: 0, // expire immediately - every read revalidates`);
   } else if (opts.verbose) {
-    configLines.push(`  // defaultTTL: undefined, // default - follow Cache-Control / Expires headers`);
+    configLines.push(`  defaultTTL: null, // not specified - Cache-Control / Expires decide`);
   }
   // `cleanupIntervalMs` defaults to 60 min (3_600_000 ms) — aligned with
   // every native binding. Only emit when the user picks a different cadence.
@@ -3495,7 +3536,8 @@ function generateJsUsageCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPT
 /** Per-item options resolved from `ctx`, in a platform-agnostic shape. */
 interface PerItemValues {
   strategy?: string;       // e.g. "cache-first" or undefined when "inherit"
-  ttlDays?: number;        // > 0 only
+  /** Per-request TTL: unset (inherit), a literal 0, or a day count. */
+  ttl: TtlChoice;
   cacheKey?: string;
   filename?: string;
   version?: string;
@@ -3521,10 +3563,9 @@ function resolvePerItem(ctx: ConfigContext): PerItemValues {
   const naming = ctx.singleSelections.perItemNaming;
   const priority = ctx.singleSelections.perItemPriority;
   const credentials = ctx.singleSelections.perItemCredentials;
-  const ttlDays = ctx.numbers.perItemTtl ?? 0;
   return {
     strategy: strat && strat !== "inherit" ? strat : undefined,
-    ttlDays: ttlDays > 0 ? ttlDays : undefined,
+    ttl: resolveItemTtl(ctx),
     cacheKey: getText(ctx, "perItemCacheKey"),
     filename: getText(ctx, "perItemFilename"),
     version: getText(ctx, "perItemVersion"),
@@ -3602,7 +3643,8 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
       const swiftStrategy = v.strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
       opts.push(`    strategy: .${swiftStrategy},`);
     }
-    if (v.ttlDays) opts.push(`    ttl: ${v.ttlDays * 86_400}, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}`);
+    if (v.ttl.kind === "days") opts.push(`    ttl: ${v.ttl.seconds}, // ${ttlDayComment(v.ttl.days)}`);
+    if (v.ttl.kind === "immediate") opts.push(`    ttl: 0, // expire immediately - this read revalidates`);
     if (v.cacheKey && urlSrc !== "resolver") opts.push(`    cacheKey: ${JSON.stringify(v.cacheKey)},`);
     if (perReqResolver) {
       opts.push(
@@ -3631,7 +3673,7 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
     if (verbose) {
       // Append commented-out defaults for every field the user didn't set.
       if (!v.strategy) opts.push(hint(`strategy: .cacheFirst,            // default - inherits cache.defaultStrategy`));
-      if (!v.ttlDays) opts.push(hint(`ttl: 0,                            // default - follow cache config / server headers`));
+      if (v.ttl.kind === "unset") opts.push(hint(`ttl: nil,                           // default - inherit defaultTTL, then headers (0 = expire immediately)`));
       if (!v.cacheKey && urlSrc !== "resolver") opts.push(hint(`cacheKey: "assets/photo.jpg",     // default - the URL is the key`));
       if (!perReqResolver) opts.push(hint(`resolveSignedUrl: nil,             // default - inherits the config-level resolver (if any)`));
       if (!v.priority) opts.push(hint(`priority: .normal,                  // default - scheduler decides`));
@@ -3679,7 +3721,8 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
       const ktStrategy = v.strategy.replace(/-/g, "_").toUpperCase();
       opts.push(`    strategy = CacheStrategy.${ktStrategy},`);
     }
-    if (v.ttlDays) opts.push(`    ttl = ${v.ttlDays * 86_400}L, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}`);
+    if (v.ttl.kind === "days") opts.push(`    ttl = ${v.ttl.seconds}L, // ${ttlDayComment(v.ttl.days)}`);
+    if (v.ttl.kind === "immediate") opts.push(`    ttl = 0L, // expire immediately - this read revalidates`);
     if (v.cacheKey && urlSrc !== "resolver") opts.push(`    cacheKey = ${JSON.stringify(v.cacheKey)},`);
     if (perReqResolver) {
       opts.push(
@@ -3707,7 +3750,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     }
     if (verbose) {
       if (!v.strategy) opts.push(hint(`strategy = CacheStrategy.CACHE_FIRST,        // default - inherits cache.defaultStrategy`));
-      if (!v.ttlDays) opts.push(hint(`ttl = 0L,                                    // default - follow cache config / server headers`));
+      if (v.ttl.kind === "unset") opts.push(hint(`ttl = null,                                  // default - inherit defaultTTL, then headers (0L = expire immediately)`));
       if (!v.cacheKey && urlSrc !== "resolver") opts.push(hint(`cacheKey = "assets/photo.jpg",               // default - the URL is the key`));
       if (!perReqResolver) opts.push(hint(`resolveSignedUrl = null,                     // default - inherits the config-level resolver (if any)`));
       if (!v.priority) opts.push(hint(`priority = DownloadPriority.NORMAL,          // default - scheduler decides`));
@@ -3750,7 +3793,8 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
 
   // Desktop C++ - the C ABI (mc_get_options_t + mc_get). Zero-init is a
   // footgun for some fields (0 = High priority, 0 = expire-immediately TTL,
-  // 0 = byte 0 of a range), so the sentinel lines are always emitted.
+  // 0 = byte 0 of a range), so we lead with mc_get_options_init and always
+  // emit the sentinel lines it does not cover.
   if (p === "desktop-cpp") {
     const cppStrategyIdMap: Record<string, string> = {
       "cache-first": "MC_STRATEGY_CACHE_FIRST", "network-first": "MC_STRATEGY_NETWORK_FIRST",
@@ -3769,10 +3813,17 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
         `const char* header_values[] = {${v.headers.map(([, val]) => JSON.stringify(val)).join(", ")}};`,
       );
     }
-    const lines: string[] = [`mc_get_options_t opts{};`];
+    const lines: string[] = [
+      `mc_get_options_t opts;`,
+      `mc_get_options_init(&opts); // zeroes it, then ttl = MC_TTL_UNSET (0 would mean "expire immediately")`,
+    ];
+    if (v.ttl.kind === "days") {
+      lines.push(`opts.ttl = ${v.ttl.seconds}; // ${ttlDayComment(v.ttl.days)}`);
+    } else if (v.ttl.kind === "immediate") {
+      lines.push(`opts.ttl = 0; // expire immediately - this read revalidates`);
+    }
     lines.push(
-      `// Sentinels first - for these fields 0 is a real value, not "unset":`,
-      `opts.ttl = ${v.ttlDays ? `${v.ttlDays * 86_400}; // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}` : `MC_TTL_UNSET;                  // -1 - cache default / server headers`}`,
+      `// The other fields where 0 is a real value, not "unset":`,
       `opts.priority = ${v.priority ? `${cppPriority[v.priority]};                        // ${v.priority}` : `1;                        // Normal (zero-init would mean High!)`}`,
       `opts.include_query_string = ${v.includeQS !== undefined ? `${v.includeQS ? 1 : 0};` : `-1;           // inherit the cache default`}`,
     );
@@ -3865,7 +3916,8 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
   if (p === "flutter") {
     const opts: string[] = [];
     if (v.strategy) opts.push(`  strategy: CacheStrategy.${v.strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
-    if (v.ttlDays) opts.push(`  ttl: ${v.ttlDays * 86_400}, // seconds - ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""}`);
+    if (v.ttl.kind === "days") opts.push(`  ttl: ${v.ttl.seconds}, // seconds - ${ttlDayComment(v.ttl.days)}`);
+    if (v.ttl.kind === "immediate") opts.push(`  ttl: 0, // expire immediately - this read revalidates`);
     if (v.cacheKey && urlSrc !== "resolver") opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
     if (perReqResolver) {
       opts.push(
@@ -3895,7 +3947,7 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
     if (verbose) {
       const dartHint = (line: string): string => `  // ${line}`;
       if (!v.strategy) opts.push(dartHint(`strategy: CacheStrategy.cacheFirst,        // default - inherits cache.defaultStrategy`));
-      if (!v.ttlDays) opts.push(dartHint(`ttl: null,                                 // default - follow cache config / server headers`));
+      if (v.ttl.kind === "unset") opts.push(dartHint(`ttl: null,                                 // default - inherit defaultTTL, then headers (0 = expire immediately)`));
       if (!v.cacheKey && urlSrc !== "resolver") opts.push(dartHint(`cacheKey: 'assets/photo.jpg',              // default - the URL is the key`));
       if (!perReqResolver) opts.push(dartHint(`resolveSignedUrl: null,                    // default - inherits the config-level resolver (if any)`));
       if (!v.priority) opts.push(dartHint(`priority: DownloadPriority.normal,         // default - scheduler decides`));
@@ -3949,7 +4001,8 @@ ${opts.join("\n").replace(/^/gm, "  ")}
   // JS / Hybrid (JS side) - used for vanilla JS, React, RN web/JS path, Ionic, etc.
   const opts: string[] = [];
   if (v.strategy) opts.push(`  strategy: "${v.strategy}",`);
-  if (v.ttlDays) opts.push(`  ttl: ${v.ttlDays} * 86_400, // ${v.ttlDays} day${v.ttlDays !== 1 ? "s" : ""} in seconds`);
+  if (v.ttl.kind === "days") opts.push(`  ttl: ${v.ttl.days} * 86_400, // ${ttlDayComment(v.ttl.days)} in seconds`);
+  if (v.ttl.kind === "immediate") opts.push(`  ttl: 0, // expire immediately - this read revalidates`);
   if (v.cacheKey && urlSrc !== "resolver") opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
   if (perReqResolver && p === "ionic") {
     opts.push(
@@ -3998,7 +4051,7 @@ ${opts.join("\n").replace(/^/gm, "  ")}
   if (verbose) {
     const jsHint = (line: string): string => `  // ${line}`;
     if (!v.strategy) opts.push(jsHint(`strategy: "cache-first",            // default - inherits cache.defaultStrategy`));
-    if (!v.ttlDays) opts.push(jsHint(`ttl: 0,                             // default - follow cache config / server headers`));
+    if (v.ttl.kind === "unset") opts.push(jsHint(`ttl: null,                          // default - inherit defaultTTL, then headers (0 = expire immediately)`));
     if (!v.cacheKey && urlSrc !== "resolver") opts.push(jsHint(`cacheKey: "assets/photo.jpg",       // default - the URL is the key`));
     if (!perReqResolver) opts.push(jsHint(`resolveSignedUrl: undefined,        // default - inherits the config-level resolver (if any)`));
     if (caps.identity && !v.filename) opts.push(jsHint(`filename: "photo.jpg",              // default - derived from URL basename`));
@@ -4181,7 +4234,7 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
   const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
   const cacheName = getText(ctx, "name");
   const userBasePath = getText(ctx, "basePath");
-  const ttlDays = ctx.numbers.defaultTTL ?? 0;
+  const cacheTtl = resolveCacheTtl(ctx);
   const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
 
   if (p === "ios") {
@@ -4221,10 +4274,12 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     } else if (opts.verbose) {
       swiftLines.push(`    maxConcurrentDownloads: 0, // default - unlimited`);
     }
-    if (ttlDays > 0) {
-      swiftLines.push(`    defaultTTL: ${ttlDays * 86_400}, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
+    if (cacheTtl.kind === "days") {
+      swiftLines.push(`    defaultTTL: ${cacheTtl.seconds}, // ${ttlDayComment(cacheTtl.days)}`);
+    } else if (cacheTtl.kind === "immediate") {
+      swiftLines.push(`    defaultTTL: 0, // expire immediately - every read revalidates`);
     } else if (opts.verbose) {
-      swiftLines.push(`    // defaultTTL: nil, // default - follow Cache-Control / Expires headers`);
+      swiftLines.push(`    defaultTTL: nil, // not specified - Cache-Control / Expires decide`);
     }
     if (layout !== "mirror") {
       swiftLines.push(`    layout: .${layout},`);
@@ -4430,10 +4485,12 @@ player.play()`,
     } else if (opts.verbose) {
       ktLines.push(`    maxConcurrentDownloads = 0, // default - unlimited`);
     }
-    if (ttlDays > 0) {
-      ktLines.push(`    defaultTTL = ${ttlDays * 86_400}L, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
+    if (cacheTtl.kind === "days") {
+      ktLines.push(`    defaultTTL = ${cacheTtl.seconds}L, // ${ttlDayComment(cacheTtl.days)}`);
+    } else if (cacheTtl.kind === "immediate") {
+      ktLines.push(`    defaultTTL = 0L, // expire immediately - every read revalidates`);
     } else if (opts.verbose) {
-      ktLines.push(`    // defaultTTL = null, // default - follow Cache-Control / Expires headers`);
+      ktLines.push(`    defaultTTL = null, // not specified - Cache-Control / Expires decide`);
     }
     if (layout !== "mirror") {
       ktLines.push(`    layout = StorageLayout.${layout.toUpperCase()},`);
@@ -4611,10 +4668,12 @@ player.play()`,
   } else if (opts.verbose) {
     cppExtras.push(`config.max_concurrent_downloads = 0; // default - unlimited`);
   }
-  if (ttlDays > 0) {
-    cppExtras.push(`config.default_ttl = ${ttlDays * 86_400}; // ${ttlDays} day${ttlDays !== 1 ? "s" : ""}`);
+  if (cacheTtl.kind === "days") {
+    cppExtras.push(`config.default_ttl = ${cacheTtl.seconds}; // ${ttlDayComment(cacheTtl.days)}`);
+  } else if (cacheTtl.kind === "immediate") {
+    cppExtras.push(`config.default_ttl = 0; // expire immediately - every read revalidates`);
   } else if (opts.verbose) {
-    cppExtras.push(`// config.default_ttl - default (0) - follow Cache-Control / Expires headers`);
+    cppExtras.push(`// config.default_ttl - left at MC_TTL_UNSET by mc_config_init - Cache-Control / Expires decide`);
   }
   if (layout !== "mirror") {
     cppExtras.push(`config.layout = MC_LAYOUT_${layout.toUpperCase()};`);
@@ -4754,12 +4813,14 @@ player.play()`,
     install: "# Build libmediacache from source\ncmake -B build && cmake --build build",
     init: `#include "mediacache/mediacache.h"
 ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.c.join("\n")}\n` : ""}
-mc_config_t config{};
+mc_config_t config;
+mc_config_init(&config); // zeroes it, then default_ttl = MC_TTL_UNSET (0 would mean "expire immediately")
 ${cppCoreBlock}${cppExtrasBlock}
 
 mc_cache_t cache = mc_create(&config);`,
     usage: `// Image / file
-mc_get_options_t opts{};
+mc_get_options_t opts;
+mc_get_options_init(&opts); // same reason - opts.ttl = MC_TTL_UNSET, not 0
 opts.strategy = ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"};
 
 mc_get_result_t result = mc_get(cache, ${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}" /* stable cache key - resolve_signed_url mints the URL */` : `"https://cdn.example.com/image.jpg"`}, &opts);
@@ -4833,7 +4894,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       );
     }
 
-    const ttlDays = ctx.numbers.defaultTTL ?? 0;
+    const cacheTtl = resolveCacheTtl(ctx);
     const layout = ctx.singleSelections.layout ?? "mirror";
     const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
     const includeQS = ctx.toggles.includeQueryString;
@@ -4868,10 +4929,12 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       } else if (opts.verbose) {
         lines.push(`${indent}defaultNaming: "original", // default - keep server file names`);
       }
-      if (ttlDays > 0) {
-        lines.push(`${indent}defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+      if (cacheTtl.kind === "days") {
+        lines.push(`${indent}defaultTTL: ${cacheTtl.days} * 86_400, // ${ttlDayComment(cacheTtl.days)} in seconds`);
+      } else if (cacheTtl.kind === "immediate") {
+        lines.push(`${indent}defaultTTL: 0, // expire immediately - every read revalidates`);
       } else if (opts.verbose) {
-        lines.push(`${indent}// defaultTTL: undefined, // default - follow Cache-Control / Expires headers`);
+        lines.push(`${indent}defaultTTL: null, // not specified - Cache-Control / Expires decide`);
       }
       if (maxConcurrent > 0) {
         lines.push(`${indent}maxConcurrentDownloads: ${maxConcurrent},`);
@@ -5301,7 +5364,7 @@ function Player({ url }) {
     const userBasePath = getText(ctx, "basePath");
     const layout = ctx.singleSelections.layout ?? "mirror";
     const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
-    const ttlDays = ctx.numbers.defaultTTL ?? 0;
+    const cacheTtl = resolveCacheTtl(ctx);
     const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
     const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
     const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
@@ -5363,15 +5426,17 @@ function Player({ url }) {
     } else if (opts.verbose) {
       flutterLines.push(`    defaultStrategy: CacheStrategy.cacheFirst, // default`);
     }
-    if (ttlDays > 0) {
-      flutterLines.push(`    defaultTTL: const Duration(days: ${ttlDays}),`);
+    if (cacheTtl.kind === "days") {
+      flutterLines.push(`    defaultTTL: ${cacheTtl.seconds}, // seconds - ${ttlDayComment(cacheTtl.days)}`);
+    } else if (cacheTtl.kind === "immediate") {
+      flutterLines.push(`    defaultTTL: 0, // expire immediately - every read revalidates`);
     } else if (opts.verbose) {
-      flutterLines.push(`    // defaultTTL: null, // default - follow Cache-Control / Expires headers`);
+      flutterLines.push(`    defaultTTL: null, // not specified - Cache-Control / Expires decide`);
     }
     if (!cleanupAtDefault) {
-      flutterLines.push(`    cleanupInterval: const Duration(minutes: ${cleanupMin}),`);
+      flutterLines.push(`    cleanupIntervalMs: ${cleanupMin} * 60 * 1000,`);
     } else if (opts.verbose) {
-      flutterLines.push(`    cleanupInterval: const Duration(hours: 1), // default`);
+      flutterLines.push(`    cleanupIntervalMs: 3600000, // default - 1 hour`);
     }
     if (ctx.toggles.ignoreServerHeaders) {
       flutterLines.push(`    ignoreServerHeaders: true,`);
@@ -5517,7 +5582,7 @@ await controller.initialize();
     const userBasePath = getText(ctx, "basePath");
     const layout = ctx.singleSelections.layout ?? "mirror";
     const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
-    const ttlDays = ctx.numbers.defaultTTL ?? 0;
+    const cacheTtl = resolveCacheTtl(ctx);
     const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
     const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
     const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
@@ -5568,10 +5633,12 @@ await controller.initialize();
     } else if (opts.verbose) {
       ionicLines.push(`  evictionPolicy: "decay", // default`);
     }
-    if (ttlDays > 0) {
-      ionicLines.push(`  defaultTTL: ${ttlDays} * 86_400, // ${ttlDays} day${ttlDays !== 1 ? "s" : ""} in seconds`);
+    if (cacheTtl.kind === "days") {
+      ionicLines.push(`  defaultTTL: ${cacheTtl.days} * 86_400, // ${ttlDayComment(cacheTtl.days)} in seconds`);
+    } else if (cacheTtl.kind === "immediate") {
+      ionicLines.push(`  defaultTTL: 0, // expire immediately - every read revalidates`);
     } else if (opts.verbose) {
-      ionicLines.push(`  // defaultTTL: undefined, // default - follow Cache-Control / Expires headers`);
+      ionicLines.push(`  defaultTTL: null, // not specified - Cache-Control / Expires decide`);
     }
     if (!cleanupAtDefault) {
       ionicLines.push(`  cleanupIntervalMs: ${cleanupMin} * 60_000,`);
@@ -5831,13 +5898,16 @@ function NumberStepper({
   opt,
   value,
   onChange,
+  disabled,
 }: {
   opt: NumberOption;
   value: number;
   onChange: (v: number) => void;
+  /** Greyed out and inert - used when a paired switch says "not specified". */
+  disabled?: boolean;
 }) {
   return (
-    <div className="cfg-number">
+    <div className={`cfg-number${disabled ? " disabled" : ""}`}>
       <label className="cfg-number-label">
         <span className="cfg-number-icon">{opt.icon}</span>
         {opt.label}
@@ -5845,6 +5915,7 @@ function NumberStepper({
       <div className="cfg-number-control">
         <button
           className="cfg-stepper-btn"
+          disabled={disabled}
           onClick={() => onChange(Math.max(opt.min, +(value - opt.step).toFixed(2)))}
         >
           -
@@ -5856,6 +5927,7 @@ function NumberStepper({
           min={opt.min}
           max={opt.max}
           step={opt.step}
+          disabled={disabled}
           onChange={(e) => {
             const v = parseFloat(e.target.value);
             if (!isNaN(v)) onChange(Math.min(opt.max, Math.max(opt.min, v)));
@@ -5864,6 +5936,7 @@ function NumberStepper({
         <span className="cfg-number-unit">{opt.unit}</span>
         <button
           className="cfg-stepper-btn"
+          disabled={disabled}
           onClick={() => onChange(Math.min(opt.max, +(value + opt.step).toFixed(2)))}
         >
           +
@@ -6999,6 +7072,11 @@ export function buildDefaultToggles(): Record<string, boolean> {
   t.perItemTransportWaitForReconnect = TRANSPORT_RETRY_DEFAULTS.waitForReconnect;
   t.ignoreServerHeaders = false;
   t.includeQueryString = true;
+  // TTL: not specified at either tier, which is the runtime default — the
+  // server's headers decide. Unchecking one turns its day picker into a real
+  // value, where 0 days means "expire immediately".
+  t.defaultTtlUnset = true;
+  t.perItemTtlUnset = true;
   // stale-if-error (RFC 5861): serve EXPIRED bytes as a last resort after a
   // FAILED fetch. On by default (unlimited window) - mirrors the core.
   t.staleIfError = true;
@@ -7133,6 +7211,7 @@ export const TEMPLATES: ConfigTemplate[] = [
     toggles: {
       proactiveSweep: true,
       perItemPinned: true,
+      defaultTtlUnset: false,
     },
     numbers: {
       defaultTTL: 1,
@@ -7324,6 +7403,7 @@ export function ConfiguratorPage() {
           perItemTags: "(tags[: =])",
           perItemHeaders: "(headers[: =])",
           perItemTtl: "(ttl[: =])",
+          perItemTtlUnset: "(ttl[: =])",
           perItemPinned: "(pinned[: =])",
           perItemPrefetch: "(prefetch|mc_prefetch)",
           perItemIgnoreHeaders: "(ignoreServerHeaders|ignore_server_headers)",
@@ -7400,6 +7480,7 @@ export function ConfiguratorPage() {
         maxSize: "(maxSizeBytes|max_size_bytes)",
         maxConcurrent: "(maxConcurrentDownloads|max_concurrent_downloads)",
         defaultTTL: "(defaultTTL|default_ttl)",
+        defaultTtlUnset: "(defaultTTL|default_ttl)",
         cleanupInterval: "(cleanupIntervalMs|cleanup_interval_ms)",
         ignoreServerHeaders: "(ignoreServerHeaders|ignore_server_headers)",
         includeQueryString: "(includeQueryString|include_query_string)",
@@ -7527,14 +7608,14 @@ export function ConfiguratorPage() {
   const setTtlMode = useCallback((mode: TtlMode) => {
     setActiveTemplate(null);
     if (mode === "server-driven") {
-      setNumbers((prev) => ({ ...prev, defaultTTL: 0 }));
-      setToggles((prev) => ({ ...prev, ignoreServerHeaders: false }));
+      setToggles((prev) => ({ ...prev, ignoreServerHeaders: false, defaultTtlUnset: true }));
     } else if (mode === "explicit") {
       setNumbers((prev) => ({ ...prev, defaultTTL: prev.defaultTTL > 0 ? prev.defaultTTL : 7 }));
-      setToggles((prev) => ({ ...prev, ignoreServerHeaders: false }));
+      setToggles((prev) => ({ ...prev, ignoreServerHeaders: false, defaultTtlUnset: false }));
     } else {
-      setNumbers((prev) => ({ ...prev, defaultTTL: 0 }));
-      setToggles((prev) => ({ ...prev, ignoreServerHeaders: true }));
+      // Cache everything: no lifetime of our own and no headers either, so
+      // entries live until eviction. An explicit TTL would undercut that.
+      setToggles((prev) => ({ ...prev, ignoreServerHeaders: true, defaultTtlUnset: true }));
     }
   }, []);
 
@@ -7949,11 +8030,26 @@ export function ConfiguratorPage() {
                   opt={opt}
                   value={numbers[opt.id] ?? opt.value}
                   onChange={(v) => handleNumberChange(opt.id, v)}
+                  disabled={opt.id === "defaultTTL" && toggles.defaultTtlUnset !== false}
                 />
               ))}
             </div>
-            {(numbers.defaultTTL ?? 0) === 0 && !toggles.ignoreServerHeaders && (
-              <div className="cfg-ttl-zero-hint">0 = use server headers (Cache-Control / Expires)</div>
+
+            <div className="cfg-toggle-inline" data-cfg-control="defaultTtlUnset" onClick={() => handleToggle("defaultTtlUnset")}>
+              <div className={`cfg-switch small${toggles.defaultTtlUnset !== false ? " on" : ""}`}>
+                <div className="cfg-switch-thumb" />
+              </div>
+              <div>
+                <span>Default TTL not specified <span className="cfg-explainer-default">default on</span></span>
+                <p className="cfg-toggle-desc">
+                  Emits <code>null</code> - the cache has no lifetime of its own, so <code>Cache-Control</code> / <code>Expires</code> decide, and entries with no headers live until eviction. Turn this off to name a lifetime with the picker above; a picker left at <strong>0 days</strong> then emits a literal <code>0</code>, which means <em>expire immediately</em> - still cached, but every read revalidates.
+                </p>
+              </div>
+            </div>
+            {toggles.defaultTtlUnset === false && (numbers.defaultTTL ?? 0) === 0 && (
+              <div className="cfg-ttl-zero-hint">
+                <code>defaultTTL: 0</code> - written, then immediately stale. Not a way to skip caching: use the <code>network-only</code> strategy for that.
+              </div>
             )}
 
             <div className="cfg-toggle-inline" onClick={() => handleToggle("ignoreServerHeaders")}>
@@ -8119,25 +8215,31 @@ export function ConfiguratorPage() {
               </div>
               <div className="cfg-explainer-grid">
                 <div className={`cfg-explainer-card${ttlMode === "server-driven" ? " active" : ""}`} onClick={() => setTtlMode("server-driven")}>
-                  <strong>Server-Driven</strong> <span className="cfg-explainer-default">default</span> - Leave TTL unset. <code>Cache-Control</code> / <code>Expires</code> headers drive freshness. If no headers are present, content is cached indefinitely.
+                  <strong>Server-Driven</strong> <span className="cfg-explainer-default">default</span> - <code>defaultTTL</code> not specified. <code>Cache-Control</code> / <code>Expires</code> drive freshness; with no headers, entries live until eviction.
                 </div>
                 <div className={`cfg-explainer-card${ttlMode === "explicit" ? " active" : ""}`} onClick={() => setTtlMode("explicit")}>
-                  <strong>Explicit</strong> - Set <code>defaultTTL</code>. You control freshness. Server headers are completely ignored.
+                  <strong>Explicit</strong> - <code>defaultTTL</code> is a positive number of seconds. You control freshness; server headers are ignored.
                 </div>
                 <div className={`cfg-explainer-card${ttlMode === "cache-everything" ? " active" : ""}`} onClick={() => setTtlMode("cache-everything")}>
-                  <strong>Cache-Everything</strong> - Set <code>ignoreServerHeaders: true</code>. Content cached indefinitely. Only evicted by size/policy.
+                  <strong>Cache-Everything</strong> - <code>ignoreServerHeaders: true</code> with no TTL. Entries never expire; only eviction removes them.
                 </div>
               </div>
               <div className="cfg-ttl-cascade">
+                <strong>Three values, three meanings</strong> - the same on every SDK:
+                <ol>
+                  <li><strong>Not specified</strong> (<code>undefined</code> / <code>null</code> / <code>nil</code> / <code>MC_TTL_UNSET</code>) - fall through to the next tier.</li>
+                  <li><strong><code>0</code></strong> - expire immediately. The body is still written and can still be served stale; it just starts out stale, so every read revalidates. Not a way to skip caching - that is the <code>network-only</code> strategy.</li>
+                  <li><strong>A positive number</strong> - an explicit lifetime in seconds. Server headers are ignored.</li>
+                </ol>
                 <strong>Resolution cascade</strong> (first match wins):
                 <ol>
-                  <li>Per-request <code>ttl</code> (if set, headers ignored)</li>
-                  <li>Config <code>defaultTTL</code> (if set, headers ignored)</li>
-                  <li><code>ignoreServerHeaders: true</code> - cache indefinitely</li>
+                  <li>Per-request <code>ttl</code>, if specified</li>
+                  <li>Config <code>defaultTTL</code>, if specified</li>
+                  <li><code>ignoreServerHeaders: true</code> - no expiry</li>
                   <li>Server headers (<code>Cache-Control</code>, then <code>Expires</code>)</li>
-                  <li>No TTL, no headers - cache indefinitely</li>
+                  <li>Nothing specified anywhere - no expiry</li>
                 </ol>
-                <p className="cfg-ttl-cascade-note">Your explicit settings always win. Server headers are a fallback, never a co-pilot.</p>
+                <p className="cfg-ttl-cascade-note">Your explicit settings always win. Server headers are a fallback, never a co-pilot. Expiring is not deleting: a stale entry stays on disk and still backs <code>stale-while-revalidate</code> and stale-if-error.</p>
               </div>
             </div>
           </div>
@@ -8720,11 +8822,28 @@ export function ConfiguratorPage() {
           <div className="cfg-section">
             <div className="cfg-numbers-grid">
               <NumberStepper
-                opt={{ id: "perItemTtl", label: "TTL (days, 0 = inherit)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" }}
+                opt={{ id: "perItemTtl", label: "TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" }}
                 value={numbers.perItemTtl ?? 0}
                 onChange={(v) => handleNumberChange("perItemTtl", v)}
+                disabled={toggles.perItemTtlUnset !== false}
               />
             </div>
+            <div className="cfg-toggle-inline" data-cfg-control="perItemTtlUnset" onClick={() => handleToggle("perItemTtlUnset")}>
+              <div className={`cfg-switch small${toggles.perItemTtlUnset !== false ? " on" : ""}`}>
+                <div className="cfg-switch-thumb" />
+              </div>
+              <div>
+                <span>TTL not specified <span className="cfg-explainer-default">default on</span></span>
+                <p className="cfg-toggle-desc">
+                  Emits <code>null</code> - this request inherits the cache's <code>defaultTTL</code>, then the server headers. Turn it off to override for this entry only; <strong>0 days</strong> then emits a literal <code>0</code>, meaning <em>expire immediately</em> - the body is still stored, it just starts out stale.
+                </p>
+              </div>
+            </div>
+            {toggles.perItemTtlUnset === false && (numbers.perItemTtl ?? 0) === 0 && (
+              <div className="cfg-ttl-zero-hint">
+                <code>ttl: 0</code> overrides an inherited <code>defaultTTL</code> and any <code>Cache-Control</code> - this entry is stale the moment it lands.
+              </div>
+            )}
             <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemPinned")}>
               <div className={`cfg-switch small${toggles.perItemPinned ? " on" : ""}`}>
                 <div className="cfg-switch-thumb" />

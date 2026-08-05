@@ -145,6 +145,15 @@ static inline long long llArg(NSDictionary *args, NSString *key) {
     return [val longLongValue];
 }
 
+// TTLs cannot use llArg: its absent-key answer is 0, which is the real value
+// "expire immediately" rather than "not specified". Read them through this.
+static inline long long ttlArg(NSDictionary *args, NSString *key) {
+    id val = args[key];
+    if (!val || val == [NSNull null]) return mediacache::kTtlUnset;
+    long long sec = [val longLongValue];
+    return sec >= 0 ? sec : mediacache::kTtlUnset;
+}
+
 static inline int intArg(NSDictionary *args, NSString *key, int fallback) {
     id val = args[key];
     if (!val || val == [NSNull null]) return fallback;
@@ -874,9 +883,9 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             auto* cache = toCache(llArg(args, @"cachePtr"));
             mediacache::VideoMemberStoreConfig cfg;
             cfg.strategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"strategy", 0));
-            cfg.manifestTtl = llArg(args, @"manifestTtl");
-            cfg.segmentTtl  = llArg(args, @"segmentTtl");
-            cfg.keyTtl      = llArg(args, @"keyTtl");
+            cfg.manifestTtl = ttlArg(args, @"manifestTtl");
+            cfg.segmentTtl  = ttlArg(args, @"segmentTtl");
+            cfg.keyTtl      = ttlArg(args, @"keyTtl");
             {
                 NSArray *hk = [args[@"headerKeys"] isKindOfClass:[NSArray class]] ? args[@"headerKeys"] : @[];
                 NSArray *hv = [args[@"headerValues"] isKindOfClass:[NSArray class]] ? args[@"headerValues"] : @[];
@@ -902,11 +911,9 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 if ([fmt isKindOfClass:[NSString class]] && fmt.length > 0)
                     cfg.format = std::string(fmt.UTF8String);
             }
-            // Parent-entry request defaults.
-            {
-                int64_t t = llArg(args, @"ttl");
-                cfg.ttl = t > 0 ? t : -1;
-            }
+            // Parent-entry request defaults. 0 stays 0 ("expire immediately"),
+            // as it does on get(); only absent means inherit.
+            cfg.ttl = ttlArg(args, @"ttl");
             {
                 NSArray *tags = [args[@"tags"] isKindOfClass:[NSArray class]] ? args[@"tags"] : @[];
                 for (id tag in tags) {

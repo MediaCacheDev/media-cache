@@ -642,10 +642,10 @@ void MediaCache::finaliseStoredEntry(const std::string& key,
     if (!resolvedFilename.empty()) entry.filename = resolvedFilename;
     else if (!opts.filename.empty()) entry.filename = opts.filename;
 
-    // TTL: opts.ttl > -1 wins; opts.ttl == 0 means "expire immediately".
-    if (opts.ttl != kTtlUnset) {
+    // TTL: a set opts.ttl wins; 0 means "expire immediately".
+    if (ttlIsSet(opts.ttl)) {
         entry.expiresAt = now + opts.ttl * 1000;
-    } else if (config_.defaultTTL != kTtlUnset) {
+    } else if (ttlIsSet(config_.defaultTTL)) {
         entry.expiresAt = now + config_.defaultTTL * 1000;
     } else {
         entry.expiresAt = 0;  // no expiry
@@ -874,11 +874,11 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
     {
         auto entry = index_->get(key);
         if (entry.has_value()) {
-            // TTL: opts.ttl > -1 wins; 0 = expire immediately; else fall back to
-            // the cache default only when no expiry is set yet.
-            if (opts.ttl != kTtlUnset) {
+            // TTL: a set opts.ttl wins; 0 = expire immediately; else fall back
+            // to the cache default only when no expiry is set yet.
+            if (ttlIsSet(opts.ttl)) {
                 entry->expiresAt = now + opts.ttl * 1000;
-            } else if (config_.defaultTTL != kTtlUnset && entry->expiresAt == 0) {
+            } else if (ttlIsSet(config_.defaultTTL) && entry->expiresAt == 0) {
                 entry->expiresAt = now + config_.defaultTTL * 1000;
             }
 
@@ -1230,14 +1230,14 @@ void MediaCache::applyVideoParentEntry(const std::string& parentKey,
     opts.headers = config.headers;
 
     // TTL: per-call > cache default (only when no expiry set yet) — mirrors
-    // makeStreamingSession, 0 included. The kTtlUnset guards already exclude
+    // makeStreamingSession, 0 included. The ttlIsSet guards already exclude
     // absent, so plain arithmetic is right: a TTL of 0 lands on `now`, which
     // reads as expired. Note 0 means the opposite as an *expiresAt* — that is
     // the sentinel for no expiry — and conflating the two let a manifest cached
     // under `defaultTTL: 0` outlive the revalidation it was meant to force.
-    if (config.ttl != kTtlUnset) {
+    if (ttlIsSet(config.ttl)) {
         entry->expiresAt = now + config.ttl * 1000;
-    } else if (config_.defaultTTL != kTtlUnset && entry->expiresAt == 0) {
+    } else if (ttlIsSet(config_.defaultTTL) && entry->expiresAt == 0) {
         entry->expiresAt = now + config_.defaultTTL * 1000;
     }
 

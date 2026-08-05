@@ -89,6 +89,24 @@ describe("VideoMemberStore (RN)", () => {
       expect(c.headerKeys).toBeUndefined();
       expect(c.headerValues).toBeUndefined();
     });
+
+    // The wire has no `undefined`, so absent becomes -1 — which means a TTL of
+    // 0 has to survive as 0. Both native modules used to fold it back to -1,
+    // turning "revalidate the manifest on every read" into "never expires".
+    it("keeps a TTL of 0 distinct from an absent one", () => {
+      const zeroed = serializeVideoMemberStoreConfig(
+        { ttl: 0, manifestTtl: 0, segmentTtl: 0, keyTtl: 0 },
+        false,
+      );
+      expect(zeroed.ttl).toBe(0);
+      expect(zeroed.manifestTtl).toBe(0);
+      expect(zeroed.segmentTtl).toBe(0);
+      expect(zeroed.keyTtl).toBe(0);
+
+      const absent = serializeVideoMemberStoreConfig({}, false);
+      expect(absent.ttl).toBe(-1);
+      expect(absent.manifestTtl).toBe(-1);
+    });
   });
 
   // ── creation + handle ───────────────────────────────────────────────

@@ -476,13 +476,26 @@ test.describe("TTL edge cases — explicit client TTL values", () => {
     expect(r.originHits).toBe(2);
   });
 
-  test("explicit ttl: -1 (negative): expiresAt in the past, expires immediately", async ({
+  // Every negative means "not specified", the same as absent: -1 is the
+  // sentinel the native bindings send for nil/null, and a caller who arrives at
+  // a negative by subtracting two clocks means "don't know". So the request
+  // falls through to the server's max-age rather than backdating the entry.
+  test("explicit ttl: -1 (negative) means unset — the server's max-age applies", async ({
     page,
   }) => {
     const r = await ttlProbe(page, "cttlneg", "max-age=3600", { ttl: -1 });
-    expect(r.ttl).toBe(-1);
-    expect(r.r2FromCache).toBe(false);
-    expect(r.originHits).toBe(2);
+    expect(r.ttl).toBe(3600);
+    expect(r.r2FromCache).toBe(true);
+    expect(r.originHits).toBe(1);
+  });
+
+  test("explicit ttl: null means unset — the server's max-age applies", async ({
+    page,
+  }) => {
+    const r = await ttlProbe(page, "cttlnull", "max-age=3600", { ttl: null });
+    expect(r.ttl).toBe(3600);
+    expect(r.r2FromCache).toBe(true);
+    expect(r.originHits).toBe(1);
   });
 });
 

@@ -43,7 +43,7 @@ const cache = createMediaCache({
 
   // ── Strategy & TTL ──────────────────────────────────────────────────
   defaultStrategy: "cache-first",                      // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
-  defaultTTL: undefined,                               // seconds; undefined = use server headers; 0 = always revalidate; >0 = explicit
+  defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   includeQueryString: true,                            // include ?query in derived cache keys (set false for token-in-URL signed URLs)
   staleIfError: true,                                  // RFC 5861: serve EXPIRED bytes as a last resort after a FAILED fetch. true (default) = unlimited window | false = never | seconds past expiry. Overridable per request
@@ -210,7 +210,7 @@ const backend = createNativeBackend({
   // ── Limits & strategy ─────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes
   defaultStrategy: "cache-first",                      // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
-  defaultTTL: undefined,                               // seconds; undefined = use server headers; 0 = revalidate; >0 = explicit
+  defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
   includeQueryString: true,                            // include ?query in derived cache keys
@@ -349,7 +349,7 @@ final cache = MediaCache(
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes: 500 * 1024 * 1024,                  // bytes
     defaultStrategy: CacheStrategy.cacheFirst,        // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
-    defaultTTL: null,                                 // seconds; null = server headers; 0 = revalidate; >0 = explicit
+    defaultTTL: null,                                 // seconds; null = server headers; 0 = expire immediately; >0 = explicit
     ignoreServerHeaders: false,
     cookies: true,                                    // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
     shareDartCookies: true,                           // also join dart:io (package:http, dio) to that store — installs a global HttpOverrides
@@ -456,7 +456,7 @@ const { cacheId } = await MediaCache.create({
     // ── Limits & strategy ─────────────────────────────────────────────
     maxSizeBytes: 500 * 1024 * 1024,                     // bytes
     defaultStrategy: 'cache-first',                      // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
-    defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = revalidate; >0 = explicit
+    defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
     ignoreServerHeaders: false,
     cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
     includeQueryString: true,
@@ -557,7 +557,7 @@ const { cacheId } = await MediaCache.create({
 | `defaultNaming` | `'original' \| 'uuid' \| 'custom'` | `'original'` | All | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension; `custom` defers entirely to per-call `options.filename`. Per-call `options.naming` overrides this. |
 | `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
-| `defaultTTL` | `number` | — | All | Default TTL in **seconds**. Omitted = honour server `Cache-Control` / `Expires` headers; `0` = always revalidate; `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. |
+| `defaultTTL` | `number \| null` | `null` | All | Default TTL in **seconds**, applied to every entry the cache writes (`get`, `put`, streaming parents). Absent (`null` / omitted) = honour server `Cache-Control` / `Expires` headers; `0` = expire immediately (revalidate on every read); `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. See [TTL & Cache Headers](/core-concepts/ttl-and-cache-headers). |
 | `cookies` | `boolean` | `true` | Native | Attach the app's cookie store to cache requests. See [Cookies and sessions](/platform-integration/networking-http-adapters#cookies-and-sessions). |
 | `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | All | Minimum severity to emit. See [Logging & Error Handling](/core-concepts/logging-error-handling). |
@@ -594,7 +594,7 @@ let cache = MediaCache(config: CacheConfig(
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes: 500_000_000,                          // bytes
     defaultStrategy: .cacheFirst,                       // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
-    defaultTTL: nil,                                    // seconds; nil = server headers; 0 = revalidate; >0 = explicit
+    defaultTTL: nil,                                    // seconds; nil = server headers; 0 = expire immediately; >0 = explicit
     staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch — nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
     maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3_600_000,
@@ -676,7 +676,7 @@ val cache = MediaCache(CacheConfig(
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes = 500L * 1024 * 1024,                  // bytes
     defaultStrategy = CacheStrategy.CACHE_FIRST,        // CACHE_FIRST | NETWORK_FIRST | STALE_WHILE_REVALIDATE | CACHE_ONLY | NETWORK_ONLY
-    defaultTTL = null,                                  // seconds; null = server headers; 0 = revalidate; >0 = explicit
+    defaultTTL = null,                                  // seconds; null = server headers; 0 = expire immediately; >0 = explicit
     maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs = 3_600_000L,
     ignoreServerHeaders = false,
@@ -755,7 +755,7 @@ Each `createNativeBackend()` (or `MediaCache.create()`) call creates a separate 
 | `basePath` | `string` | — | Full path override (ignores `location`+`name`) |
 | `maxSizeBytes` | `number` | `500MB` | Maximum cache size in bytes |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
-| `defaultTTL` | `number \| undefined` | `undefined` | Default entry TTL in seconds. `undefined` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](/core-concepts/ttl-and-cache-headers). |
+| `defaultTTL` | `number \| null \| undefined` | `undefined` | Default entry TTL in seconds, applied to every entry the cache writes. `undefined` / `null` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](/core-concepts/ttl-and-cache-headers). |
 | `maxConcurrentDownloads` | `number` | `0` | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Minimum severity to emit, on both sides of the bridge |
 | `logger` | `Logger` | console sink | Receives the JS records *and* the native ones forwarded across the bridge |

@@ -158,7 +158,8 @@ config.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPol
 **C API**
 
 ```c
-mc_config_t config = {0};
+mc_config_t config;
+mc_config_init(&config);              // zeroes, then default_ttl = MC_TTL_UNSET
 config.base_path = "/tmp/mediacache";
 config.max_size_bytes = 500 * 1024 * 1024;
 config.eviction_policy = 2;           // 0=LRU, 1=LFU, 2=Decay

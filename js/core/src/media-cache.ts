@@ -45,6 +45,7 @@ import { RangeStore, resolveEvictionGranularity } from "./range-store.js";
 import { createCompositeManager } from "./composite.js";
 import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js";
 import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.js";
+import { ttlIsSet } from "./ttl.js";
 import { resolveCacheKey } from "./cache-key.js";
 import { attachLog, createLog, logBusEvents, LOG_LEVELS, type Log, type LogLevel } from "./logging/index.js";
 import { asError, ConfigError, createAbortError } from "./errors.js";
@@ -361,13 +362,13 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       if (Object.keys(headers).length > 0) entry.headers = headers;
       entry.evictionGranularity = granularity;
       const ttlSec = options.ttl ?? config.defaultTTL;
-      if (ttlSec != null) {
+      if (ttlIsSet(ttlSec)) {
         entry.ttl = ttlSec;
         // Not `ttlSec > 0 ? … : null`: a TTL of 0 is a freshness window of zero
         // ("expire immediately"), and mapping it to a null expiry said the
         // opposite — never expires — so a cache built to revalidate on every
-        // read would pin its videos forever. Absent is already ruled out by the
-        // `!= null` guard, which is what createEntry() relies on too.
+        // read would pin its videos forever. Absent is already ruled out by
+        // ttlIsSet, which is what createEntry() relies on too.
         entry.expiresAt = Date.now() + ttlSec * 1000;
       }
       metadata.set(parentKey, entry);
@@ -1308,7 +1309,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
     const entry = metadata.createEntry(key, storedUrl, resolvedFilename, {
       strategy: options.strategy,
-      ttl: options.ttl,
+      // Same inheritance as a fetched entry, and as the C++ core's put(): there
+      // are no response headers to fall back on here, so an omitted ttl means
+      // the cache default and nothing else.
+      ttl: options.ttl ?? config.defaultTTL,
       tags: options.tags,
       version: options.version,
       contentType: ct ?? null,
@@ -2073,7 +2077,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       entry.evictionGranularity = options.evictionGranularity;
 
       const ttlSec = options.ttl ?? config.defaultTTL;
-      if (ttlSec != null) {
+      if (ttlIsSet(ttlSec)) {
         entry.ttl = ttlSec;
         // 0 means "expire immediately", as it does for get() — see onParent.
         entry.expiresAt = Date.now() + ttlSec * 1000;

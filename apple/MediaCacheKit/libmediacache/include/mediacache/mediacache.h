@@ -60,8 +60,22 @@ typedef void* mc_session_t;
 #define MC_LAYOUT_FLAT   1
 #define MC_LAYOUT_HASHED 2
 
-// TTL sentinel: -1 = not specified (use server headers / no expiry).
-// 0 = expire immediately, >0 = TTL in seconds.
+// TTL, in seconds. Three states, the same three every SDK exposes:
+//
+//   MC_TTL_UNSET (-1)  not specified — fall through to the cache default, then
+//                      to Cache-Control / Expires, then to no expiry at all.
+//   0                  expire immediately. The entry is still written and can
+//                      still be served (stale-while-revalidate, stale-if-error);
+//                      it just starts out stale, so every read revalidates.
+//                      This is not a way to avoid caching — use MC_NETWORK_ONLY.
+//   > 0                an explicit lifetime. Server headers are ignored.
+//
+// Any other negative value is treated as MC_TTL_UNSET.
+//
+// NOTE FOR CALLERS: 0 is a real value here, so a zero-initialised struct asks
+// for "expire immediately" on every TTL field rather than "leave it to me".
+// Start from mc_config_init / mc_get_options_init / mc_video_member_config_init
+// instead of `= {0}`, or set the TTL fields yourself.
 #define MC_TTL_UNSET (-1)
 
 // stale-if-error (RFC 5861) constants for mc_config_t.stale_if_error and
@@ -71,8 +85,9 @@ typedef void* mc_session_t;
 #define MC_STALE_IF_ERROR_NEVER     (-1)
 #define MC_STALE_IF_ERROR_UNLIMITED (-2)
 
-// Cache config — zero-initialize then set fields you care about.
-// NOTE: default_ttl should be set to MC_TTL_UNSET (-1) for server-driven caching.
+// Cache config — start from mc_config_init, then set the fields you care about.
+// Zero-initialising means "use the default" for every field except default_ttl,
+// where 0 is the real value "expire immediately" (see MC_TTL_UNSET).
 typedef struct {
     const char* base_path;
     int64_t max_size_bytes;       // 0 = use default (500MB)
@@ -198,6 +213,19 @@ typedef struct {
     int64_t cache_progress_min_bytes;    // 0 = disabled
 } mc_config_t;
 
+/*
+ * Zero the struct and set the fields whose "unset" is not 0.
+ *
+ * Only the TTLs need this — 0 means "expire immediately" there, so a plain
+ * `= {0}` would quietly ask for an always-stale cache. Safe to call on a struct
+ * you have already zeroed, and forward-compatible: a field added later that
+ * needs a non-zero default gets it here, so callers keep working.
+ *
+ * mc_get_options_init and mc_video_member_config_init do the same for their
+ * structs, and are declared alongside them below.
+ */
+void mc_config_init(mc_config_t* config);
+
 /* ───────────────────────────── Logging ──────────────────────────────
  *
  * The core emits structured records — an event name from log_events.h plus a
@@ -318,7 +346,8 @@ typedef struct {
     const char* error;    // NULL when no error; set on CacheOnly miss etc.
 } mc_get_result_t;
 
-// Get options — set ttl to MC_TTL_UNSET (-1) for server-driven TTL.
+// Get options — start from mc_get_options_init (declared after the struct), or
+// set ttl to MC_TTL_UNSET (-1) yourself for server-driven TTL.
 typedef struct {
     int strategy;                 // CacheStrategy int (0=CacheFirst)
     int64_t ttl;                  // seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately
@@ -415,6 +444,9 @@ typedef struct {
     // a cancel, which is the right shape for a prefetch.
     uint64_t request_id;
 } mc_get_options_t;
+
+/* Zeroes the struct and sets ttl to MC_TTL_UNSET. See mc_config_init. */
+void mc_get_options_init(mc_get_options_t* options);
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
 int mc_has(mc_cache_t cache, const char* key);
@@ -830,7 +862,7 @@ typedef struct {
     // CacheStrategy int (same mapping as mc_get_options_t.strategy):
     // 0=CacheFirst 1=NetworkFirst 2=StaleWhileRevalidate 3=NetworkOnly 4=CacheOnly.
     int strategy;
-    int64_t manifest_ttl_sec;   // per-class TTL in seconds; -1 = unset
+    int64_t manifest_ttl_sec;   // per-class TTL; MC_TTL_UNSET (-1) = unset, 0 = expire immediately
     int64_t segment_ttl_sec;
     int64_t key_ttl_sec;
     const char** header_keys;   // headers sent with every member fetch
@@ -852,8 +884,9 @@ typedef struct {
     // Applied to the single parent CacheEntry when the first member lands, so
     // the video obeys the same TTL / tag / pin / priority / retry / credentials
     // rules as mc_get(). Inheritance is the same 3-tier model (per-call > entry
-    // > cache config). Leave a field at its zero/unset value to inherit.
-    int64_t ttl_sec;            // parent-entry TTL; -1 = inherit cache default
+    // > cache config). Leave a field at its unset value to inherit — which for
+    // ttl_sec is MC_TTL_UNSET, not 0 (mc_video_member_config_init sets it).
+    int64_t ttl_sec;            // parent-entry TTL; MC_TTL_UNSET (-1) = inherit, 0 = expire immediately
     const char** tags;          // tags stamped on the parent entry
     int tag_count;
     int pinned;                 // 0/1 — pin the parent entry (survives eviction)
@@ -869,6 +902,9 @@ typedef struct {
     // under one video entry; the URLs are still used for fetches + member ids.
     const char* cache_key;
 } mc_video_member_config_t;
+
+/* Zeroes the struct and sets all four TTLs to MC_TTL_UNSET. See mc_config_init. */
+void mc_video_member_config_init(mc_video_member_config_t* config);
 
 // Create / destroy a per-video member store bound to `cache`. Returns NULL on
 // bad args. Destroy before the owning mc_cache_t.

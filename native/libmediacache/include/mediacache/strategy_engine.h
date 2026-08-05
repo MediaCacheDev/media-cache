@@ -38,6 +38,16 @@ using SignedUrlResolver = std::function<SignedUrlResult(const std::string& key)>
 constexpr int64_t kTtlUnset = -1;
 
 /**
+ * Does this TTL name a lifetime? Only 0 ("expire immediately") and positives
+ * do. Every negative means "not specified" — kTtlUnset is simply the canonical
+ * spelling of it, since bindings with no way to express absent send -1. Ask
+ * this rather than comparing against kTtlUnset, so that a stray -2 from a
+ * caller's arithmetic inherits the default instead of quietly backdating an
+ * entry's expiry.
+ */
+constexpr bool ttlIsSet(int64_t ttl) { return ttl >= 0; }
+
+/**
  * stale-if-error (RFC 5861) encoding, shared by the per-request override and
  * the cache-level setting:
  *   kStaleIfErrorUnset (-2)     — per-request only: fall through to config,

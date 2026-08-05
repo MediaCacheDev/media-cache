@@ -36,10 +36,9 @@ protected:
         int64_t (*resolver)(const char*, char*, int, void*) = nullptr,
         void* resolver_ctx = nullptr) {
         mc_config_t cfg;
-        std::memset(&cfg, 0, sizeof(cfg));
+        mc_config_init(&cfg);
         std::string base = testDir_.string();
         cfg.base_path = base.c_str();
-        cfg.default_ttl = MC_TTL_UNSET;
         cfg.resolve_signed_url = resolver;
         cfg.resolve_signed_url_ctx = resolver_ctx;
         return mc_create(&cfg);
@@ -47,11 +46,8 @@ protected:
 
     static mc_video_member_config_t baseConfig(int strategy = 0) {
         mc_video_member_config_t c;
-        std::memset(&c, 0, sizeof(c));
+        mc_video_member_config_init(&c);
         c.strategy = strategy;
-        c.manifest_ttl_sec = -1;
-        c.segment_ttl_sec = -1;
-        c.key_ttl_sec = -1;
         c.include_query_string = 1;
         return c;
     }
@@ -303,6 +299,76 @@ TEST_F(VideoMemberCapiTest, MembersPersistAcrossReload) {
                                  buf.size());
     ASSERT_EQ(n, 150);
     EXPECT_EQ(buf, makeData(150, 11));
+    mc_video_member_destroy(vms);
+}
+
+// ── TTL: 0 is a value, not an absence ──────────────────────────────────────
+//
+// The initialisers exist because a zero-filled struct would otherwise ask for
+// "expire immediately" on every TTL field. Once a caller starts from them, a 0
+// they set themselves has to survive the trip to the parent entry — that is
+// what makes the next read revalidate the manifest.
+
+TEST_F(VideoMemberCapiTest, InitialisersLeaveTtlsUnset) {
+    mc_config_t cfg;
+    std::memset(&cfg, 0xAB, sizeof(cfg));  // start from garbage, not zeroes
+    mc_config_init(&cfg);
+    EXPECT_EQ(cfg.default_ttl, MC_TTL_UNSET);
+    EXPECT_EQ(cfg.base_path, nullptr);  // everything else still zeroed
+
+    mc_get_options_t opts;
+    std::memset(&opts, 0xAB, sizeof(opts));
+    mc_get_options_init(&opts);
+    EXPECT_EQ(opts.ttl, MC_TTL_UNSET);
+
+    mc_video_member_config_t vcfg;
+    std::memset(&vcfg, 0xAB, sizeof(vcfg));
+    mc_video_member_config_init(&vcfg);
+    EXPECT_EQ(vcfg.ttl_sec, MC_TTL_UNSET);
+    EXPECT_EQ(vcfg.manifest_ttl_sec, MC_TTL_UNSET);
+    EXPECT_EQ(vcfg.segment_ttl_sec, MC_TTL_UNSET);
+    EXPECT_EQ(vcfg.key_ttl_sec, MC_TTL_UNSET);
+    EXPECT_EQ(vcfg.strategy, 0);
+
+    // NULL is a no-op rather than a crash.
+    mc_config_init(nullptr);
+    mc_get_options_init(nullptr);
+    mc_video_member_config_init(nullptr);
+}
+
+TEST_F(VideoMemberCapiTest, ParentTtlZeroExpiresImmediately) {
+    auto cfg = baseConfig();
+    cfg.cache_key = "zero-ttl-video";
+    cfg.ttl_sec = 0;
+    mc_video_member_t vms = mc_video_member_create(cache_, &cfg);
+    ASSERT_NE(vms, nullptr);
+    mc_video_member_note(vms, "https://cdn/v.m3u8", 1);
+
+    auto data = makeData(64);
+    mc_video_member_write(vms, "https://cdn/seg0.ts", data.data(), data.size(),
+                          MC_MEMBER_SEGMENT, -1, -1);
+
+    mc_entry_t entry{};
+    ASSERT_EQ(mc_get_entry(cache_, "zero-ttl-video", &entry), 1);
+    EXPECT_NE(entry.expires_at, 0);  // 0 here would mean "never expires"
+    EXPECT_LE(entry.expires_at, nowMs());
+    mc_video_member_destroy(vms);
+}
+
+TEST_F(VideoMemberCapiTest, ParentTtlUnsetLeavesNoExpiry) {
+    auto cfg = baseConfig();  // ttl_sec left at MC_TTL_UNSET by the initialiser
+    cfg.cache_key = "unset-ttl-video";
+    mc_video_member_t vms = mc_video_member_create(cache_, &cfg);
+    ASSERT_NE(vms, nullptr);
+    mc_video_member_note(vms, "https://cdn/v.m3u8", 1);
+
+    auto data = makeData(64);
+    mc_video_member_write(vms, "https://cdn/seg0.ts", data.data(), data.size(),
+                          MC_MEMBER_SEGMENT, -1, -1);
+
+    mc_entry_t entry{};
+    ASSERT_EQ(mc_get_entry(cache_, "unset-ttl-video", &entry), 1);
+    EXPECT_EQ(entry.expires_at, 0);
     mc_video_member_destroy(vms);
 }
 

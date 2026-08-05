@@ -570,9 +570,9 @@ export interface MediaCacheConfig {
    *
    * `0` means the same thing in every binding (Swift, Kotlin, RN native,
    * Flutter, Capacitor) and in the C++ core, which spells *absent* as `-1`
-   * because `int64_t` has no null.
+   * because `int64_t` has no null. Any other negative also reads as absent.
    */
-  defaultTTL?: number;
+  defaultTTL?: number | null;
   /**
    * Soft cap on total cached bytes. Eviction sweeps at the next opportunity
    * once usage exceeds this value. Defaults to **500 MiB** (524_288_000),
@@ -989,7 +989,16 @@ export interface CacheRequestOptions {
    */
   logLevel?: import("./logging/index.js").LogLevel;
   strategy?: CacheStrategy;
-  ttl?: number;
+  /**
+   * TTL in seconds for this request only, overriding the cache's `defaultTTL`.
+   *
+   * - `undefined` / `null` — not specified: inherit `defaultTTL`, then server
+   *   headers. Passing `null` inherits rather than clears.
+   * - `0` — expire immediately; the entry is written but starts out stale, so
+   *   every read revalidates.
+   * - `> 0` — a fixed lifetime; server hints are ignored.
+   */
+  ttl?: number | null;
   priority?: Priority;
   tags?: string[];
   version?: string;

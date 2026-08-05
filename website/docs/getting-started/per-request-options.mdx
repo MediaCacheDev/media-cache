@@ -20,7 +20,7 @@ of the `retry` block sparse-merges onto the matching lane of
 const result = await cache.get("https://cdn.example.com/hero.jpg", {
   // ── Resolution & freshness ────────────────────────────────────────
   strategy: "cache-first",                             // overrides MediaCacheConfig.defaultStrategy
-  ttl: undefined,                                      // seconds; undefined = inherit; 0 = revalidate; >0 = explicit
+  ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // ignore server Cache-Control / Expires for this call
   includeQueryString: undefined,                       // override the cache-level setting for this call
 
@@ -67,7 +67,7 @@ cache-level `retry`.
 ```typescript
 const result = await cache.get("https://cdn.example.com/hero.jpg", {
   strategy: "cache-first",                             // overrides defaultStrategy
-  ttl: undefined,                                      // seconds; undefined = inherit
+  ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately
   cacheKey: undefined,                                 // override derived key
   version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use cacheKey for variants
   ignoreServerHeaders: false,
@@ -90,7 +90,7 @@ cache-level `retry`.
 ```dart
 final result = await cache.get(url, options: GetOptions(
   strategy: CacheStrategy.cacheFirst,                 // overrides defaultStrategy
-  ttl: null,                                          // seconds; null = inherit
+  ttl: null,                                          // seconds; null = inherit defaultTTL; 0 = expire immediately
   cacheKey: null,                                     // override derived key
   version: null,                                      // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
   ignoreServerHeaders: false,
@@ -116,7 +116,7 @@ const result = await MediaCache.get({
   url: 'https://cdn.example.com/hero.jpg',
   options: {
     strategy: 'cache-first',                             // overrides defaultStrategy
-    ttl: undefined,                                      // seconds; undefined = inherit
+    ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately
     cacheKey: undefined,                                 // override derived key
     version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders: false,
@@ -139,7 +139,7 @@ cache-level `retry`.
 ```swift
 let result = try cache.get(url, options: GetOptions(
     strategy: .cacheFirst,                              // overrides CacheConfig.defaultStrategy
-    ttl: nil,                                           // seconds; nil = inherit
+    ttl: nil,                                           // seconds; nil = inherit defaultTTL; 0 = expire immediately
     cacheKey: nil,                                      // override derived key
     version: nil,                                       // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders: false,
@@ -162,7 +162,7 @@ cache-level `retry`.
 ```kotlin
 val result = cache.get(url, GetOptions(
     strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.defaultStrategy
-    ttl = null,                                         // seconds; null = inherit
+    ttl = null,                                         // seconds; null = inherit defaultTTL; 0 = expire immediately
     cacheKey = null,                                    // override derived key
     version = null,                                     // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders = false,

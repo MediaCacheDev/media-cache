@@ -45,8 +45,8 @@ TtlResult resolveTtl(
     int64_t defaultTtl,
     bool ignoreServerHeaders) {
     // User-first: explicit TTL short-circuits — headers are never consulted
-    if (optsTtl != kTtlUnset) return {optsTtl, -1, false};
-    if (defaultTtl != kTtlUnset) return {defaultTtl, -1, false};
+    if (ttlIsSet(optsTtl)) return {optsTtl, -1, false};
+    if (ttlIsSet(defaultTtl)) return {defaultTtl, -1, false};
 
     // No TTL set — check if headers are ignored (Cache-Everything Mode)
     if (ignoreServerHeaders) return {kTtlUnset, -1, false};
@@ -1659,7 +1659,7 @@ static GetOptions mergePrefetchOptions(const GetOptions& shared,
     const GetOptions& it = item.options;
 
     if (it.strategySet) { m.strategy = it.strategy; m.strategySet = true; }
-    if (it.ttl != kTtlUnset) m.ttl = it.ttl;
+    if (ttlIsSet(it.ttl)) m.ttl = it.ttl;
     // tags: shared first, then any item tags not already present (dedup, union).
     for (const auto& t : it.tags) {
         if (std::find(m.tags.begin(), m.tags.end(), t) == m.tags.end()) {

@@ -345,6 +345,86 @@ for (const platform of Object.keys(FULL_VIEW_RETRY)) {
   console.log(`✓ video-chunking web granularity override`);
 }
 
+// ─── TTL: three states, one meaning each, on every generator ────────────────
+//
+// A TTL is either not specified, a literal 0 ("expire immediately"), or a
+// positive lifetime. The day picker can only reach the last two, so an
+// "unset" switch supplies the first. Minimal mode must emit nothing at all
+// for unset, and must keep 0 distinct from it - folding the two together is
+// the bug this pins (0 became "never expire" on several bindings).
+
+{
+  /**
+   * Drop `//` and `/* *\/` comments. Every generator explains the TTL
+   * contract in prose next to the code, and "not specified" is asserted by
+   * the *absence* of a TTL line - so the prose has to go first.
+   */
+  const stripComments = (code: string): string =>
+    code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+
+  const ttlCtx = (platform: string, kind: "unset" | "immediate" | "days") => {
+    const ctx = defaultCtx(platform);
+    ctx.toggles.defaultTtlUnset = kind === "unset";
+    ctx.toggles.perItemTtlUnset = kind === "unset";
+    ctx.numbers.defaultTTL = kind === "days" ? 7 : 0;
+    ctx.numbers.perItemTtl = kind === "days" ? 7 : 0;
+    return ctx;
+  };
+  // `days` / `immediate` are matched against the init (cache config) panel,
+  // `itemDays` / `itemImmediate` against the per-item panel.
+  const TTL_EXPECT: Record<string, { days: RegExp; immediate: RegExp; itemDays: RegExp; itemImmediate: RegExp }> = {
+    vanilla: { days: /defaultTTL: 7 \* 86_400/, immediate: /defaultTTL: 0,/, itemDays: /ttl: 7 \* 86_400/, itemImmediate: /ttl: 0,/ },
+    "react-native": { days: /defaultTTL: 7 \* 86_400/, immediate: /defaultTTL: 0,/, itemDays: /ttl: 7 \* 86_400/, itemImmediate: /ttl: 0,/ },
+    ionic: { days: /defaultTTL: 7 \* 86_400/, immediate: /defaultTTL: 0,/, itemDays: /ttl: 7 \* 86_400/, itemImmediate: /ttl: 0,/ },
+    flutter: { days: /defaultTTL: 604800,/, immediate: /defaultTTL: 0,/, itemDays: /ttl: 604800,/, itemImmediate: /ttl: 0,/ },
+    // Swift drops the trailing comma on the last argument, so the config
+    // lines are matched without one.
+    ios: { days: /defaultTTL: 604800\b/, immediate: /defaultTTL: 0\b/, itemDays: /ttl: 604800,/, itemImmediate: /ttl: 0,/ },
+    android: { days: /defaultTTL = 604800L,/, immediate: /defaultTTL = 0L,/, itemDays: /ttl = 604800L,/, itemImmediate: /ttl = 0L,/ },
+    "desktop-cpp": { days: /config\.default_ttl = 604800;/, immediate: /config\.default_ttl = 0;/, itemDays: /opts\.ttl = 604800;/, itemImmediate: /opts\.ttl = 0;/ },
+  };
+  for (const [platform, spec] of Object.entries(TTL_EXPECT)) {
+    const unset = generateCode(ttlCtx(platform, "unset") as never, { verbose: false });
+    if (/default_?ttl/i.test(stripComments(unset.init))) {
+      console.error(`✗ ttl ${platform}: minimal mode emitted a defaultTTL while it is not specified`);
+      failures++;
+    }
+    if (/\bttl\b/i.test(stripComments(unset.perItem))) {
+      console.error(`✗ ttl ${platform}: minimal mode emitted a per-item ttl while it is not specified`);
+      failures++;
+    }
+    const immediate = generateCode(ttlCtx(platform, "immediate") as never, { verbose: false });
+    if (!spec.immediate.test(immediate.init)) {
+      console.error(`✗ ttl ${platform}: a TTL of 0 did not survive into the config (${spec.immediate})`);
+      failures++;
+    }
+    if (!spec.itemImmediate.test(immediate.perItem)) {
+      console.error(`✗ ttl ${platform}: a per-item TTL of 0 did not survive (${spec.itemImmediate})`);
+      failures++;
+    }
+    const days = generateCode(ttlCtx(platform, "days") as never, { verbose: false });
+    if (!spec.days.test(days.init)) {
+      console.error(`✗ ttl ${platform}: 7 days missing from the config (${spec.days})`);
+      failures++;
+    }
+    if (!spec.itemDays.test(days.perItem)) {
+      console.error(`✗ ttl ${platform}: 7 days missing from the per-item options (${spec.itemDays})`);
+      failures++;
+    }
+    console.log(`✓ ttl ${platform}`);
+  }
+  // The C ABI zero-initialises, and for a TTL 0 is a real value - so the
+  // generated snippet has to go through the initialisers.
+  const cpp = generateCode(defaultCtx("desktop-cpp") as never, { verbose: false });
+  for (const re of [/mc_config_init\(&config\)/, /mc_get_options_init\(&opts\)/]) {
+    if (!re.test([cpp.init, cpp.usage, cpp.perItem].join("\n"))) {
+      console.error(`✗ ttl desktop-cpp: snippet skips ${re} - zero-init would mean "expire immediately"`);
+      failures++;
+    }
+  }
+  console.log(`✓ ttl C ABI initialisers`);
+}
+
 // ─── Provider wrapping + hooks defaults ──────────────────────────────────────
 //
 // Frameworks with a provider always wrap the app in it (init panel), and

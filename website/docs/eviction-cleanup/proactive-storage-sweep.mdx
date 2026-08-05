@@ -94,7 +94,8 @@ config.proactiveSweep.intervalHours = 24.0;
 **C API**
 
 ```c
-mc_config_t config = {0};
+mc_config_t config;
+mc_config_init(&config);
 config.max_size_bytes = 1000000000;
 config.proactive_sweep_enabled = 1;
 config.proactive_sweep_target_pct = 50.0;

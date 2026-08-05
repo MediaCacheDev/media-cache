@@ -1919,7 +1919,7 @@ const cache = createMediaCache({
 
   // ── Strategy & TTL ──────────────────────────────────────────────────
   defaultStrategy: "cache-first",                      // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
-  defaultTTL: undefined,                               // seconds; undefined = use server headers; 0 = always revalidate; >0 = explicit
+  defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   includeQueryString: true,                            // include ?query in derived cache keys (set false for token-in-URL signed URLs)
   staleIfError: true,                                  // RFC 5861: serve EXPIRED bytes as a last resort after a FAILED fetch. true (default) = unlimited window | false = never | seconds past expiry. Overridable per request
@@ -2085,7 +2085,7 @@ const backend = createNativeBackend({
   // ── Limits & strategy ─────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes
   defaultStrategy: "cache-first",                      // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
-  defaultTTL: undefined,                               // seconds; undefined = use server headers; 0 = revalidate; >0 = explicit
+  defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
   includeQueryString: true,                            // include ?query in derived cache keys
@@ -2223,7 +2223,7 @@ final cache = MediaCache(
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes: 500 * 1024 * 1024,                  // bytes
     defaultStrategy: CacheStrategy.cacheFirst,        // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
-    defaultTTL: null,                                 // seconds; null = server headers; 0 = revalidate; >0 = explicit
+    defaultTTL: null,                                 // seconds; null = server headers; 0 = expire immediately; >0 = explicit
     ignoreServerHeaders: false,
     cookies: true,                                    // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
     shareDartCookies: true,                           // also join dart:io (package:http, dio) to that store — installs a global HttpOverrides
@@ -2329,7 +2329,7 @@ const { cacheId } = await MediaCache.create({
     // ── Limits & strategy ─────────────────────────────────────────────
     maxSizeBytes: 500 * 1024 * 1024,                     // bytes
     defaultStrategy: 'cache-first',                      // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
-    defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = revalidate; >0 = explicit
+    defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
     ignoreServerHeaders: false,
     cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
     includeQueryString: true,
@@ -2430,7 +2430,7 @@ const { cacheId } = await MediaCache.create({
 | `defaultNaming` | `'original' \| 'uuid' \| 'custom'` | `'original'` | All | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension; `custom` defers entirely to per-call `options.filename`. Per-call `options.naming` overrides this. |
 | `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
-| `defaultTTL` | `number` | — | All | Default TTL in **seconds**. Omitted = honour server `Cache-Control` / `Expires` headers; `0` = always revalidate; `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. |
+| `defaultTTL` | `number \| null` | `null` | All | Default TTL in **seconds**, applied to every entry the cache writes (`get`, `put`, streaming parents). Absent (`null` / omitted) = honour server `Cache-Control` / `Expires` headers; `0` = expire immediately (revalidate on every read); `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. See [TTL & Cache Headers](#ttl--cache-headers). |
 | `cookies` | `boolean` | `true` | Native | Attach the app's cookie store to cache requests. See [Cookies and sessions](#cookies-and-sessions). |
 | `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | All | Minimum severity to emit. See [Logging & Error Handling](#logging--error-handling). |
@@ -2466,7 +2466,7 @@ let cache = MediaCache(config: CacheConfig(
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes: 500_000_000,                          // bytes
     defaultStrategy: .cacheFirst,                       // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
-    defaultTTL: nil,                                    // seconds; nil = server headers; 0 = revalidate; >0 = explicit
+    defaultTTL: nil,                                    // seconds; nil = server headers; 0 = expire immediately; >0 = explicit
     staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch — nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
     maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3_600_000,
@@ -2547,7 +2547,7 @@ val cache = MediaCache(CacheConfig(
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes = 500L * 1024 * 1024,                  // bytes
     defaultStrategy = CacheStrategy.CACHE_FIRST,        // CACHE_FIRST | NETWORK_FIRST | STALE_WHILE_REVALIDATE | CACHE_ONLY | NETWORK_ONLY
-    defaultTTL = null,                                  // seconds; null = server headers; 0 = revalidate; >0 = explicit
+    defaultTTL = null,                                  // seconds; null = server headers; 0 = expire immediately; >0 = explicit
     maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs = 3_600_000L,
     ignoreServerHeaders = false,
@@ -2624,7 +2624,7 @@ Each `createNativeBackend()` (or `MediaCache.create()`) call creates a separate 
 | `basePath` | `string` | — | Full path override (ignores `location`+`name`) |
 | `maxSizeBytes` | `number` | `500MB` | Maximum cache size in bytes |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
-| `defaultTTL` | `number \| undefined` | `undefined` | Default entry TTL in seconds. `undefined` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](#ttl--cache-headers). |
+| `defaultTTL` | `number \| null \| undefined` | `undefined` | Default entry TTL in seconds, applied to every entry the cache writes. `undefined` / `null` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](#ttl--cache-headers). |
 | `maxConcurrentDownloads` | `number` | `0` | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Minimum severity to emit, on both sides of the bridge |
 | `logger` | `Logger` | console sink | Receives the JS records *and* the native ones forwarded across the bridge |
@@ -2712,7 +2712,7 @@ of the `retry` block sparse-merges onto the matching lane of
 const result = await cache.get("https://cdn.example.com/hero.jpg", {
   // ── Resolution & freshness ────────────────────────────────────────
   strategy: "cache-first",                             // overrides MediaCacheConfig.defaultStrategy
-  ttl: undefined,                                      // seconds; undefined = inherit; 0 = revalidate; >0 = explicit
+  ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // ignore server Cache-Control / Expires for this call
   includeQueryString: undefined,                       // override the cache-level setting for this call
 
@@ -2758,7 +2758,7 @@ cache-level `retry`.
 ```typescript
 const result = await cache.get("https://cdn.example.com/hero.jpg", {
   strategy: "cache-first",                             // overrides defaultStrategy
-  ttl: undefined,                                      // seconds; undefined = inherit
+  ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately
   cacheKey: undefined,                                 // override derived key
   version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use cacheKey for variants
   ignoreServerHeaders: false,
@@ -2780,7 +2780,7 @@ cache-level `retry`.
 ```dart
 final result = await cache.get(url, options: GetOptions(
   strategy: CacheStrategy.cacheFirst,                 // overrides defaultStrategy
-  ttl: null,                                          // seconds; null = inherit
+  ttl: null,                                          // seconds; null = inherit defaultTTL; 0 = expire immediately
   cacheKey: null,                                     // override derived key
   version: null,                                      // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
   ignoreServerHeaders: false,
@@ -2805,7 +2805,7 @@ const result = await MediaCache.get({
   url: 'https://cdn.example.com/hero.jpg',
   options: {
     strategy: 'cache-first',                             // overrides defaultStrategy
-    ttl: undefined,                                      // seconds; undefined = inherit
+    ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately
     cacheKey: undefined,                                 // override derived key
     version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders: false,
@@ -2827,7 +2827,7 @@ cache-level `retry`.
 ```swift
 let result = try cache.get(url, options: GetOptions(
     strategy: .cacheFirst,                              // overrides CacheConfig.defaultStrategy
-    ttl: nil,                                           // seconds; nil = inherit
+    ttl: nil,                                           // seconds; nil = inherit defaultTTL; 0 = expire immediately
     cacheKey: nil,                                      // override derived key
     version: nil,                                       // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders: false,
@@ -2849,7 +2849,7 @@ cache-level `retry`.
 ```kotlin
 val result = cache.get(url, GetOptions(
     strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.defaultStrategy
-    ttl = null,                                         // seconds; null = inherit
+    ttl = null,                                         // seconds; null = inherit defaultTTL; 0 = expire immediately
     cacheKey = null,                                    // override derived key
     version = null,                                     // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders = false,
@@ -3689,24 +3689,57 @@ All built-in web adapters (IndexedDB, Cache API, OPFS, in-memory) work here, and
 
 **Your explicit settings always win. Server headers are a fallback, never a co-pilot.**
 
-MediaCache gives you three clear modes of operation:
+A TTL is a number of **seconds**, and it has exactly three states — the same
+three on every platform, for the cache-wide `defaultTTL` and the per-request
+`ttl` alike:
 
-| Mode | How to enable | What happens |
-|------|---------------|--------------|
-| **Explicit** | Set `defaultTTL` or per-request `ttl` | You control freshness. Server headers are completely ignored. |
-| **Server-Driven** *(default)* | Leave TTL unset | `Cache-Control` / `Expires` headers drive freshness. |
-| **Cache-Everything** | Set `ignoreServerHeaders: true` | Content cached indefinitely. Only evicted by size/policy. |
+| Value | Meaning |
+|-------|---------|
+| **Absent** (`undefined` / `null` / `nil`) | Not specified. Fall through to the next tier: `defaultTTL`, then `Cache-Control` / `Expires`, then no expiry at all. |
+| **`0`** | Expire immediately. The entry is written and still readable, but starts out stale, so every read revalidates. |
+| **`> 0`** | An explicit lifetime. Server headers are not consulted at all. |
 
 ```ts
-// Explicit — you control everything
-const cache = createMediaCache({ defaultTTL: 3600 });
+// Absent — the server decides. Omitting the field, `undefined` and `null` are
+// the same thing; this is the default.
+const serverDriven = createMediaCache({ storage });
+await serverDriven.get(url);                    // Cache-Control / Expires apply
+await serverDriven.get(url, { ttl: null });     // still server-driven
 
-// Server-driven — headers decide freshness
-const cache = createMediaCache();
+// Positive — an explicit lifetime, whatever the server says.
+const oneHour = createMediaCache({ storage, defaultTTL: 3600 });
+await oneHour.get(url);                         // fresh for an hour
+await oneHour.get(url, { ttl: 60 });            // …but 60s for this one request
 
-// Cache-everything — ignore server headers entirely
-const cache = createMediaCache({ ignoreServerHeaders: true });
+// Zero — always revalidate, and still serve the cached bytes instantly while
+// that happens. Stored, readable, just never fresh.
+const alwaysRevalidate = createMediaCache({
+  storage,
+  defaultTTL: 0,
+  defaultStrategy: "stale-while-revalidate",
+});
 ```
+
+Three things this contract does **not** mean, each of which has bitten someone:
+
+- **`0` is not "don't cache".** The bytes are still written, and with
+  `stale-while-revalidate` or `stale-if-error` they are still served. It is a
+  freshness window of zero, not an opt-out. To skip storage entirely, use the
+  `network-only` strategy.
+- **Absent is not "cache forever".** It means "I am not the one deciding" —
+  the server usually is. Caching forever is what you get when nobody decides:
+  no TTL, no headers. `ignoreServerHeaders: true` makes that explicit.
+- **A negative TTL is not "already expired".** Negatives are not part of the
+  contract, and are read as absent everywhere. They arrive from arithmetic on a
+  skewed clock, or from a native binding's `-1`, and both mean "don't know".
+
+An expired entry is not a deleted one. Expiry decides whether a read is served
+from cache or revalidated first; removal is [eviction](#eviction--expiry)'s job,
+and [stale-while-revalidate](#reactive-stale-while-revalidate) /
+[stale-if-error](#offline-mobile-apps) can keep serving an expired entry
+indefinitely.
+
+### Where a TTL comes from
 
 When the library needs to decide a TTL, it checks in this order and stops at the first match:
 
@@ -3716,7 +3749,22 @@ When the library needs to decide a TTL, it checks in this order and stops at the
 4. **Server headers** — `Cache-Control` (`immutable`, `no-cache`, `must-revalidate`, `max-age`) then `Expires`
 5. **No TTL, no headers** — cache indefinitely (eviction by size/policy)
 
-Server headers only matter when you haven't set a TTL. If you set one, headers are never consulted.
+"Set" here means absent-or-not, so a `ttl` of `0` short-circuits the cascade
+exactly as `3600` would. Server headers only matter when you have not set a TTL
+at either tier; if you have, they are never consulted.
+
+The same cascade applies to everything that writes an entry, not just `get()`:
+`put()` and `putFromPath()` inherit `defaultTTL` (they have no response headers
+to fall back on, so the cascade ends at step 2), and a streaming or HLS/DASH
+parent entry takes its TTL from the same two tiers.
+
+Three modes fall out of the cascade, and it is worth naming them:
+
+| Mode | How to enable | What happens |
+|------|---------------|--------------|
+| **Explicit** | Set `defaultTTL` or per-request `ttl` | You control freshness. Server headers are completely ignored. |
+| **Server-Driven** *(default)* | Leave TTL absent | `Cache-Control` / `Expires` headers drive freshness. |
+| **Cache-Everything** | Set `ignoreServerHeaders: true` | Content cached indefinitely. Only evicted by size/policy. |
 
 ### Header behavior (server-driven mode)
 
@@ -3759,16 +3807,29 @@ To fetch **without** persisting, choose the `network-only` strategy — that is 
 - **"My app never caches!"** — The server sends `Cache-Control: no-cache` (or `max-age=0`) and you have no explicit TTL, so entries are marked stale and revalidated on every access. (`no-store` is ignored and does **not** prevent caching.) Fix: set an explicit `defaultTTL` / per-request `ttl`, or enable `ignoreServerHeaders: true`.
 - **"My app caches forever and shows stale content!"** — The server sends long `max-age` values or `immutable` and you have no explicit TTL. Fix: set your own (shorter) `defaultTTL`; your explicit TTL always overrides headers.
 - **"I set `ignoreServerHeaders` but it still fetches from the network!"** — `ignoreServerHeaders` only affects **TTL resolution**; it doesn't change the **fetching strategy**. To avoid network fetches entirely, use `strategy: 'cache-only'`.
+- **"I set `ttl: 0` to disable caching, and it cached anyway."** — `0` is a freshness window of zero, not an opt-out: the entry is written and every read revalidates. Use `strategy: 'network-only'` to skip storage.
+- **"I passed `ttl: null` to clear an inherited TTL, and it kept the old one."** — Absent means "not specifying", so it inherits rather than clears. Pass `0` for "expire immediately", or a positive number for a new lifetime.
 
 ### SDK mapping
 
-| Concept | JS / TS | Dart / Flutter | Kotlin | Swift | C++ (internal) |
-|---------|---------|----------------|--------|-------|----------------|
-| "No TTL set" | `undefined` / `null` | `null` | `null` | `nil` | `-1` (`MC_TTL_UNSET` / `kTtlUnset`) |
-| Explicit TTL | `number` (seconds) | `int` (seconds) | `Long` (seconds) | `Int64` (seconds) | `int64_t` (seconds) |
+| Concept | JS / TS | Dart / Flutter | Kotlin | Swift | C / C++ |
+|---------|---------|----------------|--------|-------|---------|
+| Not specified | `undefined` / `null` | `null` | `null` | `nil` | `-1` (`MC_TTL_UNSET` / `kTtlUnset`) |
 | Expire immediately | `0` | `0` | `0L` | `0` | `0` |
+| Explicit lifetime | `number` (seconds) | `int` (seconds) | `Long` (seconds) | `Int64` (seconds) | `int64_t` (seconds) |
 
-The C++ engine and its C ABI use the `-1` sentinel because plain `int64_t` has no natural absent state. Every public binding (Swift / Kotlin / Dart / JS) exposes the language-idiomatic absent value; the `nil/null → -1` translation happens at the C-API boundary and is never seen by users.
+The C++ engine and its C ABI use the `-1` sentinel because plain `int64_t` has
+no natural absent state. Every public binding (Swift / Kotlin / Dart / JS)
+exposes the language-idiomatic absent value; the `nil/null → -1` translation
+happens at the C-API boundary and is never seen by users. Any other negative is
+also read as absent, so a `-2` from your own arithmetic inherits the default
+rather than backdating the entry.
+
+> **Writing against the C ABI directly?** TTL is the one place where a
+> zero-filled config is not the neutral choice — `{0}` asks for "expire
+> immediately" on every TTL field. Start from `mc_config_init`,
+> `mc_get_options_init` and `mc_video_member_config_init`, which zero the struct
+> and then set the TTLs to `MC_TTL_UNSET`.
 
 ---
 
@@ -4694,12 +4755,14 @@ val videos = MediaCache(CacheConfig(
 
 ```c
 // C API — every mc_create() returns an independent handle
-mc_config_t thumbs_cfg = {0};
+mc_config_t thumbs_cfg;
+mc_config_init(&thumbs_cfg);   // {0} would ask for default_ttl = "expire immediately"
 thumbs_cfg.base_path = "/var/app/thumbs";
 thumbs_cfg.max_size_bytes = 50 * 1024 * 1024;
 mc_cache_t thumbs = mc_create(&thumbs_cfg);
 
-mc_config_t videos_cfg = {0};
+mc_config_t videos_cfg;
+mc_config_init(&videos_cfg);
 videos_cfg.base_path = "/var/app/videos";
 videos_cfg.max_size_bytes = 2LL * 1024 * 1024 * 1024;
 mc_cache_t videos = mc_create(&videos_cfg);
@@ -6587,7 +6650,8 @@ config.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPol
 **C API**
 
 ```c
-mc_config_t config = {0};
+mc_config_t config;
+mc_config_init(&config);              // zeroes, then default_ttl = MC_TTL_UNSET
 config.base_path = "/tmp/mediacache";
 config.max_size_bytes = 500 * 1024 * 1024;
 config.eviction_policy = 2;           // 0=LRU, 1=LFU, 2=Decay
@@ -7073,7 +7137,8 @@ config.proactiveSweep.intervalHours = 24.0;
 **C API**
 
 ```c
-mc_config_t config = {0};
+mc_config_t config;
+mc_config_init(&config);
 config.max_size_bytes = 1000000000;
 config.proactive_sweep_enabled = 1;
 config.proactive_sweep_target_pct = 50.0;
@@ -7201,7 +7266,8 @@ config.idleCacheDecay.sweepIntervalHours = 12.0;
 **C API**
 
 ```c
-mc_config_t config = {0};
+mc_config_t config;
+mc_config_init(&config);
 config.max_size_bytes = 500000000;
 config.idle_decay_enabled = 1;
 config.idle_decay_half_life_days = 7.0;

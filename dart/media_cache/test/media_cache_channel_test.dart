@@ -996,4 +996,67 @@ void main() {
       );
     });
   });
+
+  // ═══════════════════════════════════════════════════════════════
+  // TTL — 0 is a value, null is an absence
+  //
+  // The channel has no `undefined`, so null becomes -1 on the wire. A TTL of
+  // 0 therefore has to arrive as 0: it means "expire immediately", which is
+  // what makes the next read revalidate rather than serve the cached copy
+  // forever.
+  // ═══════════════════════════════════════════════════════════════
+
+  group('TTL marshalling', () {
+    test('put sends 0 as 0 and null as absent', () async {
+      await initWithDefaults();
+      nextResult = 'k';
+
+      await cache.put(
+        'https://cdn.example.com/x',
+        Uint8List.fromList([1]),
+        const PutOptions(ttl: 0),
+      );
+      expect(log.firstWhere((c) => c.method == 'put').arguments['ttl'], 0);
+
+      log.clear();
+      await cache.put(
+        'https://cdn.example.com/y',
+        Uint8List.fromList([1]),
+        const PutOptions(),
+      );
+      final absent = log.firstWhere((c) => c.method == 'put').arguments['ttl'];
+      expect(absent == null || absent == -1, isTrue);
+    });
+
+    test('createVideoMemberStore sends every 0 through as 0', () async {
+      await initWithDefaults();
+      nextResult = 1;
+
+      await cache.createVideoMemberStore(const VideoMemberStoreConfig(
+        ttl: 0,
+        manifestTtl: 0,
+        segmentTtl: 0,
+        keyTtl: 0,
+      ));
+
+      final call = log.firstWhere((c) => c.method == 'createVideoMemberStore');
+      expect(call.arguments['ttl'], 0);
+      expect(call.arguments['manifestTtl'], 0);
+      expect(call.arguments['segmentTtl'], 0);
+      expect(call.arguments['keyTtl'], 0);
+    });
+
+    test('createVideoMemberStore sends unset TTLs as -1', () async {
+      await initWithDefaults();
+      nextResult = 1;
+
+      await cache.createVideoMemberStore(const VideoMemberStoreConfig());
+
+      final call = log.firstWhere((c) => c.method == 'createVideoMemberStore');
+      expect(call.arguments['ttl'], -1);
+      expect(call.arguments['manifestTtl'], -1);
+      expect(call.arguments['segmentTtl'], -1);
+      expect(call.arguments['keyTtl'], -1);
+    });
+  });
 }

@@ -7,24 +7,57 @@ sidebar_position: 4
 
 **Your explicit settings always win. Server headers are a fallback, never a co-pilot.**
 
-MediaCache gives you three clear modes of operation:
+A TTL is a number of **seconds**, and it has exactly three states — the same
+three on every platform, for the cache-wide `defaultTTL` and the per-request
+`ttl` alike:
 
-| Mode | How to enable | What happens |
-|------|---------------|--------------|
-| **Explicit** | Set `defaultTTL` or per-request `ttl` | You control freshness. Server headers are completely ignored. |
-| **Server-Driven** *(default)* | Leave TTL unset | `Cache-Control` / `Expires` headers drive freshness. |
-| **Cache-Everything** | Set `ignoreServerHeaders: true` | Content cached indefinitely. Only evicted by size/policy. |
+| Value | Meaning |
+|-------|---------|
+| **Absent** (`undefined` / `null` / `nil`) | Not specified. Fall through to the next tier: `defaultTTL`, then `Cache-Control` / `Expires`, then no expiry at all. |
+| **`0`** | Expire immediately. The entry is written and still readable, but starts out stale, so every read revalidates. |
+| **`> 0`** | An explicit lifetime. Server headers are not consulted at all. |
 
 ```ts
-// Explicit — you control everything
-const cache = createMediaCache({ defaultTTL: 3600 });
+// Absent — the server decides. Omitting the field, `undefined` and `null` are
+// the same thing; this is the default.
+const serverDriven = createMediaCache({ storage });
+await serverDriven.get(url);                    // Cache-Control / Expires apply
+await serverDriven.get(url, { ttl: null });     // still server-driven
 
-// Server-driven — headers decide freshness
-const cache = createMediaCache();
+// Positive — an explicit lifetime, whatever the server says.
+const oneHour = createMediaCache({ storage, defaultTTL: 3600 });
+await oneHour.get(url);                         // fresh for an hour
+await oneHour.get(url, { ttl: 60 });            // …but 60s for this one request
 
-// Cache-everything — ignore server headers entirely
-const cache = createMediaCache({ ignoreServerHeaders: true });
+// Zero — always revalidate, and still serve the cached bytes instantly while
+// that happens. Stored, readable, just never fresh.
+const alwaysRevalidate = createMediaCache({
+  storage,
+  defaultTTL: 0,
+  defaultStrategy: "stale-while-revalidate",
+});
 ```
+
+Three things this contract does **not** mean, each of which has bitten someone:
+
+- **`0` is not "don't cache".** The bytes are still written, and with
+  `stale-while-revalidate` or `stale-if-error` they are still served. It is a
+  freshness window of zero, not an opt-out. To skip storage entirely, use the
+  `network-only` strategy.
+- **Absent is not "cache forever".** It means "I am not the one deciding" —
+  the server usually is. Caching forever is what you get when nobody decides:
+  no TTL, no headers. `ignoreServerHeaders: true` makes that explicit.
+- **A negative TTL is not "already expired".** Negatives are not part of the
+  contract, and are read as absent everywhere. They arrive from arithmetic on a
+  skewed clock, or from a native binding's `-1`, and both mean "don't know".
+
+An expired entry is not a deleted one. Expiry decides whether a read is served
+from cache or revalidated first; removal is [eviction](/eviction-cleanup/eviction-expiry)'s job,
+and [stale-while-revalidate](/core-concepts/cache-strategies#reactive-stale-while-revalidate) /
+[stale-if-error](/platform-integration/offline-mobile-apps) can keep serving an expired entry
+indefinitely.
+
+## Where a TTL comes from
 
 When the library needs to decide a TTL, it checks in this order and stops at the first match:
 
@@ -34,7 +67,22 @@ When the library needs to decide a TTL, it checks in this order and stops at the
 4. **Server headers** — `Cache-Control` (`immutable`, `no-cache`, `must-revalidate`, `max-age`) then `Expires`
 5. **No TTL, no headers** — cache indefinitely (eviction by size/policy)
 
-Server headers only matter when you haven't set a TTL. If you set one, headers are never consulted.
+"Set" here means absent-or-not, so a `ttl` of `0` short-circuits the cascade
+exactly as `3600` would. Server headers only matter when you have not set a TTL
+at either tier; if you have, they are never consulted.
+
+The same cascade applies to everything that writes an entry, not just `get()`:
+`put()` and `putFromPath()` inherit `defaultTTL` (they have no response headers
+to fall back on, so the cascade ends at step 2), and a streaming or HLS/DASH
+parent entry takes its TTL from the same two tiers.
+
+Three modes fall out of the cascade, and it is worth naming them:
+
+| Mode | How to enable | What happens |
+|------|---------------|--------------|
+| **Explicit** | Set `defaultTTL` or per-request `ttl` | You control freshness. Server headers are completely ignored. |
+| **Server-Driven** *(default)* | Leave TTL absent | `Cache-Control` / `Expires` headers drive freshness. |
+| **Cache-Everything** | Set `ignoreServerHeaders: true` | Content cached indefinitely. Only evicted by size/policy. |
 
 ## Header behavior (server-driven mode)
 
@@ -77,13 +125,26 @@ To fetch **without** persisting, choose the `network-only` strategy — that is 
 - **"My app never caches!"** — The server sends `Cache-Control: no-cache` (or `max-age=0`) and you have no explicit TTL, so entries are marked stale and revalidated on every access. (`no-store` is ignored and does **not** prevent caching.) Fix: set an explicit `defaultTTL` / per-request `ttl`, or enable `ignoreServerHeaders: true`.
 - **"My app caches forever and shows stale content!"** — The server sends long `max-age` values or `immutable` and you have no explicit TTL. Fix: set your own (shorter) `defaultTTL`; your explicit TTL always overrides headers.
 - **"I set `ignoreServerHeaders` but it still fetches from the network!"** — `ignoreServerHeaders` only affects **TTL resolution**; it doesn't change the **fetching strategy**. To avoid network fetches entirely, use `strategy: 'cache-only'`.
+- **"I set `ttl: 0` to disable caching, and it cached anyway."** — `0` is a freshness window of zero, not an opt-out: the entry is written and every read revalidates. Use `strategy: 'network-only'` to skip storage.
+- **"I passed `ttl: null` to clear an inherited TTL, and it kept the old one."** — Absent means "not specifying", so it inherits rather than clears. Pass `0` for "expire immediately", or a positive number for a new lifetime.
 
 ## SDK mapping
 
-| Concept | JS / TS | Dart / Flutter | Kotlin | Swift | C++ (internal) |
-|---------|---------|----------------|--------|-------|----------------|
-| "No TTL set" | `undefined` / `null` | `null` | `null` | `nil` | `-1` (`MC_TTL_UNSET` / `kTtlUnset`) |
-| Explicit TTL | `number` (seconds) | `int` (seconds) | `Long` (seconds) | `Int64` (seconds) | `int64_t` (seconds) |
+| Concept | JS / TS | Dart / Flutter | Kotlin | Swift | C / C++ |
+|---------|---------|----------------|--------|-------|---------|
+| Not specified | `undefined` / `null` | `null` | `null` | `nil` | `-1` (`MC_TTL_UNSET` / `kTtlUnset`) |
 | Expire immediately | `0` | `0` | `0L` | `0` | `0` |
+| Explicit lifetime | `number` (seconds) | `int` (seconds) | `Long` (seconds) | `Int64` (seconds) | `int64_t` (seconds) |
 
-The C++ engine and its C ABI use the `-1` sentinel because plain `int64_t` has no natural absent state. Every public binding (Swift / Kotlin / Dart / JS) exposes the language-idiomatic absent value; the `nil/null → -1` translation happens at the C-API boundary and is never seen by users.
+The C++ engine and its C ABI use the `-1` sentinel because plain `int64_t` has
+no natural absent state. Every public binding (Swift / Kotlin / Dart / JS)
+exposes the language-idiomatic absent value; the `nil/null → -1` translation
+happens at the C-API boundary and is never seen by users. Any other negative is
+also read as absent, so a `-2` from your own arithmetic inherits the default
+rather than backdating the entry.
+
+> **Writing against the C ABI directly?** TTL is the one place where a
+> zero-filled config is not the neutral choice — `{0}` asks for "expire
+> immediately" on every TTL field. Start from `mc_config_init`,
+> `mc_get_options_init` and `mc_video_member_config_init`, which zero the struct
+> and then set the TTLs to `MC_TTL_UNSET`.

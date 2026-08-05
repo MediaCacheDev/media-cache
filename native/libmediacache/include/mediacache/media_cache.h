@@ -66,7 +66,14 @@ struct MediaCacheConfig {
     std::string basePath;
     int64_t maxSizeBytes = 500 * 1024 * 1024;  // 500MB
     CacheStrategy defaultStrategy = CacheStrategy::CacheFirst;
-    int64_t defaultTTL = -1;  // kTtlUnset: use server headers by default
+    /**
+     * Default entry lifetime in seconds. `kTtlUnset` (-1, the default, and any
+     * other negative) means "not specified": `Cache-Control` / `Expires`
+     * decide, and an entry with no headers never expires. `0` means "expire
+     * immediately" — written, readable, but stale from the first read. `> 0` is
+     * an explicit lifetime and server headers are not consulted.
+     */
+    int64_t defaultTTL = kTtlUnset;
     /**
      * On-disk layout for cached entries inside `basePath`. Defaults to
      * `Mirror` so the libmediacache C++ engine matches the JS Node

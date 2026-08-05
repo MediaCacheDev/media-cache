@@ -60,11 +60,20 @@ typedef void* mc_session_t;
 #define MC_EVICTION_LFU    1
 #define MC_EVICTION_DECAY  2
 
-/* TTL sentinel: -1 = not specified (use server headers / no expiry).
-   0 = expire immediately, >0 = TTL in seconds. */
+/* TTL, in seconds. Three states:
+     MC_TTL_UNSET (-1)  not specified — cache default, then Cache-Control /
+                        Expires, then no expiry. Any other negative reads the
+                        same way.
+     0                  expire immediately: written, servable while stale, but
+                        every read revalidates. Not a way to avoid caching —
+                        use MC_NETWORK_ONLY for that.
+     > 0                an explicit lifetime; server headers are ignored.
+
+   0 being a real value is why zero-initialising a config is not neutral here.
+   Start from mc_config_init / mc_get_options_init below. */
 #define MC_TTL_UNSET (-1)
 
-/* Cache config — set default_ttl to MC_TTL_UNSET (-1) for server-driven caching. */
+/* Cache config — start from mc_config_init (declared after the struct). */
 typedef struct {
     const char* base_path;
     int64_t max_size_bytes;       /* 0 = use default (500MB) */
@@ -112,6 +121,11 @@ typedef struct {
     int plugin_count;
 } mc_config_t;
 
+/* Zero the struct, then set the fields whose "unset" is not 0 — today just
+   default_ttl, where 0 means "expire immediately". Safe on an already-zeroed
+   struct, and forward-compatible with fields added later. */
+void mc_config_init(mc_config_t* config);
+
 /* Lifecycle */
 mc_cache_t _Nullable mc_create(const mc_config_t* config);
 mc_cache_t _Nullable mc_create_with_urlsession(const mc_config_t* config);
@@ -129,7 +143,7 @@ typedef struct {
     const char* _Nullable error;  /* NULL when no error; set on CacheOnly miss etc. */
 } mc_get_result_t;
 
-/* Get options — set ttl to MC_TTL_UNSET (-1) for server-driven TTL.
+/* Get options — start from mc_get_options_init (declared after the struct).
    IMPORTANT: this struct layout MUST stay byte-for-byte identical to the
    canonical `mediacache::mc_get_options_t` in
    `mediacache/mediacache.h` (same field order/types) — the C++ side
@@ -173,6 +187,9 @@ typedef struct {
     int64_t prefetch_bytes;
     int64_t prefetch_seconds;
 } mc_get_options_t;
+
+/* Zeroes the struct and sets ttl to MC_TTL_UNSET. See mc_config_init. */
+void mc_get_options_init(mc_get_options_t* options);
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
 int mc_has(mc_cache_t cache, const char* key);

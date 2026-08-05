@@ -11,6 +11,7 @@ import type { EvictionPolicy } from "./eviction-policy.js";
 import { StorageBackedIndexAdapter } from "./index-storage.js";
 import { asError } from "./errors.js";
 import { silentLog, type Log } from "./logging/index.js";
+import { ttlIsSet } from "./ttl.js";
 
 /** Catch clauses hand us `unknown`; the log contract wants an Error. */
 const METADATA_PREFIX = "__meta__:";
@@ -965,11 +966,8 @@ export class MetadataStore {
       lastModified: null,
       createdAt: now,
       lastAccessedAt: now,
-      expiresAt:
-        options.ttl !== undefined && options.ttl !== null
-          ? now + options.ttl * 1000
-          : null,
-      ttl: options.ttl ?? null,
+      expiresAt: ttlIsSet(options.ttl) ? now + options.ttl * 1000 : null,
+      ttl: ttlIsSet(options.ttl) ? options.ttl : null,
       strategy: options.strategy ?? "cache-first",
       tags: options.tags ?? [],
       version: options.version ?? null,

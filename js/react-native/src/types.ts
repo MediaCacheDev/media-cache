@@ -735,12 +735,12 @@ export interface MediaCacheConfig {
    * Your explicit settings always win — server headers are only consulted
    * when no TTL is set.
    *
-   * - `undefined` (default) — use server Cache-Control / Expires headers.
-   *   If no headers, content lives until evicted by size/policy.
+   * - `undefined` / `null` (default) — use server Cache-Control / Expires
+   *   headers. If no headers, content lives until evicted by size/policy.
    * - `0` — expire immediately (forces revalidation every time).
    * - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
    */
-  defaultTTL?: number;
+  defaultTTL?: number | null;
   /**
    * Cap on concurrent in-flight downloads.
    *

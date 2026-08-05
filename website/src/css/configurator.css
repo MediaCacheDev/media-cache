@@ -935,6 +935,17 @@ html.docs-doc-id-configurator .footer {
   gap: 12px;
 }
 
+/* Paired with a "not specified" switch: the value is still remembered, it
+   just isn't part of the generated config. */
+.cfg-number.disabled {
+  opacity: 0.45;
+}
+
+.cfg-number.disabled .cfg-stepper-btn,
+.cfg-number.disabled .cfg-number-input {
+  cursor: not-allowed;
+}
+
 .cfg-number-label {
   display: flex;
   align-items: center;

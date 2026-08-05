@@ -198,12 +198,14 @@ val videos = MediaCache(CacheConfig(
 
 ```c
 // C API — every mc_create() returns an independent handle
-mc_config_t thumbs_cfg = {0};
+mc_config_t thumbs_cfg;
+mc_config_init(&thumbs_cfg);   // {0} would ask for default_ttl = "expire immediately"
 thumbs_cfg.base_path = "/var/app/thumbs";
 thumbs_cfg.max_size_bytes = 50 * 1024 * 1024;
 mc_cache_t thumbs = mc_create(&thumbs_cfg);
 
-mc_config_t videos_cfg = {0};
+mc_config_t videos_cfg;
+mc_config_init(&videos_cfg);
 videos_cfg.base_path = "/var/app/videos";
 videos_cfg.max_size_bytes = 2LL * 1024 * 1024 * 1024;
 mc_cache_t videos = mc_create(&videos_cfg);

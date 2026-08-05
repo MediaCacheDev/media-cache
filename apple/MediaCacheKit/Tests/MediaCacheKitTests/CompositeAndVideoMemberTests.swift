@@ -97,6 +97,35 @@ final class CompositeAndVideoMemberTests: XCTestCase {
         XCTAssertNil(store.read(url: "https://cdn.example.com/hls/seg_99999.ts"))
     }
 
+    /// A parent TTL of 0 means "expire immediately" — the entry is written, but
+    /// already stale, so the next read revalidates the manifest. Both the Swift
+    /// `ttl ?? -1` lowering and the C++ side have to keep 0 distinct from
+    /// absent for that to hold; folding them together cached the video forever.
+    func testParentTtlZeroExpiresImmediately() {
+        let store = cache.createVideoMemberStore(
+            VideoMemberStoreConfig(cacheKey: "zero-ttl-video", ttl: 0)
+        )
+        store.note(url: "https://cdn.example.com/hls/master.m3u8", isManifest: true)
+        store.write(url: "https://cdn.example.com/hls/seg_00001.ts",
+                    data: Data(repeating: 0xAB, count: 64), kind: .segment)
+
+        let entry = cache.getEntry(for: "zero-ttl-video")
+        XCTAssertNotNil(entry)
+        XCTAssertNotNil(entry?.expiresAt, "0 must not read as 'never expires'")
+        XCTAssertLessThanOrEqual(entry!.expiresAt!, Date())
+    }
+
+    func testParentTtlUnsetLeavesNoExpiry() {
+        let store = cache.createVideoMemberStore(
+            VideoMemberStoreConfig(cacheKey: "unset-ttl-video")
+        )
+        store.note(url: "https://cdn.example.com/hls/master.m3u8", isManifest: true)
+        store.write(url: "https://cdn.example.com/hls/seg_00001.ts",
+                    data: Data(repeating: 0xAB, count: 64), kind: .segment)
+
+        XCTAssertNil(cache.getEntry(for: "unset-ttl-video")?.expiresAt)
+    }
+
     func testExplicitCacheKeyOverridesUrlDerivedParent() {
         let store = cache.createVideoMemberStore(
             VideoMemberStoreConfig(cacheKey: "my-video-id")

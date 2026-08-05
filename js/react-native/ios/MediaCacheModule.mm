@@ -270,6 +270,16 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 // Per-request retry overrides are shallow-merged onto the cache-level
 // policy so any field the caller omits keeps the cache default — same
 // rule the C-API and Android JNI follow.
+// TTLs get their own reader: absent and JS `null` both mean "not specified",
+// while 0 is the real value "expire immediately", so neither a nil check nor a
+// truthiness check is enough on its own. Any other negative folds to unset.
+static inline int64_t ttlFromDict(NSDictionary *dict, NSString *key) {
+    id val = dict[key];
+    if (!val || val == [NSNull null]) return mediacache::kTtlUnset;
+    int64_t sec = [val longLongValue];
+    return sec >= 0 ? sec : mediacache::kTtlUnset;
+}
+
 static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::MediaCache *cache) {
     mediacache::GetOptions opts;
     if (!options || (id)options == [NSNull null]) return opts;
@@ -278,7 +288,7 @@ static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::Me
         opts.strategy = static_cast<mediacache::CacheStrategy>([options[@"strategy"] intValue]);
         opts.strategySet = true;
     }
-    opts.ttl = options[@"ttl"] ? [options[@"ttl"] longLongValue] : -1;
+    opts.ttl = ttlFromDict(options, @"ttl");
 
     if (options[@"ignoreServerHeaders"]) {
         BOOL b = [options[@"ignoreServerHeaders"] boolValue];
@@ -1481,9 +1491,9 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
             if (config[@"strategy"]) {
                 cfg.strategy = static_cast<mediacache::CacheStrategy>([config[@"strategy"] intValue]);
             }
-            if (config[@"manifestTtl"]) cfg.manifestTtl = [config[@"manifestTtl"] longLongValue];
-            if (config[@"segmentTtl"]) cfg.segmentTtl = [config[@"segmentTtl"] longLongValue];
-            if (config[@"keyTtl"]) cfg.keyTtl = [config[@"keyTtl"] longLongValue];
+            cfg.manifestTtl = ttlFromDict(config, @"manifestTtl");
+            cfg.segmentTtl = ttlFromDict(config, @"segmentTtl");
+            cfg.keyTtl = ttlFromDict(config, @"keyTtl");
             if (config[@"includeQueryString"]) cfg.includeQueryString = [config[@"includeQueryString"] boolValue];
             NSString *vmsCacheKey = config[@"cacheKey"];
             if ([vmsCacheKey isKindOfClass:[NSString class]] && vmsCacheKey.length > 0) {
@@ -1508,11 +1518,10 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
                         std::string([headerValues[i] UTF8String]);
                 }
             }
-            // Parent-entry request defaults (mirror the get() options bundle).
-            if (config[@"ttl"]) {
-                int64_t t = [config[@"ttl"] longLongValue];
-                cfg.ttl = t > 0 ? t : -1;
-            }
+            // Parent-entry request defaults (mirror the get() options bundle),
+            // 0 included: an expired parent is what makes the next read
+            // revalidate the manifest.
+            cfg.ttl = ttlFromDict(config, @"ttl");
             NSArray *tags = config[@"tags"];
             if ([tags isKindOfClass:[NSArray class]]) {
                 for (id tag in tags) {

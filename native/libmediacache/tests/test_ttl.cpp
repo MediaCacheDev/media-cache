@@ -32,10 +32,18 @@ TEST(ResolveTtl, ExplicitOptsTtlZeroMeansExpireImmediately) {
     EXPECT_FALSE(r.stale);
 }
 
-TEST(ResolveTtl, ExplicitOptsTtlNegativePassedThrough) {
+// Every negative means "not specified", not "expired five seconds ago" — so a
+// stray one falls through to the headers rather than backdating the entry.
+TEST(ResolveTtl, NegativeOptsTtlIsUnsetAndFallsThroughToHeaders) {
     Headers h{{"cache-control", "max-age=3600"}};
     auto r = resolveTtl(h, -5, kTtlUnset, false);
-    EXPECT_EQ(r.ttl, -5);
+    EXPECT_EQ(r.ttl, 3600);
+}
+
+TEST(ResolveTtl, NegativeDefaultTtlIsUnsetAndFallsThroughToHeaders) {
+    Headers h{{"cache-control", "max-age=3600"}};
+    auto r = resolveTtl(h, kTtlUnset, -5, false);
+    EXPECT_EQ(r.ttl, 3600);
 }
 
 TEST(ResolveTtl, DefaultTtlUsedWhenOptsUnset) {

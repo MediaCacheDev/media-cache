@@ -513,6 +513,30 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     return cfg;
 }
 
+// Zero, then undo the one place where zero is a real value. A TTL of 0 asks for
+// "expire immediately", so a caller who zero-initialises and forgets gets an
+// always-stale cache rather than the server-driven one they meant.
+void mc_config_init(mc_config_t* config) {
+    if (!config) return;
+    std::memset(config, 0, sizeof(*config));
+    config->default_ttl = MC_TTL_UNSET;
+}
+
+void mc_get_options_init(mc_get_options_t* options) {
+    if (!options) return;
+    std::memset(options, 0, sizeof(*options));
+    options->ttl = MC_TTL_UNSET;
+}
+
+void mc_video_member_config_init(mc_video_member_config_t* config) {
+    if (!config) return;
+    std::memset(config, 0, sizeof(*config));
+    config->ttl_sec = MC_TTL_UNSET;
+    config->manifest_ttl_sec = MC_TTL_UNSET;
+    config->segment_ttl_sec = MC_TTL_UNSET;
+    config->key_ttl_sec = MC_TTL_UNSET;
+}
+
 mc_cache_t mc_create(const mc_config_t* config) {
     boundary::clearLastError();
     MediaCacheConfig cfg;
@@ -1530,11 +1554,12 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
     // else: cfg.resolveSignedUrl left empty — MediaCache::createVideoMemberStore
     // inherits the cache-level resolver.
 
-    // Parent-entry request defaults (mirror optsFromC / mc_get). `ttl_sec`:
-    // -1 or 0 (zero-init) → inherit the cache default; >0 → seconds. (A
-    // 0-second "expire immediately" TTL is meaningless for a video store, so we
-    // reuse 0 as the zero-init-safe "unset" sentinel.)
-    cfg.ttl = config->ttl_sec > 0 ? config->ttl_sec : kTtlUnset;
+    // Parent-entry request defaults (mirror optsFromC / mc_get). Straight
+    // through, so `0` keeps meaning "expire immediately" here as it does on
+    // every other TTL: an expired parent still matters, since it is what makes
+    // the next read revalidate the manifest. Callers get the unset value from
+    // mc_video_member_config_init rather than from zero-init.
+    cfg.ttl = config->ttl_sec;
     for (int i = 0; i < config->tag_count && config->tags; ++i) {
         if (config->tags[i]) cfg.tags.emplace_back(config->tags[i]);
     }

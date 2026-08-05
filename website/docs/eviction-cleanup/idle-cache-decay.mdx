@@ -120,7 +120,8 @@ config.idleCacheDecay.sweepIntervalHours = 12.0;
 **C API**
 
 ```c
-mc_config_t config = {0};
+mc_config_t config;
+mc_config_init(&config);
 config.max_size_bytes = 500000000;
 config.idle_decay_enabled = 1;
 config.idle_decay_half_life_days = 7.0;

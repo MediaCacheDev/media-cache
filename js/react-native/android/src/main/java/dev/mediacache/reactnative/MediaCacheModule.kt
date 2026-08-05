@@ -1074,7 +1074,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     segmentSize = if (config.hasKey("segmentSize")) config.getDouble("segmentSize").toLong() else 0L,
                     format = if (config.hasKey("format")) config.getString("format") else null,
                     resolveSignedUrl = resolver,
-                    ttl = if (config.hasKey("ttl")) config.getDouble("ttl").toLong().takeIf { it > 0 } else null,
+                    ttl = if (config.hasKey("ttl")) config.getDouble("ttl").toLong().takeIf { it >= 0 } else null,
                     tags = if (config.hasKey("tags")) {
                         config.getArray("tags")?.let { arr ->
                             (0 until arr.size()).mapNotNull { arr.getString(it) }

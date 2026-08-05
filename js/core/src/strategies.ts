@@ -25,6 +25,7 @@ import {
   asError,
   isAbortError,
 } from "./errors.js";
+import { ttlIsSet } from "./ttl.js";
 
 /**
  * Build the `init.onProgress` callback wired into the fetcher when at
@@ -1186,7 +1187,10 @@ export function applyRequestDefaultsToEntry(
   if (callOpts.tags !== undefined) entry.tags = [...callOpts.tags];
   if (callOpts.version !== undefined) entry.version = callOpts.version;
   if (callOpts.pinned !== undefined) entry.pinned = callOpts.pinned;
-  if (callOpts.ttl !== undefined) entry.ttl = callOpts.ttl;
+  // Only a TTL that names a lifetime gets recorded. `null` and negatives mean
+  // "not specifying one", so they leave whatever the entry already inherited
+  // rather than stamping a stored default that disagrees with its expiresAt.
+  if (ttlIsSet(callOpts.ttl)) entry.ttl = callOpts.ttl;
 
   if (callOpts.headers !== undefined) {
     entry.headers = mergeHeaders3(entry.headers, undefined, callOpts.headers);
@@ -1397,8 +1401,8 @@ function resolveTtl(
   config: MediaCacheConfig
 ): TtlResult {
   // User-first: explicit TTL short-circuits — headers are never consulted
-  if (options.ttl !== undefined && options.ttl !== null) return { ttl: options.ttl };
-  if (config.defaultTTL !== undefined && config.defaultTTL !== null) return { ttl: config.defaultTTL };
+  if (ttlIsSet(options.ttl)) return { ttl: options.ttl };
+  if (ttlIsSet(config.defaultTTL)) return { ttl: config.defaultTTL };
 
   // No TTL set — check if headers are ignored (Cache-Everything Mode)
   if (options.ignoreServerHeaders || config.ignoreServerHeaders) return { ttl: null };
