@@ -772,15 +772,15 @@ options** for every platform live in [Configuration](#configuration) and
 [Per-Request Options](#per-request-options); body readers are covered in
 [Reading Cached Data](#reading-cached-data).
 
-All web frameworks share the same `media-cache` npm package. Framework-specific bindings are available via sub-path imports (`media-cache/react`, `media-cache/vue`, etc.).
+<!-- docs:tabs -->
+
+### React
+
+One package — the React bindings are the `media-cache/react` sub-path:
 
 ```bash npm2yarn
 npm install media-cache
 ```
-
-<!-- docs:tabs -->
-
-### React
 
 ```tsx
 import { useEffect, useState } from "react"
@@ -867,6 +867,12 @@ function Version() {
 
 ### Vue
 
+One package — the Vue bindings are the `media-cache/vue` sub-path:
+
+```bash npm2yarn
+npm install media-cache
+```
+
 ```vue
 <script setup>
 import * as vue from "vue"
@@ -923,6 +929,12 @@ import { createPiniaCacheStore, createVuexPlugin } from "media-cache/vue"
 ```
 
 ### Angular
+
+One package — the Angular bindings are the `media-cache/angular` sub-path:
+
+```bash npm2yarn
+npm install media-cache
+```
 
 ```typescript
 // app.config.ts
@@ -997,6 +1009,12 @@ export class PlayerComponent {
 
 ### Svelte
 
+One package — the Svelte stores are the `media-cache/svelte` sub-path:
+
+```bash npm2yarn
+npm install media-cache
+```
+
 ```svelte
 <script>
   import { onMount } from "svelte"
@@ -1045,6 +1063,12 @@ export class PlayerComponent {
 ```
 
 ### Solid
+
+One package — the Solid primitives are the `media-cache/solid` sub-path:
+
+```bash npm2yarn
+npm install media-cache
+```
 
 ```tsx
 import { createEffect, createSignal, Show } from "solid-js"
@@ -1109,6 +1133,12 @@ function Gallery() {
 
 ### Preact
 
+One package — the Preact bindings are the `media-cache/preact` sub-path:
+
+```bash npm2yarn
+npm install media-cache
+```
+
 Same hooks and components as React — swap the import path. The one naming
 difference is the provider, which is `<MediaCacheProvider>` here:
 
@@ -1172,6 +1202,12 @@ function Gallery() {
 ```
 
 ### Vanilla JS / TypeScript
+
+One package — the browser storage adapters are the `media-cache/web` sub-path:
+
+```bash npm2yarn
+npm install media-cache
+```
 
 ```typescript
 import { createMediaCache } from "media-cache"
@@ -1275,6 +1311,14 @@ npm install media-cache-react-native
 
 # JS core — Expo Go, React Native Web, or any build without native compilation
 npm install media-cache
+```
+
+The C++ core arrives as a native dependency, so iOS needs a pod install after
+it (Android's Gradle sync pulls `media-cache-android` on the next build). The
+JS-core line needs neither:
+
+```bash
+cd ios && pod install && cd ..
 ```
 
 `media-cache` is an *optional* peer of `media-cache-react-native` and is meant
@@ -1500,7 +1544,12 @@ That's the whole quick start. The React Native deep dives live in their own chap
 
 ### Flutter
 
-Add `media_cache` as a dependency (path or pub):
+`media_cache` is the cache itself; the cache-backed video player is a separate
+package, and `path_provider` is what resolves the directory to cache into:
+
+```bash
+flutter pub add media_cache media_cache_video_player path_provider
+```
 
 ```dart
 import 'package:media_cache/media_cache.dart';
@@ -1845,6 +1894,13 @@ std::cout << "Entries: " << stats.entryCount
 ```
 
 ### Electron
+
+One package — the renderer imports `media-cache/web`, the main process
+`media-cache/node`:
+
+```bash npm2yarn
+npm install media-cache
+```
 
 media-cache works in Electron with no code changes. The **renderer process** is a full Chromium browser — use it exactly like the [Web Quick Start](#quick-start). The **main process** uses the filesystem storage adapter for persistent disk-backed caching:
 
