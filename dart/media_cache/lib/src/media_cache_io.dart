@@ -251,6 +251,10 @@ class MediaCache {
         'indexCoherence': config.indexCoherence!.toJson(),
       if (config.storagePressure?.enabled ?? false)
         'storagePressure': config.storagePressure!.toJson(),
+      // Always sent, unlike the opt-in groups above: `onStartup` defaults to
+      // on, so an omitted group would be indistinguishable from a host that
+      // turned it off.
+      'sync': config.sync.toJson(),
     };
     final indexTuningPtr =
         indexTuning.isNotEmpty ? jsonEncode(indexTuning).toNativeUtf8() : nullptr;
@@ -1506,14 +1510,26 @@ class MediaCache {
     calloc.free(granPtr);
   }
 
-  Future<SyncResult> sync({bool removeOrphans = true}) async {
+  /// Reconcile the index against the disk.
+  ///
+  /// Stricter than the automatic pass the cache runs at launch, which only
+  /// repairs accounting: here the caller has picked the moment, so a row whose
+  /// bytes are gone is taken at face value and dropped.
+  ///
+  /// [removeOrphans] decides whether to also reclaim files no index entry
+  /// claims. Omitted inherits [SyncConfig.removeOrphanedFiles], which is not
+  /// the same as `false` — an app that configured deletion still gets it from a
+  /// bare `sync()`.
+  Future<SyncResult> sync({bool? removeOrphans}) async {
     _checkDisposed();
     if (_useChannel) return _channel!.sync(removeOrphans: removeOrphans);
-    final r = _bindings!.sync(_native, removeOrphans ? 1 : 0);
+    // The C ABI reads a negative argument as "use the configured policy".
+    final r = _bindings!.sync(_native, removeOrphans == null ? -1 : (removeOrphans ? 1 : 0));
     return SyncResult(
       orphanedEntries: r.orphanedEntries,
       orphanedFiles: r.orphanedFiles,
       removedFiles: r.removedFiles,
+      repairedEntries: r.repairedEntries,
     );
   }
 

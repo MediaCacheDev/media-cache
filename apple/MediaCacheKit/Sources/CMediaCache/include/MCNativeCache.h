@@ -475,7 +475,10 @@ NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 - (NSArray<MCCacheEntryObj *> *)listAll;
 - (nullable MCCacheEntryObj *)getEntry:(NSString *)key;
 
-- (MCSyncResult *)sync:(BOOL)removeOrphans;
+/// `nil` inherits the cache's configured `sync.removeOrphanedFiles`, which is
+/// not the same as `@NO` — a host that asked for deletion still gets it from a
+/// bare call.
+- (MCSyncResult *)sync:(nullable NSNumber *)removeOrphans;
 
 - (MCCancellable)on:(int32_t)eventType handler:(MCEventHandler)handler;
 

@@ -442,6 +442,15 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         cfg.includeQueryString = (c->include_query_string != 0);
     }
 
+    // Index sync. Inverted on purpose: the default is to reconcile, so the zero
+    // value has to be the one that does it (see the field's comment).
+    cfg.sync.onStartup = (c->sync_skip_on_startup == 0);
+    cfg.sync.periodic = (c->sync_periodic != 0);
+    if (c->sync_interval_ms > 0) {
+        cfg.sync.intervalMs = c->sync_interval_ms;
+    }
+    cfg.sync.removeOrphanedFiles = (c->sync_remove_orphaned_files != 0);
+
     // stale-if-error: C encoding (0 = default, -1 = never, -2 = unlimited,
     // >0 = seconds) → engine encoding (-1 unlimited, 0 never, >0 seconds).
     if (c->stale_if_error == MC_STALE_IF_ERROR_NEVER) {
@@ -1194,13 +1203,26 @@ int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry) {
 mc_sync_result_t mc_sync(mc_cache_t cache, int remove_orphans) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_sync", "null-handle", mc_sync_result_t{});
-    SyncResult r = cast(cache)->sync(remove_orphans != 0);
+    // Negative = "I didn't say", so the cache's own sync_remove_orphaned_files
+    // decides. Lets a binding forward its host's nil straight through instead of
+    // having to remember the config it passed to mc_create.
+    std::optional<bool> removeOrphans;
+    if (remove_orphans >= 0) removeOrphans = (remove_orphans != 0);
+    SyncResult r = cast(cache)->sync(removeOrphans);
     mc_sync_result_t out;
     out.orphaned_entries = static_cast<int>(r.orphanedEntries.size());
     out.orphaned_files = static_cast<int>(r.orphanedFiles.size());
     out.removed_files = r.removedOrphanedFiles;
+    out.repaired_entries = r.repairedEntries;
     return out;
     MC_CAPI_EXIT("mc_sync", mc_sync_result_t{});
+}
+
+int mc_wait_for_startup_sync(mc_cache_t cache, int64_t timeout_ms) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_wait_for_startup_sync", "null-handle", 0);
+    return cast(cache)->waitForStartupSync(timeout_ms) ? 1 : 0;
+    MC_CAPI_EXIT("mc_wait_for_startup_sync", 0);
 }
 
 void mc_flush_index(mc_cache_t cache) {

@@ -85,7 +85,7 @@ class MediaCache {
       throw UnsupportedError(_kUnsupported);
   Future<void> setEvictionGranularity(String key, String granularity) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<SyncResult> sync({bool removeOrphans = true}) async =>
+  Future<SyncResult> sync({bool? removeOrphans}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> enqueueDownload(String key, String url,
           {int rangeStart = -1,

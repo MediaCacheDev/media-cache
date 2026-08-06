@@ -296,7 +296,8 @@ object NativeBridge {
 
     external fun invalidate(ptr: Long, key: String)
     external fun invalidateByTag(ptr: Long, tag: String): Int
-    external fun syncCache(ptr: Long, removeOrphans: Boolean): String
+    /** `removeOrphans` is three-state: negative inherits the cache's config. */
+    external fun syncCache(ptr: Long, removeOrphans: Int): String
 
     // Events
     external fun onEvent(ptr: Long, eventType: Int, callback: EventCallback): Int

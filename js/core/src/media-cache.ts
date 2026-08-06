@@ -306,9 +306,14 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     }
     return true;
   };
-  eviction.setProtectedKeyPredicate(
-    (key) => queue.isInFlight(key) || isRecentlyStreamed(key),
-  );
+  /**
+   * Is something writing these bytes right now? Eviction must not reclaim such a
+   * key, and neither must sync: between a row being registered and its bytes
+   * landing, a live entry is indistinguishable from a dead one.
+   */
+  const isLiveKey = (key: string): boolean =>
+    queue.isInFlight(key) || isRecentlyStreamed(key);
+  eviction.setProtectedKeyPredicate(isLiveKey);
 
   // Coalesce streamed-write size enforcement to once per ~chunk of new bytes
   // (the write callback fires per range) instead of scanning storage on every
@@ -1717,26 +1722,29 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   /**
-   * Whether a chunked/composite parent still has cached bytes — checked against
-   * actual RangeStore coverage / the packed chunk table rather than a blob at
+   * How many bytes a chunked/composite parent actually holds — measured from
+   * RangeStore coverage / the packed chunk table rather than a blob at
    * `entry.key` (whose bytes live under `:range:*` / `:seg:*` / `:members`).
    * This is what makes `sync()` composite/range-aware (design §9.7).
+   *
+   * Returns null when the coverage cannot be read, which the caller must not
+   * confuse with zero: see below.
    */
-  async function hasCoverage(key: string): Promise<boolean> {
+  async function measureCoverage(key: string): Promise<number | null> {
     try {
       const map = await evictionRangeStore.getRangeMap(key);
-      return map.toJSON().length > 0;
+      return map.getTotalBytes();
     } catch (err) {
-      // Sync reads a false here as "the payload is gone" and drops the index
-      // record, so an unreadable range map costs a re-download of a video that
-      // is in fact still on disk.
+      // Null rather than 0, because sync reads a zero as "the payload is gone"
+      // and drops the index record — so an unreadable range map would cost a
+      // re-download of a video that is in fact still on disk.
       log.warn("storage.read_failed", {
         reason: "coverage-probe",
         cacheKey: key,
         error: asError(err),
-        message: "treated as uncached, so sync may drop the record",
+        message: "left alone, so sync neither repairs nor drops the record",
       });
-      return false;
+      return null;
     }
   }
 
@@ -1751,17 +1759,30 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     return t === "hls" || t === "dash" || t === "progressive" || t === "composite";
   }
 
-  async function sync(): Promise<SyncResult> {
+  /**
+   * @param automatic Set for the passes the cache schedules itself. Those run
+   *   while the app is doing its own work, so they leave this session's own
+   *   records alone (see below). An explicit `sync()` judges everything, because
+   *   the caller has chosen the moment.
+   */
+  async function sync(
+    options?: { removeOrphans?: boolean },
+    automatic = false,
+  ): Promise<SyncResult> {
     await ensureInitialized();
 
     const result: SyncResult = {
       orphanedEntries: [],
       orphanedFiles: [],
       removedOrphanedFiles: 0,
+      repairedEntries: 0,
     };
 
     const syncConfig = config.sync ?? {};
-    const removeOrphanedFiles = syncConfig.removeOrphanedFiles ?? false;
+    // Absent means "use my config", not "false" — an app that asked for deletion
+    // should still get it from a bare sync().
+    const removeOrphanedFiles =
+      options?.removeOrphans ?? syncConfig.removeOrphanedFiles ?? false;
     const syncStartedAt = Date.now();
 
     const allEntries = metadata.getAll();
@@ -1771,14 +1792,42 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       // directly; they're reclaimed with the parent.
       if (entry.parentKey) continue;
 
+      // Never judge a key something is writing right now — between a row being
+      // registered and its bytes landing it is indistinguishable from a dead
+      // one. Same predicate eviction uses, for the same reason.
+      if (automatic && isLiveKey(entry.key)) continue;
+
       // Composite/streamed entries store bytes as RangeStore coverage / a packed
       // chunk table, not a blob at entry.key. Judging them by exists(entry.key)
       // wrongly deletes valid videos (design §9.7 gap #1). Check coverage.
-      const present = isCoverageEntry(entry)
-        ? await hasCoverage(entry.key)
-        : await config.storage.exists(entry.key);
+      //
+      // Measure rather than merely probe: the byte count is what lets us repair
+      // an entry whose accounting has drifted, and it costs nothing extra — the
+      // range map is fetched either way, and getSize sits next to the exists()
+      // call it replaces.
+      let measured: number;
+      if (isCoverageEntry(entry)) {
+        const covered = await measureCoverage(entry.key);
+        // Unreadable is not the same as absent. A transient storage error must
+        // not become a dropped record and a re-download, so leave the entry
+        // exactly as it is and let the next pass judge it.
+        if (covered === null) continue;
+        measured = covered;
+      } else {
+        // getSize is null when there is nothing at the key, which for a plain
+        // blob is the same statement as zero coverage.
+        measured = (await config.storage.getSize(entry.key)) ?? 0;
+      }
 
-      if (!present) {
+      if (measured === 0) {
+        // An automatic pass repairs; it deletes only if the app asked it to.
+        // Dropping a row is not free — the next request re-downloads — and no
+        // guard can fully distinguish "the bytes are gone" from "the bytes have
+        // not arrived yet" while the app is running. An entry whose payload is
+        // genuinely missing is caught and refetched on its next read anyway, so
+        // there is little to win here and a live video to lose.
+        if (automatic && !removeOrphanedFiles) continue;
+
         metadata.delete(entry.key);
         result.orphanedEntries.push(entry.key);
         emitter.emit({
@@ -1787,6 +1836,25 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
           key: entry.key,
           url: entry.url,
         });
+        continue;
+      }
+
+      // `size` is what eviction budgets against, so this is the drift that makes
+      // a cache believe it is fuller (or emptier) than it is.
+      if (measured !== entry.size) {
+        // In place, not a replacement object. `getAll()` hands back live records,
+        // and there is an await between reading one and writing it back — long
+        // enough for a member write to have added a packed chunk to the very
+        // record we would be overwriting with our older copy of it.
+        entry.size = measured;
+        // bytesReceived counts the same bytes from the download's side. Left
+        // above the measured size it would keep a truncated entry looking whole.
+        if (entry.bytesReceived > measured) entry.bytesReceived = measured;
+        if (entry.totalBytes !== null && entry.totalBytes > 0) {
+          entry.complete = measured >= entry.totalBytes;
+        }
+        metadata.set(entry.key, entry);
+        result.repairedEntries++;
       }
     }
 
@@ -1803,7 +1871,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       }
     }
 
-    if (result.orphanedEntries.length > 0) {
+    if (result.orphanedEntries.length > 0 || result.repairedEntries > 0) {
       await metadata.persist();
     }
 
@@ -1813,6 +1881,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       durationMs: Date.now() - syncStartedAt,
       entryCount: allEntries.length,
       orphansRemoved: result.orphanedEntries.length + result.removedOrphanedFiles,
+      repairedEntries: result.repairedEntries,
     });
 
     emitter.emit({
@@ -1828,10 +1897,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   let syncTimer: ReturnType<typeof setInterval> | null = null;
   const syncConfig = config.sync ?? {};
 
-  if (syncConfig.enabled !== false && syncConfig.periodic) {
-    const intervalMs = syncConfig.intervalMs ?? 300_000;
+  if (syncConfig.periodic) {
+    const intervalMs = syncConfig.intervalMs ?? 3_600_000;
     syncTimer = setInterval(() => {
-      sync().catch((err: unknown) => {
+      sync(undefined, true).catch((err: unknown) => {
         log.warn("index.sync_failed", { reason: "periodic", error: asError(err) });
       });
     }, intervalMs);
@@ -1847,10 +1916,12 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     originalDestroy();
   }
 
-  // Handle onStartup sync
-  if (syncConfig.enabled !== false && syncConfig.onStartup) {
+  // Reconcile once per launch unless told not to. Deliberately not awaited:
+  // create() must not wait on a pass whose size is the host's index, and nothing
+  // a caller does next depends on it having finished.
+  if (syncConfig.onStartup !== false) {
     ensureInitialized()
-      .then(() => sync())
+      .then(() => sync(undefined, true))
       .catch((err: unknown) => {
         log.warn("index.sync_failed", { reason: "on-startup", error: asError(err) });
       });
@@ -1890,7 +1961,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     destroy: destroyWithSync,
     getMetadataSync,
     getEntrySync,
-    sync,
+    // Wrapped rather than passed through, so the internal `automatic` flag stays
+    // internal — a caller reaching it would be asking sync to skip their own
+    // session's records without any way to know that is what they did.
+    sync: (options?: { removeOrphans?: boolean }) => sync(options),
     defaultStrategy: (config.defaultStrategy ?? "cache-first") as CacheStrategy,
     // Expose the raw user-supplied adapter (pre namespacing/tee wrapping) so
     // callers see what they passed; internal components use the wrapped one.

@@ -24,6 +24,9 @@ function setup() {
     logger,
     // The default: nothing below `warn` is emitted.
     logLevel: "warn",
+    // These tests count records exactly, and the automatic startup pass logs a
+    // summary at info — unrelated noise that would land between assertions.
+    sync: { onStartup: false },
   });
   return { cache, logger };
 }
@@ -68,6 +71,7 @@ describe("per-call logLevel", () => {
       request: vi.fn(async () => new Response(new Uint8Array([1]), { status: 200 })),
       logger,
       logLevel: "debug",
+      sync: { onStartup: false },
     });
 
     // `lifecycle.created` is already in there from construction.

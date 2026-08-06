@@ -39,7 +39,7 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun getEntry(instanceId: Double, key: String, promise: Promise)
     abstract fun listChunks(instanceId: Double, key: String, promise: Promise)
     abstract fun setEvictionGranularity(instanceId: Double, key: String, granularity: String, promise: Promise)
-    abstract fun sync(instanceId: Double, removeOrphans: Boolean, promise: Promise)
+    abstract fun sync(instanceId: Double, removeOrphans: Double, promise: Promise)
     abstract fun cancelDownload(instanceId: Double, key: String, promise: Promise)
     abstract fun cancelDownloadRequest(instanceId: Double, key: String, requestId: Double, promise: Promise)
     abstract fun cancelAllDownloads(instanceId: Double, promise: Promise)

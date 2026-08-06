@@ -23,6 +23,8 @@ sidebar_position: 1
 | `evictionPolicy` | Yes (LRU/LFU/Decay) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `proactiveSweep` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `idleCacheDecay` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `sync` (index/disk reconciliation) | Yes (`SyncConfig`) | Yes (`MediaCacheConfig::sync` / `mc_config_t.sync_*`) | Yes (`SyncConfig`) | Yes (`SyncConfig`) | Yes (`sync` config group) | Yes (`SyncConfig`) | Yes (`sync` config group) |
+| `sync(removeOrphans?)` | Yes (`{ removeOrphans }`) | Yes (`std::optional<bool>` / three-state int) | Yes (`Bool?`) | Yes (`Boolean?`) | Yes (`{ removeOrphans }`) | Yes (`{removeOrphans}`) | Yes (`{ removeOrphans }`) |
 | `storagePressure` (device-low-storage eviction) | No (native-only; browsers own origin storage) | Yes (`checkStoragePressure` + provider) | Yes (foreground check + BGTask + poll) | Yes (broadcast receiver + WorkManager + poll) | Yes (config + `checkStoragePressure`) | Yes (config + `checkStoragePressure`) | Yes (native; web resolves 0) |
 | `pin()` / `unpin()` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `getEntry(key)` | Yes | Yes (`mc_get_entry`) | Yes (`getEntry(for:)`) | Yes (`getEntryJSON`) | Yes (NM `getEntry`) | Yes (FFI + method channel) | Yes |

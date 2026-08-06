@@ -108,17 +108,17 @@ export interface TransportRetryConfig {
  *
  * The lanes are fully independent — each has its own `enabled` switch,
  * retry cap, and backoff curve:
- * - `http` — retryable HTTP error statuses (5xx / 408 / 429). **Off by default.**
  * - `transport` — connectivity failures (offline / DNS / timeout) with
  *   optional wait-for-online. **On by default.**
+ * - `http` — retryable HTTP error statuses (5xx / 408 / 429). **Off by default.**
  *
  * Item-level overrides are sparse-merged per lane on top of the
  * cache-level policy: any field left `undefined` inherits from the
  * cache default.
  */
 export interface RetryConfig {
-  http?: HttpRetryConfig;
   transport?: TransportRetryConfig;
+  http?: HttpRetryConfig;
 }
 
 export type EventType =
@@ -682,6 +682,8 @@ export interface SyncResult {
   orphanedEntries: number;
   orphanedFiles: number;
   removedFiles: number;
+  /** Entries whose recorded accounting was corrected to match the bytes on disk. */
+  repairedEntries: number;
 }
 
 export interface CacheEvent {
@@ -961,6 +963,37 @@ export interface MediaCacheConfig {
    * polling-based (foreground checks + background poll + BGTask sweep).
    */
   storagePressure?: StoragePressureConfig;
+  /**
+   * Index sync — reconciling the index against what is actually on disk.
+   * Omitted = a repair-only pass shortly after init. See {@link SyncConfig}.
+   */
+  sync?: SyncConfig;
+}
+
+/**
+ * Index sync — reconcile the metadata index against the files on disk.
+ *
+ * A pass repairs accounting drift (an entry whose recorded size no longer
+ * matches its bytes). Deleting anything — rows whose bytes have vanished,
+ * files no cache entry claims — is opt-in via `removeOrphanedFiles`, so the
+ * default-on startup pass can never lose data.
+ */
+export interface SyncConfig {
+  /**
+   * Reconcile shortly after init, off the calling thread. Default `true`.
+   * Deletes nothing unless `removeOrphanedFiles` is on.
+   */
+  onStartup?: boolean;
+  /** Reconcile on a timer as well. Default `false` (`true` if `intervalMs` is set). */
+  periodic?: boolean;
+  /** Timer period when `periodic`. Default 1 hour. */
+  intervalMs?: number;
+  /**
+   * Let the automatic passes delete: rows whose bytes are gone, and files no
+   * entry claims. Default `false` — a rolled-back app version or a writer this
+   * process cannot see would otherwise have its files swept away.
+   */
+  removeOrphanedFiles?: boolean;
 }
 
 /**
@@ -1226,6 +1259,16 @@ export interface NativeCreateConfig {
     aggressiveness: string;
     cooldownMs: number;
   } | null;
+  /**
+   * Index sync (canonical JSON shape). Never null, unlike the groups above:
+   * its defaults are "do something", so the resolved values always cross.
+   */
+  sync: {
+    onStartup: boolean;
+    periodic: boolean;
+    intervalMs: number;
+    removeOrphanedFiles: boolean;
+  };
 }
 
 /**
@@ -1308,7 +1351,11 @@ export interface NativeMediaCache {
   getEntry(instanceId: number, key: string): Promise<CacheEntry | null>;
   listChunks(instanceId: number, key: string): Promise<CacheEntry[]>;
   setEvictionGranularity(instanceId: number, key: string, granularity: string): Promise<void>;
-  sync(instanceId: number, removeOrphans: boolean): Promise<SyncResult>;
+  /**
+   * `removeOrphans` is three-state because the bridge cannot carry `undefined`:
+   * negative = "unspecified, use the configured policy", 0 = false, 1 = true.
+   */
+  sync(instanceId: number, removeOrphans: number): Promise<SyncResult>;
   cancelDownload(instanceId: number, key: string): Promise<void>;
   /**
    * Withdraw one caller's interest — the `requestId` its `get` carried — so the

@@ -453,15 +453,32 @@ export type SignedUrlResolver = (key: string) => Promise<SignedUrlResult> | Sign
 
 /** Cache synchronisation configuration. */
 export interface SyncConfig {
-  /** Master switch — false disables automatic sync. Manual cache.sync() still works. */
-  enabled?: boolean;
-  /** Run sync when cache initialises. Default: false. */
+  /**
+   * Reconcile the index against storage shortly after the cache initialises.
+   * Default: **true**. An index that over-reports its size is something the
+   * cache can fix by itself, and making every app opt in to that defeats the
+   * point. It costs one pass over the index per launch, off the critical path —
+   * `create()` does not wait for it, and it deletes nothing (see
+   * `removeOrphanedFiles`).
+   */
   onStartup?: boolean;
-  /** Enable periodic sync. Default: false. */
+  /** Also reconcile on a timer. Default: false. */
   periodic?: boolean;
-  /** Interval for periodic sync in ms. Default: 300000 (5 minutes). */
+  /** Interval for periodic sync in ms. Default: 3600000 (1 hour). */
   intervalMs?: number;
-  /** Remove files found on disk that have no index entry. Default: false. */
+  /**
+   * Let the automatic passes delete: files in storage that no index entry
+   * claims, and rows whose bytes are gone. Default: **false**, and deliberately
+   * not tied to `onStartup` — repairing records is safe and repeatable,
+   * deleting is neither. Two cases decide it. A version rollback: an older
+   * build cannot read newer index records, skips them, and every file they
+   * named then looks like an orphan. And concurrency: a row written just before
+   * its bytes land reads exactly like a row whose bytes are gone, so an
+   * automatic pass that pruned would race the app's own writes.
+   *
+   * Left off, an automatic pass only repairs accounting. A manual
+   * `sync({ removeOrphans: true })` does the lot, at a moment the app chose.
+   */
   removeOrphanedFiles?: boolean;
 }
 
@@ -806,20 +823,20 @@ export interface TransportRetryConfig {
  * per-request level (`CacheRequestOptions.retry`). Two fully independent
  * lanes, each with its own `enabled` switch and backoff curve:
  *
- * - **`http`** — the request completed with a retryable error status.
- *   Off by default (opt-in).
  * - **`transport`** — the request never completed (offline, DNS, reset).
  *   On by default, with wait-for-reconnect.
+ * - **`http`** — the request completed with a retryable error status.
+ *   Off by default (opt-in).
  *
  * Item-level fields merge per-lane, per-field onto cache-level defaults: a
  * per-request `{ http: { maxRetries: 5 } }` overrides only that field and
  * inherits everything else.
  */
 export interface RetryConfig {
-  /** HTTP lane — retryable error statuses. Default: disabled. */
-  http?: HttpRetryConfig;
   /** Transport lane — connectivity failures. Default: enabled. */
   transport?: TransportRetryConfig;
+  /** HTTP lane — retryable error statuses. Default: disabled. */
+  http?: HttpRetryConfig;
 }
 
 // ─── Range + composite request types (byte-range get, HLS/DASH) ──────────
@@ -2161,10 +2178,21 @@ export interface MediaCache {
   getEntrySync(key: string): CacheEntry | null;
 
   /**
-   * Synchronise the index with actual storage.
-   * Removes orphaned index entries and optionally orphaned files.
+   * Reconcile the index against storage: repair entries whose byte accounting
+   * has drifted, drop rows whose bytes are gone, and optionally reclaim files no
+   * row claims.
+   *
+   * Calling it yourself is stricter than the automatic pass, which only ever
+   * repairs unless `sync.removeOrphanedFiles` is on: here you have picked the
+   * moment, so a row with no payload is taken at face value and dropped.
+   *
+   * `removeOrphans` is three-state, the same shape as a TTL. Omit it and the
+   * cache's own `sync.removeOrphanedFiles` decides, which defaults to leaving
+   * files alone; pass a value to override that for this one call. Omitting it is
+   * not the same as passing `false` — an app that configured deletion still gets
+   * deletion from a bare `sync()`.
    */
-  sync(): Promise<SyncResult>;
+  sync(options?: { removeOrphans?: boolean }): Promise<SyncResult>;
 
   /** The default cache strategy. Video adapters inherit this unless overridden per-video. */
   readonly defaultStrategy: CacheStrategy;
@@ -2239,4 +2267,11 @@ export interface SyncResult {
   orphanedFiles: string[];
   /** Number of orphaned files removed (if removeOrphanedFiles was enabled). */
   removedOrphanedFiles: number;
+  /**
+   * Entries whose `cachedBytes` disagreed with what storage actually holds and
+   * were corrected. The quiet majority of a healthy sync's work: nothing is
+   * deleted, the accounting just stops lying — which is what keeps eviction
+   * budgeting honest.
+   */
+  repairedEntries: number;
 }

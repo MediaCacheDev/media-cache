@@ -105,7 +105,11 @@ export interface Spec extends TurboModule {
   getEntry(instanceId: number, key: string): Promise<Object | null>;
   listChunks(instanceId: number, key: string): Promise<Object[]>;
   setEvictionGranularity(instanceId: number, key: string, granularity: string): Promise<void>;
-  sync(instanceId: number, removeOrphans: boolean): Promise<Object>;
+  /**
+   * `removeOrphans` is three-state because codegen has no nullable boolean:
+   * negative = "unspecified, use the configured policy", 0 = false, 1 = true.
+   */
+  sync(instanceId: number, removeOrphans: number): Promise<Object>;
   cancelDownload(instanceId: number, key: string): Promise<void>;
   /**
    * Withdraw one caller's interest — the `requestId` its `get` carried — and stop

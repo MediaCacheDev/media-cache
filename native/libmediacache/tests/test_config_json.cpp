@@ -27,14 +27,53 @@ TEST(ConfigJson, WhitespaceIsNoOpSuccess) {
     EXPECT_EQ(cfg.evictionPolicy, nullptr);
 }
 
-TEST(ConfigJson, EmptyObjectSucceedsAndDefaultsEviction) {
+TEST(ConfigJson, EmptyObjectLeavesEverythingAlone) {
     MediaCacheConfig cfg;
     std::string err;
     EXPECT_TRUE(parseMediaCacheConfigJson("{}", cfg, &err));
     EXPECT_TRUE(err.empty());
-    // An empty object still runs the eviction path (bridges always set one).
+    // Absent is not the same as default. EvictionManager supplies Decay when
+    // nobody chose, so there is nothing to gain from choosing it here — and a
+    // great deal to lose, because this parser also runs over *partial*
+    // documents layered on a config the caller already filled in.
+    EXPECT_EQ(cfg.evictionPolicy, nullptr);
+}
+
+// The Apple SDK sends its index-tuning groups as a small document on top of a
+// struct that already carries the strategy, layout and eviction policy. Every
+// field this parser writes unconditionally is one the caller silently loses.
+TEST(ConfigJson, PartialDocumentDoesNotResetUnmentionedFields) {
+    MediaCacheConfig cfg;
+    cfg.defaultStrategy = CacheStrategy::NetworkFirst;
+    cfg.layout = StorageLayout::Hashed;
+    cfg.evictionPolicy = createEvictionPolicy(EvictionPolicyType::LRU);
+
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"sync":{"onStartup":false},"indexCoherence":{"shared":true}})", cfg,
+        nullptr));
+
+    EXPECT_EQ(cfg.defaultStrategy, CacheStrategy::NetworkFirst);
+    EXPECT_EQ(cfg.layout, StorageLayout::Hashed);
     ASSERT_NE(cfg.evictionPolicy, nullptr);
-    EXPECT_EQ(cfg.evictionPolicy->type(), "decay");
+    EXPECT_EQ(cfg.evictionPolicy->type(), "lru");
+    // And the group it did carry still applies.
+    EXPECT_FALSE(cfg.sync.onStartup);
+}
+
+TEST(ConfigJson, MentionedFieldsStillApply) {
+    MediaCacheConfig cfg;
+    cfg.defaultStrategy = CacheStrategy::NetworkFirst;
+    cfg.layout = StorageLayout::Hashed;
+    cfg.evictionPolicy = createEvictionPolicy(EvictionPolicyType::LRU);
+
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"defaultStrategy":0,"layout":"flat","evictionPolicy":{"type":"lfu"}})",
+        cfg, nullptr));
+
+    EXPECT_EQ(cfg.defaultStrategy, CacheStrategy::CacheFirst);
+    EXPECT_EQ(cfg.layout, StorageLayout::Flat);
+    ASSERT_NE(cfg.evictionPolicy, nullptr);
+    EXPECT_EQ(cfg.evictionPolicy->type(), "lfu");
 }
 
 TEST(ConfigJson, MalformedReturnsFalse) {

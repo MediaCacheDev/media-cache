@@ -1987,13 +1987,12 @@ const cache = createMediaCache({
     sweepIntervalHours: 12,
   },
 
-  // ── Index sync ──────────────────────────────────────────────────────
+  // ── Index sync (see §"sync()") ──────────────────────────────────────
   sync: {
-    enabled: true,                                     // master switch for automatic sync
-    onStartup: false,                                  // run sync() right after init
-    periodic: false,                                   // run sync() on a timer
-    intervalMs: 5 * 60 * 1000,
-    removeOrphanedFiles: false,                        // delete files on disk with no index entry
+    onStartup: true,                                   // reconcile shortly after init, off the calling thread
+    periodic: false,                                   // reconcile on a timer as well (implied by intervalMs)
+    intervalMs: 60 * 60 * 1000,
+    removeOrphanedFiles: false,                        // let automatic passes delete; off = they only repair
   },
 
   // ── Video ───────────────────────────────────────────────────────────
@@ -2143,6 +2142,14 @@ const backend = createNativeBackend({
   proactiveSweep: { enabled: false, targetPercent: 50, intervalHours: 24 },
   idleCacheDecay: { enabled: false, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
 
+  // ── Index sync (see §"sync()") ────────────────────────────────────
+  sync: {
+    onStartup: true,                                   // reconcile shortly after init, off the calling thread
+    periodic: false,                                   // reconcile on a timer as well (implied by intervalMs)
+    intervalMs: 60 * 60 * 1000,
+    removeOrphanedFiles: false,                        // let automatic passes delete; off = they only repair
+  },
+
   // ── Storage pressure (native-only; opt-in — see § Storage Pressure Eviction) ──
   storagePressure: {                                   // omit entirely to leave disabled
     enabled: false,                                    // default false — device-low-storage eviction
@@ -2286,6 +2293,14 @@ final cache = MediaCache(
       // sweepIntervalHours: 12,
     ),
 
+    // ── Index sync (see §"sync()") ──────────────────────────────────
+    sync: const SyncConfig(
+      onStartup: true,                                // reconcile shortly after init, off the calling thread
+      periodic: false,                                // reconcile on a timer as well (implied by intervalMs)
+      intervalMs: 3600000,                            // 1 hour
+      removeOrphanedFiles: false,                     // let automatic passes delete; off = they only repair
+    ),
+
     // ── Storage pressure (native-only; opt-in — see § Storage Pressure Eviction) ─
     storagePressure: null,                            // StoragePressureConfig(enabled: true, thresholdBytes: 1<<30, targetFreeBytes: 2<<30, minBudgetBytes: 10<<20, aggressiveness: 'moderate', cooldownMs: 60000)
 
@@ -2382,6 +2397,14 @@ const { cacheId } = await MediaCache.create({
     proactiveSweep: { enabled: false, targetPercent: 50, intervalHours: 24 },
     idleCacheDecay: { enabled: false, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
 
+    // ── Index sync (see §"sync()") ────────────────────────────────────
+    sync: {
+      onStartup: true,                                   // reconcile shortly after init, off the calling thread
+      periodic: false,                                   // reconcile on a timer as well (implied by intervalMs)
+      intervalMs: 60 * 60 * 1000,
+      removeOrphanedFiles: false,                        // let automatic passes delete; off = they only repair
+    },
+
     // ── Storage pressure (native-only; opt-in — see § Storage Pressure Eviction) ──
     storagePressure: {                                   // omit entirely to leave disabled
       enabled: false,                                    // default false — device-low-storage eviction
@@ -2450,7 +2473,9 @@ const { cacheId } = await MediaCache.create({
 ### Full configuration surface (iOS / Swift)
 
 The complete `CacheConfig` from `MediaCacheKit/Sources/MediaCacheKit/MediaCache.swift`,
-with every field at its default and annotated.
+with every field at its default and annotated. Swift requires arguments in
+declaration order, so that is the order used here and the block compiles as
+written — drop the lines you don't need, keep the rest in sequence.
 
 ```swift
 import MediaCacheKit
@@ -2459,29 +2484,24 @@ let cache = MediaCache(config: CacheConfig(
     // ── Identity & location ─────────────────────────────────────────
     basePath: nil,                                      // nil = ~/Library/Caches/MediaCache; pass a String to override
 
-    // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
-    layout: "mirror",                                   // "mirror" (default — slashes in cacheKey become folders) | "flat" | "hashed"
-    defaultNaming: "original",                          // "original" (default — URL/cacheKey basename) | "uuid" | "custom"
-
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes: 500_000_000,                          // bytes
     defaultStrategy: .cacheFirst,                       // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
     defaultTTL: nil,                                    // seconds; nil = server headers; 0 = expire immediately; >0 = explicit
-    staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch — nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
     maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3_600_000,
-
-    // ── Logging ─────────────────────────────────────────────────────
-    logLevel: .warn,                                    // .trace | .debug | .info | .warn (default) | .error | .silent
-    logger: nil,                                        // nil = os_log under "dev.mediacache"; or your own MediaCacheLogger
-    forwardTrace: false,                                // let trace records from the C++ core reach `logger` too
-    redactUrls: true,                                   // strip query strings and credentials from logged URLs
 
     // ── Event throttling (source-side coalescing — see §"Throttling events") ─
     downloadProgressIntervalMs: 100,                    // min ms between downloadProgress emits per key (0 = every HTTP chunk)
     downloadProgressMinBytes: 0,                        // min byte advance between downloadProgress emits (0 = disabled)
     cacheProgressIntervalMs: 100,                       // min ms between cacheProgress (streamed-write) emits per key
     cacheProgressMinBytes: 0,                           // min byte advance between cacheProgress emits (0 = disabled)
+
+    // ── Logging ─────────────────────────────────────────────────────
+    logLevel: .warn,                                    // .trace | .debug | .info | .warn (default) | .error | .silent
+    logger: nil,                                        // nil = os_log under "dev.mediacache"; or your own MediaCacheLogger
+    forwardTrace: false,                                // let trace records from the C++ core reach `logger` too
+    redactUrls: true,                                   // strip query strings and credentials from logged URLs
 
     // ── Retry policy (two independent lanes: transport + HTTP) ──────
     retry: RetryConfig(
@@ -2506,25 +2526,45 @@ let cache = MediaCache(config: CacheConfig(
         )
     ),
 
-    // ── Eviction ────────────────────────────────────────────────────
+    // ── Eviction & sweeps ───────────────────────────────────────────
     evictionPolicy: DecayEvictionPolicy(),              // also: LRUEvictionPolicy() / LFUEvictionPolicy() / native custom by name
-
-    // ── Sweeps ──────────────────────────────────────────────────────
     proactiveSweep: ProactiveSweepConfig(),             // .enabled = false by default; .targetPercent = 50; .intervalHours = 24
     idleCacheDecay: IdleCacheDecayConfig(),             // .enabled = false; .halfLifeDays = 7; .minBudgetBytes = 0; .sweepIntervalHours = 12
-    storagePressure: nil,                               // opt-in; StoragePressureConfig(enabled: true, thresholdBytes: 1 GiB, targetFreeBytes: 2 GiB, ...)
 
     // ── Video ───────────────────────────────────────────────────────
     videoChunking: VideoChunkingConfig(),               // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
+    videoPrefetch: VideoPrefetchConfig(),               // .downloadMode = .progressive; .prefetchBytes / .prefetchSeconds / .fetchAheadSeconds = 0 (per-session options win)
 
-    // ── Behaviour flags ─────────────────────────────────────────────
+    // ── Keys, layout & behaviour flags (see §"Storage Layout & Filenaming") ─
     includeQueryString: true,
+    layout: "mirror",                                   // "mirror" (default — slashes in cacheKey become folders) | "flat" | "hashed"
+    defaultNaming: "original",                          // "original" (default — URL/cacheKey basename) | "uuid" | "custom"
     ignoreServerHeaders: false,
-    cookies: true,                                     // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
+    cookies: true,                                      // app's cookie store attached to cache requests (iOS HTTPCookieStorage)
+    staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch — nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl: nil,                              // @Sendable (String) async throws -> SignedUrlResult
-    plugins: []                                         // [NativeCustomCachePlugin(name: "my-encrypt", config: ["key": 42])]
+    plugins: [],                                        // [NativeCustomCachePlugin(name: "my-encrypt", config: ["key": 42])]
+
+    // ── Pluggable backends (see §"The Metadata Index") ──────────────
+    storageAdapterType: nil,                            // nil = filesystem store; "sqlite", or a name your C++ registered
+    storageAdapterConfig: nil,                          // scalar params for that factory — basePath is injected for you
+    indexAdapterType: nil,                              // nil = filesystem index; "sqlite", or a registered name
+    indexAdapterConfig: nil,
+    indexPersistence: nil,                              // IndexPersistenceConfig(mode: "auto", debounceMs: 100, maxDelayMs: 1000, maxBatch: 256)
+    indexCoherence: nil,                                // IndexCoherenceConfig(shared: true, readThrough: true, staleMs: 0) — cross-realm sharing
+
+    // ── Storage pressure (opt-in — see § Storage Pressure Eviction) ──
+    storagePressure: nil,                               // StoragePressureConfig(enabled: true, thresholdBytes: 1 GiB, targetFreeBytes: 2 GiB, ...)
+
+    // ── Index sync (see §"sync()") ──────────────────────────────────
+    sync: SyncConfig(
+        onStartup: true,                                // reconcile shortly after init, off the calling thread
+        periodic: false,                                // reconcile on a timer as well (implied by intervalMs)
+        intervalMs: 3_600_000,
+        removeOrphanedFiles: false                      // let automatic passes delete; off = they only repair
+    )
 ))
 ```
 
@@ -2595,6 +2635,14 @@ val cache = MediaCache(CacheConfig(
     proactiveSweep = ProactiveSweepConfig(),            // .enabled = false; .targetPercent = 50; .intervalHours = 24
     idleCacheDecay = IdleCacheDecayConfig(),            // .enabled = false; .halfLifeDays = 7; .minBudgetBytes = 0; .sweepIntervalHours = 12
     storagePressure = StoragePressureConfig(),          // .enabled = false; opt-in device-low-storage eviction (see § Storage Pressure Eviction)
+
+    // ── Index sync (see §"sync()") ──────────────────────────────────
+    sync = SyncConfig(
+        onStartup = true,                               // reconcile shortly after init, off the calling thread
+        periodic = false,                               // reconcile on a timer as well (implied by intervalMs)
+        intervalMs = 3_600_000L,
+        removeOrphanedFiles = false,                    // let automatic passes delete; off = they only repair
+    ),
 
     // ── Video ───────────────────────────────────────────────────────
     videoChunking = VideoChunkingConfig(),              // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
@@ -8346,24 +8394,97 @@ never for composite videos or backends whose bytes it can't cheaply verify, so i
 
 <!-- docs:/platforms -->
 
-### `sync()` — orphan reconciliation
+### `sync()` — keeping the index and the disk in agreement
 
-`cache.sync()` reconciles the index against disk. The native engine is:
+The index says what the cache believes it has; the disk is what it actually
+has. They drift — the OS purges a cache directory, a process dies mid-write, a
+previous version of your app wrote files this one doesn't recognise. Sync walks
+both and reconciles them.
+
+Every platform runs one pass shortly after init, and it **repairs without
+deleting**: an entry whose recorded size no longer matches its bytes is
+corrected, and nothing else is touched. That default is deliberate. A pass that
+deletes on the way up would, on the one launch where something else is wrong —
+a rolled-back app version, an extension writing to the same directory — throw
+away files the app could still have used.
+
+You get deletion by asking for it, in either of two ways:
+
+- `sync: { removeOrphanedFiles: true }` lets the automatic passes delete as
+  well as repair.
+- `cache.sync()` called by hand is stricter than an automatic pass regardless:
+  it drops rows whose bytes are gone, because you asked the index to reflect
+  reality. Pass `{ removeOrphans: true }` to have it delete unclaimed files too;
+  omit it and it inherits `sync.removeOrphanedFiles`.
+
+The result reports `repairedEntries`, `orphanedEntries`, `orphanedFiles` and
+`removedFiles`, and the pass emits `cacheSyncOrphaned` per orphan plus
+`cacheSyncCompleted` when it finishes.
+
+<!-- docs:tabs fences -->
+
+```typescript
+// Vanilla JS / TypeScript
+const r = await cache.sync()                      // inherits sync.removeOrphanedFiles
+await cache.sync({ removeOrphans: true })         // …or force deletion for this call
+console.log(r.repairedEntries, r.orphanedEntries, r.orphanedFiles, r.removedFiles)
+```
+
+```typescript
+// React Native
+const r = await cache.sync()                      // inherits sync.removeOrphanedFiles
+await cache.sync({ removeOrphans: true })
+```
+
+```typescript
+// Ionic / Capacitor
+const r = await MediaCache.sync({ cacheId })      // inherits sync.removeOrphanedFiles
+await MediaCache.sync({ cacheId, removeOrphans: true })
+```
+
+```dart
+// Flutter
+final r = await cache.sync();                     // inherits sync.removeOrphanedFiles
+await cache.sync(removeOrphans: true);
+```
+
+```swift
+// iOS / Swift
+let r = cache.sync()                              // inherits sync.removeOrphanedFiles
+_ = cache.sync(removeOrphans: true)
+```
+
+```kotlin
+// Android / Kotlin
+val r = cache.sync()                              // inherits sync.removeOrphanedFiles
+cache.sync(removeOrphans = true)
+```
+
+```cpp
+// C++ / desktop
+auto r = cache.sync();                            // std::nullopt — inherits config.sync.removeOrphanedFiles
+cache.sync(true);
+
+// C API — three-state: <0 inherit, 0 force off, 1 force on
+mc_sync_result_t cr = mc_sync(cache, -1);
+```
+
+<!-- docs:/tabs -->
+
+Three details keep it from being destructive by accident:
 
 - **Composite/range-aware** — HLS/DASH/streamed videos are verified against their
   RangeStore coverage, not a single blob at `entry.key`, so a valid multi-file
   video is never mistaken for an orphan.
 - **Restart-safe** — coverage is hydrated before judging, so a freshly-restarted
   process doesn't false-positive valid entries.
-- **Truthful about size** — `cachedBytes` is repaired from disk-measured bytes.
-- **Precise about orphan GC** — with `removeOrphanedFiles`, the Hashed storage
-  layout reclaims data directories owned by no live entry (even non-empty ones);
-  other layouts fall back to a conservative empty-dir sweep.
+- **Blind to in-flight writes** — automatic passes skip keys with a download in
+  flight, which between the row landing and the bytes landing are
+  indistinguishable from dead ones.
 
-Drive it automatically via the [`sync` config](#configuration)
-(`onStartup`, `periodic` + `intervalMs`, `removeOrphanedFiles`) — both wired
-natively — or call `cache.sync()` on demand. It emits `cacheSyncOrphaned` per orphan and
-`cacheSyncCompleted` when done.
+Set `periodic: true` (or just an `intervalMs`) to reconcile on a timer as well.
+On native the startup pass runs on its own thread, so a large cache doesn't
+delay your first frame.
 
 ---
 
@@ -12476,6 +12597,8 @@ If you write your own `PlatformHttp`, disable that client's response cache — s
 | `evictionPolicy` | Yes (LRU/LFU/Decay) | Yes | Yes | Yes | Yes | Yes | Yes |
 | `proactiveSweep` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `idleCacheDecay` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `sync` (index/disk reconciliation) | Yes (`SyncConfig`) | Yes (`MediaCacheConfig::sync` / `mc_config_t.sync_*`) | Yes (`SyncConfig`) | Yes (`SyncConfig`) | Yes (`sync` config group) | Yes (`SyncConfig`) | Yes (`sync` config group) |
+| `sync(removeOrphans?)` | Yes (`{ removeOrphans }`) | Yes (`std::optional<bool>` / three-state int) | Yes (`Bool?`) | Yes (`Boolean?`) | Yes (`{ removeOrphans }`) | Yes (`{removeOrphans}`) | Yes (`{ removeOrphans }`) |
 | `storagePressure` (device-low-storage eviction) | No (native-only; browsers own origin storage) | Yes (`checkStoragePressure` + provider) | Yes (foreground check + BGTask + poll) | Yes (broadcast receiver + WorkManager + poll) | Yes (config + `checkStoragePressure`) | Yes (config + `checkStoragePressure`) | Yes (native; web resolves 0) |
 | `pin()` / `unpin()` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `getEntry(key)` | Yes | Yes (`mc_get_entry`) | Yes (`getEntry(for:)`) | Yes (`getEntryJSON`) | Yes (NM `getEntry`) | Yes (FFI + method channel) | Yes |

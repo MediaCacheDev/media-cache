@@ -366,9 +366,12 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(json)
                 }
                 "sync" -> {
+                    // Absent stays absent: negative tells the core to use the
+                    // cache's own removeOrphanedFiles rather than guessing here.
+                    val removeOrphans = call.argument<Boolean>("removeOrphans")
                     val json = NativeBridge.syncCache(
                         call.long("cachePtr"),
-                        call.argument<Boolean>("removeOrphans") ?: true
+                        removeOrphans?.let { if (it) 1 else 0 } ?: -1
                     )
                     result.success(json)
                 }

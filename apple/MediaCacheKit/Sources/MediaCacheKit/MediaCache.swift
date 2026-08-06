@@ -144,20 +144,20 @@ public struct TransportRetryConfig: Sendable, Codable, Equatable {
 ///
 /// The lanes are fully independent — each has its own `enabled` switch,
 /// retry cap, and backoff curve:
-/// - ``http`` — retryable HTTP error statuses (5xx / 408 / 429).
-///   **Off by default.**
 /// - ``transport`` — connectivity failures (offline / DNS / timeout) with
 ///   optional wait-for-online. **On by default.**
+/// - ``http`` — retryable HTTP error statuses (5xx / 408 / 429).
+///   **Off by default.**
 ///
 /// Item-level overrides are sparse-merged per lane on top of the cache-level
 /// policy: any field you leave `nil` inherits from the cache default.
 public struct RetryConfig: Sendable, Codable, Equatable {
-    public var http: HttpRetryConfig?
     public var transport: TransportRetryConfig?
+    public var http: HttpRetryConfig?
 
-    public init(http: HttpRetryConfig? = nil, transport: TransportRetryConfig? = nil) {
-        self.http = http
+    public init(transport: TransportRetryConfig? = nil, http: HttpRetryConfig? = nil) {
         self.transport = transport
+        self.http = http
     }
 
     /// Serialises the retry config to the JSON shape expected by the C core.
@@ -165,6 +165,19 @@ public struct RetryConfig: Sendable, Codable, Equatable {
     /// on top of the cache-level defaults.
     internal func toJsonString() -> String? {
         var obj: [String: Any] = [:]
+
+        if let transport {
+            var lane: [String: Any] = [:]
+            if let v = transport.enabled { lane["enabled"] = v }
+            if let v = transport.maxRetries { lane["maxRetries"] = v }
+            if let v = transport.waitForReconnect { lane["waitForReconnect"] = v }
+            if let v = transport.reconnectWaitMs { lane["reconnectWaitMs"] = v }
+            if let v = transport.backoff { lane["backoff"] = v.rawValue }
+            if let v = transport.backoffDelayMs { lane["backoffDelayMs"] = v }
+            if let v = transport.maxBackoffDelayMs { lane["maxBackoffDelayMs"] = v }
+            if let v = transport.backoffJitter { lane["backoffJitter"] = v }
+            if !lane.isEmpty { obj["transport"] = lane }
+        }
 
         if let http {
             var lane: [String: Any] = [:]
@@ -186,19 +199,6 @@ public struct RetryConfig: Sendable, Codable, Equatable {
                 lane["perStatusCode"] = dict
             }
             if !lane.isEmpty { obj["http"] = lane }
-        }
-
-        if let transport {
-            var lane: [String: Any] = [:]
-            if let v = transport.enabled { lane["enabled"] = v }
-            if let v = transport.maxRetries { lane["maxRetries"] = v }
-            if let v = transport.waitForReconnect { lane["waitForReconnect"] = v }
-            if let v = transport.reconnectWaitMs { lane["reconnectWaitMs"] = v }
-            if let v = transport.backoff { lane["backoff"] = v.rawValue }
-            if let v = transport.backoffDelayMs { lane["backoffDelayMs"] = v }
-            if let v = transport.maxBackoffDelayMs { lane["maxBackoffDelayMs"] = v }
-            if let v = transport.backoffJitter { lane["backoffJitter"] = v }
-            if !lane.isEmpty { obj["transport"] = lane }
         }
 
         guard !obj.isEmpty else { return nil }
@@ -242,6 +242,47 @@ public struct ProactiveSweepConfig: Sendable {
         self.enabled = enabled
         self.targetPercent = targetPercent
         self.intervalHours = intervalHours
+    }
+}
+
+/// Reconciling the index against what is actually on disk.
+///
+/// The cache does this once shortly after it opens, because an index that
+/// over-reports its size makes eviction budget against bytes that are not there,
+/// and that is something it can fix by itself. The pass runs off the critical
+/// path — ``MediaCache/init(config:)`` does not wait for it — and by default it
+/// only *repairs* accounting. Deleting is opt-in, see ``removeOrphanedFiles``.
+public struct SyncConfig: Sendable {
+    /// Reconcile shortly after the cache opens. On by default.
+    public let onStartup: Bool
+    /// Also reconcile on a timer. Off by default; one pass per launch is
+    /// usually truthful enough, and a repeating timer is a background-work
+    /// decision an app should make knowingly.
+    public let periodic: Bool
+    /// How often ``periodic`` runs.
+    public let intervalMs: Int64
+    /// Let the automatic passes delete: files on disk that no index entry
+    /// claims, and rows whose bytes are gone. Off by default, and deliberately
+    /// separate from ``onStartup`` — repairing records is safe and repeatable,
+    /// deleting is neither.
+    ///
+    /// Two cases decide it. A version rollback: an older build cannot read
+    /// newer index records, skips them, and every file they named then looks
+    /// unowned. And concurrency: a row written just before its bytes land reads
+    /// exactly like a row whose bytes are gone, so an automatic pass that pruned
+    /// would race the app's own writes.
+    ///
+    /// Left off, the automatic passes only repair accounting. A manual
+    /// ``MediaCache/sync(removeOrphans:)`` with `true` does the lot, at a moment
+    /// the app chose.
+    public let removeOrphanedFiles: Bool
+
+    public init(onStartup: Bool = true, periodic: Bool = false,
+                intervalMs: Int64 = 3_600_000, removeOrphanedFiles: Bool = false) {
+        self.onStartup = onStartup
+        self.periodic = periodic
+        self.intervalMs = intervalMs
+        self.removeOrphanedFiles = removeOrphanedFiles
     }
 }
 
@@ -465,6 +506,9 @@ public struct CacheConfig: @unchecked Sendable {
     /// `volumeAvailableCapacityForImportantUsage` probe for the native
     /// background poll. Mirrors the Kotlin/C++ `storagePressure` group.
     public let storagePressure: StoragePressureConfig?
+    /// Reconciling the index against the disk. Defaults reconcile once per
+    /// launch and delete nothing; see ``SyncConfig``.
+    public let sync: SyncConfig
 
     public init(
         basePath: String? = nil,
@@ -501,7 +545,8 @@ public struct CacheConfig: @unchecked Sendable {
         indexAdapterConfig: [String: Any]? = nil,
         indexPersistence: IndexPersistenceConfig? = nil,
         indexCoherence: IndexCoherenceConfig? = nil,
-        storagePressure: StoragePressureConfig? = nil
+        storagePressure: StoragePressureConfig? = nil,
+        sync: SyncConfig = SyncConfig()
     ) {
         if let basePath {
             self.basePath = basePath
@@ -543,6 +588,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.indexPersistence = indexPersistence
         self.indexCoherence = indexCoherence
         self.storagePressure = storagePressure
+        self.sync = sync
     }
 }
 
@@ -1336,6 +1382,15 @@ public final class MediaCache: @unchecked Sendable {
                 "cooldownMs": sp.cooldownMs,
             ]
         }
+        // Always sent, not gated on being non-default: the C ABI struct carries
+        // its own idea of the sync defaults, and this doc is parsed after it, so
+        // omitting the group would let the two disagree silently.
+        indexTuning["sync"] = [
+            "onStartup": config.sync.onStartup,
+            "periodic": config.sync.periodic,
+            "intervalMs": config.sync.intervalMs,
+            "removeOrphanedFiles": config.sync.removeOrphanedFiles,
+        ]
         var indexTuningJson: String?
         if !indexTuning.isEmpty {
             indexTuningJson = (try? JSONSerialization.data(withJSONObject: indexTuning))
@@ -1838,9 +1893,19 @@ public final class MediaCache: @unchecked Sendable {
 
     // MARK: Sync
 
+    /// Reconcile the index against the disk, on the calling thread.
+    ///
+    /// Stricter than the automatic pass the cache runs at launch, which only
+    /// repairs accounting: here the caller has picked the moment, so a row whose
+    /// bytes are gone is taken at face value and dropped.
+    ///
+    /// - Parameter removeOrphans: whether to also reclaim files no index entry
+    ///   claims. `nil` (the default) inherits ``SyncConfig/removeOrphanedFiles``,
+    ///   which is not the same as `false` — an app that configured deletion
+    ///   still gets it from a bare `sync()`.
     @discardableResult
-    public func sync(removeOrphans: Bool = true) -> SyncResult {
-        let r = native.sync(removeOrphans)
+    public func sync(removeOrphans: Bool? = nil) -> SyncResult {
+        let r = native.sync(removeOrphans.map { NSNumber(value: $0) })
         return SyncResult(
             orphanedEntries: Int(r.orphanedEntries),
             orphanedFiles: Int(r.orphanedFiles),

@@ -43,6 +43,10 @@ describe("createMediaCache", () => {
       storage,
       request: fetcher,
       name: "__fixture__",
+      // The fixture starts empty, so the automatic startup pass has nothing to
+      // reconcile — but it still emits a completed event, which the sync tests
+      // below count. Off, so each test sees only the passes it asked for.
+      sync: { onStartup: false },
     });
   });
 

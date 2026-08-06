@@ -1120,8 +1120,10 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     return [[MCCacheEntryObj alloc] initWith:*opt cache:_cache];
 }
 
-- (MCSyncResult *)sync:(BOOL)removeOrphans {
-    auto r = _cache->sync(removeOrphans);
+- (MCSyncResult *)sync:(nullable NSNumber *)removeOrphans {
+    std::optional<bool> ro;
+    if (removeOrphans != nil) ro = removeOrphans.boolValue;
+    auto r = _cache->sync(ro);
     return [[MCSyncResult alloc] initWithOrphanedEntries:(int)r.orphanedEntries.size()
                                           orphanedFiles:(int)r.orphanedFiles.size()
                                            removedFiles:r.removedOrphanedFiles

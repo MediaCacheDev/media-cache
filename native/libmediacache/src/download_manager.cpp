@@ -1,4 +1,5 @@
 #include "mediacache/download_manager.h"
+#include <algorithm>
 #include <sstream>
 #include <atomic>
 #include <chrono>
@@ -1093,6 +1094,19 @@ bool DownloadManager::isKeyInFlight(const std::string& key) const {
         if (entry.baseKey == key) return true;
     }
     return false;
+}
+
+std::vector<std::string> DownloadManager::inFlightKeys() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::string> keys;
+    keys.reserve(inFlight_.size());
+    for (const auto& [ifKey, entry] : inFlight_) {
+        // One base key can have several ranges in flight at once.
+        if (std::find(keys.begin(), keys.end(), entry.baseKey) == keys.end()) {
+            keys.push_back(entry.baseKey);
+        }
+    }
+    return keys;
 }
 
 void DownloadManager::setRetryCallback(std::function<void()> cb) {

@@ -148,16 +148,16 @@ data class TransportRetryConfig(
  *
  * The lanes are fully independent — each has its own `enabled` switch, retry
  * cap, and backoff curve:
- * - [http] — retryable HTTP error statuses (5xx / 408 / 429). **Off by default.**
  * - [transport] — connectivity failures (offline / DNS / timeout) with optional
  *   wait-for-online. **On by default.**
+ * - [http] — retryable HTTP error statuses (5xx / 408 / 429). **Off by default.**
  *
  * `null` fields inherit from the cache-level default via per-lane sparse merge
  * in the native layer.
  */
 data class RetryConfig(
-    val http: HttpRetryConfig? = null,
     val transport: TransportRetryConfig? = null,
+    val http: HttpRetryConfig? = null,
 ) {
     /**
      * Serialises this config to the JSON shape expected by the native layer.
@@ -165,6 +165,18 @@ data class RetryConfig(
      */
     internal fun toJsonString(): String? {
         val obj = JSONObject()
+        transport?.let { t ->
+            val lane = JSONObject()
+            t.enabled?.let { lane.put("enabled", it) }
+            t.maxRetries?.let { lane.put("maxRetries", it) }
+            t.waitForReconnect?.let { lane.put("waitForReconnect", it) }
+            t.reconnectWaitMs?.let { lane.put("reconnectWaitMs", it) }
+            t.backoff?.let { lane.put("backoff", it.jsonValue) }
+            t.backoffDelayMs?.let { lane.put("backoffDelayMs", it) }
+            t.maxBackoffDelayMs?.let { lane.put("maxBackoffDelayMs", it) }
+            t.backoffJitter?.let { lane.put("backoffJitter", it) }
+            if (lane.length() > 0) obj.put("transport", lane)
+        }
         http?.let { h ->
             val lane = JSONObject()
             h.enabled?.let { lane.put("enabled", it) }
@@ -185,18 +197,6 @@ data class RetryConfig(
                 lane.put("perStatusCode", nested)
             }
             if (lane.length() > 0) obj.put("http", lane)
-        }
-        transport?.let { t ->
-            val lane = JSONObject()
-            t.enabled?.let { lane.put("enabled", it) }
-            t.maxRetries?.let { lane.put("maxRetries", it) }
-            t.waitForReconnect?.let { lane.put("waitForReconnect", it) }
-            t.reconnectWaitMs?.let { lane.put("reconnectWaitMs", it) }
-            t.backoff?.let { lane.put("backoff", it.jsonValue) }
-            t.backoffDelayMs?.let { lane.put("backoffDelayMs", it) }
-            t.maxBackoffDelayMs?.let { lane.put("maxBackoffDelayMs", it) }
-            t.backoffJitter?.let { lane.put("backoffJitter", it) }
-            if (lane.length() > 0) obj.put("transport", lane)
         }
         return if (obj.length() == 0) null else obj.toString()
     }
@@ -224,6 +224,21 @@ data class RetryConfig(
                 val s = optString(key)
                 return RetryBackoff.values().firstOrNull { it.jsonValue == s }
             }
+
+            val transport: TransportRetryConfig? =
+                if (obj.has("transport") && !obj.isNull("transport")) {
+                    val lane = obj.getJSONObject("transport")
+                    TransportRetryConfig(
+                        enabled = lane.optBoolOrNull("enabled"),
+                        maxRetries = lane.optIntOrNull("maxRetries"),
+                        waitForReconnect = lane.optBoolOrNull("waitForReconnect"),
+                        reconnectWaitMs = lane.optLongOrNull("reconnectWaitMs"),
+                        backoff = lane.optBackoffOrNull("backoff"),
+                        backoffDelayMs = lane.optLongOrNull("backoffDelayMs"),
+                        maxBackoffDelayMs = lane.optLongOrNull("maxBackoffDelayMs"),
+                        backoffJitter = lane.optDoubleOrNull("backoffJitter"),
+                    )
+                } else null
 
             val http: HttpRetryConfig? =
                 if (obj.has("http") && !obj.isNull("http")) {
@@ -256,23 +271,8 @@ data class RetryConfig(
                     )
                 } else null
 
-            val transport: TransportRetryConfig? =
-                if (obj.has("transport") && !obj.isNull("transport")) {
-                    val lane = obj.getJSONObject("transport")
-                    TransportRetryConfig(
-                        enabled = lane.optBoolOrNull("enabled"),
-                        maxRetries = lane.optIntOrNull("maxRetries"),
-                        waitForReconnect = lane.optBoolOrNull("waitForReconnect"),
-                        reconnectWaitMs = lane.optLongOrNull("reconnectWaitMs"),
-                        backoff = lane.optBackoffOrNull("backoff"),
-                        backoffDelayMs = lane.optLongOrNull("backoffDelayMs"),
-                        maxBackoffDelayMs = lane.optLongOrNull("maxBackoffDelayMs"),
-                        backoffJitter = lane.optDoubleOrNull("backoffJitter"),
-                    )
-                } else null
-
-            if (http == null && transport == null) return null
-            return RetryConfig(http = http, transport = transport)
+            if (transport == null && http == null) return null
+            return RetryConfig(transport = transport, http = http)
         }
     }
 }
@@ -337,6 +337,44 @@ data class IdleCacheDecayConfig(
     val halfLifeDays: Double = 7.0,
     val minBudgetBytes: Long = 0,
     val sweepIntervalHours: Double = 12.0,
+)
+
+/**
+ * Reconciling the index against what is actually on disk.
+ *
+ * The cache does this once shortly after it opens, because an index that
+ * over-reports its size makes eviction budget against bytes that are not there,
+ * and that is something it can fix by itself. The pass runs off the critical
+ * path — building a [MediaCache] does not wait for it — and by default it only
+ * *repairs* accounting. Deleting is opt-in, see [removeOrphanedFiles].
+ */
+data class SyncConfig(
+    /** Reconcile shortly after the cache opens. */
+    val onStartup: Boolean = true,
+    /**
+     * Also reconcile on a timer. One pass per launch is usually truthful
+     * enough, and a repeating timer is a background-work decision an app
+     * should make knowingly.
+     */
+    val periodic: Boolean = false,
+    /** How often [periodic] runs. */
+    val intervalMs: Long = 3_600_000,
+    /**
+     * Let the automatic passes delete: files on disk that no index entry
+     * claims, and rows whose bytes are gone. Deliberately separate from
+     * [onStartup] — repairing records is safe and repeatable, deleting is
+     * neither.
+     *
+     * Two cases decide it. A version rollback: an older build cannot read newer
+     * index records, skips them, and every file they named then looks unowned.
+     * And concurrency: a row written just before its bytes land reads exactly
+     * like a row whose bytes are gone, so an automatic pass that pruned would
+     * race the app's own writes.
+     *
+     * Left off, the automatic passes only repair accounting. A manual
+     * `sync(removeOrphans = true)` does the lot, at a moment the app chose.
+     */
+    val removeOrphanedFiles: Boolean = false,
 )
 
 /**
@@ -505,6 +543,11 @@ data class CacheConfig(
     val idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
     /** Opt-in storage-pressure eviction. Disabled by default. */
     val storagePressure: StoragePressureConfig = StoragePressureConfig(),
+    /**
+     * Reconciling the index against the disk. Defaults reconcile once per
+     * launch and delete nothing; see [SyncConfig].
+     */
+    val sync: SyncConfig = SyncConfig(),
     val videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
     /**
      * Cache-level default streaming behaviour for video sessions. A per-session
@@ -1597,9 +1640,22 @@ class MediaCache private constructor(nativePtr: Long) {
         return NativeBridge.isComplete(nativePtr, key, totalSize)
     }
 
-    fun sync(removeOrphans: Boolean = true): SyncResult {
+    /**
+     * Reconcile the index against the disk, on the calling thread.
+     *
+     * Stricter than the automatic pass the cache runs at launch, which only
+     * repairs accounting: here the caller has picked the moment, so a row whose
+     * bytes are gone is taken at face value and dropped.
+     *
+     * @param removeOrphans whether to also reclaim files no index entry claims.
+     *   `null` (the default) inherits [SyncConfig.removeOrphanedFiles], which is
+     *   not the same as `false` — an app that configured deletion still gets it
+     *   from a bare `sync()`.
+     */
+    fun sync(removeOrphans: Boolean? = null): SyncResult {
         checkNotDestroyed()
-        val json = JSONObject(NativeBridge.syncCache(nativePtr, removeOrphans))
+        val arg = removeOrphans?.let { if (it) 1 else 0 } ?: -1
+        val json = JSONObject(NativeBridge.syncCache(nativePtr, arg))
         return SyncResult(
             orphanedEntries = json.optInt("orphanedEntries", 0),
             orphanedFiles = json.optInt("orphanedFiles", 0),
@@ -2676,6 +2732,15 @@ class MediaCache private constructor(nativePtr: Long) {
                         put("staleMs", c.staleMs)
                     })
                 }
+                // Always sent, unlike the opt-in groups above: `onStartup`
+                // defaults to on, so an omitted group would be indistinguishable
+                // from a host that turned it off.
+                put("sync", JSONObject().apply {
+                    put("onStartup", config.sync.onStartup)
+                    put("periodic", config.sync.periodic)
+                    put("intervalMs", config.sync.intervalMs)
+                    put("removeOrphanedFiles", config.sync.removeOrphanedFiles)
+                })
             }
 
             // Null here is meaningful: it tells the core to write to logcat

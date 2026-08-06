@@ -396,15 +396,17 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
 
     sync_ = std::make_unique<CacheSyncEngine>(*index_, *store_, *events_);
     sync_->setLog(log_);
-    // Wire the previously-dead SyncConfig (design §9.7): reconcile once on
-    // startup and/or on a periodic timer, mirroring the web `sync` config. The
-    // destructor calls stopPeriodicSync().
-    if (config.sync.onStartup) {
-        sync_->sync(config.sync.removeOrphanedFiles);
-    }
-    if (config.sync.periodic && config.sync.intervalMs > 0) {
-        sync_->startPeriodicSync(config.sync.intervalMs);
-    }
+    // Phase 2 must not reclaim a directory a download is still filling. It can
+    // only ask that of the DownloadManager, which is why this is a callback rather
+    // than a constructor argument: the sync engine knows the index and the store,
+    // not the queue. `downloads_` brackets `sync_` on both ends — constructed
+    // above, and stopped below only after the sync worker has been joined.
+    sync_->setInFlightKeysProvider(
+        [this]() { return downloads_ ? downloads_->inFlightKeys() : std::vector<std::string>{}; });
+    // Reconcile once on startup (on by default) and/or on a timer, on a worker
+    // this call does not wait for: Phase 1 is one disk probe per index row, and
+    // this constructor is usually the host's main thread. The destructor joins it.
+    sync_->start(config.sync);
 
     hls_ = std::make_unique<HlsManager>();
     dash_ = std::make_unique<DashManager>();
@@ -561,7 +563,10 @@ MediaCache::~MediaCache() {
         warmCv_.wait(lk, [this] { return inflightPrefetchWarms_ == 0; });
     }
     eviction_->stopBackgroundCleanup();
-    sync_->stopPeriodicSync();
+    // Before `downloads_->stop()`, because the sync worker's Phase 2 guard calls
+    // into it, and after the operation barriers, because a startup pass may still
+    // be walking the index.
+    sync_->stop();
     downloads_->stop();
     index_->persist();
 
@@ -1085,8 +1090,16 @@ void MediaCache::resetMetrics() {
     metrics_->reset();
 }
 
-SyncResult MediaCache::sync(bool removeOrphans) {
-    return sync_->sync(removeOrphans);
+SyncResult MediaCache::sync(std::optional<bool> removeOrphans) {
+    // OpGuard, unlike before: this used to be the one public operation the
+    // teardown barrier did not wait for, which was survivable only while every
+    // caller was the host's own thread (`docs/sync-redesign.md` §4.3).
+    OpGuard _op(*this);
+    return sync_->sync(removeOrphans.value_or(config_.sync.removeOrphanedFiles));
+}
+
+bool MediaCache::waitForStartupSync(int64_t timeoutMs) {
+    return sync_->waitForStartupSync(timeoutMs);
 }
 
 // --- Events ---

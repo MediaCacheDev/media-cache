@@ -189,6 +189,16 @@ final class RetryConfigJsonTests: XCTestCase {
 
     func testToJsonStringSerialisesEveryField() throws {
         let rc = RetryConfig(
+            transport: TransportRetryConfig(
+                enabled: true,
+                maxRetries: 2,
+                waitForReconnect: true,
+                reconnectWaitMs: -1,
+                backoff: .linear,
+                backoffDelayMs: 250,
+                maxBackoffDelayMs: 10_000,
+                backoffJitter: 0.1
+            ),
             http: HttpRetryConfig(
                 enabled: true,
                 maxRetries: 4,
@@ -200,16 +210,6 @@ final class RetryConfigJsonTests: XCTestCase {
                     429: StatusCodeRetryConfig(retry: true, backoffMs: 500, maxRetries: 3),
                     500: StatusCodeRetryConfig(retry: false),
                 ]
-            ),
-            transport: TransportRetryConfig(
-                enabled: true,
-                maxRetries: 2,
-                waitForReconnect: true,
-                reconnectWaitMs: -1,
-                backoff: .linear,
-                backoffDelayMs: 250,
-                maxBackoffDelayMs: 10_000,
-                backoffJitter: 0.1
             )
         )
         let s = try XCTUnwrap(rc.toJsonString())
@@ -249,8 +249,8 @@ final class RetryConfigJsonTests: XCTestCase {
     func testToJsonStringReturnsNilForEmptyConfig() {
         XCTAssertNil(RetryConfig().toJsonString())
         // Empty lane objects serialise to nothing either.
-        XCTAssertNil(RetryConfig(http: HttpRetryConfig(),
-                                 transport: TransportRetryConfig()).toJsonString())
+        XCTAssertNil(RetryConfig(transport: TransportRetryConfig(),
+                                 http: HttpRetryConfig()).toJsonString())
     }
 }
 

@@ -487,6 +487,8 @@ final class McSyncResult extends Struct {
   external int orphanedFiles;
   @Int32()
   external int removedFiles;
+  @Int32()
+  external int repairedEntries;
 }
 
 typedef McSyncNative = McSyncResult Function(

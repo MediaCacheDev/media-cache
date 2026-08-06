@@ -1371,9 +1371,12 @@ Java_dev_mediacache_NativeBridge_invalidateByTag(JNIEnv* env, jobject, jlong ptr
 }
 
 JNIEXPORT jstring JNICALL
-Java_dev_mediacache_NativeBridge_syncCache(JNIEnv* env, jobject, jlong ptr, jboolean removeOrphans) {
+Java_dev_mediacache_NativeBridge_syncCache(JNIEnv* env, jobject, jlong ptr, jint removeOrphans) {
     auto* cache = toCache(ptr);
-    auto result = cache->sync(removeOrphans);
+    // Three-state, like mc_sync: negative inherits the configured policy.
+    std::optional<bool> ro;
+    if (removeOrphans >= 0) ro = (removeOrphans != 0);
+    auto result = cache->sync(ro);
     json obj;
     json orphanedEntries = json::array();
     for (const auto& e : result.orphanedEntries) orphanedEntries.push_back(e);

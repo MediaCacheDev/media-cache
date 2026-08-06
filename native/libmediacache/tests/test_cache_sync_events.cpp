@@ -244,3 +244,165 @@ TEST(CacheSyncPreciseGcTest, HashedLayoutReclaimsUnownedHashDirsOnly) {
 
     fs::remove_all(tmpDir);
 }
+
+// ── The sync redesign (docs/sync-redesign.md) ───────────────────────────────
+
+// §3.1: the defaults are the whole point of the redesign, and both of them are
+// the opposite of what they used to be. Worth a test of their own, because a
+// stray `= {}` somewhere else in the codebase silently reverting either one is
+// exactly the class of bug this work exists to remove.
+TEST(SyncConfigDefaults, ReconcilesOnStartupButDeletesNothing) {
+    SyncConfig config;
+    EXPECT_TRUE(config.onStartup) << "an index that lies should heal itself";
+    EXPECT_FALSE(config.removeOrphanedFiles) << "deleting files is never a default";
+    EXPECT_FALSE(config.periodic);
+    EXPECT_EQ(config.intervalMs, 3600000);
+}
+
+// An automatic pass repairs accounting but drops no rows, because it runs while
+// the app is writing and a row whose bytes have not landed looks exactly like a
+// row whose bytes are gone. Deletion is what `removeOrphanedFiles` opts into.
+TEST(CacheSyncAutomaticPass, RepairsWithoutDroppingRows) {
+    fs::path tmpDir = fs::temp_directory_path() / ("mc_sync_auto_" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(tmpDir);
+
+    CacheIndex index((tmpDir / "index.json").string());
+    RangeStore store(tmpDir / "data");
+    EventEmitter emitter;
+    CacheSyncEngine sync(index, store, emitter);
+
+    // One row with no bytes at all, one whose accounting overstates the disk.
+    CacheEntry dead;
+    dead.key = "https://example.com/dead.mp4";
+    dead.url = dead.key;
+    dead.totalSize = 100;
+    dead.cachedBytes = 100;
+    index.put(dead);
+
+    const std::string driftedKey = "https://example.com/drifted.mp4";
+    std::vector<uint8_t> bytes(40, 0x7F);
+    store.writeRange(driftedKey, 0, bytes.data(), bytes.size());
+    CacheEntry drifted;
+    drifted.key = driftedKey;
+    drifted.url = driftedKey;
+    drifted.totalSize = 40;
+    drifted.cachedBytes = 999;  // a lie eviction would budget against
+    index.put(drifted);
+
+    SyncResult automatic = sync.sync(/*removeOrphans=*/false, /*automatic=*/true);
+
+    EXPECT_EQ(automatic.repairedEntries, 1);
+    EXPECT_EQ(index.get(driftedKey)->cachedBytes, 40) << "the drift must be corrected";
+    EXPECT_EQ(automatic.orphanedEntries.size(), 0u);
+    EXPECT_TRUE(index.get(dead.key).has_value())
+        << "an automatic pass must not drop a row on its own";
+
+    // The foreground call has no such restraint.
+    SyncResult manual = sync.sync(/*removeOrphans=*/false);
+    EXPECT_EQ(manual.orphanedEntries.size(), 1u);
+    EXPECT_FALSE(index.get(dead.key).has_value());
+
+    fs::remove_all(tmpDir);
+}
+
+// §4.3b: Phase 2 must not reclaim the directory of a download that has written
+// bytes but not yet its index row. Before the startup pass moved off the
+// constructor this was unreachable by accident; now it is a real race, so the
+// guard is the thing standing between an automatic sweep and a truncated file.
+TEST(CacheSyncInFlightGuard, SparesDirectoriesOfInFlightDownloads) {
+    fs::path tmpDir = fs::temp_directory_path() / ("mc_sync_inflight_" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(tmpDir);
+
+    CacheIndex index((tmpDir / "index.json").string());
+    RangeStore store(tmpDir / "data", StorageLayout::Hashed);
+    EventEmitter emitter;
+    CacheSyncEngine sync(index, store, emitter);
+
+    // One settled entry, so the sweep runs in precise mode. Without a single
+    // attributable key it falls back to the empty-dir heuristic and reclaims
+    // nothing that holds data — which would make this test pass for the wrong
+    // reason.
+    const std::string settledKey = "https://example.com/settled.mp4";
+    std::vector<uint8_t> settled(64, 0xAB);
+    store.writeRange(settledKey, 0, settled.data(), settled.size());
+    CacheEntry e;
+    e.key = settledKey;
+    e.url = settledKey;
+    e.totalSize = 64;
+    e.cachedBytes = 64;
+    e.complete = true;
+    index.put(e);
+
+    // A download in progress: bytes on disk under its own hash dir, no index row
+    // yet. Indistinguishable from an orphan by inspection alone.
+    const std::string downloadingKey = "https://example.com/downloading.mp4";
+    std::vector<uint8_t> bytes(32, 0xCD);
+    store.writeRange(downloadingKey, 0, bytes.data(), bytes.size());
+    auto dirOpt = store.exclusiveKeyDir(downloadingKey);
+    ASSERT_TRUE(dirOpt.has_value());
+    ASSERT_TRUE(fs::exists(*dirOpt));
+
+    // Without the guard it is swept.
+    {
+        SyncResult unguarded = sync.sync(true);
+        EXPECT_FALSE(fs::exists(*dirOpt))
+            << "baseline: an unclaimed hash dir is exactly what Phase 2 reclaims";
+        EXPECT_EQ(unguarded.removedOrphanedFiles, 1);
+    }
+
+    // With the guard it survives, even though the index still knows nothing.
+    store.writeRange(downloadingKey, 0, bytes.data(), bytes.size());
+    ASSERT_TRUE(fs::exists(*dirOpt));
+    sync.setInFlightKeysProvider([&]() { return std::vector<std::string>{downloadingKey}; });
+
+    SyncResult guarded = sync.sync(true);
+    EXPECT_TRUE(fs::exists(*dirOpt)) << "a download's bytes must survive the sweep";
+    EXPECT_EQ(guarded.removedOrphanedFiles, 0);
+    EXPECT_TRUE(fs::exists(*store.exclusiveKeyDir(settledKey)));
+
+    fs::remove_all(tmpDir);
+}
+
+// §5 / the defect the default flip surfaced: a plain blob entry's range map is
+// accounting, not the data, and it does not always survive a restart. Judging
+// such an entry by coverage alone deletes an index row whose file is present —
+// which, with onStartup now on, would have happened silently on launch.
+TEST(CacheSyncPresence, KeepsPlainEntryWhoseCoverageIsLostButFileRemains) {
+    fs::path tmpDir = fs::temp_directory_path() / ("mc_sync_presence_" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(tmpDir);
+
+    CacheIndex index((tmpDir / "index.json").string());
+    EventEmitter emitter;
+
+    const std::string key = "https://example.com/blob.bin";
+    std::vector<uint8_t> bytes(16, 0xEE);
+
+    {
+        RangeStore store(tmpDir / "data");
+        store.writeRange(key, 0, bytes.data(), bytes.size());
+        CacheEntry e;
+        e.key = key;
+        e.url = key;
+        e.totalSize = 16;
+        e.cachedBytes = 16;
+        e.complete = true;
+        index.put(e);
+    }
+
+    // A second store over the same directory stands in for the restart: the file
+    // is there, the in-memory coverage is not.
+    RangeStore reopened(tmpDir / "data");
+    CacheSyncEngine sync(index, reopened, emitter);
+    ASSERT_EQ(reopened.getCachedBytes(key), 0) << "precondition: coverage is cold";
+
+    SyncResult result = sync.sync(false);
+
+    EXPECT_EQ(result.orphanedEntries.size(), 0u)
+        << "the bytes are on disk; the row describes something real";
+    EXPECT_TRUE(index.get(key).has_value());
+
+    fs::remove_all(tmpDir);
+}

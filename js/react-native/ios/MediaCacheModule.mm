@@ -1926,8 +1926,11 @@ RCT_EXPORT_METHOD(getEntry:(double)instanceId
     });
 }
 
+// `removeOrphans` is three-state: the bridge has no nullable boolean, so
+// negative means "unspecified" and the core falls back to the configured
+// `sync.removeOrphanedFiles`.
 RCT_EXPORT_METHOD(sync:(double)instanceId
-                  removeOrphans:(BOOL)removeOrphans
+                  removeOrphans:(double)removeOrphans
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -1937,11 +1940,14 @@ RCT_EXPORT_METHOD(sync:(double)instanceId
                 resolve(@{});
                 return;
             }
-            auto r = cache->sync(removeOrphans);
+            std::optional<bool> orphans;
+            if (removeOrphans >= 0) orphans = (removeOrphans >= 1);
+            auto r = cache->sync(orphans);
             resolve(@{
                 @"orphanedEntries": @((int)r.orphanedEntries.size()),
                 @"orphanedFiles": @((int)r.orphanedFiles.size()),
                 @"removedFiles": @(r.removedOrphanedFiles),
+                @"repairedEntries": @(r.repairedEntries),
             });
         } @catch (NSException *exception) {
             reject(@"SYNC_ERROR", exception.reason, nil);

@@ -371,6 +371,48 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertEqual(result.orphanedFiles, 0)
     }
 
+    /// Phase 2 sweeps unowned directories under the store's data subtree, so
+    /// that is what an "orphan on disk" has to be for these two tests.
+    private func plantOrphanDir(_ name: String) -> String {
+        let path = basePath + "/data/" + name
+        try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+        return path
+    }
+
+    /// A bare `sync()` inherits the cache's own policy rather than assuming
+    /// either answer, so a host that asked for deletion keeps getting it.
+    func testBareSyncInheritsConfiguredRemoveOrphans() async throws {
+        let orphan = plantOrphanDir("orphan-inherit")
+
+        // Default config: leaves it where it is.
+        XCTAssertEqual(cache.sync().removedFiles, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: orphan))
+
+        // Same call, on a cache configured to reclaim. Reaching native at all is
+        // the point: the group only exists on this side of the bridge.
+        let deleting = MediaCache(config: CacheConfig(
+            basePath: basePath,
+            sync: SyncConfig(onStartup: false, removeOrphanedFiles: true)
+        ))
+        XCTAssertGreaterThan(deleting.sync().removedFiles, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan))
+    }
+
+    /// The per-call argument overrides the config in both directions.
+    func testSyncArgumentOverridesConfig() async throws {
+        let orphan = plantOrphanDir("orphan-override")
+
+        let deleting = MediaCache(config: CacheConfig(
+            basePath: basePath,
+            sync: SyncConfig(onStartup: false, removeOrphanedFiles: true)
+        ))
+        XCTAssertEqual(deleting.sync(removeOrphans: false).removedFiles, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: orphan))
+
+        XCTAssertGreaterThan(cache.sync(removeOrphans: true).removedFiles, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan))
+    }
+
     // ─── Strategies ──────────────────────────────────────────────
 
     func testNetworkOnlyDoesNotCache() async throws{

@@ -428,6 +428,18 @@ class MediaCachePlugin : Plugin() {
             )
         }
 
+        // Index sync. Absent = the Kotlin defaults, which are the same ones the
+        // web half applies, so an app that never mentions `sync` gets identical
+        // behaviour on both.
+        val syncCfg = config.optJSONObject("sync")?.let { m ->
+            dev.mediacache.SyncConfig(
+                onStartup = m.optBoolean("onStartup", true),
+                periodic = m.optBoolean("periodic", false),
+                intervalMs = m.optLong("intervalMs", 3_600_000),
+                removeOrphanedFiles = m.optBoolean("removeOrphanedFiles", false),
+            )
+        } ?: dev.mediacache.SyncConfig()
+
         // Allocated before the cache is built so the logger can tag the records
         // the constructor itself emits.
         val cacheId = genId("cache")
@@ -467,6 +479,7 @@ class MediaCachePlugin : Plugin() {
             indexPersistence = indexPersistence,
             indexCoherence = indexCoherence,
             storagePressure = storagePressure ?: dev.mediacache.StoragePressureConfig(),
+            sync = syncCfg,
         )
 
         val cache = MediaCache(cacheConfig)
@@ -1173,12 +1186,13 @@ class MediaCachePlugin : Plugin() {
     fun sync(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val removeOrphans = call.getBoolean("removeOrphans", true) ?: true
-        val r = cache.sync(removeOrphans)
+        // Absent stays absent, so the cache's own removeOrphanedFiles decides.
+        val r = cache.sync(call.getBoolean("removeOrphans"))
         val ret = JSObject()
         ret.put("orphanedEntries", r.orphanedEntries)
         ret.put("orphanedFiles", r.orphanedFiles)
         ret.put("removedFiles", r.removedFiles)
+        ret.put("repairedEntries", r.repairedEntries)
         call.resolve(ret)
     }
 

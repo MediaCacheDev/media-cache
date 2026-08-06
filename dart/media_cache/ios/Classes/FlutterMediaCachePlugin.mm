@@ -1647,11 +1647,16 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
 
 - (void)handleSync:(NSDictionary *)args result:(FlutterResult)result {
     auto* cache = toCache(llArg(args, @"cachePtr"));
-    auto r = cache->sync(boolArg(args, @"removeOrphans", YES));
+    // Absent stays absent, so the cache's own removeOrphanedFiles decides.
+    std::optional<bool> removeOrphans;
+    id ro = args[@"removeOrphans"];
+    if (ro && ro != [NSNull null]) removeOrphans = [ro boolValue];
+    auto r = cache->sync(removeOrphans);
     result(toJSON(@{
         @"orphanedEntries": @((int)r.orphanedEntries.size()),
         @"orphanedFiles":   @((int)r.orphanedFiles.size()),
         @"removedFiles":    @(r.removedOrphanedFiles),
+        @"repairedEntries": @(r.repairedEntries),
     }));
 }
 

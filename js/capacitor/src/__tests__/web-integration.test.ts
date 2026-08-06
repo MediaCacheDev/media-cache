@@ -413,6 +413,24 @@ describe("MediaCacheWeb — real integration", () => {
       await plugin.get({ cacheId, url: URL_A });
       const result = await plugin.sync({ cacheId });
       expect(typeof result.orphanedEntries).toBe("number");
+      expect(typeof result.repairedEntries).toBe("number");
+    });
+
+    it("sync leaves files alone by default and deletes when asked", async () => {
+      await plugin.get({ cacheId, url: URL_A });
+      // A file no entry claims — the only thing `removeOrphans` governs. It
+      // has to carry the cache's namespace prefix to be inside its view of
+      // storage at all.
+      const orphan = "test-cache::orphan-blob";
+      await storage.write(orphan, new Uint8Array([1, 2, 3]).buffer);
+
+      const inherited = await plugin.sync({ cacheId });
+      expect(inherited.removedFiles).toBe(0);
+      expect(await storage.exists(orphan)).toBe(true);
+
+      const explicit = await plugin.sync({ cacheId, removeOrphans: true });
+      expect(explicit.removedFiles).toBe(1);
+      expect(await storage.exists(orphan)).toBe(false);
     });
   });
 

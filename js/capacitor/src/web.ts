@@ -393,6 +393,9 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // forwarded verbatim; the JS core owns mode resolution + capability gates.
       indexPersistence: resolved.indexPersistence,
       indexCoherence: resolved.indexCoherence,
+      // Index sync — forwarded verbatim; the JS core owns the defaults, and
+      // they are the same defaults the native halves apply.
+      sync: resolved.sync,
     });
 
     const cacheId = this.genId('cache');
@@ -747,14 +750,17 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }): Promise<SyncResult> {
     const cache = this.getCache(options.cacheId);
     if (cache.sync) {
-      const r = await cache.sync({ removeOrphans: options.removeOrphans ?? true });
+      // Forwarded as given: omitted means "inherit the cache's own
+      // sync.removeOrphanedFiles", which is not the same as false.
+      const r = await cache.sync({ removeOrphans: options.removeOrphans });
       return {
         orphanedEntries: r.orphanedEntries?.length ?? r.orphanedEntries ?? 0,
         orphanedFiles: r.orphanedFiles?.length ?? r.orphanedFiles ?? 0,
         removedFiles: r.removedOrphanedFiles ?? r.removedFiles ?? 0,
+        repairedEntries: r.repairedEntries ?? 0,
       };
     }
-    return { orphanedEntries: 0, orphanedFiles: 0, removedFiles: 0 };
+    return { orphanedEntries: 0, orphanedFiles: 0, removedFiles: 0, repairedEntries: 0 };
   }
 
   // Downloads

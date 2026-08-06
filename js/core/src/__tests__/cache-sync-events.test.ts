@@ -39,7 +39,10 @@ describe("cache sync events", () => {
     cache = createMediaCache({
       storage,
       request: fetcher,
-      sync: { removeOrphanedFiles: true, ...syncConfig },
+      // These tests are about what one explicit sync() emits, so the automatic
+      // startup pass is turned off: left on, its own completed event would be
+      // counted alongside the one under test.
+      sync: { removeOrphanedFiles: true, onStartup: false, ...syncConfig },
     });
     return cache;
   }
@@ -279,5 +282,111 @@ describe("cache sync events", () => {
     expect(completedEvent).not.toBeNull();
     expect(completedEvent!.timestamp).toBeGreaterThanOrEqual(before);
     expect(completedEvent!.timestamp).toBeLessThanOrEqual(after);
+  });
+
+  // ─── The sync redesign (docs/sync-redesign.md) ────────────────
+
+  it("repairs drifted accounting on startup by default", async () => {
+    const url = "https://cdn.example.com/drift-on-boot.jpg";
+
+    // A previous run leaves behind an entry claiming more bytes than it holds.
+    const first = createMediaCache({ storage, request: fetcher, sync: { onStartup: false } });
+    await first.get(url);
+    const actual = first.getEntrySync(url)!.size;
+    first.getEntrySync(url)!.size = actual + 9_000;
+    await first.destroy();
+
+    // No sync config at all: the default has to be the one that heals.
+    cache = createMediaCache({ storage, request: fetcher });
+    await cache.get(url);
+
+    await vi.waitFor(() => expect(cache.getEntrySync(url)?.size).toBe(actual));
+  });
+
+  it("an automatic pass repairs but never deletes, unless asked", async () => {
+    const url = "https://cdn.example.com/bytes-gone.jpg";
+    const rogueKey = NS + "https://cdn.example.com/rogue.bin";
+
+    const first = createMediaCache({ storage, request: fetcher, sync: { onStartup: false } });
+    await first.get(url);
+    await first.destroy();
+    // Bytes gone, row left behind — plus a file that no row claims.
+    await storage.delete(NS + url);
+    await storage.write(rogueKey, new TextEncoder().encode("rogue").buffer as ArrayBuffer);
+
+    cache = createMediaCache({ storage, request: fetcher });
+    const orphaned: CacheEvent[] = [];
+    cache.on("cacheSyncOrphaned", (e) => orphaned.push(e));
+    await new Promise((r) => setTimeout(r, 30));
+
+    // Neither the row nor the file goes: the row's next read refetches it, and
+    // no automatic pass can tell a missing payload from one still arriving.
+    expect(orphaned).toHaveLength(0);
+    expect(cache.getEntrySync(url)).not.toBeNull();
+    expect(await storage.exists(rogueKey)).toBe(true);
+
+    // An explicit call is the app picking the moment, and it does both.
+    const result = await cache.sync({ removeOrphans: true });
+    expect(result.orphanedEntries).toContain(url);
+    expect(await storage.exists(rogueKey)).toBe(false);
+  });
+
+  it("does not delete a record the app is still writing", async () => {
+    // A composite parent is registered before its first member lands, so for a
+    // moment it has neither bytes nor a chunk table. An automatic pass that
+    // judged it then would delete a video mid-write — so even with deletion
+    // asked for, a live key is off limits.
+    cache = createMediaCache({
+      storage,
+      request: fetcher,
+      sync: { removeOrphanedFiles: true },
+    });
+
+    const KEY = "https://cdn.example.com/inflight.m3u8";
+    const m = cache.composite(KEY, { composite: { format: "hls" } }).members();
+    await m.write("seg0", new Uint8Array(8).buffer as ArrayBuffer);
+
+    await new Promise((r) => setTimeout(r, 30));
+    expect(cache.getEntrySync(KEY)).not.toBeNull();
+  });
+
+  it("repairs an entry whose size disagrees with storage", async () => {
+    const c = makeCache();
+    const url = "https://cdn.example.com/drifted.jpg";
+    await c.get(url);
+
+    // Overstate the entry's size, the way a truncated write leaves it.
+    const entry = c.getEntrySync(url)!;
+    const actual = entry.size;
+    entry.size = actual + 5_000;
+
+    const result = await c.sync();
+
+    expect(result.repairedEntries).toBe(1);
+    expect(result.orphanedEntries).not.toContain(url);
+    expect(c.getEntrySync(url)!.size).toBe(actual);
+  });
+
+  it("takes removeOrphans from the call, then the config, then neither", async () => {
+    cache = createMediaCache({
+      storage,
+      request: fetcher,
+      sync: { onStartup: false, removeOrphanedFiles: true },
+    });
+    await cache.get("https://cdn.example.com/a.jpg");
+
+    const rogue = () => NS + "https://cdn.example.com/rogue.bin";
+    const writeRogue = async () =>
+      storage.write(rogue(), new TextEncoder().encode("rogue").buffer as ArrayBuffer);
+
+    // Explicit false beats the configured true.
+    await writeRogue();
+    expect((await cache.sync({ removeOrphans: false })).removedOrphanedFiles).toBe(0);
+    expect(await storage.exists(rogue())).toBe(true);
+
+    // Absent inherits the configured true — this is the case a plain `false`
+    // default would have silently broken.
+    expect((await cache.sync()).removedOrphanedFiles).toBe(1);
+    expect(await storage.exists(rogue())).toBe(false);
   });
 });

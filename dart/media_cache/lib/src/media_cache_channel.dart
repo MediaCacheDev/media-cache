@@ -168,6 +168,10 @@ class MediaCacheChannel {
       'storagePressure': (config.storagePressure?.enabled ?? false)
           ? config.storagePressure!.toJson()
           : null,
+      // Always sent, unlike the opt-in groups above: `onStartup` defaults to
+      // on, so an omitted group would be indistinguishable from a host that
+      // turned it off.
+      'sync': config.sync.toJson(),
     });
     _cachePtr = (result!['cachePtr'] as num).toInt();
     _connectivityPtr = (result['connectivityPtr'] as num).toInt();
@@ -731,17 +735,20 @@ class MediaCacheChannel {
     return _entryFromMap(m);
   }
 
-  Future<SyncResult> sync({bool removeOrphans = true}) async {
+  Future<SyncResult> sync({bool? removeOrphans}) async {
     _checkDisposed();
     final json = await _channel.invokeMethod<String>('sync', {
       'cachePtr': _cachePtr,
-      'removeOrphans': removeOrphans,
+      // Omitted stays omitted, so the plugin can tell "I didn't say" from
+      // "I said no" and fall back to the cache's configured policy.
+      if (removeOrphans != null) 'removeOrphans': removeOrphans,
     });
     final s = jsonDecode(json!) as Map<String, dynamic>;
     return SyncResult(
       orphanedEntries: (s['orphanedEntries'] as num?)?.toInt() ?? 0,
       orphanedFiles: (s['orphanedFiles'] as num?)?.toInt() ?? 0,
       removedFiles: (s['removedFiles'] as num?)?.toInt() ?? 0,
+      repairedEntries: (s['repairedEntries'] as num?)?.toInt() ?? 0,
     );
   }
 

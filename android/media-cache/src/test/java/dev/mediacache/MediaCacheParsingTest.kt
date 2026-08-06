@@ -246,6 +246,15 @@ class MediaCacheParsingTest {
     }
 
     @Test
+    fun `sync reconciles on startup by default and deletes nothing`() {
+        val sync = CacheConfig(basePath = "/tmp/test").sync
+        assertTrue(sync.onStartup)
+        assertFalse(sync.periodic)
+        assertEquals(3_600_000L, sync.intervalMs)
+        assertFalse(sync.removeOrphanedFiles)
+    }
+
+    @Test
     fun `RetryConfig serialises only set fields`() {
         val full = RetryConfig(
             http = HttpRetryConfig(

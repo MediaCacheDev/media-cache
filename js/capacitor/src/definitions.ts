@@ -86,16 +86,16 @@ export interface TransportRetryConfig {
  * Two-lane retry policy, identical shape at the cache level
  * ([CacheConfig.retry]) and per-request ([GetOptions.retry]). See README
  * §Retry for the full design. The lanes are fully independent:
- * - `http` — retryable HTTP error statuses. **Off by default.**
  * - `transport` — connectivity failures with optional wait-for-online.
  *   **On by default.**
+ * - `http` — retryable HTTP error statuses. **Off by default.**
  *
  * Omitted fields inherit from the cache-level default via per-lane sparse
  * merge in the native layer.
  */
 export interface RetryConfig {
-  http?: HttpRetryConfig;
   transport?: TransportRetryConfig;
+  http?: HttpRetryConfig;
 }
 
 export type EvictionPolicyType = 'lru' | 'lfu' | 'decay' | (string & {});
@@ -474,6 +474,38 @@ export interface CacheConfigBase {
    * foreground-check + background-poll on iOS. Omitted = off.
    */
   storagePressure?: StoragePressureConfig;
+
+  /**
+   * Index sync — reconciling the index against what is actually on disk.
+   * Omitted = a repair-only pass shortly after init. See {@link SyncConfig}.
+   */
+  sync?: SyncConfig;
+}
+
+/**
+ * Index sync — reconcile the metadata index against the files on disk.
+ *
+ * A pass repairs accounting drift (an entry whose recorded size no longer
+ * matches its bytes). Deleting anything — rows whose bytes have vanished,
+ * files no cache entry claims — is opt-in via `removeOrphanedFiles`, so the
+ * default-on startup pass can never lose data.
+ */
+export interface SyncConfig {
+  /**
+   * Reconcile shortly after init, off the calling thread. Default `true`.
+   * Deletes nothing unless `removeOrphanedFiles` is on.
+   */
+  onStartup?: boolean;
+  /** Reconcile on a timer as well. Default `false` (`true` if `intervalMs` is set). */
+  periodic?: boolean;
+  /** Timer period when `periodic`. Default 1 hour. */
+  intervalMs?: number;
+  /**
+   * Let the automatic passes delete: rows whose bytes are gone, and files no
+   * entry claims. Default `false` — a rolled-back app version or a writer this
+   * process cannot see would otherwise have its files swept away.
+   */
+  removeOrphanedFiles?: boolean;
 }
 
 /**
@@ -1028,6 +1060,8 @@ export interface SyncResult {
   orphanedEntries: number;
   orphanedFiles: number;
   removedFiles: number;
+  /** Entries whose recorded accounting was corrected to match the bytes on disk. */
+  repairedEntries: number;
 }
 
 export interface StreamingSessionResult {

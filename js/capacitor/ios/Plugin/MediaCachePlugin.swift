@@ -332,6 +332,18 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             )
         }
 
+        // Index sync. Absent = the Swift defaults, which are the same ones the
+        // web half applies, so an app that never mentions `sync` gets identical
+        // behaviour on both.
+        let syncConfig = (config["sync"] as? [String: Any]).map { m in
+            MediaCacheKit.SyncConfig(
+                onStartup: m["onStartup"] as? Bool ?? true,
+                periodic: m["periodic"] as? Bool ?? false,
+                intervalMs: (m["intervalMs"] as? NSNumber)?.int64Value ?? 3_600_000,
+                removeOrphanedFiles: m["removeOrphanedFiles"] as? Bool ?? false
+            )
+        } ?? MediaCacheKit.SyncConfig()
+
         // Allocated before the cache is built so the logger can tag the records
         // the initializer itself emits.
         let cacheId = genId("cache")
@@ -370,7 +382,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             indexAdapterConfig: indexAdapterConfig,
             indexPersistence: indexPersistence,
             indexCoherence: indexCoherence,
-            storagePressure: storagePressure
+            storagePressure: storagePressure,
+            sync: syncConfig
         )
 
         let cache = MediaCacheKit.MediaCache(config: cacheConfig)
@@ -2186,7 +2199,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
 
         if http == nil && transport == nil { return nil }
-        return RetryConfig(http: http, transport: transport)
+        return RetryConfig(transport: transport, http: http)
     }
 
     private func mapPriority(_ s: String) -> MediaCacheKit.DownloadPriority {

@@ -138,6 +138,14 @@ public:
      *  size sweep never deletes data mid-download. */
     bool isKeyInFlight(const std::string& key) const;
 
+    /** Every distinct base key with a download in flight. `isKeyInFlight` answers
+     *  "is this one busy?"; sync's orphan sweep needs the other direction — the
+     *  keys whose on-disk directory must be spared even though no index entry
+     *  claims it yet, because the row is written after the bytes. Queued-but-not-
+     *  started downloads are deliberately absent: they have written nothing, so
+     *  they own no directory to protect. */
+    std::vector<std::string> inFlightKeys() const;
+
     void downloadMissing(const std::string& key, const std::string& url,
                          int64_t start, int64_t end,
                          DownloadPriority priority = DownloadPriority::Normal,

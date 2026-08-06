@@ -686,6 +686,17 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
           cooldownMs: config.storagePressure.cooldownMs ?? 60_000,
         }
       : null,
+    // Index sync. Sent unconditionally, unlike the groups above: its defaults
+    // are "do something" (reconcile after init), so an absent group would let
+    // the native side fall back to its own idea of the defaults rather than
+    // this SDK's. The other groups default to off, where absence is the same
+    // thing as the default.
+    sync: {
+      onStartup: config.sync?.onStartup ?? true,
+      periodic: config.sync?.periodic ?? config.sync?.intervalMs !== undefined,
+      intervalMs: config.sync?.intervalMs ?? 3_600_000,
+      removeOrphanedFiles: config.sync?.removeOrphanedFiles ?? false,
+    },
   };
 }
 
@@ -1552,9 +1563,21 @@ export class MediaCache {
     return this._nm.setEvictionGranularity(this._instanceId, key, granularity);
   }
 
-  async sync(removeOrphans: boolean = true): Promise<SyncResult> {
+  /**
+   * Reconcile the index against the files on disk, now.
+   *
+   * A manual call is stricter than the automatic passes: it drops rows whose
+   * bytes are gone regardless of `removeOrphans`, because you asked for the
+   * index to reflect reality. `removeOrphans` decides only whether files that
+   * no entry claims are deleted too; omit it to inherit
+   * `sync.removeOrphanedFiles` from the config.
+   */
+  async sync(options?: { removeOrphans?: boolean }): Promise<SyncResult> {
     this.ensureAlive();
-    return this._nm.sync(this._instanceId, removeOrphans);
+    // The bridge has no `undefined`, so "inherit the config" travels as -1.
+    const arg =
+      options?.removeOrphans === undefined ? -1 : options.removeOrphans ? 1 : 0;
+    return this._nm.sync(this._instanceId, arg);
   }
 
   /**

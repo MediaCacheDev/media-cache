@@ -422,7 +422,25 @@ public:
     CacheMetrics getMetrics() const;
     void resetMetrics();
 
-    SyncResult sync(bool removeOrphans = true);
+    /**
+     * Reconcile the index against the disk. Runs on the calling thread, unlike the
+     * automatic pass (`SyncConfig::onStartup`).
+     *
+     * `removeOrphans` is three-state, the same shape as a TTL: absent means
+     * "whatever `SyncConfig::removeOrphanedFiles` says", which defaults to not
+     * deleting. Pass a value to override the configuration for this one call.
+     * The nullable default is what keeps a bare `sync()` honest for a host who
+     * *did* configure deletion — a plain `false` default would quietly ignore them.
+     */
+    SyncResult sync(std::optional<bool> removeOrphans = std::nullopt);
+
+    /**
+     * Block until the automatic startup pass has finished, up to `timeoutMs`.
+     * Returns false if it did not complete, including when none was configured.
+     * Tests and diagnostics need this because `SyncConfig::onStartup` deliberately
+     * returns from the constructor before the work is done.
+     */
+    bool waitForStartupSync(int64_t timeoutMs);
 
     // Events
     std::function<void()> on(EventType type, EventListener listener);

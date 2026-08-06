@@ -132,7 +132,7 @@ class NativeBridgeInstrumentedTest {
 
     @Test
     fun syncCacheOnEmptyReturnsClean() {
-        val json = NativeBridge.syncCache(cachePtr, true)
+        val json = NativeBridge.syncCache(cachePtr, 1)
         val obj = org.json.JSONObject(json)
         assertEquals(0, obj.getInt("orphanedEntries"))
         assertEquals(0, obj.getInt("orphanedFiles"))

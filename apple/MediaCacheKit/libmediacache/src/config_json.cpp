@@ -74,6 +74,15 @@ ScalarConfig scalarsFromObject(const json& obj, const char* skip) {
 }
 
 void parseEviction(const json& j, MediaCacheConfig& out) {
+    // Nothing here to apply: leave the policy the caller already installed. A
+    // host that passes a native policy object (or picks one through the C ABI's
+    // eviction_policy field) sends no eviction keys on purpose, and building the
+    // default one anyway would replace their choice with Decay.
+    if (!jHas(j, "evictionPolicy") && !jHas(j, "decayHalfLifeMs") &&
+        !jHas(j, "sizeWeight") && !jHas(j, "ageWeight")) {
+        return;
+    }
+
     DecayConfig dc;
     // Top-level decay params are the base (mirrors the bridges); an
     // `evictionPolicy` object of type "decay" may override them below.
@@ -139,8 +148,14 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
     int64_t maxSize = jInt(j, "maxSizeBytes", 0);
     if (maxSize > 0) out.maxSizeBytes = maxSize;
 
-    out.defaultStrategy = static_cast<CacheStrategy>(
-        static_cast<int>(jInt(j, "defaultStrategy", 0)));
+    // Absent means "not specified", not "give me the default". This document is
+    // an overlay — some hosts send the whole config through it, others only a
+    // group or two on top of a struct they already filled in — so writing a
+    // default for a key nobody mentioned silently undoes the caller's choice.
+    if (jHas(j, "defaultStrategy")) {
+        out.defaultStrategy = static_cast<CacheStrategy>(
+            static_cast<int>(jInt(j, "defaultStrategy", 0)));
+    }
 
     if (jHas(j, "defaultTTL")) out.defaultTTL = jInt(j, "defaultTTL", -1);
 
@@ -185,10 +200,10 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
     }
 
     {
-        std::string layout = jStr(j, "layout", "mirror");
+        std::string layout = jStr(j, "layout", "");
         if (layout == "flat") out.layout = StorageLayout::Flat;
         else if (layout == "hashed") out.layout = StorageLayout::Hashed;
-        else out.layout = StorageLayout::Mirror;
+        else if (layout == "mirror") out.layout = StorageLayout::Mirror;
     }
 
     {

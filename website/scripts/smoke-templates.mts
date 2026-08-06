@@ -425,6 +425,74 @@ for (const platform of Object.keys(FULL_VIEW_RETRY)) {
   console.log(`✓ ttl C ABI initialisers`);
 }
 
+// ─── Index sync: default-on, and each switch reaching every generator ───────
+//
+// Sync is the one config group here whose default is "do something" — a
+// repair-only pass shortly after init. Minimal mode must therefore emit
+// nothing while the switches sit at their defaults, and each flip has to reach
+// the generated config. The C ABI is the interesting one: `onStartup` is
+// inverted there (`sync_skip_on_startup`) so a zero-initialised struct still
+// reconciles, and getting that polarity backwards would silently disable it.
+
+{
+  const syncCtx = (platform: string, over: Record<string, boolean> = {}) => {
+    const ctx = defaultCtx(platform);
+    Object.assign(ctx.toggles, over);
+    return ctx;
+  };
+
+  const SYNC_EXPECT: Record<string, { off: RegExp; periodic: RegExp; orphans: RegExp }> = {
+    vanilla: { off: /sync: \{ onStartup: false \}/, periodic: /periodic: true/, orphans: /removeOrphanedFiles: true/ },
+    "react-native": { off: /sync: \{ onStartup: false \}/, periodic: /periodic: true/, orphans: /removeOrphanedFiles: true/ },
+    ionic: { off: /sync: \{ onStartup: false \}/, periodic: /periodic: true/, orphans: /removeOrphanedFiles: true/ },
+    flutter: { off: /sync: const SyncConfig\(onStartup: false\)/, periodic: /periodic: true/, orphans: /removeOrphanedFiles: true/ },
+    ios: { off: /sync: SyncConfig\(onStartup: false\)/, periodic: /periodic: true/, orphans: /removeOrphanedFiles: true/ },
+    android: { off: /sync = SyncConfig\(onStartup = false\)/, periodic: /periodic = true/, orphans: /removeOrphanedFiles = true/ },
+    "desktop-cpp": { off: /config\.sync_skip_on_startup = 1;/, periodic: /config\.sync_periodic = 1;/, orphans: /config\.sync_remove_orphaned_files = 1;/ },
+  };
+
+  for (const [platform, spec] of Object.entries(SYNC_EXPECT)) {
+    const bare = generateCode(syncCtx(platform) as never, { verbose: false });
+    if (/sync[ :=]|sync_skip_on_startup|sync_periodic|sync_remove_orphaned/i.test(bare.init.replace(/\/\/.*$/gm, ""))) {
+      console.error(`✗ sync ${platform}: minimal mode emitted a sync group while every switch is at its default`);
+      failures++;
+    }
+    const off = generateCode(syncCtx(platform, { syncOnStartup: false }) as never, { verbose: false });
+    if (!spec.off.test(off.init)) {
+      console.error(`✗ sync ${platform}: turning the startup pass off did not reach the config (${spec.off})`);
+      failures++;
+    }
+    const periodic = generateCode(syncCtx(platform, { syncPeriodic: true }) as never, { verbose: false });
+    if (!spec.periodic.test(periodic.init)) {
+      console.error(`✗ sync ${platform}: the timer switch did not reach the config (${spec.periodic})`);
+      failures++;
+    }
+    const orphans = generateCode(syncCtx(platform, { syncRemoveOrphanedFiles: true }) as never, { verbose: false });
+    if (!spec.orphans.test(orphans.init)) {
+      console.error(`✗ sync ${platform}: opting into deletion did not reach the config (${spec.orphans})`);
+      failures++;
+    }
+    console.log(`✓ sync ${platform}`);
+  }
+
+  // `intervalMs` only means anything with the timer on, so it follows
+  // `periodic` rather than standing alone.
+  const intervalOnly = defaultCtx("vanilla");
+  intervalOnly.numbers.syncIntervalMin = 15;
+  if (/intervalMs/.test(generateCode(intervalOnly as never, { verbose: false }).init)) {
+    console.error(`✗ sync vanilla: an interval was emitted without the timer switch on`);
+    failures++;
+  }
+  const withTimer = defaultCtx("vanilla");
+  withTimer.toggles.syncPeriodic = true;
+  withTimer.numbers.syncIntervalMin = 15;
+  if (!/intervalMs: 900000/.test(generateCode(withTimer as never, { verbose: false }).init)) {
+    console.error(`✗ sync vanilla: 15 min did not become intervalMs: 900000`);
+    failures++;
+  }
+  console.log(`✓ sync interval follows the timer switch`);
+}
+
 // ─── Provider wrapping + hooks defaults ──────────────────────────────────────
 //
 // Frameworks with a provider always wrap the app in it (init panel), and

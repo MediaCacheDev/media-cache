@@ -222,26 +222,26 @@ class TransportRetryConfig {
 /// The lanes are fully independent — each has its own `enabled` switch,
 /// retry cap, and backoff curve:
 ///
-/// * [http] — retryable HTTP error statuses (5xx / 408 / 429).
-///   **Off by default.**
 /// * [transport] — connectivity failures (offline / DNS / timeout) with
 ///   optional wait-for-online. **On by default.**
+/// * [http] — retryable HTTP error statuses (5xx / 408 / 429).
+///   **Off by default.**
 ///
 /// Serialised to JSON and forwarded to the C++ core unchanged. Omitted
 /// fields keep their native defaults (or, for per-request overrides, the
 /// cache-level value — merges are sparse and per-lane).
 class RetryConfig {
-  final HttpRetryConfig? http;
   final TransportRetryConfig? transport;
+  final HttpRetryConfig? http;
 
-  const RetryConfig({this.http, this.transport});
+  const RetryConfig({this.transport, this.http});
 
   Map<String, dynamic> toJson() {
     final m = <String, dynamic>{};
-    final h = http?.toJson();
-    if (h != null && h.isNotEmpty) m['http'] = h;
     final t = transport?.toJson();
     if (t != null && t.isNotEmpty) m['transport'] = t;
+    final h = http?.toJson();
+    if (h != null && h.isNotEmpty) m['http'] = h;
     return m;
   }
 }
@@ -622,6 +622,10 @@ class CacheConfig {
   /// Native-only; ignored on web.
   final StoragePressureConfig? storagePressure;
 
+  /// Reconciling the index against the disk. Defaults reconcile once per
+  /// launch and delete nothing; see [SyncConfig].
+  final SyncConfig sync;
+
   // ── Web-only configuration ──────────────────────────────────────────
 
   /// Storage backend for Flutter web. Ignored on native platforms.
@@ -679,6 +683,7 @@ class CacheConfig {
     this.indexPersistence,
     this.indexCoherence,
     this.storagePressure,
+    this.sync = const SyncConfig(),
     this.webStorageType = WebStorageType.indexeddb,
     this.webCacheName = 'media-cache',
     this.webServiceWorkerUrl,
@@ -737,6 +742,55 @@ class IndexCoherenceConfig {
         'shared': shared,
         'readThrough': readThrough,
         'staleMs': staleMs,
+      };
+}
+
+/// Reconciling the index against what is actually on disk.
+///
+/// The cache does this once shortly after it opens, because an index that
+/// over-reports its size makes eviction budget against bytes that are not
+/// there, and that is something it can fix by itself. The pass runs off the
+/// critical path — `MediaCache.create` does not wait for it — and by default it
+/// only *repairs* accounting. Deleting is opt-in, see [removeOrphanedFiles].
+class SyncConfig {
+  /// Reconcile shortly after the cache opens.
+  final bool onStartup;
+
+  /// Also reconcile on a timer. One pass per launch is usually truthful
+  /// enough, and a repeating timer is a background-work decision an app should
+  /// make knowingly.
+  final bool periodic;
+
+  /// How often [periodic] runs. Default one hour.
+  final int intervalMs;
+
+  /// Let the automatic passes delete: files on disk that no index entry
+  /// claims, and rows whose bytes are gone. Deliberately separate from
+  /// [onStartup] — repairing records is safe and repeatable, deleting is
+  /// neither.
+  ///
+  /// Two cases decide it. A version rollback: an older build cannot read newer
+  /// index records, skips them, and every file they named then looks unowned.
+  /// And concurrency: a row written just before its bytes land reads exactly
+  /// like a row whose bytes are gone, so an automatic pass that pruned would
+  /// race the app's own writes.
+  ///
+  /// Left off, the automatic passes only repair accounting. A manual
+  /// `sync(removeOrphans: true)` does the lot, at a moment the app chose.
+  final bool removeOrphanedFiles;
+
+  const SyncConfig({
+    this.onStartup = true,
+    this.periodic = false,
+    this.intervalMs = 3600000,
+    this.removeOrphanedFiles = false,
+  });
+
+  Map<String, Object> toJson() => {
+        'onStartup': onStartup,
+        'periodic': periodic,
+        'intervalMs': intervalMs,
+        'removeOrphanedFiles': removeOrphanedFiles,
       };
 }
 
@@ -1205,10 +1259,15 @@ class SyncResult {
   final int orphanedFiles;
   final int removedFiles;
 
+  /// Rows whose byte accounting disagreed with the disk and was corrected —
+  /// the quiet majority of a healthy pass's work.
+  final int repairedEntries;
+
   const SyncResult({
     required this.orphanedEntries,
     required this.orphanedFiles,
     required this.removedFiles,
+    this.repairedEntries = 0,
   });
 }
 

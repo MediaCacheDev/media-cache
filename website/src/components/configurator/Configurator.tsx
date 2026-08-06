@@ -2448,7 +2448,40 @@ function resolveIndexTuning(ctx: ConfigContext): ResolvedIndexTuning {
   };
 }
 
-/** One `indexPersistence` / `indexCoherence` field, diffed against its default. */
+// ─── Index sync (both cores) ────────────────────────────────────────────────
+//
+// Reconciling the index against the files on disk. Unlike the two groups above
+// this one is ON by default — a repair-only pass shortly after init, on its own
+// thread — so the interesting choices here are turning it off, adding a timer,
+// or opting into deletion. Same `sync` group on the JS core, the C++ core and
+// all five SDKs; on the C ABI it is four `mc_config_t` fields rather than JSON.
+
+const SYNC_DEFAULTS = {
+  onStartup: true,
+  periodic: false,
+  /** 1 hour, matching `intervalMs: 3_600_000` on every core. */
+  intervalMin: 60,
+  removeOrphanedFiles: false,
+};
+
+interface ResolvedSync {
+  onStartup: boolean;
+  periodic: boolean;
+  intervalMin: number;
+  removeOrphanedFiles: boolean;
+}
+
+function resolveSync(ctx: ConfigContext): ResolvedSync {
+  const d = SYNC_DEFAULTS;
+  return {
+    onStartup: ctx.toggles.syncOnStartup ?? d.onStartup,
+    periodic: ctx.toggles.syncPeriodic ?? d.periodic,
+    intervalMin: ctx.numbers.syncIntervalMin ?? d.intervalMin,
+    removeOrphanedFiles: ctx.toggles.syncRemoveOrphanedFiles ?? d.removeOrphanedFiles,
+  };
+}
+
+/** One `indexPersistence` / `indexCoherence` / `sync` field, diffed against its default. */
 interface IndexTuningField {
   key: string;
   value: string | number | boolean;
@@ -2500,9 +2533,42 @@ function buildIndexTuningEntry(
     { key: "staleMs", value: t.staleMs, isDefault: t.staleMs === d.staleMs, comment: t.staleMs === d.staleMs ? "default - re-check on every read" : undefined },
   ];
 
+  const s = resolveSync(ctx);
+  const sd = SYNC_DEFAULTS;
+  const sync: IndexTuningField[] = [
+    {
+      key: "onStartup",
+      value: s.onStartup,
+      isDefault: s.onStartup === sd.onStartup,
+      comment: s.onStartup
+        ? "default - one pass shortly after init, off the calling thread"
+        : "no automatic pass; sync() by hand still works",
+    },
+    {
+      key: "periodic",
+      value: s.periodic,
+      isDefault: s.periodic === sd.periodic,
+      comment: s.periodic ? undefined : "default - no timer",
+    },
+    // Only meaningful with the timer on, so it follows `periodic` the same way
+    // the coalescing knobs follow the write mode.
+    ...(s.periodic
+      ? [{ key: "intervalMs", value: s.intervalMin * 60_000, isDefault: s.intervalMin === sd.intervalMin, comment: `every ${s.intervalMin} min` }]
+      : []),
+    {
+      key: "removeOrphanedFiles",
+      value: s.removeOrphanedFiles,
+      isDefault: s.removeOrphanedFiles === sd.removeOrphanedFiles,
+      comment: s.removeOrphanedFiles
+        ? "automatic passes may delete as well as repair"
+        : "default - automatic passes only repair, they never delete",
+    },
+  ];
+
   // Minimal mode keeps only the fields the user actually changed.
   const persistOut = verbose ? persist : persist.filter((f) => !f.isDefault);
   const coherenceOut = verbose ? coherence : coherence.filter((f) => !f.isDefault);
+  const syncOut = verbose ? sync : sync.filter((f) => !f.isDefault);
 
   const lines: string[] = [];
 
@@ -2523,6 +2589,7 @@ function buildIndexTuningEntry(
     };
     renderBlock("indexPersistence", persistOut);
     renderBlock("indexCoherence", coherenceOut, coherenceOut.some((f) => !f.isDefault) ? "requires a granular index backend" : undefined);
+    renderBlock("sync", syncOut);
     return lines;
   }
 
@@ -2534,6 +2601,10 @@ function buildIndexTuningEntry(
     if (coherenceOut.length) {
       const body = coherenceOut.map((f) => `${f.key}: ${f.value}`).join(", ");
       lines.push(`${indent}indexCoherence: IndexCoherenceConfig(${body}), // requires a granular index backend`);
+    }
+    if (syncOut.length) {
+      const body = syncOut.map((f) => `${f.key}: ${f.value}`).join(", ");
+      lines.push(`${indent}sync: const SyncConfig(${body}),`);
     }
     return lines;
   }
@@ -2547,13 +2618,17 @@ function buildIndexTuningEntry(
       const body = coherenceOut.map((f) => `${f.key}: ${f.value}`).join(", ");
       lines.push(`${indent}indexCoherence: IndexCoherenceConfig(${body}),`);
     }
+    if (syncOut.length) {
+      const body = syncOut.map((f) => `${f.key}: ${f.value}`).join(", ");
+      lines.push(`${indent}sync: SyncConfig(${body}),`);
+    }
     return lines;
   }
 
   if (target === "kotlin") {
     const ktVal = (f: IndexTuningField) => {
       if (typeof f.value === "string") return `"${f.value}"`;
-      const suffix = (f.key === "debounceMs" || f.key === "maxDelayMs" || f.key === "staleMs") ? "L" : "";
+      const suffix = (f.key === "debounceMs" || f.key === "maxDelayMs" || f.key === "staleMs" || f.key === "intervalMs") ? "L" : "";
       return `${f.value}${suffix}`;
     };
     if (persistOut.length) {
@@ -2562,18 +2637,39 @@ function buildIndexTuningEntry(
     if (coherenceOut.length) {
       lines.push(`${indent}indexCoherence = IndexCoherenceConfig(${coherenceOut.map((f) => `${f.key} = ${ktVal(f)}`).join(", ")}),`);
     }
+    if (syncOut.length) {
+      lines.push(`${indent}sync = SyncConfig(${syncOut.map((f) => `${f.key} = ${ktVal(f)}`).join(", ")}),`);
+    }
     return lines;
   }
 
   // cpp - one JSON doc on the C ABI, same convention as retry_config_json.
   // flushOnHidden is web-only, so it never appears here.
-  if (persistOut.length === 0 && coherenceOut.length === 0) return [];
   const jsonBody = (fields: IndexTuningField[]) =>
     `{${fields.map((f) => `"${f.key}":${JSON.stringify(f.value)}`).join(",")}}`;
   const parts: string[] = [];
   if (persistOut.length) parts.push(`"indexPersistence":${jsonBody(persistOut)}`);
   if (coherenceOut.length) parts.push(`"indexCoherence":${jsonBody(coherenceOut)}`);
-  return [`${indent}config.index_tuning_json = R"({${parts.join(",")}})";`];
+  if (parts.length) lines.push(`${indent}config.index_tuning_json = R"({${parts.join(",")}})";`);
+
+  // Sync is plain struct fields rather than part of that JSON — a C host sets
+  // them the same way it sets everything else on `mc_config_t`.
+  if (syncOut.length) {
+    for (const f of syncOut) {
+      if (f.key === "onStartup") {
+        // Inverted on the C ABI so that a zero-initialised struct still
+        // reconciles: the field asks whether to SKIP the startup pass.
+        lines.push(`${indent}config.sync_skip_on_startup = ${s.onStartup ? 0 : 1}; // ${s.onStartup ? "default - 0 reconciles" : "no automatic pass"}`);
+      } else if (f.key === "periodic") {
+        lines.push(`${indent}config.sync_periodic = ${s.periodic ? 1 : 0};${s.periodic ? "" : " // default"}`);
+      } else if (f.key === "intervalMs") {
+        lines.push(`${indent}config.sync_interval_ms = ${f.value}; // ${f.comment}`);
+      } else {
+        lines.push(`${indent}config.sync_remove_orphaned_files = ${s.removeOrphanedFiles ? 1 : 0}; // ${f.comment}`);
+      }
+    }
+  }
+  return lines;
 }
 
 function buildRetryEntry(
@@ -6469,16 +6565,20 @@ function IndexTuningSection({
   const coalesced = mode !== "through";
   const shared = toggles.indexShared ?? INDEX_TUNING_DEFAULTS.shared;
   const readThrough = toggles.indexReadThrough ?? INDEX_TUNING_DEFAULTS.readThrough;
+  const syncOnStartup = toggles.syncOnStartup ?? SYNC_DEFAULTS.onStartup;
+  const syncPeriodic = toggles.syncPeriodic ?? SYNC_DEFAULTS.periodic;
+  const syncRemoveOrphans = toggles.syncRemoveOrphanedFiles ?? SYNC_DEFAULTS.removeOrphanedFiles;
 
   return (
     <div className="cfg-section">
       <div className="cfg-section-header">
         <span className="cfg-section-icon">{"\uD83D\uDCDD"}</span>
         <div>
-          <h3 className="cfg-section-title">Index Persistence &amp; Coherence</h3>
+          <h3 className="cfg-section-title">Index Persistence, Coherence &amp; Sync</h3>
           <p className="cfg-section-desc">
-            When in-memory index mutations reach the backing store, and whether the
-            index is shared across realms (tab + Service Worker, app + extension).
+            When in-memory index mutations reach the backing store, whether the
+            index is shared across realms (tab + Service Worker, app + extension),
+            and how it is reconciled against the files actually on disk.
             Same knobs on the JS and C++ cores. Defaults are pre-selected; the
             generated config only includes what you change.
           </p>
@@ -6575,6 +6675,75 @@ function IndexTuningSection({
             onChange={(v) => onNumberChange("indexStaleMs", v)}
           />
         </div>
+      </div>
+
+      {/* ── Index sync ────────────────────────────────── */}
+      <div className="cfg-section cfg-optin-section" style={{ marginTop: 12 }}>
+        <p className="cfg-section-desc" style={{ margin: "0 0 8px" }}>
+          <strong>Index sync</strong> — the index says what the cache believes it
+          has; the disk is what it actually has. They drift when the OS purges a
+          directory or a process dies mid-write. A pass reconciles them, and by
+          default it <em>repairs without deleting</em>.
+        </p>
+        <div className="cfg-toggle-inline" onClick={() => onToggle("syncOnStartup")}>
+          <div className={`cfg-switch small${syncOnStartup ? " on" : ""}`}>
+            <div className="cfg-switch-thumb" />
+          </div>
+          <div>
+            <span><code>onStartup</code> <span className="cfg-explainer-default">on by default</span></span>
+            <p className="cfg-toggle-desc">
+              Reconcile shortly after init, off the calling thread - a large cache
+              never delays your first frame. Turn it off and nothing runs
+              automatically; <code>cache.sync()</code> by hand still works.
+            </p>
+          </div>
+        </div>
+        <div className="cfg-toggle-inline" onClick={() => onToggle("syncPeriodic")}>
+          <div className={`cfg-switch small${syncPeriodic ? " on" : ""}`}>
+            <div className="cfg-switch-thumb" />
+          </div>
+          <div>
+            <span><code>periodic</code></span>
+            <p className="cfg-toggle-desc">
+              Reconcile on a timer as well. Off by default - once per launch is
+              truthful enough, and a repeating background walk is a decision worth
+              making knowingly.
+            </p>
+          </div>
+        </div>
+        {syncPeriodic && (
+          <div className="cfg-numbers-grid">
+            <NumberStepper
+              opt={{ id: "syncIntervalMin", label: "Interval (min)", icon: "\u23F0", value: SYNC_DEFAULTS.intervalMin, min: 5, max: 1440, step: 5, unit: "min" }}
+              value={numbers.syncIntervalMin ?? SYNC_DEFAULTS.intervalMin}
+              onChange={(v) => onNumberChange("syncIntervalMin", v)}
+            />
+          </div>
+        )}
+        <div className="cfg-toggle-inline" onClick={() => onToggle("syncRemoveOrphanedFiles")}>
+          <div className={`cfg-switch small${syncRemoveOrphans ? " on" : ""}`}>
+            <div className="cfg-switch-thumb" />
+          </div>
+          <div>
+            <span><code>removeOrphanedFiles</code></span>
+            <p className="cfg-toggle-desc">
+              Let the automatic passes delete as well as repair: rows whose bytes are
+              gone, and files no entry claims. Off by default, because on the one
+              launch where something else is wrong - a rolled-back app version, another
+              writer on the same directory - a deleting pass throws away files you
+              could still have used.
+            </p>
+          </div>
+        </div>
+        {syncRemoveOrphans && (
+          <p className="cfg-text-helper">
+            A manual <code>cache.sync()</code> is stricter than an automatic pass
+            either way: it drops rows whose bytes are gone regardless, because you
+            asked the index to reflect reality. Pass{" "}
+            <code>{"{ removeOrphans: false }"}</code> to spare unclaimed files for
+            one call.
+          </p>
+        )}
       </div>
     </div>
   );
@@ -7105,6 +7274,11 @@ export function buildDefaultToggles(): Record<string, boolean> {
   t.indexFlushOnHidden = INDEX_TUNING_DEFAULTS.flushOnHidden;
   t.indexShared = INDEX_TUNING_DEFAULTS.shared;
   t.indexReadThrough = INDEX_TUNING_DEFAULTS.readThrough;
+  // Index sync - the one group here whose default is "do something", so the
+  // startup switch starts on and the two that could delete or repeat start off.
+  t.syncOnStartup = SYNC_DEFAULTS.onStartup;
+  t.syncPeriodic = SYNC_DEFAULTS.periodic;
+  t.syncRemoveOrphanedFiles = SYNC_DEFAULTS.removeOrphanedFiles;
   // Section gates.
   // - hooksEnabled drives the framework Hooks picker + the Usage snippet.
   //   On by default: frameworks that ship reactive primitives should show
@@ -7154,6 +7328,7 @@ export function buildDefaultNumbers(): Record<string, number> {
   n.indexMaxDelayMs = INDEX_TUNING_DEFAULTS.maxDelayMs;
   n.indexMaxBatch = INDEX_TUNING_DEFAULTS.maxBatch;
   n.indexStaleMs = INDEX_TUNING_DEFAULTS.staleMs;
+  n.syncIntervalMin = SYNC_DEFAULTS.intervalMin;
   return n;
 }
 
@@ -7470,6 +7645,10 @@ export function ConfiguratorPage() {
         indexShared: "(indexCoherence|index_tuning)",
         indexReadThrough: "(indexCoherence|index_tuning)",
         indexStaleMs: "(staleMs|index_tuning)",
+        syncOnStartup: "(onStartup|sync_skip_on_startup)",
+        syncPeriodic: "(periodic|sync_periodic)",
+        syncIntervalMin: "(intervalMs|sync_interval_ms)",
+        syncRemoveOrphanedFiles: "(removeOrphanedFiles|sync_remove_orphaned_files)",
         http: "(request[: =]|axios|ky|got)",
         logger: "(logLevel|log_level|logger)",
         state: "(createCacheStore|createBackendCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer|createVuexPlugin|createPiniaCacheStore)",

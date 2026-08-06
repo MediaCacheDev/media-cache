@@ -27,21 +27,114 @@ never for composite videos or backends whose bytes it can't cheaply verify, so i
 
 </PlatformSection>
 
-## `sync()` — orphan reconciliation
+## `sync()` — keeping the index and the disk in agreement
 
-`cache.sync()` reconciles the index against disk. The native engine is:
+The index says what the cache believes it has; the disk is what it actually
+has. They drift — the OS purges a cache directory, a process dies mid-write, a
+previous version of your app wrote files this one doesn't recognise. Sync walks
+both and reconciles them.
+
+Every platform runs one pass shortly after init, and it **repairs without
+deleting**: an entry whose recorded size no longer matches its bytes is
+corrected, and nothing else is touched. That default is deliberate. A pass that
+deletes on the way up would, on the one launch where something else is wrong —
+a rolled-back app version, an extension writing to the same directory — throw
+away files the app could still have used.
+
+You get deletion by asking for it, in either of two ways:
+
+- `sync: { removeOrphanedFiles: true }` lets the automatic passes delete as
+  well as repair.
+- `cache.sync()` called by hand is stricter than an automatic pass regardless:
+  it drops rows whose bytes are gone, because you asked the index to reflect
+  reality. Pass `{ removeOrphans: true }` to have it delete unclaimed files too;
+  omit it and it inherits `sync.removeOrphanedFiles`.
+
+The result reports `repairedEntries`, `orphanedEntries`, `orphanedFiles` and
+`removedFiles`, and the pass emits `cacheSyncOrphaned` per orphan plus
+`cacheSyncCompleted` when it finishes.
+
+<PlatformTabs>
+<TabItem value="vanilla" label="Vanilla JS / TypeScript">
+
+```typescript
+// Vanilla JS / TypeScript
+const r = await cache.sync()                      // inherits sync.removeOrphanedFiles
+await cache.sync({ removeOrphans: true })         // …or force deletion for this call
+console.log(r.repairedEntries, r.orphanedEntries, r.orphanedFiles, r.removedFiles)
+```
+
+</TabItem>
+<TabItem value="react-native" label="React Native">
+
+```typescript
+// React Native
+const r = await cache.sync()                      // inherits sync.removeOrphanedFiles
+await cache.sync({ removeOrphans: true })
+```
+
+</TabItem>
+<TabItem value="ionic" label="Ionic / Capacitor">
+
+```typescript
+// Ionic / Capacitor
+const r = await MediaCache.sync({ cacheId })      // inherits sync.removeOrphanedFiles
+await MediaCache.sync({ cacheId, removeOrphans: true })
+```
+
+</TabItem>
+<TabItem value="flutter" label="Flutter">
+
+```dart
+// Flutter
+final r = await cache.sync();                     // inherits sync.removeOrphanedFiles
+await cache.sync(removeOrphans: true);
+```
+
+</TabItem>
+<TabItem value="ios" label="iOS / Swift">
+
+```swift
+// iOS / Swift
+let r = cache.sync()                              // inherits sync.removeOrphanedFiles
+_ = cache.sync(removeOrphans: true)
+```
+
+</TabItem>
+<TabItem value="android" label="Android / Kotlin">
+
+```kotlin
+// Android / Kotlin
+val r = cache.sync()                              // inherits sync.removeOrphanedFiles
+cache.sync(removeOrphans = true)
+```
+
+</TabItem>
+<TabItem value="desktop" label="C++ / desktop">
+
+```cpp
+// C++ / desktop
+auto r = cache.sync();                            // std::nullopt — inherits config.sync.removeOrphanedFiles
+cache.sync(true);
+
+// C API — three-state: <0 inherit, 0 force off, 1 force on
+mc_sync_result_t cr = mc_sync(cache, -1);
+```
+
+</TabItem>
+</PlatformTabs>
+
+Three details keep it from being destructive by accident:
 
 - **Composite/range-aware** — HLS/DASH/streamed videos are verified against their
   RangeStore coverage, not a single blob at `entry.key`, so a valid multi-file
   video is never mistaken for an orphan.
 - **Restart-safe** — coverage is hydrated before judging, so a freshly-restarted
   process doesn't false-positive valid entries.
-- **Truthful about size** — `cachedBytes` is repaired from disk-measured bytes.
-- **Precise about orphan GC** — with `removeOrphanedFiles`, the Hashed storage
-  layout reclaims data directories owned by no live entry (even non-empty ones);
-  other layouts fall back to a conservative empty-dir sweep.
+- **Blind to in-flight writes** — automatic passes skip keys with a download in
+  flight, which between the row landing and the bytes landing are
+  indistinguishable from dead ones.
 
-Drive it automatically via the [`sync` config](/getting-started/configuration)
-(`onStartup`, `periodic` + `intervalMs`, `removeOrphanedFiles`) — both wired
-natively — or call `cache.sync()` on demand. It emits `cacheSyncOrphaned` per orphan and
-`cacheSyncCompleted` when done.
+Set `periodic: true` (or just an `intervalMs`) to reconcile on a timer as well.
+On native the startup pass runs on its own thread, so a large cache doesn't
+delay your first frame.

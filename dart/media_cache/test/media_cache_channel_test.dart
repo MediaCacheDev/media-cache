@@ -71,6 +71,18 @@ void main() {
       expect(onEventCalls, isNotEmpty);
     });
 
+    test('init always sends the sync group, defaulting to repair-only', () async {
+      nextResult = <String, dynamic>{'cachePtr': 71, 'connectivityPtr': 0};
+      await cache.init(defaultConfig());
+
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      final sync = createCall.arguments['sync'] as Map;
+      expect(sync['onStartup'], true);
+      expect(sync['periodic'], false);
+      expect(sync['intervalMs'], 3600000);
+      expect(sync['removeOrphanedFiles'], false);
+    });
+
     test('init sends the logging config as names native can parse', () async {
       nextResult = <String, dynamic>{'cachePtr': 51, 'connectivityPtr': 0};
       await cache.init(defaultConfig());
@@ -499,10 +511,29 @@ void main() {
         'orphanedEntries': 2,
         'orphanedFiles': 3,
         'removedFiles': 3,
+        'repairedEntries': 4,
       });
       final result = await cache.sync();
       expect(result.orphanedEntries, 2);
       expect(result.removedFiles, 3);
+      expect(result.repairedEntries, 4);
+    });
+
+    test('a bare sync omits removeOrphans so native inherits the config',
+        () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({'orphanedEntries': 0, 'orphanedFiles': 0, 'removedFiles': 0});
+      await cache.sync();
+      final call = log.firstWhere((c) => c.method == 'sync');
+      expect(call.arguments.containsKey('removeOrphans'), isFalse);
+    });
+
+    test('an explicit removeOrphans crosses as given', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({'orphanedEntries': 0, 'orphanedFiles': 0, 'removedFiles': 0});
+      await cache.sync(removeOrphans: false);
+      final call = log.firstWhere((c) => c.method == 'sync');
+      expect(call.arguments['removeOrphans'], false);
     });
 
     test('listChunks parses chunk entries with chunkIndex + filename',

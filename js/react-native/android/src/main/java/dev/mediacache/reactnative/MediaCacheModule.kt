@@ -509,6 +509,21 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         cooldownMs = if (m.hasKey("cooldownMs")) m.getDouble("cooldownMs").toLong() else 60_000L,
                     )
                 } else dev.mediacache.StoragePressureConfig()
+                // Index sync. JS always sends the group, so the absent branch
+                // only covers an older JS half talking to a newer native one —
+                // the Kotlin defaults are the same defaults, so it lands in the
+                // same place.
+                val syncCfg = if (config.hasKey("sync") &&
+                    config.getType("sync") == ReadableType.Map
+                ) {
+                    val m = config.getMap("sync")!!
+                    dev.mediacache.SyncConfig(
+                        onStartup = !m.hasKey("onStartup") || m.getBoolean("onStartup"),
+                        periodic = m.hasKey("periodic") && m.getBoolean("periodic"),
+                        intervalMs = if (m.hasKey("intervalMs")) m.getDouble("intervalMs").toLong() else 3_600_000L,
+                        removeOrphanedFiles = m.hasKey("removeOrphanedFiles") && m.getBoolean("removeOrphanedFiles"),
+                    )
+                } else dev.mediacache.SyncConfig()
 
                 val cache = MediaCache(CacheConfig(
                     basePath = basePath,
@@ -555,6 +570,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     indexPersistence = indexPersistence,
                     indexCoherence = indexCoherence,
                     storagePressure = storagePressure,
+                    sync = syncCfg,
                 ))
                 // Event-driven trigger: the OS low-storage broadcast feeds the
                 // check directly (Android is the only platform with a real
@@ -1691,14 +1707,18 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun sync(instanceId: Double, removeOrphans: Boolean, promise: Promise) {
+    override fun sync(instanceId: Double, removeOrphans: Double, promise: Promise) {
         executor.execute {
             try {
-                val result = getInstance(instanceId.toInt()).sync(removeOrphans)
+                // Three-state over the bridge, since codegen has no nullable
+                // boolean: negative inherits the cache's configured policy.
+                val ro = if (removeOrphans < 0) null else removeOrphans != 0.0
+                val result = getInstance(instanceId.toInt()).sync(ro)
                 val map = Arguments.createMap()
                 map.putInt("orphanedEntries", result.orphanedEntries)
                 map.putInt("orphanedFiles", result.orphanedFiles)
                 map.putInt("removedFiles", result.removedFiles)
+                map.putInt("repairedEntries", result.repairedEntries)
                 promise.resolve(map)
             } catch (e: Exception) {
                 promise.reject("SYNC_ERROR", e.message, e)

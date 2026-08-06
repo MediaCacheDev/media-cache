@@ -211,15 +211,45 @@ typedef struct {
     int64_t download_progress_min_bytes; // 0 = disabled
     int cache_progress_interval_ms;      // 0 = default (100)
     int64_t cache_progress_min_bytes;    // 0 = disabled
+
+    // ── Index sync ──────────────────────────────────────────────────────
+    // Reconciling the index against the disk: repairing entries whose byte
+    // accounting has drifted, and — when sync_remove_orphaned_files is on —
+    // dropping rows whose bytes are gone and reclaiming files no row owns.
+    // The automatic passes only repair unless that flag is set, because a row
+    // whose bytes have not landed yet is indistinguishable from one whose bytes
+    // are gone (docs/sync-redesign.md §4.2).
+    //
+    // Reconciling on startup is ON by default, which makes it the one field here
+    // that a plain boolean cannot express: a calloc'd or memset config reads 0,
+    // and 0 would have to mean "off" — silently disabling a feature the design
+    // says is on. That is the trap the TTLs fell into.
+    //
+    // A -1/0/1 tri-state does not fix it either, because 0 still has to mean
+    // something, and a caller writing `sync_on_startup = 0` to turn it off would
+    // be ignored. So the polarity lives in the name instead: the zero value is
+    // the default, and asking for the non-default is spelled out.
+    int sync_skip_on_startup;       // 0 = default (reconcile on startup), 1 = skip
+    int sync_periodic;              // boolean, default 0 (off)
+    int64_t sync_interval_ms;       // 0 = default (3600000 = 1 hour)
+    // Phase 2: delete files on disk that no index entry claims, and the switch
+    // that lets an automatic pass delete at all. Off by default, and deliberately
+    // not tied to the startup pass — reconciling records is safe, deleting a
+    // downgraded host's cache is not (sync-redesign.md §4.2).
+    int sync_remove_orphaned_files; // boolean, default 0 (off)
 } mc_config_t;
 
 /*
  * Zero the struct and set the fields whose "unset" is not 0.
  *
  * Only the TTLs need this — 0 means "expire immediately" there, so a plain
- * `= {0}` would quietly ask for an always-stale cache. Safe to call on a struct
- * you have already zeroed, and forward-compatible: a field added later that
- * needs a non-zero default gets it here, so callers keep working.
+ * `= {0}` would quietly ask for an always-stale cache. Every other field is
+ * either a genuine boolean or encoded so that 0 is its documented default
+ * (see sync_skip_on_startup for why that is worth the naming awkwardness).
+ *
+ * Safe to call on a struct you have already zeroed, and forward-compatible: a
+ * field added later that needs a non-zero default gets it here, so callers keep
+ * working.
  *
  * mc_get_options_init and mc_video_member_config_init do the same for their
  * structs, and are declared alongside them below.
@@ -694,9 +724,32 @@ typedef struct {
     int orphaned_entries;
     int orphaned_files;
     int removed_files;
+    // Rows whose byte accounting disagreed with the disk and was corrected. The
+    // quiet majority of a healthy sync's work, and previously unreachable from C.
+    int repaired_entries;
 } mc_sync_result_t;
 
+/*
+ * Reconcile the index against the disk, on the calling thread.
+ *
+ * Unlike the automatic passes, this one drops rows whose bytes are gone whatever
+ * remove_orphans says: the caller has picked the moment, so there is no
+ * in-flight write to mistake for a dead row.
+ *
+ * remove_orphans is three-state: negative means "use the cache's configured
+ * sync_remove_orphaned_files", 0 forces off, 1 forces on. A binding whose host
+ * passed nil should forward a negative rather than guessing, so that a host who
+ * configured deletion still gets it from a bare sync().
+ */
 mc_sync_result_t mc_sync(mc_cache_t cache, int remove_orphans);
+
+/*
+ * Block until the automatic startup pass has finished, up to
+ * timeout_ms. Returns 1 if it completed, 0 if it timed out or none was
+ * configured. mc_create deliberately returns before the pass is done, so this is
+ * the only way to observe it.
+ */
+int mc_wait_for_startup_sync(mc_cache_t cache, int64_t timeout_ms);
 
 // Connectivity — create/destroy a ConnectivityObserver, set online state.
 // Pass the returned pointer as mc_config_t.connectivity before mc_create().

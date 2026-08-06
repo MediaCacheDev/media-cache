@@ -255,6 +255,7 @@ if(MC_BUILD_TESTS)
         tests/test_concurrent_gets.cpp
         tests/test_teardown_race.cpp
         tests/test_put.cpp
+        tests/test_sync_lifecycle.cpp
         tests/test_download_progress.cpp
         tests/test_download_status_gate.cpp
         tests/test_partial_discard.cpp
