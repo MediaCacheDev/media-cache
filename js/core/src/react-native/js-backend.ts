@@ -393,8 +393,8 @@ export class JsBackend implements MediaCacheBackend {
       manifestTtl: config?.manifestTtl,
       segmentTtl: config?.segmentTtl,
       keyTtl: config?.keyTtl,
-      storageMode: config?.storageMode,
-      segmentSize: config?.segmentSize,
+      videoEvictionMode: config?.videoEvictionMode,
+      chunkSizeBytes: config?.chunkSizeBytes,
       resolveSignedUrl: config?.resolveSignedUrl,
     };
     const store = new CoreVideoMemberStore({

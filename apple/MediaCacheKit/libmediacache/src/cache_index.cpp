@@ -254,7 +254,13 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     if (j.contains("chunkIndex")) e.chunkIndex = j["chunkIndex"].get<int64_t>();
     if (j.contains("chunkStart")) e.chunkStart = j["chunkStart"].get<int64_t>();
     if (j.contains("chunkEnd")) e.chunkEnd = j["chunkEnd"].get<int64_t>();
-    if (j.contains("evictionGranularity")) e.evictionGranularity = j["evictionGranularity"].get<std::string>();
+    if (j.contains("evictionGranularity")) {
+        e.evictionGranularity = j["evictionGranularity"].get<std::string>();
+        // Indexes written before the whole/chunk vocabulary spelled the
+        // non-chunk unit "video". Normalise on read so every binding above
+        // only ever sees the two current values.
+        if (e.evictionGranularity == "video") e.evictionGranularity = "whole";
+    }
     if (j.contains("chunkType")) e.chunkType = j["chunkType"].get<std::string>();
     if (j.contains("filename")) e.filename = j["filename"].get<std::string>();
     if (j.contains("etag")) e.etag = j["etag"].get<std::string>();

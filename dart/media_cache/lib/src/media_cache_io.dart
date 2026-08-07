@@ -16,6 +16,15 @@ import 'progress_cadence.dart';
 import 'types.dart';
 import 'watch_stream.dart';
 
+/// `mc_video_shape_t`: 0 unset, 1 whole, 2 chunk. Zero is "not specified" so a
+/// calloc'd struct stays distinguishable from an explicit [VideoShape.whole],
+/// which is the only one that refuses chunk eviction instead of promoting.
+int _videoShapeAbi(VideoShape? shape) => switch (shape) {
+      null => 0,
+      VideoShape.whole => 1,
+      VideoShape.chunk => 2,
+    };
+
 class MediaCache {
   static MediaCacheBindings? _bindings;
   static final bool _useChannel = Platform.isAndroid || Platform.isIOS;
@@ -187,16 +196,14 @@ class MediaCache {
     configPtr.ref.defaultNaming = defaultNamingPtr;
 
     // Cache-level video defaults — mirror the MethodChannel (mobile) path so the
-    // desktop FFI path also honors videoChunking / videoPrefetch. Previously
+    // desktop FFI path also honors the video shape / videoPrefetch. Previously
     // these McConfig fields were left zero-initialised, so a cache-level
-    // prefetchBytes/prefetchSeconds/fetchAheadSeconds/downloadMode/chunking
+    // prefetchBytes/prefetchSeconds/fetchAheadSeconds/downloadMode/shape
     // default was silently ignored on desktop.
-    final chunking = config.videoChunking;
     final prefetch = config.videoPrefetch;
-    configPtr.ref.videoChunkingEnabled = (chunking?.enabled ?? false) ? 1 : 0;
-    configPtr.ref.videoChunkSizeBytes =
-        chunking?.chunkSizeBytes ?? 2 * 1024 * 1024;
-    configPtr.ref.videoSegmentSizeBytes = chunking?.segmentSizeBytes ?? 0;
+    configPtr.ref.videoStorageMode = _videoShapeAbi(config.videoStorageMode);
+    configPtr.ref.videoEvictionMode = _videoShapeAbi(config.videoEvictionMode);
+    configPtr.ref.chunkSizeBytes = config.chunkSizeBytes;
     configPtr.ref.prefetchBytes = prefetch?.prefetchBytes ?? 0;
     configPtr.ref.prefetchSeconds = prefetch?.prefetchSeconds ?? 0;
     configPtr.ref.fetchAheadSeconds = prefetch?.fetchAheadSeconds ?? 0;
@@ -205,17 +212,6 @@ class MediaCache {
                 VideoDownloadMode.full
             ? 1
             : 0;
-    final videoStorageModePtr =
-        (chunking?.defaultStorageMode.isNotEmpty ?? false)
-            ? chunking!.defaultStorageMode.toNativeUtf8()
-            : nullptr;
-    final videoEvictionGranularityPtr =
-        (chunking?.defaultEvictionGranularity.isNotEmpty ?? false)
-            ? chunking!.defaultEvictionGranularity.toNativeUtf8()
-            : nullptr;
-    configPtr.ref.videoDefaultStorageMode = videoStorageModePtr;
-    configPtr.ref.videoChunkDefaultEvictionGranularity =
-        videoEvictionGranularityPtr;
 
     // Pluggable storage/index backends (design §11). Only a type name + a
     // scalar JSON object string cross the FFI boundary; the core injects
@@ -269,10 +265,6 @@ class MediaCache {
     calloc.free(pathPtr);
     if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
     calloc.free(defaultNamingPtr);
-    if (videoStorageModePtr != nullptr) calloc.free(videoStorageModePtr);
-    if (videoEvictionGranularityPtr != nullptr) {
-      calloc.free(videoEvictionGranularityPtr);
-    }
     if (storageAdapterTypePtr != nullptr) calloc.free(storageAdapterTypePtr);
     if (storageAdapterConfigPtr != nullptr) calloc.free(storageAdapterConfigPtr);
     if (indexAdapterTypePtr != nullptr) calloc.free(indexAdapterTypePtr);
@@ -1389,9 +1381,9 @@ class MediaCache {
         chunkIndex: e.chunkIndex,
         chunkCount: e.chunkCount,
         cachedChunkCount: e.cachedChunkCount,
-        evictionGranularity: e.evictionGranularity == nullptr
+        videoEvictionMode: e.videoEvictionMode == nullptr
             ? null
-            : e.evictionGranularity.toDartString(),
+            : VideoShape.fromWire(e.videoEvictionMode.toDartString()),
         filename: e.filename == nullptr ? null : e.filename.toDartString(),
         requestDefaults: _requestDefaultsFromStruct(e),
       );
@@ -1490,24 +1482,26 @@ class MediaCache {
     return chunks;
   }
 
-  /// Switches the eviction granularity for the given video [key]. Accepted
-  /// values are `'video'` (evict the whole video atomically) and `'chunk'`
-  /// (evict chunks independently under LRU / TTL pressure).
-  Future<void> setEvictionGranularity(String key, String granularity) async {
+  /// Change what unit an existing video [key] evicts by.
+  ///
+  /// Returns `false` when the entry cannot honour it: a video stored as one
+  /// whole file has no chunks to reclaim, so [VideoShape.chunk] eviction is
+  /// refused rather than silently recorded and never acted on. Decide the
+  /// shape at stream time if you need chunk eviction.
+  Future<bool> setVideoEvictionMode(String key, VideoShape mode) async {
     _checkDisposed();
     if (_useChannel) {
-      return _channel!.setEvictionGranularity(key, granularity);
+      return _channel!.setVideoEvictionMode(key, mode);
     }
-    final fn = _bindings!.setEvictionGranularity;
+    final fn = _bindings!.setVideoEvictionMode;
     if (fn == null) {
       throw StateError(
-          'mc_set_video_eviction_granularity is not available in the loaded native library');
+          'mc_set_video_eviction_mode is not available in the loaded native library');
     }
     final keyPtr = key.toNativeUtf8();
-    final granPtr = granularity.toNativeUtf8();
-    fn(_native, keyPtr, granPtr);
+    final ok = fn(_native, keyPtr, _videoShapeAbi(mode));
     calloc.free(keyPtr);
-    calloc.free(granPtr);
+    return ok != 0;
   }
 
   /// Reconcile the index against the disk.
@@ -1640,7 +1634,8 @@ class MediaCache {
             prefetchSeconds: opts.prefetchSeconds,
             fetchAheadSeconds: opts.fetchAheadSeconds,
             videoStorageMode: opts.videoStorageMode,
-            evictionGranularity: opts.evictionGranularity,
+            videoEvictionMode: opts.videoEvictionMode,
+            chunkSizeBytes: opts.chunkSizeBytes,
           )
         : opts;
 
@@ -1702,7 +1697,8 @@ class MediaCache {
             prefetchSeconds: opts.prefetchSeconds,
             fetchAheadSeconds: opts.fetchAheadSeconds,
             videoStorageMode: opts.videoStorageMode,
-            evictionGranularity: opts.evictionGranularity,
+            videoEvictionMode: opts.videoEvictionMode,
+            chunkSizeBytes: opts.chunkSizeBytes,
             bitrate: opts.bitrate,
           )
         : opts;
@@ -1721,9 +1717,9 @@ class MediaCache {
     final keyPtr = key.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
     try {
-      return _withMarshalledOpts(opts, (optsPtr, egPtr) =>
+      return _withMarshalledOpts(opts, (optsPtr) =>
           b.createSessionOpts(_native, keyPtr, urlPtr, downloadMode,
-              cacheStrategy, optsPtr, egPtr));
+              cacheStrategy, optsPtr));
     } finally {
       calloc.free(keyPtr);
       calloc.free(urlPtr);
@@ -1743,9 +1739,9 @@ class MediaCache {
     // parse `bitrate` to the native wire pair. No-op for progressive URLs.
     final bitrate = BitrateWire.parse(opts.bitrate);
     try {
-      _withMarshalledOpts(opts, (optsPtr, egPtr) {
+      _withMarshalledOpts(opts, (optsPtr) {
         b.prefetchStream(_native, keyPtr, urlPtr, opts.prefetchBytes,
-            opts.prefetchSeconds, optsPtr, egPtr, bitrate.preference,
+            opts.prefetchSeconds, optsPtr, bitrate.preference,
             bitrate.maxBitrate);
         return null;
       });
@@ -1755,12 +1751,11 @@ class MediaCache {
     }
   }
 
-  /// Build a native `McGetOptions` (+ optional eviction-granularity string) from
-  /// a Dart [StreamingSessionOptions], invoke [body], and free every allocation
-  /// afterwards. Shared by the streaming-session and prefetch-stream FFI paths.
+  /// Build a native `McGetOptions` from a Dart [StreamingSessionOptions],
+  /// invoke [body], and free every allocation afterwards. Shared by the
+  /// streaming-session and prefetch-stream FFI paths.
   T _withMarshalledOpts<T>(StreamingSessionOptions opts,
-      T Function(Pointer<McGetOptions> optsPtr, Pointer<Utf8> egPtr) body) {
-    final evictionGranularity = opts.evictionGranularity;
+      T Function(Pointer<McGetOptions> optsPtr) body) {
     final optsPtr = calloc<McGetOptions>();
 
     // `strategy` is always present here, so the C++ side flips strategySet and
@@ -1776,8 +1771,6 @@ class MediaCache {
     final hvPtrs = <Pointer<Utf8>>[];
     Pointer<Pointer<Utf8>>? hkArray;
     Pointer<Pointer<Utf8>>? hvArray;
-    Pointer<Utf8> egPtr = nullptr;
-    Pointer<Utf8> vsmPtr = nullptr;
 
     try {
       if (opts.cacheKey != null) {
@@ -1841,18 +1834,11 @@ class MediaCache {
       // Seconds — the C++ core converts to ms internally. Do NOT scale here.
       optsPtr.ref.fetchAheadSeconds = opts.fetchAheadSeconds;
 
-      if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty) {
-        vsmPtr = opts.videoStorageMode!.toNativeUtf8();
-        optsPtr.ref.videoStorageMode = vsmPtr;
-      } else {
-        optsPtr.ref.videoStorageMode = nullptr;
-      }
+      optsPtr.ref.videoStorageMode = _videoShapeAbi(opts.videoStorageMode);
+      optsPtr.ref.videoEvictionMode = _videoShapeAbi(opts.videoEvictionMode);
+      optsPtr.ref.chunkSizeBytes = opts.chunkSizeBytes;
 
-      if (evictionGranularity != null && evictionGranularity.isNotEmpty) {
-        egPtr = evictionGranularity.toNativeUtf8();
-      }
-
-      return body(optsPtr, egPtr);
+      return body(optsPtr);
     } finally {
       if (cacheKeyPtr != null) calloc.free(cacheKeyPtr);
       for (final p in tagPtrs) calloc.free(p);
@@ -1864,8 +1850,6 @@ class MediaCache {
       if (optsPtr.ref.retryConfigJson != nullptr) {
         calloc.free(optsPtr.ref.retryConfigJson);
       }
-      if (egPtr != nullptr) calloc.free(egPtr);
-      if (vsmPtr != nullptr) calloc.free(vsmPtr);
       calloc.free(optsPtr);
     }
   }
@@ -2002,7 +1986,6 @@ class MediaCache {
     final hvPtrs = <Pointer<Utf8>>[];
     Pointer<Pointer<Utf8>> hkArr = nullptr;
     Pointer<Pointer<Utf8>> hvArr = nullptr;
-    Pointer<Utf8> storagePtr = nullptr;
     Pointer<Utf8> formatPtr = nullptr;
     final tagPtrs = <Pointer<Utf8>>[];
     Pointer<Pointer<Utf8>> tagArr = nullptr;
@@ -2031,11 +2014,11 @@ class MediaCache {
       cfgPtr.ref.headerValues = hvArr;
       cfgPtr.ref.headerCount = hk.length;
       cfgPtr.ref.includeQueryString = config.includeQueryString ? 1 : 0;
-      storagePtr = config.storageMode == null
-          ? nullptr
-          : config.storageMode!.toNativeUtf8();
-      cfgPtr.ref.storageMode = storagePtr;
-      cfgPtr.ref.segmentSize = config.segmentSize;
+      // Adaptive members are already separate objects at manifest sizes, so an
+      // adaptive parent is always chunk-stored — the physical shape is not a
+      // caller choice here, only the eviction unit and the chunk unit are.
+      cfgPtr.ref.videoEvictionMode = _videoShapeAbi(config.videoEvictionMode);
+      cfgPtr.ref.chunkSizeBytes = config.chunkSizeBytes;
       formatPtr = config.format == null ? nullptr : config.format!.toNativeUtf8();
       cfgPtr.ref.format = formatPtr;
       cfgPtr.ref.resolveSignedUrl = nullptr; // inherit cache-level resolver
@@ -2084,7 +2067,6 @@ class MediaCache {
       if (hkArr != nullptr) calloc.free(hkArr);
       if (hvArr != nullptr) calloc.free(hvArr);
       if (tagArr != nullptr) calloc.free(tagArr);
-      if (storagePtr != nullptr) calloc.free(storagePtr);
       if (formatPtr != nullptr) calloc.free(formatPtr);
       if (credentialsPtr != nullptr) calloc.free(credentialsPtr);
       if (versionPtr != nullptr) calloc.free(versionPtr);

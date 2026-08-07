@@ -21,6 +21,7 @@ import dev.mediacache.MediaCacheLog
 import dev.mediacache.MediaCacheLogger
 import dev.mediacache.NativeBridge
 import dev.mediacache.OkHttpExecutor
+import dev.mediacache.VideoShape
 
 class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
@@ -292,11 +293,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     NativeBridge.unpin(call.long("cachePtr"), key)
                     result.success(null)
                 }
-                "setEvictionGranularity" -> {
+                "setVideoEvictionMode" -> {
                     val key = call.argument<String>("key") ?: return result.error("ERR", "Missing key", null)
-                    val granularity = call.argument<String>("granularity") ?: return result.error("ERR", "Missing granularity", null)
-                    NativeBridge.setEvictionGranularity(call.long("cachePtr"), key, granularity)
-                    result.success(null)
+                    val mode = VideoShape.fromWire(call.argument<String>("mode"))
+                        ?: return result.error("ERR", "Missing mode", null)
+                    result.success(
+                        NativeBridge.setVideoEvictionMode(call.long("cachePtr"), key, mode.wireValue)
+                    )
                 }
                 "listChunks" -> {
                     val key = call.argument<String>("key") ?: return result.error("ERR", "Missing key", null)
@@ -486,10 +489,11 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<Int>("priority") ?: -1,
                         null,
                         null,
-                        call.argument<String>("evictionGranularity"),
+                        call.argument<String>("videoEvictionMode"),
                         call.argument<Number>("prefetchBytes")?.toLong() ?: 0L,
                         call.argument<Number>("prefetchSeconds")?.toLong() ?: 0L,
                         call.argument<String>("videoStorageMode"),
+                        call.argument<Number>("chunkSizeBytes")?.toLong() ?: 0L,
                         // Seconds — the C++ core converts to ms internally.
                         call.argument<Number>("fetchAheadSeconds")?.toLong() ?: 0L
                     )
@@ -525,12 +529,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<Int>("priority") ?: -1,
                         null,
                         null,
-                        call.argument<String>("evictionGranularity"),
+                        call.argument<String>("videoEvictionMode"),
                         call.argument<Number>("bytes")?.toLong()
                             ?: call.argument<Number>("prefetchBytes")?.toLong() ?: 0L,
                         call.argument<Number>("seconds")?.toLong()
                             ?: call.argument<Number>("prefetchSeconds")?.toLong() ?: 0L,
                         call.argument<String>("videoStorageMode"),
+                        call.argument<Number>("chunkSizeBytes")?.toLong() ?: 0L,
                         // Seconds — the C++ core converts to ms internally.
                         call.argument<Number>("fetchAheadSeconds")?.toLong() ?: 0L,
                         prefetchBitrate.preference,
@@ -699,8 +704,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<List<String>>("headerValues")?.toTypedArray() ?: emptyArray(),
                         call.argument<Int>("includeQueryString") ?: 0,
                         call.argument<String>("cacheKey"),
-                        call.argument<String>("storageMode"),
-                        call.argument<Number>("segmentSize")?.toLong() ?: 0L,
+                        call.argument<String>("videoEvictionMode"),
+                        call.argument<Number>("chunkSizeBytes")?.toLong() ?: 0L,
                         call.argument<String>("format"),
                         call.argument<Number>("ttl")?.toLong() ?: -1L,
                         call.argument<List<String>>("tags")?.toTypedArray() ?: emptyArray(),

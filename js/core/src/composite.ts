@@ -35,6 +35,12 @@ import type {
   CompositeOptions,
   MemberWriteOptions,
 } from "./types.js";
+import {
+  physicalStorageMode,
+  resolveVideoShape,
+  type ResolvedVideoShape,
+  type VideoShapeOptions,
+} from "./video-shape.js";
 import { asError } from "./errors.js";
 import { silentLog, type Log } from "./logging/index.js";
 
@@ -79,8 +85,8 @@ export interface CompositeManagerDeps {
   storage: StorageAdapter;
   /** Where this manager reports degradation. Silent when omitted. */
   log?: Log;
-  /** Default physical mode when an option doesn't specify one. */
-  defaultStorageMode?: VideoStorageMode;
+  /** Cache-level video shape defaults, overridden per composite. */
+  videoShapeDefaults?: VideoShapeOptions;
   /**
    * Register/refresh the parent (video) entry so it obeys the same TTL / tags /
    * pinned / eviction rules as a `get()` entry. Optional — omitted in isolation
@@ -108,20 +114,35 @@ export interface CompositeManager {
 }
 
 /**
- * Resolve the physical storage mode for a composite, honouring nested
- * `composite.storageMode` over the flat top-level `storageMode` over the cache
- * default.
+ * Is this an adaptive stream (HLS/DASH) rather than a single source read in
+ * ranges? Adaptive members are separate objects at manifest-defined sizes, so
+ * the storage shape is settled by the format and is not a caller's choice.
  */
-function resolveMode(
-  options: CompositeOptions,
-  fallback?: VideoStorageMode,
-): VideoStorageMode | undefined {
-  return options.composite?.storageMode ?? options.storageMode ?? fallback;
+export function isAdaptiveComposite(options: CompositeOptions): boolean {
+  return (options.composite?.format ?? options.format) != null;
 }
 
-/** Resolve the segment-file size for `"segmented"` mode, if any. */
-function resolveSegmentSize(options: CompositeOptions): number | undefined {
-  return options.composite?.segmentSize ?? options.segmentSize;
+/**
+ * Resolve the video shape for a composite parent, honouring nested
+ * `composite.*` over the flat top-level fields over the cache default.
+ *
+ * Adaptive parents skip the storage half entirely: they are always chunk
+ * stored, which also means chunk eviction is always available to them with
+ * none of the promotion or downgrade a progressive video may need.
+ */
+export function resolveCompositeShape(
+  options: CompositeOptions,
+  cache?: VideoShapeOptions,
+): ResolvedVideoShape {
+  const item: VideoShapeOptions = {
+    videoStorageMode: isAdaptiveComposite(options)
+      ? "chunk"
+      : (options.videoStorageMode ?? undefined),
+    videoEvictionMode:
+      options.composite?.videoEvictionMode ?? options.videoEvictionMode,
+    chunkSizeBytes: options.composite?.chunkSizeBytes ?? options.chunkSizeBytes,
+  };
+  return resolveVideoShape(cache, item);
 }
 
 /**
@@ -185,14 +206,20 @@ export function createCompositeManager(
     parentKey: string,
     options: CompositeOptions = {},
   ): CompositeEntry {
-    const mode = resolveMode(options, deps.defaultStorageMode);
-    const segmentSize = resolveSegmentSize(options);
+    const shape = resolveCompositeShape(options, deps.videoShapeDefaults);
+    // Adaptive members are one blob each on a key/value adapter, which is
+    // exactly the per-member reclaim chunk eviction wants, so they never take
+    // the fixed-grid segmented shape even where random access is available.
+    const mode: VideoStorageMode = isAdaptiveComposite(options)
+      ? "chunked"
+      : physicalStorageMode(shape.storage, !!deps.storage.writeAt);
     const rangeStore = new RangeStore(
       deps.storage,
       undefined,
       {
-        ...(mode != null ? { mode } : {}),
-        ...(segmentSize != null ? { segmentSize } : {}),
+        mode,
+        modeExplicit: shape.storageExplicit,
+        segmentSize: shape.chunkSizeBytes,
       },
       log,
     );

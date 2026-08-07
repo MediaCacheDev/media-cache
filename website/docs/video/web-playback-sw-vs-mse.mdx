@@ -93,7 +93,7 @@ including `MemoryStorageAdapter`.
 | Storage adapters | persistent only (OPFS / IndexedDB / Cache API) | any, incl. in-memory |
 | Seeking during download | SW fills the gap from the network | MSE handles it |
 | HLS / DASH | progressive only | yes (via hls.js / dash.js segment caching) |
-| Chunk-level eviction | yes (`chunked` / `segmented` modes) | yes |
+| Chunk-level eviction | yes (`videoEvictionMode: "chunk"`) | yes |
 | Offline replay | yes | yes |
 
 Both paths share one cache, so warmed bytes are reused across paths and

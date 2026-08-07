@@ -35,7 +35,7 @@ import dev.mediacache.NativeCustomEvictionPolicy
 import dev.mediacache.ProactiveSweepConfig
 import dev.mediacache.RetryConfig
 import dev.mediacache.SecondsRange
-import dev.mediacache.VideoChunkingConfig
+import dev.mediacache.VideoShape
 import dev.mediacache.VideoDownloadMode
 import dev.mediacache.VideoPrefetchConfig
 import java.io.File
@@ -546,13 +546,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     evictionPolicy = evictionPolicy,
                     proactiveSweep = ProactiveSweepConfig(pSweepEnabled, pSweepTarget, pSweepInterval),
                     idleCacheDecay = IdleCacheDecayConfig(idEnabled, idHalfLife, idMinBudget, idSweepInterval),
-                    videoChunking = VideoChunkingConfig(
-                        enabled = config.getBoolean("videoChunkingEnabled"),
-                        chunkSizeBytes = config.getDouble("videoChunkSizeBytes").toLong(),
-                        defaultEvictionGranularity = config.getString("videoChunkDefaultEvictionGranularity") ?: "video",
-                        defaultStorageMode = if (config.hasKey("videoDefaultStorageMode")) config.getString("videoDefaultStorageMode") ?: "sparse" else "sparse",
-                        segmentSizeBytes = if (config.hasKey("videoSegmentSizeBytes")) config.getDouble("videoSegmentSizeBytes").toLong() else 0L,
-                    ),
+                    // JS sends null for a shape nobody chose, which the
+                    // resolver treats differently from an explicit WHOLE.
+                    videoStorageMode = VideoShape.fromWire(
+                        if (config.hasKey("videoStorageMode")) config.getString("videoStorageMode") else null),
+                    videoEvictionMode = VideoShape.fromWire(
+                        if (config.hasKey("videoEvictionMode")) config.getString("videoEvictionMode") else null),
+                    chunkSizeBytes = if (config.hasKey("chunkSizeBytes"))
+                        config.getDouble("chunkSizeBytes").toLong() else 4L * 1024 * 1024,
                     videoPrefetch = VideoPrefetchConfig(
                         downloadMode = if (config.getString("videoDefaultDownloadMode") == "full")
                             VideoDownloadMode.FULL else VideoDownloadMode.PROGRESSIVE,
@@ -1086,8 +1087,9 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     headers = headers,
                     includeQueryString = if (config.hasKey("includeQueryString")) config.getBoolean("includeQueryString") else true,
                     cacheKey = if (config.hasKey("cacheKey")) config.getString("cacheKey") else null,
-                    storageMode = if (config.hasKey("storageMode")) config.getString("storageMode") else null,
-                    segmentSize = if (config.hasKey("segmentSize")) config.getDouble("segmentSize").toLong() else 0L,
+                    videoEvictionMode = VideoShape.fromWire(
+                        if (config.hasKey("videoEvictionMode")) config.getString("videoEvictionMode") else null),
+                    chunkSizeBytes = if (config.hasKey("chunkSizeBytes")) config.getDouble("chunkSizeBytes").toLong() else 0L,
                     format = if (config.hasKey("format")) config.getString("format") else null,
                     resolveSignedUrl = resolver,
                     ttl = if (config.hasKey("ttl")) config.getDouble("ttl").toLong().takeIf { it >= 0 } else null,
@@ -1414,14 +1416,15 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun setEvictionGranularity(instanceId: Double, key: String, granularity: String, promise: Promise) {
+    override fun setVideoEvictionMode(instanceId: Double, key: String, mode: String, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()] ?: throw Exception("Instance not found")
-                cache.setEvictionGranularity(key, granularity)
-                promise.resolve(null)
+                val shape = VideoShape.fromWire(mode)
+                    ?: throw IllegalArgumentException("unknown video eviction mode \"$mode\"")
+                promise.resolve(cache.setVideoEvictionMode(key, shape))
             } catch (e: Exception) {
-                promise.reject("ERR_SET_EVICTION_GRANULARITY", e.message, e)
+                promise.reject("ERR_SET_VIDEO_EVICTION_MODE", e.message, e)
             }
         }
     }
@@ -1571,7 +1574,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         obj.putDouble("chunkIndex", entry.chunkIndex.toDouble())
         obj.putInt("chunkCount", entry.chunkCount)
         obj.putInt("cachedChunkCount", entry.cachedChunkCount)
-        entry.evictionGranularity?.let { obj.putString("evictionGranularity", it) }
+        entry.videoEvictionMode?.let { obj.putString("videoEvictionMode", it.wireValue) }
         entry.filename?.let { obj.putString("filename", it) }
         // Surface persisted request defaults so JS callers can introspect
         // `entry.requestDefaults.{strategy, priority, headers, ...}` —
@@ -1908,14 +1911,18 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                                else DownloadPriority.NORMAL.value
                 val credentials = if (options.hasKey("credentials")) options.getString("credentials") else null
                 val version = if (options.hasKey("version")) options.getString("version") else null
-                val evictionGranularity =
-                    if (options.hasKey("evictionGranularity")) options.getString("evictionGranularity") else null
                 val prefetchBytes =
                     if (options.hasKey("prefetchBytes")) options.getDouble("prefetchBytes").toLong() else 0L
                 val prefetchSeconds =
                     if (options.hasKey("prefetchSeconds")) options.getDouble("prefetchSeconds").toLong() else 0L
+                // JS omits a shape it was not given, so an absent key stays
+                // null and inherits rather than asserting WHOLE.
                 val videoStorageMode =
                     if (options.hasKey("videoStorageMode")) options.getString("videoStorageMode") else null
+                val videoEvictionMode =
+                    if (options.hasKey("videoEvictionMode")) options.getString("videoEvictionMode") else null
+                val chunkSizeBytes =
+                    if (options.hasKey("chunkSizeBytes")) options.getDouble("chunkSizeBytes").toLong() else 0L
                 val fetchAheadSeconds =
                     if (options.hasKey("fetchAheadSeconds")) options.getDouble("fetchAheadSeconds").toLong() else 0L
 
@@ -1926,8 +1933,9 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     strategy, ttl, cacheKey, ignoreServerHeaders,
                     tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
                     /* resolver */ null, pinned, includeQueryString,
-                    retryConfigJson, priority, credentials, version, evictionGranularity,
-                    prefetchBytes, prefetchSeconds, videoStorageMode, fetchAheadSeconds
+                    retryConfigJson, priority, credentials, version, videoEvictionMode,
+                    prefetchBytes, prefetchSeconds, videoStorageMode, chunkSizeBytes,
+                    fetchAheadSeconds
                 )
                 val id = synchronized(this) {
                     val id = nextSessionId++
@@ -1986,14 +1994,16 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                                else DownloadPriority.NORMAL.value
                 val credentials = if (options.hasKey("credentials")) options.getString("credentials") else null
                 val version = if (options.hasKey("version")) options.getString("version") else null
-                val evictionGranularity =
-                    if (options.hasKey("evictionGranularity")) options.getString("evictionGranularity") else null
                 val optBytes =
                     if (options.hasKey("prefetchBytes")) options.getDouble("prefetchBytes").toLong() else 0L
                 val optSeconds =
                     if (options.hasKey("prefetchSeconds")) options.getDouble("prefetchSeconds").toLong() else 0L
                 val videoStorageMode =
                     if (options.hasKey("videoStorageMode")) options.getString("videoStorageMode") else null
+                val videoEvictionMode =
+                    if (options.hasKey("videoEvictionMode")) options.getString("videoEvictionMode") else null
+                val chunkSizeBytes =
+                    if (options.hasKey("chunkSizeBytes")) options.getDouble("chunkSizeBytes").toLong() else 0L
                 val fetchAheadSeconds =
                     if (options.hasKey("fetchAheadSeconds")) options.getDouble("fetchAheadSeconds").toLong() else 0L
                 // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR
@@ -2007,10 +2017,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     strategy, ttl, cacheKey, ignoreServerHeaders,
                     tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
                     /* resolver */ null, pinned, includeQueryString,
-                    retryConfigJson, priority, credentials, version, evictionGranularity,
+                    retryConfigJson, priority, credentials, version, videoEvictionMode,
                     if (bytes > 0.0) bytes.toLong() else optBytes,
                     if (seconds > 0.0) seconds.toLong() else optSeconds,
-                    videoStorageMode, fetchAheadSeconds,
+                    videoStorageMode, chunkSizeBytes, fetchAheadSeconds,
                     bitrate.preference, bitrate.maxBitrate
                 )
                 promise.resolve(null)

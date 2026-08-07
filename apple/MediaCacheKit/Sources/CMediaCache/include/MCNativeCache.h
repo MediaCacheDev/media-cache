@@ -48,7 +48,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) int64_t chunkIndex;
 @property (nonatomic, readonly) int chunkCount;
 @property (nonatomic, readonly) int cachedChunkCount;
-@property (nonatomic, copy, readonly, nullable) NSString *evictionGranularity;
+@property (nonatomic, copy, readonly, nullable) NSString *videoEvictionMode;
 @property (nonatomic, copy, readonly, nullable) NSString *filename;
 @property (nonatomic, readonly) int64_t createdAt;
 @property (nonatomic, readonly) int64_t lastAccessedAt;
@@ -155,10 +155,13 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// the cache-level VideoPrefetchDefaults. Explicit bytes win over seconds.
 @property (nonatomic) int64_t prefetchBytes;
 @property (nonatomic) int64_t prefetchSeconds;
-/// Per-session physical storage shape override ("sparse" | "segmented"). nil =
-/// inherit the cache-level videoChunking default. "segmented" reclaims real
-/// disk per segment on chunk eviction. Mirrors web StreamOptions.videoStorageMode.
-@property (nonatomic, copy, nullable) NSString *videoStorageMode;
+/// Per-item video shape overrides, as tri-state ints so that "unset" survives a
+/// zeroed struct: 0 = inherit the cache-level setting, 1 = whole, 2 = chunk.
+/// Mirror `CacheConfig.videoStorageMode` / `.videoEvictionMode`.
+@property (nonatomic) int videoStorageMode;
+@property (nonatomic) int videoEvictionMode;
+/// Per-item chunk unit in bytes. 0 = inherit the cache-level `chunkSizeBytes`.
+@property (nonatomic) int64_t chunkSizeBytes;
 /// Per-session sliding fetch-ahead window for streaming, in SECONDS — the amount
 /// of video kept buffered AHEAD of the playhead (distinct from the one-shot head
 /// warm prefetchBytes/prefetchSeconds). 0 = unset → C++ default (10s). Mapped to
@@ -220,9 +223,11 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// parent key from the first manifest/segment URL (legacy). Non-nil → grouped
 /// under one video entry while URLs are still used for fetches + member ids.
 @property (nonatomic, copy, nullable) NSString *cacheKey;
-/// "sparse" (default) | "segmented".
-@property (nonatomic, copy, nullable) NSString *storageMode;
-@property (nonatomic) int64_t segmentSize;
+/// Adaptive members are always chunk-stored — segments are already separate
+/// objects — so only the eviction unit is a choice here: 0 = inherit, 1 = whole
+/// (the video is one candidate), 2 = chunk (segments reclaim individually).
+@property (nonatomic) int videoEvictionMode;
+@property (nonatomic) int64_t chunkSizeBytes;
 /// "hls" | "dash" | nil (informational).
 @property (nonatomic, copy, nullable) NSString *format;
 /// Per-store signed-URL resolver. Nil → inherit the cache-level resolver.
@@ -336,11 +341,9 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
           idleDecayHalfLifeDays:(double)idleDecayHalfLifeDays
          idleDecayMinBudgetBytes:(int64_t)idleDecayMinBudgetBytes
     idleDecaySweepIntervalHours:(double)idleDecaySweepIntervalHours
-           videoChunkingEnabled:(BOOL)videoChunkingEnabled
-           videoChunkSizeBytes:(int64_t)videoChunkSizeBytes
-videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
-       videoDefaultStorageMode:(nullable NSString *)videoDefaultStorageMode
-          videoSegmentSizeBytes:(int64_t)videoSegmentSizeBytes
+               videoStorageMode:(int)videoStorageMode
+              videoEvictionMode:(int)videoEvictionMode
+                 chunkSizeBytes:(int64_t)chunkSizeBytes
               videoPrefetchBytes:(int64_t)videoPrefetchBytes
             videoPrefetchSeconds:(int64_t)videoPrefetchSeconds
           videoFetchAheadSeconds:(int64_t)videoFetchAheadSeconds
@@ -561,27 +564,25 @@ NS_SWIFT_NAME(clearProgressCadence(_:key:));
 /// Streaming session with the full per-request option bundle. `options` may be
 /// nil (equivalent to the 4-arg variant). When `options` is non-nil its
 /// `strategy`/`strategySet` decide the cache strategy; the positional
-/// `cacheStrategy` is then ignored. `evictionGranularity` ("chunk" | "video" |
-/// nil) overrides the cache-level video-chunking default for this stream.
+/// `cacheStrategy` is then ignored. The video shape for this stream comes from
+/// `options.videoStorageMode`/`.videoEvictionMode`/`.chunkSizeBytes`.
 - (MCStreamingSession *)createSessionWithKey:(NSString *)key
                                          url:(NSString *)url
                                 downloadMode:(int32_t)downloadMode
                                cacheStrategy:(int32_t)cacheStrategy
-                                     options:(nullable MCGetOptions *)options
-                         evictionGranularity:(nullable NSString *)evictionGranularity;
+                                     options:(nullable MCGetOptions *)options;
 
 /// Feed-style stream prefetch (native analogue of web `cache.stream()` without
 /// `attach()`): registers `key` as a first-class cache entry and warms just its
 /// head — `bytes` (preferred) or `seconds` of the start, also resolvable from
 /// `options.prefetchBytes`/`prefetchSeconds` — then forgets it. No session is
 /// returned; a later `createSessionWithKey:` for the same key resumes from the
-/// cached head. `options`/`evictionGranularity` apply as in the session variant.
+/// cached head. `options` applies as in the session variant.
 - (void)prefetchStreamWithKey:(NSString *)key
                           url:(NSString *)url
                         bytes:(int64_t)bytes
                       seconds:(int64_t)seconds
                       options:(nullable MCGetOptions *)options
-          evictionGranularity:(nullable NSString *)evictionGranularity
              variantPreference:(int)variantPreference
                     maxBitrate:(int64_t)maxBitrate;
 
@@ -606,7 +607,10 @@ NS_SWIFT_NAME(checkStoragePressure(_:signalled:));
 - (void)pin:(NSString *)key;
 - (void)unpin:(NSString *)key;
 
-- (void)setEvictionGranularity:(NSString *)key granularity:(NSString *)granularity;
+/// Change what unit an existing video evicts by. `mode` is 1 = whole, 2 = chunk.
+/// Returns NO when the entry cannot honour the request — asking a whole-stored
+/// video to evict by chunk when there are no chunks to reclaim.
+- (BOOL)setVideoEvictionMode:(NSString *)key mode:(int)mode;
 - (NSArray<MCCacheEntryObj *> *)listChunks:(NSString *)key;
 
 - (size_t)computeTeeCapacity:(int64_t)totalSize durationMs:(double)durationMs;

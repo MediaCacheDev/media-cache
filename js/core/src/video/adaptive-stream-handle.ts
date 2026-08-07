@@ -22,7 +22,7 @@ import type {
   StreamHandle,
   StreamOptions,
   StreamSubscribeOptions,
-  VideoStorageMode,
+  VideoShape,
 } from "../types.js";
 import { resolveCacheKey } from "../cache-key.js";
 import { asError } from "../errors.js";
@@ -81,8 +81,9 @@ export function createAdaptiveStreamHandle(
       });
   }
 
-  const storageMode: VideoStorageMode =
-    options.videoStorageMode ?? "chunked";
+  // Adaptive members are separate objects sized by the manifest, so the
+  // storage shape is settled by the format rather than chosen by the caller.
+  const videoStorageMode: VideoShape = "chunk";
 
   function on<K extends keyof StreamEventMap>(
     type: K,
@@ -172,7 +173,7 @@ export function createAdaptiveStreamHandle(
       return url;
     },
     serviceWorker: false,
-    storageMode,
+    videoStorageMode,
     get totalSize() {
       return adaptive.totalSize || null;
     },

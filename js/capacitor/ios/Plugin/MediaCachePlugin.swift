@@ -24,7 +24,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "resetMetrics", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listAll", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listChunks", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "setEvictionGranularity", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setVideoEvictionMode", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getTotalSize", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "sync", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "enqueueDownload", returnType: CAPPluginReturnPromise),
@@ -258,14 +258,12 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             sweepIntervalHours: idleDecayObj?["sweepIntervalHours"] as? Double ?? 12.0
         )
 
-        let chunkingObj = config["videoChunking"] as? [String: Any]
-        let videoChunking = VideoChunkingConfig(
-            enabled: chunkingObj?["enabled"] as? Bool ?? false,
-            chunkSizeBytes: chunkingObj?["chunkSizeBytes"] as? Int64 ?? (2 * 1024 * 1024),
-            defaultEvictionGranularity: chunkingObj?["defaultEvictionGranularity"] as? String ?? "video",
-            defaultStorageMode: chunkingObj?["videoStorageMode"] as? String ?? "sparse",
-            segmentSizeBytes: chunkingObj?["segmentSizeBytes"] as? Int64 ?? 0
-        )
+        // A shape the caller did not choose stays nil: only an explicit `whole`
+        // refuses a chunk-eviction request rather than promoting storage to
+        // satisfy it, so defaulting here would turn every cache into a choice.
+        let videoStorageMode = (config["videoStorageMode"] as? String).flatMap(VideoShape.init(rawValue:))
+        let videoEvictionMode = (config["videoEvictionMode"] as? String).flatMap(VideoShape.init(rawValue:))
+        let chunkSizeBytes = (config["chunkSizeBytes"] as? NSNumber)?.int64Value ?? (4 * 1024 * 1024)
 
         let prefetchObj = config["videoPrefetch"] as? [String: Any]
         let videoPrefetch = VideoPrefetchConfig(
@@ -366,7 +364,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             evictionPolicy: evictionPolicy,
             proactiveSweep: proactiveSweep,
             idleCacheDecay: idleCacheDecay,
-            videoChunking: videoChunking,
+            videoStorageMode: videoStorageMode,
+            videoEvictionMode: videoEvictionMode,
+            chunkSizeBytes: chunkSizeBytes,
             videoPrefetch: videoPrefetch,
             includeQueryString: config["includeQueryString"] as? Bool ?? true,
             layout: config["layout"] as? String ?? "mirror",
@@ -782,16 +782,15 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["entries": chunks])
     }
 
-    @objc func setEvictionGranularity(_ call: CAPPluginCall) {
+    @objc func setVideoEvictionMode(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
               let key = call.getString("key"),
-              let granularity = call.getString("granularity") else {
-            call.reject("cacheId, key, and granularity required")
+              let mode = (call.getString("mode")).flatMap(VideoShape.init(rawValue:)) else {
+            call.reject("cacheId, key, and mode ('whole' | 'chunk') required")
             return
         }
-        cache.setEvictionGranularity(key, granularity: granularity)
-        call.resolve()
+        call.resolve(["value": cache.setVideoEvictionMode(key, mode: mode)])
     }
 
     @objc func getTotalSize(_ call: CAPPluginCall) {
@@ -1219,9 +1218,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let localSrc = call.getString("localSrc")
         // Streaming tier only: the single StreamingSessionOptions bundle carries
         // the `get()` request shape plus the streaming-only fields (downloadMode,
-        // prefetch*, fetchAheadSeconds, videoStorageMode, evictionGranularity) and
-        // makes the streamed video a first-class cache entry. Signed-URL resolvers
-        // can't cross the bridge — resolve in JS and pass the resolved `url`.
+        // prefetch*, fetchAheadSeconds, videoStorageMode, videoEvictionMode,
+        // chunkSizeBytes) and makes the streamed video a first-class cache entry.
+        // Signed-URL resolvers can't cross the bridge — resolve in JS and pass
+        // the resolved `url`.
         var streamOptions: StreamingSessionOptions?
         if !isDownload {
             streamOptions = buildStreamingOptions(call.getObject("options") ?? [:])
@@ -1689,7 +1689,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             "chunkCount": e.chunkCount,
             "cachedChunkCount": e.cachedChunkCount,
         ]
-        if let g = e.evictionGranularity { obj["evictionGranularity"] = g }
+        if let m = e.videoEvictionMode { obj["videoEvictionMode"] = m.rawValue }
         if let f = e.filename { obj["filename"] = f }
         // ── requestDefaults envelope ──────────────────────────────────
         // Mirrors the wire shape emitted by the Android plugin and the
@@ -1874,8 +1874,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         if let h = cfg["headers"] as? [String: String] { config.headers = h }
         config.includeQueryString = cfg["includeQueryString"] as? Bool ?? true
         if let ck = cfg["cacheKey"] as? String, !ck.isEmpty { config.cacheKey = ck }
-        config.storageMode = cfg["storageMode"] as? String
-        config.segmentSize = (cfg["segmentSize"] as? NSNumber)?.int64Value ?? 0
+        config.videoEvictionMode = (cfg["videoEvictionMode"] as? String).flatMap(VideoShape.init(rawValue:))
+        config.chunkSizeBytes = (cfg["chunkSizeBytes"] as? NSNumber)?.int64Value ?? 0
         config.format = cfg["format"] as? String
         // Parent-entry request defaults (mirror the get() options mapping).
         config.ttl = (cfg["ttl"] as? NSNumber)?.int64Value
@@ -2109,10 +2109,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     /// bundle (the `get()` request shape — strategy/priority as strings, headers
     /// as an object, retry as an object — plus the streaming-only fields
     /// `downloadMode`/`prefetchBytes`/`prefetchSeconds`/`fetchAheadSeconds`/
-    /// `videoStorageMode`/`evictionGranularity`). Shared by
+    /// `videoStorageMode`/`videoEvictionMode`/`chunkSizeBytes`). Shared by
     /// `createStreamingSession`, `prefetchStream`, and the `createPlayer`
     /// streaming tier. `fallbackStrategy` seeds `request.strategy` when the
-    /// bundle omits it.
+    /// bundle omits it. An absent video shape stays nil rather than becoming
+    /// `whole`, which the core reads as a deliberate refusal of chunk eviction.
     private func buildStreamingOptions(_ opts: [String: Any],
                                        fallbackStrategy: String = "cache-first") -> StreamingSessionOptions {
         let downloadModeStr = opts["downloadMode"] as? String ?? "progressive"
@@ -2135,8 +2136,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             prefetchBytes: (opts["prefetchBytes"] as? NSNumber)?.int64Value ?? 0,
             prefetchSeconds: (opts["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0,
             fetchAheadSeconds: (opts["fetchAheadSeconds"] as? NSNumber)?.int64Value ?? 0,
-            videoStorageMode: opts["videoStorageMode"] as? String,
-            evictionGranularity: opts["evictionGranularity"] as? String,
+            videoStorageMode: (opts["videoStorageMode"] as? String).flatMap(VideoShape.init(rawValue:)),
+            videoEvictionMode: (opts["videoEvictionMode"] as? String).flatMap(VideoShape.init(rawValue:)),
+            chunkSizeBytes: (opts["chunkSizeBytes"] as? NSNumber)?.int64Value ?? 0,
             bitrate: opts["bitrate"] as? String
         )
     }

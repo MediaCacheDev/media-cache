@@ -25,6 +25,7 @@ import type {
   StorageAdapter,
   StreamHandle,
   StreamOptions,
+  VideoShape,
   WarmVideoSectionOptions,
   WarmVideoSectionResult,
   SignedUrlResolver,
@@ -41,8 +42,9 @@ import { MetadataStore } from "./metadata-store.js";
 import { PluginRunner } from "./plugin-runner.js";
 import { DownloadQueue } from "./queue.js";
 import { EvictionManager } from "./eviction.js";
-import { RangeStore, resolveEvictionGranularity } from "./range-store.js";
-import { createCompositeManager } from "./composite.js";
+import { RangeStore } from "./range-store.js";
+import { createCompositeManager, resolveCompositeShape } from "./composite.js";
+import { warnIfEvictionDowngraded } from "./video-shape.js";
 import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js";
 import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.js";
 import { ttlIsSet } from "./ttl.js";
@@ -327,24 +329,16 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   const compositeManager = createCompositeManager({
     storage: config.storage,
     log,
-    defaultStorageMode: config.videoStorageMode,
+    videoShapeDefaults: config,
     onParent(parentKey, options) {
-      const mode =
-        options.composite?.storageMode ??
-        options.storageMode ??
-        config.videoStorageMode ??
-        "chunked";
-      const granularity = resolveEvictionGranularity(
-        mode,
-        options.composite?.evictionGranularity ?? options.evictionGranularity,
-        log,
-      );
+      const shape = resolveCompositeShape(options, config);
+      warnIfEvictionDowngraded(shape, log);
       const chunkType = options.composite?.format ?? options.format ?? "composite";
       metadata.upsertStreamingEntry(
         parentKey,
         parentKey,
         options.totalSize ?? null,
-        { evictionGranularity: granularity, chunkType },
+        { videoEvictionMode: shape.eviction, chunkType },
       );
       const entry = metadata.get(parentKey);
       if (!entry) return;
@@ -365,7 +359,8 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       if (options.retry) entry.retry = options.retry;
       const headers = { ...config.headers, ...entry.headers, ...options.headers };
       if (Object.keys(headers).length > 0) entry.headers = headers;
-      entry.evictionGranularity = granularity;
+      entry.videoEvictionMode = shape.eviction;
+      entry.videoStorageMode = shape.storage;
       const ttlSec = options.ttl ?? config.defaultTTL;
       if (ttlIsSet(ttlSec)) {
         entry.ttl = ttlSec;
@@ -1628,14 +1623,18 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     }
   }
 
-  async function setEvictionGranularity(key: string, granularity: string): Promise<void> {
+  async function setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean> {
     await ensureInitialized();
     const entry = await metadata.getCoherent(key);
-    if (entry) {
-      entry.evictionGranularity = granularity;
-      metadata.set(key, entry);
-      await metadata.persist();
-    }
+    if (!entry) return false;
+    // Chunk eviction over bytes stored as one file would reclaim nothing while
+    // making the entry look reclaimable, so refuse rather than mislead. The
+    // storage shape was frozen at the first write and cannot be changed here.
+    if (mode === "chunk" && entry.videoStorageMode === "whole") return false;
+    entry.videoEvictionMode = mode;
+    metadata.set(key, entry);
+    await metadata.persist();
+    return true;
   }
 
   /**
@@ -1754,7 +1753,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
    */
   function isCoverageEntry(entry: import("./types.js").CacheEntry): boolean {
     if (entry.chunks && Object.keys(entry.chunks).length > 0) return true;
-    if (entry.evictionGranularity) return true;
+    if (entry.videoEvictionMode) return true;
     const t = entry.chunkType;
     return t === "hls" || t === "dash" || t === "progressive" || t === "composite";
   }
@@ -1952,7 +1951,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     has,
     pin,
     unpin,
-    setEvictionGranularity,
+    setVideoEvictionMode,
     flushIndex,
     markActive: () => eviction.markActive(),
     runProactiveSweep: () => eviction.runProactiveSweep(),
@@ -1979,8 +1978,11 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       // same way the composite path does — previously it materialised child
       // rows and never populated the packed table, leaving the two video paths
       // inconsistent.
+      // No eviction mode here: the packed table records what is cached, which
+      // is worth knowing (listChunks, coverage) whatever the entry evicts as.
+      // Whether those records become eviction candidates is the entry's
+      // resolved `videoEvictionMode`, set once when the stream registered.
       metadata.upsertStreamingEntry(parentKey, url, null, {
-        evictionGranularity: "chunk",
         chunkType: "progressive",
       });
       metadata.upsertChunkMeta(parentKey, start, end);
@@ -2128,10 +2130,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     _registerStream(
       key: string,
       url: string,
-      options: StreamOptions & { evictionGranularity: "chunk" | "video" },
+      options: StreamOptions & { videoEvictionMode: VideoShape; videoStorageMode: VideoShape },
     ): void {
       metadata.upsertStreamingEntry(key, url, null, {
-        evictionGranularity: options.evictionGranularity,
+        videoEvictionMode: options.videoEvictionMode,
         chunkType: "progressive",
       });
       const entry = metadata.get(key);
@@ -2147,8 +2149,9 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       if (options.credentials) entry.credentials = options.credentials;
       if (options.retry) entry.retry = options.retry;
       if (options.headers) entry.headers = { ...entry.headers, ...options.headers };
-      // Always reflect the resolved granularity (upsert only sets it when empty).
-      entry.evictionGranularity = options.evictionGranularity;
+      // Always reflect the resolved shape (upsert only sets it when empty).
+      entry.videoEvictionMode = options.videoEvictionMode;
+      entry.videoStorageMode = options.videoStorageMode;
 
       const ttlSec = options.ttl ?? config.defaultTTL;
       if (ttlIsSet(ttlSec)) {

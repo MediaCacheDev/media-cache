@@ -142,7 +142,7 @@ native player:
   url="https://cdn.example.com/hero.mp4"
   cache-id="my-cache"
   stream-options='{"ttl":3600,"tags":["feed"],"headers":{"Authorization":"Bearer …"}}'
-  eviction-granularity="chunk"
+  video-eviction-mode="chunk"
   style="width: 100%; aspect-ratio: 16/9;"
 ></media-cache-player>
 ```
@@ -218,15 +218,30 @@ await MediaCache.destroyPlayer({ playerId });
 - `cancelDownload(cacheId, key)`
 
 ### Streaming
-- `createStreamingSession(cacheId, key, url, options?: StreamingSessionOptions)` → `{ sessionId }` — `options` is a single `StreamingSessionOptions` bundle that extends `GetOptions` (ttl/tags/headers/priority/retry/pinned/strategy → first-class streamed entry) and adds the streaming-only knobs `downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`, `videoStorageMode`, `evictionGranularity`. Signed-URL resolution runs in JS (pass the resolved url).
+- `createStreamingSession(cacheId, key, url, options?: StreamingSessionOptions)` → `{ sessionId }` — `options` is a single `StreamingSessionOptions` bundle that extends `GetOptions` (ttl/tags/headers/priority/retry/pinned/strategy → first-class streamed entry) and adds the streaming-only knobs `downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`, `videoStorageMode`, `videoEvictionMode`, `chunkSizeBytes`. Signed-URL resolution runs in JS (pass the resolved url).
 - `destroyStreamingSession(cacheId, sessionId)`
 - `requestRange(cacheId, sessionId, start, end)`
 - `sessionPlayerIdle(cacheId, sessionId)`
 - `getBufferedRanges(cacheId, key)` → `{ ranges: ByteRange[] }`
 - `prefetchStream(cacheId, key, url, options?: StreamingSessionOptions)` — registers a first-class cache entry and warms just the head, then releases the session (web maps to `cache.stream()` without `attach()`). Head size comes from `options.prefetchBytes` (preferred) / `options.prefetchSeconds`.
+- `setVideoEvictionMode(cacheId, key, mode)` → `{ value: boolean }` — switch an existing video between `'whole'` and `'chunk'` eviction. Resolves `false` when the entry is missing or already stored whole: the layout is settled at the first write and the bytes are never migrated.
+
+### Video shape
+
+`videoStorageMode` ("how are the bytes laid out?"), `videoEvictionMode` ("what
+unit does eviction reclaim?") and `chunkSizeBytes` (default 4 MiB) are available
+both on `create({ config })` and per item on `StreamingSessionOptions`, with the
+item winning. Both modes take `'whole'` or `'chunk'`.
+
+Leaving them out is not the same as passing `'whole'`. Asking for `'chunk'`
+eviction without naming a storage mode promotes storage to `'chunk'` so the
+request can be honoured; asking for it against an explicit `videoStorageMode:
+'whole'` is refused with a warning and falls back to whole-video eviction.
+HLS/DASH parents are always chunk-stored — `videoStorageMode` does not apply to
+them — but their eviction mode is still a choice.
 
 ### Video player
-- `<media-cache-player>` web component — `playback-mode="stream"` (default) | `"download"`; both tiers play through the native overlay player; methods `play()`, `pause()`, `seek(ms)`, `setFullscreen(bool)`; events `player-update`, `player-error`. Streaming tier also accepts `stream-options` (JSON option bundle) + `eviction-granularity` (`"chunk"` | `"video"`) attributes.
+- `<media-cache-player>` web component — `playback-mode="stream"` (default) | `"download"`; both tiers play through the native overlay player; methods `play()`, `pause()`, `seek(ms)`, `setFullscreen(bool)`; events `player-update`, `player-error`. Streaming tier also accepts `stream-options` (JSON option bundle) + `video-eviction-mode` (`"whole"` | `"chunk"`) attributes.
 - Low-level: `createPlayer(cacheId, url, { playbackMode?, localSrc?, mimeType?, playerPosition?, options? })` → `{ playerId, cacheKey }` — `playbackMode: 'stream' | 'download'`, `localSrc` (the `get()`-resolved local file, required for `'download'`), and (streaming tier) a single `options: StreamingSessionOptions` bundle.
 - `playerPlay(playerId)` / `playerPause(playerId)`
 - `playerSeek(playerId, positionMs)`

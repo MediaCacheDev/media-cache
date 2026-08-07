@@ -80,7 +80,7 @@ static id GetNullableObjectAtIndex(NSArray<id> *array, NSInteger key) {
            downloadMode:(nullable NSNumber *)downloadMode
               cacheStrategy:(nullable NSNumber *)cacheStrategy
           streamOptionsJson:(nullable NSString *)streamOptionsJson
-        evictionGranularity:(nullable NSString *)evictionGranularity {
+        videoEvictionMode:(nullable NSString *)videoEvictionMode {
   FVPCreationOptions *pigeonResult = [[FVPCreationOptions alloc] init];
   pigeonResult.uri = uri;
   pigeonResult.httpHeaders = httpHeaders;
@@ -88,7 +88,7 @@ static id GetNullableObjectAtIndex(NSArray<id> *array, NSInteger key) {
   pigeonResult.downloadMode = downloadMode;
   pigeonResult.cacheStrategy = cacheStrategy;
   pigeonResult.streamOptionsJson = streamOptionsJson;
-  pigeonResult.evictionGranularity = evictionGranularity;
+  pigeonResult.videoEvictionMode = videoEvictionMode;
   return pigeonResult;
 }
 + (FVPCreationOptions *)fromList:(NSArray<id> *)list {
@@ -99,7 +99,7 @@ static id GetNullableObjectAtIndex(NSArray<id> *array, NSInteger key) {
   pigeonResult.downloadMode = GetNullableObjectAtIndex(list, 3);
   pigeonResult.cacheStrategy = GetNullableObjectAtIndex(list, 4);
   pigeonResult.streamOptionsJson = GetNullableObjectAtIndex(list, 5);
-  pigeonResult.evictionGranularity = GetNullableObjectAtIndex(list, 6);
+  pigeonResult.videoEvictionMode = GetNullableObjectAtIndex(list, 6);
   return pigeonResult;
 }
 + (nullable FVPCreationOptions *)nullableFromList:(NSArray<id> *)list {
@@ -113,7 +113,7 @@ static id GetNullableObjectAtIndex(NSArray<id> *array, NSInteger key) {
     self.downloadMode ?: [NSNull null],
     self.cacheStrategy ?: [NSNull null],
     self.streamOptionsJson ?: [NSNull null],
-    self.evictionGranularity ?: [NSNull null],
+    self.videoEvictionMode ?: [NSNull null],
   ];
 }
 @end

@@ -258,9 +258,9 @@ TEST_F(MediaCacheTest, StreamingSessionOptionsCacheKeyOverridesPositionalKey) {
     EXPECT_FALSE(cache->getMetadata("https://example.com/positional.mp4").has_value());
 }
 
-TEST_F(MediaCacheTest, StreamingSessionPerCallEvictionGranularity) {
+TEST_F(MediaCacheTest, StreamingSessionPerCallEvictionMode) {
     StreamingConfig config;
-    config.evictionGranularity = "chunk";
+    config.videoEvictionMode = VideoShape::Chunk;
 
     auto session = cache->createStreamingSession(
         "gran-stream-key", "https://example.com/gran.mp4", config);
@@ -269,6 +269,9 @@ TEST_F(MediaCacheTest, StreamingSessionPerCallEvictionGranularity) {
     auto entry = cache->getMetadata("gran-stream-key");
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->evictionGranularity, "chunk");
+    // Storage was left unset, so asking for chunk eviction promoted it rather
+    // than leaving an entry that cannot reclaim what it advertises.
+    EXPECT_GT(entry->segmentSize, 0);
 }
 
 TEST_F(MediaCacheTest, StreamingSessionResolvesSignedUrl) {

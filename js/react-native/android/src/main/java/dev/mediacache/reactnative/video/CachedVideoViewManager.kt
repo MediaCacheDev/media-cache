@@ -34,16 +34,16 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
         val url = source.getString("url") ?: return
         val strategy = source.getString("downloadMode") ?: "progressive"
         val cacheStrategy = source.getString("cacheStrategy") ?: "cache-first"
-        // Optional full per-request option bundle (JSON) + eviction granularity,
+        // Optional full per-request option bundle (JSON) + eviction mode,
         // threaded through to the streamed entry's cache session.
         val streamOptionsJson = if (source.hasKey("streamOptionsJson"))
             source.getString("streamOptionsJson") else null
-        val evictionGranularity = if (source.hasKey("evictionGranularity"))
-            source.getString("evictionGranularity") else null
+        val videoEvictionMode = if (source.hasKey("videoEvictionMode"))
+            source.getString("videoEvictionMode") else null
         // Explicit adaptive-format override — wins over URL-extension sniffing so
         // signed / extensionless manifest URLs still route through VideoMemberStore.
         val format = if (source.hasKey("format")) source.getString("format") else null
-        view.setSource(key, url, strategy, cacheStrategy, streamOptionsJson, evictionGranularity, format)
+        view.setSource(key, url, strategy, cacheStrategy, streamOptionsJson, videoEvictionMode, format)
     }
 
     @ReactProp(name = "paused")

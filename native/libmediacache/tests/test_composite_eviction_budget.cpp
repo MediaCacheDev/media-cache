@@ -260,9 +260,10 @@ TEST_F(CompositeEvictionBudgetTest, ChunkGranularitySweepEvictsIndividualChunks)
     config.proactiveSweep.targetPercent = 50;  // sweep down to 500 bytes
     cache_ = std::make_unique<MediaCache>(config);
 
-    // Segmented storage → chunk-level eviction granularity (design §6.4).
+    // Chunk eviction is asked for, not inferred from the storage shape.
     VideoMemberStoreConfig vmsCfg;
     vmsCfg.storageMode = VideoStorageMode::Segmented;
+    vmsCfg.videoEvictionMode = VideoShape::Chunk;
     auto vms = cache_->createVideoMemberStore(vmsCfg);
     vms->note(kMaster, /*isManifest=*/true);
 
@@ -332,15 +333,16 @@ TEST_F(CompositeEvictionBudgetTest, SyncAfterRestartKeepsCompositeEntry) {
     EXPECT_EQ(cache_->getMetadata(parentKey)->cachedBytes, 300);
 }
 
-TEST_F(CompositeEvictionBudgetTest, SparseStorageStaysVideoGranularity) {
+TEST_F(CompositeEvictionBudgetTest, AdaptiveDefaultsToWholeEviction) {
     MediaCacheConfig config;
     config.basePath = tmpDir_.string();
     config.maxSizeBytes = 1'000'000;
     config.http = http_;
     cache_ = std::make_unique<MediaCache>(config);
 
-    // Default config = Sparse → single-file storage can't reclaim per-range disk,
-    // so granularity resolves to "video" (mirrors web resolveEvictionGranularity).
+    // Adaptive parents are always chunk-*stored*, but what eviction reclaims is
+    // still the caller's choice and defaults to the whole video — the storage
+    // shape no longer decides it.
     auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
     vms->note(kMaster, /*isManifest=*/true);
     auto seg = makeData(300, 1);
@@ -349,7 +351,28 @@ TEST_F(CompositeEvictionBudgetTest, SparseStorageStaysVideoGranularity) {
 
     auto entry = cache_->getMetadata(vms->parentKey());
     ASSERT_TRUE(entry.has_value());
-    EXPECT_EQ(entry->evictionGranularity, "video");
+    EXPECT_EQ(entry->evictionGranularity, "whole");
+}
+
+TEST_F(CompositeEvictionBudgetTest, AdaptiveHonoursCacheLevelChunkEviction) {
+    MediaCacheConfig config;
+    config.basePath = tmpDir_.string();
+    config.maxSizeBytes = 1'000'000;
+    config.http = http_;
+    // No storage mode set: adaptive is chunk-stored regardless, so chunk
+    // eviction is available without the promotion dance progressive needs.
+    config.videoEvictionMode = VideoShape::Chunk;
+    cache_ = std::make_unique<MediaCache>(config);
+
+    auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
+    vms->note(kMaster, /*isManifest=*/true);
+    auto seg = makeData(300, 1);
+    vms->write("https://cdn.example.com/seg0.ts", seg.data(), seg.size(),
+               MemberKind::Segment);
+
+    auto entry = cache_->getMetadata(vms->parentKey());
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->evictionGranularity, "chunk");
 }
 
 // ── Composite state folded into the index record (design §6.5 / p8) ────────

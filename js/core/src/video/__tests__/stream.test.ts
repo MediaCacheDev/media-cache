@@ -156,7 +156,7 @@ describe("cache.stream()", () => {
     noSwCache.destroy();
   });
 
-  it("applies streaming options to the parent entry (granularity, tags, pinned)", async () => {
+  it("applies streaming options to the parent entry (shape, tags, pinned)", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));
     const cache = createMediaCache({ storage, request: fn as any });
@@ -164,31 +164,59 @@ describe("cache.stream()", () => {
     const handle = cache.stream(TEST_URL, {
       tags: ["feed"],
       pinned: true,
-      evictionGranularity: "video",
+      videoEvictionMode: "whole",
     });
     await handle.ready;
 
     const entry = cache.getEntrySync(handle.key)!;
     expect(entry.tags).toContain("feed");
     expect(entry.pinned).toBe(true);
-    expect(entry.evictionGranularity).toBe("video");
+    expect(entry.videoEvictionMode).toBe("whole");
     cache.destroy();
   });
 
-  it("soft-ignores chunk eviction on sparse storage (→ video)", async () => {
+  it("defaults to whole storage and whole eviction, recorded on the entry", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fn as any });
+
+    const handle = cache.stream(TEST_URL);
+    await handle.ready;
+
+    const entry = cache.getEntrySync(handle.key)!;
+    expect(entry.videoStorageMode).toBe("whole");
+    expect(entry.videoEvictionMode).toBe("whole");
+    cache.destroy();
+  });
+
+  it("promotes storage to chunk when only chunk eviction is asked for", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fn as any });
+
+    const handle = cache.stream(TEST_URL, { videoEvictionMode: "chunk" });
+    await handle.ready;
+
+    const entry = cache.getEntrySync(handle.key)!;
+    expect(entry.videoStorageMode).toBe("chunk");
+    expect(entry.videoEvictionMode).toBe("chunk");
+    cache.destroy();
+  });
+
+  it("refuses chunk eviction against an explicit whole storage, and says so", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const cache = createMediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL, {
-      videoStorageMode: "sparse",
-      evictionGranularity: "chunk",
+      videoStorageMode: "whole",
+      videoEvictionMode: "chunk",
     });
     await handle.ready;
 
     const entry = cache.getEntrySync(handle.key)!;
-    expect(entry.evictionGranularity).toBe("video");
+    expect(entry.videoEvictionMode).toBe("whole");
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
     cache.destroy();

@@ -79,8 +79,9 @@ class CreationOptions {
   int? cacheStrategy;
   // JSON bundle of the full per-request cache options for the streaming tier.
   String? streamOptionsJson;
-  // Per-call eviction granularity ("chunk" | "video") for the streaming tier.
-  String? evictionGranularity;
+  // Per-call eviction unit ("whole" | "chunk") for the streaming tier; null
+  // stays "unset", which the core reconciles differently from "whole".
+  String? videoEvictionMode;
 }
 
 class TexturePlayerIds {

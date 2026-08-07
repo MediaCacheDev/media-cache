@@ -19,9 +19,9 @@ import dev.mediacache.MediaCacheDataSourceFactory
 import dev.mediacache.MediaCache
 import dev.mediacache.ProactiveSweepConfig
 import dev.mediacache.StreamingSessionOptions
-import dev.mediacache.VideoChunkingConfig
 import dev.mediacache.VideoDownloadMode
 import dev.mediacache.VideoMemberStoreConfig
+import dev.mediacache.VideoShape
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -118,7 +118,8 @@ class SqliteVideoE2ETest {
         cfg: AdapterConfig,
         dir: File = newDir(),
         maxSizeBytes: Long = 200L * 1024 * 1024,
-        chunking: VideoChunkingConfig = VideoChunkingConfig(),
+        videoEvictionMode: VideoShape? = null,
+        chunkSizeBytes: Long = 4L * 1024 * 1024,
         sweep: ProactiveSweepConfig = ProactiveSweepConfig(),
     ): Pair<MediaCache, File> {
         val cache = MediaCache(
@@ -127,7 +128,8 @@ class SqliteVideoE2ETest {
                 maxSizeBytes = maxSizeBytes,
                 storageAdapterType = cfg.storage,
                 indexAdapterType = cfg.index,
-                videoChunking = chunking,
+                videoEvictionMode = videoEvictionMode,
+                chunkSizeBytes = chunkSizeBytes,
                 proactiveSweep = sweep,
             )
         )
@@ -419,23 +421,24 @@ class SqliteVideoE2ETest {
     fun v8_11_chunkEvictionEnforcesBudgetOnSqlite() {
         val cfg = configs.first { it.name == "sqlite-both" }
         // Budget far below the 4.8MB fixture forces chunk-granular reclaim.
-        // Chunk rows only materialise when cache-level videoChunking is on —
-        // the per-session evictionGranularity override alone marks the entry
-        // but produces no chunk-level eviction candidates. ProactiveSweep is
-        // likewise off by default, making runProactiveSweep() a no-op; enable
-        // it with targetPercent=100 so the sweep enforces exactly maxSizeBytes.
+        // Chunk eviction is what makes individual chunks reclaimable at all, so
+        // it has to be on for the sweep to have candidates finer than the whole
+        // video. ProactiveSweep is likewise off by default, making
+        // runProactiveSweep() a no-op; enable it with targetPercent=100 so the
+        // sweep enforces exactly maxSizeBytes.
         val budget = 2L * 1024 * 1024
         val (cache, _) = makeCache(
             cfg,
             maxSizeBytes = budget,
-            chunking = VideoChunkingConfig(enabled = true, chunkSizeBytes = 512L * 1024),
+            videoEvictionMode = VideoShape.CHUNK,
+            chunkSizeBytes = 512L * 1024,
             sweep = ProactiveSweepConfig(enabled = true, targetPercent = 100.0),
         )
         val url = media(LONG)
 
         val factory = cache.dataSourceFactory(
             downloadMode = VideoDownloadMode.FULL,
-            options = StreamingSessionOptions(evictionGranularity = "chunk"),
+            options = StreamingSessionOptions(videoEvictionMode = VideoShape.CHUNK),
         ) as MediaCacheDataSourceFactory
         val s = PlayerSession(factory, url)
         s.awaitPlayback(2_000)

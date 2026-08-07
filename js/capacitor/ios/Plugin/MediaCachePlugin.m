@@ -25,7 +25,7 @@ CAP_PLUGIN(MediaCachePlugin, "MediaCache",
     CAP_PLUGIN_METHOD(resetMetrics, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(listAll, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(listChunks, CAPPluginReturnPromise);
-    CAP_PLUGIN_METHOD(setEvictionGranularity, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(setVideoEvictionMode, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(getTotalSize, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(sync, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(enqueueDownload, CAPPluginReturnPromise);

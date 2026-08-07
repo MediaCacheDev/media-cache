@@ -22,9 +22,9 @@ import kotlin.math.min
  */
 internal fun createStreamingSessionNative(
     nativeCachePtr: Long, key: String, url: String, downloadMode: Int,
-    cacheStrategy: CacheStrategy, options: StreamingSessionOptions?, evictionGranularity: String?
+    cacheStrategy: CacheStrategy, options: StreamingSessionOptions?
 ): Long {
-    if (options == null && evictionGranularity == null) {
+    if (options == null) {
         return NativeBridge.createSession(nativeCachePtr, key, url, downloadMode, cacheStrategy.value)
     }
     val opts = options ?: StreamingSessionOptions(request = GetOptions(strategy = cacheStrategy))
@@ -43,10 +43,11 @@ internal fun createStreamingSessionNative(
         o.priority.value,
         /* credentials */ null,
         /* version */ null,
-        evictionGranularity ?: opts.evictionGranularity,
+        opts.videoEvictionMode?.wireValue,
         opts.prefetchBytes,
         opts.prefetchSeconds,
-        opts.videoStorageMode,
+        opts.videoStorageMode?.wireValue,
+        opts.chunkSizeBytes,
         opts.fetchAheadSeconds
     )
 }
@@ -58,8 +59,6 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
     private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
     /** Optional per-session streaming option bundle applied to the streamed entry. */
     private val streamOptions: StreamingSessionOptions? = null,
-    /** Optional per-call eviction granularity ("chunk" | "video"). */
-    private val evictionGranularity: String? = null,
     /**
      * Resolved cache key for the streamed entry. When set, it is used as the
      * native cache key (writes/reads/events) instead of the request URL — so a
@@ -87,7 +86,7 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
 
     override fun createDataSource(): DataSource {
         val ds = MediaCacheDataSource(nativeCachePtr, downloadMode, cacheStrategy, this,
-                                 streamOptions, evictionGranularity, cacheKey)
+                                 streamOptions, cacheKey)
         ds.log = log
         activeDataSource = ds
         return ds
@@ -99,7 +98,7 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
         bgKey = key
         bgTotalSize = totalSize
         bgSessionPtr = createStreamingSessionNative(
-            nativeCachePtr, key, url, 1, cacheStrategy, streamOptions, evictionGranularity)
+            nativeCachePtr, key, url, 1, cacheStrategy, streamOptions)
         val rangeEnd = if (totalSize > 0) totalSize else -1L
         NativeBridge.sessionRequestRange(bgSessionPtr, 0, rangeEnd)
         log.debug(LogEvents.VIDEO_SESSION_OPENED) {
@@ -149,7 +148,6 @@ class MediaCacheDataSource(
     /** Optional per-session streaming option bundle applied to the streamed entry. */
     private val streamOptions: StreamingSessionOptions? = null,
     /** Optional per-call eviction granularity ("chunk" | "video"). */
-    private val evictionGranularity: String? = null,
     /** Resolved cache key; when set, overrides the URL as the native cache key. */
     private val explicitKey: String? = null
 ) : BaseDataSource(/* isNetwork= */ true) {
@@ -260,7 +258,7 @@ class MediaCacheDataSource(
                 // Create a lightweight read session
                 sessionPtr = createStreamingSessionNative(
                     nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy,
-                    streamOptions, evictionGranularity)
+                    streamOptions)
 
                 // If seeking ahead of what's cached, start a second download from seek position
                 if (currentOffset > 0 && totalSize > 0) {
@@ -271,7 +269,7 @@ class MediaCacheDataSource(
                     if (!seekAlreadyCached) {
                         seekSessionPtr = createStreamingSessionNative(
                             nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy,
-                            streamOptions, evictionGranularity)
+                            streamOptions)
                         val seekEnd = totalSize
                         NativeBridge.sessionRequestRange(seekSessionPtr, currentOffset, seekEnd)
                         log.debug(LogEvents.VIDEO_SESSION_OPENED) {
@@ -300,7 +298,7 @@ class MediaCacheDataSource(
             VideoDownloadMode.PROGRESSIVE -> {
                 sessionPtr = createStreamingSessionNative(
                     nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy,
-                    streamOptions, evictionGranularity)
+                    streamOptions)
                 val windowEnd = if (totalSize > 0) {
                     min(currentOffset + effectiveWindowBytes, totalSize)
                 } else {

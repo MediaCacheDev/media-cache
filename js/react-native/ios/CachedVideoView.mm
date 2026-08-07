@@ -113,8 +113,8 @@
         NSString *cacheStrategy = src[@"cacheStrategy"] ?: @"cache-first";
         NSString *streamOptionsJson = [src[@"streamOptionsJson"] isKindOfClass:[NSString class]]
             ? src[@"streamOptionsJson"] : nil;
-        NSString *evictionGranularity = [src[@"evictionGranularity"] isKindOfClass:[NSString class]]
-            ? src[@"evictionGranularity"] : nil;
+        NSString *videoEvictionMode = [src[@"videoEvictionMode"] isKindOfClass:[NSString class]]
+            ? src[@"videoEvictionMode"] : nil;
         // Explicit adaptive format ("hls"|"dash") — overrides URL-extension sniffing
         // for signed / extensionless manifest URLs.
         NSString *format = [src[@"format"] isKindOfClass:[NSString class]]
@@ -122,7 +122,7 @@
         strongSelf.pendingSource = nil;
         if (key && url) {
             [strongSelf setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategy
-                       streamOptionsJson:streamOptionsJson evictionGranularity:evictionGranularity
+                       streamOptionsJson:streamOptionsJson videoEvictionMode:videoEvictionMode
                                   format:format];
         }
     });
@@ -136,11 +136,11 @@
 
 - (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr {
     [self setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategyStr
-         streamOptionsJson:nil evictionGranularity:nil format:nil];
+         streamOptionsJson:nil videoEvictionMode:nil format:nil];
 }
 
 - (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr
-       streamOptionsJson:(NSString *)streamOptionsJson evictionGranularity:(NSString *)evictionGranularity
+       streamOptionsJson:(NSString *)streamOptionsJson videoEvictionMode:(NSString *)videoEvictionMode
                   format:(NSString *)format {
     [self tearDown];
 
@@ -212,7 +212,7 @@
                                    isHLS:isHLS
                                 strategy:static_cast<int32_t>(cacheStrat)
                             downloadMode:strategy
-                     evictionGranularity:evictionGranularity
+                       videoEvictionMode:videoEvictionMode
                              optionsJSON:streamOptionsJson];
 
         // Retain for teardown (proxy refcount balance) + cache-progress

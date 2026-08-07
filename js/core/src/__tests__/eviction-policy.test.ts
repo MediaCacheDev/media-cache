@@ -957,7 +957,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
 
     store.set("video.mp4", createEntry({
       key: "video.mp4",
-      evictionGranularity: "chunk",
+      videoEvictionMode: "chunk",
       chunkType: "progressive",
       size: 0,
     }));
@@ -977,7 +977,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
 
     store.set("video.mp4", createEntry({
       key: "video.mp4",
-      evictionGranularity: "chunk",
+      videoEvictionMode: "chunk",
       chunkType: "progressive",
     }));
     for (let i = 0; i < 5; i++) {
@@ -996,7 +996,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
 
     store.set("video.mp4", createEntry({
       key: "video.mp4",
-      evictionGranularity: "chunk",
+      videoEvictionMode: "chunk",
     }));
     // Add in reverse order
     for (let i = 4; i >= 0; i--) {
@@ -1018,7 +1018,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
 
     store.set("video.mp4", createEntry({
       key: "video.mp4",
-      evictionGranularity: "chunk",
+      videoEvictionMode: "chunk",
       size: 0,
       lastAccessedAt: 5000,
     }));
@@ -1043,7 +1043,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
 
     store.set("video.mp4", createEntry({
       key: "video.mp4",
-      evictionGranularity: "chunk",
+      videoEvictionMode: "chunk",
       pinned: true,
       size: 0,
     }));
@@ -1063,7 +1063,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
 
     store.set("video.mp4", createEntry({
       key: "video.mp4",
-      evictionGranularity: "chunk",
+      videoEvictionMode: "chunk",
       lastAccessedAt: 1000,
     }));
     store.upsertChunkMeta("video.mp4", 0, 100, 2000);
@@ -1079,7 +1079,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
 
     const parent = createEntry({
       key: "video.mp4",
-      evictionGranularity: "chunk",
+      videoEvictionMode: "chunk",
       totalBytes: 10 * 1024 * 1024,
       size: 0,
     });
@@ -1109,7 +1109,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
     const { MetadataStore } = await import("../metadata-store.js");
     const store = new MetadataStore(stubStorage());
 
-    store.set("video.mp4", createEntry({ key: "video.mp4", evictionGranularity: "chunk" }));
+    store.set("video.mp4", createEntry({ key: "video.mp4", videoEvictionMode: "chunk" }));
     for (let i = 0; i < 5; i++) {
       store.upsertChunkMeta("video.mp4", i * 100, (i + 1) * 100);
     }

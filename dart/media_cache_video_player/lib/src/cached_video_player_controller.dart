@@ -87,11 +87,13 @@ class CachedVideoPlayerController extends ChangeNotifier {
   /// by the [CachedVideoPlaybackTier.file] tier.
   final GetOptions? getOptions;
 
-  /// Per-call eviction granularity for the [CachedVideoPlaybackTier.streaming]
-  /// tier: `'chunk'` (reclaim individual chunks under disk pressure) or
-  /// `'video'` (evict the whole video as one unit). `null` inherits the
-  /// cache-level `videoChunking` default. Ignored by the other tiers.
-  final String? evictionGranularity;
+  /// Per-call eviction unit for the [CachedVideoPlaybackTier.streaming] tier:
+  /// [VideoShape.chunk] (reclaim individual chunks under disk pressure) or
+  /// [VideoShape.whole] (evict the video as one unit). `null` inherits the
+  /// cache-level `videoEvictionMode`, and stays distinct from an explicit
+  /// [VideoShape.whole] — only the latter refuses a chunk-eviction request.
+  /// Ignored by the other tiers.
+  final VideoShape? videoEvictionMode;
 
   /// Optional explicit adaptive-streaming format hint for the
   /// [CachedVideoPlaybackTier.streaming] tier: `'hls'`, `'dash'`, or
@@ -125,7 +127,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
     this.downloadMode = VideoDownloadMode.progressive,
     this.cacheStrategy,
     this.getOptions,
-    this.evictionGranularity,
+    this.videoEvictionMode,
     this.format,
   }) : tier = CachedVideoPlaybackTier.streaming;
 
@@ -142,7 +144,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
     this.getOptions,
   })  : downloadMode = VideoDownloadMode.full,
         cacheStrategy = null,
-        evictionGranularity = null,
+        videoEvictionMode = null,
         format = null,
         tier = CachedVideoPlaybackTier.download;
 
@@ -157,7 +159,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
         downloadMode = VideoDownloadMode.full,
         cacheStrategy = null,
         getOptions = null,
-        evictionGranularity = null,
+        videoEvictionMode = null,
         format = null,
         tier = CachedVideoPlaybackTier.file;
 
@@ -176,11 +178,24 @@ class CachedVideoPlayerController extends ChangeNotifier {
   /// payload so the same field semantics apply. `resolveSignedUrl` is omitted
   /// (a callback can't cross the player boundary — resolve the URL in Dart and
   /// pass the resolved `url` for signed streaming).
-  static String? _serializeStreamOptions(GetOptions? opts, String? format) {
+  static String? _serializeStreamOptions(
+    GetOptions? opts,
+    String? format,
+    VideoShape? videoEvictionMode,
+  ) {
     // Emit a bundle if there are options OR a format hint to thread (the iOS
-    // player reads `format` from this same JSON to override extension sniffing).
-    if (opts == null && (format == null || format.isEmpty)) return null;
+    // player reads `format` from this same JSON to override extension sniffing)
+    // OR a controller-level eviction unit, which travels inside the bundle on
+    // Android (the data-source factory reads it off the parsed session options).
+    if (opts == null &&
+        (format == null || format.isEmpty) &&
+        videoEvictionMode == null) {
+      return null;
+    }
+    final shape = videoEvictionMode ??
+        (opts is StreamingSessionOptions ? opts.videoEvictionMode : null);
     final map = <String, dynamic>{
+      if (shape != null) 'videoEvictionMode': shape.wireValue,
       if (format != null && format.isNotEmpty) 'format': format,
       if (opts != null) ...{
         'strategy': opts.strategy.value,
@@ -204,8 +219,9 @@ class CachedVideoPlayerController extends ChangeNotifier {
           if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
           if (opts.fetchAheadSeconds != 0)
             'fetchAheadSeconds': opts.fetchAheadSeconds,
-          if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
-            'videoStorageMode': opts.videoStorageMode,
+          if (opts.videoStorageMode != null)
+            'videoStorageMode': opts.videoStorageMode!.wireValue,
+          if (opts.chunkSizeBytes != 0) 'chunkSizeBytes': opts.chunkSizeBytes,
           if (opts.bitrate != null && opts.bitrate!.isNotEmpty)
             'bitrate': opts.bitrate,
         },
@@ -253,14 +269,14 @@ class CachedVideoPlayerController extends ChangeNotifier {
         // pinned on its range fetches — making the streamed video a first-class
         // cache entry, matching the imperative `createStreamingSession` path.
         final String? streamOptionsJson =
-            _serializeStreamOptions(getOptions, format);
+            _serializeStreamOptions(getOptions, format, videoEvictionMode);
         if (Platform.isAndroid) {
           CachedAndroidVideoPlayer.setCacheConfig(
             cachePtr: mc.nativePointerAddress,
             downloadMode: strategyInt,
             cacheStrategy: cacheStrategyInt,
             streamOptionsJson: streamOptionsJson,
-            evictionGranularity: evictionGranularity,
+            videoEvictionMode: videoEvictionMode?.wireValue,
           );
         } else if (Platform.isIOS) {
           CachedAVFoundationVideoPlayer.setCacheConfig(
@@ -268,7 +284,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
             downloadMode: strategyInt,
             cacheStrategy: cacheStrategyInt,
             streamOptionsJson: streamOptionsJson,
-            evictionGranularity: evictionGranularity,
+            videoEvictionMode: videoEvictionMode?.wireValue,
           );
         }
         playUri = url;

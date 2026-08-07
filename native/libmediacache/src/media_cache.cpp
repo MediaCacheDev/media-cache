@@ -17,6 +17,28 @@
 namespace mediacache {
 
 namespace {
+/**
+ * How many streamed bytes may accumulate between `enforceSizeLimit()` passes.
+ *
+ * Streamed writes bypass the inline enforcement that `get()`/`put()` run, so a
+ * long download would otherwise balloon past the budget until the next
+ * get/put or background sweep. This is purely an enforcement *cadence* and has
+ * nothing to do with how a video is chunked — it previously borrowed
+ * `chunkSizeBytes`, which meant retuning the chunk unit silently retuned how
+ * often the budget was checked.
+ */
+constexpr int64_t kStreamEnforceIntervalBytes = 2 * 1024 * 1024;
+
+/**
+ * Are this entry's bytes laid out in chunks? Progressive video is stamped with
+ * a segment size when chunked storage is picked; adaptive parents are chunked
+ * by construction, since their members are already separate objects.
+ */
+bool isChunkStored(const CacheEntry& e) {
+    if (e.segmentSize > 0) return true;
+    return e.chunkType == "hls" || e.chunkType == "dash" || e.chunkType == "composite";
+}
+
 // IRangeIndexStore backed by the CacheIndex (design §6.5 / p8): per-key coverage
 // is folded into the entry record instead of a `.index/<hash>.json` sidecar, so
 // the cache collapses to two surfaces (data bytes + index record). Coverage can
@@ -117,6 +139,43 @@ private:
     CacheIndex& index_;
 };
 }  // namespace
+
+ResolvedVideoShape resolveVideoShape(const MediaCacheConfig& cache,
+                                     std::optional<VideoShape> itemStorage,
+                                     std::optional<VideoShape> itemEviction,
+                                     int64_t itemChunkSizeBytes) {
+    ResolvedVideoShape out;
+
+    // Item over cache. Both may still be unset, and that is information we
+    // need below: "left alone" and "deliberately Whole" are reconciled
+    // differently when they collide with chunk eviction.
+    const std::optional<VideoShape> storage =
+        itemStorage.has_value() ? itemStorage : cache.videoStorageMode;
+    const std::optional<VideoShape> eviction =
+        itemEviction.has_value() ? itemEviction : cache.videoEvictionMode;
+
+    out.eviction = eviction.value_or(VideoShape::Whole);
+    out.storage = storage.value_or(VideoShape::Whole);
+
+    if (out.eviction == VideoShape::Chunk && out.storage == VideoShape::Whole) {
+        if (storage.has_value()) {
+            // Both stated, and they contradict: honour the explicit storage
+            // choice, since bytes already committed to a shape are the harder
+            // constraint, and tell the caller their eviction ask was dropped.
+            out.eviction = VideoShape::Whole;
+            out.evictionDowngraded = true;
+        } else {
+            // Storage was never chosen, so asking for chunk eviction is taken
+            // as asking for the layout that makes it work.
+            out.storage = VideoShape::Chunk;
+        }
+    }
+
+    out.chunkSizeBytes = itemChunkSizeBytes > 0 ? itemChunkSizeBytes
+                                                : cache.chunkSizeBytes;
+    if (out.chunkSizeBytes <= 0) out.chunkSizeBytes = 4 * 1024 * 1024;
+    return out;
+}
 
 int64_t resolvePrefetchSecondsToBytes(int64_t prefetchSeconds,
                                       int64_t totalSize,
@@ -325,7 +384,6 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         ecfg.proactiveSweep = config.proactiveSweep;
         ecfg.idleCacheDecay = config.idleCacheDecay;
         ecfg.storagePressure = config.storagePressure;
-        ecfg.videoChunking = config.videoChunking;
         // Cross-realm `shared` rule (persistence doc §5.7): a secondary holder
         // never runs local periodic sweeps — one designated holder owns
         // eviction (it configures readThrough WITHOUT shared). Storage-
@@ -431,14 +489,12 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         // Streamed writes never reach the inline enforceSizeLimit() that get()/
         // put() run after storing, so a long download could balloon past the
         // budget until the next get/put or background sweep. Enforce here too,
-        // coalesced to once per ~chunk of new bytes (the write callback fires
-        // per HTTP chunk). The active download — and any other in-flight key —
-        // is protected from eviction by the predicate wired below.
-        int64_t threshold = config_.videoChunking.chunkSizeBytes > 0
-            ? config_.videoChunking.chunkSizeBytes
-            : (2 * 1024 * 1024);
+        // coalesced to once per kStreamEnforceIntervalBytes of new bytes (the
+        // write callback fires per HTTP chunk). The active download — and any
+        // other in-flight key — is protected from eviction by the predicate
+        // wired below.
         if (streamBytesSinceEnforce_.fetch_add(static_cast<int64_t>(length)) +
-                static_cast<int64_t>(length) >= threshold) {
+                static_cast<int64_t>(length) >= kStreamEnforceIntervalBytes) {
             streamBytesSinceEnforce_.store(0);
             eviction_->enforceSizeLimit();
         }
@@ -448,65 +504,79 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         // coalesces, so this is a cheap no-op when nobody is watching.
         maybeEmitCacheProgress(key, offset, static_cast<int64_t>(length));
 
-        if (!config_.videoChunking.enabled) return;
         auto entry = index_->get(key);
         if (!entry.has_value()) return;
-        // Only create chunks for entries that have evictionGranularity set (video entries)
-        if (entry->evictionGranularity.empty()) return;
+        // Chunk rows exist to make individual chunks eviction candidates, so
+        // they are only worth their bookkeeping when chunk eviction was asked
+        // for. Whole-eviction videos carry no child rows at all.
+        if (entry->evictionGranularity != "chunk") return;
         if (entry->chunkType != "progressive") return;
 
-        int64_t chunkSize = config_.videoChunking.chunkSizeBytes;
-        if (chunkSize <= 0) chunkSize = 2 * 1024 * 1024;
+        // Align rows with the segment files the bytes actually landed in, so
+        // evicting a chunk row reclaims exactly one segment. `segmentSize` is
+        // stamped on the entry when chunked storage is selected; the config
+        // fallback only matters for entries predating that.
+        int64_t chunkSize = entry->segmentSize > 0 ? entry->segmentSize
+                                                   : config_.chunkSizeBytes;
+        if (chunkSize <= 0) chunkSize = 4 * 1024 * 1024;
 
-        int64_t startChunk = offset / chunkSize;
-        int64_t endByte = offset + static_cast<int64_t>(length);
-        int64_t endChunk = (endByte - 1) / chunkSize;
+        const int64_t endByte = offset + static_cast<int64_t>(length);
+        const int64_t startChunk = offset / chunkSize;
+        const int64_t endChunk = (endByte - 1) / chunkSize;
+
+        // Hoisted: the parent's coverage is the same for every chunk this write
+        // touches, and getRangeMap() copies.
+        const auto ranges = store_->getRangeMap(key).getAll();
 
         for (int64_t ci = startChunk; ci <= endChunk; ci++) {
-            std::string chunkKey = key + "#chunk:" + std::to_string(ci);
-            auto existing = index_->get(chunkKey);
-            if (!existing.has_value()) {
-                CacheEntry ce;
-                ce.key = chunkKey;
-                ce.url = entry->url;
-                ce.parentKey = key;
-                ce.chunkIndex = ci;
-                ce.chunkStart = ci * chunkSize;
-                ce.chunkEnd = (entry->totalSize > 0)
-                    ? std::min((ci + 1) * chunkSize, entry->totalSize)
-                    : (ci + 1) * chunkSize;
-                ce.createdAt = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::system_clock::now().time_since_epoch()).count();
-                ce.lastAccessedAt = ce.createdAt;
-                ce.pinned = entry->pinned;
-                ce.expiresAt = entry->expiresAt;
-                ce.tags = entry->tags;
-                index_->put(ce);
+            const std::string chunkKey = key + "#chunk:" + std::to_string(ci);
+            const int64_t chunkStart = ci * chunkSize;
+            const int64_t chunkEnd = (entry->totalSize > 0)
+                ? std::min((ci + 1) * chunkSize, entry->totalSize)
+                : (ci + 1) * chunkSize;
+            if (std::min(endByte, chunkEnd) <= std::max(offset, chunkStart)) continue;
+
+            int64_t chunkCached = 0;
+            for (const auto& r : ranges) {
+                const int64_t rStart = std::max(r.start, chunkStart);
+                const int64_t rEnd = std::min(r.end, chunkEnd);
+                if (rEnd > rStart) chunkCached += (rEnd - rStart);
             }
-            // Update cached bytes for this chunk
-            auto chunk = index_->get(chunkKey);
-            if (chunk.has_value()) {
-                int64_t overlapStart = std::max(offset, chunk->chunkStart);
-                int64_t overlapEnd = std::min(endByte, chunk->chunkEnd);
-                if (overlapEnd > overlapStart) {
-                    chunk->cachedBytes = store_->getCachedBytes(key);
-                    // Recalculate chunk's cached bytes from its range
-                    auto rm = store_->getRangeMap(key);
-                    auto ranges = rm.getAll();
-                    int64_t chunkCached = 0;
-                    for (const auto& r : ranges) {
-                        int64_t rStart = std::max(r.start, chunk->chunkStart);
-                        int64_t rEnd = std::min(r.end, chunk->chunkEnd);
-                        if (rEnd > rStart) chunkCached += (rEnd - rStart);
-                    }
-                    chunk->cachedBytes = chunkCached;
-                    chunk->cachedPercent = (chunk->chunkEnd > chunk->chunkStart)
-                        ? static_cast<double>(chunkCached) / (chunk->chunkEnd - chunk->chunkStart) * 100.0
-                        : 0.0;
-                    chunk->complete = (chunkCached >= (chunk->chunkEnd - chunk->chunkStart));
-                    index_->put(*chunk);
-                }
-            }
+            const double cachedPercent = (chunkEnd > chunkStart)
+                ? static_cast<double>(chunkCached) / (chunkEnd - chunkStart) * 100.0
+                : 0.0;
+            const bool complete = chunkCached >= (chunkEnd - chunkStart);
+
+            // Mutate in place under the index lock. Writing back a whole row
+            // built from an earlier read would drop any field a concurrent
+            // range write (or a touch/pin) had set in between.
+            const bool updated = index_->update(chunkKey, [&](CacheEntry& ce) {
+                ce.cachedBytes = chunkCached;
+                ce.cachedPercent = cachedPercent;
+                ce.complete = complete;
+                // Total size is often unknown until the first response lands,
+                // so an early row may have been sized against an open end.
+                ce.chunkEnd = chunkEnd;
+            });
+            if (updated) continue;
+
+            CacheEntry ce;
+            ce.key = chunkKey;
+            ce.url = entry->url;
+            ce.parentKey = key;
+            ce.chunkIndex = ci;
+            ce.chunkStart = chunkStart;
+            ce.chunkEnd = chunkEnd;
+            ce.createdAt = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            ce.lastAccessedAt = ce.createdAt;
+            ce.pinned = entry->pinned;
+            ce.expiresAt = entry->expiresAt;
+            ce.tags = entry->tags;
+            ce.cachedBytes = chunkCached;
+            ce.cachedPercent = cachedPercent;
+            ce.complete = complete;
+            index_->put(ce);
         }
     });
 
@@ -898,33 +968,32 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
                 if (signedUrlExpiresAt > 0) entry->signedUrlExpiresAt = signedUrlExpiresAt;
             }
 
-            // Eviction granularity: per-session override wins; otherwise inherit
-            // the cache-level videoChunking default (only if not already set).
-            if (!config.evictionGranularity.empty()) {
-                entry->evictionGranularity = config.evictionGranularity;
-                entry->chunkType = "progressive";
-            } else if (config_.videoChunking.enabled && entry->evictionGranularity.empty()) {
-                entry->evictionGranularity = config_.videoChunking.defaultEvictionGranularity;
-                entry->chunkType = "progressive";
+            // Video shape: item-over-cache for both knobs, resolved together
+            // because chunk eviction only reclaims disk over chunked storage.
+            // Settled here, before the first range write — there is no
+            // migration of bytes already on disk.
+            const ResolvedVideoShape shape =
+                resolveVideoShape(config_, config.videoStorageMode,
+                                  config.videoEvictionMode, config.chunkSizeBytes);
+            if (shape.evictionDowngraded) {
+                MC_WARN(log_, MC_LOG_EVENT_CONFIG_OPTION_DOWNGRADED,
+                        log::str(MC_LOG_FIELD_FIELD, "videoEvictionMode"),
+                        log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                        log::reason("chunk-eviction-needs-chunk-storage"));
             }
-
-            // Physical storage shape: per-session override wins, else the
-            // cache-level default. `"segmented"` stores the video as fixed-size
-            // segment files so a chunk eviction reclaims real disk; otherwise
-            // the legacy single sparse file is used. Must be set before the
-            // first range write (no existing-byte migration).
-            {
-                const std::string& mode = !config.videoStorageMode.empty()
-                    ? config.videoStorageMode
-                    : config_.videoChunking.defaultStorageMode;
-                if (mode == "segmented") {
-                    int64_t segSize = config_.videoChunking.segmentSizeBytes > 0
-                        ? config_.videoChunking.segmentSizeBytes
-                        : config_.videoChunking.chunkSizeBytes;
-                    store_->setStorageMode(key, VideoStorageMode::Segmented, segSize);
-                } else {
-                    store_->setStorageMode(key, VideoStorageMode::Sparse, 0);
-                }
+            entry->chunkType = "progressive";
+            entry->evictionGranularity =
+                shape.eviction == VideoShape::Chunk ? "chunk" : "whole";
+            if (shape.storage == VideoShape::Chunk) {
+                store_->setStorageMode(key, VideoStorageMode::Segmented,
+                                       shape.chunkSizeBytes);
+                // Mirror it onto the entry we are about to write: setStorageMode
+                // persists through the coverage record, and the put() below
+                // would otherwise overwrite that with this stale copy.
+                entry->segmentSize = shape.chunkSizeBytes;
+            } else {
+                store_->setStorageMode(key, VideoStorageMode::Sparse, 0);
+                entry->segmentSize = 0;
             }
 
             index_->put(*entry);
@@ -1060,8 +1129,26 @@ MediaCache::CacheStats MediaCache::stats() const {
 
 std::optional<CacheEntry> MediaCache::getMetadata(const std::string& key) const {
     auto entry = index_->get(key);
-    if (entry.has_value() && !entry->evictionGranularity.empty()) {
+    if (!entry.has_value()) return entry;
+
+    // Aggregate only where the bytes genuinely live somewhere other than this
+    // row: chunk-evicted videos keep them in child rows, composites in a packed
+    // chunk table. Aggregating a whole-evicted progressive video would sum an
+    // empty set of children and report zero for a video that is in fact cached.
+    if (entry->evictionGranularity == "chunk" || !entry->chunks.empty()) {
         return index_->aggregateParent(key);
+    }
+
+    // A whole-evicted video is filled in by streamed range writes, which update
+    // coverage rather than the row's counters, so the row's own `cachedBytes`
+    // only tracks whole-file downloads. Read the truth off the range map.
+    if (!entry->evictionGranularity.empty()) {
+        entry->cachedBytes = store_->getCachedBytes(key);
+        entry->cachedPercent = (entry->totalSize > 0)
+            ? static_cast<double>(entry->cachedBytes) / entry->totalSize * 100.0
+            : 0.0;
+        entry->complete =
+            (entry->totalSize > 0 && entry->cachedBytes >= entry->totalSize);
     }
     return entry;
 }
@@ -1135,13 +1222,15 @@ void MediaCache::unpin(const std::string& key) {
     index_->persist();
 }
 
-void MediaCache::setEvictionGranularity(const std::string& key, const std::string& granularity) {
-    auto entry = index_->get(key);
-    if (entry.has_value()) {
-        entry->evictionGranularity = granularity;
-        index_->put(*entry);
-        index_->persist();
-    }
+bool MediaCache::setVideoEvictionMode(const std::string& key, VideoShape mode) {
+    bool applied = false;
+    index_->update(key, [&](CacheEntry& e) {
+        if (mode == VideoShape::Chunk && !isChunkStored(e)) return;
+        e.evictionGranularity = mode == VideoShape::Chunk ? "chunk" : "whole";
+        applied = true;
+    });
+    if (applied) index_->persist();
+    return applied;
 }
 
 // --- Downloads ---
@@ -1261,19 +1350,17 @@ void MediaCache::applyVideoParentEntry(const std::string& parentKey,
         entry->chunkType = config.format.empty() ? "composite" : config.format;
     }
 
-    // Eviction granularity (design §6.4) — resolved from storageMode with an
-    // optional override, mirroring web `resolveEvictionGranularity`: Sparse
-    // single-file storage can't reclaim per-range disk so it stays "video";
-    // Segmented defaults to "chunk" so a sweep drops individual segments using
-    // the packed chunk table. Only set once (first member registers the parent).
+    // What eviction reclaims (design §6.4) — item over cache, defaulting to the
+    // whole video like every other entry. Storage shape is not part of the
+    // resolution here: adaptive members are already separate objects, so the
+    // parent is inherently chunk-stored and `Chunk` eviction is always
+    // available (it drops individual segments via the packed chunk table).
+    // Only set once — the first member registers the parent.
     if (entry->evictionGranularity.empty()) {
-        if (config.storageMode == VideoStorageMode::Sparse) {
-            entry->evictionGranularity = "video";
-        } else {
-            entry->evictionGranularity =
-                config.evictionGranularity.empty() ? "chunk"
-                                                   : config.evictionGranularity;
-        }
+        const ResolvedVideoShape shape = resolveVideoShape(
+            config_, VideoShape::Chunk, config.videoEvictionMode, 0);
+        entry->evictionGranularity =
+            shape.eviction == VideoShape::Chunk ? "chunk" : "whole";
     }
 
     // Seed cachedBytes + packed chunk table from current coverage: the first
@@ -1483,9 +1570,18 @@ bool MediaCache::tryPrefetchAdaptiveSection(const std::string& key,
     vmsCfg.credentials = req.credentials;
     vmsCfg.ignoreServerHeadersTri = req.ignoreServerHeadersTri;
     vmsCfg.version = req.version;
-    vmsCfg.evictionGranularity = config.evictionGranularity;
-    if (config.videoStorageMode == "segmented")
-        vmsCfg.storageMode = VideoStorageMode::Segmented;
+    // Adaptive parents are always chunk-stored — members are separate objects
+    // at manifest-defined sizes, so the storage shape is not a caller choice
+    // here and `videoStorageMode` is deliberately ignored. Only what eviction
+    // reclaims is still up to the caller. Member offsets are packed rather than
+    // grid-aligned, so reclaim lands at grid granularity rather than per
+    // member; see docs/video-chunking-audit.md §4.4.
+    const ResolvedVideoShape shape =
+        resolveVideoShape(config_, VideoShape::Chunk, config.videoEvictionMode,
+                          config.chunkSizeBytes);
+    vmsCfg.videoEvictionMode = shape.eviction;
+    vmsCfg.storageMode = VideoStorageMode::Segmented;
+    vmsCfg.segmentSize = shape.chunkSizeBytes;
     vmsCfg.format = (kind == WarmKind::Hls) ? "hls" : "dash";
 
     auto store = createVideoMemberStore(std::move(vmsCfg));

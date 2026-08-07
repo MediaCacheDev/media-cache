@@ -301,28 +301,25 @@ public struct IdleCacheDecayConfig: Sendable {
     }
 }
 
-public struct VideoChunkingConfig: Sendable {
-    public let enabled: Bool
-    public let chunkSizeBytes: Int64
-    public let defaultEvictionGranularity: String
-    /// Cache-level default physical storage shape for single-source video:
-    /// `"sparse"` (default — one file, chunk eviction is index-only) or
-    /// `"segmented"` (fixed-size segment files, chunk eviction reclaims real
-    /// disk per segment). Per-session `StreamingSessionOptions.videoStorageMode` wins.
-    public let defaultStorageMode: String
-    /// Segment-file size in bytes for `"segmented"`; `0` = use `chunkSizeBytes`.
-    public let segmentSizeBytes: Int64
+/// The unit a video is stored in and reclaimed by. Used for both
+/// `videoStorageMode` and `videoEvictionMode`, at cache level and per item.
+public enum VideoShape: String, Sendable {
+    /// One growable file; the video is a single eviction candidate.
+    case whole
+    /// Fixed-size pieces; each piece is separately reclaimable.
+    case chunk
 
-    public init(enabled: Bool = false, chunkSizeBytes: Int64 = 2 * 1024 * 1024,
-                defaultEvictionGranularity: String = "video",
-                defaultStorageMode: String = "sparse",
-                segmentSizeBytes: Int64 = 0) {
-        self.enabled = enabled
-        self.chunkSizeBytes = chunkSizeBytes
-        self.defaultEvictionGranularity = defaultEvictionGranularity
-        self.defaultStorageMode = defaultStorageMode
-        self.segmentSizeBytes = segmentSizeBytes
+    /// The C ABI is tri-state so that a zeroed struct means "unset".
+    var abiValue: Int32 {
+        switch self {
+        case .whole: return 1
+        case .chunk: return 2
+        }
     }
+}
+
+extension Optional where Wrapped == VideoShape {
+    var abiValue: Int32 { self?.abiValue ?? 0 }
 }
 
 /// Cache-level default streaming behaviour, applied when the matching
@@ -421,7 +418,28 @@ public struct CacheConfig: @unchecked Sendable {
     public let evictionPolicy: EvictionPolicyProtocol
     public let proactiveSweep: ProactiveSweepConfig
     public let idleCacheDecay: IdleCacheDecayConfig
-    public let videoChunking: VideoChunkingConfig
+    /// How a streamed video's bytes are laid out. `nil` (default) means "not
+    /// specified", which resolves to ``VideoShape/whole`` — one growable file —
+    /// except where asking for `chunk` eviction promotes it (see
+    /// ``videoEvictionMode``).
+    ///
+    /// Ignored for HLS/DASH: adaptive segments are already separate objects at
+    /// manifest sizes, so adaptive parents are always chunk-stored.
+    public let videoStorageMode: VideoShape?
+    /// What unit eviction reclaims from a video. `nil` (default) resolves to
+    /// ``VideoShape/whole`` — the whole video is one eviction candidate.
+    /// `chunk` makes individual chunks candidates, and is what turns on the
+    /// per-write chunk bookkeeping, so it costs nothing unless asked for.
+    ///
+    /// Asking for `chunk` eviction without naming a storage mode promotes
+    /// storage to `chunk` as well, since whole files have nothing to reclaim
+    /// piecewise. Asking for it against an explicit `whole` storage is refused
+    /// with a warning and falls back to `whole` eviction.
+    public let videoEvictionMode: VideoShape?
+    /// The chunk unit in bytes: the segment-file size for chunk storage, and the
+    /// granularity at which chunk eviction reclaims. Progressive video only —
+    /// adaptive segment sizes come from the manifest.
+    public let chunkSizeBytes: Int64
     /// Cache-level default streaming behaviour for video sessions. A per-session
     /// `StreamingSessionOptions` field always wins; these apply when it is unset.
     public let videoPrefetch: VideoPrefetchConfig
@@ -529,7 +547,9 @@ public struct CacheConfig: @unchecked Sendable {
         evictionPolicy: EvictionPolicyProtocol = DecayEvictionPolicy(),
         proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
         idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
-        videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
+        videoStorageMode: VideoShape? = nil,
+        videoEvictionMode: VideoShape? = nil,
+        chunkSizeBytes: Int64 = 4 * 1024 * 1024,
         videoPrefetch: VideoPrefetchConfig = VideoPrefetchConfig(),
         includeQueryString: Bool = true,
         layout: String = "mirror",
@@ -571,7 +591,9 @@ public struct CacheConfig: @unchecked Sendable {
         self.evictionPolicy = evictionPolicy
         self.proactiveSweep = proactiveSweep
         self.idleCacheDecay = idleCacheDecay
-        self.videoChunking = videoChunking
+        self.videoStorageMode = videoStorageMode
+        self.videoEvictionMode = videoEvictionMode
+        self.chunkSizeBytes = chunkSizeBytes
         self.videoPrefetch = videoPrefetch
         self.includeQueryString = includeQueryString
         self.layout = layout
@@ -936,9 +958,8 @@ public struct PrefetchItem: Sendable {
 ///
 /// Swift structs can't inherit, so streaming composes a per-request ``GetOptions``
 /// bundle (`request`) with the streaming-only knobs that used to pollute
-/// `GetOptions` (`prefetchBytes`/`prefetchSeconds`/`videoStorageMode`) plus the
-/// download mode, an optional eviction-granularity override, and the new sliding
-/// `fetchAheadSeconds` window.
+/// `GetOptions` (`prefetchBytes`/`prefetchSeconds`/the video shape knobs) plus
+/// the download mode and the sliding `fetchAheadSeconds` window.
 public struct StreamingSessionOptions: Sendable {
     /// The per-request bundle (strategy/ttl/tags/headers/priority/retry/pinned/
     /// resolveSignedUrl/…) applied to the streamed entry.
@@ -955,12 +976,13 @@ public struct StreamingSessionOptions: Sendable {
     /// → C++ default (10s). On iOS this also maps to
     /// `AVPlayerItem.preferredForwardBufferDuration`.
     public var fetchAheadSeconds: Int64
-    /// Per-session physical storage shape override (`"sparse"` | `"segmented"`).
-    /// `nil` = inherit the cache-level `videoChunking.defaultStorageMode`.
-    public var videoStorageMode: String?
-    /// Per-call eviction granularity override (`"chunk"` | `"video"`). `nil` =
-    /// inherit the cache-level video-chunking default.
-    public var evictionGranularity: String?
+    /// Per-session overrides of the cache-level video shape. `nil` inherits.
+    /// See ``CacheConfig/videoStorageMode`` and ``CacheConfig/videoEvictionMode``
+    /// for how the two reconcile.
+    public var videoStorageMode: VideoShape?
+    public var videoEvictionMode: VideoShape?
+    /// Per-session chunk unit in bytes. `0` = inherit the cache-level value.
+    public var chunkSizeBytes: Int64
     /// Rendition / bitrate selection for adaptive (HLS/DASH) sources. On iOS this
     /// maps to `AVPlayerItem.preferredPeakBitRate` (a **hint**, not an exact cap).
     /// `nil`/`"highest"`/`"auto"` = uncapped; `"lowest"`; or a bits/sec cap
@@ -974,8 +996,9 @@ public struct StreamingSessionOptions: Sendable {
         prefetchBytes: Int64 = 0,
         prefetchSeconds: Int64 = 0,
         fetchAheadSeconds: Int64 = 0,
-        videoStorageMode: String? = nil,
-        evictionGranularity: String? = nil,
+        videoStorageMode: VideoShape? = nil,
+        videoEvictionMode: VideoShape? = nil,
+        chunkSizeBytes: Int64 = 0,
         bitrate: String? = nil
     ) {
         self.request = request
@@ -984,7 +1007,8 @@ public struct StreamingSessionOptions: Sendable {
         self.prefetchSeconds = prefetchSeconds
         self.fetchAheadSeconds = fetchAheadSeconds
         self.videoStorageMode = videoStorageMode
-        self.evictionGranularity = evictionGranularity
+        self.videoEvictionMode = videoEvictionMode
+        self.chunkSizeBytes = chunkSizeBytes
         self.bitrate = bitrate
     }
 }
@@ -1015,7 +1039,8 @@ public struct CacheEntry: Sendable, Identifiable {
     public let chunkIndex: Int64
     public let chunkCount: Int
     public let cachedChunkCount: Int
-    public let evictionGranularity: String?
+    /// What unit this entry evicts by, once resolved. `nil` for non-video entries.
+    public let videoEvictionMode: VideoShape?
     public let filename: String?
     public let createdAt: Date
     public let lastAccessedAt: Date
@@ -1435,11 +1460,9 @@ public final class MediaCache: @unchecked Sendable {
             idleDecayHalfLifeDays: config.idleCacheDecay.halfLifeDays,
             idleDecayMinBudgetBytes: config.idleCacheDecay.minBudgetBytes,
             idleDecaySweepIntervalHours: config.idleCacheDecay.sweepIntervalHours,
-            videoChunkingEnabled: config.videoChunking.enabled,
-            videoChunkSizeBytes: config.videoChunking.chunkSizeBytes,
-            videoChunkDefaultEvictionGranularity: config.videoChunking.defaultEvictionGranularity,
-            videoDefaultStorageMode: config.videoChunking.defaultStorageMode,
-            videoSegmentSizeBytes: config.videoChunking.segmentSizeBytes,
+            videoStorageMode: config.videoStorageMode.abiValue,
+            videoEvictionMode: config.videoEvictionMode.abiValue,
+            chunkSizeBytes: config.chunkSizeBytes,
             videoPrefetchBytes: config.videoPrefetch.prefetchBytes,
             videoPrefetchSeconds: config.videoPrefetch.prefetchSeconds,
             videoFetchAheadSeconds: config.videoPrefetch.fetchAheadSeconds,
@@ -2471,15 +2494,14 @@ public final class MediaCache: @unchecked Sendable {
     /// `priority`/`retry`/`resolveSignedUrl`/`pinned` options as
     /// ``get(_:options:)`` (via `options.request`), plus the streaming-only
     /// knobs (`downloadMode`/`prefetchBytes`/`prefetchSeconds`/`fetchAheadSeconds`/
-    /// `videoStorageMode`/`evictionGranularity`). The session's cache strategy is
-    /// taken from `options.request.strategy`.
+    /// `videoStorageMode`/`videoEvictionMode`/`chunkSizeBytes`). The session's
+    /// cache strategy is taken from `options.request.strategy`.
     public func createSession(key: String, url: String,
                               options: StreamingSessionOptions = .init()) -> StreamingSession {
         let ps: Int32 = options.downloadMode == .full ? 1 : 0
         return StreamingSession(native: native, key: key, url: url,
                                 downloadMode: ps,
-                                options: makeMCStreamingOptions(options),
-                                evictionGranularity: options.evictionGranularity)
+                                options: makeMCStreamingOptions(options))
     }
 
     /// Legacy convenience: create a streaming session from a download mode and an
@@ -2527,7 +2549,6 @@ public final class MediaCache: @unchecked Sendable {
                               bytes: options.prefetchBytes,
                               seconds: options.prefetchSeconds,
                               options: mcOpts,
-                              evictionGranularity: options.evictionGranularity,
                               variantPreference: preference,
                               maxBitrate: maxBitrate)
     }
@@ -2577,7 +2598,9 @@ public final class MediaCache: @unchecked Sendable {
         let mcOpts = makeMCGetOptions(options.request, strategySet: true)
         mcOpts.prefetchBytes = options.prefetchBytes
         mcOpts.prefetchSeconds = options.prefetchSeconds
-        mcOpts.videoStorageMode = options.videoStorageMode
+        mcOpts.videoStorageMode = options.videoStorageMode.abiValue
+        mcOpts.videoEvictionMode = options.videoEvictionMode.abiValue
+        mcOpts.chunkSizeBytes = options.chunkSizeBytes
         mcOpts.fetchAheadSeconds = options.fetchAheadSeconds
         return mcOpts
     }
@@ -2643,8 +2666,15 @@ public final class MediaCache: @unchecked Sendable {
         native.unpin(key)
     }
 
-    public func setEvictionGranularity(_ key: String, granularity: String) {
-        native.setEvictionGranularity(key, granularity: granularity)
+    /// Change what unit an existing video evicts by.
+    ///
+    /// Returns `false` when the entry cannot honour it: a video stored as one
+    /// whole file has no chunks to reclaim, so `.chunk` eviction is refused
+    /// rather than silently recorded and never acted on. Decide the shape at
+    /// stream time if you need chunk eviction.
+    @discardableResult
+    public func setVideoEvictionMode(_ key: String, mode: VideoShape) -> Bool {
+        native.setVideoEvictionMode(key, mode: mode.abiValue)
     }
 
     public func listChunks(_ key: String) -> [CacheEntry] {
@@ -2731,18 +2761,16 @@ public final class StreamingSession: @unchecked Sendable {
                                             cacheStrategy: cacheStrategy.rawValue)
     }
 
-    /// Options-aware initializer — threads the full per-request bundle and an
-    /// optional eviction-granularity override into the native session. The
-    /// cache strategy is carried inside `options`.
+    /// Options-aware initializer — threads the full per-request bundle into the
+    /// native session. The cache strategy is carried inside `options`.
     init(native: MCNativeCache, key: String, url: String,
-         downloadMode: Int32, options: MCGetOptions, evictionGranularity: String?) {
+         downloadMode: Int32, options: MCGetOptions) {
         self.nativeCache = native
         self.key = key
         self.session = native.createSession(withKey: key, url: url,
                                             downloadMode: downloadMode,
                                             cacheStrategy: options.strategy,
-                                            options: options,
-                                            evictionGranularity: evictionGranularity)
+                                            options: options)
     }
 
     public func requestRange(start: Int64, end: Int64) {
@@ -2863,9 +2891,12 @@ public struct VideoMemberStoreConfig: Sendable {
     /// distinct manifest/segment URLs under one video entry while the URLs are
     /// still used for fetches + member ids. Mirrors `GetOptions.cacheKey`.
     public var cacheKey: String?
-    /// "sparse" (default) | "segmented".
-    public var storageMode: String?
-    public var segmentSize: Int64
+    /// Adaptive members are always chunk-stored — the manifest has already split
+    /// them into separate objects — so only the eviction unit is a choice here.
+    /// `nil` inherits the cache-level ``CacheConfig/videoEvictionMode``.
+    public var videoEvictionMode: VideoShape?
+    /// `0` inherits the cache-level ``CacheConfig/chunkSizeBytes``.
+    public var chunkSizeBytes: Int64
     /// "hls" | "dash" | nil (informational).
     public var format: String?
     public var resolveSignedUrl: SignedUrlResolver?
@@ -2899,8 +2930,8 @@ public struct VideoMemberStoreConfig: Sendable {
         headers: [String: String] = [:],
         includeQueryString: Bool = true,
         cacheKey: String? = nil,
-        storageMode: String? = nil,
-        segmentSize: Int64 = 0,
+        videoEvictionMode: VideoShape? = nil,
+        chunkSizeBytes: Int64 = 0,
         format: String? = nil,
         resolveSignedUrl: SignedUrlResolver? = nil,
         ttl: Int64? = nil,
@@ -2919,8 +2950,8 @@ public struct VideoMemberStoreConfig: Sendable {
         self.headers = headers
         self.includeQueryString = includeQueryString
         self.cacheKey = cacheKey
-        self.storageMode = storageMode
-        self.segmentSize = segmentSize
+        self.videoEvictionMode = videoEvictionMode
+        self.chunkSizeBytes = chunkSizeBytes
         self.format = format
         self.resolveSignedUrl = resolveSignedUrl
         self.ttl = ttl
@@ -3028,8 +3059,8 @@ extension MediaCache {
         mc.headers = config.headers
         mc.includeQueryString = config.includeQueryString
         mc.cacheKey = config.cacheKey
-        mc.storageMode = config.storageMode
-        mc.segmentSize = config.segmentSize
+        mc.videoEvictionMode = config.videoEvictionMode.abiValue
+        mc.chunkSizeBytes = config.chunkSizeBytes
         mc.format = config.format
         mc.ttl = config.ttl ?? -1
         mc.tags = config.tags
@@ -3215,7 +3246,7 @@ private func _entryFromObj(_ e: MCCacheEntryObj) -> CacheEntry {
         chunkIndex: e.chunkIndex,
         chunkCount: Int(e.chunkCount),
         cachedChunkCount: Int(e.cachedChunkCount),
-        evictionGranularity: e.evictionGranularity,
+        videoEvictionMode: e.videoEvictionMode.flatMap(VideoShape.init(rawValue:)),
         filename: e.filename,
         createdAt: Date(timeIntervalSince1970: Double(e.createdAt) / 1000.0),
         lastAccessedAt: Date(timeIntervalSince1970: Double(e.lastAccessedAt) / 1000.0),

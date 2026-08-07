@@ -28,6 +28,7 @@ import type {
   CacheStrategy,
   StreamingSessionOptions,
   VideoCacheProgressEvent,
+  VideoShape,
 } from './types';
 import { serializeStreamOptions } from './MediaCache';
 import NativeMediaCache from './NativeMediaCache';
@@ -56,11 +57,11 @@ export interface StreamingVideoSource {
    */
   options?: StreamingSessionOptions;
   /**
-   * Per-call eviction granularity: `'chunk'` (reclaim individual chunks) or
-   * `'video'` (evict the whole video). Empty/undefined inherits the cache-level
-   * `videoChunking` default.
+   * Per-call eviction unit: `'chunk'` (reclaim individual chunks) or `'whole'`
+   * (evict the whole video). Omitted inherits the cache-level
+   * `videoEvictionMode`.
    */
-  evictionGranularity?: 'chunk' | 'video';
+  videoEvictionMode?: VideoShape;
 }
 
 export interface StreamingVideoHandle {
@@ -112,7 +113,7 @@ interface NativeProps {
     downloadMode: string;
     cacheStrategy: string;
     streamOptionsJson?: string;
-    evictionGranularity?: string;
+    videoEvictionMode?: string;
     format?: string;
   };
   cacheInstanceId: number;
@@ -196,22 +197,21 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
     const nativeSource = useRef(
       (() => {
         const cacheStrategy = source.cacheStrategy ?? 'cache-first';
-        const { streamOptionsJson, evictionGranularity } = serializeStreamOptions(
+        const { streamOptionsJson, videoEvictionMode } = serializeStreamOptions(
           source.options,
           cacheStrategy,
         );
+        const evictionMode = videoEvictionMode ?? source.videoEvictionMode;
         return {
           key: source.key,
           url: source.url,
           downloadMode: source.downloadMode ?? 'progressive',
           cacheStrategy,
           ...(streamOptionsJson ? { streamOptionsJson } : {}),
-          ...(evictionGranularity ?? source.evictionGranularity
-            ? {
-                evictionGranularity:
-                  evictionGranularity ?? source.evictionGranularity,
-              }
-            : {}),
+          // Absent rather than 'whole' when nobody chose: the prop reaches the
+          // same resolver as the option bundle, which promotes an unset shape
+          // and refuses an explicit one.
+          ...(evictionMode ? { videoEvictionMode: evictionMode } : {}),
           ...(source.format ? { format: source.format } : {}),
         };
       })(),

@@ -5,6 +5,7 @@ import type {
   StorageAdapter,
   IndexPersistenceConfig,
   IndexCoherenceConfig,
+  VideoShape,
 } from "./types.js";
 import type { IndexAdapter } from "./index-storage.js";
 import type { EvictionPolicy } from "./eviction-policy.js";
@@ -315,7 +316,7 @@ export class MetadataStore {
         // parent — one indexed query per video.
         if (this.chunksGranular) {
           for (const entry of this.cache.values()) {
-            if (!entry.evictionGranularity && !entry.chunkType) continue;
+            if (!entry.videoEvictionMode && !entry.chunkType) continue;
             const chunks = await this.indexStorage.getChunks!(entry.key);
             if (Object.keys(chunks).length > 0) entry.chunks = chunks;
           }
@@ -543,15 +544,15 @@ export class MetadataStore {
     key: string,
     url: string,
     totalSize: number | null,
-    opts?: { evictionGranularity?: string; chunkType?: string }
+    opts?: { videoEvictionMode?: VideoShape; chunkType?: string }
   ): void {
     const existing = this.cache.get(key);
     if (existing) {
       if (totalSize != null && totalSize > 0) {
         existing.totalBytes = totalSize;
       }
-      if (opts?.evictionGranularity && !existing.evictionGranularity) {
-        existing.evictionGranularity = opts.evictionGranularity;
+      if (opts?.videoEvictionMode && !existing.videoEvictionMode) {
+        existing.videoEvictionMode = opts.videoEvictionMode;
       }
       if (opts?.chunkType && !existing.chunkType) {
         existing.chunkType = opts.chunkType;
@@ -563,8 +564,8 @@ export class MetadataStore {
         totalBytes: totalSize,
         size: 0,
       });
-      if (opts?.evictionGranularity) {
-        entry.evictionGranularity = opts.evictionGranularity;
+      if (opts?.videoEvictionMode) {
+        entry.videoEvictionMode = opts.videoEvictionMode;
       }
       if (opts?.chunkType) {
         entry.chunkType = opts.chunkType;
@@ -796,7 +797,7 @@ export class MetadataStore {
     // expired chunks as synthesized rows so the TTL sweep reclaims their bytes
     // individually (the job the per-chunk child rows used to do).
     for (const e of this.cache.values()) {
-      if (e.evictionGranularity !== "chunk" || !e.chunks) continue;
+      if (e.videoEvictionMode !== "chunk" || !e.chunks) continue;
       for (const row of this.getChunks(e.key)) {
         if (row.expiresAt !== null && row.expiresAt <= now) expired.push(row);
       }
@@ -813,7 +814,7 @@ export class MetadataStore {
     if (this.chunkParentsStale) {
       this.chunkParentsCached = false;
       for (const e of this.cache.values()) {
-        if (!e.parentKey && e.evictionGranularity === "chunk") {
+        if (!e.parentKey && e.videoEvictionMode === "chunk") {
           this.chunkParentsCached = true;
           break;
         }
@@ -910,7 +911,7 @@ export class MetadataStore {
       // whose bytes are actively being written.
       if (isProtected?.(e.key)) continue;
 
-      if (e.evictionGranularity === "chunk") {
+      if (e.videoEvictionMode === "chunk") {
         // Chunk mode: the parent is never a candidate — its cached chunks are,
         // synthesized from the packed table (§9). Pinned/protected parents
         // shield all their chunks (handled by the two guards above).

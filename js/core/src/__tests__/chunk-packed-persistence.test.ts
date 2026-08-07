@@ -115,7 +115,7 @@ describe("packed chunks — tier-2 (granularChunks)", () => {
     const putChunk = vi.spyOn(adapter, "putChunk");
     const store = new MetadataStore(new MemoryStorageAdapter(), adapter);
 
-    store.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    store.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
     await store.persist();
     putEntry.mockClear();
 
@@ -142,7 +142,7 @@ describe("packed chunks — tier-2 (granularChunks)", () => {
     const adapter = new Tier2IndexAdapter();
     const store = new MetadataStore(new MemoryStorageAdapter(), adapter);
 
-    store.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    store.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
     store.upsertChunkMeta("video", 0, 100);
     // Touch the parent so it flushes AFTER the table exists in memory.
     store.updateLastAccess("video");
@@ -161,7 +161,7 @@ describe("packed chunks — tier-2 (granularChunks)", () => {
     const deleteChunk = vi.spyOn(adapter, "deleteChunk");
     const store = new MetadataStore(new MemoryStorageAdapter(), adapter);
 
-    store.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    store.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
     store.upsertChunkMeta("video", 0, 100);
     await store.persist();
 
@@ -175,7 +175,7 @@ describe("packed chunks — tier-2 (granularChunks)", () => {
   it("load rehydrates the packed table via getChunks", async () => {
     const adapter = new Tier2IndexAdapter();
     const s1 = new MetadataStore(new MemoryStorageAdapter(), adapter);
-    s1.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    s1.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
     s1.upsertChunkMeta("video", 0, 100, 111, 60);
     s1.upsertChunkMeta("video", 100, 300, 222);
     await s1.persist();
@@ -196,7 +196,7 @@ describe("packed chunks — tier-2 (granularChunks)", () => {
   it("deleting the parent cascades deleteChunk for every chunk record", async () => {
     const adapter = new Tier2IndexAdapter();
     const store = new MetadataStore(new MemoryStorageAdapter(), adapter);
-    store.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    store.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
     store.upsertChunkMeta("video", 0, 100);
     store.upsertChunkMeta("video", 100, 200);
     await store.persist();
@@ -211,7 +211,7 @@ describe("packed chunks — tier-2 (granularChunks)", () => {
   it("clear() cascades chunk-record deletion", async () => {
     const adapter = new Tier2IndexAdapter();
     const store = new MetadataStore(new MemoryStorageAdapter(), adapter);
-    store.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    store.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
     store.upsertChunkMeta("video", 0, 100);
     await store.persist();
 
@@ -227,7 +227,7 @@ describe("packed chunks — tier-2 (granularChunks)", () => {
     const store = new MetadataStore(new MemoryStorageAdapter(), adapter, {
       mode: "through",
     });
-    store.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    store.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
     store.schedulePersist();
     await Promise.resolve();
 
@@ -246,7 +246,7 @@ describe("packed chunks — tier-1 (entries only) and tier-0 (blob)", () => {
     const putEntry = vi.spyOn(adapter, "putEntry");
     const store = new MetadataStore(new MemoryStorageAdapter(), adapter);
 
-    store.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    store.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
     await store.persist();
     putEntry.mockClear();
 
@@ -264,7 +264,7 @@ describe("packed chunks — tier-1 (entries only) and tier-0 (blob)", () => {
   it("tier-0: the table round-trips inside the index blob", async () => {
     const adapter = new MemoryIndexAdapter();
     const s1 = new MetadataStore(new MemoryStorageAdapter(), adapter);
-    s1.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    s1.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
     s1.upsertChunkMeta("video", 0, 100);
     await s1.persist();
 
@@ -303,7 +303,7 @@ describe("packed chunks — eviction integration", () => {
     const metadata = new MetadataStore(storage);
     const { eviction, rangeStore } = makeEviction(storage, metadata);
 
-    metadata.set("video", makeEntry("video", { evictionGranularity: "chunk", size: 200 }));
+    metadata.set("video", makeEntry("video", { videoEvictionMode: "chunk", size: 200 }));
     await rangeStore.writeRange("video", 0, new ArrayBuffer(100));
     await rangeStore.writeRange("video", 100, new ArrayBuffer(100));
     // Chunk 0 expired 10s ago (ttl 1s, created 11s ago); chunk 1 fresh.
@@ -326,7 +326,7 @@ describe("packed chunks — eviction integration", () => {
     const CHUNK = 1000;
     const { eviction, rangeStore } = makeEviction(storage, metadata, 2 * CHUNK);
 
-    metadata.set("video", makeEntry("video", { evictionGranularity: "chunk", size: 3 * CHUNK }));
+    metadata.set("video", makeEntry("video", { videoEvictionMode: "chunk", size: 3 * CHUNK }));
     for (let i = 0; i < 3; i++) {
       await rangeStore.writeRange("video", i * CHUNK, new ArrayBuffer(CHUNK));
       metadata.upsertChunkMeta("video", i * CHUNK, (i + 1) * CHUNK, 1000 + i);
@@ -347,7 +347,7 @@ describe("packed chunks — eviction integration", () => {
     const { eviction, rangeStore } = makeEviction(storage, metadata);
 
     // Whole-video eviction granularity, but chunk metadata still tracked.
-    metadata.set("video", makeEntry("video", { evictionGranularity: "video", size: 200 }));
+    metadata.set("video", makeEntry("video", { videoEvictionMode: "whole", size: 200 }));
     await rangeStore.writeRange("video", 0, new ArrayBuffer(100));
     await rangeStore.writeRange("video", 100, new ArrayBuffer(100));
     metadata.upsertChunkMeta("video", 0, 100);
@@ -375,7 +375,7 @@ describe("packed chunks — eviction integration", () => {
     const metadata = new MetadataStore(storage);
     const { eviction, rangeStore } = makeEviction(storage, metadata);
 
-    metadata.set("video", makeEntry("video", { evictionGranularity: "chunk", size: 100 }));
+    metadata.set("video", makeEntry("video", { videoEvictionMode: "chunk", size: 100 }));
     await rangeStore.writeRange("video", 0, new ArrayBuffer(100));
     metadata.upsertChunkMeta("video", 0, 100);
 

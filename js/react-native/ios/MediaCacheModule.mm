@@ -173,6 +173,16 @@ static NSString* priorityIntToString(int p) {
     }
 }
 
+// A missing key, a null, or an unrecognised word all read as "not specified".
+// That is distinct from an explicit `whole`: only the latter refuses chunk
+// eviction, where an unset shape is promoted to honour it.
+static std::optional<mediacache::VideoShape> videoShapeFromWire(id value) {
+    if (![value isKindOfClass:[NSString class]]) return std::nullopt;
+    if ([value isEqualToString:@"whole"]) return mediacache::VideoShape::Whole;
+    if ([value isEqualToString:@"chunk"]) return mediacache::VideoShape::Chunk;
+    return std::nullopt;
+}
+
 // Build the JS-facing `requestDefaults` sub-dict from a C++ `CacheEntry`.
 // Mirrors the Android Kotlin `entryToMap` block and the Swift `_entryFromObj`
 // path — same keys, same omit-when-unset semantics. `refetchable` is
@@ -217,8 +227,7 @@ static NSDictionary* entryToDict(const mediacache::CacheEntry& e) {
     }];
     dict[@"chunkIndex"] = @(e.chunkIndex);
     if (!e.evictionGranularity.empty()) {
-        auto chunks = std::vector<mediacache::CacheEntry>();
-        dict[@"evictionGranularity"] = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
+        dict[@"videoEvictionMode"] = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
     }
     if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
     dict[@"requestDefaults"] = requestDefaultsDict(e);
@@ -242,12 +251,14 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         auto chunks = cache->listChunks(e.key);
         dict[@"cachedChunkCount"] = @((int)chunks.size());
         if (e.totalSize > 0 && e.chunkType == "progressive") {
-            int64_t chunkSize = 2 * 1024 * 1024;
+            // The entry records the unit its bytes were actually laid out in;
+            // a whole-stored video has none, so fall back to the default.
+            int64_t chunkSize = e.segmentSize > 0 ? e.segmentSize : 4 * 1024 * 1024;
             dict[@"chunkCount"] = @((int)((e.totalSize + chunkSize - 1) / chunkSize));
         } else {
             dict[@"chunkCount"] = @((int)chunks.size());
         }
-        dict[@"evictionGranularity"] = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
+        dict[@"videoEvictionMode"] = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
     } else {
         dict[@"chunkCount"] = @(0);
         dict[@"cachedChunkCount"] = @(0);
@@ -984,9 +995,9 @@ RCT_EXPORT_METHOD(checkStoragePressure:(double)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(setEvictionGranularity:(double)instanceId
+RCT_EXPORT_METHOD(setVideoEvictionMode:(double)instanceId
                   key:(NSString *)key
-                  granularity:(NSString *)granularity
+                  mode:(NSString *)mode
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -996,10 +1007,15 @@ RCT_EXPORT_METHOD(setEvictionGranularity:(double)instanceId
                 reject(@"ERR_NOT_FOUND", @"Instance not found", nil);
                 return;
             }
-            cache->setEvictionGranularity(std::string(key.UTF8String), std::string(granularity.UTF8String));
-            resolve(nil);
+            auto shape = videoShapeFromWire(mode);
+            if (!shape) {
+                reject(@"ERR_SET_VIDEO_EVICTION_MODE",
+                       [NSString stringWithFormat:@"unknown video eviction mode \"%@\"", mode], nil);
+                return;
+            }
+            resolve(@(cache->setVideoEvictionMode(std::string(key.UTF8String), *shape)));
         } @catch (NSException *exception) {
-            reject(@"ERR_SET_EVICTION_GRANULARITY", exception.reason, nil);
+            reject(@"ERR_SET_VIDEO_EVICTION_MODE", exception.reason, nil);
         }
     });
 }
@@ -1499,16 +1515,15 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
             if ([vmsCacheKey isKindOfClass:[NSString class]] && vmsCacheKey.length > 0) {
                 cfg.cacheKey = vmsCacheKey.UTF8String;
             }
-            if (config[@"segmentSize"]) cfg.segmentSize = [config[@"segmentSize"] longLongValue];
+            if (config[@"chunkSizeBytes"]) cfg.segmentSize = [config[@"chunkSizeBytes"] longLongValue];
             if (config[@"format"] && ![config[@"format"] isKindOfClass:[NSNull class]]) {
                 cfg.format = [config[@"format"] UTF8String];
             }
-            NSString *storageMode = config[@"storageMode"];
-            if ([storageMode isKindOfClass:[NSString class]]) {
-                cfg.storageMode = [storageMode isEqualToString:@"segmented"]
-                    ? mediacache::VideoStorageMode::Segmented
-                    : mediacache::VideoStorageMode::Sparse;
-            }
+            // Adaptive members arrive as separate objects at manifest-defined
+            // sizes, so the parent is always chunk-stored and only the eviction
+            // unit is a choice here.
+            cfg.storageMode = mediacache::VideoStorageMode::Segmented;
+            cfg.videoEvictionMode = videoShapeFromWire(config[@"videoEvictionMode"]);
             NSArray *headerKeys = config[@"headerKeys"];
             NSArray *headerValues = config[@"headerValues"];
             if ([headerKeys isKindOfClass:[NSArray class]] && [headerValues isKindOfClass:[NSArray class]]) {
@@ -2278,9 +2293,9 @@ RCT_EXPORT_METHOD(createStreamingSession:(double)instanceId
 
 // Streaming with the full per-request option bundle. `options` carries the same
 // serialized fields as `get()` (strategy/ttl/tags/headers/credentials/priority/
-// retry/...) plus an optional `evictionGranularity` ("chunk" | "video"). Makes
-// the streamed video a first-class cache entry. Signed-URL resolution runs in
-// JS (the resolved URL is passed as `url`), matching the `get()` path.
+// retry/...) plus the per-call video shape. Makes the streamed video a
+// first-class cache entry. Signed-URL resolution runs in JS (the resolved URL
+// is passed as `url`), matching the `get()` path.
 RCT_EXPORT_METHOD(createStreamingSessionWithOptions:(double)instanceId
                   key:(NSString *)key
                   url:(NSString *)url
@@ -2306,18 +2321,16 @@ RCT_EXPORT_METHOD(createStreamingSessionWithOptions:(double)instanceId
                 ? sc.requestOptions.strategy
                 : mediacache::CacheStrategy::CacheFirst;
 
-            NSString *eg = options[@"evictionGranularity"];
-            if ([eg isKindOfClass:[NSString class]] && eg.length > 0) {
-                sc.evictionGranularity = eg.UTF8String;
-            }
-
             NSNumber *pb = options[@"prefetchBytes"];
             if ([pb isKindOfClass:[NSNumber class]]) sc.prefetchBytes = pb.longLongValue;
             NSNumber *ps = options[@"prefetchSeconds"];
             if ([ps isKindOfClass:[NSNumber class]]) sc.prefetchSeconds = ps.longLongValue;
-            NSString *vsm = options[@"videoStorageMode"];
-            if ([vsm isKindOfClass:[NSString class]] && vsm.length > 0)
-                sc.videoStorageMode = vsm.UTF8String;
+            // JS omits a shape it was not given, so both stay nullopt and
+            // inherit rather than asserting `whole`.
+            sc.videoStorageMode = videoShapeFromWire(options[@"videoStorageMode"]);
+            sc.videoEvictionMode = videoShapeFromWire(options[@"videoEvictionMode"]);
+            NSNumber *csb = options[@"chunkSizeBytes"];
+            if ([csb isKindOfClass:[NSNumber class]]) sc.chunkSizeBytes = csb.longLongValue;
             NSNumber *fas = options[@"fetchAheadSeconds"];
             if ([fas isKindOfClass:[NSNumber class]] && fas.longLongValue > 0)
                 sc.prefetchWindowMs = fas.longLongValue * 1000;
@@ -2358,17 +2371,14 @@ RCT_EXPORT_METHOD(prefetchStream:(double)instanceId
                 ? sc.requestOptions.strategy
                 : mediacache::CacheStrategy::CacheFirst;
 
-            NSString *eg = options[@"evictionGranularity"];
-            if ([eg isKindOfClass:[NSString class]] && eg.length > 0) {
-                sc.evictionGranularity = eg.UTF8String;
-            }
             NSNumber *pb = options[@"prefetchBytes"];
             if ([pb isKindOfClass:[NSNumber class]]) sc.prefetchBytes = pb.longLongValue;
             NSNumber *ps = options[@"prefetchSeconds"];
             if ([ps isKindOfClass:[NSNumber class]]) sc.prefetchSeconds = ps.longLongValue;
-            NSString *vsm = options[@"videoStorageMode"];
-            if ([vsm isKindOfClass:[NSString class]] && vsm.length > 0)
-                sc.videoStorageMode = vsm.UTF8String;
+            sc.videoStorageMode = videoShapeFromWire(options[@"videoStorageMode"]);
+            sc.videoEvictionMode = videoShapeFromWire(options[@"videoEvictionMode"]);
+            NSNumber *csb = options[@"chunkSizeBytes"];
+            if ([csb isKindOfClass:[NSNumber class]]) sc.chunkSizeBytes = csb.longLongValue;
             NSNumber *fas = options[@"fetchAheadSeconds"];
             if ([fas isKindOfClass:[NSNumber class]] && fas.longLongValue > 0)
                 sc.prefetchWindowMs = fas.longLongValue * 1000;

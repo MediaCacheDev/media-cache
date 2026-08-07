@@ -104,7 +104,11 @@ export interface Spec extends TurboModule {
   listAll(instanceId: number): Promise<Object[]>;
   getEntry(instanceId: number, key: string): Promise<Object | null>;
   listChunks(instanceId: number, key: string): Promise<Object[]>;
-  setEvictionGranularity(instanceId: number, key: string, granularity: string): Promise<void>;
+  /**
+   * Change what unit an existing video evicts by. Resolves `false` when the
+   * entry cannot honour it — a video stored whole has no chunks to reclaim.
+   */
+  setVideoEvictionMode(instanceId: number, key: string, mode: string): Promise<boolean>;
   /**
    * `removeOrphans` is three-state because codegen has no nullable boolean:
    * negative = "unspecified, use the configured policy", 0 = false, 1 = true.
@@ -152,7 +156,7 @@ export interface Spec extends TurboModule {
   /**
    * Streaming with the full per-request option bundle (serialized `options`
    * dict carrying strategy/ttl/tags/headers/credentials/priority/retry plus
-   * `evictionGranularity`). Makes the streamed video a first-class cache entry.
+   * the video shape). Makes the streamed video a first-class cache entry.
    */
   createStreamingSessionWithOptions(instanceId: number, key: string, url: string, downloadMode: number, options: Object): Promise<number>;
   /**

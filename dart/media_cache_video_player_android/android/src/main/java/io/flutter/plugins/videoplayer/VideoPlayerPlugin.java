@@ -129,7 +129,8 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
           ? options.getCacheStrategy().intValue() : 0;
       // Full per-session option bundle (ttl/tags/headers/priority/retry/… PLUS
       // the streaming knobs prefetchBytes/prefetchSeconds/fetchAheadSeconds/
-      // videoStorageMode) makes the streamed video a first-class cache entry;
+      // videoStorageMode/videoEvictionMode/chunkSizeBytes) makes the streamed
+      // video a first-class cache entry;
       // parsed from the JSON the Dart controller serialized in setCacheConfig.
       // Parse as StreamingSessionOptions so the prefetch/fetch-ahead knobs are
       // captured (parsing as bare GetOptions silently dropped them).
@@ -157,7 +158,7 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
           cachePtr, uri, explicitCacheKey, iqsInt);
       return new CacheVideoAsset(
           uri, cachePtr, downloadMode, cacheStrategy,
-          streamOptions, options.getEvictionGranularity(), formatOverride, resolvedCacheKey);
+          streamOptions, options.getVideoEvictionMode(), formatOverride, resolvedCacheKey);
     }
 
     if (uri.startsWith("asset:")) {

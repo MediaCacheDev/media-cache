@@ -18,6 +18,16 @@
 #include <exception>
 
 namespace {
+/// Swift hands video shapes across as tri-state ints so that an unset field is
+/// distinguishable from an explicit choice: 0 unset, 1 whole, 2 chunk.
+static std::optional<mediacache::VideoShape> MCVideoShapeFromABI(int v) {
+    switch (v) {
+        case 1: return mediacache::VideoShape::Whole;
+        case 2: return mediacache::VideoShape::Chunk;
+        default: return std::nullopt;
+    }
+}
+
 static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out) {
     if (!json || json.length == 0) return false;
     return mediacache::parseRetryPolicyJson(std::string_view(json.UTF8String), out);
@@ -278,12 +288,11 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
         _createdAt = e.createdAt; _lastAccessedAt = e.lastAccessedAt;
         _expiresAt = e.expiresAt;
         if (!e.evictionGranularity.empty()) {
-            _evictionGranularity = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
+            _videoEvictionMode = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
             auto chunks = cache->listChunks(e.key);
             _cachedChunkCount = (int)chunks.size();
-            if (e.totalSize > 0 && e.chunkType == "progressive") {
-                int64_t cs = 2 * 1024 * 1024;
-                _chunkCount = (int)((e.totalSize + cs - 1) / cs);
+            if (e.totalSize > 0 && e.chunkType == "progressive" && e.segmentSize > 0) {
+                _chunkCount = (int)((e.totalSize + e.segmentSize - 1) / e.segmentSize);
             } else {
                 _chunkCount = _cachedChunkCount;
             }
@@ -492,7 +501,8 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
         _keyTtl = -1;
         _headers = @{};
         _includeQueryString = YES;
-        _segmentSize = 0;
+        _videoEvictionMode = 0;
+        _chunkSizeBytes = 0;
     }
     return self;
 }
@@ -667,11 +677,9 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t start,
           idleDecayHalfLifeDays:(double)idleDecayHalfLifeDays
          idleDecayMinBudgetBytes:(int64_t)idleDecayMinBudgetBytes
     idleDecaySweepIntervalHours:(double)idleDecaySweepIntervalHours
-           videoChunkingEnabled:(BOOL)videoChunkingEnabled
-           videoChunkSizeBytes:(int64_t)videoChunkSizeBytes
-videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
-       videoDefaultStorageMode:(NSString *)videoDefaultStorageMode
-          videoSegmentSizeBytes:(int64_t)videoSegmentSizeBytes
+               videoStorageMode:(int)videoStorageMode
+              videoEvictionMode:(int)videoEvictionMode
+                 chunkSizeBytes:(int64_t)chunkSizeBytes
               videoPrefetchBytes:(int64_t)videoPrefetchBytes
             videoPrefetchSeconds:(int64_t)videoPrefetchSeconds
           videoFetchAheadSeconds:(int64_t)videoFetchAheadSeconds
@@ -769,16 +777,9 @@ videoChunkDefaultEvictionGranularity:(NSString *)videoChunkGranularity
         if (idleDecaySweepIntervalHours > 0) cfg.idleCacheDecay.sweepIntervalHours = idleDecaySweepIntervalHours;
     }
 
-    if (videoChunkingEnabled) {
-        cfg.videoChunking.enabled = true;
-        if (videoChunkSizeBytes > 0) cfg.videoChunking.chunkSizeBytes = videoChunkSizeBytes;
-        if (videoChunkGranularity.length > 0)
-            cfg.videoChunking.defaultEvictionGranularity = videoChunkGranularity.UTF8String;
-    }
-    if (videoDefaultStorageMode.length > 0)
-        cfg.videoChunking.defaultStorageMode = videoDefaultStorageMode.UTF8String;
-    if (videoSegmentSizeBytes > 0)
-        cfg.videoChunking.segmentSizeBytes = videoSegmentSizeBytes;
+    cfg.videoStorageMode = MCVideoShapeFromABI(videoStorageMode);
+    cfg.videoEvictionMode = MCVideoShapeFromABI(videoEvictionMode);
+    if (chunkSizeBytes > 0) cfg.chunkSizeBytes = chunkSizeBytes;
 
     // Cache-level video prefetch defaults. Per-session StreamingSessionOptions
     // override these (resolved in makeStreamingSession). fetchAheadSeconds is in
@@ -1302,16 +1303,14 @@ toNativeListener(MCEventHandler handler) {
                             downloadMode:(int32_t)downloadMode
                                cacheStrategy:(int32_t)cacheStrategy {
     return [self createSessionWithKey:key url:url downloadMode:downloadMode
-                        cacheStrategy:cacheStrategy options:nil
-                  evictionGranularity:nil];
+                        cacheStrategy:cacheStrategy options:nil];
 }
 
 - (MCStreamingSession *)createSessionWithKey:(NSString *)key
                                          url:(NSString *)url
                                 downloadMode:(int32_t)downloadMode
                                cacheStrategy:(int32_t)cacheStrategy
-                                     options:(MCGetOptions *)options
-                         evictionGranularity:(NSString *)evictionGranularity {
+                                     options:(MCGetOptions *)options {
     mediacache::StreamingConfig sc;
     sc.downloadMode = static_cast<mediacache::DownloadMode>(downloadMode);
     if (options) {
@@ -1326,14 +1325,12 @@ toNativeListener(MCEventHandler handler) {
     } else {
         sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
     }
-    if (evictionGranularity && evictionGranularity.length > 0) {
-        sc.evictionGranularity = std::string(evictionGranularity.UTF8String);
-    }
     if (options) {
         sc.prefetchBytes = options.prefetchBytes;
         sc.prefetchSeconds = options.prefetchSeconds;
-        if (options.videoStorageMode.length > 0)
-            sc.videoStorageMode = options.videoStorageMode.UTF8String;
+        sc.videoStorageMode = MCVideoShapeFromABI(options.videoStorageMode);
+        sc.videoEvictionMode = MCVideoShapeFromABI(options.videoEvictionMode);
+        sc.chunkSizeBytes = options.chunkSizeBytes;
         // Sliding fetch-ahead window. Public unit is SECONDS; the C++
         // StreamingConfig knob is `prefetchWindowMs` (milliseconds), so the
         // seconds→ms conversion happens here at the C++ boundary. 0 = unset →
@@ -1351,7 +1348,6 @@ toNativeListener(MCEventHandler handler) {
                         bytes:(int64_t)bytes
                       seconds:(int64_t)seconds
                       options:(MCGetOptions *)options
-          evictionGranularity:(NSString *)evictionGranularity
              variantPreference:(int)variantPreference
                     maxBitrate:(int64_t)maxBitrate {
     mediacache::StreamingConfig sc;
@@ -1363,14 +1359,12 @@ toNativeListener(MCEventHandler handler) {
             : mediacache::CacheStrategy::CacheFirst;
         sc.prefetchBytes = options.prefetchBytes;
         sc.prefetchSeconds = options.prefetchSeconds;
-        if (options.videoStorageMode.length > 0)
-            sc.videoStorageMode = options.videoStorageMode.UTF8String;
+        sc.videoStorageMode = MCVideoShapeFromABI(options.videoStorageMode);
+        sc.videoEvictionMode = MCVideoShapeFromABI(options.videoEvictionMode);
+        sc.chunkSizeBytes = options.chunkSizeBytes;
         // Seconds → ms at the C++ boundary; 0 = unset → keep default.
         if (options.fetchAheadSeconds > 0)
             sc.prefetchWindowMs = options.fetchAheadSeconds * 1000;
-    }
-    if (evictionGranularity && evictionGranularity.length > 0) {
-        sc.evictionGranularity = std::string(evictionGranularity.UTF8String);
     }
     _cache->prefetchStream(std::string(key.UTF8String), std::string(url.UTF8String),
                            bytes, seconds, std::move(sc), variantPreference,
@@ -1389,8 +1383,10 @@ toNativeListener(MCEventHandler handler) {
 - (void)pin:(NSString *)key { _cache->pin(std::string(key.UTF8String)); }
 - (void)unpin:(NSString *)key { _cache->unpin(std::string(key.UTF8String)); }
 
-- (void)setEvictionGranularity:(NSString *)key granularity:(NSString *)granularity {
-    _cache->setEvictionGranularity(std::string(key.UTF8String), std::string(granularity.UTF8String));
+- (BOOL)setVideoEvictionMode:(NSString *)key mode:(int)mode {
+    auto shape = MCVideoShapeFromABI(mode);
+    if (!shape.has_value()) return NO;
+    return _cache->setVideoEvictionMode(std::string(key.UTF8String), *shape) ? YES : NO;
 }
 
 - (NSArray<MCCacheEntryObj *> *)listChunks:(NSString *)key {
@@ -1516,11 +1512,11 @@ toNativeListener(MCEventHandler handler) {
         }
         cfg.includeQueryString = config.includeQueryString;
         if (config.cacheKey.length > 0) cfg.cacheKey = config.cacheKey.UTF8String;
-        if (config.storageMode &&
-            [config.storageMode isEqualToString:@"segmented"]) {
-            cfg.storageMode = mediacache::VideoStorageMode::Segmented;
-        }
-        cfg.segmentSize = config.segmentSize;
+        // Adaptive members are always segment-stored — the manifest already
+        // splits them — so only the eviction unit crosses over.
+        cfg.storageMode = mediacache::VideoStorageMode::Segmented;
+        cfg.videoEvictionMode = MCVideoShapeFromABI(config.videoEvictionMode);
+        cfg.segmentSize = config.chunkSizeBytes;
         if (config.format) cfg.format = config.format.UTF8String;
         // Parent-entry request defaults (mirror MCGetOptions). Straight through,
         // like the three TTLs above: Swift already encoded absent as `-1`

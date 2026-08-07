@@ -13,8 +13,8 @@ HLS/DASH caching (one entry per video) and byte-range `get()`, but it's
 shards, tiled images, sprite atlases, document page images).
 
 It's built on the existing `RangeStore`, so every storage adapter works
-unchanged; only the physical mode availability differs (`sparse` needs
-random-access `writeAt`, `chunked`/`segmented` work everywhere).
+unchanged: a composite's parts are separate objects on any adapter, with no
+random-access `writeAt` required.
 
 ## `cache.composite(key)` — two layers
 
@@ -38,10 +38,10 @@ await m.list();                               // { id, size, present }[]
 (`CompositeOptions = CacheRequestOptions & CompositeRequestOptions`) — base
 request options (`strategy`, `tags`, `pinned`, `version`, `headers`,
 `credentials`, `retry`, `resolveSignedUrl`, …) **plus** composite knobs
-(`manifestTtl`/`segmentTtl`/`keyTtl`, `storageMode`, `evictionGranularity`,
-`segmentSize`, `format`, `bitrate`). Options follow the same **3-tier
-inheritance** as `get()`/`stream()`: per-call value → cache-level config default
-→ built-in default.
+(`manifestTtl`/`segmentTtl`/`keyTtl`, `videoEvictionMode`, `chunkSizeBytes`,
+`format`, `bitrate`). Options follow the same **3-tier inheritance** as
+`get()`/`stream()`: per-call value → cache-level config default → built-in
+default.
 
 Member presence is **derived from `RangeStore` coverage** (no second source of
 truth), so evicting a chunk simply makes its member `present: false` and the
@@ -61,19 +61,21 @@ on **every** platform — JS core, C++/C-API, Swift, Kotlin, and all three hybri
 frameworks (React Native, Flutter, Ionic/Capacitor): `ttl`, `tags`, `pinned`,
 `priority`, `credentials`, `version`, `ignoreServerHeaders`, `retry` (plus the
 composite knobs `manifestTtl`/`segmentTtl`/`keyTtl`, `headers`,
-`includeQueryString`, `storageMode`, `segmentSize`, `format`, and `strategy`).
+`includeQueryString`, `videoEvictionMode`, `chunkSizeBytes`, `format`, and
+`strategy`).
 Natively these land on
 the **single parent cache entry** the first time a member is written (so an
 offline download survives eviction via `pinned`, expires via `ttl`, is grouped
 via `tags`, etc.), and they follow the same **3-tier inheritance** as `get()`:
 per-call value → cache-level config default → built-in default.
 
-**`evictionGranularity` works on both cores.** A native composite parent keeps
-a **packed chunk table**, so `evictionGranularity:'chunk'` is honoured: under
+**`videoEvictionMode` works on both cores.** A native composite parent keeps
+a **packed chunk table**, so `videoEvictionMode: 'chunk'` is honoured: under
 cache-size pressure the sweep drops individual segments (LRU/policy-ranked) and
 only reclaims the whole video when its last chunk is gone.
-Granularity is derived from `storageMode` (`segmented` → `chunk`; `sparse` →
-`video`, since sparse can't reclaim per-range disk) with an explicit override.
+There is no companion storage knob here — a composite's parts are already
+separate objects at their own sizes, so it is always chunk-stored and `'chunk'`
+eviction is always available. The default is `'whole'`, as everywhere else.
 
 **`version` is persisted on the native parent entry** (and on every native
 `get()`/`put()` entry) — the C++ core, C-API, and Swift `MediaCacheKit` store it

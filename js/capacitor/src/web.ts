@@ -22,6 +22,7 @@ import type {
   ByteRange,
   DownloadPriority,
   CacheStrategy,
+  VideoShape,
   EventType,
   EvictionPolicyType,
   WebStorageAdapter,
@@ -373,14 +374,12 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
             sweepIntervalHours: resolved.idleCacheDecay.sweepIntervalHours ?? 12,
           }
         : undefined,
-      videoChunking: resolved.videoChunking
-        ? {
-            enabled: resolved.videoChunking.enabled ?? false,
-            chunkSizeBytes: resolved.videoChunking.chunkSizeBytes ?? 2 * 1024 * 1024,
-            defaultEvictionGranularity:
-              resolved.videoChunking.defaultEvictionGranularity ?? 'video',
-          }
-        : undefined,
+      // Forwarded as-is: the engine has to tell "unset" from an explicit
+      // 'whole', because only the latter refuses a chunk-eviction request
+      // rather than promoting storage to satisfy it.
+      videoStorageMode: resolved.videoStorageMode,
+      videoEvictionMode: resolved.videoEvictionMode,
+      chunkSizeBytes: resolved.chunkSizeBytes,
       videoPrefetch: resolved.videoPrefetch
         ? {
             downloadMode: resolved.videoPrefetch.downloadMode ?? 'progressive',
@@ -715,15 +714,14 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     return { entries: [] };
   }
 
-  async setEvictionGranularity(options: {
+  async setVideoEvictionMode(options: {
     cacheId: string;
     key: string;
-    granularity: string;
-  }): Promise<void> {
+    mode: VideoShape;
+  }): Promise<{ value: boolean }> {
     const cache = this.getCache(options.cacheId);
-    if (cache.setEvictionGranularity) {
-      await cache.setEvictionGranularity(options.key, options.granularity);
-    }
+    if (!cache.setVideoEvictionMode) return { value: false };
+    return { value: !!(await cache.setVideoEvictionMode(options.key, options.mode)) };
   }
 
   async getTotalSize(options: {
@@ -1049,7 +1047,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // `StreamingSession` (`.session`) plus teardown (`.cancel`). Route through it
     // and forward the FULL option bundle (ttl/tags/headers/priority/retry/pinned/
     // strategy PLUS downloadMode/prefetchBytes/prefetchSeconds/fetchAheadSeconds/
-    // videoStorageMode/evictionGranularity), sharing the web `StreamOptions`
+    // videoStorageMode/videoEvictionMode/chunkSizeBytes), sharing the web `StreamOptions`
     // field names/units — previously only `downloadMode` was forwarded (and to a
     // method that didn't exist, so the session was a no-op undefined).
     const handle = cache.stream?.(options.url, {
@@ -1281,7 +1279,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
     // Spread the full streaming option bundle (ttl/tags/headers/priority/
     // retry/pinned/strategy/downloadMode/prefetchBytes/prefetchSeconds/
-    // fetchAheadSeconds/videoStorageMode/evictionGranularity) so the streamed
+    // fetchAheadSeconds/videoStorageMode/videoEvictionMode/chunkSizeBytes) so the streamed
     // entry is a first-class cache entry; the explicit fields below take
     // precedence. The web core's `stream()` honours the full surface with the
     // same field names/units.
@@ -1590,8 +1588,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
         manifestTtl: cfg.manifestTtl,
         segmentTtl: cfg.segmentTtl,
         keyTtl: cfg.keyTtl,
-        storageMode: cfg.storageMode,
-        segmentSize: cfg.segmentSize,
+        videoEvictionMode: cfg.videoEvictionMode,
+        chunkSizeBytes: cfg.chunkSizeBytes,
         // Parent-entry request defaults — the JS-core applies these to the
         // parent composite entry via its `onParent` hook (full inheritance).
         ttl: cfg.ttl,
@@ -1770,7 +1768,7 @@ function serializeJsEntry(e: any): CacheEntry {
     chunkIndex: e.chunkIndex,
     chunkCount: e.chunkCount,
     cachedChunkCount: e.cachedChunkCount,
-    evictionGranularity: e.evictionGranularity,
+    videoEvictionMode: e.videoEvictionMode,
     filename: e.filename,
     requestDefaults: extractRequestDefaults(e),
   };

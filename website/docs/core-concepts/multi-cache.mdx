@@ -93,7 +93,7 @@ const videos = await createMediaCache({
   name: "videos",
   storage: new CacheApiStorageAdapter(),
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
-  videoChunking: { enabled: true, defaultEvictionGranularity: "chunk" },
+  videoEvictionMode: "chunk",   // storage is promoted to "chunk" to match
 })
 ```
 
@@ -114,7 +114,7 @@ const videos = await createNativeBackend({
   name: "videos",
   location: "files",            // survives OS cache-dir purges
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
-  videoChunking: { enabled: true, defaultEvictionGranularity: "chunk" },
+  videoEvictionMode: "chunk",   // storage is promoted to "chunk" to match
 })
 ```
 
@@ -133,7 +133,7 @@ final thumbs = MediaCache(config: CacheConfig(
 final videos = MediaCache(config: CacheConfig(
   basePath: '${dir.path}/videos',
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
-  videoChunking: VideoChunkingConfig(enabled: true),
+  videoEvictionMode: VideoShape.chunk,   // storage is promoted to chunk to match
 ));
 ```
 
@@ -152,7 +152,7 @@ const { cacheId: videos } = await MediaCache.create({
   config: {
     name: "videos",
     maxSizeBytes: 2 * 1024 * 1024 * 1024,
-    videoChunking: { enabled: true },
+    videoEvictionMode: "chunk",   // storage is promoted to "chunk" to match
   },
 })
 ```
@@ -172,7 +172,7 @@ let thumbs = MediaCache(config: CacheConfig(
 let videos = MediaCache(config: CacheConfig(
     basePath: cachesDir.appendingPathComponent("videos").path,
     maxSizeBytes: 2 * 1024 * 1024 * 1024,
-    videoChunking: VideoChunkingConfig(enabled: true)
+    videoEvictionMode: .chunk   // storage is promoted to .chunk to match
 ))
 ```
 
@@ -189,7 +189,7 @@ val thumbs = MediaCache(CacheConfig(
 val videos = MediaCache(CacheConfig(
     basePath = context.filesDir.resolve("videos").absolutePath,  // survives cache-dir purges
     maxSizeBytes = 2L * 1024 * 1024 * 1024,
-    videoChunking = VideoChunkingConfig(enabled = true),
+    videoEvictionMode = VideoShape.CHUNK,   // storage is promoted to CHUNK to match
 ))
 ```
 

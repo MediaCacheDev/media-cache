@@ -83,7 +83,7 @@ class MediaCache {
       throw UnsupportedError(_kUnsupported);
   Future<List<CacheEntry>> listChunks(String key) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<void> setEvictionGranularity(String key, String granularity) async =>
+  Future<bool> setVideoEvictionMode(String key, VideoShape mode) async =>
       throw UnsupportedError(_kUnsupported);
   Future<SyncResult> sync({bool? removeOrphans}) async =>
       throw UnsupportedError(_kUnsupported);

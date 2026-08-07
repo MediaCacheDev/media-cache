@@ -116,11 +116,14 @@ class MediaCacheChannel {
       'idleDecayHalfLifeDays': config.idleCacheDecay.halfLifeDays,
       'idleDecayMinBudgetBytes': config.idleCacheDecay.minBudgetBytes,
       'idleDecaySweepIntervalHours': config.idleCacheDecay.sweepIntervalHours,
-      'videoChunkingEnabled': (config.videoChunking?.enabled ?? false) ? 1 : 0,
-      'videoChunkSizeBytes': config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
-      'videoChunkDefaultEvictionGranularity': config.videoChunking?.defaultEvictionGranularity ?? 'video',
-      'videoDefaultStorageMode': config.videoChunking?.defaultStorageMode ?? 'sparse',
-      'videoSegmentSizeBytes': config.videoChunking?.segmentSizeBytes ?? 0,
+      // Only a shape the caller actually chose is sent. The core has to tell
+      // "unset" from an explicit `whole`, because only the latter refuses a
+      // chunk-eviction request rather than promoting storage to satisfy it.
+      if (config.videoStorageMode != null)
+        'videoStorageMode': config.videoStorageMode!.wireValue,
+      if (config.videoEvictionMode != null)
+        'videoEvictionMode': config.videoEvictionMode!.wireValue,
+      'chunkSizeBytes': config.chunkSizeBytes,
       'videoPrefetchBytes': config.videoPrefetch?.prefetchBytes ?? 0,
       'videoPrefetchSeconds': config.videoPrefetch?.prefetchSeconds ?? 0,
       'videoFetchAheadSeconds': config.videoPrefetch?.fetchAheadSeconds ?? 0,
@@ -588,19 +591,20 @@ class MediaCacheChannel {
       chunkIndex: (m['chunkIndex'] as num?)?.toInt() ?? -1,
       chunkCount: (m['chunkCount'] as num?)?.toInt() ?? 0,
       cachedChunkCount: (m['cachedChunkCount'] as num?)?.toInt() ?? 0,
-      evictionGranularity: m['evictionGranularity'] as String?,
+      videoEvictionMode: VideoShape.fromWire(m['videoEvictionMode'] as String?),
       filename: m['filename'] as String?,
       requestDefaults: defaults,
     );
   }
 
-  Future<void> setEvictionGranularity(String key, String granularity) async {
+  Future<bool> setVideoEvictionMode(String key, VideoShape mode) async {
     _checkDisposed();
-    await _channel.invokeMethod('setEvictionGranularity', {
-      'cachePtr': _cachePtr,
-      'key': key,
-      'granularity': granularity,
-    });
+    return await _channel.invokeMethod<bool>('setVideoEvictionMode', {
+          'cachePtr': _cachePtr,
+          'key': key,
+          'mode': mode.wireValue,
+        }) ??
+        false;
   }
 
   Future<void> markActive() async {
@@ -879,13 +883,12 @@ class MediaCacheChannel {
   /// Streaming with the full per-request option bundle, serialized the same
   /// way as [get] so the native plugin can reuse its option marshalling and
   /// the streamed video becomes a first-class cache entry. Streaming-only
-  /// knobs (`evictionGranularity`, prefetch, `fetchAheadSeconds`,
-  /// `videoStorageMode`) all live on [StreamingSessionOptions].
+  /// knobs (the video shape, prefetch, `fetchAheadSeconds`) all live on
+  /// [StreamingSessionOptions].
   Future<int> createSessionWithOptions(
       String key, String url, int downloadMode, int cacheStrategy,
       StreamingSessionOptions opts) async {
     _checkDisposed();
-    final eg = opts.evictionGranularity;
     final ptr = await _channel.invokeMethod<int>('createSessionWithOptions', {
       'cachePtr': _cachePtr,
       'key': key,
@@ -905,13 +908,17 @@ class MediaCacheChannel {
       'priority': opts.priority.value,
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
-      if (eg != null && eg.isNotEmpty) 'evictionGranularity': eg,
       if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
       if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
       // Seconds — the C++ core converts to ms internally. Do NOT scale here.
       if (opts.fetchAheadSeconds != 0) 'fetchAheadSeconds': opts.fetchAheadSeconds,
-      if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
-        'videoStorageMode': opts.videoStorageMode,
+      // Omitted when unset, so the core keeps "not specified" apart from an
+      // explicit `whole` (only the latter refuses chunk eviction).
+      if (opts.videoStorageMode != null)
+        'videoStorageMode': opts.videoStorageMode!.wireValue,
+      if (opts.videoEvictionMode != null)
+        'videoEvictionMode': opts.videoEvictionMode!.wireValue,
+      if (opts.chunkSizeBytes != 0) 'chunkSizeBytes': opts.chunkSizeBytes,
     });
     return _checkedSessionPtr(ptr, key, 'createSessionWithOptions');
   }
@@ -923,7 +930,6 @@ class MediaCacheChannel {
   Future<void> prefetchStream(
       String key, String url, StreamingSessionOptions opts) async {
     _checkDisposed();
-    final eg = opts.evictionGranularity;
     await _channel.invokeMethod('prefetchStream', {
       'cachePtr': _cachePtr,
       'key': key,
@@ -941,13 +947,17 @@ class MediaCacheChannel {
       'priority': opts.priority.value,
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
-      if (eg != null && eg.isNotEmpty) 'evictionGranularity': eg,
       if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
       if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
       // Seconds — the C++ core converts to ms internally. Do NOT scale here.
       if (opts.fetchAheadSeconds != 0) 'fetchAheadSeconds': opts.fetchAheadSeconds,
-      if (opts.videoStorageMode != null && opts.videoStorageMode!.isNotEmpty)
-        'videoStorageMode': opts.videoStorageMode,
+      // Omitted when unset, so the core keeps "not specified" apart from an
+      // explicit `whole` (only the latter refuses chunk eviction).
+      if (opts.videoStorageMode != null)
+        'videoStorageMode': opts.videoStorageMode!.wireValue,
+      if (opts.videoEvictionMode != null)
+        'videoEvictionMode': opts.videoEvictionMode!.wireValue,
+      if (opts.chunkSizeBytes != 0) 'chunkSizeBytes': opts.chunkSizeBytes,
       // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
       // selects; the native side parses it. No-op for progressive URLs.
       if (opts.bitrate != null && opts.bitrate!.isNotEmpty) 'bitrate': opts.bitrate,
@@ -1158,8 +1168,8 @@ class MediaCacheChannel {
       'headerValues': config.headers.values.toList(),
       'includeQueryString': config.includeQueryString ? 1 : 0,
       'cacheKey': config.cacheKey,
-      'storageMode': config.storageMode,
-      'segmentSize': config.segmentSize,
+      'videoEvictionMode': config.videoEvictionMode?.wireValue,
+      'chunkSizeBytes': config.chunkSizeBytes,
       'format': config.format,
       'ttl': config.ttl ?? -1,
       'tags': config.tags,

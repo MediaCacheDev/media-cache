@@ -585,13 +585,39 @@ void main() {
       expect(chunks, isEmpty);
     });
 
-    test('setEvictionGranularity forwards key + granularity', () async {
+    test('setVideoEvictionMode forwards key + mode', () async {
       await initWithDefaults();
-      await cache.setEvictionGranularity('video-1', 'chunk');
-      expect(log[0].method, 'setEvictionGranularity');
+      nextResult = true;
+      final ok = await cache.setVideoEvictionMode('video-1', VideoShape.chunk);
+      expect(ok, isTrue);
+      expect(log[0].method, 'setVideoEvictionMode');
       expect(log[0].arguments['cachePtr'], 42);
       expect(log[0].arguments['key'], 'video-1');
-      expect(log[0].arguments['granularity'], 'chunk');
+      expect(log[0].arguments['mode'], 'chunk');
+    });
+
+    test('setVideoEvictionMode reports a refusal from native', () async {
+      await initWithDefaults();
+      nextResult = false;
+      expect(await cache.setVideoEvictionMode('whole-video', VideoShape.chunk),
+          isFalse);
+    });
+
+    test('listChunks maps the entry videoEvictionMode to a VideoShape',
+        () async {
+      await initWithDefaults();
+      nextResult = jsonEncode([
+        {'key': 'video-1#chunk:0', 'videoEvictionMode': 'chunk'},
+        {'key': 'video-1#chunk:1', 'videoEvictionMode': 'whole'},
+        {'key': 'video-1#chunk:2'},
+        {'key': 'video-1#chunk:3', 'videoEvictionMode': 'video'},
+      ]);
+      final chunks = await cache.listChunks('video-1');
+      expect(chunks[0].videoEvictionMode, VideoShape.chunk);
+      expect(chunks[1].videoEvictionMode, VideoShape.whole);
+      expect(chunks[2].videoEvictionMode, isNull);
+      // "video" is the retired vocabulary, not a synonym for "whole".
+      expect(chunks[3].videoEvictionMode, isNull);
     });
   });
 
@@ -711,20 +737,39 @@ void main() {
       expect(log[0].arguments['idleDecayHalfLifeDays'], 14.0);
     });
 
-    test('CacheConfig sends video chunking fields', () async {
+    test('CacheConfig sends the chosen video shape', () async {
       nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
       final config = CacheConfig(
         basePath: '/tmp',
-        videoChunking: const VideoChunkingConfig(
-          enabled: true,
-          chunkSizeBytes: 4 * 1024 * 1024,
-          defaultEvictionGranularity: 'chunk',
-        ),
+        videoStorageMode: VideoShape.chunk,
+        videoEvictionMode: VideoShape.chunk,
+        chunkSizeBytes: 8 * 1024 * 1024,
       );
       await cache.init(config);
-      expect(log[0].arguments['videoChunkingEnabled'], 1);
-      expect(log[0].arguments['videoChunkSizeBytes'], 4 * 1024 * 1024);
-      expect(log[0].arguments['videoChunkDefaultEvictionGranularity'], 'chunk');
+      expect(log[0].arguments['videoStorageMode'], 'chunk');
+      expect(log[0].arguments['videoEvictionMode'], 'chunk');
+      expect(log[0].arguments['chunkSizeBytes'], 8 * 1024 * 1024);
+    });
+
+    test('CacheConfig omits an unset video shape rather than sending "whole"',
+        () async {
+      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
+      await cache.init(CacheConfig(basePath: '/tmp'));
+      // An explicit `whole` refuses chunk eviction where an unset one promotes
+      // storage instead, so defaulting the key would change what the core does.
+      expect(log[0].arguments.containsKey('videoStorageMode'), isFalse);
+      expect(log[0].arguments.containsKey('videoEvictionMode'), isFalse);
+      expect(log[0].arguments['chunkSizeBytes'], 4 * 1024 * 1024);
+    });
+
+    test('CacheConfig sends an explicit whole shape', () async {
+      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
+      await cache.init(CacheConfig(
+        basePath: '/tmp',
+        videoStorageMode: VideoShape.whole,
+      ));
+      expect(log[0].arguments['videoStorageMode'], 'whole');
+      expect(log[0].arguments.containsKey('videoEvictionMode'), isFalse);
     });
 
     test('CacheConfig.retry is serialised to retryConfigJson', () async {
@@ -1088,6 +1133,112 @@ void main() {
       expect(call.arguments['manifestTtl'], -1);
       expect(call.arguments['segmentTtl'], -1);
       expect(call.arguments['keyTtl'], -1);
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════════
+  // Video shape
+  // ═══════════════════════════════════════════════════════════════
+
+  group('Video shape', () {
+    test('every shape round-trips through its wire value', () {
+      for (final shape in VideoShape.values) {
+        expect(VideoShape.fromWire(shape.wireValue), shape);
+      }
+      expect(VideoShape.whole.wireValue, 'whole');
+      expect(VideoShape.chunk.wireValue, 'chunk');
+    });
+
+    test('an unreadable wire value is unset, not whole', () {
+      expect(VideoShape.fromWire(null), isNull);
+      expect(VideoShape.fromWire(''), isNull);
+      expect(VideoShape.fromWire('sparse'), isNull);
+      expect(VideoShape.fromWire('WHOLE'), isNull);
+      // The retired granularity vocabulary is gone, not aliased.
+      expect(VideoShape.fromWire('video'), isNull);
+    });
+
+    test('per-session shape overrides the cache-level one', () async {
+      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 1};
+      await cache.init(CacheConfig(
+        basePath: '/tmp',
+        videoStorageMode: VideoShape.whole,
+        videoEvictionMode: VideoShape.whole,
+        chunkSizeBytes: 2 * 1024 * 1024,
+      ));
+      log.clear();
+
+      nextResult = 5;
+      await cache.createSessionWithOptions(
+        'k',
+        'https://cdn.example.com/v.mp4',
+        VideoDownloadMode.progressive.value,
+        CacheStrategy.cacheFirst.value,
+        const StreamingSessionOptions(
+          videoStorageMode: VideoShape.chunk,
+          videoEvictionMode: VideoShape.chunk,
+          chunkSizeBytes: 1024 * 1024,
+        ),
+      );
+
+      final call = log.firstWhere((c) => c.method == 'createSessionWithOptions');
+      expect(call.arguments['videoStorageMode'], 'chunk');
+      expect(call.arguments['videoEvictionMode'], 'chunk');
+      expect(call.arguments['chunkSizeBytes'], 1024 * 1024);
+    });
+
+    test('a session leaves an unset shape off the wire', () async {
+      await initWithDefaults();
+      nextResult = 5;
+      await cache.createSessionWithOptions(
+        'k',
+        'https://cdn.example.com/v.mp4',
+        VideoDownloadMode.progressive.value,
+        CacheStrategy.cacheFirst.value,
+        const StreamingSessionOptions(),
+      );
+
+      final call = log.firstWhere((c) => c.method == 'createSessionWithOptions');
+      expect(call.arguments.containsKey('videoStorageMode'), isFalse);
+      expect(call.arguments.containsKey('videoEvictionMode'), isFalse);
+      expect(call.arguments.containsKey('chunkSizeBytes'), isFalse);
+    });
+
+    test('prefetchStream marshals the shape the same way', () async {
+      await initWithDefaults();
+      await cache.prefetchStream('k', 'https://cdn.example.com/v.mp4',
+          const StreamingSessionOptions(videoEvictionMode: VideoShape.chunk));
+
+      final chosen = log.firstWhere((c) => c.method == 'prefetchStream');
+      expect(chosen.arguments['videoEvictionMode'], 'chunk');
+      expect(chosen.arguments.containsKey('videoStorageMode'), isFalse);
+
+      log.clear();
+      await cache.prefetchStream('k2', 'https://cdn.example.com/w.mp4',
+          const StreamingSessionOptions());
+      final unset = log.firstWhere((c) => c.method == 'prefetchStream');
+      expect(unset.arguments.containsKey('videoEvictionMode'), isFalse);
+    });
+
+    test('createVideoMemberStore carries the eviction mode and chunk unit',
+        () async {
+      await initWithDefaults();
+      nextResult = 1;
+      await cache.createVideoMemberStore(const VideoMemberStoreConfig(
+        videoEvictionMode: VideoShape.chunk,
+        chunkSizeBytes: 512 * 1024,
+      ));
+
+      final call = log.firstWhere((c) => c.method == 'createVideoMemberStore');
+      expect(call.arguments['videoEvictionMode'], 'chunk');
+      expect(call.arguments['chunkSizeBytes'], 512 * 1024);
+
+      log.clear();
+      nextResult = 1;
+      await cache.createVideoMemberStore(const VideoMemberStoreConfig());
+      final unset = log.firstWhere((c) => c.method == 'createVideoMemberStore');
+      expect(unset.arguments['videoEvictionMode'], isNull);
+      expect(unset.arguments['chunkSizeBytes'], 0);
     });
   });
 }

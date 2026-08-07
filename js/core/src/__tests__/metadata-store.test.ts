@@ -338,7 +338,7 @@ describe("MetadataStore — persist / load", () => {
     const s1 = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
     s1.set(
       "video.mp4",
-      makeEntry("video.mp4", { evictionGranularity: "chunk" }),
+      makeEntry("video.mp4", { videoEvictionMode: "chunk" }),
     );
     s1.upsertChunkMeta("video.mp4", 0, 1024, 111, 60);
     s1.upsertChunkMeta("video.mp4", 1024, 2048, 222);
@@ -359,7 +359,7 @@ describe("MetadataStore — persist / load", () => {
   it("drops legacy per-chunk child rows at load (pre-release clean break)", async () => {
     const indexStorage = new MemoryIndexAdapter();
     const legacyRows = [
-      makeEntry("video.mp4", { evictionGranularity: "chunk" }),
+      makeEntry("video.mp4", { videoEvictionMode: "chunk" }),
       makeEntry("video.mp4:range:0-1024", {
         parentKey: "video.mp4",
         chunkStart: 0,
@@ -637,24 +637,24 @@ describe("MetadataStore — upsertStreamingEntry", () => {
     expect(store.get("v")!.totalBytes).toBe(5000);
   });
 
-  it("sets evictionGranularity and chunkType on new entry", () => {
+  it("sets videoEvictionMode and chunkType on new entry", () => {
     const { store } = makeStore();
     store.upsertStreamingEntry("v", "u", null, {
-      evictionGranularity: "chunk",
+      videoEvictionMode: "chunk",
       chunkType: "progressive",
     });
 
     const entry = store.get("v")!;
-    expect(entry.evictionGranularity).toBe("chunk");
+    expect(entry.videoEvictionMode).toBe("chunk");
     expect(entry.chunkType).toBe("progressive");
   });
 
-  it("does not overwrite existing evictionGranularity", () => {
+  it("does not overwrite existing videoEvictionMode", () => {
     const { store } = makeStore();
-    store.upsertStreamingEntry("v", "u", null, { evictionGranularity: "chunk" });
-    store.upsertStreamingEntry("v", "u", null, { evictionGranularity: "video" });
+    store.upsertStreamingEntry("v", "u", null, { videoEvictionMode: "chunk" });
+    store.upsertStreamingEntry("v", "u", null, { videoEvictionMode: "whole" });
 
-    expect(store.get("v")!.evictionGranularity).toBe("chunk");
+    expect(store.get("v")!.videoEvictionMode).toBe("chunk");
   });
 });
 
@@ -665,7 +665,7 @@ describe("MetadataStore — chunk helpers (packed table, §9)", () => {
 
   beforeEach(() => {
     ({ store } = makeStore());
-    store.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    store.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
     // Packed table is the single source of truth — no per-chunk child rows.
     store.upsertChunkMeta("video", 0, 100);
     store.upsertChunkMeta("video", 100, 300);
@@ -714,7 +714,7 @@ describe("MetadataStore — chunk helpers (packed table, §9)", () => {
 describe("MetadataStore — aggregateParent (packed table)", () => {
   it("aggregates chunk sizes into parent", () => {
     const { store } = makeStore();
-    const video = makeEntry("video", { totalBytes: 600, evictionGranularity: "chunk" });
+    const video = makeEntry("video", { totalBytes: 600, videoEvictionMode: "chunk" });
     video.chunks = {
       "0-200": { offset: 0, length: 200, lastAccessedAt: 1, accessCount: 2, score: 1, createdAt: 1 },
       "200-600": { offset: 200, length: 400, lastAccessedAt: 1, accessCount: 3, score: 2, createdAt: 1 },
@@ -778,7 +778,7 @@ describe("MetadataStore — getEvictionCandidates", () => {
 
   it("excludes chunk-mode parents (packed-table chunks are candidates instead)", () => {
     const { store } = makeStore();
-    store.set("video", makeEntry("video", { evictionGranularity: "chunk", lastAccessedAt: 1 }));
+    store.set("video", makeEntry("video", { videoEvictionMode: "chunk", lastAccessedAt: 1 }));
     store.upsertChunkMeta("video", 0, 100, 1);
 
     const candidates = store.getEvictionCandidates(10);
@@ -788,7 +788,7 @@ describe("MetadataStore — getEvictionCandidates", () => {
 
   it("excludes chunks when parent is pinned", () => {
     const { store } = makeStore();
-    store.set("video", makeEntry("video", { evictionGranularity: "chunk", pinned: true }));
+    store.set("video", makeEntry("video", { videoEvictionMode: "chunk", pinned: true }));
     store.upsertChunkMeta("video", 0, 100);
 
     expect(store.getEvictionCandidates(10)).toEqual([]);
@@ -796,7 +796,7 @@ describe("MetadataStore — getEvictionCandidates", () => {
 
   it("excludes chunks when parent is protected (in-flight)", () => {
     const { store } = makeStore();
-    store.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    store.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
     store.upsertChunkMeta("video", 0, 100);
 
     expect(store.getEvictionCandidates(10, (k) => k === "video")).toEqual([]);

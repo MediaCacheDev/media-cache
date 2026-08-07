@@ -40,6 +40,15 @@ static mediacache::MediaCache* toCache(jlong ptr) {
     return reinterpret_cast<mediacache::MediaCache*>(ptr);
 }
 
+/// Kotlin passes video shapes as their wire strings, with null/"" meaning "the
+/// caller did not choose" — which the core must be able to tell apart from an
+/// explicit "whole".
+static std::optional<mediacache::VideoShape> videoShapeFromWire(const std::string& s) {
+    if (s == "whole") return mediacache::VideoShape::Whole;
+    if (s == "chunk") return mediacache::VideoShape::Chunk;
+    return std::nullopt;
+}
+
 // Forward declaration: defined later in this file.
 static mediacache::SignedUrlResult callJavaResolver(JavaVM* jvm, jobject resolver,
                                                     const std::string& key);
@@ -465,12 +474,13 @@ Java_dev_mediacache_NativeBridge_unpin(
     toCache(ptr)->unpin(k);
 }
 
-JNIEXPORT void JNICALL
-Java_dev_mediacache_NativeBridge_setEvictionGranularity(
-        JNIEnv* env, jobject, jlong ptr, jstring key, jstring granularity) {
+JNIEXPORT jboolean JNICALL
+Java_dev_mediacache_NativeBridge_setVideoEvictionMode(
+        JNIEnv* env, jobject, jlong ptr, jstring key, jstring mode) {
     auto k = jstringToString(env, key);
-    auto g = jstringToString(env, granularity);
-    toCache(ptr)->setEvictionGranularity(k, g);
+    auto shape = videoShapeFromWire(jstringToString(env, mode));
+    if (!shape.has_value()) return JNI_FALSE;
+    return toCache(ptr)->setVideoEvictionMode(k, *shape) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL
@@ -758,9 +768,8 @@ Java_dev_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
         if (!e.evictionGranularity.empty()) {
             auto chunks = cache->listChunks(e.key);
             obj["cachedChunkCount"] = static_cast<int>(chunks.size());
-            if (e.totalSize > 0 && e.chunkType == "progressive") {
-                int64_t chunkSize = 2 * 1024 * 1024;
-                obj["chunkCount"] = static_cast<int>((e.totalSize + chunkSize - 1) / chunkSize);
+            if (e.totalSize > 0 && e.chunkType == "progressive" && e.segmentSize > 0) {
+                obj["chunkCount"] = static_cast<int>((e.totalSize + e.segmentSize - 1) / e.segmentSize);
             } else {
                 obj["chunkCount"] = static_cast<int>(chunks.size());
             }
@@ -768,7 +777,7 @@ Java_dev_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
             obj["chunkCount"] = 0;
             obj["cachedChunkCount"] = 0;
         }
-        obj["evictionGranularity"] = e.evictionGranularity;
+        obj["videoEvictionMode"] = e.evictionGranularity;
         obj["filename"] = e.filename;
         json tags = json::array();
         for (const auto& t : e.tags) tags.push_back(t);
@@ -803,9 +812,8 @@ Java_dev_mediacache_NativeBridge_getEntryJSON(JNIEnv* env, jobject, jlong ptr, j
     if (!e.evictionGranularity.empty()) {
         auto chunks = cache->listChunks(e.key);
         obj["cachedChunkCount"] = static_cast<int>(chunks.size());
-        if (e.totalSize > 0 && e.chunkType == "progressive") {
-            int64_t chunkSize = 2 * 1024 * 1024;
-            obj["chunkCount"] = static_cast<int>((e.totalSize + chunkSize - 1) / chunkSize);
+        if (e.totalSize > 0 && e.chunkType == "progressive" && e.segmentSize > 0) {
+            obj["chunkCount"] = static_cast<int>((e.totalSize + e.segmentSize - 1) / e.segmentSize);
         } else {
             obj["chunkCount"] = static_cast<int>(chunks.size());
         }
@@ -813,7 +821,7 @@ Java_dev_mediacache_NativeBridge_getEntryJSON(JNIEnv* env, jobject, jlong ptr, j
         obj["chunkCount"] = 0;
         obj["cachedChunkCount"] = 0;
     }
-    obj["evictionGranularity"] = e.evictionGranularity;
+    obj["videoEvictionMode"] = e.evictionGranularity;
     obj["filename"] = e.filename;
     json tags = json::array();
     for (const auto& t : e.tags) tags.push_back(t);
@@ -1247,9 +1255,9 @@ Java_dev_mediacache_NativeBridge_createSessionOpts(
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jobject resolver, jint pinned, jint includeQueryString,
         jstring retryConfigJson, jint priority,
-        jstring credentials, jstring version, jstring evictionGranularity,
+        jstring credentials, jstring version, jstring videoEvictionMode,
         jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode,
-        jlong fetchAheadSeconds) {
+        jlong chunkSizeBytes, jlong fetchAheadSeconds) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -1278,16 +1286,11 @@ Java_dev_mediacache_NativeBridge_createSessionOpts(
             };
     }
 
-    if (evictionGranularity) {
-        config.evictionGranularity = jstringToString(env, evictionGranularity);
-    }
-
+    config.videoEvictionMode = videoShapeFromWire(jstringToString(env, videoEvictionMode));
     config.prefetchBytes = prefetchBytes;
     config.prefetchSeconds = prefetchSeconds;
-    if (videoStorageMode) {
-        auto m = jstringToString(env, videoStorageMode);
-        if (!m.empty()) config.videoStorageMode = m;
-    }
+    config.videoStorageMode = videoShapeFromWire(jstringToString(env, videoStorageMode));
+    config.chunkSizeBytes = chunkSizeBytes;
     if (fetchAheadSeconds > 0) config.prefetchWindowMs = fetchAheadSeconds * 1000;
 
     auto session = cache->createStreamingSession(k, u, config);
@@ -1312,9 +1315,9 @@ Java_dev_mediacache_NativeBridge_prefetchStream(
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jobject resolver, jint pinned, jint includeQueryString,
         jstring retryConfigJson, jint priority,
-        jstring credentials, jstring version, jstring evictionGranularity,
+        jstring credentials, jstring version, jstring videoEvictionMode,
         jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode,
-        jlong fetchAheadSeconds, jint variantPreference, jlong maxBitrate) {
+        jlong chunkSizeBytes, jlong fetchAheadSeconds, jint variantPreference, jlong maxBitrate) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -1341,13 +1344,9 @@ Java_dev_mediacache_NativeBridge_prefetchStream(
             };
     }
 
-    if (evictionGranularity) {
-        config.evictionGranularity = jstringToString(env, evictionGranularity);
-    }
-    if (videoStorageMode) {
-        auto m = jstringToString(env, videoStorageMode);
-        if (!m.empty()) config.videoStorageMode = m;
-    }
+    config.videoEvictionMode = videoShapeFromWire(jstringToString(env, videoEvictionMode));
+    config.videoStorageMode = videoShapeFromWire(jstringToString(env, videoStorageMode));
+    config.chunkSizeBytes = chunkSizeBytes;
     if (fetchAheadSeconds > 0) config.prefetchWindowMs = fetchAheadSeconds * 1000;
 
     cache->prefetchStream(k, u, prefetchBytes, prefetchSeconds, config,
@@ -2049,7 +2048,7 @@ Java_dev_mediacache_NativeBridge_createVideoMemberStore(
         JNIEnv* env, jobject, jlong ptr, jint strategy, jobject resolver,
         jlong manifestTtl, jlong segmentTtl, jlong keyTtl,
         jobjectArray headerKeys, jobjectArray headerValues,
-        jint includeQueryString, jstring cacheKey, jstring storageMode, jlong segmentSize,
+        jint includeQueryString, jstring cacheKey, jstring videoEvictionMode, jlong chunkSizeBytes,
         jstring format, jlong ttl, jobjectArray tags, jint pinned,
         jint priority, jstring credentials, jstring version, jint ignoreServerHeaders,
         jstring retryConfigJson) {
@@ -2066,11 +2065,11 @@ Java_dev_mediacache_NativeBridge_createVideoMemberStore(
         auto ck = jstringToString(env, cacheKey);
         if (!ck.empty()) cfg.cacheKey = ck;
     }
-    if (storageMode) {
-        auto sm = jstringToString(env, storageMode);
-        if (sm == "segmented") cfg.storageMode = mediacache::VideoStorageMode::Segmented;
-    }
-    cfg.segmentSize = segmentSize;
+    // Adaptive members are always segment-stored — the manifest has already
+    // split them — so only the eviction unit crosses over.
+    cfg.storageMode = mediacache::VideoStorageMode::Segmented;
+    cfg.videoEvictionMode = videoShapeFromWire(jstringToString(env, videoEvictionMode));
+    cfg.segmentSize = chunkSizeBytes;
     if (format) cfg.format = jstringToString(env, format);
 
     // Parent-entry request defaults (mirror the get path).

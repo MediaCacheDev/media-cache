@@ -220,12 +220,29 @@ export type NamingStrategy = "original" | "uuid" | "custom";
 export type StorageLayout = "mirror" | "flat" | "hashed";
 
 /**
- * Physical on-disk shape for a streamed / range-cached resource. Write-side
- * only — the reader (including the Service Worker) discovers the shape from
- * the self-describing range manifest, so it never needs to be told.
+ * The vocabulary shared by both video knobs — `videoStorageMode` ("how are the
+ * bytes laid out?") and `videoEvictionMode` ("what unit does eviction
+ * reclaim?"), at both cache and per-request level.
+ *
+ * - `"whole"` — the video is one thing: one file where the adapter allows it,
+ *   and one eviction candidate.
+ * - `"chunk"` — the video is many things: stored in pieces, and reclaimable a
+ *   piece at a time.
+ *
+ * Leaving a knob undefined is not the same as setting it to `"whole"`. An
+ * undefined knob is quietly adapted when something else forces the issue; a
+ * chosen one is honoured, or refused with a warning.
+ */
+export type VideoShape = "whole" | "chunk";
+
+/**
+ * Physical on-disk shape for a streamed / range-cached resource. **Internal**:
+ * derived from {@link VideoShape} plus what the storage adapter can do, never
+ * set directly by a caller. Write-side only — the reader (including the
+ * Service Worker) discovers the shape from the self-describing range manifest.
  *
  * - `"chunked"` — one blob per written range (`key:range:start-end`). Works on
- *   any key/value adapter; max eviction granularity. The default.
+ *   any key/value adapter; finest eviction granularity.
  * - `"segmented"` — fixed-size segment files (`key:seg:N`). Random-access
  *   friendly; evict whole segments to reclaim disk. Needs `writeAt`/`readAt`
  *   for cheap partial fills (falls back to read-modify-write otherwise).
@@ -304,8 +321,15 @@ export interface CacheEntry {
   chunkStart?: number;
   /** Byte offset end, exclusive (progressive only). */
   chunkEnd?: number;
-  /** "video" or "chunk" — set on parent entries only. */
-  evictionGranularity?: string;
+  /**
+   * How this video's bytes were laid out, as resolved at the first write — set
+   * on parent entries only. Recorded because the shape is frozen from then on,
+   * so later decisions (notably whether chunk eviction can reclaim anything)
+   * have to be judged against it rather than against current config.
+   */
+  videoStorageMode?: VideoShape;
+  /** What eviction reclaims for this video — set on parent entries only. */
+  videoEvictionMode?: VideoShape;
   /** "progressive", "hls", or "dash" — set on parent entries only. */
   chunkType?: string;
 
@@ -504,16 +528,6 @@ export interface IdleCacheDecayConfig {
   sweepIntervalHours?: number;
 }
 
-/** Video chunking configuration — enables chunk-level storage and eviction. */
-export interface VideoChunkingConfig {
-  /** Enable video chunking. Default: false (opt-in). */
-  enabled?: boolean;
-  /** Chunk size in bytes for progressive video. Default: 2MB. Ignored for HLS/DASH. */
-  chunkSizeBytes?: number;
-  /** Default eviction granularity for video entries: "video" | "chunk". Default: "video". */
-  defaultEvictionGranularity?: string;
-}
-
 /** Video prefetch configuration — cache-level defaults for video sessions. */
 export interface VideoPrefetchConfig {
   /** Bytes to prefetch before playback starts (fast-start). Per-session overrides take precedence. */
@@ -566,11 +580,30 @@ export interface MediaCacheConfig {
   credentials?: RequestCredentials;
   defaultStrategy?: CacheStrategy;
   /**
-   * Default physical on-disk shape for videos streamed via `cache.stream()`
-   * ("all videos in this instance"). Per-call `StreamOptions.videoStorageMode`
-   * wins. Web-only; defaults to `"chunked"`. See {@link VideoStorageMode}.
+   * How a video's bytes are laid out. Undefined (the default) resolves to
+   * `"whole"` — one file — except where the storage adapter cannot do that, or
+   * where `videoEvictionMode` asks for `"chunk"`. Per-call
+   * `StreamOptions.videoStorageMode` wins. See {@link VideoShape}.
+   *
+   * Not applicable to HLS/DASH: adaptive segments are already separate objects
+   * at manifest-defined sizes, so adaptive videos are always chunk-stored.
    */
-  videoStorageMode?: VideoStorageMode;
+  videoStorageMode?: VideoShape;
+  /**
+   * What unit eviction reclaims from a video. Undefined (the default) resolves
+   * to `"whole"` — the video is a single eviction candidate. `"chunk"` makes
+   * individual chunks candidates and is what turns on the per-chunk
+   * bookkeeping, so it costs nothing unless asked for.
+   */
+  videoEvictionMode?: VideoShape;
+  /**
+   * The chunk unit in bytes: the segment size for chunked storage, and the
+   * granularity at which chunk eviction reclaims. Default 4 MiB. Exact on
+   * random-access adapters; on key/value adapters, where a chunk is whatever
+   * range was written, it is a target rather than a grid. Progressive video
+   * only — adaptive segment sizes come from the manifest.
+   */
+  chunkSizeBytes?: number;
   /**
    * Default TTL in seconds applied to every entry.
    *
@@ -734,18 +767,6 @@ export interface MediaCacheConfig {
   proactiveSweep?: ProactiveSweepConfig;
   /** Idle cache decay — shrink cache budget exponentially during inactivity. */
   idleCacheDecay?: IdleCacheDecayConfig;
-  /**
-   * Video chunking — enables chunk-level storage and eviction for video files.
-   *
-   * **Implementation status:** Fully honoured by the C++ core (`libmediacache`)
-   * and therefore by every hybrid SDK that forwards to native (RN, Capacitor,
-   * Flutter). The **pure-JS in-browser** implementation currently ignores this
-   * field — eviction runs at the whole-entry level only. If you're running
-   * JS-only (SW + OPFS/IndexedDB in a browser) this has no effect today.
-   * Planned: wire `videoChunking` into the JS `EvictionManager` so the JS path
-   * matches native semantics.
-   */
-  videoChunking?: VideoChunkingConfig;
   /** Video prefetch defaults — applied to all video sessions unless overridden per-session. */
   videoPrefetch?: VideoPrefetchConfig;
   /**
@@ -906,15 +927,17 @@ export interface CompositeRequestOptions {
   /** TTL (s) for the HLS AES key member (optional). */
   keyTtl?: number;
   /**
-   * Physical on-disk shape for members. Mirrors the top-level
-   * {@link CacheRequestOptions.storageMode}; when both are set the nested value
-   * wins for this composite.
+   * What eviction reclaims for this composite. Mirrors the top-level
+   * {@link CacheRequestOptions.videoEvictionMode}; when both are set the
+   * nested value wins. Default `"whole"`.
+   *
+   * There is no companion storage knob: adaptive members are already separate
+   * objects sized by the manifest, so a composite is always chunk-stored and
+   * `"chunk"` eviction is always available to it.
    */
-  storageMode?: VideoStorageMode;
-  /** Per-parent eviction unit. Default `"chunk"` for HLS/DASH. */
-  evictionGranularity?: "chunk" | "video";
-  /** Stored segment-file size for `storageMode: "segmented"` (bytes). */
-  segmentSize?: number;
+  videoEvictionMode?: VideoShape;
+  /** The chunk unit in bytes for this composite. */
+  chunkSizeBytes?: number;
   /** Explicit manifest-format override when content-type/extension are ambiguous. */
   format?: "hls" | "dash";
 }
@@ -1049,12 +1072,15 @@ export interface CacheRequestOptions {
    */
   range?: RangeRequest;
   /**
-   * Physical on-disk shape for a range/composite-backed entry. Canonical neutral
-   * name (applies to a ranged `get` of any asset). Alias of the video-surface
-   * {@link StreamOptions.videoStorageMode} / `MediaCacheConfig.videoStorageMode`;
-   * precedence: `storageMode` (call) > `videoStorageMode`.
+   * Per-item overrides of the cache-level video shape — same three names, same
+   * values, same meaning, with the item winning. They apply to any
+   * range-backed entry, not just video. Storage shape and chunk size are
+   * settled at the first write and cannot change afterwards; eviction mode can
+   * be changed later via `setVideoEvictionMode()`.
    */
-  storageMode?: VideoStorageMode;
+  videoStorageMode?: VideoShape;
+  videoEvictionMode?: VideoShape;
+  chunkSizeBytes?: number;
   /**
    * Opt-in HLS/DASH / composite knobs. **Absent** for normal image/json/file
    * gets. Presence (or a `range` / detected manifest URL) is what routes `get`
@@ -1162,22 +1188,25 @@ export interface StreamOptions extends CacheRequestOptions {
   /** How often the MSE feed issues range requests, in ms (MSE feed). */
   cacheInterval?: number;
 
-  // ── Storage shape (write-side; per-video override of the cache default) ──
+  // ── Video shape (per-video override of the cache-level defaults) ─────────
   /**
-   * Physical on-disk shape — capability-gated. Web-only for now (native
-   * fixes the shape by source type). See {@link VideoStorageMode}.
+   * How this video's bytes are laid out. See {@link VideoShape}. Settled at
+   * the first write — there is no migration of bytes already on disk.
    */
-  videoStorageMode?: VideoStorageMode;
+  videoStorageMode?: VideoShape;
   /**
-   * Eviction unit. `"chunk"` evicts individual chunks/segments; `"video"`
-   * evicts the whole video. Gated by `videoStorageMode`: `sparse` ignores
-   * `"chunk"` (→ `"video"`, with a warn). Default follows the mode
-   * (`chunked`/`segmented` → `"chunk"`; `sparse` → `"video"`).
+   * What eviction reclaims for this video. `"chunk"` needs chunked storage:
+   * combined with an explicit `videoStorageMode: "whole"` it is refused with a
+   * warning, but on its own it promotes the storage shape to match.
    */
-  evictionGranularity?: "chunk" | "video";
-  /** Stored segment-file size for `videoStorageMode: "segmented"` (bytes). */
-  segmentSize?: number;
-  /** Network range-request size in bytes (distinct from `segmentSize`). */
+  videoEvictionMode?: VideoShape;
+  /** The chunk unit in bytes for this video. Default 4 MiB. */
+  chunkSizeBytes?: number;
+  /**
+   * Network range-request size in bytes — how much is asked for per fetch
+   * while feeding the player. Unrelated to `chunkSizeBytes`, which is about
+   * how the bytes are stored once they arrive.
+   */
   chunkSize?: number;
   /** Initial probe size in bytes. */
   probeSize?: number;
@@ -1545,12 +1574,13 @@ export interface StreamHandle {
    */
   readonly serviceWorker: boolean;
   /**
-   * The effective physical on-disk shape for writes after capability
-   * resolution. May differ from the requested `videoStorageMode` — e.g.
-   * `"sparse"` degrades to `"chunked"` on adapters without random-access
-   * `writeAt()` (IndexedDB, Cache API, Memory). Only OPFS keeps `"sparse"`.
+   * How this video's bytes are actually being laid out, after the requested
+   * shape has been reconciled with what the adapter can do. May differ from
+   * what was asked for: a `"whole"` video is stored in chunks on adapters
+   * without random-access `writeAt()` (IndexedDB, Cache API, Memory), because
+   * they cannot hold one growable file at all. Only OPFS keeps it whole.
    */
-  readonly storageMode: VideoStorageMode;
+  readonly videoStorageMode: VideoShape;
   /** Total file size once discovered (`null` until probed). */
   readonly totalSize: number | null;
   /** The underlying RangeStore-backed warm/streaming session. */
@@ -2106,8 +2136,15 @@ export interface MediaCache {
   deleteMany(keys: string[]): Promise<void>;
   pin(key: string): Promise<void>;
   unpin(key: string): Promise<void>;
-  /** Set eviction granularity for a video entry ("video" or "chunk"). */
-  setEvictionGranularity(key: string, granularity: string): Promise<void>;
+  /**
+   * Change what eviction reclaims for an existing video entry.
+   *
+   * Returns false when the entry is missing, or when `"chunk"` is asked for on
+   * an entry whose bytes are stored whole — the storage shape is settled at
+   * the first write, so accepting that would leave an entry that advertises
+   * chunk-level reclaim while every chunk eviction frees nothing.
+   */
+  setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean>;
   /**
    * Flush coalesced index changes to the backing store now — the explicit
    * lifecycle durability point. Web also flushes automatically on
@@ -2229,14 +2266,19 @@ export interface MediaCache {
   /**
    * Register (or refresh) a streamed video as a first-class parent cache
    * entry, applying the full per-request option set (strategy, ttl→expiresAt,
-   * tags, version, pinned, headers, priority, evictionGranularity) so a
-   * streamed entry obeys the same eviction/TTL rules as a `get()` entry.
+   * tags, version, pinned, headers, priority, video shape) so a streamed entry
+   * obeys the same eviction/TTL rules as a `get()` entry. The two video shape
+   * fields are required here because the caller has already resolved them —
+   * this records the outcome rather than repeating the decision.
    * Called by `cache.stream()`. @internal
    */
   _registerStream(
     key: string,
     url: string,
-    options: StreamOptions & { evictionGranularity: "chunk" | "video" }
+    options: StreamOptions & {
+      videoEvictionMode: VideoShape;
+      videoStorageMode: VideoShape;
+    }
   ): void;
 
   /**

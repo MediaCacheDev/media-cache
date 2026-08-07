@@ -43,8 +43,28 @@ enum class StorageLayout {
 };
 
 /**
+ * The public two-value vocabulary for both video knobs — `videoStorageMode`
+ * ("how are the bytes laid out?") and `videoEvictionMode` ("what unit does
+ * eviction reclaim?"). Deliberately smaller than {@link VideoStorageMode}
+ * below: which *physical* representation backs `Chunk` is a storage-capability
+ * detail the engine negotiates, not a caller's choice.
+ *
+ * Config and per-session fields carry `std::optional<VideoShape>`, where
+ * `std::nullopt` means "not specified". The distinction is load-bearing, not
+ * cosmetic: a *chosen* value is honoured or loudly reconciled, a *defaulted*
+ * one is quietly adapted (e.g. asking for `Chunk` eviction with the storage
+ * mode left unset promotes storage to `Chunk`, whereas asking for it against an
+ * explicit `Whole` warns and falls back).
+ */
+enum class VideoShape {
+    Whole = 0,
+    Chunk = 1,
+};
+
+/**
  * Physical on-disk shape for a single-source (non-HLS/DASH) video's bytes.
- * Mirrors the JS `videoStorageMode` (`packages/media-cache/src/types.ts`).
+ * Internal: chosen from {@link VideoShape} plus adapter capability, never set
+ * directly by a caller. Mirrors the JS internal `videoStorageMode`.
  *
  * - `Sparse` (default, legacy) — one file per key; `writeRange` pwrites at the
  *   true byte offset, gaps are filesystem sparse holes. `deleteRange` is

@@ -19,7 +19,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import type { DownloadMode, CacheStrategy, StreamOptions } from '../types.js';
+import type { DownloadMode, CacheStrategy, StreamOptions, VideoShape } from '../types.js';
 import {
   applyWebPlaybackProps,
   type VideoPlaybackProps,
@@ -46,10 +46,10 @@ export interface StreamingVideoSource {
    */
   options?: StreamOptions;
   /**
-   * Per-call eviction granularity: `'chunk'` or `'video'`. Empty/undefined
-   * inherits the cache-level `videoChunking` default.
+   * What unit eviction reclaims from this video: `'whole'` or `'chunk'`.
+   * Undefined inherits the cache-level `videoEvictionMode`.
    */
-  evictionGranularity?: 'chunk' | 'video';
+  videoEvictionMode?: VideoShape;
   /**
    * Adaptive streaming format. On **web**, `'hls'` / `'dash'` routes playback
    * through hls.js / dash.js with cache interception (install the peer lib).
@@ -265,8 +265,8 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
               ...(sourceRef.current.cacheStrategy
                 ? { strategy: sourceRef.current.cacheStrategy }
                 : {}),
-              ...(sourceRef.current.evictionGranularity
-                ? { evictionGranularity: sourceRef.current.evictionGranularity }
+              ...(sourceRef.current.videoEvictionMode
+                ? { videoEvictionMode: sourceRef.current.videoEvictionMode }
                 : {}),
             });
 

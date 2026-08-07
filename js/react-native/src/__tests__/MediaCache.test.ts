@@ -24,7 +24,6 @@ describe("serializeConfig", () => {
     expect(result.evictionPolicy).toBe("decay");
     expect(result.proactiveSweepEnabled).toBe(false);
     expect(result.idleDecayEnabled).toBe(false);
-    expect(result.videoChunkingEnabled).toBe(false);
   });
 
   it("maps strategy strings to numbers", () => {
@@ -103,14 +102,29 @@ describe("serializeConfig", () => {
     expect(result.idleDecaySweepIntervalHours).toBe(12);
   });
 
-  it("serializes video chunking config", () => {
+  it("serializes cache-level video shape config", () => {
     const result = serializeConfig({
       name: "t",
-      videoChunking: { enabled: true, chunkSizeBytes: 4 * 1024 * 1024, defaultEvictionGranularity: "chunk" },
+      videoStorageMode: "chunk",
+      videoEvictionMode: "chunk",
+      chunkSizeBytes: 1024 * 1024,
     });
-    expect(result.videoChunkingEnabled).toBe(true);
-    expect(result.videoChunkSizeBytes).toBe(4 * 1024 * 1024);
-    expect(result.videoChunkDefaultEvictionGranularity).toBe("chunk");
+    expect(result.videoStorageMode).toBe("chunk");
+    expect(result.videoEvictionMode).toBe("chunk");
+    expect(result.chunkSizeBytes).toBe(1024 * 1024);
+  });
+
+  it("leaves unset video shapes null and only defaults the chunk size", () => {
+    const result = serializeConfig({ name: "t" });
+    expect(result.videoStorageMode).toBeNull();
+    expect(result.videoEvictionMode).toBeNull();
+    expect(result.chunkSizeBytes).toBe(4 * 1024 * 1024);
+  });
+
+  it("keeps an explicit whole storage mode distinct from unset", () => {
+    const result = serializeConfig({ name: "t", videoStorageMode: "whole" });
+    expect(result.videoStorageMode).toBe("whole");
+    expect(result.videoEvictionMode).toBeNull();
   });
 
   it("serializes cache-level videoPrefetch defaults", () => {

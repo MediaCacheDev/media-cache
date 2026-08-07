@@ -111,7 +111,7 @@ struct CacheEntry {
     int64_t chunkIndex = -1;            // -1 = not a chunk; >= 0 = chunk index within parent
     int64_t chunkStart = 0;             // byte offset start in parent file (progressive only)
     int64_t chunkEnd = 0;               // byte offset end, exclusive (progressive only)
-    std::string evictionGranularity;    // "video" or "chunk" (set on parent entries only)
+    std::string evictionGranularity;    // "whole" or "chunk" (set on parent entries only)
     std::string chunkType;              // "progressive", "hls", or "dash" (set on parent entries only)
     std::string filename;               // actual filename for storage (e.g., "video.mp4", "segment_003.ts")
 

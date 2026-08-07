@@ -113,7 +113,7 @@ object NativeBridge {
     // Pin / Unpin
     external fun pin(ptr: Long, key: String)
     external fun unpin(ptr: Long, key: String)
-    external fun setEvictionGranularity(ptr: Long, key: String, granularity: String)
+    external fun setVideoEvictionMode(ptr: Long, key: String, mode: String): Boolean
     external fun listChunksJSON(ptr: Long, key: String): String
 
     // Connectivity
@@ -140,8 +140,8 @@ object NativeBridge {
      * Streaming session with the full per-request option bundle — makes the
      * streamed video a first-class cache entry honouring the same options as
      * [get] (ttl/tags/headers/credentials/priority/retry/resolveSignedUrl),
-     * plus an optional per-call [evictionGranularity] ("chunk" | "video" |
-     * null = inherit the cache-level video-chunking default).
+     * plus the per-call video shape ([videoStorageMode] / [videoEvictionMode] /
+     * [chunkSizeBytes]; null/0 = inherit the cache-level setting).
      */
     external fun createSessionOpts(
         ptr: Long, key: String, url: String, downloadMode: Int,
@@ -152,9 +152,10 @@ object NativeBridge {
         pinned: Int, includeQueryString: Int,
         retryConfigJson: String?, priority: Int,
         credentials: String?, version: String?,
-        evictionGranularity: String?,
+        videoEvictionMode: String?,
         prefetchBytes: Long, prefetchSeconds: Long,
         videoStorageMode: String?,
+        chunkSizeBytes: Long,
         fetchAheadSeconds: Long
     ): Long
     // Detached feed-warm — registers the entry + warms the head, no handle.
@@ -167,9 +168,10 @@ object NativeBridge {
         pinned: Int, includeQueryString: Int,
         retryConfigJson: String?, priority: Int,
         credentials: String?, version: String?,
-        evictionGranularity: String?,
+        videoEvictionMode: String?,
         prefetchBytes: Long, prefetchSeconds: Long,
         videoStorageMode: String?,
+        chunkSizeBytes: Long,
         fetchAheadSeconds: Long,
         variantPreference: Int, maxBitrate: Long
     )
@@ -418,7 +420,7 @@ object NativeBridge {
         ptr: Long, strategy: Int, resolver: Any?,
         manifestTtl: Long, segmentTtl: Long, keyTtl: Long,
         headerKeys: Array<String>, headerValues: Array<String>,
-        includeQueryString: Int, cacheKey: String?, storageMode: String?, segmentSize: Long,
+        includeQueryString: Int, cacheKey: String?, videoEvictionMode: String?, chunkSizeBytes: Long,
         format: String?, ttl: Long, tags: Array<String>, pinned: Int,
         priority: Int, credentials: String?, version: String?, ignoreServerHeaders: Int,
         retryConfigJson: String?

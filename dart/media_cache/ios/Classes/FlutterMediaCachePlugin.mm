@@ -172,6 +172,16 @@ static inline BOOL boolArg(NSDictionary *args, NSString *key, BOOL fallback) {
     return [val boolValue];
 }
 
+// Dart sends video shapes as their wire strings and omits the key entirely when
+// the caller did not choose — which the core must be able to tell apart from an
+// explicit "whole", since only that one refuses chunk eviction.
+static inline std::optional<mediacache::VideoShape> videoShapeFromWire(id val) {
+    if (![val isKindOfClass:[NSString class]]) return std::nullopt;
+    if ([val isEqualToString:@"whole"]) return mediacache::VideoShape::Whole;
+    if ([val isEqualToString:@"chunk"]) return mediacache::VideoShape::Chunk;
+    return std::nullopt;
+}
+
 static NSString *toJSON(id obj) {
     NSData *d = [NSJSONSerialization dataWithJSONObject:obj options:0 error:nil];
     return [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
@@ -223,13 +233,12 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     if (!e.evictionGranularity.empty()) {
         auto chunks = cache->listChunks(e.key);
         dict[@"cachedChunkCount"] = @((int)chunks.size());
-        if (e.totalSize > 0 && e.chunkType == "progressive") {
-            int64_t chunkSize = 2 * 1024 * 1024;
-            dict[@"chunkCount"] = @((int)((e.totalSize + chunkSize - 1) / chunkSize));
+        if (e.totalSize > 0 && e.chunkType == "progressive" && e.segmentSize > 0) {
+            dict[@"chunkCount"] = @((int)((e.totalSize + e.segmentSize - 1) / e.segmentSize));
         } else {
             dict[@"chunkCount"] = @((int)chunks.size());
         }
-        dict[@"evictionGranularity"] = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
+        dict[@"videoEvictionMode"] = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
     } else {
         dict[@"chunkCount"] = @(0);
         dict[@"cachedChunkCount"] = @(0);
@@ -372,12 +381,15 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             toCache(llArg(args, @"cachePtr"))->unpin(std::string(key.UTF8String));
             result(nil);
         }
-        else if ([m isEqualToString:@"setEvictionGranularity"]) {
+        else if ([m isEqualToString:@"setVideoEvictionMode"]) {
             NSString *key = args[@"key"];
-            NSString *granularity = args[@"granularity"];
-            toCache(llArg(args, @"cachePtr"))->setEvictionGranularity(
-                std::string(key.UTF8String), std::string(granularity.UTF8String));
-            result(nil);
+            auto mode = videoShapeFromWire(args[@"mode"]);
+            if (!key || !mode) {
+                result([FlutterError errorWithCode:@"ARG" message:@"key + mode required" details:nil]);
+                return;
+            }
+            result(@(toCache(llArg(args, @"cachePtr"))->setVideoEvictionMode(
+                std::string(key.UTF8String), *mode)));
         }
         else if ([m isEqualToString:@"markActive"]) {
             toCache(llArg(args, @"cachePtr"))->markActive();
@@ -602,18 +614,14 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             }
             sc.requestOptions = opts;
             sc.cacheStrategy = opts.strategy;
-            id egVal = args[@"evictionGranularity"];
-            if ([egVal isKindOfClass:[NSString class]] && [egVal length] > 0) {
-                sc.evictionGranularity = [egVal UTF8String];
-            }
+            sc.videoStorageMode = videoShapeFromWire(args[@"videoStorageMode"]);
+            sc.videoEvictionMode = videoShapeFromWire(args[@"videoEvictionMode"]);
+            id csVal = args[@"chunkSizeBytes"];
+            if ([csVal isKindOfClass:[NSNumber class]]) sc.chunkSizeBytes = [csVal longLongValue];
             id pbVal = args[@"prefetchBytes"];
             if ([pbVal isKindOfClass:[NSNumber class]]) sc.prefetchBytes = [pbVal longLongValue];
             id psVal = args[@"prefetchSeconds"];
             if ([psVal isKindOfClass:[NSNumber class]]) sc.prefetchSeconds = [psVal longLongValue];
-            id vsmVal = args[@"videoStorageMode"];
-            if ([vsmVal isKindOfClass:[NSString class]] && [vsmVal length] > 0) {
-                sc.videoStorageMode = [vsmVal UTF8String];
-            }
             // `fetchAheadSeconds` arrives in SECONDS over the wire. This plugin
             // builds a C++ StreamingConfig directly (ms-native) instead of going
             // through the C-API, so we replicate the C-API's seconds→ms
@@ -679,18 +687,14 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             }
             sc.requestOptions = opts;
             sc.cacheStrategy = opts.strategy;
-            id egVal = args[@"evictionGranularity"];
-            if ([egVal isKindOfClass:[NSString class]] && [egVal length] > 0) {
-                sc.evictionGranularity = [egVal UTF8String];
-            }
+            sc.videoStorageMode = videoShapeFromWire(args[@"videoStorageMode"]);
+            sc.videoEvictionMode = videoShapeFromWire(args[@"videoEvictionMode"]);
+            id csVal = args[@"chunkSizeBytes"];
+            if ([csVal isKindOfClass:[NSNumber class]]) sc.chunkSizeBytes = [csVal longLongValue];
             id pbVal = args[@"prefetchBytes"];
             if ([pbVal isKindOfClass:[NSNumber class]]) sc.prefetchBytes = [pbVal longLongValue];
             id psVal = args[@"prefetchSeconds"];
             if ([psVal isKindOfClass:[NSNumber class]]) sc.prefetchSeconds = [psVal longLongValue];
-            id vsmVal = args[@"videoStorageMode"];
-            if ([vsmVal isKindOfClass:[NSString class]] && [vsmVal length] > 0) {
-                sc.videoStorageMode = [vsmVal UTF8String];
-            }
             // `fetchAheadSeconds` arrives in SECONDS over the wire. This plugin
             // builds a C++ StreamingConfig directly (ms-native) instead of going
             // through the C-API, so we replicate the C-API's seconds→ms
@@ -900,12 +904,12 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 if ([ck isKindOfClass:[NSString class]] && ck.length > 0)
                     cfg.cacheKey = std::string(ck.UTF8String);
             }
-            {
-                NSString *sm = args[@"storageMode"];
-                if ([sm isKindOfClass:[NSString class]] && [sm isEqualToString:@"segmented"])
-                    cfg.storageMode = mediacache::VideoStorageMode::Segmented;
-            }
-            cfg.segmentSize = llArg(args, @"segmentSize");
+            // Adaptive members are already separate objects at manifest sizes,
+            // so an adaptive parent is always chunk-stored; only the eviction
+            // unit and the chunk size are a caller choice here.
+            cfg.storageMode = mediacache::VideoStorageMode::Segmented;
+            cfg.videoEvictionMode = videoShapeFromWire(args[@"videoEvictionMode"]);
+            cfg.segmentSize = llArg(args, @"chunkSizeBytes");
             {
                 NSString *fmt = args[@"format"];
                 if ([fmt isKindOfClass:[NSString class]] && fmt.length > 0)

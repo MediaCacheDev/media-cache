@@ -1501,7 +1501,7 @@ describe("createMediaCache", () => {
     });
   });
 
-  // ─── Facade-level API surface (listChunks / setEvictionGranularity / markActive) ──
+  // ─── Facade-level API surface (listChunks / setVideoEvictionMode / markActive) ──
 
   describe("listChunks", () => {
     it("returns chunks sorted by chunkIndex for a parent video key", async () => {
@@ -1538,34 +1538,44 @@ describe("createMediaCache", () => {
     });
   });
 
-  describe("setEvictionGranularity", () => {
-    it("writes evictionGranularity to an existing entry and persists it", async () => {
+  describe("setVideoEvictionMode", () => {
+    it("writes the mode to an existing entry and persists it", async () => {
       const URL = "https://cdn.example.com/clip.mp4";
       await cache.get(URL);
       const before = cache.getMetadataSync(URL);
       expect(before).not.toBeNull();
-      // Default is "video" (entries are top-level, not chunked) unless the
-      // streaming adapter set it. Either way, flipping to "chunk" must stick.
-      await cache.setEvictionGranularity(before!.key, "chunk");
-      const after = cache.getEntrySync(before!.key);
-      expect(after?.evictionGranularity).toBe("chunk");
+      // A plain get() leaves the storage shape unrecorded, so nothing
+      // contradicts chunk eviction here and it applies.
+      await expect(cache.setVideoEvictionMode(before!.key, "chunk")).resolves.toBe(true);
+      expect(cache.getEntrySync(before!.key)?.videoEvictionMode).toBe("chunk");
     });
 
-    it("is a no-op when the key does not exist (does not throw)", async () => {
+    it("reports failure when the key does not exist", async () => {
       await cache.has("priming"); // force initialization
-      await expect(
-        cache.setEvictionGranularity("nonexistent-key", "chunk"),
-      ).resolves.toBeUndefined();
+      await expect(cache.setVideoEvictionMode("nonexistent-key", "chunk")).resolves.toBe(
+        false,
+      );
     });
 
-    it("flipping granularity back to 'video' persists", async () => {
+    it("flipping back to 'whole' persists", async () => {
       const URL = "https://cdn.example.com/another.mp4";
       await cache.get(URL);
       const meta = cache.getMetadataSync(URL)!;
-      await cache.setEvictionGranularity(meta.key, "chunk");
-      expect(cache.getEntrySync(meta.key)?.evictionGranularity).toBe("chunk");
-      await cache.setEvictionGranularity(meta.key, "video");
-      expect(cache.getEntrySync(meta.key)?.evictionGranularity).toBe("video");
+      await cache.setVideoEvictionMode(meta.key, "chunk");
+      expect(cache.getEntrySync(meta.key)?.videoEvictionMode).toBe("chunk");
+      await cache.setVideoEvictionMode(meta.key, "whole");
+      expect(cache.getEntrySync(meta.key)?.videoEvictionMode).toBe("whole");
+    });
+
+    it("refuses chunk eviction on an entry whose bytes are stored whole", async () => {
+      const URL = "https://cdn.example.com/whole.mp4";
+      await cache.get(URL);
+      const meta = cache.getMetadataSync(URL)!;
+      const entry = cache.getEntrySync(meta.key)!;
+      entry.videoStorageMode = "whole";
+
+      await expect(cache.setVideoEvictionMode(meta.key, "chunk")).resolves.toBe(false);
+      expect(cache.getEntrySync(meta.key)?.videoEvictionMode).toBeUndefined();
     });
   });
 

@@ -25,6 +25,7 @@
 #include <chrono>
 #include <mutex>
 #include <condition_variable>
+#include <optional>
 #include <unordered_map>
 #include <atomic>
 
@@ -144,7 +145,33 @@ struct MediaCacheConfig {
      * provider gives the background thread periodic coverage.
      */
     StoragePressureConfig storagePressure;
-    VideoChunkingConfig videoChunking;
+    /**
+     * How a streamed video's bytes are laid out. `std::nullopt` (default) means
+     * "not specified", which resolves to {@link VideoShape::Whole} — one
+     * growable file — except where the storage adapter cannot honour it or
+     * `videoEvictionMode` asks for `Chunk` (see `MediaCache::resolveVideoShapes`).
+     *
+     * Not applicable to HLS/DASH: adaptive segments are already separate member
+     * objects at manifest sizes, so adaptive parents are always chunked and this
+     * field is ignored for them.
+     */
+    std::optional<VideoShape> videoStorageMode;
+    /**
+     * What unit eviction reclaims from a video. `std::nullopt` (default) means
+     * "not specified", resolving to {@link VideoShape::Whole} — the whole video
+     * is one eviction candidate. `Chunk` makes individual chunks candidates and
+     * is what turns on the per-write chunk-row bookkeeping, so it costs nothing
+     * unless asked for.
+     */
+    std::optional<VideoShape> videoEvictionMode;
+    /**
+     * The chunk unit in bytes: segment-file size for chunked storage, and the
+     * granularity at which chunk eviction reclaims. Exact on any random-access
+     * store; on key/value web adapters that fall back to blob-per-range it is a
+     * target rather than a grid. Progressive video only — adaptive segment sizes
+     * come from the manifest.
+     */
+    int64_t chunkSizeBytes = 4 * 1024 * 1024;
     VideoPrefetchDefaults videoPrefetch;
     /**
      * Emit-side coalescing for the `CacheProgress` event on streamed writes.
@@ -227,6 +254,38 @@ struct MediaCacheConfig {
      */
     IndexCoherenceConfig indexCoherence;
 };
+
+/** Outcome of reconciling the cache-level and item-level video shape knobs. */
+struct ResolvedVideoShape {
+    VideoShape storage = VideoShape::Whole;
+    VideoShape eviction = VideoShape::Whole;
+    int64_t chunkSizeBytes = 0;
+    /**
+     * Set when `Chunk` eviction was asked for against an *explicit* `Whole`
+     * storage mode. Chunk eviction can only reclaim disk if the bytes are
+     * stored in chunks, so eviction falls back to `Whole` and the caller warns.
+     * Every other reconciliation is silent, because nothing that was actually
+     * asked for got refused.
+     */
+    bool evictionDowngraded = false;
+};
+
+/**
+ * Apply the item-over-cache override chain to the three video knobs and
+ * reconcile the one combination that cannot be honoured.
+ *
+ * Chunk eviction requires chunked storage. When eviction is `Chunk` and the
+ * storage mode was merely *defaulted*, storage is promoted to `Chunk` — asking
+ * for chunk eviction is taken as asking for what makes it work. When storage
+ * was *explicitly* `Whole`, the caller stated two incompatible things, so the
+ * explicit storage choice wins and eviction is downgraded (flagged for a warn).
+ *
+ * Pure and side-effect free so the rules can be tested without a cache.
+ */
+ResolvedVideoShape resolveVideoShape(const MediaCacheConfig& cache,
+                                     std::optional<VideoShape> itemStorage,
+                                     std::optional<VideoShape> itemEviction,
+                                     int64_t itemChunkSizeBytes);
 
 class MediaCache {
 public:
@@ -458,7 +517,15 @@ public:
     void markActive();
     void pin(const std::string& key);
     void unpin(const std::string& key);
-    void setEvictionGranularity(const std::string& key, const std::string& granularity);
+    /**
+     * Change what eviction reclaims for an existing video entry.
+     *
+     * Returns false when the entry is missing, or when `Chunk` is asked for on
+     * an entry whose bytes are stored whole. The storage shape is frozen at
+     * first write, so accepting that would leave an entry that advertises
+     * chunk-level reclaim while every chunk eviction frees nothing.
+     */
+    bool setVideoEvictionMode(const std::string& key, VideoShape mode);
     int runProactiveSweep();
     int runIdleSweep();
     int runBackgroundSweep();

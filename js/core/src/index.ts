@@ -178,7 +178,7 @@ export type {
   StreamCacheProgressEvent,
   StreamCompleteEvent,
   StreamErrorEvent,
-  VideoStorageMode,
+  VideoShape,
   HandleStatus,
   HandleState,
   HandleChangeListener,
@@ -203,7 +203,6 @@ export type {
   EvictionPolicyType,
   DecayPolicyConfig,
   VideoPrefetchConfig,
-  VideoChunkingConfig,
   PutData,
   PutFilePath,
 } from "./types.js";

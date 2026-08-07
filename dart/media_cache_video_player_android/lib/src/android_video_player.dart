@@ -53,27 +53,27 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
   static int? _pendingDownloadMode;
   static int? _pendingCacheStrategy;
   static String? _pendingStreamOptionsJson;
-  static String? _pendingEvictionGranularity;
+  static String? _pendingVideoEvictionMode;
 
   /// Sets cache configuration for the next player creation.
   ///
   /// [streamOptionsJson] is an optional JSON bundle of the full per-request
   /// cache options (ttl/tags/headers/priority/retry/pinned/…) so the streamed
-  /// video becomes a first-class cache entry; [evictionGranularity] is an
-  /// optional per-call `"chunk"`/`"video"` override. Both default to `null`,
+  /// video becomes a first-class cache entry; [videoEvictionMode] is an
+  /// optional per-call `"whole"`/`"chunk"` override. Both default to `null`,
   /// preserving the narrow (downloadMode + strategy) behaviour.
   static void setCacheConfig({
     required int cachePtr,
     int downloadMode = 0,
     int cacheStrategy = 0,
     String? streamOptionsJson,
-    String? evictionGranularity,
+    String? videoEvictionMode,
   }) {
     _pendingCachePtr = cachePtr;
     _pendingDownloadMode = downloadMode;
     _pendingCacheStrategy = cacheStrategy;
     _pendingStreamOptionsJson = streamOptionsJson;
-    _pendingEvictionGranularity = evictionGranularity;
+    _pendingVideoEvictionMode = videoEvictionMode;
   }
 
   /// Clears any pending cache configuration so the next player creation uses
@@ -91,7 +91,7 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
     _pendingDownloadMode = null;
     _pendingCacheStrategy = null;
     _pendingStreamOptionsJson = null;
-    _pendingEvictionGranularity = null;
+    _pendingVideoEvictionMode = null;
   }
 
   /// Registers this class as the default instance of [PathProviderPlatform].
@@ -163,7 +163,7 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
       downloadMode: _pendingDownloadMode,
       cacheStrategy: _pendingCacheStrategy,
       streamOptionsJson: _pendingStreamOptionsJson,
-      evictionGranularity: _pendingEvictionGranularity,
+      videoEvictionMode: _pendingVideoEvictionMode,
     );
 
     final int playerId;

@@ -25,6 +25,17 @@ using namespace mediacache;
 
 namespace {
 
+// Tri-state across the boundary: MC_VIDEO_SHAPE_UNSET (and any value a caller
+// zero-initialised or got wrong) reads as "not specified", which the core
+// treats differently from a deliberate choice.
+std::optional<VideoShape> videoShapeFromAbi(int v) noexcept {
+    switch (v) {
+        case MC_VIDEO_SHAPE_WHOLE: return VideoShape::Whole;
+        case MC_VIDEO_SHAPE_CHUNK: return VideoShape::Chunk;
+        default: return std::nullopt;
+    }
+}
+
 // mc_get's failure value cannot be a zeroed struct: `error == NULL` is how the
 // struct says "this succeeded". It carries the recorded message instead, whose
 // lifetime is the one the field already documents — valid until this thread's
@@ -413,20 +424,9 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         }
     }
 
-    if (c->video_chunking_enabled) {
-        cfg.videoChunking.enabled = true;
-        cfg.videoChunking.chunkSizeBytes =
-            (c->video_chunk_size_bytes > 0) ? c->video_chunk_size_bytes : 2 * 1024 * 1024;
-        if (c->video_chunk_default_eviction_granularity) {
-            cfg.videoChunking.defaultEvictionGranularity = c->video_chunk_default_eviction_granularity;
-        }
-    }
-    if (c->video_default_storage_mode && *c->video_default_storage_mode) {
-        cfg.videoChunking.defaultStorageMode = c->video_default_storage_mode;
-    }
-    if (c->video_segment_size_bytes > 0) {
-        cfg.videoChunking.segmentSizeBytes = c->video_segment_size_bytes;
-    }
+    cfg.videoStorageMode = videoShapeFromAbi(c->video_storage_mode);
+    cfg.videoEvictionMode = videoShapeFromAbi(c->video_eviction_mode);
+    if (c->chunk_size_bytes > 0) cfg.chunkSizeBytes = c->chunk_size_bytes;
 
     cfg.videoPrefetch.prefetchBytes = c->prefetch_bytes;
     cfg.videoPrefetch.prefetchSeconds = c->prefetch_seconds;
@@ -830,8 +830,7 @@ void mc_clear(mc_cache_t cache) {
 
 mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const char* url,
                                     int download_mode, int cache_strategy,
-                                    const mc_get_options_t* options,
-                                    const char* eviction_granularity) {
+                                    const mc_get_options_t* options) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_create_session_opts", "null-handle", nullptr);
     StreamingConfig config;
@@ -856,20 +855,16 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
         // Per-session head-prefetch override (0 = unset → cache-level default).
         config.prefetchBytes = options->prefetch_bytes;
         config.prefetchSeconds = options->prefetch_seconds;
-        // Per-session storage shape override (empty → cache-level default).
-        if (options->video_storage_mode && *options->video_storage_mode) {
-            config.videoStorageMode = options->video_storage_mode;
-        }
+        // Per-video shape overrides (unset → cache-level default).
+        config.videoStorageMode = videoShapeFromAbi(options->video_storage_mode);
+        config.videoEvictionMode = videoShapeFromAbi(options->video_eviction_mode);
+        config.chunkSizeBytes = options->chunk_size_bytes;
         // Per-session fetch-ahead window (seconds → ms). 0 = unset → default.
         if (options->fetch_ahead_seconds > 0) {
             config.prefetchWindowMs = options->fetch_ahead_seconds * 1000;
         }
     } else {
         config.cacheStrategy = intToStrategy(cache_strategy);
-    }
-
-    if (eviction_granularity && *eviction_granularity) {
-        config.evictionGranularity = eviction_granularity;
     }
 
     // NOTE: no ensureIndexEntry() here — createStreamingSession() now owns
@@ -885,14 +880,13 @@ mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* ur
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_create_session", "null-handle", nullptr);
     return mc_create_session_opts(cache, key, url, download_mode, cache_strategy,
-                                  nullptr, nullptr);
+                                  nullptr);
     MC_CAPI_EXIT("mc_create_session", nullptr);
 }
 
 void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
                         int64_t prefetch_bytes, int64_t prefetch_seconds,
                         const mc_get_options_t* options,
-                        const char* eviction_granularity,
                         int variant_preference, int64_t max_bitrate) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_prefetch_stream", "null-handle");
@@ -909,12 +903,9 @@ void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
             : CacheStrategy::CacheFirst;
         config.prefetchBytes = options->prefetch_bytes;
         config.prefetchSeconds = options->prefetch_seconds;
-        if (options->video_storage_mode && *options->video_storage_mode) {
-            config.videoStorageMode = options->video_storage_mode;
-        }
-    }
-    if (eviction_granularity && *eviction_granularity) {
-        config.evictionGranularity = eviction_granularity;
+        config.videoStorageMode = videoShapeFromAbi(options->video_storage_mode);
+        config.videoEvictionMode = videoShapeFromAbi(options->video_eviction_mode);
+        config.chunkSizeBytes = options->chunk_size_bytes;
     }
 
     cast(cache)->prefetchStream(key, url, prefetch_bytes, prefetch_seconds,
@@ -1118,9 +1109,12 @@ int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
         if (!all[i].evictionGranularity.empty()) {
             auto chunks = cast(cache)->listChunks(all[i].key);
             entries[i].cached_chunk_count = static_cast<int>(chunks.size());
-            if (all[i].totalSize > 0 && all[i].chunkType == "progressive") {
-                int64_t chunkSize = 2 * 1024 * 1024;  // default
-                entries[i].chunk_count = static_cast<int>((all[i].totalSize + chunkSize - 1) / chunkSize);
+            if (all[i].totalSize > 0 && all[i].chunkType == "progressive" &&
+                all[i].segmentSize > 0) {
+                // Expected count comes from the size the bytes were actually
+                // chunked at, which is stamped on the entry at first write.
+                entries[i].chunk_count = static_cast<int>(
+                    (all[i].totalSize + all[i].segmentSize - 1) / all[i].segmentSize);
             } else {
                 entries[i].chunk_count = entries[i].cached_chunk_count;
             }
@@ -1129,7 +1123,7 @@ int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
             entries[i].cached_chunk_count = 0;
         }
         evGranStrings[i] = all[i].evictionGranularity;
-        entries[i].eviction_granularity = evGranStrings[i].empty() ? nullptr : evGranStrings[i].c_str();
+        entries[i].video_eviction_mode = evGranStrings[i].empty() ? nullptr : evGranStrings[i].c_str();
         filenameStrings[i] = all[i].filename;
         entries[i].filename = filenameStrings[i].empty() ? nullptr : filenameStrings[i].c_str();
         fillEntryRequestDefaults(entries[i], all[i], defaultStrings[i]);
@@ -1175,9 +1169,9 @@ int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry) {
     if (!e.evictionGranularity.empty()) {
         auto chunks = cast(cache)->listChunks(e.key);
         entry->cached_chunk_count = static_cast<int>(chunks.size());
-        if (e.totalSize > 0 && e.chunkType == "progressive") {
-            int64_t chunkSize = 2 * 1024 * 1024;
-            entry->chunk_count = static_cast<int>((e.totalSize + chunkSize - 1) / chunkSize);
+        if (e.totalSize > 0 && e.chunkType == "progressive" && e.segmentSize > 0) {
+            entry->chunk_count =
+                static_cast<int>((e.totalSize + e.segmentSize - 1) / e.segmentSize);
         } else {
             entry->chunk_count = entry->cached_chunk_count;
         }
@@ -1187,7 +1181,7 @@ int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry) {
     }
 
     evGranStr = e.evictionGranularity;
-    entry->eviction_granularity = evGranStr.empty() ? nullptr : evGranStr.c_str();
+    entry->video_eviction_mode = evGranStr.empty() ? nullptr : evGranStr.c_str();
     filenameStr = e.filename;
     entry->filename = filenameStr.empty() ? nullptr : filenameStr.c_str();
 
@@ -1291,13 +1285,14 @@ void mc_unpin(mc_cache_t cache, const char* key) {
     MC_CAPI_EXIT_VOID("mc_unpin");
 }
 
-void mc_set_video_eviction_granularity(mc_cache_t cache, const char* key, const char* granularity) {
+int mc_set_video_eviction_mode(mc_cache_t cache, const char* key, int mode) {
     MC_CAPI_ENTER();
-    MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_set_video_eviction_granularity", "null-handle");
-    if (key && granularity) {
-        cast(cache)->setEvictionGranularity(key, granularity);
-    }
-    MC_CAPI_EXIT_VOID("mc_set_video_eviction_granularity");
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_set_video_eviction_mode", "null-handle", 0);
+    if (!key) return 0;
+    const auto shape = videoShapeFromAbi(mode);
+    if (!shape.has_value()) return 0;
+    return cast(cache)->setVideoEvictionMode(key, *shape) ? 1 : 0;
+    MC_CAPI_EXIT("mc_set_video_eviction_mode", 0);
 }
 
 int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries) {
@@ -1331,7 +1326,7 @@ int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int m
         entries[i].chunk_index = all[i].chunkIndex;
         entries[i].chunk_count = 0;
         entries[i].cached_chunk_count = 0;
-        entries[i].eviction_granularity = nullptr;
+        entries[i].video_eviction_mode = nullptr;
         entries[i].filename = chunkFilenameStrings[i].empty() ? nullptr : chunkFilenameStrings[i].c_str();
         // Chunks don't carry persisted request defaults — clear so callers
         // see consistent NULL/-1 sentinels rather than uninitialized memory.
@@ -1557,11 +1552,11 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
     }
     cfg.includeQueryString = config->include_query_string != 0;
     if (config->cache_key && *config->cache_key) cfg.cacheKey = config->cache_key;
-    if (config->storage_mode &&
-        std::string(config->storage_mode) == "segmented") {
-        cfg.storageMode = VideoStorageMode::Segmented;
-    }
-    cfg.segmentSize = config->segment_size;
+    // Adaptive members are always segment-stored — the manifest has already
+    // split them — so only the eviction unit is a caller choice.
+    cfg.storageMode = VideoStorageMode::Segmented;
+    cfg.videoEvictionMode = videoShapeFromAbi(config->video_eviction_mode);
+    cfg.segmentSize = config->chunk_size_bytes;
     if (config->format) cfg.format = config->format;
     if (config->resolve_signed_url) {
         auto cb = config->resolve_signed_url;

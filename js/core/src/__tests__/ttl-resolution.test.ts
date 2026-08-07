@@ -79,7 +79,7 @@ describe("TTL Resolution — user-first cascade", () => {
     // The streaming entry paths apply the same TTL cascade as get(), and used
     // to read a cache-level 0 as "no expiry" — which turns "revalidate every
     // time" into "cache this video forever".
-    cache._registerStream(URL_A, URL_A, { evictionGranularity: "video" });
+    cache._registerStream(URL_A, URL_A, { videoEvictionMode: "whole", videoStorageMode: "whole" });
     const entry = cache.getEntrySync(URL_A);
 
     expect(entry).not.toBeNull();

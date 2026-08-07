@@ -305,7 +305,7 @@ data class CreationOptions(
     val downloadMode: Long? = null,
     val cacheStrategy: Long? = null,
     val streamOptionsJson: String? = null,
-    val evictionGranularity: String? = null
+    val videoEvictionMode: String? = null
 ) {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): CreationOptions {
@@ -317,8 +317,8 @@ data class CreationOptions(
       val downloadMode = pigeonVar_list[5] as Long?
       val cacheStrategy = pigeonVar_list[6] as Long?
       val streamOptionsJson = pigeonVar_list[7] as String?
-      val evictionGranularity = pigeonVar_list[8] as String?
-      return CreationOptions(uri, formatHint, httpHeaders, userAgent, cachePtr, downloadMode, cacheStrategy, streamOptionsJson, evictionGranularity)
+      val videoEvictionMode = pigeonVar_list[8] as String?
+      return CreationOptions(uri, formatHint, httpHeaders, userAgent, cachePtr, downloadMode, cacheStrategy, streamOptionsJson, videoEvictionMode)
     }
   }
 
@@ -332,7 +332,7 @@ data class CreationOptions(
         downloadMode,
         cacheStrategy,
         streamOptionsJson,
-        evictionGranularity,
+        videoEvictionMode,
     )
   }
 

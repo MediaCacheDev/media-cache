@@ -390,7 +390,7 @@ static void upgradeAudioSessionCategory(NSObject<FVPAVAudioSession> *session,
                                                  isHLS:isHLS
                                               strategy:(int32_t)cacheStrategy
                                           downloadMode:downloadModeStr
-                                   evictionGranularity:options.evictionGranularity
+                                     videoEvictionMode:options.videoEvictionMode
                                            optionsJSON:options.streamOptionsJson];
 
   // Defer until configurePlayer maps it to the player id, so dispose can

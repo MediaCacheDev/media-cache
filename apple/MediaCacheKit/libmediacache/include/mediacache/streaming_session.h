@@ -41,21 +41,23 @@ struct StreamingConfig {
      */
     GetOptions requestOptions;
     /**
-     * Optional per-session eviction-granularity override ("chunk" | "video").
-     * Empty (default) = inherit the cache-level `videoChunking` default. Lets a
-     * caller pick per-video chunk-vs-whole eviction, matching the web
-     * `StreamOptions.evictionGranularity`.
+     * Per-session override of what unit eviction reclaims. `std::nullopt`
+     * (default) inherits `MediaCacheConfig::videoEvictionMode`. Same name, same
+     * values, same meaning as the cache-level field — item wins over cache.
      */
-    std::string evictionGranularity;
+    std::optional<VideoShape> videoEvictionMode;
     /**
-     * Optional per-session physical storage shape override ("sparse" |
-     * "segmented"). Empty (default) = inherit the cache-level
-     * `videoChunking.defaultStorageMode`. `"segmented"` stores the video as
-     * fixed-size segment files so chunk eviction reclaims real disk; `"sparse"`
-     * keeps the single-file shape (chunk eviction is index-only). Mirrors the
-     * web `StreamOptions.videoStorageMode`.
+     * Per-session override of how the bytes are laid out. `std::nullopt`
+     * (default) inherits `MediaCacheConfig::videoStorageMode`. Must be decided
+     * before the first range write — there is no migration of existing bytes.
      */
-    std::string videoStorageMode;
+    std::optional<VideoShape> videoStorageMode;
+    /**
+     * Per-session chunk unit in bytes. `0` (default) inherits
+     * `MediaCacheConfig::chunkSizeBytes`. Like the storage shape, frozen for
+     * the key once its first bytes land.
+     */
+    int64_t chunkSizeBytes = 0;
     /**
      * Per-session initial head-prefetch, mirroring web `cache.stream()`'s
      * `prefetchHead()`: warmed automatically at session creation. `0` = unset →

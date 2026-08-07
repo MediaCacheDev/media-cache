@@ -1154,7 +1154,7 @@ async function tryServeStaleOnError(
  */
 function isCoverageBackedEntry(entry: CacheEntry): boolean {
   if (entry.chunks && Object.keys(entry.chunks).length > 0) return true;
-  if (entry.evictionGranularity) return true;
+  if (entry.videoEvictionMode) return true;
   const t = entry.chunkType;
   return t === "hls" || t === "dash" || t === "progressive" || t === "composite";
 }

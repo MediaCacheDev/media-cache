@@ -1,4 +1,10 @@
-import type { CacheStrategy, Priority, PutData, SignedUrlResolver } from "../types.js";
+import type {
+  CacheStrategy,
+  Priority,
+  PutData,
+  SignedUrlResolver,
+  VideoShape,
+} from "../types.js";
 
 /** Options for a backend get() call. */
 export interface BackendGetOptions {
@@ -213,8 +219,8 @@ export interface BackendVideoMemberStoreConfig {
   keyTtl?: number;
   headers?: Record<string, string>;
   includeQueryString?: boolean;
-  storageMode?: "sparse" | "segmented";
-  segmentSize?: number;
+  videoEvictionMode?: VideoShape;
+  chunkSizeBytes?: number;
   format?: "hls" | "dash";
   resolveSignedUrl?: SignedUrlResolver;
 }

@@ -266,29 +266,48 @@ TEST(ConfigJson, IdleDecay) {
     EXPECT_DOUBLE_EQ(cfg.idleCacheDecay.sweepIntervalHours, 8.0);
 }
 
-// ── Video chunking / prefetch ───────────────────────────────────────────────
+// ── Video shape / prefetch ──────────────────────────────────────────────────
 
-TEST(ConfigJson, VideoChunking) {
+TEST(ConfigJson, VideoShape) {
     MediaCacheConfig cfg;
     ASSERT_TRUE(parseMediaCacheConfigJson(
-        R"({"videoChunkingEnabled":true,"videoChunkSizeBytes":1048576,
-            "videoChunkDefaultEvictionGranularity":"video",
-            "videoDefaultStorageMode":"segmented","videoSegmentSizeBytes":524288})",
+        R"({"videoStorageMode":"chunk","videoEvictionMode":"chunk",
+            "chunkSizeBytes":1048576})",
         cfg, nullptr));
-    EXPECT_TRUE(cfg.videoChunking.enabled);
-    EXPECT_EQ(cfg.videoChunking.chunkSizeBytes, 1048576);
-    EXPECT_EQ(cfg.videoChunking.defaultEvictionGranularity, "video");
-    EXPECT_EQ(cfg.videoChunking.defaultStorageMode, "segmented");
-    EXPECT_EQ(cfg.videoChunking.segmentSizeBytes, 524288);
+    EXPECT_EQ(cfg.videoStorageMode, VideoShape::Chunk);
+    EXPECT_EQ(cfg.videoEvictionMode, VideoShape::Chunk);
+    EXPECT_EQ(cfg.chunkSizeBytes, 1048576);
 }
 
-TEST(ConfigJson, VideoStorageModeAppliesWithoutChunkingFlag) {
-    // videoDefaultStorageMode / segmentSizeBytes are read unconditionally
-    // (mirrors the bridges: the second block is outside the enabled guard).
+TEST(ConfigJson, VideoShapeWholeIsExpressible) {
+    // The old transport could only ever say "on", so `whole` was unreachable
+    // through JSON no matter what the caller configured.
+    MediaCacheConfig cfg;
+    cfg.videoStorageMode = VideoShape::Chunk;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"videoStorageMode":"whole","videoEvictionMode":"whole"})", cfg, nullptr));
+    EXPECT_EQ(cfg.videoStorageMode, VideoShape::Whole);
+    EXPECT_EQ(cfg.videoEvictionMode, VideoShape::Whole);
+}
+
+TEST(ConfigJson, VideoShapeAbsentKeysLeaveConfigUntouched) {
+    // A partial overlay must not un-choose what an earlier layer chose.
+    MediaCacheConfig cfg;
+    cfg.videoStorageMode = VideoShape::Chunk;
+    cfg.videoEvictionMode = VideoShape::Chunk;
+    cfg.chunkSizeBytes = 4096;
+    ASSERT_TRUE(parseMediaCacheConfigJson(R"({"maxSizeBytes":1024})", cfg, nullptr));
+    EXPECT_EQ(cfg.videoStorageMode, VideoShape::Chunk);
+    EXPECT_EQ(cfg.videoEvictionMode, VideoShape::Chunk);
+    EXPECT_EQ(cfg.chunkSizeBytes, 4096);
+}
+
+TEST(ConfigJson, VideoShapeUnknownWordIsIgnored) {
     MediaCacheConfig cfg;
     ASSERT_TRUE(parseMediaCacheConfigJson(
-        R"({"videoDefaultStorageMode":"segmented"})", cfg, nullptr));
-    EXPECT_EQ(cfg.videoChunking.defaultStorageMode, "segmented");
+        R"({"videoStorageMode":"segmented","videoEvictionMode":"video"})", cfg, nullptr));
+    EXPECT_FALSE(cfg.videoStorageMode.has_value());
+    EXPECT_FALSE(cfg.videoEvictionMode.has_value());
 }
 
 TEST(ConfigJson, VideoPrefetch) {

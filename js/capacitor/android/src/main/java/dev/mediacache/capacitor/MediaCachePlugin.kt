@@ -49,12 +49,12 @@ import dev.mediacache.ProactiveSweepConfig
 import dev.mediacache.PutOptions
 import dev.mediacache.RetryConfig
 import dev.mediacache.SecondsRange
-import dev.mediacache.VideoChunkingConfig
 import dev.mediacache.VideoDownloadMode
 import dev.mediacache.VideoMemberDataSourceFactory
 import dev.mediacache.VideoMemberStore
 import dev.mediacache.VideoMemberStoreConfig
 import dev.mediacache.VideoPrefetchConfig
+import dev.mediacache.VideoShape
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -328,14 +328,13 @@ class MediaCachePlugin : Plugin() {
             sweepIntervalHours = idleDecayObj?.optDouble("sweepIntervalHours", 12.0) ?: 12.0,
         )
 
-        val chunkingObj = config.optJSONObject("videoChunking")
-        val videoChunking = VideoChunkingConfig(
-            enabled = chunkingObj?.optBoolean("enabled", false) ?: false,
-            chunkSizeBytes = chunkingObj?.optLong("chunkSizeBytes", 2L * 1024 * 1024) ?: (2L * 1024 * 1024),
-            defaultEvictionGranularity = chunkingObj?.optString("defaultEvictionGranularity", "video") ?: "video",
-            defaultStorageMode = chunkingObj?.optString("videoStorageMode", "sparse")?.ifEmpty { "sparse" } ?: "sparse",
-            segmentSizeBytes = chunkingObj?.optLong("segmentSizeBytes", 0L) ?: 0L,
-        )
+        // A shape the caller did not choose stays null: only an explicit
+        // `whole` refuses a chunk-eviction request rather than promoting
+        // storage to satisfy it, so defaulting here would turn every cache into
+        // a choice.
+        val videoStorageMode = VideoShape.fromWire(config.optString("videoStorageMode", ""))
+        val videoEvictionMode = VideoShape.fromWire(config.optString("videoEvictionMode", ""))
+        val chunkSizeBytes = config.optLong("chunkSizeBytes", 4L * 1024 * 1024)
 
         val prefetchObj = config.optJSONObject("videoPrefetch")
         val videoPrefetch = VideoPrefetchConfig(
@@ -462,7 +461,9 @@ class MediaCachePlugin : Plugin() {
             evictionPolicy = evictionPolicy,
             proactiveSweep = proactiveSweep,
             idleCacheDecay = idleCacheDecay,
-            videoChunking = videoChunking,
+            videoStorageMode = videoStorageMode,
+            videoEvictionMode = videoEvictionMode,
+            chunkSizeBytes = chunkSizeBytes,
             videoPrefetch = videoPrefetch,
             includeQueryString = config.optBoolean("includeQueryString", true),
             // JS layer normalizes staleIfError to a number (-1 unlimited / 0 never / >0 s).
@@ -727,8 +728,8 @@ class MediaCachePlugin : Plugin() {
                 headers = headersMap,
                 includeQueryString = cfg.optBoolean("includeQueryString", true),
                 cacheKey = if (cfg.has("cacheKey")) cfg.getString("cacheKey") else null,
-                storageMode = if (cfg.has("storageMode")) cfg.getString("storageMode") else null,
-                segmentSize = cfg.optLong("segmentSize", 0L),
+                videoEvictionMode = VideoShape.fromWire(cfg.optString("videoEvictionMode", "")),
+                chunkSizeBytes = cfg.optLong("chunkSizeBytes", 0L),
                 format = if (cfg.has("format")) cfg.getString("format") else null,
                 ttl = if (cfg.has("ttl")) cfg.optLong("ttl") else null,
                 tags = cfg.optJSONArray("tags")?.let { arr ->
@@ -1164,13 +1165,13 @@ class MediaCachePlugin : Plugin() {
     }
 
     @PluginMethod
-    fun setEvictionGranularity(call: PluginCall) {
+    fun setVideoEvictionMode(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val key = call.getString("key") ?: return call.reject("key required")
-        val granularity = call.getString("granularity") ?: return call.reject("granularity required")
-        cache.setEvictionGranularity(key, granularity)
-        call.resolve()
+        val mode = VideoShape.fromWire(call.getString("mode"))
+            ?: return call.reject("mode ('whole' | 'chunk') required")
+        call.resolve(JSObject().put("value", cache.setVideoEvictionMode(key, mode)))
     }
 
     @PluginMethod
@@ -1486,7 +1487,7 @@ class MediaCachePlugin : Plugin() {
         // Single streaming option bundle (StreamingSessionOptions): the `get()`
         // request shape plus the streaming-only fields (downloadMode,
         // prefetchBytes/prefetchSeconds, fetchAheadSeconds, videoStorageMode,
-        // evictionGranularity).
+        // videoEvictionMode, chunkSizeBytes).
         val opts = call.getObject("options")
         val downloadMode = mapDownloadMode(
             opts?.optString("downloadMode", "progressive")?.ifEmpty { "progressive" } ?: "progressive"
@@ -1530,10 +1531,11 @@ class MediaCachePlugin : Plugin() {
                 mapPriority(opts.optString("priority", "normal")).value,
                 /* credentials */ null,
                 /* version */ null,
-                opts.optString("evictionGranularity", "").ifEmpty { null },
+                VideoShape.fromWire(opts.optString("videoEvictionMode", ""))?.wireValue,
                 opts.optLong("prefetchBytes", 0L),
                 opts.optLong("prefetchSeconds", 0L),
-                if (opts.has("videoStorageMode")) opts.optString("videoStorageMode", "").ifEmpty { null } else null,
+                VideoShape.fromWire(opts.optString("videoStorageMode", ""))?.wireValue,
+                opts.optLong("chunkSizeBytes", 0L),
                 opts.optLong("fetchAheadSeconds", 0L)
             )
         }
@@ -1591,10 +1593,11 @@ class MediaCachePlugin : Plugin() {
             mapPriority(opts.optString("priority", "normal")).value,
             /* credentials */ null,
             /* version */ null,
-            opts.optString("evictionGranularity", "").ifEmpty { null },
+            VideoShape.fromWire(opts.optString("videoEvictionMode", ""))?.wireValue,
             opts.optLong("prefetchBytes", 0L),
             opts.optLong("prefetchSeconds", 0L),
-            if (opts.has("videoStorageMode")) opts.optString("videoStorageMode", "").ifEmpty { null } else null,
+            VideoShape.fromWire(opts.optString("videoStorageMode", ""))?.wireValue,
+            opts.optLong("chunkSizeBytes", 0L),
             opts.optLong("fetchAheadSeconds", 0L),
             prefetchBitrate.preference,
             prefetchBitrate.maxBitrate
@@ -1663,9 +1666,10 @@ class MediaCachePlugin : Plugin() {
         val localSrc = call.getString("localSrc")
         // Streaming tier only: the single StreamingSessionOptions bundle carries
         // the `get()` request shape plus the streaming-only fields (downloadMode,
-        // prefetch*, fetchAheadSeconds, videoStorageMode, evictionGranularity) and
-        // makes the streamed video a first-class cache entry. Signed-URL resolvers
-        // can't cross the bridge — resolve in JS and pass the resolved `url`.
+        // prefetch*, fetchAheadSeconds, videoStorageMode, videoEvictionMode,
+        // chunkSizeBytes) and makes the streamed video a first-class cache entry.
+        // Signed-URL resolvers can't cross the bridge — resolve in JS and pass
+        // the resolved `url`.
         val opts = if (isDownload) null else call.getObject("options")
         val strategy = mapDownloadMode(
             opts?.optString("downloadMode", "progressive")?.ifEmpty { "progressive" } ?: "progressive"
@@ -1676,12 +1680,12 @@ class MediaCachePlugin : Plugin() {
                 prefetchBytes = it.optLong("prefetchBytes", 0L),
                 prefetchSeconds = it.optLong("prefetchSeconds", 0L),
                 fetchAheadSeconds = it.optLong("fetchAheadSeconds", 0L),
-                videoStorageMode = if (it.has("videoStorageMode")) it.optString("videoStorageMode", "").ifEmpty { null } else null,
-                evictionGranularity = it.optString("evictionGranularity", "").ifEmpty { null },
+                videoStorageMode = VideoShape.fromWire(it.optString("videoStorageMode", "")),
+                videoEvictionMode = VideoShape.fromWire(it.optString("videoEvictionMode", "")),
+                chunkSizeBytes = it.optLong("chunkSizeBytes", 0L),
                 bitrate = if (it.has("bitrate")) it.optString("bitrate", "").ifEmpty { null } else null
             )
         }
-        val evictionGranularity = opts?.optString("evictionGranularity", "")?.ifEmpty { null }
         val cacheStrategy = mapStrategy(opts?.optString("strategy", "cache-first") ?: "cache-first")
         // Resolve the cache key exactly as get()/put() do: an explicit
         // `options.cacheKey` wins, otherwise the URL is the key (with the
@@ -1751,8 +1755,7 @@ class MediaCachePlugin : Plugin() {
                     }
             } else {
                 val factory = MediaCacheDataSourceFactory(
-                    cache.getNativePtr(), strategy, cacheStrategy, streamOptions,
-                    evictionGranularity, cacheKey)
+                    cache.getNativePtr(), strategy, cacheStrategy, streamOptions, cacheKey)
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
                     .applyBitrate(context, streamOptions?.bitrate)
@@ -2124,7 +2127,7 @@ class MediaCachePlugin : Plugin() {
         obj.put("chunkIndex", e.chunkIndex)
         obj.put("chunkCount", e.chunkCount)
         obj.put("cachedChunkCount", e.cachedChunkCount)
-        if (e.evictionGranularity != null) obj.put("evictionGranularity", e.evictionGranularity)
+        e.videoEvictionMode?.let { obj.put("videoEvictionMode", it.wireValue) }
         if (e.filename != null) obj.put("filename", e.filename)
         // ── requestDefaults envelope ──────────────────────────────────
         // Mirrors the wire shape emitted by the React Native bridge

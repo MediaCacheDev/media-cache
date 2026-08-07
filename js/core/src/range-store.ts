@@ -71,35 +71,15 @@ export interface RangeStoreConfig {
    * this setting.
    */
   mode?: VideoStorageMode;
+  /**
+   * Whether `mode` came from a caller's explicit `videoStorageMode` rather
+   * than a default. Only affects whether a capability downgrade is worth
+   * warning about: refusing something that was asked for deserves a line in
+   * the console, quietly adapting something nobody chose does not.
+   */
+  modeExplicit?: boolean;
   /** Fixed segment size for `"segmented"` mode. Default {@link DEFAULT_SEGMENT_SIZE}. */
   segmentSize?: number;
-}
-
-/**
- * Resolve the effective eviction granularity for a storage mode.
- *
- * - `chunked` / `segmented` accept `"chunk"` or `"video"` (default `"chunk"`).
- * - `sparse` can only evict the whole file, so a `"chunk"` request is
- *   soft-ignored (→ `"video"`) with a one-line warning — never a hard fail.
- */
-export function resolveEvictionGranularity(
-  mode: VideoStorageMode,
-  requested?: "chunk" | "video",
-  log: Log = silentLog
-): "chunk" | "video" {
-  if (mode === "sparse") {
-    if (requested === "chunk") {
-      log.warn("config.option_downgraded", {
-        field: "evictionGranularity",
-        reason: "sparse-has-no-per-range-delete",
-        message:
-          'evictionGranularity "chunk" needs per-range deletes, which videoStorageMode "sparse" ' +
-          '(one growable file) cannot do — evicting whole videos instead.',
-      });
-    }
-    return "video";
-  }
-  return requested ?? "chunk";
 }
 
 /**
@@ -134,13 +114,16 @@ export class RangeStore {
     // `chunked` rather than failing at the first write. The manifest then
     // records `chunked`, keeping reads (and the off-thread SW) consistent.
     if (mode === "sparse" && !storage.writeAt) {
-      this.log.warn("config.option_downgraded", {
-        field: "videoStorageMode",
-        reason: "adapter-has-no-writeAt",
-        message:
-          'videoStorageMode "sparse" needs a random-access adapter (writeAt(), e.g. OPFS); ' +
-          'this one has none — writing in "chunked" mode instead.',
-      });
+      if (config.modeExplicit) {
+        this.log.warn("config.option_downgraded", {
+          field: "videoStorageMode",
+          reason: "adapter-has-no-writeAt",
+          message:
+            'videoStorageMode "whole" stores the video as one growable file, which needs a ' +
+            "random-access adapter (writeAt(), e.g. OPFS); this one has none, so the bytes " +
+            "are stored in chunks instead.",
+        });
+      }
       mode = "chunked";
     }
     this.mode = mode;

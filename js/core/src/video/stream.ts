@@ -23,7 +23,12 @@ import type {
   VideoStorageMode,
 } from "../types.js";
 import { CacheEventEmitter } from "../event-emitter.js";
-import { RangeStore, resolveEvictionGranularity } from "../range-store.js";
+import { RangeStore } from "../range-store.js";
+import {
+  physicalStorageMode,
+  resolveVideoShape,
+  warnIfEvictionDowngraded,
+} from "../video-shape.js";
 import { resolveRetryOptions } from "../retry.js";
 import { TeeBuffer } from "../tee-buffer.js";
 import { resolveCacheKey } from "../cache-key.js";
@@ -89,15 +94,16 @@ export function createStream(
   // For URL-less streams there is no real URL; fall back to the synthetic src.
   const logicalUrl = url ?? handleSrc;
 
-  const mode: VideoStorageMode =
-    options.videoStorageMode ?? cache._config?.videoStorageMode ?? "chunked";
   // A session is long-lived, so a per-call level here traces one video for its
   // whole life rather than one request.
   const cacheLog = logOf(cache);
   const log = (options.logLevel === undefined ? cacheLog : cacheLog.at(options.logLevel)).child({
     cacheKey: key,
   });
-  const granularity = resolveEvictionGranularity(mode, options.evictionGranularity, log);
+  const shape = resolveVideoShape(cache._config, options);
+  warnIfEvictionDowngraded(shape, log);
+  const storage = cache._config?.storage ?? cache._storage;
+  const mode: VideoStorageMode = physicalStorageMode(shape.storage, !!storage.writeAt);
 
   const fetcher = options.fetcher ?? cache._fetcher;
   const strategy = options.strategy ?? cache.defaultStrategy;
@@ -107,7 +113,11 @@ export function createStream(
 
   // Register the streamed resource as a first-class parent cache entry so it
   // obeys the same TTL / tags / pinned / eviction rules as a get() entry.
-  cache._registerStream(key, logicalUrl, { ...options, evictionGranularity: granularity });
+  cache._registerStream(key, logicalUrl, {
+    ...options,
+    videoEvictionMode: shape.eviction,
+    videoStorageMode: shape.storage,
+  });
 
   const tee = new TeeBuffer({ defaultCapacity: 2 * 1024 * 1024 });
   // Write through the cache's namespaced storage (config.storage), NOT the raw
@@ -115,9 +125,10 @@ export function createStream(
   // keys, so raw-key writes would be invisible to the size budget and
   // undeletable by chunk eviction. The SW discovers the `${ns}::` prefix from
   // the on-disk manifest (see sw/handler.ts), so serve-and-fill still works.
-  const rangeStore = new RangeStore(cache._config?.storage ?? cache._storage, tee, {
+  const rangeStore = new RangeStore(storage, tee, {
     mode,
-    segmentSize: options.segmentSize,
+    modeExplicit: shape.storageExplicit,
+    segmentSize: shape.chunkSizeBytes,
   });
 
   // ── Handle-level event surface ──
@@ -416,7 +427,7 @@ export function createStream(
       downloadMode: options.downloadMode,
       pauseOnPause: options.pauseOnPause,
       videoStorageMode: mode,
-      segmentSize: options.segmentSize,
+      segmentSize: shape.chunkSizeBytes,
     });
     // Forward MSE session events onto the handle so `stream.on(...)` keeps
     // working through playback (the payloads are structurally identical).
@@ -484,7 +495,7 @@ export function createStream(
     key,
     src: handleSrc,
     serviceWorker: cache.isServiceWorkerControlled,
-    storageMode: rangeStore.effectiveMode,
+    videoStorageMode: rangeStore.effectiveMode === "sparse" ? "whole" : "chunk",
     get totalSize() {
       return session.totalSize;
     },

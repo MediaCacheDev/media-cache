@@ -147,10 +147,13 @@ class CacheSweepWorkerConfigTest {
     }
 
     @Test
-    fun `video chunking config defaults`() {
-        val config = VideoChunkingConfig()
-        assertFalse(config.enabled)
-        assertEquals(2L * 1024 * 1024, config.chunkSizeBytes)
-        assertEquals("video", config.defaultEvictionGranularity)
+    fun `video shape defaults leave both knobs unset`() {
+        val config = CacheConfig(basePath = "/tmp/mc")
+        // Unset, not `WHOLE`: the core has to tell "the caller didn't choose"
+        // from an explicit whole, because only the latter refuses a chunk
+        // eviction request instead of promoting storage to satisfy it.
+        assertNull(config.videoStorageMode)
+        assertNull(config.videoEvictionMode)
+        assertEquals(4L * 1024 * 1024, config.chunkSizeBytes)
     }
 }

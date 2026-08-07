@@ -50,9 +50,9 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             // Full streaming option bundle: makes the streamed video a
             // first-class cache entry (ttl/tags/headers/priority/retry/
             // resolveSignedUrl/pinned via `request`) and applies the
-            // streaming-only knobs (downloadMode/prefetch/fetchAhead/
-            // videoStorageMode/evictionGranularity). The bundle's downloadMode
-            // and request.strategy win over the positional args.
+            // streaming-only knobs (downloadMode/prefetch/fetchAhead/the video
+            // shape). The bundle's downloadMode and request.strategy win over
+            // the positional args.
             self.downloadMode = options.downloadMode
             self.cacheStrategy = options.request.strategy
             let cPrefetch: Int32 = (options.downloadMode == .full) ? 1 : 0
@@ -60,7 +60,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             self.session = cache.nativeWrapper.createSession(
                 withKey: key, url: originalURL.absoluteString,
                 downloadMode: cPrefetch, cacheStrategy: mcOpts.strategy,
-                options: mcOpts, evictionGranularity: options.evictionGranularity)
+                options: mcOpts)
         } else {
             self.downloadMode = downloadMode
             self.cacheStrategy = cacheStrategy

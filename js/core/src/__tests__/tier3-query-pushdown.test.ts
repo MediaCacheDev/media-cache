@@ -285,7 +285,7 @@ describe("tier-3 pushdown — fallbacks", () => {
   it("chunk-granularity parent present → adapter never queried", async () => {
     const { adapter, metadata, manager } = setup(["a", "b", "c"], {
       entryOverrides: (k) =>
-        k === "c" ? { evictionGranularity: "chunk", chunks: {} } : {},
+        k === "c" ? { videoEvictionMode: "chunk", chunks: {} } : {},
     });
 
     await manager.enforceSizeLimit();

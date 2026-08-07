@@ -403,23 +403,28 @@ data class StoragePressureConfig(
     val cooldownMs: Long = 60_000,
 )
 
-data class VideoChunkingConfig(
-    val enabled: Boolean = false,
-    val chunkSizeBytes: Long = 2L * 1024 * 1024,
-    val defaultEvictionGranularity: String = "video",
-    /**
-     * Cache-level default physical storage shape for single-source video:
-     * `"sparse"` (default — one file, chunk eviction is index-only) or
-     * `"segmented"` (fixed-size segment files, chunk eviction reclaims real
-     * disk per segment). Per-session [StreamingSessionOptions.videoStorageMode] wins.
-     */
-    val defaultStorageMode: String = "sparse",
-    /**
-     * Segment-file size for `"segmented"` storage; `0` = use [chunkSizeBytes]
-     * (one segment file per eviction chunk).
-     */
-    val segmentSizeBytes: Long = 0L,
-)
+/**
+ * The unit a video is stored in and reclaimed by. Used for both
+ * [CacheConfig.videoStorageMode] and [CacheConfig.videoEvictionMode], at cache
+ * level and per item.
+ */
+enum class VideoShape(val wireValue: String) {
+    /** One growable file; the video is a single eviction candidate. */
+    WHOLE("whole"),
+    /** Fixed-size pieces; each piece is separately reclaimable. */
+    CHUNK("chunk");
+
+    companion object {
+        // @JvmStatic: the Flutter video-player plugin resolves this from Java,
+        // where a plain companion function is only reachable via `.Companion`.
+        @JvmStatic
+        fun fromWire(value: String?): VideoShape? = when (value) {
+            "whole" -> WHOLE
+            "chunk" -> CHUNK
+            else -> null
+        }
+    }
+}
 
 data class CacheConfig(
     val basePath: String,
@@ -548,7 +553,34 @@ data class CacheConfig(
      * launch and delete nothing; see [SyncConfig].
      */
     val sync: SyncConfig = SyncConfig(),
-    val videoChunking: VideoChunkingConfig = VideoChunkingConfig(),
+    /**
+     * How a streamed video's bytes are laid out. `null` (default) means "not
+     * specified", which resolves to [VideoShape.WHOLE] — one growable file —
+     * except where asking for chunk eviction promotes it (see
+     * [videoEvictionMode]).
+     *
+     * Ignored for HLS/DASH: adaptive segments are already separate objects at
+     * manifest sizes, so adaptive parents are always chunk-stored.
+     */
+    val videoStorageMode: VideoShape? = null,
+    /**
+     * What unit eviction reclaims from a video. `null` (default) resolves to
+     * [VideoShape.WHOLE] — the whole video is one eviction candidate.
+     * [VideoShape.CHUNK] makes individual chunks candidates, and is what turns
+     * on the per-write chunk bookkeeping, so it costs nothing unless asked for.
+     *
+     * Asking for chunk eviction without naming a storage mode promotes storage
+     * to chunk as well, since whole files have nothing to reclaim piecewise.
+     * Asking for it against an explicit [VideoShape.WHOLE] storage is refused
+     * with a warning and falls back to whole eviction.
+     */
+    val videoEvictionMode: VideoShape? = null,
+    /**
+     * The chunk unit in bytes: the segment-file size for chunk storage, and the
+     * granularity at which chunk eviction reclaims. Progressive video only —
+     * adaptive segment sizes come from the manifest.
+     */
+    val chunkSizeBytes: Long = 4L * 1024 * 1024,
     /**
      * Cache-level default streaming behaviour for video sessions. A per-session
      * [StreamingSessionOptions] override always wins; these apply when the
@@ -853,10 +885,15 @@ data class StreamingSessionOptions @JvmOverloads constructor(
      * default (10s). Mirrors web `StreamOptions.fetchAheadSeconds`.
      */
     val fetchAheadSeconds: Long = 0L,
-    /** Physical storage shape override ("sparse" | "segmented"). `null` = inherit. */
-    val videoStorageMode: String? = null,
-    /** Per-call eviction granularity ("chunk" | "video"). `null` = inherit. */
-    val evictionGranularity: String? = null,
+    /**
+     * Per-session overrides of the cache-level video shape. `null` inherits.
+     * See [CacheConfig.videoStorageMode] / [CacheConfig.videoEvictionMode] for
+     * how the two reconcile.
+     */
+    val videoStorageMode: VideoShape? = null,
+    val videoEvictionMode: VideoShape? = null,
+    /** Per-session chunk unit in bytes. `0` = inherit the cache-level value. */
+    val chunkSizeBytes: Long = 0L,
     /**
      * Rendition / bitrate selection for adaptive (HLS/DASH) sources — caps
      * player ABR (`DefaultTrackSelector.setMaxVideoBitrate`). `null`/`"highest"`/
@@ -874,8 +911,8 @@ data class StreamingSessionOptions @JvmOverloads constructor(
          * Parse the JSON option bundle the forked video player / RN view manager
          * serializes into a [StreamingSessionOptions]. The per-request subset is
          * delegated to [GetOptions.fromJsonString]; streaming-only keys
-         * (prefetchBytes/prefetchSeconds/fetchAheadSeconds/videoStorageMode/
-         * evictionGranularity) are read here.
+         * (prefetchBytes/prefetchSeconds/fetchAheadSeconds and the video shape)
+         * are read here.
          */
         @JvmStatic
         fun fromJsonString(json: String?): StreamingSessionOptions? {
@@ -889,8 +926,9 @@ data class StreamingSessionOptions @JvmOverloads constructor(
                     prefetchSeconds = o.optLong("prefetchSeconds", 0L),
                     fetchAheadSeconds = o.optLong("fetchAheadSeconds", 0L),
                     bitrate = if (o.has("bitrate")) o.optString("bitrate", "").ifEmpty { null } else null,
-                    videoStorageMode = if (o.has("videoStorageMode")) o.optString("videoStorageMode", "").ifEmpty { null } else null,
-                    evictionGranularity = if (o.has("evictionGranularity")) o.optString("evictionGranularity", "").ifEmpty { null } else null,
+                    videoStorageMode = VideoShape.fromWire(o.optString("videoStorageMode", "")),
+                    videoEvictionMode = VideoShape.fromWire(o.optString("videoEvictionMode", "")),
+                    chunkSizeBytes = o.optLong("chunkSizeBytes", 0L),
                 )
             } catch (e: Exception) {
                 StreamingSessionOptions(request = req)
@@ -954,7 +992,8 @@ data class CacheEntry(
     val chunkIndex: Long = -1,
     val chunkCount: Int = 0,
     val cachedChunkCount: Int = 0,
-    val evictionGranularity: String? = null,
+    /** What unit this entry evicts by, once resolved. `null` for non-video entries. */
+    val videoEvictionMode: VideoShape? = null,
     val filename: String? = null,
     val requestDefaults: RequestDefaults = RequestDefaults(),
 )
@@ -1485,7 +1524,7 @@ class MediaCache private constructor(nativePtr: Long) {
         checkNotDestroyed()
         return MediaCacheDataSourceFactory(
             nativePtr, downloadMode, strategy,
-            options, options?.evictionGranularity, cacheKey
+            options, cacheKey
         ).also { it.log = log }
     }
 
@@ -1699,10 +1738,11 @@ class MediaCache private constructor(nativePtr: Long) {
             req.priority.value,
             /* credentials */ null,
             /* version */ null,
-            options.evictionGranularity,
+            options.videoEvictionMode?.wireValue,
             options.prefetchBytes,
             options.prefetchSeconds,
-            options.videoStorageMode,
+            options.videoStorageMode?.wireValue,
+            options.chunkSizeBytes,
             options.fetchAheadSeconds,
             bitrate.preference,
             bitrate.maxBitrate
@@ -1893,9 +1933,17 @@ class MediaCache private constructor(nativePtr: Long) {
         NativeBridge.unpin(nativePtr, key)
     }
 
-    fun setEvictionGranularity(key: String, granularity: String) {
+    /**
+     * Change what unit an existing video evicts by.
+     *
+     * Returns `false` when the entry cannot honour it: a video stored as one
+     * whole file has no chunks to reclaim, so [VideoShape.CHUNK] eviction is
+     * refused rather than silently recorded and never acted on. Decide the
+     * shape at stream time if you need chunk eviction.
+     */
+    fun setVideoEvictionMode(key: String, mode: VideoShape): Boolean {
         checkNotDestroyed()
-        NativeBridge.setEvictionGranularity(nativePtr, key, granularity)
+        return NativeBridge.setVideoEvictionMode(nativePtr, key, mode.wireValue)
     }
 
     fun listChunks(key: String): List<CacheEntry> {
@@ -2406,8 +2454,8 @@ class MediaCache private constructor(nativePtr: Long) {
             config.headers.values.toTypedArray(),
             if (config.includeQueryString) 1 else 0,
             config.cacheKey,
-            config.storageMode,
-            config.segmentSize,
+            config.videoEvictionMode?.wireValue,
+            config.chunkSizeBytes,
             config.format,
             config.ttl ?: -1L,
             config.tags.toTypedArray(),
@@ -2543,7 +2591,7 @@ class MediaCache private constructor(nativePtr: Long) {
             chunkIndex = obj.optLong("chunkIndex", -1),
             chunkCount = obj.optInt("chunkCount", 0),
             cachedChunkCount = obj.optInt("cachedChunkCount", 0),
-            evictionGranularity = obj.optString("evictionGranularity", "").let { if (it.isEmpty()) null else it },
+            videoEvictionMode = VideoShape.fromWire(obj.optString("videoEvictionMode", "")),
             filename = obj.optString("filename", "").let { if (it.isEmpty()) null else it },
             requestDefaults = parseRequestDefaults(obj)
         )
@@ -2614,6 +2662,23 @@ class MediaCache private constructor(nativePtr: Long) {
             threshold = config.logLevel,
             redactUrls = config.redactUrls,
         )
+
+        /**
+         * Write the cache-level video shape into the config JSON the C++ parser
+         * reads.
+         *
+         * Only a shape the caller actually chose is emitted. The core has to
+         * tell "unset" from an explicit [VideoShape.WHOLE], because only the
+         * latter refuses a chunk-eviction request rather than promoting storage
+         * to satisfy it — so a key that were always present would silently turn
+         * every default cache into an explicit choice.
+         */
+        @JvmStatic
+        internal fun putVideoShape(json: JSONObject, config: CacheConfig) {
+            config.videoStorageMode?.let { json.put("videoStorageMode", it.wireValue) }
+            config.videoEvictionMode?.let { json.put("videoEvictionMode", it.wireValue) }
+            json.put("chunkSizeBytes", config.chunkSizeBytes)
+        }
 
         private fun initNative(config: CacheConfig): Long {
             val log = logFor(config)
@@ -2690,14 +2755,7 @@ class MediaCache private constructor(nativePtr: Long) {
                         put("cooldownMs", config.storagePressure.cooldownMs)
                     })
                 }
-                if (config.videoChunking.enabled) {
-                    put("videoChunkingEnabled", true)
-                    put("videoChunkSizeBytes", config.videoChunking.chunkSizeBytes)
-                    put("videoChunkDefaultEvictionGranularity",
-                        config.videoChunking.defaultEvictionGranularity)
-                }
-                put("videoDefaultStorageMode", config.videoChunking.defaultStorageMode)
-                put("videoSegmentSizeBytes", config.videoChunking.segmentSizeBytes)
+                putVideoShape(this, config)
                 put("videoPrefetchBytes", config.videoPrefetch.prefetchBytes)
                 put("videoPrefetchSeconds", config.videoPrefetch.prefetchSeconds)
                 put("videoFetchAheadSeconds", config.videoPrefetch.fetchAheadSeconds)
@@ -2796,8 +2854,8 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.headers.values.toTypedArray(),
                 if (config.includeQueryString) 1 else 0,
                 config.cacheKey,
-                config.storageMode,
-                config.segmentSize,
+                config.videoEvictionMode?.wireValue,
+                config.chunkSizeBytes,
                 config.format,
                 config.ttl ?: -1L,
                 config.tags.toTypedArray(),
@@ -2910,9 +2968,14 @@ data class VideoMemberStoreConfig(
      * still used for fetches + member ids. Mirrors `GetOptions.cacheKey`.
      */
     val cacheKey: String? = null,
-    /** "sparse" (default) | "segmented". */
-    val storageMode: String? = null,
-    val segmentSize: Long = 0,
+    /**
+     * Adaptive members are always chunk-stored — the manifest has already split
+     * them into separate objects — so only the eviction unit is a choice here.
+     * `null` inherits the cache-level [CacheConfig.videoEvictionMode].
+     */
+    val videoEvictionMode: VideoShape? = null,
+    /** `0` inherits the cache-level [CacheConfig.chunkSizeBytes]. */
+    val chunkSizeBytes: Long = 0,
     /** "hls" | "dash" | null (informational). */
     val format: String? = null,
     val resolveSignedUrl: SignedUrlResolver? = null,

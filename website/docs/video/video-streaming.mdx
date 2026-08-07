@@ -88,8 +88,10 @@ await handle.prefetched;        // initial head-warm finished (runs in backgroun
 - **Transport + robustness** — `play()` / `pause()` / `seek()` plus stall
   detection and seek recovery are available on the handle for both MSE and SW
   paths (robustness logic only engages where MSE needs it).
-- **Storage modes** — `chunked`, `segmented`, or `sparse` (`sparse` requires a
-  random-access adapter such as OPFS; it degrades to `chunked` elsewhere).
+- **Video shape** — `videoStorageMode` / `videoEvictionMode` (`"whole"` or
+  `"chunk"`) plus `chunkSizeBytes`. `"whole"` needs a random-access adapter such
+  as OPFS; elsewhere it is stored in pieces regardless. See
+  [Chunk-Level Video Eviction](/video/chunk-level-video-eviction).
 - **Custom cache keys + signed URLs** — stream by a stable key that is decoupled
   from a volatile/signed URL on **both** paths (`cache.stream({ cacheKey,
   resolveSignedUrl })`), including SW-side resolver tiers and an opt-in
@@ -507,9 +509,9 @@ function VideoPlayer() {
         // Streaming tier now takes the same get()-style options as <CachedVideo>:
         // ttl / tags / headers / priority / retry / pinned / strategy make the
         // streamed video a first-class cache entry (signed-URL resolution runs in
-        // JS — pass the resolved url). evictionGranularity: "chunk" | "video".
+        // JS — pass the resolved url). videoEvictionMode: "whole" | "chunk".
         options: { ttl: 3600, tags: ["feed"], headers: { Authorization: "Bearer …" } },
-        evictionGranularity: "chunk",
+        videoEvictionMode: "chunk",
       }}
       controls
       resizeMode="contain"
@@ -549,7 +551,7 @@ const session = await cache.createStreamingSession("video-key", videoUrl);
 // …or with the full StreamingSessionOptions bundle. It extends GetOptions, so the
 // streamed entry honours ttl/tags/headers/priority/retry/pinned, plus the
 // streaming-only knobs (downloadMode/prefetchBytes/prefetchSeconds/
-// fetchAheadSeconds/videoStorageMode/evictionGranularity):
+// fetchAheadSeconds/videoStorageMode/videoEvictionMode/chunkSizeBytes):
 const authed = await cache.createStreamingSession("video-key", videoUrl, {
   downloadMode: "progressive",
   ttl: 3600,
@@ -557,7 +559,7 @@ const authed = await cache.createStreamingSession("video-key", videoUrl, {
   headers: { Authorization: "Bearer …" },
   priority: "high",
   fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
-  evictionGranularity: "chunk",
+  videoEvictionMode: "chunk",
 });
 
 // Query buffer state (all async — never blocks the JS thread)
@@ -623,8 +625,8 @@ await cache.prefetchStream(url, { prefetchSeconds: 3 });
 
 `prefetchStream(url, options?)` takes the **same options bundle** as
 `stream()`/`createStreamingSession` (strategy/ttl/tags/headers/priority/retry/
-pinned/`videoStorageMode`/`evictionGranularity`); the head size is the
-`prefetchBytes`/`prefetchSeconds` part of it. The only difference from
+pinned/`videoStorageMode`/`videoEvictionMode`/`chunkSizeBytes`); the head size
+is the `prefetchBytes`/`prefetchSeconds` part of it. The only difference from
 `createStreamingSession` is lifecycle: no handle is returned and the session is
 auto-released once the warm is in flight. Precedence: `prefetchBytes` wins over
 `prefetchSeconds`; with neither set the entry is registered and only a cheap
@@ -688,7 +690,8 @@ For advanced use cases, the streaming session API provides direct control over d
 ```dart
 // All streaming verbs take a single StreamingSessionOptions bundle (extends
 // GetOptions + the streaming-only fields downloadMode/prefetchBytes/
-// prefetchSeconds/fetchAheadSeconds/videoStorageMode/evictionGranularity):
+// prefetchSeconds/fetchAheadSeconds/videoStorageMode/videoEvictionMode/
+// chunkSizeBytes):
 final session = cache.createStreamingSession(
   videoUrl, videoUrl,
   options: StreamingSessionOptions(

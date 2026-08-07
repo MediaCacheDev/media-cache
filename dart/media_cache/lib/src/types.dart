@@ -356,27 +356,26 @@ class IdleCacheDecayConfig {
   });
 }
 
-class VideoChunkingConfig {
-  final bool enabled;
-  final int chunkSizeBytes;
-  final String defaultEvictionGranularity;
+/// The two-valued vocabulary shared by [CacheConfig.videoStorageMode] and
+/// [CacheConfig.videoEvictionMode], at both cache and item level.
+enum VideoShape {
+  /// One growable file; the video is a single eviction candidate.
+  whole('whole'),
 
-  /// Cache-level default physical storage shape for single-source video:
-  /// `'sparse'` (default — one file, chunk eviction is index-only) or
-  /// `'segmented'` (fixed-size segment files, chunk eviction reclaims real disk
-  /// per segment). Per-session [StreamingSessionOptions.videoStorageMode] wins.
-  final String defaultStorageMode;
+  /// Fixed-size pieces; each piece is separately reclaimable.
+  chunk('chunk');
 
-  /// Segment-file size in bytes for `'segmented'`; `0` = use [chunkSizeBytes].
-  final int segmentSizeBytes;
+  /// Value carried across the method channel / FFI (`'whole'` | `'chunk'`).
+  final String wireValue;
+  const VideoShape(this.wireValue);
 
-  const VideoChunkingConfig({
-    this.enabled = false,
-    this.chunkSizeBytes = 2 * 1024 * 1024,
-    this.defaultEvictionGranularity = 'video',
-    this.defaultStorageMode = 'sparse',
-    this.segmentSizeBytes = 0,
-  });
+  /// `null` for null, empty, or an unrecognised value — "unset", which the
+  /// core acts on differently from an explicit [whole].
+  static VideoShape? fromWire(String? value) => switch (value) {
+        'whole' => VideoShape.whole,
+        'chunk' => VideoShape.chunk,
+        _ => null,
+      };
 }
 
 /// Cache-level default streaming behaviour for video sessions, applied when the
@@ -500,7 +499,31 @@ class CacheConfig {
   final double ageWeight;
   final ProactiveSweepConfig proactiveSweep;
   final IdleCacheDecayConfig idleCacheDecay;
-  final VideoChunkingConfig? videoChunking;
+  /// How a streamed video's bytes are laid out. `null` (default) means "not
+  /// specified", which resolves to [VideoShape.whole] — one growable file —
+  /// except where asking for chunk eviction promotes it (see
+  /// [videoEvictionMode]).
+  ///
+  /// Ignored for HLS/DASH: adaptive segments are already separate objects at
+  /// manifest sizes, so adaptive parents are always chunk-stored.
+  final VideoShape? videoStorageMode;
+
+  /// What unit eviction reclaims from a video. `null` (default) resolves to
+  /// [VideoShape.whole] — the whole video is one eviction candidate.
+  /// [VideoShape.chunk] makes individual chunks candidates, and is what turns
+  /// on the per-write chunk bookkeeping, so it costs nothing unless asked for.
+  ///
+  /// Asking for chunk eviction without naming a storage mode promotes storage
+  /// to chunk as well, since whole files have nothing to reclaim piecewise.
+  /// Asking for it against an explicit [VideoShape.whole] storage is refused
+  /// with a warning and falls back to whole eviction.
+  final VideoShape? videoEvictionMode;
+
+  /// The chunk unit in bytes: the segment-file size for chunk storage, and the
+  /// granularity at which chunk eviction reclaims. Progressive video only —
+  /// adaptive segment sizes come from the manifest.
+  final int chunkSizeBytes;
+
   /// Cache-level default streaming behaviour for video sessions. A per-session
   /// [StreamingSessionOptions] field always wins; these apply when it is unset.
   final VideoPrefetchConfig? videoPrefetch;
@@ -665,7 +688,9 @@ class CacheConfig {
     this.ageWeight = 0.0,
     this.proactiveSweep = const ProactiveSweepConfig(),
     this.idleCacheDecay = const IdleCacheDecayConfig(),
-    this.videoChunking,
+    this.videoStorageMode,
+    this.videoEvictionMode,
+    this.chunkSizeBytes = 4 * 1024 * 1024,
     this.videoPrefetch,
     this.includeQueryString = true,
     this.layout = 'mirror',
@@ -1088,16 +1113,14 @@ class StreamingSessionOptions extends GetOptions {
   /// Passed across the wire as seconds; the C++ core converts to ms internally.
   final int fetchAheadSeconds;
 
-  /// Per-session physical storage shape override (`'sparse'` | `'segmented'`).
-  /// `null` = inherit the cache-level `videoChunking.defaultStorageMode`.
-  /// `'segmented'` reclaims real disk per segment on chunk eviction. Mirrors
-  /// the web `StreamOptions.videoStorageMode`.
-  final String? videoStorageMode;
+  /// Per-session overrides of the cache-level video shape. `null` inherits.
+  /// See [CacheConfig.videoStorageMode] / [CacheConfig.videoEvictionMode] for
+  /// how the two reconcile.
+  final VideoShape? videoStorageMode;
+  final VideoShape? videoEvictionMode;
 
-  /// Per-session eviction-granularity override (`'video'` | `'chunk'`).
-  /// `null` = inherit the cache-level `videoChunking` default. Mirrors the web
-  /// `StreamOptions.evictionGranularity`.
-  final String? evictionGranularity;
+  /// Per-session chunk unit in bytes. `0` = inherit the cache-level value.
+  final int chunkSizeBytes;
 
   /// Rendition / bitrate selection for adaptive (HLS/DASH) sources — caps player
   /// ABR (ExoPlayer `setMaxVideoBitrate` / AVPlayer `preferredPeakBitRate`).
@@ -1124,7 +1147,8 @@ class StreamingSessionOptions extends GetOptions {
     this.prefetchSeconds = 0,
     this.fetchAheadSeconds = 0,
     this.videoStorageMode,
-    this.evictionGranularity,
+    this.videoEvictionMode,
+    this.chunkSizeBytes = 0,
     this.bitrate,
   });
 }
@@ -1189,7 +1213,9 @@ class CacheEntry {
   final int chunkIndex;
   final int chunkCount;
   final int cachedChunkCount;
-  final String? evictionGranularity;
+
+  /// What unit this entry evicts by, once resolved. `null` for non-video entries.
+  final VideoShape? videoEvictionMode;
   final String? filename;
 
   /// Persisted request defaults populated by `put()` / `get()` and replayed
@@ -1211,7 +1237,7 @@ class CacheEntry {
     this.chunkIndex = -1,
     this.chunkCount = 0,
     this.cachedChunkCount = 0,
-    this.evictionGranularity,
+    this.videoEvictionMode,
     this.filename,
     this.requestDefaults = const RequestDefaults(),
   });
@@ -1469,9 +1495,13 @@ class VideoMemberStoreConfig {
   /// still used for fetches + member ids. Mirrors `GetOptions.cacheKey`.
   final String? cacheKey;
 
-  /// `"sparse"` (default) | `"segmented"`.
-  final String? storageMode;
-  final int segmentSize;
+  /// Adaptive members are always chunk-stored — the manifest has already split
+  /// them into separate objects — so only the eviction unit is a choice here.
+  /// `null` inherits the cache-level [CacheConfig.videoEvictionMode].
+  final VideoShape? videoEvictionMode;
+
+  /// `0` inherits the cache-level [CacheConfig.chunkSizeBytes].
+  final int chunkSizeBytes;
 
   /// `"hls"` | `"dash"` | `null` (informational).
   final String? format;
@@ -1512,8 +1542,8 @@ class VideoMemberStoreConfig {
     this.headers = const {},
     this.includeQueryString = true,
     this.cacheKey,
-    this.storageMode,
-    this.segmentSize = 0,
+    this.videoEvictionMode,
+    this.chunkSizeBytes = 0,
     this.format,
     this.ttl,
     this.tags = const [],

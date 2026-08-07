@@ -54,9 +54,8 @@ const EXPECT: Record<string, { all: RegExp[]; verboseOnly?: RegExp[] }> = {
   },
   "native-video-feed": {
     all: [
-      /videoChunking|VideoChunkingConfig/,
-      /defaultEvictionGranularity: "chunk"/,
-      /defaultStorageMode: "segmented"/,
+      /videoEvictionMode: \.chunk/,
+      /chunkSizeBytes: \d+/,
       /proactiveSweep|ProactiveSweepConfig/,
       /1000/,
     ],
@@ -299,50 +298,95 @@ for (const platform of Object.keys(FULL_VIEW_RETRY)) {
   console.log(`✓ state gating + legacy shapes`);
 }
 
-// ─── Video chunking + chunk eviction: available on every core ───────────────
+// ─── Video shape: storage + eviction, three flat knobs on every core ────────
 //
-// With the toggle on (chunk granularity default, segmented storage selected),
-// every native generator must emit the full VideoChunkingConfig, and the web
-// JS generator must emit videoStorageMode (chunk eviction is built into the
-// web core; a "video" granularity override surfaces in the stream() options).
+// The knobs are unset by default, and leaving a mode out is load-bearing: it
+// is what lets the core promote storage to chunks when chunk eviction is
+// asked for. So the generators must emit only what the user actually chose,
+// and must never fill an unset mode in on their behalf.
 
 {
-  const vcCtx = (platform: string) => {
+  const vsCtx = (platform: string, storage: string, eviction: string) => {
     const ctx = defaultCtx(platform);
-    ctx.toggles.videoChunking = true;
-    ctx.singleSelections.videoStorageMode = "segmented";
+    ctx.toggles.videoShape = true;
+    ctx.singleSelections.videoStorageMode = storage;
+    ctx.singleSelections.videoEvictionMode = eviction;
     return ctx;
   };
-  const VC_EXPECT: Record<string, RegExp[]> = {
-    ios: [/videoChunking: VideoChunkingConfig\(/, /defaultEvictionGranularity: "chunk"/, /defaultStorageMode: "segmented"/],
-    android: [/videoChunking = VideoChunkingConfig\(/, /defaultEvictionGranularity = "chunk"/, /defaultStorageMode = "segmented"/],
-    "desktop-cpp": [/video_chunking_enabled = 1/, /video_chunk_default_eviction_granularity = "chunk"/, /video_default_storage_mode = "segmented"/],
-    flutter: [/videoChunking: const VideoChunkingConfig\(/, /defaultEvictionGranularity: 'chunk'/, /defaultStorageMode: 'segmented'/],
-    "react-native": [/videoChunking: \{ enabled: true/, /defaultEvictionGranularity: "chunk"/, /defaultStorageMode: "segmented"/],
-    ionic: [/videoChunking: \{ enabled: true/, /defaultEvictionGranularity: 'chunk'/, /videoStorageMode: 'segmented'/],
-    vanilla: [/videoStorageMode: "segmented"/],
-    react: [/videoStorageMode: "segmented"/],
+
+  // Chunk eviction with the storage left unset - the common case. Every
+  // generator emits the eviction mode and the size, and nothing for storage.
+  // Trailing commas are not asserted: the generators drop one on whichever
+  // field lands last in the block.
+  const CHUNK_EVICTION: Record<string, RegExp[]> = {
+    ios: [/videoEvictionMode: \.chunk/, /chunkSizeBytes: \d+/],
+    android: [/videoEvictionMode = VideoShape\.CHUNK/, /chunkSizeBytes = \d+L/],
+    "desktop-cpp": [/config\.video_eviction_mode = MC_VIDEO_SHAPE_CHUNK;/, /config\.chunk_size_bytes = \d+;/],
+    flutter: [/videoEvictionMode: VideoShape\.chunk/, /chunkSizeBytes: \d+/],
+    "react-native": [/videoEvictionMode: "chunk"/, /chunkSizeBytes: \d+/],
+    ionic: [/videoEvictionMode: 'chunk'/, /chunkSizeBytes: \d+/],
+    vanilla: [/videoEvictionMode: "chunk"/, /chunkSizeBytes: \d+/],
+    react: [/videoEvictionMode: "chunk"/, /chunkSizeBytes: \d+/],
   };
-  for (const [platform, patterns] of Object.entries(VC_EXPECT)) {
-    const code = generateCode(vcCtx(platform) as never, { verbose: false });
+  for (const [platform, patterns] of Object.entries(CHUNK_EVICTION)) {
+    const code = generateCode(vsCtx(platform, "auto", "chunk") as never, { verbose: false });
+    let ok = true;
     for (const re of patterns) {
       if (!re.test(code.init)) {
-        console.error(`✗ video-chunking ${platform}: missing ${re}`);
+        console.error(`✗ video-shape ${platform}: missing ${re}`);
         failures++;
+        ok = false;
       }
     }
-    console.log(`✓ video-chunking ${platform}`);
+    // An unset storage must stay unset - emitting it would defeat promotion.
+    if (/^\s*(config\.video_storage_mode|videoStorageMode)\b/m.test(code.init)) {
+      console.error(`✗ video-shape ${platform}: emitted a storage mode the user left unset`);
+      failures++;
+      ok = false;
+    }
+    if (ok) console.log(`✓ video-shape ${platform} (chunk eviction, storage promoted)`);
   }
-  // Web "video" granularity override lands in the per-stream options.
-  const webVideoCtx = defaultCtx("vanilla");
-  webVideoCtx.toggles.videoChunking = true;
-  webVideoCtx.singleSelections.videoEvictionGranularity = "video";
-  const webVideo = generateCode(webVideoCtx as never, { verbose: false });
-  if (!/evictionGranularity: "video"/.test(webVideo.usage)) {
-    console.error(`✗ video-chunking web: "video" granularity missing from stream() usage`);
+
+  // An explicit storage choice is emitted alongside the eviction mode.
+  const explicit = generateCode(vsCtx("ios", "chunk", "whole") as never, { verbose: false });
+  if (!/videoStorageMode: \.chunk/.test(explicit.init) || !/videoEvictionMode: \.whole/.test(explicit.init)) {
+    console.error(`✗ video-shape ios: explicit storage + whole eviction not both emitted`);
     failures++;
+  } else {
+    console.log(`✓ video-shape ios (explicit storage, whole eviction)`);
   }
-  console.log(`✓ video-chunking web granularity override`);
+
+  // Neither mode chosen: only the size is emitted, both modes stay unset.
+  const sizeOnly = generateCode(vsCtx("vanilla", "auto", "auto") as never, { verbose: false });
+  if (/videoStorageMode|videoEvictionMode/.test(sizeOnly.init)) {
+    console.error(`✗ video-shape vanilla: emitted a mode with both left unset`);
+    failures++;
+  } else if (!/chunkSizeBytes: \d+/.test(sizeOnly.init)) {
+    console.error(`✗ video-shape vanilla: missing chunkSizeBytes`);
+    failures++;
+  } else {
+    console.log(`✓ video-shape vanilla (both unset, size only)`);
+  }
+
+  // The one pairing the core refuses. The generator still emits it verbatim -
+  // it is what the user asked for - but the comment must say it is downgraded
+  // rather than claim chunk reclaim that will not happen.
+  const refused = generateCode(vsCtx("vanilla", "whole", "chunk") as never, { verbose: false });
+  if (!/refused and downgraded to whole/.test(refused.init)) {
+    console.error(`✗ video-shape vanilla: contradictory pairing not flagged as downgraded`);
+    failures++;
+  } else {
+    console.log(`✓ video-shape vanilla (whole storage refuses chunk eviction)`);
+  }
+
+  // The per-stream form of the eviction mode reaches the stream() options.
+  const perStream = generateCode(vsCtx("vanilla", "auto", "whole") as never, { verbose: false });
+  if (!/videoEvictionMode: "whole"/.test(perStream.usage)) {
+    console.error(`✗ video-shape web: eviction mode missing from stream() usage`);
+    failures++;
+  } else {
+    console.log(`✓ video-shape web per-stream override`);
+  }
 }
 
 // ─── TTL: three states, one meaning each, on every generator ────────────────

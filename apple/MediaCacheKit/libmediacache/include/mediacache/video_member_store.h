@@ -82,12 +82,13 @@ struct VideoMemberStoreConfig {
     VideoStorageMode storageMode = VideoStorageMode::Sparse;
     int64_t segmentSize = 0;
     /**
-     * Eviction granularity override: "chunk" | "video" | "" (unset → resolve
-     * from storageMode, mirroring web `resolveEvictionGranularity`). Sparse
-     * single-file storage forces "video" (no per-range disk reclaim); Segmented
-     * defaults to "chunk" so a sweep can drop individual segments.
+     * Per-video override of what eviction reclaims. `std::nullopt` (default)
+     * inherits `MediaCacheConfig::videoEvictionMode`. Unlike progressive video
+     * there is no companion storage knob: adaptive members are already separate
+     * objects at manifest-defined sizes, so an adaptive parent is always stored
+     * chunked and `Chunk` eviction is always available to it.
      */
-    std::string evictionGranularity;
+    std::optional<VideoShape> videoEvictionMode;
     /** Manifest format ("hls" | "dash" | ""), informational. */
     std::string format;
 

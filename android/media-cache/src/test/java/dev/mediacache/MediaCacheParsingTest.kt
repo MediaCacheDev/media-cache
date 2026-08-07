@@ -136,7 +136,7 @@ class MediaCacheParsingTest {
             put("chunkIndex", 3L)
             put("chunkCount", 10)
             put("cachedChunkCount", 5)
-            put("evictionGranularity", "chunk")
+            put("videoEvictionMode", "chunk")
             put("filename", "video.mp4")
         }
 
@@ -149,7 +149,7 @@ class MediaCacheParsingTest {
         assertEquals(listOf("video", "campaign"), entry.tags)
         assertTrue(entry.pinned)
         assertEquals(3L, entry.chunkIndex)
-        assertEquals("chunk", entry.evictionGranularity)
+        assertEquals(VideoShape.CHUNK, entry.videoEvictionMode)
     }
 
     @Test
@@ -164,7 +164,7 @@ class MediaCacheParsingTest {
         assertTrue(entry.tags.isEmpty())
         assertFalse(entry.pinned)
         assertEquals(-1L, entry.chunkIndex)
-        assertNull(entry.evictionGranularity)
+        assertNull(entry.videoEvictionMode)
     }
 
     // ─── SyncResult parsing ─────────────────────────────────────
@@ -434,7 +434,7 @@ class MediaCacheParsingTest {
             chunkIndex = obj.optLong("chunkIndex", -1),
             chunkCount = obj.optInt("chunkCount", 0),
             cachedChunkCount = obj.optInt("cachedChunkCount", 0),
-            evictionGranularity = obj.optString("evictionGranularity", "").let { if (it.isEmpty()) null else it },
+            videoEvictionMode = VideoShape.fromWire(obj.optString("videoEvictionMode", "")),
             filename = obj.optString("filename", "").let { if (it.isEmpty()) null else it }
         )
     }

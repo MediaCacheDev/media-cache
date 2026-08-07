@@ -1,8 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { RangeStore } from "../range-store.js";
 import {
-  RangeStore,
-  resolveEvictionGranularity,
-} from "../range-store.js";
+  DEFAULT_CHUNK_SIZE_BYTES,
+  physicalStorageMode,
+  resolveVideoShape,
+  warnIfEvictionDowngraded,
+} from "../video-shape.js";
 import { createLog, createRecordingLogger } from "../logging/index.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 
@@ -297,7 +300,12 @@ describe("RangeStore — sparse mode", () => {
   it("falls back to chunked on writeAt-less adapters", async () => {
     const logger = createRecordingLogger();
     const kv = new KvOnlyAdapter();
-    const s = new RangeStore(kv, undefined, { mode: "sparse" }, createLog({ sink: logger, level: "warn" }));
+    const s = new RangeStore(
+      kv,
+      undefined,
+      { mode: "sparse", modeExplicit: true },
+      createLog({ sink: logger, level: "warn" }),
+    );
 
     expect(logger.records).toHaveLength(1);
     expect(logger.records[0]).toMatchObject({
@@ -317,37 +325,133 @@ describe("RangeStore — sparse mode", () => {
     const out = await s.readRange("v", 0, 10);
     expect(new Uint8Array(out!)).toEqual(new Uint8Array(ramp(10)));
   });
+
+  it("stays quiet about a downgrade nobody asked for", async () => {
+    // The default shape is `whole`, so on a key/value adapter every single
+    // stream would print a warning about a choice the caller never made.
+    const logger = createRecordingLogger();
+    const s = new RangeStore(
+      new KvOnlyAdapter(),
+      undefined,
+      { mode: "sparse", modeExplicit: false },
+      createLog({ sink: logger, level: "warn" }),
+    );
+    expect(logger.records).toEqual([]);
+    expect(s.effectiveMode).toBe("chunked");
+  });
 });
 
-describe("resolveEvictionGranularity", () => {
-  it("chunked/segmented default to chunk and honour video", () => {
-    expect(resolveEvictionGranularity("chunked")).toBe("chunk");
-    expect(resolveEvictionGranularity("segmented")).toBe("chunk");
-    expect(resolveEvictionGranularity("chunked", "video")).toBe("video");
-    expect(resolveEvictionGranularity("segmented", "chunk")).toBe("chunk");
+describe("resolveVideoShape", () => {
+  it("defaults both knobs to whole", () => {
+    const r = resolveVideoShape(undefined);
+    expect(r.storage).toBe("whole");
+    expect(r.eviction).toBe("whole");
+    expect(r.chunkSizeBytes).toBe(DEFAULT_CHUNK_SIZE_BYTES);
+    expect(r.evictionDowngraded).toBe(false);
   });
 
-  it("sparse forces video and reports the downgrade when chunk is requested", () => {
+  it("promotes a defaulted storage shape when chunk eviction is asked for", () => {
+    const r = resolveVideoShape(undefined, { videoEvictionMode: "chunk" });
+    expect(r.storage).toBe("chunk");
+    expect(r.eviction).toBe("chunk");
+    expect(r.evictionDowngraded).toBe(false);
+  });
+
+  it("keeps an explicit whole storage and downgrades the eviction ask", () => {
+    const r = resolveVideoShape(undefined, {
+      videoStorageMode: "whole",
+      videoEvictionMode: "chunk",
+    });
+    expect(r.storage).toBe("whole");
+    expect(r.eviction).toBe("whole");
+    expect(r.evictionDowngraded).toBe(true);
+  });
+
+  it("treats a cache-level choice as just as explicit as an item-level one", () => {
+    const r = resolveVideoShape(
+      { videoStorageMode: "whole" },
+      { videoEvictionMode: "chunk" },
+    );
+    expect(r.storage).toBe("whole");
+    expect(r.evictionDowngraded).toBe(true);
+  });
+
+  it("lets the item override the cache on every knob", () => {
+    const r = resolveVideoShape(
+      { videoStorageMode: "whole", videoEvictionMode: "whole", chunkSizeBytes: 1024 },
+      { videoStorageMode: "chunk", videoEvictionMode: "chunk", chunkSizeBytes: 8192 },
+    );
+    expect(r.storage).toBe("chunk");
+    expect(r.eviction).toBe("chunk");
+    expect(r.chunkSizeBytes).toBe(8192);
+    expect(r.evictionDowngraded).toBe(false);
+  });
+
+  it("inherits the cache choice when the item says nothing", () => {
+    const r = resolveVideoShape({
+      videoStorageMode: "chunk",
+      videoEvictionMode: "chunk",
+      chunkSizeBytes: 1024,
+    });
+    expect(r.storage).toBe("chunk");
+    expect(r.eviction).toBe("chunk");
+    expect(r.chunkSizeBytes).toBe(1024);
+  });
+
+  it("falls back to the default chunk size for a non-positive value", () => {
+    expect(resolveVideoShape({ chunkSizeBytes: 0 }).chunkSizeBytes).toBe(
+      DEFAULT_CHUNK_SIZE_BYTES,
+    );
+    expect(resolveVideoShape(undefined, { chunkSizeBytes: -5 }).chunkSizeBytes).toBe(
+      DEFAULT_CHUNK_SIZE_BYTES,
+    );
+  });
+
+  it("warns only for the reconciliation that refuses a stated choice", () => {
     const logger = createRecordingLogger();
     const log = createLog({ sink: logger, level: "warn" });
 
-    // Asking for what sparse can actually do says nothing.
-    expect(resolveEvictionGranularity("sparse", undefined, log)).toBe("video");
+    warnIfEvictionDowngraded(resolveVideoShape(undefined, { videoEvictionMode: "chunk" }), log);
     expect(logger.records).toEqual([]);
 
-    expect(resolveEvictionGranularity("sparse", "chunk", log)).toBe("video");
+    warnIfEvictionDowngraded(
+      resolveVideoShape(undefined, {
+        videoStorageMode: "whole",
+        videoEvictionMode: "chunk",
+      }),
+      log,
+    );
     expect(logger.records).toHaveLength(1);
     expect(logger.records[0]).toMatchObject({
       level: "warn",
       event: "config.option_downgraded",
-      context: { field: "evictionGranularity", reason: "sparse-has-no-per-range-delete" },
+      context: {
+        field: "videoEvictionMode",
+        reason: "chunk-eviction-needs-chunk-storage",
+      },
     });
   });
 
   it("stays silent when no log is supplied, as a standalone utility should", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(resolveEvictionGranularity("sparse", "chunk")).toBe("video");
+    warnIfEvictionDowngraded(
+      resolveVideoShape(undefined, {
+        videoStorageMode: "whole",
+        videoEvictionMode: "chunk",
+      }),
+    );
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe("physicalStorageMode", () => {
+  it("picks the layout that delivers each shape on this adapter", () => {
+    expect(physicalStorageMode("whole", true)).toBe("sparse");
+    expect(physicalStorageMode("chunk", true)).toBe("segmented");
+    // Without random access there is only one shape available, so both
+    // requests land on blob-per-range.
+    expect(physicalStorageMode("whole", false)).toBe("chunked");
+    expect(physicalStorageMode("chunk", false)).toBe("chunked");
   });
 });

@@ -35,7 +35,7 @@ NS_ASSUME_NONNULL_BEGIN
            downloadMode:(nullable NSNumber *)downloadMode
               cacheStrategy:(nullable NSNumber *)cacheStrategy
           streamOptionsJson:(nullable NSString *)streamOptionsJson
-        evictionGranularity:(nullable NSString *)evictionGranularity;
+        videoEvictionMode:(nullable NSString *)videoEvictionMode;
 @property(nonatomic, copy) NSString *uri;
 @property(nonatomic, copy) NSDictionary<NSString *, NSString *> *httpHeaders;
 @property(nonatomic, strong, nullable) NSNumber *cachePtr;
@@ -44,7 +44,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// JSON bundle of the full per-request cache options for the streaming tier.
 @property(nonatomic, copy, nullable) NSString *streamOptionsJson;
 /// Per-call eviction granularity ("chunk" | "video") for the streaming tier.
-@property(nonatomic, copy, nullable) NSString *evictionGranularity;
+@property(nonatomic, copy, nullable) NSString *videoEvictionMode;
 @end
 
 @interface FVPTexturePlayerIds : NSObject

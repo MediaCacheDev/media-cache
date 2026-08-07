@@ -333,9 +333,9 @@ final cache = await MediaCache.create(CacheConfig(
   filesystem store's `mmap`/zero-copy reads + `installFile` (adopt-in-place) fast
   paths and adds DB overhead, with no real upside for opaque blobs. Prefer the
   built-in filesystem storage (the default when you leave `storageAdapterType`
-  unset); the one niche where the SQLite storage half is defensible is **segmented**
-  video mode, where each segment is a single whole-row write. See the design notes
-  for the full trade-offs.
+  unset); the one niche where the SQLite storage half is defensible is
+  **chunk-stored** video, where each chunk is a single whole-row write. See the
+  design notes for the full trade-offs.
 
 In short: a common, sensible setup is `indexAdapterType: "sqlite"` **with the
 filesystem storage default** (as the Swift snippet above shows) — SQLite where its

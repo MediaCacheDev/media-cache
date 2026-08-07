@@ -53,7 +53,7 @@ function createParentEntry(
     score: 1.0,
     accessCount: 1,
     pinned: false,
-    evictionGranularity: "chunk",
+    videoEvictionMode: "chunk",
     chunkType: "progressive",
   };
 }
@@ -142,12 +142,12 @@ describe("Video chunk eviction — RangeStore ↔ MetadataStore bridge", () => {
     expect(chunks[1].key).toBe(`${VIDEO_KEY}:range:${CHUNK_SIZE}-${2 * CHUNK_SIZE}`);
   });
 
-  it("parent entry has evictionGranularity=chunk", async () => {
+  it("parent entry has videoEvictionMode=chunk", async () => {
     await writeVideoChunks(1);
 
     const parent = metadata.get(VIDEO_KEY);
     expect(parent).not.toBeNull();
-    expect(parent!.evictionGranularity).toBe("chunk");
+    expect(parent!.videoEvictionMode).toBe("chunk");
     expect(parent!.chunkType).toBe("progressive");
   });
 
@@ -266,7 +266,7 @@ describe("Video chunk eviction — RangeStore ↔ MetadataStore bridge", () => {
 
   // ─── _registerVideoChunk via MediaCache ───────────────────
 
-  it("_registerVideoChunk creates parent with evictionGranularity and chunk entry", async () => {
+  it("_registerVideoChunk records what is cached without deciding how it evicts", async () => {
     const { createMediaCache } = await import("../media-cache.js");
     const cache = createMediaCache({ storage: new MemoryStorageAdapter() });
 
@@ -279,7 +279,9 @@ describe("Video chunk eviction — RangeStore ↔ MetadataStore bridge", () => {
 
     const parent = md.get("vid.mp4");
     expect(parent).not.toBeNull();
-    expect(parent!.evictionGranularity).toBe("chunk");
+    // The packed table is bookkeeping — it says what is cached, not what the
+    // entry evicts as. That is settled once, when the stream registers.
+    expect(parent!.videoEvictionMode).toBeUndefined();
     expect(parent!.chunkType).toBe("progressive");
 
     const chunks = md.getChunks("vid.mp4");
@@ -294,33 +296,33 @@ describe("Video chunk eviction — RangeStore ↔ MetadataStore bridge", () => {
     await cache.destroy();
   });
 
-  // ─── upsertStreamingEntry with evictionGranularity ────────
+  // ─── upsertStreamingEntry with videoEvictionMode ────────
 
-  it("upsertStreamingEntry sets evictionGranularity on new entry", () => {
+  it("upsertStreamingEntry sets videoEvictionMode on new entry", () => {
     metadata.upsertStreamingEntry("vid.mp4", "https://cdn/vid.mp4", 1000, {
-      evictionGranularity: "chunk",
+      videoEvictionMode: "chunk",
       chunkType: "progressive",
     });
 
     const entry = metadata.get("vid.mp4");
     expect(entry).not.toBeNull();
-    expect(entry!.evictionGranularity).toBe("chunk");
+    expect(entry!.videoEvictionMode).toBe("chunk");
     expect(entry!.chunkType).toBe("progressive");
     expect(entry!.totalBytes).toBe(1000);
   });
 
-  it("upsertStreamingEntry does not overwrite existing evictionGranularity", () => {
+  it("upsertStreamingEntry does not overwrite existing videoEvictionMode", () => {
     metadata.upsertStreamingEntry("vid.mp4", "https://cdn/vid.mp4", null, {
-      evictionGranularity: "chunk",
+      videoEvictionMode: "chunk",
       chunkType: "progressive",
     });
     metadata.upsertStreamingEntry("vid.mp4", "https://cdn/vid.mp4", 5000, {
-      evictionGranularity: "video",
+      videoEvictionMode: "whole",
       chunkType: "hls",
     });
 
     const entry = metadata.get("vid.mp4");
-    expect(entry!.evictionGranularity).toBe("chunk");
+    expect(entry!.videoEvictionMode).toBe("chunk");
     expect(entry!.chunkType).toBe("progressive");
     expect(entry!.totalBytes).toBe(5000);
   });

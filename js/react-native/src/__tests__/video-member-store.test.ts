@@ -52,11 +52,14 @@ describe("VideoMemberStore (RN)", () => {
       expect(c.segmentTtl).toBe(-1);
       expect(c.keyTtl).toBe(-1);
       expect(c.includeQueryString).toBe(true);
-      expect(c.segmentSize).toBe(0);
+      expect(c.chunkSizeBytes).toBe(0);
       expect(c.hasResolver).toBe(false);
+      // Adaptive members are always chunk-stored, so the only shape knob here
+      // is the eviction unit — and leaving it out is how it stays inherited.
+      expect(c.videoEvictionMode).toBeUndefined();
     });
 
-    it("marshals strategy, TTLs, headers, storageMode, format, hasResolver", () => {
+    it("marshals strategy, TTLs, headers, videoEvictionMode, format, hasResolver", () => {
       const c = serializeVideoMemberStoreConfig(
         {
           strategy: "network-first",
@@ -65,8 +68,8 @@ describe("VideoMemberStore (RN)", () => {
           keyTtl: 86400,
           headers: { Authorization: "Bearer x" },
           includeQueryString: false,
-          storageMode: "segmented",
-          segmentSize: 1024,
+          videoEvictionMode: "chunk",
+          chunkSizeBytes: 1024,
           format: "hls",
         },
         true,
@@ -78,8 +81,8 @@ describe("VideoMemberStore (RN)", () => {
       expect(c.headerKeys).toEqual(["Authorization"]);
       expect(c.headerValues).toEqual(["Bearer x"]);
       expect(c.includeQueryString).toBe(false);
-      expect(c.storageMode).toBe("segmented");
-      expect(c.segmentSize).toBe(1024);
+      expect(c.videoEvictionMode).toBe("chunk");
+      expect(c.chunkSizeBytes).toBe(1024);
       expect(c.format).toBe("hls");
       expect(c.hasResolver).toBe(true);
     });

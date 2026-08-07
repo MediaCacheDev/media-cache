@@ -14,7 +14,7 @@
  *
  *   `options` — each side takes its own engine's request bag. The names of
  *     everything both engines can do (`prefetchBytes`, `fetchAheadSeconds`,
- *     `downloadMode`, `evictionGranularity`, `bitrate`, ttl/tags/priority…)
+ *     `downloadMode`, `videoEvictionMode`, `bitrate`, ttl/tags/priority…)
  *     are the same in `StreamOptions` and `StreamingSessionOptions`; what
  *     differs is the tail each engine alone supports, which is the point of
  *     having two.

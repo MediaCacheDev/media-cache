@@ -103,10 +103,12 @@ typedef struct {
     int64_t idle_decay_min_budget_bytes;   /* floor, default 0 */
     double idle_decay_sweep_interval_hours; /* default 12 */
 
-    /* Video chunking */
-    int video_chunking_enabled;                           /* boolean */
-    int64_t video_chunk_size_bytes;                        /* 0 = use default (2MB), progressive only */
-    const char* _Nullable video_chunk_default_eviction_granularity; /* "video" or "chunk", NULL = "video" */
+    /* Video shape. Both modes are mc_video_shape_t; 0 = unset, which the core
+       must be able to tell from an explicit MC_VIDEO_SHAPE_WHOLE, since only
+       the latter refuses chunk eviction rather than promoting storage. */
+    int video_storage_mode;
+    int video_eviction_mode;
+    int64_t chunk_size_bytes;       /* 0 = use default (4MB), progressive only */
 
     /* Video prefetch defaults (used when mc_create_session gets MC_DOWNLOAD_MODE_DEFAULT) */
     int64_t prefetch_bytes;             /* 0 = no initial prefetch (explicit bytes win over seconds) */
@@ -199,6 +201,14 @@ void mc_invalidate(mc_cache_t cache, const char* key);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 void mc_clear(mc_cache_t cache);
 
+/* The unit a video is stored in and reclaimed by. Tri-state so that a zeroed
+   struct reads back as "the caller did not choose". */
+typedef enum {
+    MC_VIDEO_SHAPE_UNSET = 0,
+    MC_VIDEO_SHAPE_WHOLE = 1,
+    MC_VIDEO_SHAPE_CHUNK = 2
+} mc_video_shape_t;
+
 /* Prefetch strategy constants */
 #define MC_DOWNLOAD_MODE_PROGRESSIVE  0
 #define MC_DOWNLOAD_MODE_FULL         1
@@ -207,15 +217,14 @@ void mc_clear(mc_cache_t cache);
 /* Streaming */
 mc_session_t _Nullable mc_create_session(mc_cache_t cache, const char* key, const char* url,
                                          int download_mode, int cache_strategy);
-/* Streaming with the full per-request option bundle (mc_get_options_t) plus an
-   optional eviction granularity ("chunk" | "video", NULL = cache default) —
-   makes the streamed video a first-class cache entry honouring
+/* Streaming with the full per-request option bundle (mc_get_options_t) — makes
+   the streamed video a first-class cache entry honouring
    ttl/tags/headers/priority/retry/pinned/signed-URL/version on its range
-   fetches. `options` may be NULL (equivalent to mc_create_session). */
+   fetches. The video shape for the stream travels in `options`. `options` may
+   be NULL (equivalent to mc_create_session). */
 mc_session_t _Nullable mc_create_session_opts(mc_cache_t cache, const char* key, const char* url,
                                               int download_mode, int cache_strategy,
-                                              const mc_get_options_t* _Nullable options,
-                                              const char* _Nullable eviction_granularity);
+                                              const mc_get_options_t* _Nullable options);
 void mc_destroy_session(mc_session_t _Nullable session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);
@@ -290,7 +299,7 @@ typedef struct {
     int64_t chunk_index;              /* -1 if not a chunk */
     int chunk_count;                  /* total expected chunks (on parent entries) */
     int cached_chunk_count;           /* currently cached chunks (on parent entries) */
-    const char* _Nullable eviction_granularity; /* "video" or "chunk" (on parent entries) */
+    const char* _Nullable video_eviction_mode; /* "whole" or "chunk" (on parent entries) */
     const char* filename;             /* actual filename in storage */
 } mc_entry_t;
 
@@ -328,8 +337,10 @@ int mc_run_background_sweep(mc_cache_t cache);
 void mc_pin(mc_cache_t cache, const char* key);
 void mc_unpin(mc_cache_t cache, const char* key);
 
-/* Video chunking */
-void mc_set_video_eviction_granularity(mc_cache_t cache, const char* key, const char* granularity);
+/* Change what unit an existing video evicts by. `mode` is mc_video_shape_t.
+   Returns 0 when the entry cannot honour it — a whole-stored video has no
+   chunks to reclaim. */
+int mc_set_video_eviction_mode(mc_cache_t cache, const char* key, int mode);
 int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries);
 
 /* Events — full struct payload (mirrors mc_event_t in mediacache.h). For

@@ -56,6 +56,16 @@ std::string jStr(const json& j, const char* key, const std::string& def) {
 
 bool jHas(const json& j, const char* key) { return j.find(key) != j.end(); }
 
+// A missing key, a null, or an unrecognised word all read as "not specified" —
+// the same tri-state the C++ config carries, so an overlay that omits a video
+// knob leaves the caller's earlier choice (or the default) intact.
+std::optional<VideoShape> jVideoShape(const json& j, const char* key) {
+    const std::string v = jStr(j, key, "");
+    if (v == "whole") return VideoShape::Whole;
+    if (v == "chunk") return VideoShape::Chunk;
+    return std::nullopt;
+}
+
 // Flatten a JSON object's scalar members into a ScalarConfig, skipping `skip`
 // (the discriminator key). Mirrors the per-bridge inline loops that populated
 // eviction-policy / plugin factory configs.
@@ -255,20 +265,13 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
         else if (agg == "moderate") sp.aggressiveness = StoragePressureAggressiveness::Moderate;
     }
 
-    // ── Video chunking ──────────────────────────────────────────────────────
-    if (jBool(j, "videoChunkingEnabled", false)) {
-        out.videoChunking.enabled = true;
-        int64_t cs = jInt(j, "videoChunkSizeBytes", 0);
-        if (cs > 0) out.videoChunking.chunkSizeBytes = cs;
-        std::string gran = jStr(j, "videoChunkDefaultEvictionGranularity", "");
-        if (!gran.empty()) out.videoChunking.defaultEvictionGranularity = gran;
-    }
-    {
-        std::string vsm = jStr(j, "videoDefaultStorageMode", "");
-        if (!vsm.empty()) out.videoChunking.defaultStorageMode = vsm;
-        int64_t segSz = jInt(j, "videoSegmentSizeBytes", 0);
-        if (segSz > 0) out.videoChunking.segmentSizeBytes = segSz;
-    }
+    // ── Video shape ─────────────────────────────────────────────────────────
+    // An absent key leaves the field unset rather than forcing a default, so a
+    // partial overlay cannot silently un-choose what the caller chose, and the
+    // core can still tell "defaulted" from "asked for".
+    if (auto shape = jVideoShape(j, "videoStorageMode")) out.videoStorageMode = shape;
+    if (auto shape = jVideoShape(j, "videoEvictionMode")) out.videoEvictionMode = shape;
+    if (int64_t cs = jInt(j, "chunkSizeBytes", 0); cs > 0) out.chunkSizeBytes = cs;
 
     // ── Progress event coalescing (independent download / cache knobs) ───────
     out.cacheProgressIntervalMs =
@@ -317,7 +320,9 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
         }
     }
 
-    // ── Index↔data reconciliation (optional; off by default everywhere) ─────
+    // ── Index↔data reconciliation ───────────────────────────────────────────
+    // Absent = the core's defaults: one repair-only pass after init, no timer,
+    // nothing deleted.
     if (auto it = j.find("sync"); it != j.end() && it->is_object()) {
         out.sync.onStartup = jBool(*it, "onStartup", out.sync.onStartup);
         out.sync.periodic = jBool(*it, "periodic", out.sync.periodic);

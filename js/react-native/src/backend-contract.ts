@@ -9,7 +9,7 @@
 // without the JS core. See docs/react-native-core-peer-dependency.md §10.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import type { CacheStrategy, DownloadPriority as Priority, PutData, SignedUrlResolver } from "./types";
+import type { CacheStrategy, DownloadPriority as Priority, PutData, SignedUrlResolver, VideoShape } from "./types";
 
 /** Options for a backend get() call. */
 export interface BackendGetOptions {
@@ -224,8 +224,8 @@ export interface BackendVideoMemberStoreConfig {
   keyTtl?: number;
   headers?: Record<string, string>;
   includeQueryString?: boolean;
-  storageMode?: "sparse" | "segmented";
-  segmentSize?: number;
+  videoEvictionMode?: VideoShape;
+  chunkSizeBytes?: number;
   format?: "hls" | "dash";
   resolveSignedUrl?: SignedUrlResolver;
 }

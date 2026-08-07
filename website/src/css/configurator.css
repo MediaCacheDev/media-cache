@@ -1881,6 +1881,24 @@ html.docs-doc-id-configurator .footer {
   opacity: 0.8;
 }
 
+/* What the storage/eviction pair actually resolves to */
+.cfg-video-shape-note {
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  font-style: italic;
+  opacity: 0.8;
+}
+
+/* Same line, for the one pairing the core refuses outright */
+.cfg-video-shape-warn {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--ifm-color-warning);
+  border-radius: 0 4px 4px 0;
+  background: color-mix(in srgb, var(--ifm-color-warning) 12%, transparent);
+  font-size: 0.78rem;
+}
+
 /* Toggle description text */
 .cfg-toggle-desc {
   margin: 2px 0 0;

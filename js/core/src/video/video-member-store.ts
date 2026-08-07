@@ -57,7 +57,7 @@ export interface VideoMemberStoreConfig {
    * Full per-video options — base request options (`strategy`, `headers`,
    * `credentials`, `tags`, `version`, `priority`, `pinned`, `retry`,
    * `includeQueryString`, …) plus composite knobs (`manifestTtl` / `segmentTtl`
-   * / `keyTtl`, `storageMode`, `evictionGranularity`, …). Forwarded verbatim to
+   * / `keyTtl`, `videoEvictionMode`, `chunkSizeBytes`, …). Forwarded verbatim to
    * `cache.composite`, which inherits cache-level config and treats these as
    * per-item overrides.
    */

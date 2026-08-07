@@ -1,6 +1,7 @@
 import type { Fetcher, ByteRange, CacheStrategy, MediaCache, SignedUrlResolver, RetryConfig } from "../types.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
+import { physicalStorageMode, resolveVideoShape } from "../video-shape.js";
 import { resolveRetryOptions } from "../retry.js";
 import { TeeBuffer, computeTeeCapacity } from "../tee-buffer.js";
 import { createStreamingSession } from "./streaming-cache.js";
@@ -318,12 +319,19 @@ export function createVideoSession(
     { defaultCapacity: teeCapacity ?? 2 * 1024 * 1024 },
     logOf(cacheInstance),
   );
+  // `cache.stream()` resolves the shape once and hands the physical mode down.
+  // A session created directly still needs an answer, so fall back to
+  // resolving the cache-level config the same way.
+  const sessionShape = resolveVideoShape(cacheInstance._config);
   const rangeStore = new RangeStore(
     storage,
     tee,
     {
-      mode: config.videoStorageMode ?? cacheInstance._config?.videoStorageMode,
-      segmentSize: config.segmentSize,
+      mode:
+        config.videoStorageMode ??
+        physicalStorageMode(sessionShape.storage, !!storage.writeAt),
+      modeExplicit: config.videoStorageMode == null && sessionShape.storageExplicit,
+      segmentSize: config.segmentSize ?? sessionShape.chunkSizeBytes,
     },
     logOf(cacheInstance),
   );

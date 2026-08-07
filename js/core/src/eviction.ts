@@ -335,7 +335,7 @@ export class EvictionManager {
           freedBytes: parentFreed,
         });
       }
-    } else if (entry.evictionGranularity || (entry.chunks && Object.keys(entry.chunks).length > 0)) {
+    } else if (entry.videoEvictionMode || (entry.chunks && Object.keys(entry.chunks).length > 0)) {
       // Evicting a video parent — also remove all its chunks (packed table)
       const chunks = this.metadata.getChunks(key);
       for (const chunk of chunks) {

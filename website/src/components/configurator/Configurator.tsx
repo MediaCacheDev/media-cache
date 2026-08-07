@@ -1453,16 +1453,17 @@ const TOGGLE_FEATURES: ToggleOption[] = [
     ],
   },
   {
-    id: "videoChunking",
-    label: "Video Chunking & Chunk Eviction",
+    id: "videoShape",
+    label: "Video Shape (storage & eviction)",
     icon: "\uD83E\uDE93",
     enabled: false,
     description:
-      "Store streamed video in evictable chunks so half-watched videos free space chunk-by-chunk. " +
-      "Available on every core: the web JS core has it built in (on by default for streamed video); " +
-      "the C++ core (iOS / Android / desktop / hybrid native backends) opts in via videoChunking.",
+      "How a streamed video is laid out and what unit eviction reclaims from it. " +
+      "Left alone, a video is one file and one eviction candidate, and none of the " +
+      "per-chunk bookkeeping is done. Turn this on to reclaim space chunk-by-chunk " +
+      "so a half-watched video shrinks instead of vanishing.",
     children: [
-      { id: "chunkSize", label: "Chunk Size (MB)", icon: "\uD83D\uDCCF", value: 2, min: 0.5, max: 20, step: 0.5, unit: "MB" },
+      { id: "chunkSize", label: "Chunk Size (MB)", icon: "\uD83D\uDCCF", value: 4, min: 0.5, max: 20, step: 0.5, unit: "MB" },
     ],
   },
   {
@@ -1479,76 +1480,100 @@ const TOGGLE_FEATURES: ToggleOption[] = [
   },
 ];
 
-// ─── Video Chunking sub-options ─────────────────────────────────────────────
+// ─── Video Shape sub-options ────────────────────────────────────────────────
 //
-// Shown under the Video Chunking toggle when it is on. Both knobs exist on
-// every surface: cache-level `videoChunking.defaultEvictionGranularity` /
-// `defaultStorageMode` on the C++ core + all native SDKs, and cache-level
-// `videoStorageMode` + per-stream `evictionGranularity` on the web JS core.
-
-const VIDEO_EVICTION_GRANULARITY: FeatureSection = {
-  id: "videoEvictionGranularity",
-  label: "Eviction Granularity",
-  icon: "\uD83E\uDDE9",
-  mode: "one",
-  description: "What unit the eviction policy reclaims for streamed video",
-  choices: [
-    {
-      id: "chunk",
-      label: "Chunk",
-      isDefault: true,
-      description: "Reclaim space chunk-by-chunk under pressure - a half-watched video shrinks instead of vanishing (web default for streamed video)",
-    },
-    {
-      id: "video",
-      label: "Whole video",
-      description: "Evict the entire video as one unit (native default)",
-    },
-  ],
-};
+// Shown under the Video Shape toggle when it is on. The same two knobs exist
+// at cache level and per item on every surface, and both are unset by default
+// so that the per-chunk bookkeeping costs nothing until someone asks for it.
 
 const VIDEO_STORAGE_MODE: FeatureSection = {
   id: "videoStorageMode",
-  label: "Video Storage Shape",
+  label: "Storage Mode",
   icon: "\uD83D\uDCD0",
   mode: "one",
-  description: "Physical on-disk layout for streamed video - decides whether chunk eviction reclaims real disk",
+  description: "How a streamed video's bytes are laid out on disk",
   choices: [
     {
       id: "auto",
-      label: "Core default",
+      label: "Leave unset",
       isDefault: true,
-      description: "Web: \"chunked\" fragments (chunk eviction frees real space). Native: \"sparse\" single file (chunk eviction is index-only - pick Segmented for real reclaim)",
+      description: "One whole file, unless you ask for chunk eviction below - which promotes storage to chunks so there is something to reclaim. Usually what you want",
     },
     {
-      id: "segmented",
-      label: "Segmented",
-      description: "Fixed-size segment files - chunk eviction deletes whole segments, real disk reclaim on every core (recommended pairing with chunk granularity on native)",
+      id: "chunk",
+      label: "Chunk",
+      description: "Fixed-size pieces, so eviction can reclaim part of a video",
     },
     {
-      id: "chunked",
-      label: "Chunked",
-      // Web-JS-core storage shape (one fragment blob per chunk). Native cores
-      // only ship sparse/segmented, so hide it whenever a C++ backend exists.
-      showWhen: (ctx) => isJsCore(ctx) && !isHybrid(ctx),
-      description: "One fragment blob per chunk (web default) - chunk eviction frees real space",
-    },
-    {
-      id: "sparse",
-      label: "Sparse",
-      description: "Single file - fastest playback I/O. Chunk eviction is index-only on native; on the web it needs OPFS and forces whole-video eviction",
+      id: "whole",
+      label: "Whole",
+      description: "One growable file, stated explicitly - this refuses chunk eviction rather than promoting storage to allow it",
     },
   ],
 };
 
-/** Resolved Video Chunking knobs, shared by every generator. */
-function resolveVideoChunking(ctx: ConfigContext) {
+const VIDEO_EVICTION_MODE: FeatureSection = {
+  id: "videoEvictionMode",
+  label: "Eviction Mode",
+  icon: "\uD83E\uDDE9",
+  mode: "one",
+  description: "What unit the eviction policy reclaims from a video",
+  choices: [
+    {
+      id: "auto",
+      label: "Leave unset",
+      isDefault: true,
+      description: "The whole video is one eviction candidate, and no chunk bookkeeping is done",
+    },
+    {
+      id: "chunk",
+      label: "Chunk",
+      description: "Reclaim chunk-by-chunk under pressure - a half-watched video shrinks instead of vanishing",
+    },
+    {
+      id: "whole",
+      label: "Whole",
+      description: "Evict the entire video as one unit",
+    },
+  ],
+};
+
+/** Resolved Video Shape knobs, shared by every generator. */
+function resolveVideoShape(ctx: ConfigContext) {
+  const storage = (ctx.singleSelections.videoStorageMode ?? "auto") as "auto" | "whole" | "chunk";
+  const eviction = (ctx.singleSelections.videoEvictionMode ?? "auto") as "auto" | "whole" | "chunk";
   return {
-    on: ctx.toggles.videoChunking === true,
-    chunkMb: ctx.numbers.chunkSize ?? 2,
-    granularity: (ctx.singleSelections.videoEvictionGranularity ?? "chunk") as "chunk" | "video",
-    storageMode: (ctx.singleSelections.videoStorageMode ?? "auto") as "auto" | "segmented" | "chunked" | "sparse",
+    on: ctx.toggles.videoShape === true,
+    chunkMb: ctx.numbers.chunkSize ?? 4,
+    storage,
+    eviction,
+    // Chunk eviction against an explicit whole storage is the one combination
+    // the core refuses outright: a single file has nothing to reclaim
+    // piecewise, so the eviction mode is downgraded and a warning is logged.
+    contradictory: storage === "whole" && eviction === "chunk",
   };
+}
+
+/**
+ * The trailing note every language's video-shape block carries, explaining what
+ * the chosen combination actually resolves to. Worth spelling out because two
+ * of the combinations do not resolve to what they literally say: an unset
+ * storage is promoted to chunks by a chunk eviction request, and an explicit
+ * whole storage refuses one.
+ */
+function videoShapeNote(vc: ReturnType<typeof resolveVideoShape>): string {
+  if (vc.contradictory) {
+    return `whole file, so chunk eviction is refused and downgraded to whole (warns)`;
+  }
+  if (vc.eviction === "chunk") {
+    return vc.storage === "auto"
+      ? `${vc.chunkMb} MB chunks (storage promoted to chunk), reclaimed chunk-by-chunk`
+      : `${vc.chunkMb} MB chunks, reclaimed chunk-by-chunk`;
+  }
+  if (vc.storage === "chunk") {
+    return `${vc.chunkMb} MB chunks on disk, evicted as one whole video`;
+  }
+  return `one whole file, evicted as one unit`;
 }
 
 // ─── Number Config ──────────────────────────────────────────────────────────
@@ -3280,22 +3305,20 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   // scheduling). This generator only serves web-only stacks, where those
   // toggles are disabled - nothing to emit for them.
 
-  // Video chunking on the web core is built in: streamed video is stored as
-  // per-chunk fragments ("chunked") and evicted chunk-by-chunk by default.
-  // The knobs are `videoStorageMode` (cache-level, below) and the per-stream
-  // `evictionGranularity` (see the stream() options in Usage).
+  // The same three knobs the native cores take. Only the ones the user
+  // actually chose are emitted: leaving a mode out is what lets the core
+  // promote storage to chunks when chunk eviction is asked for.
   {
-    const vc = resolveVideoChunking(ctx);
+    const vc = resolveVideoShape(ctx);
     if (vc.on) {
-      if (vc.storageMode === "segmented") {
-        configLines.push(`  videoStorageMode: "segmented", // fixed-size segment files - chunk eviction deletes whole segments`);
-      } else if (vc.storageMode === "sparse") {
-        configLines.push(`  videoStorageMode: "sparse", // single OPFS file - forces whole-video eviction (no per-range deletes)`);
-      } else {
-        configLines.push(`  videoStorageMode: "chunked", // default - one fragment per chunk, chunk eviction frees real space`);
-      }
+      if (vc.storage !== "auto") configLines.push(`  videoStorageMode: "${vc.storage}",`);
+      if (vc.eviction !== "auto") configLines.push(`  videoEvictionMode: "${vc.eviction}",`);
+      configLines.push(
+        `  chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${videoShapeNote(vc)}`,
+      );
     } else if (opts.verbose) {
-      configLines.push(`  // videoStorageMode: "chunked", // default - streamed video is chunked with chunk-level eviction built in`);
+      configLines.push(`  // videoStorageMode / videoEvictionMode: unset - one whole file, evicted as one unit`);
+      configLines.push(`  // chunkSizeBytes: 4 * 1024 * 1024,`);
     }
   }
 
@@ -3467,14 +3490,14 @@ function jsImageUsage(ctx: ConfigContext, verbose: boolean): string {
 /** StreamOptions block shared by the video usage snippets. */
 function jsStreamOptions(ctx: ConfigContext, verbose: boolean, indent = "  "): string {
   const v = resolveVideoNumbers(ctx);
-  const vc = resolveVideoChunking(ctx);
-  // Per-stream eviction granularity (web core): "chunk" is the default for
-  // chunked/segmented storage; only a "video" override needs an explicit line.
+  const vc = resolveVideoShape(ctx);
+  // The per-stream form of the cache-level knob. Only worth a line when it
+  // says something the cache-level setting does not already say.
   const granularityLine =
-    vc.on && vc.granularity === "video"
-      ? `${indent}evictionGranularity: "video",   // evict this video as one unit (default: "chunk")`
+    vc.on && vc.eviction !== "auto"
+      ? `${indent}videoEvictionMode: "${vc.eviction}",${vc.eviction === "chunk" ? "  // reclaim this video chunk-by-chunk" : "   // evict this video as one unit"}`
       : verbose
-        ? `${indent}// evictionGranularity: "chunk", // default - evicted chunk-by-chunk under pressure`
+        ? `${indent}// videoEvictionMode: "chunk", // reclaim chunk-by-chunk instead of all-or-nothing`
         : undefined;
   if (!verbose) {
     const lines = [
@@ -4453,29 +4476,16 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       swiftLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
     }
     {
-      const vc = resolveVideoChunking(ctx);
+      const vc = resolveVideoShape(ctx);
       if (vc.on) {
+        if (vc.storage !== "auto") swiftLines.push(`    videoStorageMode: .${vc.storage},`);
+        if (vc.eviction !== "auto") swiftLines.push(`    videoEvictionMode: .${vc.eviction},`);
         swiftLines.push(
-          `    videoChunking: VideoChunkingConfig(`,
-          `      enabled: true,`,
-          `      chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${vc.chunkMb} MB eviction unit`,
-          vc.granularity === "chunk"
-            ? `      defaultEvictionGranularity: "chunk", // reclaim chunk-by-chunk under pressure`
-            : `      defaultEvictionGranularity: "video", // default - evict whole videos`,
+          `    chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${videoShapeNote(vc)}`,
         );
-        if (vc.storageMode === "segmented") {
-          swiftLines.push(`      defaultStorageMode: "segmented", // segment files - chunk eviction reclaims real disk`);
-        } else if (vc.storageMode === "sparse") {
-          swiftLines.push(`      defaultStorageMode: "sparse", // default - single file, chunk reclaim is index-only`);
-        } else if (opts.verbose) {
-          swiftLines.push(`      // defaultStorageMode: "sparse", // default - pick "segmented" for real disk reclaim per chunk`);
-        }
-        if (vc.granularity === "chunk" && vc.storageMode !== "segmented") {
-          swiftLines.push(`      // tip: pair chunk eviction with defaultStorageMode: "segmented" so evicted chunks free real disk`);
-        }
-        swiftLines.push(`    ),`);
       } else if (opts.verbose) {
-        swiftLines.push(`    // videoChunking: off by default - store streamed video in chunks and evict chunk-by-chunk (chunkSizeBytes / defaultEvictionGranularity / defaultStorageMode)`);
+        swiftLines.push(`    // videoStorageMode / videoEvictionMode: nil - one whole file, evicted as one unit`);
+        swiftLines.push(`    // chunkSizeBytes: 4 * 1024 * 1024,`);
       }
     }
     if (cacheResolverOn(ctx)) {
@@ -4664,29 +4674,16 @@ player.play()`,
       ktLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
     }
     {
-      const vc = resolveVideoChunking(ctx);
+      const vc = resolveVideoShape(ctx);
       if (vc.on) {
+        if (vc.storage !== "auto") ktLines.push(`    videoStorageMode = VideoShape.${vc.storage.toUpperCase()},`);
+        if (vc.eviction !== "auto") ktLines.push(`    videoEvictionMode = VideoShape.${vc.eviction.toUpperCase()},`);
         ktLines.push(
-          `    videoChunking = VideoChunkingConfig(`,
-          `        enabled = true,`,
-          `        chunkSizeBytes = ${Math.round(vc.chunkMb * 1024 * 1024)}L, // ${vc.chunkMb} MB eviction unit`,
-          vc.granularity === "chunk"
-            ? `        defaultEvictionGranularity = "chunk", // reclaim chunk-by-chunk under pressure`
-            : `        defaultEvictionGranularity = "video", // default - evict whole videos`,
+          `    chunkSizeBytes = ${Math.round(vc.chunkMb * 1024 * 1024)}L, // ${videoShapeNote(vc)}`,
         );
-        if (vc.storageMode === "segmented") {
-          ktLines.push(`        defaultStorageMode = "segmented", // segment files - chunk eviction reclaims real disk`);
-        } else if (vc.storageMode === "sparse") {
-          ktLines.push(`        defaultStorageMode = "sparse", // default - single file, chunk reclaim is index-only`);
-        } else if (opts.verbose) {
-          ktLines.push(`        // defaultStorageMode = "sparse", // default - pick "segmented" for real disk reclaim per chunk`);
-        }
-        if (vc.granularity === "chunk" && vc.storageMode !== "segmented") {
-          ktLines.push(`        // tip: pair chunk eviction with defaultStorageMode = "segmented" so evicted chunks free real disk`);
-        }
-        ktLines.push(`    ),`);
       } else if (opts.verbose) {
-        ktLines.push(`    // videoChunking: off by default - store streamed video in chunks and evict chunk-by-chunk (chunkSizeBytes / defaultEvictionGranularity / defaultStorageMode)`);
+        ktLines.push(`    // videoStorageMode / videoEvictionMode: null - one whole file, evicted as one unit`);
+        ktLines.push(`    // chunkSizeBytes = 4L * 1024 * 1024,`);
       }
     }
     if (cacheResolverOn(ctx)) {
@@ -4833,27 +4830,18 @@ player.play()`,
     cppExtras.push(`// config.idle_decay_enabled - off by default - shrink the budget while the app is idle`);
   }
   {
-    const vc = resolveVideoChunking(ctx);
+    const vc = resolveVideoShape(ctx);
     if (vc.on) {
-      cppExtras.push(`config.video_chunking_enabled = 1;`);
-      cppExtras.push(`config.video_chunk_size_bytes = ${Math.round(vc.chunkMb * 1024 * 1024)}; // ${vc.chunkMb} MB eviction unit`);
-      cppExtras.push(
-        vc.granularity === "chunk"
-          ? `config.video_chunk_default_eviction_granularity = "chunk"; // reclaim chunk-by-chunk under pressure`
-          : `config.video_chunk_default_eviction_granularity = "video"; // default - evict whole videos`,
-      );
-      if (vc.storageMode === "segmented") {
-        cppExtras.push(`config.video_default_storage_mode = "segmented"; // segment files - chunk eviction reclaims real disk`);
-      } else if (vc.storageMode === "sparse") {
-        cppExtras.push(`config.video_default_storage_mode = "sparse"; // default - single file, chunk reclaim is index-only`);
-      } else if (opts.verbose) {
-        cppExtras.push(`// config.video_default_storage_mode - default "sparse"; set "segmented" for real disk reclaim per chunk`);
+      if (vc.storage !== "auto") {
+        cppExtras.push(`config.video_storage_mode = MC_VIDEO_SHAPE_${vc.storage.toUpperCase()};`);
       }
-      if (vc.granularity === "chunk" && vc.storageMode !== "segmented") {
-        cppExtras.push(`// tip: pair chunk eviction with video_default_storage_mode = "segmented" so evicted chunks free real disk`);
+      if (vc.eviction !== "auto") {
+        cppExtras.push(`config.video_eviction_mode = MC_VIDEO_SHAPE_${vc.eviction.toUpperCase()};`);
       }
+      cppExtras.push(`config.chunk_size_bytes = ${Math.round(vc.chunkMb * 1024 * 1024)}; // ${videoShapeNote(vc)}`);
     } else if (opts.verbose) {
-      cppExtras.push(`// config.video_chunking_enabled - off by default - store streamed video in chunks and evict chunk-by-chunk`);
+      cppExtras.push(`// config.video_storage_mode / video_eviction_mode - MC_VIDEO_SHAPE_UNSET: one whole file, evicted as one unit`);
+      cppExtras.push(`// config.chunk_size_bytes - default 4 MB`);
     }
   }
   if (cacheResolverOn(ctx)) {
@@ -5130,25 +5118,15 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         lines.push(`${indent}idleCacheDecay: { enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024 },`);
       }
       {
-        const vc = resolveVideoChunking(ctx);
+        const vc = resolveVideoShape(ctx);
         if (vc.on) {
-          const fields = [
-            `enabled: true`,
-            `chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}`,
-            `defaultEvictionGranularity: "${vc.granularity}"`,
-          ];
-          if (vc.storageMode === "segmented" || vc.storageMode === "sparse") {
-            fields.push(`defaultStorageMode: "${vc.storageMode}"`);
-          }
-          const note =
-            vc.granularity === "chunk"
-              ? vc.storageMode === "segmented"
-                ? `${vc.chunkMb} MB chunks, evicted chunk-by-chunk (segment files free real disk)`
-                : `${vc.chunkMb} MB chunks, evicted chunk-by-chunk (pick defaultStorageMode: "segmented" for real disk reclaim)`
-              : `${vc.chunkMb} MB chunks, whole-video eviction`;
-          lines.push(`${indent}videoChunking: { ${fields.join(", ")} }, // ${note}`);
+          if (vc.storage !== "auto") lines.push(`${indent}videoStorageMode: "${vc.storage}",`);
+          if (vc.eviction !== "auto") lines.push(`${indent}videoEvictionMode: "${vc.eviction}",`);
+          lines.push(
+            `${indent}chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${videoShapeNote(vc)}`,
+          );
         } else if (opts.verbose) {
-          lines.push(`${indent}// videoChunking: off by default - store streamed video in chunks and evict chunk-by-chunk`);
+          lines.push(`${indent}// videoStorageMode / videoEvictionMode: unset - one whole file, evicted as one unit`);
         }
       }
       return lines;
@@ -5590,29 +5568,16 @@ function Player({ url }) {
       flutterLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
     }
     {
-      const vc = resolveVideoChunking(ctx);
+      const vc = resolveVideoShape(ctx);
       if (vc.on) {
+        if (vc.storage !== "auto") flutterLines.push(`    videoStorageMode: VideoShape.${vc.storage},`);
+        if (vc.eviction !== "auto") flutterLines.push(`    videoEvictionMode: VideoShape.${vc.eviction},`);
         flutterLines.push(
-          `    videoChunking: const VideoChunkingConfig(`,
-          `      enabled: true,`,
-          `      chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${vc.chunkMb} MB eviction unit`,
-          vc.granularity === "chunk"
-            ? `      defaultEvictionGranularity: 'chunk', // reclaim chunk-by-chunk under pressure`
-            : `      defaultEvictionGranularity: 'video', // default - evict whole videos`,
+          `    chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${videoShapeNote(vc)}`,
         );
-        if (vc.storageMode === "segmented") {
-          flutterLines.push(`      defaultStorageMode: 'segmented', // segment files - chunk eviction reclaims real disk`);
-        } else if (vc.storageMode === "sparse") {
-          flutterLines.push(`      defaultStorageMode: 'sparse', // default - single file, chunk reclaim is index-only`);
-        } else if (opts.verbose) {
-          flutterLines.push(`      // defaultStorageMode: 'sparse', // default - pick 'segmented' for real disk reclaim per chunk`);
-        }
-        if (vc.granularity === "chunk" && vc.storageMode !== "segmented") {
-          flutterLines.push(`      // tip: pair chunk eviction with defaultStorageMode: 'segmented' so evicted chunks free real disk`);
-        }
-        flutterLines.push(`    ),`);
       } else if (opts.verbose) {
-        flutterLines.push(`    // videoChunking: off by default - store streamed video in chunks and evict chunk-by-chunk (chunkSizeBytes / defaultEvictionGranularity / defaultStorageMode)`);
+        flutterLines.push(`    // videoStorageMode / videoEvictionMode: null - one whole file, evicted as one unit`);
+        flutterLines.push(`    // chunkSizeBytes: 4 * 1024 * 1024,`);
       }
     }
     if (cacheResolverOn(ctx)) {
@@ -5792,26 +5757,16 @@ await controller.initialize();
       ionicLines.push(`  // idleCacheDecay: off by default - shrink the budget while the app is idle (native only)`);
     }
     {
-      const vc = resolveVideoChunking(ctx);
+      const vc = resolveVideoShape(ctx);
       if (vc.on) {
-        const fields = [
-          `enabled: true`,
-          `chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}`,
-          `defaultEvictionGranularity: '${vc.granularity}'`,
-        ];
-        // Capacitor names the storage-shape field `videoStorageMode` (not
-        // `defaultStorageMode` like the other SDKs).
-        if (vc.storageMode === "segmented" || vc.storageMode === "sparse") {
-          fields.push(`videoStorageMode: '${vc.storageMode}'`);
-        }
-        ionicLines.push(`  videoChunking: { ${fields.join(", ")} }, // ${vc.chunkMb} MB chunks${vc.granularity === "chunk" ? ", evicted chunk-by-chunk" : ""}`);
-        if (vc.granularity === "chunk" && vc.storageMode !== "segmented") {
-          ionicLines.push(`  // tip (native): pair chunk eviction with videoStorageMode: 'segmented' so evicted chunks free real disk`);
-        }
-        ionicLines.push(`  // web builds: chunked storage + chunk-level eviction are built into the JS core (on by default for streamed video)`);
+        if (vc.storage !== "auto") ionicLines.push(`  videoStorageMode: '${vc.storage}',`);
+        if (vc.eviction !== "auto") ionicLines.push(`  videoEvictionMode: '${vc.eviction}',`);
+        ionicLines.push(
+          `  chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${videoShapeNote(vc)}`,
+        );
       } else if (opts.verbose) {
-        ionicLines.push(`  // videoChunking: native opt-in - store streamed video in chunks and evict chunk-by-chunk`);
-        ionicLines.push(`  // (web builds already chunk streamed video and evict chunk-by-chunk by default)`);
+        ionicLines.push(`  // videoStorageMode / videoEvictionMode: unset - one whole file, evicted as one unit`);
+        ionicLines.push(`  // chunkSizeBytes: 4 * 1024 * 1024,`);
       }
     }
     const ionicRetry = buildRetryEntry(ctx, "js", 2, opts);
@@ -7218,9 +7173,10 @@ export function buildDefaultSingleSelections(): Record<string, string> {
   defaults.transportBackoff = TRANSPORT_RETRY_DEFAULTS.backoff;
   defaults.indexPersistenceMode = INDEX_TUNING_DEFAULTS.mode;
   defaults.logLevel = DEFAULT_LOG_LEVEL;
-  // Video chunking sub-options (visible when the toggle is on). Chunk
-  // granularity is the point of enabling the feature, so it's the default.
-  defaults.videoEvictionGranularity = "chunk";
+  // Video shape sub-options (visible when the toggle is on). Chunk eviction is
+  // the point of turning the feature on, so it is preselected; storage is left
+  // unset so the core promotes it to chunks rather than the user having to.
+  defaults.videoEvictionMode = "chunk";
   defaults.videoStorageMode = "auto";
   return defaults;
 }
@@ -7446,18 +7402,18 @@ export const TEMPLATES: ConfigTemplate[] = [
     tagline:
       "Swift + AVPlayer feed - chunked video storage so half-watched clips free space at chunk granularity.",
     chips: [
-      "Video chunking (chunk-level eviction)",
+      "Chunk-level video eviction",
       "Decay eviction (recency + frequency + size)",
       "Proactive sweep",
       "1 GB budget",
       "Quick 3s head warm",
     ],
     platform: "ios",
-    toggles: { videoChunking: true, proactiveSweep: true },
-    // Segmented storage so chunk eviction deletes whole segment files -
-    // real disk reclaim (sparse would only reclaim in the index).
-    singleSelections: { videoStorageMode: "segmented" },
-    numbers: { maxSize: 1000, chunkSize: 2 },
+    toggles: { videoShape: true, proactiveSweep: true },
+    // Only the eviction mode is stated: leaving storage unset lets the core
+    // promote it to chunks, which is exactly what chunk eviction needs.
+    singleSelections: { videoEvictionMode: "chunk", videoStorageMode: "auto" },
+    numbers: { maxSize: 1000, chunkSize: 4 },
   },
   {
     id: "vanilla-image-cache",
@@ -7680,10 +7636,10 @@ export function ConfiguratorPage() {
         idleDecay: "(idleCacheDecay|idle_cache_decay)",
         idleHalfLife: "(halfLifeDays|half_life_days)",
         idleMinBudget: "(minBudgetBytes|min_budget_bytes)",
-        videoChunking: "(videoChunking|video_chunking|videoStorageMode)",
+        videoShape: "(chunkSizeBytes|chunk_size_bytes)",
         chunkSize: "(chunkSizeBytes|chunk_size_bytes)",
-        videoEvictionGranularity: "(EvictionGranularity|eviction_granularity)",
-        videoStorageMode: "(StorageMode|storage_mode)",
+        videoEvictionMode: "(videoEvictionMode|video_eviction_mode)",
+        videoStorageMode: "(videoStorageMode|video_storage_mode)",
         memoryReadCache: "(memoryReadCache)",
         memoryReadCacheMB: "(memoryReadCache)",
         httpRetryEnabled: "(http[: =]|\"http\")",
@@ -8815,24 +8771,32 @@ export function ConfiguratorPage() {
                 disabledMessage={isDisabled ? opt.disabledMessage : undefined}
               />
             );
-            // Video Chunking carries two extra pickers (eviction granularity +
-            // storage shape) that only make sense while the toggle is on.
-            if (opt.id === "videoChunking" && toggles.videoChunking) {
+            // Video Shape carries two extra pickers (storage + eviction) that
+            // only make sense while the toggle is on, plus a line spelling out
+            // what the pair resolves to - two of the combinations do not
+            // resolve to what they literally say.
+            if (opt.id === "videoShape" && toggles.videoShape) {
+              const vc = resolveVideoShape(ctx);
               return (
                 <div key={opt.id}>
                   {toggle}
-                  <PillPicker
-                    section={VIDEO_EVICTION_GRANULARITY}
-                    selected={singleSelections.videoEvictionGranularity ?? "chunk"}
-                    onSelect={(id) => handleSingleSelect("videoEvictionGranularity", id)}
-                    ctx={ctx}
-                  />
                   <PillPicker
                     section={VIDEO_STORAGE_MODE}
                     selected={singleSelections.videoStorageMode ?? "auto"}
                     onSelect={(id) => handleSingleSelect("videoStorageMode", id)}
                     ctx={ctx}
                   />
+                  <PillPicker
+                    section={VIDEO_EVICTION_MODE}
+                    selected={singleSelections.videoEvictionMode ?? "chunk"}
+                    onSelect={(id) => handleSingleSelect("videoEvictionMode", id)}
+                    ctx={ctx}
+                  />
+                  <p className={vc.contradictory ? "cfg-video-shape-warn" : "cfg-video-shape-note"}>
+                    {vc.contradictory
+                      ? "A whole file has nothing to reclaim piecewise, so the core refuses this pairing: eviction is downgraded to whole and a warning is logged. Leave the storage mode unset to get chunk eviction."
+                      : `Resolves to: ${videoShapeNote(vc)}.`}
+                  </p>
                 </div>
               );
             }

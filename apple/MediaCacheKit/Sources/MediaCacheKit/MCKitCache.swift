@@ -119,13 +119,13 @@ public final class MCKitCache: NSObject {
                                      isHLS: Bool,
                                      strategy: Int32,
                                      downloadMode: String?,
-                                     evictionGranularity: String?,
+                                     videoEvictionMode: String?,
                                      optionsJSON: String?) -> AVPlayerItem {
         let strat = CacheStrategy(rawValue: strategy) ?? cache.defaultStrategy
         let options = MCKitCache.parseOptions(optionsJSON,
                                               strategy: strat,
                                               downloadMode: downloadMode,
-                                              evictionGranularity: evictionGranularity,
+                                              videoEvictionMode: videoEvictionMode,
                                               log: cache.log)
         return cache.playerItem(for: url, key: key, strategy: strat, isHLS: isHLS, options: options)
     }
@@ -142,7 +142,7 @@ public final class MCKitCache: NSObject {
     private static func parseOptions(_ json: String?,
                                      strategy: CacheStrategy,
                                      downloadMode: String?,
-                                     evictionGranularity: String?,
+                                     videoEvictionMode: String?,
                                      log: MediaCacheLog) -> StreamingSessionOptions {
         var obj: [String: Any] = [:]
         if let json, !json.isEmpty, let data = json.data(using: .utf8) {
@@ -177,14 +177,16 @@ public final class MCKitCache: NSObject {
 
         // Explicit args (separate view props) win over anything in the JSON bundle.
         let full = (downloadMode ?? (obj["downloadMode"] as? String)) == "full"
-        let granularity = evictionGranularity ?? (obj["evictionGranularity"] as? String)
+        let evictionMode = (videoEvictionMode ?? (obj["videoEvictionMode"] as? String))
+            .flatMap(VideoShape.init(rawValue:))
         // One-shot head warm (bytes wins over seconds) — previously dropped here,
         // so a per-video prefetchBytes/prefetchSeconds override never reached the
         // native session on the Flutter player path.
         let prefetchBytes = (obj["prefetchBytes"] as? NSNumber)?.int64Value ?? 0
         let prefetchSeconds = (obj["prefetchSeconds"] as? NSNumber)?.int64Value ?? 0
         let fetchAhead = (obj["fetchAheadSeconds"] as? NSNumber)?.int64Value ?? 0
-        let storageMode = (obj["videoStorageMode"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let storageMode = (obj["videoStorageMode"] as? String).flatMap(VideoShape.init(rawValue:))
+        let chunkSize = (obj["chunkSizeBytes"] as? NSNumber)?.int64Value ?? 0
         let bitrate = (obj["bitrate"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         return StreamingSessionOptions(request: req,
                                        downloadMode: full ? .full : .progressive,
@@ -192,7 +194,8 @@ public final class MCKitCache: NSObject {
                                        prefetchSeconds: prefetchSeconds,
                                        fetchAheadSeconds: fetchAhead,
                                        videoStorageMode: storageMode,
-                                       evictionGranularity: granularity,
+                                       videoEvictionMode: evictionMode,
+                                       chunkSizeBytes: chunkSize,
                                        bitrate: bitrate)
     }
 }

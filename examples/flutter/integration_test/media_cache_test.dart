@@ -244,15 +244,16 @@ void main() {
     });
 
     testWidgets(
-        'setEvictionGranularity accepts video + chunk without throwing',
+        'setVideoEvictionMode accepts whole + chunk without throwing',
         (tester) async {
       await cache.clear();
       await cache.get(testUrlA);
       // Both values are valid on libmediacache; we just exercise the round
       // trip through the bridge. Behaviour (which one actually evicts chunk
-      // by chunk) is covered by the native/C++ test-suite.
-      await cache.setEvictionGranularity(testUrlA, 'chunk');
-      await cache.setEvictionGranularity(testUrlA, 'video');
+      // by chunk, and when chunk eviction is refused) is covered by the
+      // native/C++ test-suite.
+      await cache.setVideoEvictionMode(testUrlA, VideoShape.chunk);
+      await cache.setVideoEvictionMode(testUrlA, VideoShape.whole);
     });
 
     testWidgets('listChunks returns a list (empty for non-chunked entry)',

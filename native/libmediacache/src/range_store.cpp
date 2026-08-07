@@ -380,10 +380,10 @@ void RangeStore::setStorageMode(const std::string& key, VideoStorageMode mode,
         segmentSizes_.erase(key);
         return;
     }
-    // A non-positive size falls back to the 2 MiB default; otherwise honour the
-    // caller's size (it comes from `videoChunking.segmentSizeBytes` /
-    // `chunkSizeBytes`, so the file count is bounded by config, not here).
-    segmentSizes_[key] = segmentSize > 0 ? segmentSize : (2 * 1024 * 1024);
+    // A non-positive size falls back to the same default `chunkSizeBytes`
+    // carries; otherwise honour the caller's size, which comes from that
+    // config, so the file count is bounded there rather than here.
+    segmentSizes_[key] = segmentSize > 0 ? segmentSize : (4 * 1024 * 1024);
 }
 
 VideoStorageMode RangeStore::getStorageMode(const std::string& key) const {

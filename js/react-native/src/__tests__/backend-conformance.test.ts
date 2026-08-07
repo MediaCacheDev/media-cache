@@ -24,9 +24,9 @@ import type * as Copy from "../backend-contract";
 //
 // Mutual assignability rather than exact identity: the two files are
 // byte-identical apart from the import line, so what is actually under test is
-// that the four aliases the copy resolves locally (CacheStrategy,
-// DownloadPriority-as-Priority, PutData, SignedUrlResolver) still mean the same
-// thing in both packages.
+// that the five names the copy resolves locally (CacheStrategy,
+// DownloadPriority-as-Priority, PutData, SignedUrlResolver, VideoShape) still
+// mean the same thing in both packages.
 
 type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Assert<T extends true> = T;
@@ -58,11 +58,16 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const COPY = join(HERE, "..", "backend-contract.ts");
 const ORIGINAL = join(HERE, "../../../core/src/react-native/backend.ts");
 
-/** Drop the generated banner and neutralise the rewritten module specifiers. */
+/**
+ * Drop the generated banner and neutralise the rewritten module specifiers.
+ * The import block is matched across lines because the two files wrap it
+ * differently once the alias rewrite changes its width.
+ */
 function body(source: string): string {
   return source
+    .replace(/^import type \{[\s\S]*?\} from "[^"]+";\n/gm, "")
     .split("\n")
-    .filter((line) => !line.startsWith("//") && !line.startsWith("import type {"))
+    .filter((line) => !line.startsWith("//"))
     .join("\n")
     .replace(/import\("[^"]+"\)/g, 'import("…")')
     .trim();

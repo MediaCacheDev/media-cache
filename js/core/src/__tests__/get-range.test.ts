@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache, VideoStorageMode } from "../types.js";
+import type { MediaCache, VideoShape } from "../types.js";
 
 /** A 1 KiB asset whose byte `i` equals `i % 256` — easy to assert slices. */
 const TOTAL = 1024;
@@ -53,7 +53,7 @@ function rangeFetcher(asset: Uint8Array, opts: { ignoreRanges?: boolean } = {}) 
 }
 
 const URL_ = "https://cdn.example.com/video.mp4";
-const MODES: VideoStorageMode[] = ["chunked", "segmented", "sparse"];
+const SHAPES: VideoShape[] = ["whole", "chunk"];
 
 describe("get({ range }) — byte-range path", () => {
   let asset: Uint8Array;
@@ -275,7 +275,7 @@ describe("get({ range }) — byte-range path", () => {
 
   // ─── Storage-mode parity ───────────────────────────────────
 
-  describe.each(MODES)("storageMode=%s", (mode) => {
+  describe.each(SHAPES)("videoStorageMode=%s", (shape) => {
     it("round-trips the requested window", async () => {
       const c = createMediaCache({
         storage: new MemoryStorageAdapter(),
@@ -283,7 +283,7 @@ describe("get({ range }) — byte-range path", () => {
       });
       const result = await c.get(URL_, {
         range: { fromByte: 300, toByte: 500 },
-        storageMode: mode,
+        videoStorageMode: shape,
       });
       const bytes = new Uint8Array(await result!.data());
       expect([...bytes]).toEqual([...asset.slice(300, 500)]);

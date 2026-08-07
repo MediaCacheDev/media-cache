@@ -20,6 +20,7 @@ import dev.mediacache.StreamingSessionOptions;
 import dev.mediacache.VideoDownloadMode;
 import dev.mediacache.VideoMemberDataSourceFactory;
 import dev.mediacache.VideoMemberStoreConfig;
+import dev.mediacache.VideoShape;
 import java.util.Collections;
 import java.util.Map;
 
@@ -31,11 +32,13 @@ final class CacheVideoAsset extends VideoAsset {
     // Full per-session option bundle for the streamed entry (null = narrow path).
     // Carries the per-request subset (ttl/tags/headers/…) via getRequest() PLUS
     // the streaming knobs prefetchBytes/prefetchSeconds/fetchAheadSeconds/
-    // videoStorageMode so a per-video prefetch/fetch-ahead override reaches the
-    // native session (previously these were hardcoded to 0 here).
+    // videoStorageMode/videoEvictionMode/chunkSizeBytes so a per-video override
+    // reaches the native session (previously these were hardcoded to 0 here).
     @Nullable private final StreamingSessionOptions streamOptions;
-    // Per-call eviction granularity ("chunk" | "video"); null inherits default.
-    @Nullable private final String evictionGranularity;
+    // Per-call eviction unit, as its own wire string ("whole" | "chunk") because
+    // it arrives beside the option bundle rather than inside it. null = unset,
+    // which the core treats differently from an explicit "whole".
+    @Nullable private final VideoShape videoEvictionMode;
     // Explicit adaptive format ("hls" | "dash" | null) — wins over URL extension
     // sniffing (signed manifest URLs frequently have no file extension).
     @Nullable private final String formatOverride;
@@ -49,14 +52,14 @@ final class CacheVideoAsset extends VideoAsset {
     @Nullable private VideoMemberDataSourceFactory videoMemberDsFactory;
 
     CacheVideoAsset(@NonNull String uri, long cachePtr, int downloadMode, int cacheStrategy,
-                    @Nullable StreamingSessionOptions streamOptions, @Nullable String evictionGranularity,
+                    @Nullable StreamingSessionOptions streamOptions, @Nullable String videoEvictionMode,
                     @Nullable String formatOverride, @Nullable String cacheKey) {
         super(uri);
         this.cachePtr = cachePtr;
         this.downloadMode = downloadMode;
         this.cacheStrategy = cacheStrategy;
         this.streamOptions = streamOptions;
-        this.evictionGranularity = evictionGranularity;
+        this.videoEvictionMode = VideoShape.fromWire(videoEvictionMode);
         this.formatOverride = formatOverride;
         this.cacheKey = cacheKey;
     }
@@ -89,6 +92,13 @@ final class CacheVideoAsset extends VideoAsset {
             ? strategies[cacheStrategy]
             : CacheStrategy.CACHE_FIRST;
 
+        // The eviction unit arrives beside the bundle, so it wins over whatever
+        // the serialized session options carried.
+        VideoShape evictionMode = videoEvictionMode != null
+            ? videoEvictionMode
+            : (streamOptions != null ? streamOptions.getVideoEvictionMode() : null);
+        long chunkSize = streamOptions != null ? streamOptions.getChunkSizeBytes() : 0L;
+
         String adaptiveFormat = formatOverride != null ? formatOverride : detectAdaptiveFormat(assetUrl);
         if (adaptiveFormat != null) {
             // HLS/DASH: route every manifest/segment/key fetch through a per-video
@@ -109,8 +119,9 @@ final class CacheVideoAsset extends VideoAsset {
             // video entry; for the default (no explicit key) it equals
             // normalizeUrl(url) — the same value the store would derive itself.
             VideoMemberStoreConfig config = new VideoMemberStoreConfig(
-                cs, null, null, null, headers, includeQuery, cacheKey, null, 0L, adaptiveFormat, null,
-                null, Collections.<String>emptyList(), false, null, null, null, null, null);
+                cs, null, null, null, headers, includeQuery, cacheKey, evictionMode, chunkSize,
+                adaptiveFormat, null, null, Collections.<String>emptyList(), false, null, null,
+                null, null, null);
             videoMemberDsFactory =
                 MediaCache.videoMemberDataSourceFactoryFromPtr(cachePtr, config);
             return new DefaultMediaSourceFactory(videoMemberDsFactory);
@@ -119,8 +130,9 @@ final class CacheVideoAsset extends VideoAsset {
         // Rebuild the per-session bundle with the resolved download `strategy`
         // (parsed via a separate field), preserving the streaming knobs the Dart
         // controller serialized: prefetchBytes / prefetchSeconds / fetchAhead /
-        // videoStorageMode / bitrate. Passing 0/null here (the old behaviour)
-        // silently dropped any per-video prefetch/fetch-ahead override.
+        // videoStorageMode / chunkSizeBytes / bitrate. Passing 0/null here (the
+        // old behaviour) silently dropped any per-video prefetch/fetch-ahead
+        // override. The shape reaches the session only through this bundle.
         StreamingSessionOptions sessionOptions = streamOptions == null
             ? null
             : new StreamingSessionOptions(
@@ -129,10 +141,11 @@ final class CacheVideoAsset extends VideoAsset {
                 streamOptions.getPrefetchSeconds(),
                 streamOptions.getFetchAheadSeconds(),
                 streamOptions.getVideoStorageMode(),
-                evictionGranularity,
+                evictionMode,
+                chunkSize,
                 streamOptions.getBitrate());
         dsFactory = new MediaCacheDataSourceFactory(
-            cachePtr, strategy, cs, sessionOptions, evictionGranularity, cacheKey);
+            cachePtr, strategy, cs, sessionOptions, cacheKey);
         return new ProgressiveMediaSource.Factory(dsFactory);
     }
 

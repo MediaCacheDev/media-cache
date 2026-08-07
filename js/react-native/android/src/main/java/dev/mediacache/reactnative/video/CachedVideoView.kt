@@ -21,6 +21,7 @@ import dev.mediacache.CacheStrategy
 import dev.mediacache.VideoDownloadMode
 import dev.mediacache.VideoMemberDataSourceFactory
 import dev.mediacache.VideoMemberStoreConfig
+import dev.mediacache.VideoShape
 import dev.mediacache.reactnative.MediaCacheModule
 
 @UnstableApi
@@ -33,10 +34,10 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     private var currentUrl: String? = null
     private var downloadMode = VideoDownloadMode.PROGRESSIVE
     private var cacheStrategy = CacheStrategy.CACHE_FIRST
-    // Full per-request option bundle for the streamed entry (null = narrow path)
-    // and an optional per-call eviction granularity ("chunk" | "video").
+    // Full per-request option bundle for the streamed entry (null = narrow path);
+    // carries the per-call video shape, including the standalone
+    // `source.videoEvictionMode` prop folded in by setSource.
     private var streamOptions: dev.mediacache.StreamingSessionOptions? = null
-    private var evictionGranularity: String? = null
     // Explicit adaptive format ("hls" | "dash") from JS; overrides URL-extension
     // sniffing so signed / extensionless manifests still route through VideoMemberStore.
     private var explicitFormat: String? = null
@@ -115,7 +116,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
 
     fun setSource(
         key: String, url: String, strategy: String, cacheSt: String,
-        streamOptionsJson: String? = null, evictionGranularity: String? = null,
+        streamOptionsJson: String? = null, videoEvictionMode: String? = null,
         format: String? = null
     ) {
         val newPrefetch = when (strategy) {
@@ -129,9 +130,18 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         // the streamed video a first-class cache entry; parsed from the JSON the
         // JS view serialized. Signed-URL resolution runs in JS (resolved url
         // passed as `url`), matching the imperative createStreamingSession path.
-        val newStreamOptions = dev.mediacache.StreamingSessionOptions.fromJsonString(streamOptionsJson)
+        val parsed = dev.mediacache.StreamingSessionOptions.fromJsonString(streamOptionsJson)
+        // `source.videoEvictionMode` sits beside `source.options`, so it arrives
+        // as its own prop and has to be folded in; unset stays unset, which is
+        // what lets chunk eviction promote the storage shape.
+        val explicitMode = VideoShape.fromWire(videoEvictionMode)
+        val newStreamOptions = when {
+            explicitMode == null -> parsed
+            parsed != null -> parsed.copy(videoEvictionMode = explicitMode)
+            else -> dev.mediacache.StreamingSessionOptions(videoEvictionMode = explicitMode)
+        }
         if (currentKey == key && currentUrl == url && downloadMode == newPrefetch &&
-            cacheStrategy == newCacheSt && this.evictionGranularity == evictionGranularity &&
+            cacheStrategy == newCacheSt &&
             streamOptions == newStreamOptions && explicitFormat == format
         ) return
         currentKey = key
@@ -139,7 +149,6 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         downloadMode = newPrefetch
         cacheStrategy = newCacheSt
         streamOptions = newStreamOptions
-        this.evictionGranularity = evictionGranularity
         explicitFormat = format
         scheduleSetupIfReady()
     }
@@ -283,6 +292,10 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                         cacheKey = currentKey?.takeIf { it != url },
                         headers = streamOptions?.request?.headers ?: emptyMap(),
                         includeQueryString = streamOptions?.request?.includeQueryString ?: true,
+                        // Adaptive members are always chunk-stored, so only the
+                        // eviction unit carries over from the session options.
+                        videoEvictionMode = streamOptions?.videoEvictionMode,
+                        chunkSizeBytes = streamOptions?.chunkSizeBytes ?: 0L,
                     )
                 )
                 videoMemberDsFactory = dsf
@@ -297,7 +310,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                 // CACHE_PROGRESS subscription (and JS) read from.
                 val dsFactory = MediaCacheDataSourceFactory(
                     mc.getNativePtr(), downloadMode, cacheStrategy, streamOptions,
-                    evictionGranularity, currentKey)
+                    currentKey)
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
                     .applyBitrate(context, streamOptions?.bitrate)

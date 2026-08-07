@@ -22,7 +22,7 @@ protected:
     std::unique_ptr<MediaCache> cache;
 
     static constexpr int64_t TOTAL_SIZE = 8 * 1024 * 1024;  // 8MB
-    static constexpr int64_t CHUNK_SIZE = 2 * 1024 * 1024;  // 2MB (matches default chunkSizeBytes)
+    static constexpr int64_t CHUNK_SIZE = 2 * 1024 * 1024;  // 2MB, set explicitly below
     static constexpr const char* VIDEO_URL = "https://cdn.example.com/video.mp4";
 
     void SetUp() override {
@@ -38,7 +38,10 @@ protected:
         config.defaultStrategy = CacheStrategy::CacheFirst;
         config.maxConcurrentDownloads = 2;
         config.http = mockHttp;
-        // videoChunking now defaults to enabled with "chunk" granularity
+        // Chunk eviction is opt-in, and these tests are about what it does once
+        // asked for. Storage is left unset so it gets promoted to match.
+        config.videoEvictionMode = VideoShape::Chunk;
+        config.chunkSizeBytes = CHUNK_SIZE;
 
         cache = std::make_unique<MediaCache>(config);
     }
@@ -67,12 +70,83 @@ protected:
     }
 };
 
-TEST_F(VideoChunkEvictionTest, VideoChunkingEnabledByDefault) {
+// ── Shape resolution rules ────────────────────────────────────────────────
+// These exercise resolveVideoShape() directly: it is the single place the
+// override chain and the one impossible combination are decided, and every
+// binding funnels through it.
+
+TEST(VideoShapeResolution, DefaultsToWholeStorageAndWholeEviction) {
     MediaCacheConfig config;
-    EXPECT_TRUE(config.videoChunking.enabled);
-    EXPECT_EQ(config.videoChunking.defaultEvictionGranularity, "chunk");
-    EXPECT_EQ(config.videoChunking.chunkSizeBytes, 2 * 1024 * 1024);
+    EXPECT_FALSE(config.videoStorageMode.has_value());
+    EXPECT_FALSE(config.videoEvictionMode.has_value());
+    EXPECT_EQ(config.chunkSizeBytes, 4 * 1024 * 1024);
+
+    const auto r = resolveVideoShape(config, std::nullopt, std::nullopt, 0);
+    EXPECT_EQ(r.storage, VideoShape::Whole);
+    EXPECT_EQ(r.eviction, VideoShape::Whole);
+    EXPECT_EQ(r.chunkSizeBytes, 4 * 1024 * 1024);
+    EXPECT_FALSE(r.evictionDowngraded);
 }
+
+TEST(VideoShapeResolution, ChunkEvictionPromotesDefaultedStorage) {
+    MediaCacheConfig config;
+    const auto r = resolveVideoShape(config, std::nullopt, VideoShape::Chunk, 0);
+    EXPECT_EQ(r.storage, VideoShape::Chunk);
+    EXPECT_EQ(r.eviction, VideoShape::Chunk);
+    EXPECT_FALSE(r.evictionDowngraded);
+}
+
+TEST(VideoShapeResolution, ChunkEvictionYieldsToExplicitWholeStorage) {
+    MediaCacheConfig config;
+    const auto r = resolveVideoShape(config, VideoShape::Whole, VideoShape::Chunk, 0);
+    EXPECT_EQ(r.storage, VideoShape::Whole);
+    EXPECT_EQ(r.eviction, VideoShape::Whole);
+    EXPECT_TRUE(r.evictionDowngraded);
+}
+
+TEST(VideoShapeResolution, ExplicitWholeAtCacheLevelAlsoBlocksPromotion) {
+    // The distinction is chosen-vs-defaulted, not item-vs-cache: a cache-level
+    // `whole` is just as explicit as an item-level one.
+    MediaCacheConfig config;
+    config.videoStorageMode = VideoShape::Whole;
+    const auto r = resolveVideoShape(config, std::nullopt, VideoShape::Chunk, 0);
+    EXPECT_EQ(r.storage, VideoShape::Whole);
+    EXPECT_TRUE(r.evictionDowngraded);
+}
+
+TEST(VideoShapeResolution, ItemOverridesCacheOnEveryKnob) {
+    MediaCacheConfig config;
+    config.videoStorageMode = VideoShape::Whole;
+    config.videoEvictionMode = VideoShape::Whole;
+    config.chunkSizeBytes = 1024;
+
+    const auto r = resolveVideoShape(config, VideoShape::Chunk, VideoShape::Chunk, 8192);
+    EXPECT_EQ(r.storage, VideoShape::Chunk);
+    EXPECT_EQ(r.eviction, VideoShape::Chunk);
+    EXPECT_EQ(r.chunkSizeBytes, 8192);
+    EXPECT_FALSE(r.evictionDowngraded);
+}
+
+TEST(VideoShapeResolution, ItemInheritsCacheChoiceWhenUnset) {
+    MediaCacheConfig config;
+    config.videoStorageMode = VideoShape::Chunk;
+    config.videoEvictionMode = VideoShape::Chunk;
+    config.chunkSizeBytes = 1024;
+
+    const auto r = resolveVideoShape(config, std::nullopt, std::nullopt, 0);
+    EXPECT_EQ(r.storage, VideoShape::Chunk);
+    EXPECT_EQ(r.eviction, VideoShape::Chunk);
+    EXPECT_EQ(r.chunkSizeBytes, 1024);
+}
+
+TEST(VideoShapeResolution, NonPositiveChunkSizeFallsBackToDefault) {
+    MediaCacheConfig config;
+    config.chunkSizeBytes = 0;
+    const auto r = resolveVideoShape(config, std::nullopt, std::nullopt, -5);
+    EXPECT_EQ(r.chunkSizeBytes, 4 * 1024 * 1024);
+}
+
+// ── End-to-end effect of the resolved shape ───────────────────────────────
 
 TEST_F(VideoChunkEvictionTest, StreamingSessionSetsChunkGranularity) {
     auto session = cache->createStreamingSession(VIDEO_URL, VIDEO_URL);
@@ -81,6 +155,112 @@ TEST_F(VideoChunkEvictionTest, StreamingSessionSetsChunkGranularity) {
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->evictionGranularity, "chunk");
     EXPECT_EQ(entry->chunkType, "progressive");
+}
+
+TEST(VideoShapeDefaults, StreamingWithoutOptInStoresWholeAndMakesNoChunkRows) {
+    // The default path must cost nothing: no chunk child rows, no segment
+    // files, and an entry that says plainly that it evicts as a whole.
+    const auto dir = fs::temp_directory_path() / "mc_video_shape_defaults";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+
+    auto http = std::make_shared<MockPlatformHttp>();
+    MediaCacheConfig config;
+    config.basePath = dir.string();
+    config.http = http;
+    MediaCache cache(config);
+
+    const char* url = "https://cdn.example.com/plain.mp4";
+    auto session = cache.createStreamingSession(url, url);
+
+    auto entry = cache.getMetadata(url);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->evictionGranularity, "whole");
+    EXPECT_EQ(entry->chunkType, "progressive");
+    EXPECT_EQ(entry->segmentSize, 0);
+    EXPECT_TRUE(cache.listChunks(url).empty());
+
+    fs::remove_all(dir);
+}
+
+TEST(VideoShapeDefaults, WholeEvictedStreamReportsBytesItActuallyHolds) {
+    // A whole-evicted video has no child rows to sum, so metadata has to read
+    // its coverage. Reporting zero here would tell every caller — progress UI,
+    // prefetch waiters, eviction accounting — that a warmed head is empty.
+    const auto dir = fs::temp_directory_path() / "mc_video_shape_wholebytes";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+
+    auto http = std::make_shared<MockPlatformHttp>();
+    MediaCacheConfig config;
+    config.basePath = dir.string();
+    config.http = http;
+    MediaCache cache(config);
+
+    const char* url = "https://cdn.example.com/head.mp4";
+    auto session = cache.createStreamingSession(url, url);
+
+    constexpr int64_t kHead = 256 * 1024;
+    std::vector<uint8_t> data(kHead, 0xAB);
+    cache.rangeStore().writeRange(url, 0, data.data(), data.size());
+
+    auto entry = cache.getMetadata(url);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->evictionGranularity, "whole");
+    EXPECT_TRUE(cache.listChunks(url).empty());
+    EXPECT_EQ(entry->cachedBytes, kHead);
+
+    fs::remove_all(dir);
+}
+
+TEST(VideoShapeDefaults, SetVideoEvictionModeRefusesChunkOnWholeStoredEntry) {
+    // Accepting this would leave an entry advertising chunk-level reclaim over
+    // bytes that live in one file, so every chunk eviction would free nothing.
+    const auto dir = fs::temp_directory_path() / "mc_video_shape_refuse";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+
+    auto http = std::make_shared<MockPlatformHttp>();
+    MediaCacheConfig config;
+    config.basePath = dir.string();
+    config.http = http;
+    MediaCache cache(config);
+
+    const char* url = "https://cdn.example.com/whole.mp4";
+    auto session = cache.createStreamingSession(url, url);
+
+    EXPECT_FALSE(cache.setVideoEvictionMode(url, VideoShape::Chunk));
+    EXPECT_EQ(cache.getMetadata(url)->evictionGranularity, "whole");
+
+    // Going the other way is always fine.
+    EXPECT_TRUE(cache.setVideoEvictionMode(url, VideoShape::Whole));
+    EXPECT_FALSE(cache.setVideoEvictionMode("no-such-key", VideoShape::Whole));
+
+    fs::remove_all(dir);
+}
+
+TEST(VideoShapeDefaults, SetVideoEvictionModeAcceptsChunkOnChunkStoredEntry) {
+    const auto dir = fs::temp_directory_path() / "mc_video_shape_accept";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+
+    auto http = std::make_shared<MockPlatformHttp>();
+    MediaCacheConfig config;
+    config.basePath = dir.string();
+    config.http = http;
+    config.videoStorageMode = VideoShape::Chunk;
+    MediaCache cache(config);
+
+    const char* url = "https://cdn.example.com/chunked.mp4";
+    auto session = cache.createStreamingSession(url, url);
+    // Storage was chosen, eviction was not, so it starts whole and can be
+    // raised later — chunked bytes make chunk reclaim genuinely available.
+    ASSERT_EQ(cache.getMetadata(url)->evictionGranularity, "whole");
+
+    EXPECT_TRUE(cache.setVideoEvictionMode(url, VideoShape::Chunk));
+    EXPECT_EQ(cache.getMetadata(url)->evictionGranularity, "chunk");
+
+    fs::remove_all(dir);
 }
 
 TEST_F(VideoChunkEvictionTest, DataWriteCreatesChunkEntries) {
@@ -145,6 +325,49 @@ TEST_F(VideoChunkEvictionTest, DownloadCreatesChunkEntriesViaCallback) {
     ASSERT_TRUE(parent.has_value());
     EXPECT_EQ(parent->evictionGranularity, "chunk");
     EXPECT_EQ(parent->chunkType, "progressive");
+}
+
+TEST_F(VideoChunkEvictionTest, SecondWriteIntoAChunkKeepsFieldsItDoesNotOwn) {
+    // The write path owns a chunk row's coverage fields and nothing else. This
+    // locks in the narrow contract — it does not reproduce the concurrent
+    // interleaving itself, but any return to rebuilding the whole row from a
+    // snapshot taken before the recompute would drop these fields and fail.
+    auto data = makeVideoData(TOTAL_SIZE);
+    mockHttp->setRangeResponse(VIDEO_URL, data);
+
+    auto session = cache->createStreamingSession(VIDEO_URL, VIDEO_URL);
+    auto& dm = cache->downloadManager();
+    auto& index = cache->index();
+
+    auto download = [&](int64_t start, int64_t end) {
+        std::atomic<bool> done{false};
+        dm.enqueue({VIDEO_URL, VIDEO_URL, start, end}, nullptr,
+                   [&done](const DownloadResult&) { done.store(true); });
+        for (int i = 0; i < 100 && !done.load(); i++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        return done.load();
+    };
+
+    ASSERT_TRUE(download(0, CHUNK_SIZE / 2));
+    const std::string chunk0Key = std::string(VIDEO_URL) + "#chunk:0";
+    ASSERT_TRUE(index.get(chunk0Key).has_value());
+
+    ASSERT_TRUE(index.update(chunk0Key, [](CacheEntry& e) {
+        e.pinned = true;
+        e.tags = {"keep-me"};
+    }));
+
+    ASSERT_TRUE(download(CHUNK_SIZE / 2, CHUNK_SIZE));
+
+    auto row = index.get(chunk0Key);
+    ASSERT_TRUE(row.has_value());
+    EXPECT_TRUE(row->pinned);
+    ASSERT_EQ(row->tags.size(), 1u);
+    EXPECT_EQ(row->tags[0], "keep-me");
+    // ...and the write it was doing still landed.
+    EXPECT_EQ(row->cachedBytes, CHUNK_SIZE);
+    EXPECT_TRUE(row->complete);
 }
 
 TEST_F(VideoChunkEvictionTest, ChunkEvictionDeletesRangeAndUpdatesParent) {

@@ -85,6 +85,17 @@ typedef void* mc_session_t;
 #define MC_STALE_IF_ERROR_NEVER     (-1)
 #define MC_STALE_IF_ERROR_UNLIMITED (-2)
 
+// The two-value vocabulary shared by video_storage_mode ("how are the bytes
+// laid out?") and video_eviction_mode ("what unit does eviction reclaim?"),
+// at both cache and per-request level. UNSET is 0 so a zero-initialised
+// struct means "not specified" — a distinction the core acts on, since it
+// quietly adapts a defaulted mode but warns before overriding a chosen one.
+typedef enum {
+    MC_VIDEO_SHAPE_UNSET = 0,
+    MC_VIDEO_SHAPE_WHOLE = 1,
+    MC_VIDEO_SHAPE_CHUNK = 2
+} mc_video_shape_t;
+
 // Cache config — start from mc_config_init, then set the fields you care about.
 // Zero-initialising means "use the default" for every field except default_ttl,
 // where 0 is the real value "expire immediately" (see MC_TTL_UNSET).
@@ -132,18 +143,12 @@ typedef struct {
     int storage_pressure_aggressiveness;       // 0 gentle | 1 moderate (default) | 2 aggressive
     int64_t storage_pressure_cooldown_ms;      // 0 = default (60000)
 
-    // Video chunking
-    int video_chunking_enabled;                           // boolean
-    int64_t video_chunk_size_bytes;                        // 0 = use default (2MB), progressive only
-    const char* video_chunk_default_eviction_granularity;  // "video" or "chunk", NULL = "video"
-    // Cache-level default physical storage shape for single-source video:
-    // "sparse" (default — one file, chunk eviction is index-only) or
-    // "segmented" (fixed-size segment files, chunk eviction reclaims disk).
-    // NULL/empty = "sparse". Per-session option (mc_get_options_t) wins.
-    const char* video_default_storage_mode;
-    // Segment-file size for "segmented" storage. 0 = use video_chunk_size_bytes
-    // (aligns one segment file per eviction chunk).
-    int64_t video_segment_size_bytes;
+    // Video shape. Both modes are mc_video_shape_t; MC_VIDEO_SHAPE_UNSET (0)
+    // means "not specified", which is what a zero-initialised config carries
+    // and what lets the core tell a deliberate choice from a default.
+    int video_storage_mode;   // how the bytes are laid out
+    int video_eviction_mode;  // what unit eviction reclaims
+    int64_t chunk_size_bytes; // chunk unit; 0 = use default (4 MiB)
 
     // Video prefetch defaults (used when mc_create_session gets MC_DOWNLOAD_MODE_DEFAULT)
     int64_t prefetch_bytes;             // 0 = no initial prefetch (explicit bytes win over seconds)
@@ -423,10 +428,15 @@ typedef struct {
     // prefetchHead. Seconds resolve lazily inside the session (probe + moov).
     int64_t prefetch_bytes;
     int64_t prefetch_seconds;
-    // Per-session physical storage shape override for streaming ("sparse" |
-    // "segmented"). Consumed only by `mc_create_session_opts`. NULL/empty =
-    // inherit the cache-level default (mc_config_t.video_default_storage_mode).
-    const char* video_storage_mode;
+    // Per-video overrides of the cache-level video shape, same vocabulary and
+    // same meaning (mc_video_shape_t; MC_VIDEO_SHAPE_UNSET = inherit) plus the
+    // chunk unit (0 = inherit). Consumed only by the streaming and composite
+    // entry points. Storage shape and chunk size are frozen once the key's
+    // first bytes land; eviction mode can be changed later via
+    // mc_set_video_eviction_mode.
+    int video_storage_mode;
+    int video_eviction_mode;
+    int64_t chunk_size_bytes;
     // Per-session sliding fetch-ahead window for streaming, in SECONDS. The
     // amount of video kept buffered AHEAD of the playhead (distinct from the
     // one-shot head warm `prefetch_bytes`/`prefetch_seconds`). Consumed only by
@@ -570,15 +580,14 @@ mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* ur
 
 // Streaming with the full per-request option bundle — makes a streamed video a
 // first-class cache entry with the same options as mc_get (ttl/tags/headers/
-// credentials/priority/retry/resolve_signed_url/etc), plus an optional per-call
-// eviction granularity ("chunk" | "video" | NULL = inherit cache default).
-// `options` may be NULL (equivalent to mc_create_session). `cache_strategy` is
-// taken from `options->strategy` when `options` is non-NULL; otherwise from the
-// explicit `cache_strategy` arg.
+// credentials/priority/retry/resolve_signed_url/etc), plus the per-video shape
+// overrides (`options->video_storage_mode` / `video_eviction_mode` /
+// `chunk_size_bytes`). `options` may be NULL (equivalent to mc_create_session).
+// `cache_strategy` is taken from `options->strategy` when `options` is
+// non-NULL; otherwise from the explicit `cache_strategy` arg.
 mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const char* url,
                                     int download_mode, int cache_strategy,
-                                    const mc_get_options_t* options,
-                                    const char* eviction_granularity);
+                                    const mc_get_options_t* options);
 void mc_destroy_session(mc_session_t session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);
@@ -603,8 +612,7 @@ int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds);
 //
 // `options` may be NULL. `prefetch_bytes`/`prefetch_seconds` override anything
 // on `options`; 0/0 with no cache-level default = register + cheap probe only.
-// `eviction_granularity` / `options->video_storage_mode` apply as in
-// `mc_create_session_opts`.
+// The `options->video_*` shape overrides apply as in `mc_create_session_opts`.
 //
 // `variant_preference`/`max_bitrate` mirror `mc_warm_video_section`
 // (`MC_VARIANT_HIGHEST`/`LOWEST`/`BITRATE_CAP`, bits/sec ceiling). For an
@@ -615,7 +623,6 @@ int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds);
 void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
                         int64_t prefetch_bytes, int64_t prefetch_seconds,
                         const mc_get_options_t* options,
-                        const char* eviction_granularity,
                         int variant_preference, int64_t max_bitrate);
 
 // Returns the total file size for a given key, or -1 if unknown/not found.
@@ -695,7 +702,7 @@ typedef struct {
     int64_t chunk_index;              // -1 if not a chunk
     int chunk_count;                  // total expected chunks (on parent entries)
     int cached_chunk_count;           // currently cached chunks (on parent entries)
-    const char* eviction_granularity; // "video" or "chunk" (on parent entries)
+    const char* video_eviction_mode;  // "whole" or "chunk" (on parent entries)
     const char* filename;             // actual filename in storage
 
     // Persisted request defaults (mirror of CacheEntry.requestDefaults). All
@@ -797,8 +804,12 @@ void mc_cancel_all_downloads(mc_cache_t cache);
 void mc_pin(mc_cache_t cache, const char* key);
 void mc_unpin(mc_cache_t cache, const char* key);
 
-// Video chunking
-void mc_set_video_eviction_granularity(mc_cache_t cache, const char* key, const char* granularity);
+// Video shape
+// Change what eviction reclaims for an existing video entry. Returns 0 when
+// the entry is missing, or when MC_VIDEO_SHAPE_CHUNK is asked for on an entry
+// whose bytes are stored whole — the storage shape is fixed at first write, so
+// chunk eviction there would advertise reclaim it cannot deliver.
+int mc_set_video_eviction_mode(mc_cache_t cache, const char* key, int mode);
 int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries);
 
 // ───────────────────────── Composite / members ───────────────────────
@@ -922,8 +933,12 @@ typedef struct {
     const char** header_values; // parallel to header_keys
     int header_count;
     int include_query_string;   // 0/1
-    const char* storage_mode;   // "sparse" | "segmented" | NULL (default sparse)
-    int64_t segment_size;       // segment size when storage_mode == "segmented"
+    // Adaptive members are always chunk-stored — the manifest has already split
+    // them into separate objects at its own sizes — so storage is not a choice
+    // here and only the eviction unit crosses over. mc_video_shape_t; 0 = unset
+    // (inherit the cache-level videoEvictionMode).
+    int video_eviction_mode;
+    int64_t chunk_size_bytes;   // 0 = inherit the cache-level chunkSizeBytes
     const char* format;         // "hls" | "dash" | NULL (informational)
     // Per-item signed-URL resolver. If NULL, the cache-level resolver
     // (mc_config_t.resolve_signed_url) is inherited (per-call > member-store >

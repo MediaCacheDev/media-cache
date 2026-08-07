@@ -151,8 +151,7 @@ class PutOptionsParsingTest {
             chunkIndex = obj.optLong("chunkIndex", -1),
             chunkCount = obj.optInt("chunkCount", 0),
             cachedChunkCount = obj.optInt("cachedChunkCount", 0),
-            evictionGranularity = obj.optString("evictionGranularity", "")
-                .let { if (it.isEmpty()) null else it },
+            videoEvictionMode = VideoShape.fromWire(obj.optString("videoEvictionMode", "")),
             filename = obj.optString("filename", "").let { if (it.isEmpty()) null else it },
             requestDefaults = parseRequestDefaultsLocal(obj),
         )

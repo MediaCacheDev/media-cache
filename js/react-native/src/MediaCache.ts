@@ -40,6 +40,7 @@ import type {
   StreamingSessionInfo,
   StreamingSessionOptions,
   SignedUrlResolver,
+  VideoShape,
 } from './types';
 import { isPutFilePath } from './types';
 import { Handle, createHandle, makeThrottled } from './Handle';
@@ -414,9 +415,9 @@ export function serializeRequestOptions(opts?: PutOptions): Record<string, unkno
 export function serializeStreamOptions(
   opts: StreamingSessionOptions | undefined,
   fallbackStrategy: CacheStrategy,
-): { streamOptionsJson?: string; evictionGranularity?: string } {
+): { streamOptionsJson?: string; videoEvictionMode?: VideoShape } {
   if (!opts) return {};
-  const { evictionGranularity, resolveSignedUrl: _resolve, ...getOpts } = opts;
+  const { videoEvictionMode, resolveSignedUrl: _resolve, ...getOpts } = opts;
   const bundle: Record<string, unknown> = {};
   bundle.strategy = STRATEGY_MAP[getOpts.strategy ?? fallbackStrategy];
   bundle.ttl = getOpts.ttl ?? -1;
@@ -436,9 +437,14 @@ export function serializeStreamOptions(
   if (getOpts.prefetchBytes) bundle.prefetchBytes = getOpts.prefetchBytes;
   if (getOpts.prefetchSeconds) bundle.prefetchSeconds = getOpts.prefetchSeconds;
   if (getOpts.fetchAheadSeconds) bundle.fetchAheadSeconds = getOpts.fetchAheadSeconds;
+  // Omitted rather than defaulted: the native resolver promotes an unset
+  // storage shape to `chunk` for chunk eviction but refuses an explicit
+  // `whole`, so writing one in here would change the outcome.
   if (getOpts.videoStorageMode) bundle.videoStorageMode = getOpts.videoStorageMode;
+  if (videoEvictionMode) bundle.videoEvictionMode = videoEvictionMode;
+  if (getOpts.chunkSizeBytes) bundle.chunkSizeBytes = getOpts.chunkSizeBytes;
   if (getOpts.bitrate) bundle.bitrate = getOpts.bitrate;
-  return { streamOptionsJson: JSON.stringify(bundle), evictionGranularity };
+  return { streamOptionsJson: JSON.stringify(bundle), videoEvictionMode };
 }
 
 /**
@@ -459,7 +465,7 @@ export function serializeVideoMemberStoreConfig(
     segmentTtl: c.segmentTtl ?? -1,
     keyTtl: c.keyTtl ?? -1,
     includeQueryString: c.includeQueryString ?? true,
-    segmentSize: c.segmentSize ?? 0,
+    chunkSizeBytes: c.chunkSizeBytes ?? 0,
     hasResolver,
   };
   if (c.headers && Object.keys(c.headers).length > 0) {
@@ -467,7 +473,7 @@ export function serializeVideoMemberStoreConfig(
     bundle.headerValues = Object.values(c.headers);
   }
   if (c.cacheKey) bundle.cacheKey = c.cacheKey;
-  if (c.storageMode) bundle.storageMode = c.storageMode;
+  if (c.videoEvictionMode) bundle.videoEvictionMode = c.videoEvictionMode;
   if (c.format) bundle.format = c.format;
   // Parent-entry request defaults (mirror serializeNativeOpts).
   bundle.ttl = c.ttl ?? -1;
@@ -614,11 +620,12 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     defaultNaming: config.defaultNaming ?? 'original',
     ignoreServerHeaders: config.ignoreServerHeaders ?? false,
     cookies: config.cookies ?? true,
-    videoChunkingEnabled: config.videoChunking?.enabled ?? false,
-    videoChunkSizeBytes: config.videoChunking?.chunkSizeBytes ?? 2 * 1024 * 1024,
-    videoChunkDefaultEvictionGranularity: config.videoChunking?.defaultEvictionGranularity ?? 'video',
-    videoDefaultStorageMode: config.videoChunking?.defaultStorageMode ?? 'sparse',
-    videoSegmentSizeBytes: config.videoChunking?.segmentSizeBytes ?? 0,
+    // Null rather than 'whole' for the two shapes: an unset storage mode is
+    // promoted to 'chunk' to honour chunk eviction, where an explicit 'whole'
+    // refuses it, so defaulting here would silently pick the other outcome.
+    videoStorageMode: config.videoStorageMode ?? null,
+    videoEvictionMode: config.videoEvictionMode ?? null,
+    chunkSizeBytes: config.chunkSizeBytes ?? 4 * 1024 * 1024,
     videoPrefetchBytes: config.videoPrefetch?.prefetchBytes ?? 0,
     videoPrefetchSeconds: config.videoPrefetch?.prefetchSeconds ?? 0,
     videoFetchAheadSeconds: config.videoPrefetch?.fetchAheadSeconds ?? 0,
@@ -1558,9 +1565,17 @@ export class MediaCache {
     return this._nm.listChunks(this._instanceId, key);
   }
 
-  async setEvictionGranularity(key: string, granularity: string): Promise<void> {
+  /**
+   * Change what unit an existing video evicts by.
+   *
+   * Resolves `false` when the entry cannot honour it: a video stored as one
+   * whole file has no chunks to reclaim, so `'chunk'` eviction is refused
+   * rather than recorded and never acted on. Decide the shape at stream time
+   * if you need chunk eviction.
+   */
+  async setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean> {
     this.ensureAlive();
-    return this._nm.setEvictionGranularity(this._instanceId, key, granularity);
+    return this._nm.setVideoEvictionMode(this._instanceId, key, mode);
   }
 
   /**
@@ -1629,7 +1644,7 @@ export class MediaCache {
     // Full per-request option bundle → makes the streamed video a first-class
     // cache entry. Signed-URL resolution runs in JS (mirrors `get()`); the
     // resolved URL is passed to native.
-    const { evictionGranularity, resolveSignedUrl, downloadMode: _dm, ...getOpts } = options!;
+    const { resolveSignedUrl, downloadMode: _dm, ...getOpts } = options!;
     let fetchUrl = url;
     const resolver = resolveSignedUrl ?? this._configResolver;
     if (resolver) {
@@ -1642,11 +1657,15 @@ export class MediaCache {
     // so the native side flips `strategySet` and the session uses the intended
     // strategy.
     nativeOpts.strategy = STRATEGY_MAP[getOpts.strategy ?? cacheStrategy];
-    if (evictionGranularity) nativeOpts.evictionGranularity = evictionGranularity;
     if (getOpts.prefetchBytes) nativeOpts.prefetchBytes = getOpts.prefetchBytes;
     if (getOpts.prefetchSeconds) nativeOpts.prefetchSeconds = getOpts.prefetchSeconds;
     if (getOpts.fetchAheadSeconds) nativeOpts.fetchAheadSeconds = getOpts.fetchAheadSeconds;
+    // Each shape key is omitted when unset so native can tell "left alone"
+    // from a deliberate 'whole' — the two reconcile differently against
+    // chunk eviction.
     if (getOpts.videoStorageMode) nativeOpts.videoStorageMode = getOpts.videoStorageMode;
+    if (getOpts.videoEvictionMode) nativeOpts.videoEvictionMode = getOpts.videoEvictionMode;
+    if (getOpts.chunkSizeBytes) nativeOpts.chunkSizeBytes = getOpts.chunkSizeBytes;
 
     const sessionId = await this._nm.createStreamingSessionWithOptions(
       this._instanceId, key, fetchUrl, downloadModeNum, nativeOpts,
@@ -1699,7 +1718,7 @@ export class MediaCache {
     this.ensureAlive();
 
     const key = options?.cacheKey ?? url;
-    const { evictionGranularity, resolveSignedUrl, ...getOpts } = options ?? {};
+    const { resolveSignedUrl, ...getOpts } = options ?? {};
     let fetchUrl = url;
     const resolver = resolveSignedUrl ?? this._configResolver;
     if (resolver) {
@@ -1709,11 +1728,12 @@ export class MediaCache {
 
     const nativeOpts = serializeRequestOptions(getOpts as PutOptions);
     if (getOpts.strategy) nativeOpts.strategy = STRATEGY_MAP[getOpts.strategy];
-    if (evictionGranularity) nativeOpts.evictionGranularity = evictionGranularity;
     if (getOpts.prefetchBytes) nativeOpts.prefetchBytes = getOpts.prefetchBytes;
     if (getOpts.prefetchSeconds) nativeOpts.prefetchSeconds = getOpts.prefetchSeconds;
     if (getOpts.fetchAheadSeconds) nativeOpts.fetchAheadSeconds = getOpts.fetchAheadSeconds;
     if (getOpts.videoStorageMode) nativeOpts.videoStorageMode = getOpts.videoStorageMode;
+    if (getOpts.videoEvictionMode) nativeOpts.videoEvictionMode = getOpts.videoEvictionMode;
+    if (getOpts.chunkSizeBytes) nativeOpts.chunkSizeBytes = getOpts.chunkSizeBytes;
     // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap selects;
     // the native side parses it. No-op for progressive URLs.
     if (getOpts.bitrate) nativeOpts.bitrate = getOpts.bitrate;

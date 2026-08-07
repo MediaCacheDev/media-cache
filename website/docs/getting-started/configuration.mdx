@@ -120,11 +120,9 @@ const cache = createMediaCache({
   },
 
   // ── Video ───────────────────────────────────────────────────────────
-  videoChunking: {
-    enabled: false,                                    // store video as evictable chunks (native; ignored by JS-only path today)
-    chunkSizeBytes: 2 * 1024 * 1024,
-    defaultEvictionGranularity: "video",               // "video" | "chunk"
-  },
+  videoStorageMode: undefined,                         // how a video's bytes are laid out — undefined (unset) | "whole" | "chunk"
+  videoEvictionMode: undefined,                        // what unit eviction reclaims — undefined (unset) | "whole" | "chunk"; "chunk" promotes storage to match
+  chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
   videoPrefetch: {
     prefetchBytes: undefined,                          // bytes to prefetch before playback starts
     prefetchSeconds: undefined,                        // alt — resolved to bytes once size+duration are known
@@ -286,11 +284,9 @@ const backend = createNativeBackend({
   },
 
   // ── Video ─────────────────────────────────────────────────────────
-  videoChunking: {
-    enabled: false,
-    chunkSizeBytes: 2 * 1024 * 1024,
-    defaultEvictionGranularity: "video",               // "video" | "chunk"
-  },
+  videoStorageMode: undefined,                         // how a video's bytes are laid out — undefined (unset) | "whole" | "chunk"
+  videoEvictionMode: undefined,                        // what unit eviction reclaims — undefined (unset) | "whole" | "chunk"; "chunk" promotes storage to match
+  chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
   // ── Signed URLs & plugins ─────────────────────────────────────────
   resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>
@@ -431,7 +427,9 @@ final cache = MediaCache(
     storagePressure: null,                            // StoragePressureConfig(enabled: true, thresholdBytes: 1<<30, targetFreeBytes: 2<<30, minBudgetBytes: 10<<20, aggressiveness: 'moderate', cooldownMs: 60000)
 
     // ── Video ───────────────────────────────────────────────────────
-    videoChunking: null,                              // VideoChunkingConfig(enabled: true, chunkSizeBytes: 2 << 20, defaultEvictionGranularity: 'video')
+    videoStorageMode: null,                           // null (unset) | VideoShape.whole | VideoShape.chunk — how a video's bytes are laid out
+    videoEvictionMode: null,                          // null (unset) | VideoShape.whole | VideoShape.chunk — what unit eviction reclaims; chunk promotes storage to match
+    chunkSizeBytes: 4 * 1024 * 1024,                  // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String key)
@@ -543,7 +541,9 @@ const { cacheId } = await MediaCache.create({
     },
 
     // ── Video ─────────────────────────────────────────────────────────
-    videoChunking: { enabled: false, chunkSizeBytes: 2 * 1024 * 1024, defaultEvictionGranularity: 'video' },
+    videoStorageMode: undefined,                         // 'whole' | 'chunk'; omitted = unset — how a video's bytes are laid out
+    videoEvictionMode: undefined,                        // 'whole' | 'chunk'; omitted = unset — what unit eviction reclaims; 'chunk' promotes storage to match
+    chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
     // ── Signed URLs & plugins ─────────────────────────────────────────
     resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } — runs in JS
@@ -660,7 +660,9 @@ let cache = MediaCache(config: CacheConfig(
     idleCacheDecay: IdleCacheDecayConfig(),             // .enabled = false; .halfLifeDays = 7; .minBudgetBytes = 0; .sweepIntervalHours = 12
 
     // ── Video ───────────────────────────────────────────────────────
-    videoChunking: VideoChunkingConfig(),               // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
+    videoStorageMode: nil,                              // nil (unset) | .whole | .chunk — how a video's bytes are laid out
+    videoEvictionMode: nil,                             // nil (unset) | .whole | .chunk — what unit eviction reclaims; .chunk promotes storage to match
+    chunkSizeBytes: 4 * 1024 * 1024,                    // the chunk unit; progressive video only (adaptive sizes come from the manifest)
     videoPrefetch: VideoPrefetchConfig(),               // .downloadMode = .progressive; .prefetchBytes / .prefetchSeconds / .fetchAheadSeconds = 0 (per-session options win)
 
     // ── Keys, layout & behaviour flags (see §"Storage Layout & Filenaming") ─
@@ -774,7 +776,9 @@ val cache = MediaCache(CacheConfig(
     ),
 
     // ── Video ───────────────────────────────────────────────────────
-    videoChunking = VideoChunkingConfig(),              // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
+    videoStorageMode = null,                            // null (unset) | VideoShape.WHOLE | VideoShape.CHUNK — how a video's bytes are laid out
+    videoEvictionMode = null,                           // null (unset) | VideoShape.WHOLE | VideoShape.CHUNK — what unit eviction reclaims; CHUNK promotes storage to match
+    chunkSizeBytes = 4L * 1024 * 1024,                  // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
     // ── Behaviour flags ─────────────────────────────────────────────
     includeQueryString = true,

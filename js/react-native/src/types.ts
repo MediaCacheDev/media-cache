@@ -426,7 +426,8 @@ export interface CacheEntry {
   chunkIndex?: number;
   chunkCount?: number;
   cachedChunkCount?: number;
-  evictionGranularity?: string;
+  /** What eviction reclaims for this video — set on parent entries only. */
+  videoEvictionMode?: VideoShape;
   filename?: string;
   /** Persisted request defaults populated by `put()`/`get()`. */
   requestDefaults?: RequestDefaults;
@@ -547,10 +548,14 @@ export interface VideoMemberStoreConfig {
    * still used for fetches + member ids. Mirrors `GetOptions.cacheKey`.
    */
   cacheKey?: string;
-  /** Physical storage shape for the video's bytes (set on the parent key). */
-  storageMode?: 'sparse' | 'segmented';
-  /** Segment-file size (bytes) for `'segmented'` storage; 0 = default. */
-  segmentSize?: number;
+  /**
+   * Adaptive members are always chunk-stored — the manifest has already split
+   * them into separate objects — so only the eviction unit is a choice here.
+   * Omitted inherits the cache-level `videoEvictionMode`.
+   */
+  videoEvictionMode?: VideoShape;
+  /** Chunk unit in bytes; omitted/0 inherits the cache-level value. */
+  chunkSizeBytes?: number;
   /** Manifest format (`'hls'` | `'dash'` | `''`), informational. */
   format?: string;
   // ── Parent-entry request defaults (mirror CacheRequestOptions) ───────
@@ -895,8 +900,22 @@ export interface MediaCacheConfig {
   cookies?: boolean;
   /** Config-level signed URL resolver. Called when `get()` has no per-request resolver. Resolution runs in JS. */
   resolveSignedUrl?: SignedUrlResolver;
-  /** Video chunking: split cached videos into evictable chunks. */
-  videoChunking?: VideoChunkingConfig;
+  /**
+   * How a video's bytes are laid out. Omitted means "not specified", which
+   * resolves to `'whole'` — one growable file — but stays distinct from an
+   * explicit `'whole'` when reconciled against {@link videoEvictionMode}.
+   */
+  videoStorageMode?: VideoShape;
+  /**
+   * What unit eviction reclaims for a video. Omitted resolves to `'whole'` —
+   * the whole video is one eviction candidate. `'chunk'` makes individual
+   * chunks candidates, and promotes {@link videoStorageMode} to `'chunk'`
+   * unless it was explicitly set to `'whole'`, in which case chunk eviction is
+   * refused with a warning.
+   */
+  videoEvictionMode?: VideoShape;
+  /** The chunk unit in bytes. Default 4 MiB. */
+  chunkSizeBytes?: number;
   /**
    * Cache-level default streaming behaviour for video sessions. A per-session
    * `StreamingSessionOptions` field always wins; these apply when it is unset.
@@ -1044,23 +1063,13 @@ export interface StoragePressureConfig {
   cooldownMs?: number;
 }
 
-export interface VideoChunkingConfig {
-  enabled?: boolean;
-  chunkSizeBytes?: number;
-  defaultEvictionGranularity?: string;
-  /**
-   * Cache-level default physical storage shape for single-source video:
-   * `'sparse'` (default — one file, chunk eviction is index-only) or
-   * `'segmented'` (fixed-size segment files, chunk eviction reclaims real disk
-   * per segment). Per-session `StreamingSessionOptions.videoStorageMode` wins.
-   */
-  defaultStorageMode?: 'sparse' | 'segmented';
-  /**
-   * Segment-file size in bytes for `'segmented'` storage; omitted/0 = use
-   * `chunkSizeBytes` (one segment file per eviction chunk).
-   */
-  segmentSizeBytes?: number;
-}
+/**
+ * The vocabulary shared by both video knobs — `videoStorageMode` ("how are the
+ * bytes laid out?") and `videoEvictionMode` ("what unit does eviction
+ * reclaim?"), at cache level and per item. Mirrors the cross-platform
+ * `VideoShape` (JS core / Swift / Kotlin / C++).
+ */
+export type VideoShape = 'whole' | 'chunk';
 
 /**
  * Cache-level default streaming behaviour, applied when the matching
@@ -1115,7 +1124,7 @@ export interface StreamHandle {
  * Per-request options for {@link MediaCache.createStreamingSession} — the same
  * `GetOptions` set used by `get()` (strategy/ttl/tags/headers/priority/retry/
  * pinned/resolveSignedUrl/...), making the streamed video a first-class cache
- * entry, plus an optional per-call eviction granularity.
+ * entry, plus the per-call video shape.
  */
 export interface StreamingSessionOptions extends GetOptions {
   /**
@@ -1131,13 +1140,6 @@ export interface StreamingSessionOptions extends GetOptions {
    */
   fetchAheadSeconds?: number;
   /**
-   * Per-call eviction granularity override:
-   * - `'chunk'` — reclaim individual chunks under disk pressure.
-   * - `'video'` — evict the whole video as one unit.
-   * Empty/undefined inherits the cache-level `videoChunking` default.
-   */
-  evictionGranularity?: 'chunk' | 'video';
-  /**
    * Initial head-prefetch warmed at session creation, mirroring web
    * `cache.stream()`'s `prefetchBytes`/`prefetchSeconds`. Omitted/0 = no
    * per-session prefetch → fall back to the cache-level video prefetch
@@ -1147,13 +1149,15 @@ export interface StreamingSessionOptions extends GetOptions {
   prefetchBytes?: number;
   prefetchSeconds?: number;
   /**
-   * Per-session physical storage shape override (`'sparse'` | `'segmented'`).
-   * Omitted = inherit the cache-level `videoChunking.defaultStorageMode`.
-   * `'segmented'` stores the video as fixed-size segment files so chunk
-   * eviction reclaims real disk per segment. Mirrors the web
-   * `StreamOptions.videoStorageMode`.
+   * Per-session override of the cache-level video shape. Omitted inherits.
+   * See {@link MediaCacheConfig.videoStorageMode} /
+   * {@link MediaCacheConfig.videoEvictionMode} for how the two reconcile;
+   * storage has to be decided here because it is frozen at the first write.
    */
-  videoStorageMode?: 'sparse' | 'segmented';
+  videoStorageMode?: VideoShape;
+  videoEvictionMode?: VideoShape;
+  /** Per-session chunk unit in bytes. Omitted/0 inherits the cache-level value. */
+  chunkSizeBytes?: number;
   /**
    * Rendition / bitrate selection for adaptive (HLS/DASH) sources — caps player
    * ABR (ExoPlayer `setMaxVideoBitrate` / AVPlayer `preferredPeakBitRate`).
@@ -1217,11 +1221,14 @@ export interface NativeCreateConfig {
   ignoreServerHeaders: boolean;
   /** Whether the native HTTP client takes part in the app's cookie store. */
   cookies: boolean;
-  videoChunkingEnabled: boolean;
-  videoChunkSizeBytes: number;
-  videoChunkDefaultEvictionGranularity: string;
-  videoDefaultStorageMode: string;
-  videoSegmentSizeBytes: number;
+  /**
+   * Video shape. `null` is "unset", which the native side keeps distinct from
+   * an explicit `'whole'`: only an explicit one refuses chunk eviction, an
+   * unset one is promoted to `'chunk'` to honour it.
+   */
+  videoStorageMode: VideoShape | null;
+  videoEvictionMode: VideoShape | null;
+  chunkSizeBytes: number;
   videoPrefetchBytes: number;
   videoPrefetchSeconds: number;
   videoFetchAheadSeconds: number;
@@ -1350,7 +1357,7 @@ export interface NativeMediaCache {
   listAll(instanceId: number): Promise<CacheEntry[]>;
   getEntry(instanceId: number, key: string): Promise<CacheEntry | null>;
   listChunks(instanceId: number, key: string): Promise<CacheEntry[]>;
-  setEvictionGranularity(instanceId: number, key: string, granularity: string): Promise<void>;
+  setVideoEvictionMode(instanceId: number, key: string, mode: string): Promise<boolean>;
   /**
    * `removeOrphans` is three-state because the bridge cannot carry `undefined`:
    * negative = "unspecified, use the configured policy", 0 = false, 1 = true.

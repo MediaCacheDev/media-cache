@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { createCompositeManager } from "../composite.js";
 import type { CompositeManagerDeps } from "../composite.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { VideoStorageMode } from "../types.js";
+import type { VideoShape } from "../types.js";
 
 /** A KV adapter with no writeAt/readAt — forces sparse→chunked degrade + RMW. */
 class KvOnlyAdapter extends MemoryStorageAdapter {
@@ -251,14 +251,14 @@ describe("composite — Layer 2 (members)", () => {
   });
 });
 
-describe.each<VideoStorageMode>(["chunked", "segmented", "sparse"])(
-  "composite — members over %s storage mode",
-  (mode) => {
+describe.each<VideoShape>(["whole", "chunk"])(
+  "composite — members over %s storage",
+  (shape) => {
     it("round-trips, reports presence, and evicts via coverage", async () => {
       const storage = new MemoryStorageAdapter();
       const c = createCompositeManager({ storage }).composite("video", {
-        storageMode: mode,
-        segmentSize: 16,
+        videoStorageMode: shape,
+        chunkSizeBytes: 16,
       });
       const m = c.members();
 
@@ -278,10 +278,10 @@ describe.each<VideoStorageMode>(["chunked", "segmented", "sparse"])(
 );
 
 describe("composite — KV-only adapter (no writeAt/readAt)", () => {
-  it("degrades sparse→chunked and still serves members", async () => {
+  it("stores a whole-shaped composite in chunks and still serves members", async () => {
     const storage = new KvOnlyAdapter();
     const c = createCompositeManager({ storage }).composite("video", {
-      storageMode: "sparse",
+      videoStorageMode: "whole",
     });
     const m = c.members();
     await m.write("a", ramp(8, 1));

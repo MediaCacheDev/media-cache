@@ -155,7 +155,7 @@ describe("indexCoherence.readThrough — cross-realm visibility", () => {
     const realmA = new MetadataStore(storage(), adapter);
     const realmB = new MetadataStore(storage(), adapter, undefined, { readThrough: true });
 
-    realmA.set("video", makeEntry("video", { evictionGranularity: "chunk" }));
+    realmA.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
     await realmA.persist();
     await realmB.load();
 

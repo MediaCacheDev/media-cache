@@ -1695,8 +1695,8 @@ web, both reading through the cache:
 />
 ```
 
-Eviction policies, proactive sweep, idle decay, and video chunking are all
-configured through the same shared config shape shown above and behave
+Eviction policies, proactive sweep, idle decay, and chunk-level video eviction
+are all configured through the same shared config shape shown above and behave
 identically on every platform — see [Eviction & Expiry](#eviction--expiry),
 [Proactive Storage Sweep](#proactive-storage-sweep), [Idle Cache
 Decay](#idle-cache-decay), and [Chunk-Level Video
@@ -2052,11 +2052,9 @@ const cache = createMediaCache({
   },
 
   // ── Video ───────────────────────────────────────────────────────────
-  videoChunking: {
-    enabled: false,                                    // store video as evictable chunks (native; ignored by JS-only path today)
-    chunkSizeBytes: 2 * 1024 * 1024,
-    defaultEvictionGranularity: "video",               // "video" | "chunk"
-  },
+  videoStorageMode: undefined,                         // how a video's bytes are laid out — undefined (unset) | "whole" | "chunk"
+  videoEvictionMode: undefined,                        // what unit eviction reclaims — undefined (unset) | "whole" | "chunk"; "chunk" promotes storage to match
+  chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
   videoPrefetch: {
     prefetchBytes: undefined,                          // bytes to prefetch before playback starts
     prefetchSeconds: undefined,                        // alt — resolved to bytes once size+duration are known
@@ -2217,11 +2215,9 @@ const backend = createNativeBackend({
   },
 
   // ── Video ─────────────────────────────────────────────────────────
-  videoChunking: {
-    enabled: false,
-    chunkSizeBytes: 2 * 1024 * 1024,
-    defaultEvictionGranularity: "video",               // "video" | "chunk"
-  },
+  videoStorageMode: undefined,                         // how a video's bytes are laid out — undefined (unset) | "whole" | "chunk"
+  videoEvictionMode: undefined,                        // what unit eviction reclaims — undefined (unset) | "whole" | "chunk"; "chunk" promotes storage to match
+  chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
   // ── Signed URLs & plugins ─────────────────────────────────────────
   resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>
@@ -2361,7 +2357,9 @@ final cache = MediaCache(
     storagePressure: null,                            // StoragePressureConfig(enabled: true, thresholdBytes: 1<<30, targetFreeBytes: 2<<30, minBudgetBytes: 10<<20, aggressiveness: 'moderate', cooldownMs: 60000)
 
     // ── Video ───────────────────────────────────────────────────────
-    videoChunking: null,                              // VideoChunkingConfig(enabled: true, chunkSizeBytes: 2 << 20, defaultEvictionGranularity: 'video')
+    videoStorageMode: null,                           // null (unset) | VideoShape.whole | VideoShape.chunk — how a video's bytes are laid out
+    videoEvictionMode: null,                          // null (unset) | VideoShape.whole | VideoShape.chunk — what unit eviction reclaims; chunk promotes storage to match
+    chunkSizeBytes: 4 * 1024 * 1024,                  // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String key)
@@ -2472,7 +2470,9 @@ const { cacheId } = await MediaCache.create({
     },
 
     // ── Video ─────────────────────────────────────────────────────────
-    videoChunking: { enabled: false, chunkSizeBytes: 2 * 1024 * 1024, defaultEvictionGranularity: 'video' },
+    videoStorageMode: undefined,                         // 'whole' | 'chunk'; omitted = unset — how a video's bytes are laid out
+    videoEvictionMode: undefined,                        // 'whole' | 'chunk'; omitted = unset — what unit eviction reclaims; 'chunk' promotes storage to match
+    chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
     // ── Signed URLs & plugins ─────────────────────────────────────────
     resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } — runs in JS
@@ -2588,7 +2588,9 @@ let cache = MediaCache(config: CacheConfig(
     idleCacheDecay: IdleCacheDecayConfig(),             // .enabled = false; .halfLifeDays = 7; .minBudgetBytes = 0; .sweepIntervalHours = 12
 
     // ── Video ───────────────────────────────────────────────────────
-    videoChunking: VideoChunkingConfig(),               // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
+    videoStorageMode: nil,                              // nil (unset) | .whole | .chunk — how a video's bytes are laid out
+    videoEvictionMode: nil,                             // nil (unset) | .whole | .chunk — what unit eviction reclaims; .chunk promotes storage to match
+    chunkSizeBytes: 4 * 1024 * 1024,                    // the chunk unit; progressive video only (adaptive sizes come from the manifest)
     videoPrefetch: VideoPrefetchConfig(),               // .downloadMode = .progressive; .prefetchBytes / .prefetchSeconds / .fetchAheadSeconds = 0 (per-session options win)
 
     // ── Keys, layout & behaviour flags (see §"Storage Layout & Filenaming") ─
@@ -2701,7 +2703,9 @@ val cache = MediaCache(CacheConfig(
     ),
 
     // ── Video ───────────────────────────────────────────────────────
-    videoChunking = VideoChunkingConfig(),              // .enabled = false; .chunkSizeBytes = 2 MB; .defaultEvictionGranularity = "video"
+    videoStorageMode = null,                            // null (unset) | VideoShape.WHOLE | VideoShape.CHUNK — how a video's bytes are laid out
+    videoEvictionMode = null,                           // null (unset) | VideoShape.WHOLE | VideoShape.CHUNK — what unit eviction reclaims; CHUNK promotes storage to match
+    chunkSizeBytes = 4L * 1024 * 1024,                  // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
     // ── Behaviour flags ─────────────────────────────────────────────
     includeQueryString = true,
@@ -4772,7 +4776,7 @@ const videos = await createMediaCache({
   name: "videos",
   storage: new CacheApiStorageAdapter(),
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
-  videoChunking: { enabled: true, defaultEvictionGranularity: "chunk" },
+  videoEvictionMode: "chunk",   // storage is promoted to "chunk" to match
 })
 ```
 
@@ -4790,7 +4794,7 @@ const videos = await createNativeBackend({
   name: "videos",
   location: "files",            // survives OS cache-dir purges
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
-  videoChunking: { enabled: true, defaultEvictionGranularity: "chunk" },
+  videoEvictionMode: "chunk",   // storage is promoted to "chunk" to match
 })
 ```
 
@@ -4806,7 +4810,7 @@ final thumbs = MediaCache(config: CacheConfig(
 final videos = MediaCache(config: CacheConfig(
   basePath: '${dir.path}/videos',
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
-  videoChunking: VideoChunkingConfig(enabled: true),
+  videoEvictionMode: VideoShape.chunk,   // storage is promoted to chunk to match
 ));
 ```
 
@@ -4822,7 +4826,7 @@ const { cacheId: videos } = await MediaCache.create({
   config: {
     name: "videos",
     maxSizeBytes: 2 * 1024 * 1024 * 1024,
-    videoChunking: { enabled: true },
+    videoEvictionMode: "chunk",   // storage is promoted to "chunk" to match
   },
 })
 ```
@@ -4839,7 +4843,7 @@ let thumbs = MediaCache(config: CacheConfig(
 let videos = MediaCache(config: CacheConfig(
     basePath: cachesDir.appendingPathComponent("videos").path,
     maxSizeBytes: 2 * 1024 * 1024 * 1024,
-    videoChunking: VideoChunkingConfig(enabled: true)
+    videoEvictionMode: .chunk   // storage is promoted to .chunk to match
 ))
 ```
 
@@ -4853,7 +4857,7 @@ val thumbs = MediaCache(CacheConfig(
 val videos = MediaCache(CacheConfig(
     basePath = context.filesDir.resolve("videos").absolutePath,  // survives cache-dir purges
     maxSizeBytes = 2L * 1024 * 1024 * 1024,
-    videoChunking = VideoChunkingConfig(enabled = true),
+    videoEvictionMode = VideoShape.CHUNK,   // storage is promoted to CHUNK to match
 ))
 ```
 
@@ -8050,9 +8054,9 @@ final cache = await MediaCache.create(CacheConfig(
   filesystem store's `mmap`/zero-copy reads + `installFile` (adopt-in-place) fast
   paths and adds DB overhead, with no real upside for opaque blobs. Prefer the
   built-in filesystem storage (the default when you leave `storageAdapterType`
-  unset); the one niche where the SQLite storage half is defensible is **segmented**
-  video mode, where each segment is a single whole-row write. See the design notes
-  for the full trade-offs.
+  unset); the one niche where the SQLite storage half is defensible is
+  **chunk-stored** video, where each chunk is a single whole-row write. See the
+  design notes for the full trade-offs.
 
 In short: a common, sensible setup is `indexAdapterType: "sqlite"` **with the
 filesystem storage default** (as the Swift snippet above shows) — SQLite where its
@@ -9347,8 +9351,10 @@ await handle.prefetched;        // initial head-warm finished (runs in backgroun
 - **Transport + robustness** — `play()` / `pause()` / `seek()` plus stall
   detection and seek recovery are available on the handle for both MSE and SW
   paths (robustness logic only engages where MSE needs it).
-- **Storage modes** — `chunked`, `segmented`, or `sparse` (`sparse` requires a
-  random-access adapter such as OPFS; it degrades to `chunked` elsewhere).
+- **Video shape** — `videoStorageMode` / `videoEvictionMode` (`"whole"` or
+  `"chunk"`) plus `chunkSizeBytes`. `"whole"` needs a random-access adapter such
+  as OPFS; elsewhere it is stored in pieces regardless. See
+  [Chunk-Level Video Eviction](#chunk-level-video-eviction).
 - **Custom cache keys + signed URLs** — stream by a stable key that is decoupled
   from a volatile/signed URL on **both** paths (`cache.stream({ cacheKey,
   resolveSignedUrl })`), including SW-side resolver tiers and an opt-in
@@ -9760,9 +9766,9 @@ function VideoPlayer() {
         // Streaming tier now takes the same get()-style options as <CachedVideo>:
         // ttl / tags / headers / priority / retry / pinned / strategy make the
         // streamed video a first-class cache entry (signed-URL resolution runs in
-        // JS — pass the resolved url). evictionGranularity: "chunk" | "video".
+        // JS — pass the resolved url). videoEvictionMode: "whole" | "chunk".
         options: { ttl: 3600, tags: ["feed"], headers: { Authorization: "Bearer …" } },
-        evictionGranularity: "chunk",
+        videoEvictionMode: "chunk",
       }}
       controls
       resizeMode="contain"
@@ -9800,7 +9806,7 @@ const session = await cache.createStreamingSession("video-key", videoUrl);
 // …or with the full StreamingSessionOptions bundle. It extends GetOptions, so the
 // streamed entry honours ttl/tags/headers/priority/retry/pinned, plus the
 // streaming-only knobs (downloadMode/prefetchBytes/prefetchSeconds/
-// fetchAheadSeconds/videoStorageMode/evictionGranularity):
+// fetchAheadSeconds/videoStorageMode/videoEvictionMode/chunkSizeBytes):
 const authed = await cache.createStreamingSession("video-key", videoUrl, {
   downloadMode: "progressive",
   ttl: 3600,
@@ -9808,7 +9814,7 @@ const authed = await cache.createStreamingSession("video-key", videoUrl, {
   headers: { Authorization: "Bearer …" },
   priority: "high",
   fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
-  evictionGranularity: "chunk",
+  videoEvictionMode: "chunk",
 });
 
 // Query buffer state (all async — never blocks the JS thread)
@@ -9874,8 +9880,8 @@ await cache.prefetchStream(url, { prefetchSeconds: 3 });
 
 `prefetchStream(url, options?)` takes the **same options bundle** as
 `stream()`/`createStreamingSession` (strategy/ttl/tags/headers/priority/retry/
-pinned/`videoStorageMode`/`evictionGranularity`); the head size is the
-`prefetchBytes`/`prefetchSeconds` part of it. The only difference from
+pinned/`videoStorageMode`/`videoEvictionMode`/`chunkSizeBytes`); the head size
+is the `prefetchBytes`/`prefetchSeconds` part of it. The only difference from
 `createStreamingSession` is lifecycle: no handle is returned and the session is
 auto-released once the warm is in flight. Precedence: `prefetchBytes` wins over
 `prefetchSeconds`; with neither set the entry is registered and only a cheap
@@ -9935,7 +9941,8 @@ For advanced use cases, the streaming session API provides direct control over d
 ```dart
 // All streaming verbs take a single StreamingSessionOptions bundle (extends
 // GetOptions + the streaming-only fields downloadMode/prefetchBytes/
-// prefetchSeconds/fetchAheadSeconds/videoStorageMode/evictionGranularity):
+// prefetchSeconds/fetchAheadSeconds/videoStorageMode/videoEvictionMode/
+// chunkSizeBytes):
 final session = cache.createStreamingSession(
   videoUrl, videoUrl,
   options: StreamingSessionOptions(
@@ -10066,7 +10073,7 @@ including `MemoryStorageAdapter`.
 | Storage adapters | persistent only (OPFS / IndexedDB / Cache API) | any, incl. in-memory |
 | Seeking during download | SW fills the gap from the network | MSE handles it |
 | HLS / DASH | progressive only | yes (via hls.js / dash.js segment caching) |
-| Chunk-level eviction | yes (`chunked` / `segmented` modes) | yes |
+| Chunk-level eviction | yes (`videoEvictionMode: "chunk"`) | yes |
 | Offline replay | yes | yes |
 
 Both paths share one cache, so warmed bytes are reused across paths and
@@ -10190,8 +10197,8 @@ HLS/DASH caching (one entry per video) and byte-range `get()`, but it's
 shards, tiled images, sprite atlases, document page images).
 
 It's built on the existing `RangeStore`, so every storage adapter works
-unchanged; only the physical mode availability differs (`sparse` needs
-random-access `writeAt`, `chunked`/`segmented` work everywhere).
+unchanged: a composite's parts are separate objects on any adapter, with no
+random-access `writeAt` required.
 
 ### `cache.composite(key)` — two layers
 
@@ -10215,10 +10222,10 @@ await m.list();                               // { id, size, present }[]
 (`CompositeOptions = CacheRequestOptions & CompositeRequestOptions`) — base
 request options (`strategy`, `tags`, `pinned`, `version`, `headers`,
 `credentials`, `retry`, `resolveSignedUrl`, …) **plus** composite knobs
-(`manifestTtl`/`segmentTtl`/`keyTtl`, `storageMode`, `evictionGranularity`,
-`segmentSize`, `format`, `bitrate`). Options follow the same **3-tier
-inheritance** as `get()`/`stream()`: per-call value → cache-level config default
-→ built-in default.
+(`manifestTtl`/`segmentTtl`/`keyTtl`, `videoEvictionMode`, `chunkSizeBytes`,
+`format`, `bitrate`). Options follow the same **3-tier inheritance** as
+`get()`/`stream()`: per-call value → cache-level config default → built-in
+default.
 
 Member presence is **derived from `RangeStore` coverage** (no second source of
 truth), so evicting a chunk simply makes its member `present: false` and the
@@ -10238,19 +10245,21 @@ on **every** platform — JS core, C++/C-API, Swift, Kotlin, and all three hybri
 frameworks (React Native, Flutter, Ionic/Capacitor): `ttl`, `tags`, `pinned`,
 `priority`, `credentials`, `version`, `ignoreServerHeaders`, `retry` (plus the
 composite knobs `manifestTtl`/`segmentTtl`/`keyTtl`, `headers`,
-`includeQueryString`, `storageMode`, `segmentSize`, `format`, and `strategy`).
+`includeQueryString`, `videoEvictionMode`, `chunkSizeBytes`, `format`, and
+`strategy`).
 Natively these land on
 the **single parent cache entry** the first time a member is written (so an
 offline download survives eviction via `pinned`, expires via `ttl`, is grouped
 via `tags`, etc.), and they follow the same **3-tier inheritance** as `get()`:
 per-call value → cache-level config default → built-in default.
 
-**`evictionGranularity` works on both cores.** A native composite parent keeps
-a **packed chunk table**, so `evictionGranularity:'chunk'` is honoured: under
+**`videoEvictionMode` works on both cores.** A native composite parent keeps
+a **packed chunk table**, so `videoEvictionMode: 'chunk'` is honoured: under
 cache-size pressure the sweep drops individual segments (LRU/policy-ranked) and
 only reclaims the whole video when its last chunk is gone.
-Granularity is derived from `storageMode` (`segmented` → `chunk`; `sparse` →
-`video`, since sparse can't reclaim per-range disk) with an explicit override.
+There is no companion storage knob here — a composite's parts are already
+separate objects at their own sizes, so it is always chunk-stored and `'chunk'`
+eviction is always available. The default is `'whole'`, as everywhere else.
 
 **`version` is persisted on the native parent entry** (and on every native
 `get()`/`put()` entry) — the C++ core, C-API, and Swift `MediaCacheKit` store it
@@ -11301,14 +11310,41 @@ native it warms the head and auto-releases the session. `prefetchBytes` wins ove
 
 ## Chunk-Level Video Eviction
 
-Store and manage video files at the chunk level, enabling fine-grained eviction of individual video segments while keeping frequently accessed parts cached.
+A video can be cached as one thing or as many. Three knobs decide which, and they mean the same thing at cache level and per item:
+
+- **`videoStorageMode`** — how a video's bytes are laid out: `"whole"` (one file) or `"chunk"` (a grid of `chunkSizeBytes` pieces).
+- **`videoEvictionMode`** — what unit eviction reclaims from a video: `"whole"` (the video is a single eviction candidate) or `"chunk"` (every piece is its own candidate, so low-value pieces are reclaimed while popular ones — intros, favourite chapters — stay cached).
+- **`chunkSizeBytes`** — how big a piece is. Cache-level default **4 MiB**; per item, `0`/unset inherits the cache-level value.
+
+Both modes are **unset by default**, and unset resolves to `whole`: the video is one file and one eviction candidate. That costs nothing — the per-chunk bookkeeping exists only for videos that asked for chunk eviction.
+
+### Resolving the two modes
+
+The modes are not independent: a single whole file has nothing to reclaim piecewise. So a chunk-eviction request settles the storage shape too.
+
+| `videoStorageMode` | `videoEvictionMode` | Resolves to |
+|--------------------|---------------------|-------------|
+| unset | unset | `whole` storage, `whole` eviction — the default |
+| unset | `"chunk"` | storage **promoted** to `"chunk"` — asking for chunk eviction is asking for chunked storage |
+| `"whole"` (explicit) | `"chunk"` | **refused**: eviction falls back to `"whole"` and a warning is logged |
+| `"chunk"` | unset | chunked storage, whole-video eviction |
+| `"chunk"` | `"chunk"` | chunked storage, per-chunk eviction |
+
+Row 2 is the common case, and it is why opting in takes one line: set `videoEvictionMode` and the storage shape follows. Row 3 is the only genuine contradiction in the matrix, so it is the only case that warns instead of quietly adapting — a value you chose is honoured or refused out loud, a value you left unset is adapted in silence.
+
+**Per item wins over cache**, per knob — the same override path as every other option here. Set the defaults on the cache and override them on the individual `stream()` / session / composite call.
+
+**The storage shape is settled at the first write.** Bytes already on disk are never migrated, so `videoStorageMode` and `chunkSizeBytes` are fixed once a video has any bytes; `videoEvictionMode` is the only one of the three that can be changed afterwards.
 
 ### How it works
 
-When video chunking is enabled, each video is represented by a **parent entry** (the video itself) and multiple **chunk entries** (segments of the video). Eviction policies operate on individual chunks rather than whole videos, so low-value segments can be reclaimed while popular segments (intros, favourite chapters) remain cached.
+A chunk-evicting video is a **parent entry** (the video itself) plus one **chunk entry** per piece. The configured eviction policy ranks chunks the way it ranks entries, so a sweep drops individual chunks and only reclaims the parent once its last chunk is gone.
 
-- **Progressive video** (MP4, WebM): Synthetic fixed-size chunks based on `chunkSizeBytes`. Storage uses a single sparse file per video; chunk eviction removes byte ranges from the range map.
-- **HLS / DASH**: Segments ARE the chunks at their natural size. Each segment maps 1:1 to a chunk entry. No re-chunking needed.
+- **Progressive video** (MP4, WebM): the pieces are a fixed grid of `chunkSizeBytes` over the file, and evicting one reclaims that piece's disk.
+- **HLS / DASH**: segments **are** the pieces, at their natural sizes. Adaptive parents are always chunk-stored — the manifest has already split them into separate objects — so `videoStorageMode` does not apply to them and `chunkSizeBytes` comes from the manifest. `videoEvictionMode` is still yours to choose: `"whole"` drops the whole stream, `"chunk"` reclaims individual segments. Chunk eviction is therefore always available for adaptive video, with no promotion or refusal to reason about.
+- **Storage adapters without random-access writes** (IndexedDB, Cache API, in-memory): a chunk-shaped request is served with one blob per written range, so `chunkSizeBytes` is a target rather than an exact grid. Exact on OPFS and on every native filesystem.
+
+Only streamed video participates. Chunk entries are created on the streaming and composite paths, so an entry written by a plain `get()` is never chunk-evictable whatever the configuration says.
 
 ### Configuration
 
@@ -11318,11 +11354,8 @@ When video chunking is enabled, each video is represented by a **parent entry** 
 // Web / JS
 const cache = createMediaCache({
   storage,
-  videoChunking: {
-    enabled: true,
-    chunkSizeBytes: 2 * 1024 * 1024,          // 2MB per chunk (progressive only)
-    defaultEvictionGranularity: 'chunk',        // 'video' | 'chunk'
-  },
+  videoEvictionMode: 'chunk',        // storage is promoted to 'chunk' to match
+  chunkSizeBytes: 4 * 1024 * 1024,   // the chunk unit (progressive video only)
 });
 ```
 
@@ -11330,41 +11363,31 @@ const cache = createMediaCache({
 // Android — Kotlin
 val cache = MediaCache(CacheConfig(
     basePath = cacheDir.resolve("mediacache").absolutePath,
-    videoChunking = VideoChunkingConfig(
-        enabled = true,
-        chunkSizeBytes = 2L * 1024 * 1024,
-        defaultEvictionGranularity = "chunk",
-    ),
+    videoEvictionMode = VideoShape.CHUNK,   // storage is promoted to CHUNK to match
+    chunkSizeBytes = 4L * 1024 * 1024,
 ))
 ```
 
 ```swift
 // iOS — Swift
 let cache = MediaCache(config: CacheConfig(
-    videoChunking: VideoChunkingConfig(
-        enabled: true,
-        chunkSizeBytes: 2 * 1024 * 1024,
-        defaultEvictionGranularity: "chunk"
-    )
+    videoEvictionMode: .chunk,          // storage is promoted to .chunk to match
+    chunkSizeBytes: 4 * 1024 * 1024
 ))
 ```
 
 ```cpp
 // C++
 MediaCacheConfig cfg;
-cfg.videoChunking.enabled = true;
-cfg.videoChunking.chunkSizeBytes = 2 * 1024 * 1024;
-cfg.videoChunking.defaultEvictionGranularity = "chunk";
+cfg.videoEvictionMode = VideoShape::Chunk;   // storage is promoted to Chunk to match
+cfg.chunkSizeBytes = 4 * 1024 * 1024;
 ```
 
 ```dart
 // Flutter
-final cache = MediaCacheAndroid(config: CacheConfig(
-    videoChunking: VideoChunkingConfig(
-        enabled: true,
-        chunkSizeBytes: 2 * 1024 * 1024,
-        defaultEvictionGranularity: 'chunk',
-    ),
+final cache = MediaCache(config: CacheConfig(
+    videoEvictionMode: VideoShape.chunk,   // storage is promoted to chunk to match
+    chunkSizeBytes: 4 * 1024 * 1024,
 ));
 ```
 
@@ -11372,38 +11395,92 @@ final cache = MediaCacheAndroid(config: CacheConfig(
 // React Native
 const cache = await MediaCache.create({
   name: 'my-cache',
-  videoChunking: {
-    enabled: true,
-    chunkSizeBytes: 2 * 1024 * 1024,
-    defaultEvictionGranularity: 'chunk',
-  },
+  videoEvictionMode: 'chunk',        // storage is promoted to 'chunk' to match
+  chunkSizeBytes: 4 * 1024 * 1024,
 });
 ```
 
 <!-- docs:/tabs -->
 
-### Eviction granularity
+### Per-video override
 
-Two modes control how eviction policies treat video entries:
+The same three names, with the same values, ride along on the streaming options bundle. A video that wants a shape different from the cache default names it at stream time, when the shape is still undecided:
 
-- **`"video"`** (default): The entire video is evicted as a unit. All chunks are removed together. Use for short videos or when partial caching is not useful.
-- **`"chunk"`**: Individual chunks are evicted independently based on their access patterns. High-value chunks (frequently replayed intros, favourite chapters) survive while rarely accessed chunks are reclaimed.
+<!-- docs:tabs fences -->
 
-Override per video:
+```typescript
+// Web / JS
+const handle = cache.stream('https://cdn.example.com/podcast-ep42.mp4', {
+  cacheKey: 'podcast-ep42.mp4',
+  videoEvictionMode: 'chunk',
+  chunkSizeBytes: 8 * 1024 * 1024,   // coarser pieces for one long file
+});
+```
+
+```kotlin
+// Android — Kotlin
+cache.prefetchStream(
+    "https://cdn.example.com/podcast-ep42.mp4",
+    StreamingSessionOptions(
+        request = GetOptions(cacheKey = "podcast-ep42.mp4"),
+        videoEvictionMode = VideoShape.CHUNK,
+        chunkSizeBytes = 8L * 1024 * 1024,
+    ),
+)
+```
+
+```swift
+// iOS — Swift
+let session = cache.stream(
+    key: "podcast-ep42.mp4",
+    url: "https://cdn.example.com/podcast-ep42.mp4",
+    options: StreamingSessionOptions(
+        videoEvictionMode: .chunk,
+        chunkSizeBytes: 8 * 1024 * 1024
+    )
+)
+```
+
+```dart
+// Flutter
+final session = await cache.createStreamingSession(
+  'podcast-ep42.mp4',
+  'https://cdn.example.com/podcast-ep42.mp4',
+  options: const StreamingSessionOptions(
+    videoEvictionMode: VideoShape.chunk,
+    chunkSizeBytes: 8 * 1024 * 1024,
+  ),
+);
+```
+
+```typescript
+// React Native
+const session = await cache.createStreamingSession(
+  'podcast-ep42.mp4',
+  'https://cdn.example.com/podcast-ep42.mp4',
+  { videoEvictionMode: 'chunk', chunkSizeBytes: 8 * 1024 * 1024 },
+);
+```
+
+<!-- docs:/tabs -->
+
+### Changing the eviction mode of an existing video
+
+`setVideoEvictionMode(key, mode)` retargets a video already in the cache. It **returns a boolean**: `false` when the entry cannot honour the change — the cache does not hold the key, or the video is stored whole and so has no pieces to reclaim. If you need chunk eviction, decide the shape at stream time; there is no way to re-lay-out bytes that are already on disk.
 
 ```typescript
 // JS
-await cache.setEvictionGranularity('podcast-ep42.mp4', 'chunk');
+const ok = await cache.setVideoEvictionMode('podcast-ep42.mp4', 'chunk');
 ```
 
 ```kotlin
 // Android
-cache.setEvictionGranularity("podcast-ep42.mp4", "chunk")
+val ok = cache.setVideoEvictionMode("podcast-ep42.mp4", VideoShape.CHUNK)
 ```
 
 ```swift
 // iOS
-cache.setEvictionGranularity("podcast-ep42.mp4", granularity: "chunk")
+let ok = cache.setVideoEvictionMode("podcast-ep42.mp4", mode: .chunk)
 ```
 
 ### Hierarchical listing
@@ -11414,11 +11491,11 @@ The public listing APIs present a clean video-level view by default. Chunk entri
 listAll()  ->  3 videos, 2 images (chunks hidden)
 ├── podcast-ep42.mp4    [320 MB / 500 MB, 8/10 chunks cached]
 │   listChunks("podcast-ep42.mp4")  ->
-│   ├── chunk:0   2MB  accessCount: 47  lastAccessed: 2m ago
-│   ├── chunk:1   2MB  accessCount: 31  lastAccessed: 5m ago
-│   ├── chunk:2   2MB  accessCount: 2   lastAccessed: 3d ago
+│   ├── chunk:0   4MB  accessCount: 47  lastAccessed: 2m ago
+│   ├── chunk:1   4MB  accessCount: 31  lastAccessed: 5m ago
+│   ├── chunk:2   4MB  accessCount: 2   lastAccessed: 3d ago
 │   ├── chunk:7   --   (evicted)
-│   └── chunk:9   2MB  accessCount: 5   lastAccessed: 1d ago
+│   └── chunk:9   4MB  accessCount: 5   lastAccessed: 1d ago
 ├── tutorial.mp4        [100 MB, complete, 10/10 chunks]
 └── avatar.jpg          [45 KB, non-chunked]
 ```
@@ -11462,7 +11539,7 @@ If a parent video entry is pinned, all its chunks are automatically protected fr
 
 ### Behaviour summary
 
-| Behaviour | Video mode | Chunk mode |
+| Behaviour | `videoEvictionMode: "whole"` | `videoEvictionMode: "chunk"` |
 |-----------|-----------|------------|
 | Eviction unit | Whole video + all chunks | Individual chunks |
 | `listAll()` shows | Parent entry (aggregated stats) | Parent entry (aggregated stats) |

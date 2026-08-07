@@ -82,16 +82,16 @@ final class McConfig extends Struct {
   external int storagePressureAggressiveness;
   @Int64()
   external int storagePressureCooldownMs;
+  /// Cache-level video shape, both `mc_video_shape_t`: 0 = unset (what a
+  /// calloc'd config carries), 1 = whole, 2 = chunk. Order matches the C
+  /// `mc_config_t` exactly.
   @Int32()
-  external int videoChunkingEnabled;
+  external int videoStorageMode;
+  @Int32()
+  external int videoEvictionMode;
+  /// The chunk unit in bytes; `0` = the native default (4 MiB).
   @Int64()
-  external int videoChunkSizeBytes;
-  external Pointer<Utf8> videoChunkDefaultEvictionGranularity;
-  /// Cache-level default video storage shape: `'sparse'` | `'segmented'`.
-  /// NULL/empty -> `'sparse'`. Order matches the C `mc_config_t` exactly.
-  external Pointer<Utf8> videoDefaultStorageMode;
-  @Int64()
-  external int videoSegmentSizeBytes;
+  external int chunkSizeBytes;
   @Int64()
   external int prefetchBytes;
   @Int64()
@@ -236,10 +236,15 @@ final class McGetOptions extends Struct {
   external int prefetchBytes;
   @Int64()
   external int prefetchSeconds;
-  /// Per-session storage shape override (`'sparse'` | `'segmented'`); NULL =
-  /// inherit the cache-level default. Consumed only by
-  /// `mc_create_session_opts`.
-  external Pointer<Utf8> videoStorageMode;
+  /// Per-video overrides of the cache-level video shape, same `mc_video_shape_t`
+  /// encoding (0 = unset → inherit, 1 = whole, 2 = chunk) plus the chunk unit
+  /// (0 = inherit). Consumed only by the streaming and composite entry points.
+  @Int32()
+  external int videoStorageMode;
+  @Int32()
+  external int videoEvictionMode;
+  @Int64()
+  external int chunkSizeBytes;
   /// Per-session sliding fetch-ahead window in SECONDS — video kept buffered
   /// AHEAD of the playhead (distinct from the one-shot head warm
   /// `prefetchBytes`/`prefetchSeconds`). `0` = unset → native default (10s).
@@ -424,7 +429,7 @@ final class McEntry extends Struct {
   external int chunkCount;
   @Int32()
   external int cachedChunkCount;
-  external Pointer<Utf8> evictionGranularity;
+  external Pointer<Utf8> videoEvictionMode;
   external Pointer<Utf8> filename;
   // ── Persisted request defaults (mirror of `mc_entry_t` in
   //    libmediacache/include/mediacache/mediacache.h). Populated last-
@@ -474,10 +479,12 @@ typedef McListChunksNative = Int32 Function(Pointer<Void> cache,
 typedef McListChunksDart = int Function(Pointer<Void> cache, Pointer<Utf8> key,
     Pointer<McEntry> entries, int maxEntries);
 
-typedef McSetEvictionGranularityNative = Void Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> granularity);
-typedef McSetEvictionGranularityDart = void Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> granularity);
+// Returns 0 when the entry is missing, or when chunk eviction is asked for on
+// an entry whose bytes are stored whole.
+typedef McSetVideoEvictionModeNative = Int32 Function(
+    Pointer<Void> cache, Pointer<Utf8> key, Int32 mode);
+typedef McSetVideoEvictionModeDart = int Function(
+    Pointer<Void> cache, Pointer<Utf8> key, int mode);
 
 // ── mc_sync_result_t ─────────────────────────────────────────────────────
 final class McSyncResult extends Struct {
@@ -537,27 +544,27 @@ typedef McCreateSessionNative = Pointer<Void> Function(
 typedef McCreateSessionDart = Pointer<Void> Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int downloadMode, int cacheStrategy);
 
-// Streaming with the full per-request option bundle (mc_get_options_t) plus an
-// optional eviction granularity — makes the streamed video a first-class cache
+// Streaming with the full per-request option bundle (mc_get_options_t), which
+// also carries the video shape — makes the streamed video a first-class cache
 // entry honouring ttl/tags/headers/priority/retry/pinned/signed-URL/version.
 typedef McCreateSessionOptsNative = Pointer<Void> Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, Int32 downloadMode,
-    Int32 cacheStrategy, Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity);
+    Int32 cacheStrategy, Pointer<McGetOptions> options);
 typedef McCreateSessionOptsDart = Pointer<Void> Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int downloadMode,
-    int cacheStrategy, Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity);
+    int cacheStrategy, Pointer<McGetOptions> options);
 
 // Detached feed-warm: registers the entry + warms the head (bytes/seconds),
 // then forgets it — no session handle returned.
 typedef McPrefetchStreamNative = Void Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url,
     Int64 prefetchBytes, Int64 prefetchSeconds,
-    Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity,
+    Pointer<McGetOptions> options,
     Int32 variantPreference, Int64 maxBitrate);
 typedef McPrefetchStreamDart = void Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url,
     int prefetchBytes, int prefetchSeconds,
-    Pointer<McGetOptions> options, Pointer<Utf8> evictionGranularity,
+    Pointer<McGetOptions> options,
     int variantPreference, int maxBitrate);
 
 typedef McDestroySessionNative = Void Function(Pointer<Void> session);
@@ -821,9 +828,10 @@ final class McVideoMemberConfig extends Struct {
   external int headerCount;
   @Int32()
   external int includeQueryString;
-  external Pointer<Utf8> storageMode;
+  @Int32()
+  external int videoEvictionMode;
   @Int64()
-  external int segmentSize;
+  external int chunkSizeBytes;
   external Pointer<Utf8> format;
   external Pointer<NativeFunction<McResolveSignedUrlNative>> resolveSignedUrl;
   external Pointer<Void> resolveSignedUrlCtx;
@@ -995,11 +1003,11 @@ class MediaCacheBindings {
   // Not all native libs in the field will have mc_cancel_all_downloads yet; we
   // look it up lazily and surface a StateError if missing.
   McCancelAllDownloadsDart? cancelAllDownloads;
-  // Likewise for mc_list_chunks / mc_set_video_eviction_granularity — both
-  // were added late and may be absent from older embedded libmediacache
-  // binaries. We look them up lazily and surface a StateError if missing.
+  // Likewise for mc_list_chunks / mc_set_video_eviction_mode — both were added
+  // late and may be absent from older embedded libmediacache binaries. We look
+  // them up lazily and surface a StateError if missing.
   McListChunksDart? listChunks;
-  McSetEvictionGranularityDart? setEvictionGranularity;
+  McSetVideoEvictionModeDart? setVideoEvictionMode;
   // Subscription-driven producer cadence (design §10) — added late; absent in
   // older embedded libmediacache binaries, so looked up lazily and null-guarded
   // by the caller (desktop FFI cadence silently no-ops when missing).
@@ -1178,11 +1186,10 @@ class MediaCacheBindings {
       listChunks = null;
     }
     try {
-      setEvictionGranularity = _lib.lookupFunction<
-          McSetEvictionGranularityNative,
-          McSetEvictionGranularityDart>('mc_set_video_eviction_granularity');
+      setVideoEvictionMode = _lib.lookupFunction<McSetVideoEvictionModeNative,
+          McSetVideoEvictionModeDart>('mc_set_video_eviction_mode');
     } catch (_) {
-      setEvictionGranularity = null;
+      setVideoEvictionMode = null;
     }
     try {
       setProgressCadence = _lib.lookupFunction<McSetProgressCadenceNative,

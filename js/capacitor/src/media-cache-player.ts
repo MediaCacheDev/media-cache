@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { getPluginRef } from './plugin-ref';
-import type { MediaCachePlugin, StreamingSessionOptions, VideoPlaybackEvent, VideoCacheProgressEvent } from './definitions';
+import type { MediaCachePlugin, StreamingSessionOptions, VideoShape, VideoPlaybackEvent, VideoCacheProgressEvent } from './definitions';
 
 const PLAYER_TAG = 'media-cache-player';
 
@@ -186,8 +186,8 @@ export class MediaCachePlayerElement extends HTMLElement {
         console.warn(`<${PLAYER_TAG}>: ignoring malformed stream-options attribute`);
       }
     }
-    const evictionGranularity =
-      (this.getAttribute('eviction-granularity') as 'chunk' | 'video') || undefined;
+    const videoEvictionMode =
+      (this.getAttribute('video-eviction-mode') as VideoShape) || undefined;
 
     // Download-then-play (simple tier): fully download the file via get()
     // first, then hand the resolved local file to the SAME native overlay
@@ -222,14 +222,14 @@ export class MediaCachePlayerElement extends HTMLElement {
     // Fold the streaming-tier knobs into a single `StreamingSessionOptions`
     // bundle. `downloadMode` and the `cache-strategy` shorthand seed it; the
     // parsed `stream-options` attribute wins (so `strategy` from there overrides
-    // the shorthand), and the dedicated `eviction-granularity` attribute wins
+    // the shorthand), and the dedicated `video-eviction-mode` attribute wins
     // last. Only attached for the streaming tier — the download tier plays the
     // already-resolved local file.
     const streamOptions: StreamingSessionOptions = {
       downloadMode,
       ...(cacheStrategy ? { strategy: cacheStrategy } : {}),
       ...(streamOptionsAttr ?? {}),
-      ...(evictionGranularity ? { evictionGranularity } : {}),
+      ...(videoEvictionMode ? { videoEvictionMode } : {}),
     };
 
     const result = await plugin.createPlayer({
