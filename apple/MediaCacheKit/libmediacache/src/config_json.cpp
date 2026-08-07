@@ -282,15 +282,24 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
     out.downloadProgressMinBytes = jInt(j, "downloadProgressMinBytes", out.downloadProgressMinBytes);
 
     // ── Video prefetch defaults ─────────────────────────────────────────────
-    out.videoPrefetch.prefetchBytes = jInt(j, "videoPrefetchBytes", 0);
-    out.videoPrefetch.prefetchSeconds = jInt(j, "videoPrefetchSeconds", 0);
+    // Every key falls back to what `out` already holds: Apple builds the config
+    // through the C ABI struct first and then parses a partial JSON doc over it,
+    // so defaulting an absent key to 0 here would erase a prefetch default the
+    // caller did set through the struct.
+    out.videoPrefetch.prefetchBytes =
+        jInt(j, "videoPrefetchBytes", out.videoPrefetch.prefetchBytes);
+    out.videoPrefetch.prefetchSeconds =
+        jInt(j, "videoPrefetchSeconds", out.videoPrefetch.prefetchSeconds);
     {
         int64_t fas = jInt(j, "videoFetchAheadSeconds", 0);
         if (fas > 0) out.videoPrefetch.bufferAheadMs = fas * 1000;
     }
-    out.videoPrefetch.downloadMode = (jInt(j, "videoDefaultDownloadMode", 0) == 1)
-        ? DownloadMode::Full
-        : DownloadMode::Progressive;
+    const int64_t currentMode =
+        out.videoPrefetch.downloadMode == DownloadMode::Full ? 1 : 0;
+    out.videoPrefetch.downloadMode =
+        (jInt(j, "videoDefaultDownloadMode", currentMode) == 1)
+            ? DownloadMode::Full
+            : DownloadMode::Progressive;
 
     // ── Cache plugins (factory name + scalar config) ────────────────────────
     if (auto it = j.find("plugins"); it != j.end() && it->is_array()) {

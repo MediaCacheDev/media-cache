@@ -327,6 +327,24 @@ TEST(ConfigJson, VideoDownloadModeProgressiveDefault) {
     EXPECT_EQ(cfg.videoPrefetch.downloadMode, DownloadMode::Progressive);
 }
 
+TEST(ConfigJson, VideoPrefetchAbsentKeysLeaveConfigUntouched) {
+    // Apple fills the config through the C ABI struct and then parses a small
+    // JSON doc (sync / index tuning / storage pressure) over it. That doc never
+    // mentions the prefetch keys, so defaulting them to 0 here used to erase a
+    // cache-level videoPrefetch and leave prefetchStream() with nothing to warm.
+    MediaCacheConfig cfg;
+    cfg.videoPrefetch.prefetchBytes = 262144;
+    cfg.videoPrefetch.prefetchSeconds = 7;
+    cfg.videoPrefetch.downloadMode = DownloadMode::Full;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"sync":{"onStartup":true,"periodic":false,"intervalMs":3600000,
+             "removeOrphanedFiles":false}})",
+        cfg, nullptr));
+    EXPECT_EQ(cfg.videoPrefetch.prefetchBytes, 262144);
+    EXPECT_EQ(cfg.videoPrefetch.prefetchSeconds, 7);
+    EXPECT_EQ(cfg.videoPrefetch.downloadMode, DownloadMode::Full);
+}
+
 // ── Adapters ────────────────────────────────────────────────────────────────
 
 TEST(ConfigJson, Adapters) {
