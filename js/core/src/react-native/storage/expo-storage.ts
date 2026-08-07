@@ -14,7 +14,7 @@ import type { ExpoFS, ExpoStorageConfig } from "../types.js";
 export class ExpoStorageAdapter implements StorageAdapter {
   private fs: ExpoFS;
   private baseDir: string;
-  private initialized = false;
+  private initializing?: Promise<void>;
 
   constructor(config: ExpoStorageConfig) {
     this.fs = config.fs;
@@ -31,13 +31,21 @@ export class ExpoStorageAdapter implements StorageAdapter {
     this.baseDir = config.subdir ? `${base}/${config.subdir}` : `${base}/media-cache`;
   }
 
-  private async ensureDir(): Promise<void> {
-    if (this.initialized) return;
-    const info = await this.fs.getInfoAsync(this.baseDir);
-    if (!info.exists) {
-      await this.fs.makeDirectoryAsync(this.baseDir, { intermediates: true });
+  /** Memoised so a first burst of concurrent operations shares one attempt
+   *  rather than each racing to create the directory. See BlobUtilStorageAdapter. */
+  private ensureDir(): Promise<void> {
+    if (!this.initializing) {
+      this.initializing = (async () => {
+        const info = await this.fs.getInfoAsync(this.baseDir);
+        if (!info.exists) {
+          await this.fs.makeDirectoryAsync(this.baseDir, { intermediates: true });
+        }
+      })().catch((err) => {
+        this.initializing = undefined;
+        throw err;
+      });
     }
-    this.initialized = true;
+    return this.initializing;
   }
 
   private resolve(key: string): string {

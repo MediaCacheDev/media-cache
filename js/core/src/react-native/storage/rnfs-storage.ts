@@ -25,7 +25,7 @@ export class RNFSStorageAdapter implements StorageAdapter {
 
   private fs: RNFS;
   private baseDir: string;
-  private initialized = false;
+  private initializing?: Promise<void>;
 
   constructor(config: RNStorageConfig) {
     this.fs = config.fs;
@@ -36,15 +36,22 @@ export class RNFSStorageAdapter implements StorageAdapter {
     this.baseDir = config.subdir ? `${root}/${config.subdir}` : `${root}/media-cache`;
   }
 
-  private async ensureDir(): Promise<void> {
-    if (this.initialized) return;
-    const exists = await this.fs.exists(this.baseDir);
-    if (!exists) {
-      await this.fs.mkdir(this.baseDir, {
-        NSURLIsExcludedFromBackupKey: true,
+  /** Memoised so a first burst of concurrent operations shares one attempt
+   *  rather than each racing to create the directory. See BlobUtilStorageAdapter. */
+  private ensureDir(): Promise<void> {
+    if (!this.initializing) {
+      this.initializing = (async () => {
+        if (!(await this.fs.exists(this.baseDir))) {
+          await this.fs.mkdir(this.baseDir, {
+            NSURLIsExcludedFromBackupKey: true,
+          });
+        }
+      })().catch((err) => {
+        this.initializing = undefined;
+        throw err;
       });
     }
-    this.initialized = true;
+    return this.initializing;
   }
 
   private resolve(key: string): string {

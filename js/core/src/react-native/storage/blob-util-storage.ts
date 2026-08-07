@@ -75,7 +75,7 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
   private fs: BlobUtil["fs"];
   private blobUtil: BlobUtil;
   private baseDir: string;
-  private initialized = false;
+  private initializing?: Promise<void>;
 
   constructor(config: BlobUtilStorageConfig) {
     this.blobUtil = config.blobUtil;
@@ -86,13 +86,25 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
     this.baseDir = config.subdir ? `${root}/${config.subdir}` : `${root}/media-cache`;
   }
 
-  private async ensureDir(): Promise<void> {
-    if (this.initialized) return;
-    const exists = await this.fs.exists(this.baseDir);
-    if (!exists) {
-      await this.fs.mkdir(this.baseDir);
+  /**
+   * Memoised rather than flag-guarded: every public method awaits this, so the
+   * first burst of concurrent operations would otherwise all observe the
+   * directory missing and race to create it, and blob-util's `mkdir` rejects
+   * on an existing folder. Callers share one in-flight attempt; a failed one is
+   * discarded so the next call can retry.
+   */
+  private ensureDir(): Promise<void> {
+    if (!this.initializing) {
+      this.initializing = (async () => {
+        if (!(await this.fs.exists(this.baseDir))) {
+          await this.fs.mkdir(this.baseDir);
+        }
+      })().catch((err) => {
+        this.initializing = undefined;
+        throw err;
+      });
     }
-    this.initialized = true;
+    return this.initializing;
   }
 
   private path(key: string): string {

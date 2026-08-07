@@ -165,3 +165,51 @@ describe("BlobUtilStorageAdapter.downloadToStorage", () => {
     expect(files.has(staging)).toBe(false);
   });
 });
+
+describe("BlobUtilStorageAdapter base directory creation", () => {
+  /**
+   * The real `ReactNativeBlobUtil.fs.mkdir` rejects with "Folder … already
+   * exists" rather than succeeding quietly, so a concurrent first burst must
+   * not produce more than one attempt.
+   */
+  function makeStrictMkdirBlobUtil() {
+    const { blobUtil, files, dirs } = makeFakeBlobUtil();
+    let mkdirCalls = 0;
+    blobUtil.fs.mkdir = async (p: string) => {
+      mkdirCalls++;
+      if (dirs.has(p)) throw new Error(`Folder '${p}' already exists`);
+      dirs.add(p);
+    };
+    return { blobUtil, files, dirs, mkdirCalls: () => mkdirCalls };
+  }
+
+  it("creates the base directory once under a concurrent first burst", async () => {
+    const { blobUtil, mkdirCalls } = makeStrictMkdirBlobUtil();
+    const adapter = new BlobUtilStorageAdapter({ blobUtil, subdir: "burst" });
+
+    await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        adapter.downloadToStorage(`k${i}`, `https://cdn.test/k${i}`, {}),
+      ),
+    );
+
+    expect(mkdirCalls()).toBe(1);
+  });
+
+  it("retries directory creation after a failed attempt", async () => {
+    const { blobUtil } = makeStrictMkdirBlobUtil();
+    let failNext = true;
+    const inner = blobUtil.fs.mkdir;
+    blobUtil.fs.mkdir = async (p: string) => {
+      if (failNext) {
+        failNext = false;
+        throw new Error("transient");
+      }
+      await inner(p);
+    };
+    const adapter = new BlobUtilStorageAdapter({ blobUtil, subdir: "retry" });
+
+    await expect(adapter.exists("k")).rejects.toThrow(/transient/);
+    await expect(adapter.exists("k")).resolves.toBe(false);
+  });
+});
