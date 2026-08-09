@@ -58,6 +58,7 @@
 #   make gen-api              # API reference for all 5 toolchains → website/
 #   make gen-api-list         # show which generators are available on this machine
 #   make check-api            # fail if a published subpath has no documented entry
+#   make check-web-versions   # fail if the site's version map drifted from versions.env
 #   make docs                 # sync-docs + gen-api + docusaurus build
 #
 # Launch demo apps (interactive dev — installs modules, starts the test server,
@@ -167,6 +168,7 @@ QUIET := scripts/quiet-build.sh
         gen-rn-oldarch-spec check-rn-oldarch-spec \
         gen-subpath-stubs check-subpath-stubs \
         gen-api gen-api-list check-api docs \
+        gen-web-versions check-web-versions \
         build-aar build-xcframework build-sdks \
         build-bridges build-bridges-android build-bridges-ios build-bridges-web \
         build-bridge-rn-android build-bridge-capacitor-android build-bridge-flutter-android \
@@ -408,9 +410,19 @@ check-log-sinks:
 #
 # Output is gitignored — it is ~30 MB of derived files, regenerated in CI ahead
 # of the docs build. `make docs` is the one command that does the whole thing.
+#
+# Regenerating one package is much faster than all seven, and the selector is
+# the package's own name:
+#
+#   make gen-api                              # everything available
+#   make gen-api ARGS="--only media-cache"    # just the JS core
+#   make gen-api ARGS="--only swift,libmediacache"
+#
+# Aliases are accepted and case-insensitive — `swift`, `ios` and `MediaCacheKit`
+# all name the same generator. `make gen-api-list` prints them.
 
 gen-api:
-	@node scripts/gen-api.mjs
+	@node scripts/gen-api.mjs $(ARGS)
 
 gen-api-list:
 	@node scripts/gen-api.mjs --list
@@ -916,6 +928,18 @@ clean-local-registries:
 # the 3 package.jsons. CI guard: `make bump-versions ARGS=--check`.
 bump-versions:
 	./scripts/bump_versions.sh $(ARGS)
+	@$(MAKE) --no-print-directory gen-web-versions
+
+# The docs site's Version dropdown is one more derived consumer of
+# versions.env, but a TS module rather than a manifest, so it gets its own
+# generator instead of a sed rule in bump_versions.sh. It matters more than it
+# looks: the dropdown selects which API reference route a reader lands on, so a
+# stale version here is a 404, not a wrong label.
+gen-web-versions:
+	@node scripts/gen-web-versions.mjs
+
+check-web-versions:
+	@node scripts/gen-web-versions.mjs --check
 
 # ── Pack JS packages as tarballs ──────────────────────────────
 #

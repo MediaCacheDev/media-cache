@@ -1,27 +1,55 @@
 /**
  * Navbar "Versions" selector.
  *
- * Only the selected platform's TOP-LEVEL package(s) offer a version choice —
- * installing e.g. media-cache-react-native pins the media-cache /
- * media-cache-android / MediaCacheKit versions its release declared, so those
- * appear in a read-only, expandable "dependencies" tree under the version
- * list (nested: MediaCacheKit → CMediaCache). Most platforms have one top
- * package; Flutter has two independent installables, and family selections
- * ("All Hybrid") list each member's top package.
+ * It works two different ways depending on where the reader is, because the
+ * question "which version?" means two different things on the guides and on
+ * the generated API reference.
  *
- * Single top package: the trigger shows its version ("v1.2.0") and the menu
- * is one column. Multiple top packages: the trigger says "Versions" (no
- * single number is honest there) and the menu lays the package groups out
- * side by side as columns (wrapping on narrow screens; stacked on mobile).
+ * ── On the guides (default) ─────────────────────────────────────────────────
+ *
+ * The dropdown is the source of truth: the URL does not change, and
+ * `<Version since/until>` blocks and gated sidebar entries re-render against
+ * the selection. Only the selected platform's TOP-LEVEL package(s) offer a
+ * choice — installing e.g. media-cache-react-native pins the media-cache /
+ * media-cache-android / MediaCacheKit versions its release declared, so those
+ * appear in a read-only, expandable "dependencies" tree under the version list
+ * (nested: MediaCacheKit → CMediaCache). Most platforms have one top package;
+ * Flutter has two independent installables, and family selections ("All
+ * Hybrid") list each member's top package.
+ *
+ * Single top package: the trigger shows its version ("v1.2.0") and the menu is
+ * one column. Multiple: the trigger says "Versions" (no single number is honest
+ * there) and the menu lays the package groups out side by side as columns
+ * (wrapping on narrow screens; stacked on mobile).
+ *
+ * ── On /api/** (route-aware) ────────────────────────────────────────────────
+ *
+ * The ROUTE is the source of truth and the dropdown mirrors it, because a
+ * search hit, a bookmark or a link in a bug report carries a version in its
+ * path and that has to beat whatever is left in the reader's storage from a
+ * previous visit. The package likewise comes from the path rather than the
+ * platform selection: the two are unrelated, and reading them from the platform
+ * meant `/api/media-cache-capacitor/` offered versions of `media-cache` because
+ * the default platform is React.
+ *
+ * See docs/api-docs-versioning.md.
  */
-import React, { useState, type ReactNode } from "react";
+import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import clsx from "clsx";
+import { useHistory, useLocation } from "@docusaurus/router";
+import { useAllDocsData } from "@docusaurus/plugin-content-docs/client";
 import {
   PACKAGES,
   dependencyTree,
   primaryPackage,
   type DepNode,
 } from "@site/src/platforms";
+import {
+  apiEntryHref,
+  apiHrefAtVersion,
+  apiLocation,
+  type ApiLocation,
+} from "@site/src/lib/api-docs";
 import { usePlatform, usePackageVersion } from "@site/src/lib/platform-context";
 import { SelectorDropdown, useSelectorDropdown } from "./SelectorDropdown";
 
@@ -54,7 +82,18 @@ function DepRows({ nodes, depth, mobile }: { nodes: DepNode[]; depth: number; mo
  * so each gets its own storage-slot hook while the number of top packages
  * varies by selection.
  */
-function PackageVersionGroup({ pkgId }: { pkgId: string }): ReactNode {
+function PackageVersionGroup({
+  pkgId,
+  onSelect,
+}: {
+  pkgId: string;
+  /**
+   * What picking a version does. Defaults to just recording the choice, which
+   * is all the guides need. The API reference passes a handler that navigates,
+   * since there the version is part of the URL.
+   */
+  onSelect?: (version: string) => void;
+}): ReactNode {
   const [version, setVersion] = usePackageVersion(pkgId);
   const [depsOpen, setDepsOpen] = useState(false);
   const { close, mobile } = useSelectorDropdown();
@@ -79,7 +118,8 @@ function PackageVersionGroup({ pkgId }: { pkgId: string }): ReactNode {
               [activeClass]: release.version === version,
             })}
             onClick={() => {
-              setVersion(release.version);
+              if (onSelect) onSelect(release.version);
+              else setVersion(release.version);
               close();
             }}
           >
@@ -111,11 +151,68 @@ function PackageVersionGroup({ pkgId }: { pkgId: string }): ReactNode {
   );
 }
 
-export default function VersionDropdownNavbarItem({
+/**
+ * The `/api/**` mode: one package — the one the route names — and picking a
+ * version navigates rather than just re-rendering.
+ */
+function ApiVersionDropdown({
+  location,
   mobile,
 }: {
+  location: ApiLocation;
   mobile?: boolean;
 }): ReactNode {
+  const { pkg } = location;
+  const [, setVersion] = usePackageVersion(pkg.id);
+  const history = useHistory();
+  const allDocs = useAllDocsData();
+
+  // Route wins. Landing on a pinned URL adopts its version, so the trigger
+  // cannot read v2.0.0 from a previous visit while the page below shows 1.0.0,
+  // and so leaving for the guides carries the version being read along.
+  useEffect(() => {
+    setVersion(location.version);
+  }, [setVersion, location.version]);
+
+  // Every page the `api` docs plugin built, which is how we can tell whether a
+  // symbol survives into the version being switched to without guessing or
+  // probing the network.
+  const knownPaths = useMemo(() => {
+    const versions = allDocs?.api?.versions ?? [];
+    return new Set(
+      versions.flatMap((v) => v.docs.map((d) => d.path.replace(/\/$/, ""))),
+    );
+  }, [allDocs]);
+
+  const onSelect = (version: string) => {
+    setVersion(version);
+    const href = apiHrefAtVersion(location, version);
+    if (pkg.kind === "archive") {
+      // DocC and Dokka archives are static files, not router routes.
+      window.location.assign(href);
+      return;
+    }
+    // A symbol need not exist in the version being switched to — added later,
+    // renamed, or removed since. Across a major that is the common case rather
+    // than an error, so fall back to the package's own index instead of a 404.
+    const exists = knownPaths.has(href.replace(/\/$/, ""));
+    history.push(exists ? href : apiEntryHref(pkg, version));
+  };
+
+  return (
+    <SelectorDropdown
+      label={`v${location.version}`}
+      mobile={mobile}
+      className="mc-version-dropdown"
+      align="center"
+    >
+      <PackageVersionGroup pkgId={pkg.id} onSelect={onSelect} />
+    </SelectorDropdown>
+  );
+}
+
+/** The guides mode: the selected platform's top-level packages. */
+function PlatformVersionDropdown({ mobile }: { mobile?: boolean }): ReactNode {
   const { platform } = usePlatform();
   const tops = platform.packages;
   const [primaryVersion] = usePackageVersion(primaryPackage(platform));
@@ -143,5 +240,21 @@ export default function VersionDropdownNavbarItem({
         </li>
       )}
     </SelectorDropdown>
+  );
+}
+
+export default function VersionDropdownNavbarItem({
+  mobile,
+}: {
+  mobile?: boolean;
+}): ReactNode {
+  const { pathname } = useLocation();
+  // `/api` itself is the index of every package and belongs to none of them,
+  // so it keeps the platform-driven dropdown.
+  const location = apiLocation(pathname);
+  return location ? (
+    <ApiVersionDropdown location={location} mobile={mobile} />
+  ) : (
+    <PlatformVersionDropdown mobile={mobile} />
   );
 }

@@ -23,8 +23,12 @@
  * with `pkg`, in which case the version is RESOLVED through the selected
  * release's dependency tree.
  *
- * Hand-maintained for now; can later be generated from versions.env + git tags.
+ * Platforms and the shape of the taxonomy are hand-maintained. The current
+ * version of each package is not — it comes from versions.env via
+ * `versions.generated.ts`.
  */
+
+import { CURRENT_VERSIONS } from "./versions.generated";
 
 export type Family = "web" | "hybrid" | "native";
 export type Core = "js" | "cpp";
@@ -74,23 +78,32 @@ export const FAMILIES: Array<{ id: Family; label: string }> = [
 ];
 
 /**
- * Mirrors versions.env at the repo root. All release history beyond 1.0.0
- * (and the video-player 2.0.0) is DUMMY data so the version machinery can be
- * exercised before packages ship real second releases — trim when real.
+ * Every publishable package, newest release first.
  *
- * Dependency versions are pinned per release: e.g. installing
- * media-cache-react-native@1.2.0 gets you exactly the media-cache /
- * media-cache-android / MediaCacheKit versions its release declared. The
- * dummy history intentionally includes a JS-side-only bump
- * (media-cache-react-native 1.1.0 kept the 1.0.0 native SDKs) to exercise
- * independent streams.
+ * The newest entry always comes from `CURRENT_VERSIONS`, which
+ * `scripts/gen-web-versions.mjs` derives from versions.env — the same file
+ * `bump_versions.sh` propagates to Package.swift, the podspecs, build.gradle
+ * and the pubspecs. That is deliberate: the dropdown drives which API reference
+ * route a reader lands on, so offering a version nobody generated docs for
+ * would be a broken link rather than a cosmetic slip. `make check-web-versions`
+ * fails the build if the generated map falls behind.
+ *
+ * Nothing has shipped a second release yet, so every list is currently one
+ * entry long. When one does, add the superseded release BELOW the current one
+ * by hand — including the dependency versions it pinned. That is history, and
+ * versions.env only knows about today.
+ *
+ * Dependency versions are pinned per release: installing
+ * media-cache-react-native gets you exactly the media-cache / media-cache-android
+ * / MediaCacheKit versions that release declared, shown read-only in the
+ * dropdown's expandable dep tree.
  */
 export const PACKAGES: Record<string, PackageDef> = {
   "media-cache": {
     id: "media-cache",
     label: "media-cache",
     registry: "npm",
-    releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
+    releases: [{ version: CURRENT_VERSIONS["media-cache"] }],
   },
   "media-cache-react-native": {
     id: "media-cache-react-native",
@@ -98,27 +111,11 @@ export const PACKAGES: Record<string, PackageDef> = {
     registry: "npm",
     releases: [
       {
-        version: "1.2.0",
+        version: CURRENT_VERSIONS["media-cache-react-native"],
         dependencies: {
-          "media-cache": "1.1.0",
-          "media-cache-android": "1.1.0",
-          MediaCacheKit: "1.1.0",
-        },
-      },
-      {
-        version: "1.1.0",
-        dependencies: {
-          "media-cache": "1.1.0",
-          "media-cache-android": "1.0.0",
-          MediaCacheKit: "1.0.0",
-        },
-      },
-      {
-        version: "1.0.0",
-        dependencies: {
-          "media-cache": "1.0.0",
-          "media-cache-android": "1.0.0",
-          MediaCacheKit: "1.0.0",
+          "media-cache": CURRENT_VERSIONS["media-cache"],
+          "media-cache-android": CURRENT_VERSIONS["media-cache-android"],
+          MediaCacheKit: CURRENT_VERSIONS.MediaCacheKit,
         },
       },
     ],
@@ -129,19 +126,11 @@ export const PACKAGES: Record<string, PackageDef> = {
     registry: "npm",
     releases: [
       {
-        version: "1.1.0",
+        version: CURRENT_VERSIONS["media-cache-capacitor"],
         dependencies: {
-          "media-cache": "1.1.0",
-          "media-cache-android": "1.1.0",
-          MediaCacheKit: "1.1.0",
-        },
-      },
-      {
-        version: "1.0.0",
-        dependencies: {
-          "media-cache": "1.0.0",
-          "media-cache-android": "1.0.0",
-          MediaCacheKit: "1.0.0",
+          "media-cache": CURRENT_VERSIONS["media-cache"],
+          "media-cache-android": CURRENT_VERSIONS["media-cache-android"],
+          MediaCacheKit: CURRENT_VERSIONS.MediaCacheKit,
         },
       },
     ],
@@ -151,15 +140,17 @@ export const PACKAGES: Record<string, PackageDef> = {
     label: "MediaCacheKit",
     registry: "SwiftPM / CocoaPods",
     releases: [
-      { version: "1.1.0", dependencies: { CMediaCache: "1.1.0" } },
-      { version: "1.0.0", dependencies: { CMediaCache: "1.0.0" } },
+      {
+        version: CURRENT_VERSIONS.MediaCacheKit,
+        dependencies: { CMediaCache: CURRENT_VERSIONS.CMediaCache },
+      },
     ],
   },
   CMediaCache: {
     id: "CMediaCache",
     label: "CMediaCache",
     registry: "CocoaPods (binary xcframework)",
-    releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
+    releases: [{ version: CURRENT_VERSIONS.CMediaCache }],
   },
   "media-cache-android": {
     // Internal key stays "media-cache-android" (referenced across dependency
@@ -170,13 +161,13 @@ export const PACKAGES: Record<string, PackageDef> = {
     label: "dev.mediacache:media-cache",
     registry: "Maven Central",
     // The AAR embeds the C++ core directly — no published dependency.
-    releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
+    releases: [{ version: CURRENT_VERSIONS["media-cache-android"] }],
   },
   media_cache: {
     id: "media_cache",
     label: "media_cache",
     registry: "pub.dev",
-    releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
+    releases: [{ version: CURRENT_VERSIONS.media_cache }],
   },
   media_cache_video_player: {
     id: "media_cache_video_player",
@@ -184,34 +175,37 @@ export const PACKAGES: Record<string, PackageDef> = {
     registry: "pub.dev",
     releases: [
       {
-        // 2.0 split into a federated plugin: app-facing package + per-OS
-        // implementation packages.
-        version: "2.0.0",
+        // Already at 2.x: the fork split into a federated plugin — app-facing
+        // package plus per-OS implementation packages — before first publish.
+        version: CURRENT_VERSIONS.media_cache_video_player,
         dependencies: {
-          media_cache_video_player_android: "0.1.0",
-          media_cache_video_player_avfoundation: "0.1.0",
+          media_cache_video_player_android:
+            CURRENT_VERSIONS.media_cache_video_player_android,
+          media_cache_video_player_avfoundation:
+            CURRENT_VERSIONS.media_cache_video_player_avfoundation,
         },
       },
-      { version: "1.0.0" },
     ],
   },
   media_cache_video_player_android: {
     id: "media_cache_video_player_android",
     label: "media_cache_video_player_android",
     registry: "pub.dev",
-    releases: [{ version: "0.1.0" }],
+    releases: [{ version: CURRENT_VERSIONS.media_cache_video_player_android }],
   },
   media_cache_video_player_avfoundation: {
     id: "media_cache_video_player_avfoundation",
     label: "media_cache_video_player_avfoundation",
     registry: "pub.dev",
-    releases: [{ version: "0.1.0" }],
+    releases: [
+      { version: CURRENT_VERSIONS.media_cache_video_player_avfoundation },
+    ],
   },
   libmediacache: {
     id: "libmediacache",
     label: "libmediacache",
     registry: "C++ / C ABI (GitHub releases)",
-    releases: [{ version: "1.1.0" }, { version: "1.0.0" }],
+    releases: [{ version: CURRENT_VERSIONS.libmediacache }],
   },
 };
 

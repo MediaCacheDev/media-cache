@@ -23,17 +23,31 @@
  * TypeScript reference. Only an explicitly requested generator (`--only`)
  * failing is an error.
  *
+ * Generators are selected by PACKAGE NAME — the same names `platforms.ts` and
+ * the Version dropdown use, so there is one vocabulary rather than a set of
+ * internal generator ids to look up. Aliases cover the obvious alternatives
+ * (`swift` for MediaCacheKit, `kotlin` or `android` for the AAR), matched
+ * case-insensitively. With no selection, everything available runs.
+ *
  * Usage:
- *   node scripts/gen-api.mjs                # everything available
- *   node scripts/gen-api.mjs --only js-core,c
- *   node scripts/gen-api.mjs --list         # what would run, and why not
- *   node scripts/gen-api.mjs --check        # entry-point drift only (cheap, for CI)
+ *   node scripts/gen-api.mjs                       # everything available
+ *   node scripts/gen-api.mjs --only media-cache    # one package
+ *   node scripts/gen-api.mjs --only swift,libmediacache
+ *   node scripts/gen-api.mjs --list                # names, aliases, availability
+ *   node scripts/gen-api.mjs --check               # entry-point drift (cheap, for CI)
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  API_PACKAGES,
+  apiEntryPath,
+  resolveApiPackage,
+} from "../website/src/api-packages.mjs";
+import { currentPackageVersions } from "./lib/versions.mjs";
+import { anchorRelativeArchive } from "./lib/anchor-archive.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SITE = path.join(ROOT, "website");
@@ -77,7 +91,13 @@ function swapIn(from, to) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Package registry
+// Generator configuration
+//
+// What each package's generator needs, keyed by the registry id in
+// website/src/api-packages.mjs. Everything the SITE also needs — labels,
+// routes, install snippets, sidebar position — lives in that registry instead,
+// so adding a package is one edit there plus one runner here. `--check`
+// asserts the two cover the same set.
 //
 // `subpaths` (TypeScript only) maps a TypeDoc module directory to the import
 // specifier a reader would actually type. TypeDoc names modules after the entry
@@ -87,17 +107,10 @@ function swapIn(from, to) {
 // prove every published subpath has a documented entry point.
 // ═══════════════════════════════════════════════════════════════════════════
 
-// `position` drives the sidebar. Every entry gets an explicit one — Docusaurus
-// falls back to alphabetical for unpositioned items, which buried the landing
-// page in the middle of the package list.
 const JS_PACKAGES = [
   {
-    id: "js-core",
-    name: "media-cache",
+    id: "media-cache",
     dir: "js/core",
-    registry: "npm",
-    position: 1,
-    blurb: "The engine, the framework adapters, the service worker, HLS/DASH.",
     subpaths: {
       index: "media-cache",
       web: "media-cache/web",
@@ -124,21 +137,13 @@ const JS_PACKAGES = [
     undocumentedExports: ["./global", "./global/min"],
   },
   {
-    id: "js-react-native",
-    name: "media-cache-react-native",
+    id: "media-cache-react-native",
     dir: "js/react-native",
-    registry: "npm",
-    position: 2,
-    blurb: "React Native binding backed by the C++ core.",
     subpaths: { index: "media-cache-react-native" },
   },
   {
-    id: "js-capacitor",
-    name: "media-cache-capacitor",
+    id: "media-cache-capacitor",
     dir: "js/capacitor",
-    registry: "npm",
-    position: 3,
-    blurb: "Capacitor plugin backed by the C++ core.",
     subpaths: { index: "media-cache-capacitor" },
   },
 ];
@@ -147,30 +152,31 @@ const JS_PACKAGES = [
 // Generators
 // ═══════════════════════════════════════════════════════════════════════════
 
-const generators = [
-  ...JS_PACKAGES.map((pkg) => ({
-    id: pkg.id,
-    label: `${pkg.name} (TypeDoc → Markdown)`,
-    kind: "markdown",
-    out: path.join(MD_OUT, pkg.name),
+/**
+ * How to produce each package's reference, keyed by registry id.
+ *
+ * `tool` is only for the `--list` label. `out` is derived from the registry's
+ * route and kind, so the CLI, the sidebar and the generator can never disagree
+ * about where a package's docs live.
+ */
+const RUNNERS = {
+  ...Object.fromEntries(JS_PACKAGES.map((cfg) => [cfg.id, {
+    tool: "TypeDoc → Markdown",
     detect: () =>
       fs.existsSync(path.join(ROOT, "node_modules", "typedoc"))
         ? null
         : "typedoc not installed — run `pnpm install`",
-    run() {
-      const cwd = path.join(ROOT, pkg.dir);
+    run(pkg) {
+      const cwd = path.join(ROOT, cfg.dir);
       // TypeDoc writes straight to `out` (declared in the package's
       // typedoc.config.mjs); it clears the directory itself.
       run("npx", ["typedoc", "--options", "typedoc.config.mjs"], cwd);
-      labelTypeDocTree(this.out, pkg);
+      labelTypeDocTree(this.out, pkg, cfg);
     },
-  })),
+  }])),
 
-  {
-    id: "c",
-    label: "libmediacache C API (Doxygen → Markdown)",
-    kind: "markdown",
-    out: path.join(MD_OUT, "c"),
+  libmediacache: {
+    tool: "Doxygen → Markdown",
     detect: () => {
       if (!have("doxygen")) return "doxygen not installed — `brew install doxygen`";
       if (!have("moxygen") && !fs.existsSync(path.join(ROOT, "node_modules", "moxygen")))
@@ -209,11 +215,8 @@ const generators = [
     },
   },
 
-  {
-    id: "swift",
-    label: "MediaCacheKit (DocC → HTML)",
-    kind: "html",
-    out: path.join(HTML_OUT, "swift"),
+  MediaCacheKit: {
+    tool: "DocC → HTML",
     detect: () => (have("swift") ? null : "swift toolchain not found"),
     run() {
       const scratch = path.join(ROOT, ".api-scratch", "swift");
@@ -246,11 +249,8 @@ const generators = [
     },
   },
 
-  {
-    id: "kotlin",
-    label: "dev.mediacache:media-cache (Dokka → HTML)",
-    kind: "html",
-    out: path.join(HTML_OUT, "kotlin"),
+  "media-cache-android": {
+    tool: "Dokka → HTML",
     // The SDK-only Gradle root lives at the repo root (settings.gradle maps
     // :media-cache to android/media-cache); the test apps each have their own.
     detect: () =>
@@ -264,11 +264,8 @@ const generators = [
     },
   },
 
-  {
-    id: "dart",
-    label: "media_cache (dartdoc → HTML)",
-    kind: "html",
-    out: path.join(HTML_OUT, "dart"),
+  media_cache: {
+    tool: "dartdoc → HTML",
     // `flutter`, not `dart`: media_cache depends on the Flutter SDK, so a plain
     // `dart pub get` cannot resolve it.
     detect: () => (have("flutter") ? null : "flutter sdk not found"),
@@ -285,7 +282,55 @@ const generators = [
       swapIn(scratch, this.out);
     },
   },
-];
+};
+
+/**
+ * One generator per registry entry, in registry order.
+ *
+ * Building the list from the registry rather than hand-writing it is what makes
+ * `--only media-cache` and the sidebar and the landing page agree: a package the
+ * registry does not know about cannot be generated, and one it does know about
+ * but has no runner for fails `--check` rather than silently going missing.
+ */
+const generators = API_PACKAGES.map((pkg) => {
+  const runner = RUNNERS[pkg.id];
+  if (!runner) {
+    throw new Error(
+      `gen-api: "${pkg.id}" is in the API package registry but has no runner.\n` +
+      `  Add one to RUNNERS in scripts/gen-api.mjs, or remove it from ` +
+      `website/src/api-packages.mjs.`,
+    );
+  }
+  return {
+    id: pkg.id,
+    pkg,
+    label: `${pkg.label} (${runner.tool})`,
+    kind: pkg.kind === "docs" ? "markdown" : "html",
+    // Markdown becomes Docusaurus content; HTML archives are served verbatim
+    // from static/. Both are keyed by the registry's route segment, so
+    // `/api/<route>` is true of the URL and the directory alike.
+    out: path.join(pkg.kind === "docs" ? MD_OUT : HTML_OUT, pkg.route),
+    detect: runner.detect,
+    run() {
+      runner.run.call(this, pkg);
+      // Dokka and dartdoc emit relative links, which break when the archive is
+      // opened without a trailing slash. See lib/anchor-archive.mjs.
+      if (pkg.relativeAssets) anchorRelativeArchive(this.out, `/api/${pkg.route}`);
+    },
+  };
+});
+
+// The other direction: a runner whose package was removed from the registry
+// would otherwise sit here dead, still passing every check, until someone
+// wondered why `--only` no longer accepted it.
+for (const id of Object.keys(RUNNERS)) {
+  if (!API_PACKAGES.some((pkg) => pkg.id === id)) {
+    throw new Error(
+      `gen-api: RUNNERS has "${id}", which is not in the API package registry ` +
+      `(website/src/api-packages.mjs).`,
+    );
+  }
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Docusaurus stitching
@@ -310,14 +355,14 @@ function writeCategory(dir, label, position, extra = {}) {
   );
 }
 
-function labelTypeDocTree(outDir, pkg) {
+function labelTypeDocTree(outDir, pkg, cfg) {
   if (!fs.existsSync(outDir)) return;
 
-  writeCategory(outDir, pkg.name, pkg.position, {
-    link: { type: "generated-index", title: `${pkg.name} API`, description: pkg.blurb },
+  writeCategory(outDir, pkg.label, pkg.position, {
+    link: { type: "generated-index", title: `${pkg.label} API`, description: pkg.blurb },
   });
 
-  const entries = Object.entries(pkg.subpaths);
+  const entries = Object.entries(cfg.subpaths);
   entries.forEach(([moduleDir, specifier], i) => {
     const dir = path.join(outDir, moduleDir);
     if (!fs.existsSync(dir)) return;
@@ -378,9 +423,9 @@ function finishCApiTree(dir) {
       );
     fs.writeFileSync(full, patched);
   }
-  // After the three npm packages (positions 1–3).
-  writeCategory(dir, "libmediacache (C / C++)", 4, {
-    link: { type: "doc", id: "c/index" },
+  const pkg = resolveApiPackage("libmediacache");
+  writeCategory(dir, `${pkg.label} (C / C++)`, pkg.position, {
+    link: { type: "doc", id: `${pkg.route}/index` },
   });
 }
 
@@ -388,29 +433,28 @@ function finishCApiTree(dir) {
 function writeLandingPage(results) {
   const ran = new Set(results.filter((r) => r.status === "ok").map((r) => r.id));
 
-  // The two output kinds need different link syntax. Markdown pages are real
-  // Docusaurus routes and take a plain relative link. The DocC/Dokka/dartdoc
-  // archives are static files the router knows nothing about, so they need the
-  // `pathname://` prefix — without it the build fails its own broken-link check
-  // (onBrokenLinks is "throw") and, worse, a click would be handled as a
-  // client-side route instead of loading the archive.
-  const rows = [
-    ["media-cache", "npm", "npm install media-cache", "media-cache/", "js-core"],
-    ["media-cache-react-native", "npm", "npm install media-cache-react-native", "media-cache-react-native/", "js-react-native"],
-    ["media-cache-capacitor", "npm", "npm install media-cache-capacitor", "media-cache-capacitor/", "js-capacitor"],
-    ["libmediacache", "source / xcframework", "add_subdirectory(native/libmediacache)", "c/", "c"],
-    ["MediaCacheKit", "SwiftPM / CocoaPods", '.package(url: "…/media-cache", from: "1.0.0")', "pathname:///api/swift/documentation/mediacachekit", "swift"],
-    ["dev.mediacache:media-cache", "Maven Central", 'implementation("dev.mediacache:media-cache:1.0.0")', "pathname:///api/kotlin/index.html", "kotlin"],
-    ["media_cache", "pub.dev", "flutter pub add media_cache", "pathname:///api/dart/index.html", "dart"],
-  ];
+  // Install snippets quote the real current version, so the SwiftPM and Gradle
+  // lines cannot rot into advertising a release that never existed.
+  const versions = currentPackageVersions();
 
-  const body = rows
-    .map(([name, registry, install, href, id]) => {
+  const body = API_PACKAGES
+    .map((pkg) => {
       // Never link to a reference that has not been generated — the page would
       // 404, and for the Markdown ones it would fail the build outright.
-      const exists = ran.has(id) || fs.existsSync(generators.find((g) => g.id === id).out);
-      const link = exists ? `[${name}](${href})` : `${name} _(not generated)_`;
-      return `| ${link} | ${registry} | \`${install}\` |`;
+      const generator = generators.find((g) => g.id === pkg.id);
+      const exists = ran.has(pkg.id) || fs.existsSync(generator.out);
+
+      // The two output kinds need different link syntax. Markdown pages are
+      // real Docusaurus routes and take a plain path. The DocC/Dokka/dartdoc
+      // archives are static files the router knows nothing about, so they need
+      // the `pathname://` prefix — without it the build fails its own
+      // broken-link check (onBrokenLinks is "throw") and, worse, a click would
+      // be handled as a client-side route instead of loading the archive.
+      const target = apiEntryPath(pkg, versions[pkg.id], versions[pkg.id]);
+      const href = pkg.kind === "archive" ? `pathname://${target}` : target;
+
+      const link = exists ? `[${pkg.label}](${href})` : `${pkg.label} _(not generated)_`;
+      return `| ${link} | ${pkg.registry} | \`${pkg.install(versions[pkg.id])}\` |`;
     })
     .join("\n");
 
@@ -452,29 +496,30 @@ the one their communities already read.
 
 function checkEntryPoints() {
   const problems = [];
-  for (const pkg of JS_PACKAGES) {
+  for (const cfg of JS_PACKAGES) {
+    const name = resolveApiPackage(cfg.id).label;
     const pkgJson = JSON.parse(
-      fs.readFileSync(path.join(ROOT, pkg.dir, "package.json"), "utf8"),
+      fs.readFileSync(path.join(ROOT, cfg.dir, "package.json"), "utf8"),
     );
     const exported = Object.keys(pkgJson.exports ?? { ".": {} })
-      .filter((k) => !(pkg.undocumentedExports ?? []).includes(k));
-    const documented = new Set(Object.values(pkg.subpaths));
+      .filter((k) => !(cfg.undocumentedExports ?? []).includes(k));
+    const documented = new Set(Object.values(cfg.subpaths));
 
     for (const key of exported) {
-      const specifier = key === "." ? pkg.name : `${pkg.name}/${key.slice(2)}`;
+      const specifier = key === "." ? name : `${name}/${key.slice(2)}`;
       if (!documented.has(specifier)) {
         problems.push(
-          `${pkg.name}: subpath "${key}" is published but has no documented entry point.\n` +
-          `    Add it to entryPoints in ${pkg.dir}/typedoc.config.mjs and to` +
+          `${name}: subpath "${key}" is published but has no documented entry point.\n` +
+          `    Add it to entryPoints in ${cfg.dir}/typedoc.config.mjs and to` +
           ` subpaths in scripts/gen-api.mjs.`,
         );
       }
     }
     for (const specifier of documented) {
-      const key = specifier === pkg.name ? "." : `./${specifier.slice(pkg.name.length + 1)}`;
+      const key = specifier === name ? "." : `./${specifier.slice(name.length + 1)}`;
       if (!exported.includes(key)) {
         problems.push(
-          `${pkg.name}: "${specifier}" is documented but not in package.json exports.`,
+          `${name}: "${specifier}" is documented but not in package.json exports.`,
         );
       }
     }
@@ -503,26 +548,40 @@ if (argv.includes("--check")) {
 }
 
 if (argv.includes("--list")) {
-  console.log(C.bold("\nAPI reference generators\n"));
+  const width = Math.max(...generators.map((g) => g.id.length));
+  console.log(C.bold("\nAPI reference generators"));
+  console.log(C.dim("  Pass any name or alias to --only; omit --only to run all.\n"));
   for (const g of generators) {
     const why = g.detect();
     const status = why ? C.yellow(`skip — ${why}`) : C.green("ready");
-    console.log(`  ${g.id.padEnd(16)} ${status}`);
-    console.log(`  ${" ".repeat(16)} ${C.dim(`${g.label} → ${rel(g.out)}`)}`);
+    console.log(`  ${g.id.padEnd(width)}  ${status}`);
+    console.log(`  ${" ".repeat(width)}  ${C.dim(`${g.label} → ${rel(g.out)}`)}`);
+    console.log(`  ${" ".repeat(width)}  ${C.dim(`aliases: ${g.pkg.aliases.join(", ")}`)}`);
   }
   console.log();
   process.exit(0);
 }
 
-const selected = only.length ? generators.filter((g) => only.includes(g.id)) : generators;
-if (only.length) {
-  const unknown = only.filter((id) => !generators.some((g) => g.id === id));
-  if (unknown.length) {
-    console.error(C.red(`Unknown generator(s): ${unknown.join(", ")}`));
-    console.error(`Available: ${generators.map((g) => g.id).join(", ")}`);
-    process.exit(1);
-  }
+// Accept any spelling the registry knows — the package name, its route segment,
+// or an alias — so `--only swift`, `--only MediaCacheKit` and `--only ios` all
+// mean the same generator.
+const selectedIds = new Set();
+const unknown = [];
+for (const name of only) {
+  const pkg = resolveApiPackage(name);
+  if (pkg) selectedIds.add(pkg.id);
+  else unknown.push(name);
 }
+if (unknown.length) {
+  console.error(C.red(`Unknown package(s): ${unknown.join(", ")}`));
+  console.error(`Available: ${API_PACKAGES.map((p) => p.id).join(", ")}`);
+  console.error(C.dim("Run with --list to see the aliases for each."));
+  process.exit(1);
+}
+
+const selected = only.length
+  ? generators.filter((g) => selectedIds.has(g.id))
+  : generators;
 
 const driftProblems = checkEntryPoints();
 if (driftProblems.length) {
