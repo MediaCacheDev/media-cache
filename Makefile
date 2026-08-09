@@ -250,7 +250,12 @@ build-desktop-example:
 # The public headers must stay free of nlohmann: it's a PRIVATE, build-time-only
 # dependency, and external consumers of the installed library get neither its
 # headers nor its linkage. A stray include here would break every one of them.
+#
+# The rg probe is not ceremony: without it a missing rg exits 127, the `if`
+# below reads false, and the check reports success having inspected nothing.
+# A silent pass is worse than no check, and rg is absent from some CI images.
 check-core-headers:
+	@command -v rg >/dev/null 2>&1 || { echo "❌ check-core-headers needs ripgrep (rg) on PATH"; exit 1; }
 	@if rg -n '#include[[:space:]]*[<"]nlohmann|nlohmann::' native/libmediacache/include >/dev/null 2>&1; then \
 		echo "❌ nlohmann leaked into a public header:"; \
 		rg -n '#include[[:space:]]*[<"]nlohmann|nlohmann::' native/libmediacache/include; \

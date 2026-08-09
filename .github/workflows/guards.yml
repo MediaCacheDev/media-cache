@@ -46,6 +46,15 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
+      # check-core-headers greps with rg, which is not guaranteed on the runner
+      # image. The target now refuses to run without it rather than reporting a
+      # silent pass, so install it up front.
+      - name: Ensure ripgrep
+        run: |
+          command -v rg >/dev/null 2>&1 || {
+            sudo apt-get update && sudo apt-get install -y ripgrep
+          }
+
       # Each of these regenerates a derived file in memory and diffs it against
       # what is committed. Run them as separate steps, not a loop: when one
       # fails you want the step name in the summary to say which generator to
@@ -101,14 +110,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
+      # The website is deliberately outside the pnpm workspace — that only
+      # covers `js/*` — and carries its own package-lock.json. A root
+      # `pnpm install` therefore never installs Docusaurus, so this job uses
+      # npm against website/ and skips the workspace install entirely; both
+      # scripts below need only Node builtins.
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Install website deps
+        run: cd website && npm ci
 
       # The 76 pages under website/docs/ are generated from README.md and
       # committed. This regenerates them in memory and diffs, catching a README
