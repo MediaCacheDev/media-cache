@@ -96,7 +96,7 @@ jobs:
         run: make check-entry-graphs
 
   docs:
-    name: Docs build
+    name: Docs drift and link check
     if: ${{ inputs.only == 'all' || inputs.only == 'docs' }}
     runs-on: ubuntu-latest
     steps:
@@ -110,14 +110,19 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
-      # The website is generated from README.md; this asserts the committed
-      # pages still match what the generator would produce.
+      # The 76 pages under website/docs/ are generated from README.md and
+      # committed. This regenerates them in memory and diffs, catching a README
+      # edit that never got synced — which would ship a docs site quietly
+      # disagreeing with the README.
       - name: README → website drift
         run: cd website && npm run sync:check
 
-      # onBrokenLinks: "throw" makes this the only broken-link check we have.
-      # It runs without `make gen-api`, so the /api tree is the placeholder
-      # from ensure-api-dir rather than the real reference — link checking
-      # inside generated API pages is not covered here.
-      - name: Build site
+      # Not a publish step: website/build/ is gitignored and thrown away with
+      # the runner. We build because onBrokenLinks/onBrokenMarkdownLinks are
+      # "throw", making this the repo's only broken-link check, and because it
+      # is the only thing that compiles every MDX page.
+      #
+      # Runs without `make gen-api`, so the /api tree is the ensure-api-dir
+      # placeholder — links inside generated API pages are not covered.
+      - name: Compile site (broken-link check)
         run: cd website && npm run build
