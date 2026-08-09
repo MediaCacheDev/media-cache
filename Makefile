@@ -206,8 +206,23 @@ RN_SDK_TGZ      := js/react-native/media-cache-react-native-$(RN_SDK_VERSION).tg
 CAPACITOR_TGZ   := js/capacitor/media-cache-capacitor-$(CAPACITOR_VERSION).tgz
 
 # ── JS unit tests (vitest) ────────────────────────────────────
+#
+# The suite reads js/core/dist: subpath-stubs asserts every published stub
+# resolves to a real file, and js/react-native imports `media-cache/react-native`
+# through the exports map, which points into dist. turbo.json declares
+# `test dependsOn build`, but the root `test` script runs vitest directly, so
+# turbo never applies it — on a fresh clone `pnpm test` fails with 20 missing
+# stubs and an unresolvable package.
+#
+# A file target rather than a phony one: rebuilding tsup before every run would
+# add ~25s to the local loop for no gain when dist is already there.
+JS_CORE_DIST := js/core/dist/index.cjs
 
-test-js:
+$(JS_CORE_DIST):
+	@echo "→ building js/core (dist missing)"
+	@cd js/core && pnpm run build
+
+test-js: $(JS_CORE_DIST)
 	pnpm test
 
 # ── JS browser e2e tests (Playwright) ────────────────────────
