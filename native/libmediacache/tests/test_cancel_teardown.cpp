@@ -24,6 +24,8 @@
 // refusal to retry what we ourselves killed.
 
 #include <gtest/gtest.h>
+#include <functional>
+#include <cstdint>
 #include <mediacache/download_manager.h>
 #include <mediacache/platform_http.h>
 #include <mediacache/range_store.h>

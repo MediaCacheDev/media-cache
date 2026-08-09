@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/strategy_engine.h>
 #include <mediacache/cache_index.h>
 #include <mediacache/range_store.h>

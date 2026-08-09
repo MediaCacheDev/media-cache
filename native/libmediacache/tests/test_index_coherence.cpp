@@ -8,6 +8,8 @@
 // - MediaCacheConfig.indexCoherence.shared: secondary holder — periodic
 //   sweeps off (verified at the config layer via config_json parsing).
 #include <gtest/gtest.h>
+#include <functional>
+#include <cstdint>
 #include <mediacache/cache_index.h>
 #include <mediacache/config_json.h>
 #include <mediacache/media_cache.h>

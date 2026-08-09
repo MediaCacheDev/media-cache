@@ -1,4 +1,5 @@
 #include <mediacache/cache_sync.h>
+#include <cstdint>
 #include <mediacache/range_store.h>
 #include <cctype>
 #include <chrono>

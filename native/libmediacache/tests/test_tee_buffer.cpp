@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/tee_buffer.h>
 #include <vector>
 #include <thread>

@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/range_map.h>
 #include <climits>
 

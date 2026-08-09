@@ -1,4 +1,5 @@
 #include <mediacache/storage_adapter.h>
+#include <cstdint>
 #include <mediacache/scalar_config.h>
 
 #include <nlohmann/json.hpp>

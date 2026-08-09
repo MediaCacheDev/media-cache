@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/cache_index.h>
 #include <filesystem>
 #include <fstream>

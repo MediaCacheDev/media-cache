@@ -10,6 +10,9 @@
 // - Fallback matrix §6: chunk-granularity parents, null descriptors, and
 //   adapter throws (latched) all fall back to the in-memory path.
 #include <gtest/gtest.h>
+#include <functional>
+#include <stdexcept>
+#include <cstdint>
 #include <mediacache/eviction_manager.h>
 #include <mediacache/eviction_policy.h>
 #include <mediacache/cache_index.h>

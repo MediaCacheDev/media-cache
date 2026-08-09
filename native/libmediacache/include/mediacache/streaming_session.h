@@ -1,5 +1,6 @@
 #pragma once
 #include "range_store.h"
+#include <cstdint>
 #include "logging.h"
 #include "download_manager.h"
 #include "mp4_parser.h"

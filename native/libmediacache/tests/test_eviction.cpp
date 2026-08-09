@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <cstdint>
 #include <mediacache/eviction_manager.h>
 #include <mediacache/eviction_policy.h>
 #include <mediacache/cache_index.h>

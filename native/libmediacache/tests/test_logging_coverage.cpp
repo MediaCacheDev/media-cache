@@ -8,6 +8,8 @@
 // the Phase 4 audit now leaves a record naming its cause.
 
 #include <gtest/gtest.h>
+#include <stdexcept>
+#include <cstdint>
 
 #include <atomic>
 #include <chrono>

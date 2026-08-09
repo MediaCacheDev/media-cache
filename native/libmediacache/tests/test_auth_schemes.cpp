@@ -15,6 +15,7 @@
 // core never sees, and neither can be expressed through `GetOptions`.
 
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/cache_index.h>
 #include <mediacache/media_cache.h>
 #include <mediacache/platform_http.h>

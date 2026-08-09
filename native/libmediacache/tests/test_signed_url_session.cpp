@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/signed_url_session.h>
 #include <mediacache/signed_url.h>
 #include <chrono>

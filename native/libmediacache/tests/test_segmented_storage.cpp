@@ -5,6 +5,7 @@
 // per-segment unlink on deleteRange, whole-key cleanup, index round-trip, and
 // on-demand stitching via assembleFile.
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/range_store.h>
 #include <filesystem>
 #include <numeric>

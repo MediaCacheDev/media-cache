@@ -1,5 +1,6 @@
 #pragma once
 #include "logging.h"
+#include <cstdint>
 #include "strategy_engine.h"  // SignedUrlResult, SignedUrlResolver
 #include <functional>
 #include <optional>

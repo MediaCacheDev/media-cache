@@ -1,4 +1,6 @@
 #include <mediacache/index_adapter.h>
+#include <functional>
+#include <cstdint>
 #include <mediacache/cache_key.h>
 
 #include <fstream>

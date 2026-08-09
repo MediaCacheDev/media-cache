@@ -1,4 +1,6 @@
 #include <mediacache/streaming_session.h>
+#include <functional>
+#include <cstdint>
 #include <algorithm>
 #include <cmath>
 

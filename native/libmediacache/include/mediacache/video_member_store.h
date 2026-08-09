@@ -1,5 +1,6 @@
 #pragma once
 #include "composite_store.h"
+#include <cstdint>
 #include "logging.h"
 #include "range_store.h"
 #include "signed_url_session.h"

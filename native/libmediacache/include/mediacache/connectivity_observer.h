@@ -1,5 +1,7 @@
 #pragma once
 #include <atomic>
+#include <algorithm>
+#include <cstdint>
 #include <mutex>
 #include <condition_variable>
 #include <chrono>

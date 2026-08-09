@@ -6,6 +6,7 @@
 // marshalling reaching the core, and idempotency over an already-cached entry
 // (a cache-first hit needs no server).
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/mediacache.h>
 #include <filesystem>
 #include <vector>

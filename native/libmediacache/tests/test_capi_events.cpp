@@ -4,6 +4,7 @@
 // `mc_destroy` (no use-after-free).
 
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/mediacache.h>
 #include <atomic>
 #include <cstring>

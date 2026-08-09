@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <functional>
 #include <mediacache/event_emitter.h>
 #include <atomic>
 #include <set>

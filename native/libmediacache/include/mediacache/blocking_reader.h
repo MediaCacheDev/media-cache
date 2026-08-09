@@ -1,5 +1,6 @@
 #pragma once
 #include "range_store.h"
+#include <cstdint>
 #include "logging.h"
 #include "tee_buffer.h"
 #include <mutex>

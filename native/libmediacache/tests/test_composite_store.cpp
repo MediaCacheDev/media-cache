@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <cstdint>
 #include <mediacache/composite_store.h>
 #include <mediacache/range_store.h>
 #include <nlohmann/json.hpp>

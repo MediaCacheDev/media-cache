@@ -1,4 +1,5 @@
 #include <mediacache/blocking_reader.h>
+#include <cstdint>
 
 namespace mediacache {
 

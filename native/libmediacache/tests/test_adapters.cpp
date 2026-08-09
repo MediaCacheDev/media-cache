@@ -13,6 +13,10 @@
 // startup, so no explicit registration call is needed here.
 
 #include <gtest/gtest.h>
+#include <functional>
+#include <stdexcept>
+#include <cstring>
+#include <cstdint>
 #include <mediacache/media_cache.h>
 #include <mediacache/mediacache.h>  // C ABI
 #include <mediacache/platform_http.h>

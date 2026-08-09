@@ -9,6 +9,7 @@
 // is pinned in `packages/media-cache/src/__tests__/storage-layout.test.ts`.
 
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/range_store.h>
 #include <filesystem>
 #include <numeric>

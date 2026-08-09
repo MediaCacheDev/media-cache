@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/metrics_collector.h>
 #include <mediacache/event_emitter.h>
 #include <thread>

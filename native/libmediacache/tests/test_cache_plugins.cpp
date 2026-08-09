@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <stdexcept>
+#include <cstdint>
 #include <mediacache/cache_plugin.h>
 #include <mediacache/media_cache.h>
 #include <mediacache/platform_http.h>

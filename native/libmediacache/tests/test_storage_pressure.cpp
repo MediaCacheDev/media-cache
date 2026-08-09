@@ -10,6 +10,7 @@
 // - config_json parsing + indexCoherence.shared gating at the MediaCache
 //   config layer.
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/eviction_manager.h>
 #include <mediacache/eviction_policy.h>
 #include <mediacache/cache_index.h>

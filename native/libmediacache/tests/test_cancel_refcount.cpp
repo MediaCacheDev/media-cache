@@ -20,6 +20,8 @@
 // stopped", independent of what the callers were told.
 
 #include <gtest/gtest.h>
+#include <functional>
+#include <cstdint>
 
 #include <mediacache/event_emitter.h>
 #include <mediacache/media_cache.h>

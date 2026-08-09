@@ -7,6 +7,7 @@
 // previously cached file intact" cases on the C++ core side.
 
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/download_manager.h>
 #include <mediacache/event_emitter.h>
 #include <mediacache/logging.h>

@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/mp4_parser.h>
 #include <cstring>
 #include <vector>

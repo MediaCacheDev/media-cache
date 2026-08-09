@@ -1,5 +1,6 @@
 #pragma once
 #include "cache_index.h"
+#include <cstdint>
 #include "logging.h"
 #include "event_emitter.h"
 #include <string>

@@ -1,4 +1,6 @@
 #include <mediacache/tee_buffer.h>
+#include <cstring>
+#include <cstdint>
 #include <algorithm>
 
 namespace mediacache {

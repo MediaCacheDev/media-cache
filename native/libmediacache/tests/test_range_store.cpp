@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/range_store.h>
 #include <mediacache/tee_buffer.h>
 #include <mediacache/blocking_reader.h>

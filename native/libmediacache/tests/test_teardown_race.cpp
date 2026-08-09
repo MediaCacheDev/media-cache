@@ -18,6 +18,8 @@
 // and free subsystems out from under the in-flight call.
 
 #include <gtest/gtest.h>
+#include <functional>
+#include <cstdint>
 #include <mediacache/media_cache.h>
 #include <mediacache/platform_http.h>
 

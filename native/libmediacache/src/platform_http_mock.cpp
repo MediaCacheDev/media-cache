@@ -1,4 +1,6 @@
 #include <mediacache/platform_http.h>
+#include <functional>
+#include <cstdint>
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>

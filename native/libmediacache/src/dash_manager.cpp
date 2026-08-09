@@ -1,4 +1,5 @@
 #include <mediacache/dash_manager.h>
+#include <cstdint>
 #include <sstream>
 #include <algorithm>
 #include <cstdlib>

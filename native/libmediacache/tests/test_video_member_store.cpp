@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/video_member_store.h>
 #include <mediacache/composite_store.h>
 #include <mediacache/range_store.h>

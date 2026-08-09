@@ -1,4 +1,5 @@
 #include <mediacache/eviction_policy.h>
+#include <cstdint>
 #include <algorithm>
 #include <chrono>
 #include <cmath>

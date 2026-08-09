@@ -1,4 +1,6 @@
 #include <mediacache/media_cache.h>
+#include <functional>
+#include <cstdint>
 #include <mediacache/cache_key.h>
 #include <mediacache/signed_url.h>
 #include <algorithm>

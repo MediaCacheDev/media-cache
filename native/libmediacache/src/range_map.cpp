@@ -1,4 +1,5 @@
 #include <mediacache/range_map.h>
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <algorithm>
 

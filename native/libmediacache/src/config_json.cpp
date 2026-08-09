@@ -1,4 +1,5 @@
 #include "mediacache/config_json.h"
+#include <cstdint>
 
 #include "mediacache/eviction_policy.h"
 #include "mediacache/cache_plugin.h"

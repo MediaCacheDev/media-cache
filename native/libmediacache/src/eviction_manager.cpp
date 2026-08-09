@@ -1,4 +1,6 @@
 #include <mediacache/eviction_manager.h>
+#include <functional>
+#include <cstdint>
 #include <mediacache/range_store.h>
 #include <mediacache/cache_plugin.h>
 #include <chrono>

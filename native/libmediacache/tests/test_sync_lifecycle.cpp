@@ -8,6 +8,7 @@
 // - a zeroed mc_config_t and an mc_config_init'ed one agree about sync (§4.5)
 
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <mediacache/media_cache.h>
 #include <mediacache/mediacache.h>
 #include <mediacache/platform_http.h>

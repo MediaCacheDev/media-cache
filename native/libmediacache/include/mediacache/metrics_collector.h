@@ -1,5 +1,6 @@
 #pragma once
 #include "event_emitter.h"
+#include <functional>
 #include <atomic>
 #include <mutex>
 #include <cstdint>

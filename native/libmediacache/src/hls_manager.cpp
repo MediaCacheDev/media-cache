@@ -1,4 +1,5 @@
 #include <mediacache/hls_manager.h>
+#include <cstdint>
 #include <sstream>
 #include <algorithm>
 #include <cctype>
