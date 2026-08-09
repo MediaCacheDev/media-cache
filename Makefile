@@ -5,7 +5,9 @@
 #   make test-js              # JS/TS unit tests (vitest)
 #   make test-js-e2e          # JS/TS browser e2e tests (Playwright)
 #   make test-cpp             # C++ unit tests (GTest)
-#   make test-unit            # all unit tests (JS + C++)
+#   make test-kotlin          # Kotlin unit tests (Robolectric, no emulator)
+#   make test-dart            # Dart unit tests (flutter test)
+#   make test-unit            # all unit tests (JS + C++ + Kotlin + Dart)
 #
 # C++ core distribution (source, consumed via CMake):
 #   make build-desktop-example # build the in-repo reference C++ consumer
@@ -132,6 +134,11 @@ LCOV_IGNORE_ALL := mismatch,inconsistent,unsupported,format,corrupt,unused,empty
 # An already-running emulator (e.g. one you booted from Android Studio's
 # AVD Manager) is detected via `adb devices` and left alone — its window
 # state was decided at its own launch.
+#
+# HEADLESS=1 additionally skips `open -a Simulator` in `ensure-ios-simulator`.
+# The simulator itself boots either way — the app window is purely for a human
+# watching, and asking a CI runner with no display to open it just prints an
+# error into the log.
 HEADLESS         ?= 0
 VERBOSE_EMULATOR ?= 0
 
@@ -152,7 +159,7 @@ endif
 # lets you watch a build live while the stdout stays clean.
 QUIET := scripts/quiet-build.sh
 
-.PHONY: test-js test-js-e2e test-cpp test-unit test-all \
+.PHONY: test-js test-js-e2e test-cpp test-kotlin test-dart test-unit test-all \
         build-desktop-example check-core-headers verify-cpp-consumer \
         coverage-js coverage-cpp coverage-swift coverage \
         e2e-all e2e-android e2e-ios e2e-web \
@@ -212,7 +219,22 @@ test-js-e2e:
 
 test-cpp:
 	@mkdir -p native/libmediacache/build
-	cd native/libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug && cmake --build . -j$$(sysctl -n hw.ncpu) && ctest --output-on-failure
+	cd native/libmediacache/build && cmake .. -DCMAKE_BUILD_TYPE=Debug && cmake --build . -j$$(sysctl -n hw.ncpu 2>/dev/null || nproc) && ctest --output-on-failure
+
+# ── Kotlin unit tests (JUnit + Robolectric) ──────────────────
+# Robolectric stubs the Android framework in-process, so this needs a JDK and
+# nothing else — no emulator, no connected device. Distinct from
+# `e2e-native-android`, which is the instrumented suite.
+
+test-kotlin:
+	./gradlew :media-cache:testDebugUnitTest
+
+# ── Dart unit tests ──────────────────────────────────────────
+# `flutter test`, not `dart test`: media_cache is a Flutter plugin and its test
+# tree imports the Flutter SDK. Pure `dart` resolves neither.
+
+test-dart:
+	cd dart/media_cache && flutter pub get && flutter test
 
 # ── C++ core distribution (source, via CMake) ────────────────
 # The core is also consumable by pure-C++ projects through FetchContent / CPM /
@@ -223,7 +245,7 @@ test-cpp:
 # external add_subdirectory consumer would.
 build-desktop-example:
 	cmake -S native/desktop_example -B native/desktop_example/build -DCMAKE_BUILD_TYPE=Release
-	cmake --build native/desktop_example/build -j$$(sysctl -n hw.ncpu)
+	cmake --build native/desktop_example/build -j$$(sysctl -n hw.ncpu 2>/dev/null || nproc)
 
 # The public headers must stay free of nlohmann: it's a PRIVATE, build-time-only
 # dependency, and external consumers of the installed library get neither its
@@ -245,7 +267,7 @@ verify-cpp-consumer: check-core-headers
 
 test-unit:
 	@failed=""; \
-	for suite in test-js test-js-e2e test-cpp; do \
+	for suite in test-js test-js-e2e test-cpp test-kotlin test-dart; do \
 		echo ""; echo "━━━ $$suite ━━━"; echo ""; \
 		if $(MAKE) $$suite; then \
 			echo "✅ $$suite passed"; \
@@ -1323,7 +1345,9 @@ ensure-ios-simulator:
 		if ! xcrun simctl boot "$(IOS_SIMULATOR)"; then \
 			echo "   ⚠️  simctl boot returned non-zero (may already be booted)"; \
 		fi; \
-		open -a Simulator; \
+		if [ "$(HEADLESS)" != "1" ]; then \
+			open -a Simulator; \
+		fi; \
 		sleep 5; \
 		echo "   Simulator ready."; \
 	else \

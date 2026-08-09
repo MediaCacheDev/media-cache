@@ -1,0 +1,142 @@
+# iOS device e2e: Swift, Detox, Flutter and Maestro suites on a simulator.
+#
+# ⚠️  Cost. macOS runners bill at 10× against the private-repo allowance, and a
+# full pass here is roughly 600–900 quota minutes — about a third of a month on
+# the Free plan, or ~$40 in overage. It is free and unmetered once the repo is
+# public. Until then prefer dispatching a single `suite` over `all`, which is
+# why the input defaults to `native` rather than everything.
+#
+# Manual dispatch only. See docs/ci-plan.md.
+
+name: E2E — iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Which suite to run (prefer one at a time while private)"
+        type: choice
+        default: native
+        options: [native, rn, flutter, ionic, all]
+      simulator:
+        description: "Simulator device name (must exist on the runner image)"
+        default: "iPhone 16 Pro"
+
+concurrency:
+  group: e2e-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "20"
+  PNPM_VERSION: "9.15.0"
+
+jobs:
+  # See the note in e2e-android.yml: job-level `if:` cannot read `matrix`, so
+  # the suite selection has to happen before the matrix is expanded. It matters
+  # more here, where an idle job still costs macOS minutes at 10×.
+  matrix:
+    name: Select suites
+    runs-on: ubuntu-latest
+    outputs:
+      suites: ${{ steps.pick.outputs.suites }}
+    steps:
+      - id: pick
+        run: |
+          if [ "${{ inputs.suite }}" = "all" ]; then
+            echo 'suites=["native","rn","flutter","ionic"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'suites=["${{ inputs.suite }}"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  e2e:
+    name: ${{ matrix.suite }}
+    needs: matrix
+    runs-on: macos-15
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.matrix.outputs.suites) }}
+    env:
+      # Consumed by ensure-ios-simulator, by e2e-flutter-ios, and — since the
+      # .detoxrc.js fix — by Detox. HEADLESS=1 skips `open -a Simulator`, which
+      # has no display to open on a runner.
+      IOS_SIMULATOR: ${{ inputs.simulator }}
+      HEADLESS: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      # Fail early and legibly. Runner images rotate simulator devices between
+      # releases, and a missing device otherwise surfaces much later as an
+      # opaque `simctl boot` failure part-way through a paid macOS job.
+      - name: Verify simulator exists
+        run: |
+          if ! xcrun simctl list devices available | grep -q "$IOS_SIMULATOR"; then
+            echo "::error::Simulator '$IOS_SIMULATOR' is not available on this runner image."
+            xcrun simctl list devices available
+            exit 1
+          fi
+
+      - name: Install ffmpeg
+        run: brew install ffmpeg
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - uses: subosito/flutter-action@v2
+        if: ${{ matrix.suite == 'flutter' }}
+        with:
+          channel: stable
+          cache: true
+
+      - name: Start MongoDB for unpub
+        if: ${{ matrix.suite == 'flutter' }}
+        run: |
+          brew tap mongodb/brew
+          brew install mongodb-community@7.0
+          brew services start mongodb-community@7.0
+          for _ in $(seq 1 30); do
+            if nc -z localhost 27017; then echo "MongoDB ready"; exit 0; fi
+            sleep 2
+          done
+          echo "::error::MongoDB did not become ready"; exit 1
+
+      - name: Install Maestro
+        if: ${{ matrix.suite == 'ionic' }}
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      # Detox needs applesimutils to talk to the simulator; it is not on the
+      # runner image and not a node dependency.
+      - name: Install applesimutils
+        if: ${{ matrix.suite == 'rn' }}
+        run: |
+          brew tap wix/brew
+          brew install applesimutils
+
+      - name: Run ${{ matrix.suite }} suite
+        run: make e2e-${{ matrix.suite }}-ios
+
+      - name: Collect logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-${{ matrix.suite }}-logs
+          path: |
+            test-server/server.log
+            .build-logs/
+            examples/rn/artifacts/
+          if-no-files-found: ignore

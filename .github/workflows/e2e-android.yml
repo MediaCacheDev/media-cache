@@ -1,0 +1,159 @@
+# Android device e2e: the four instrumented / Detox / Maestro / Flutter suites.
+#
+# Runs on Linux, not macOS. GitHub's Linux runners expose KVM, so the emulator
+# is hardware-accelerated there and bills at 1× instead of the 10× macOS rate —
+# see docs/ci-plan.md.
+#
+# Manual dispatch only.
+
+name: E2E — Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Which suite to run"
+        type: choice
+        default: all
+        options: [all, native, rn, flutter, ionic]
+      api-level:
+        description: "Android API level for the emulator"
+        default: "34"
+      avd-name:
+        description: "AVD name (also passed to Detox)"
+        default: "ci_avd"
+
+concurrency:
+  group: e2e-android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "20"
+  PNPM_VERSION: "9.15.0"
+  JAVA_VERSION: "17"
+
+jobs:
+  # Job-level `if:` cannot see the `matrix` context, so selecting one suite
+  # would otherwise mean repeating the same condition on every step and
+  # burning a runner on a job that does nothing. Building the matrix here
+  # means an unselected suite is never scheduled at all.
+  matrix:
+    name: Select suites
+    runs-on: ubuntu-latest
+    outputs:
+      suites: ${{ steps.pick.outputs.suites }}
+    steps:
+      - id: pick
+        run: |
+          if [ "${{ inputs.suite }}" = "all" ]; then
+            echo 'suites=["native","rn","flutter","ionic"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'suites=["${{ inputs.suite }}"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  e2e:
+    name: ${{ matrix.suite }}
+    needs: matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.matrix.outputs.suites) }}
+    env:
+      # Consumed by ensure-android-emulator and, since the .detoxrc.js fix, by
+      # Detox too. HEADLESS also suppresses the emulator window.
+      AVD_NAME: ${{ inputs.avd-name }}
+      HEADLESS: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      # Without this the emulator falls back to software rendering and the
+      # suites take long enough to hit the job timeout.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # ffmpeg builds the synthetic media in test-server/media/ that the video
+      # suites stream. `make fixtures` is a prerequisite of start-test-server.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - uses: subosito/flutter-action@v2
+        if: ${{ matrix.suite == 'flutter' }}
+        with:
+          channel: stable
+          cache: true
+
+      # unpub is the local pub registry the Flutter suite installs through; it
+      # keeps its package index in MongoDB. A `services:` block would start for
+      # every matrix leg, so run it only where it is needed.
+      - name: Start MongoDB for unpub
+        if: ${{ matrix.suite == 'flutter' }}
+        run: |
+          docker run -d --name mongo -p 27017:27017 mongo:7
+          for _ in $(seq 1 30); do
+            if docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1})' >/dev/null 2>&1; then
+              echo "MongoDB ready"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::MongoDB did not become ready"; exit 1
+
+      # Maestro drives the Ionic suite and is not installed by anything in the
+      # repo — it is assumed to be on PATH on a dev machine.
+      - name: Install Maestro
+        if: ${{ matrix.suite == 'ionic' }}
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      # The action creates and boots the AVD, then runs `script` against it.
+      # ensure-android-emulator sees a live `emulator-*` in `adb devices` and
+      # leaves it alone, so make drives the suite and the action owns the
+      # device lifecycle.
+      - name: Run ${{ matrix.suite }} suite
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ inputs.api-level }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: ${{ inputs.avd-name }}
+          emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: make e2e-${{ matrix.suite }}-android
+
+      - name: Collect logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.suite }}-logs
+          path: |
+            emulator.log
+            test-server/server.log
+            .build-logs/
+            examples/rn/artifacts/
+            android/media-cache/build/reports/
+          if-no-files-found: ignore

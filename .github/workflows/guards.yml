@@ -1,0 +1,123 @@
+# Generated-file drift, lint and typecheck.
+#
+# The cheap lane: Node only, no devices, no native toolchains, a few minutes on
+# a Linux runner. Everything here is a `--check` mode that already existed for
+# exactly this purpose but had nothing running it.
+#
+# Manual dispatch only, like every workflow in this repo — see
+# docs/ci-plan.md for why, and for what it costs to change that.
+
+name: Guards
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Run a single step by job name, or 'all'"
+        type: choice
+        default: all
+        options: [all, drift, lint, docs]
+
+# A second dispatch supersedes the first rather than queueing behind it.
+concurrency:
+  group: guards-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "20"
+  PNPM_VERSION: "9.15.0"
+
+jobs:
+  drift:
+    name: Generated-file drift
+    if: ${{ inputs.only == 'all' || inputs.only == 'drift' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # Each of these regenerates a derived file in memory and diffs it against
+      # what is committed. Run them as separate steps, not a loop: when one
+      # fails you want the step name in the summary to say which generator to
+      # re-run, without opening the log.
+      - name: Versions match versions.env
+        run: ./scripts/bump_versions.sh --check
+      - name: Website versions
+        run: make check-web-versions
+      - name: Log vocabulary
+        run: make check-log-vocabulary
+      - name: Log sinks
+        run: make check-log-sinks
+      - name: API doc entries
+        run: make check-api
+      - name: React Native shared sources
+        run: make check-rn-shared
+      - name: React Native old-arch spec
+        run: make check-rn-oldarch-spec
+      - name: Subpath stubs
+        run: make check-subpath-stubs
+      - name: Public C++ headers are nlohmann-free
+        run: make check-core-headers
+      - name: Tester app plugin symlinks
+        run: make verify-tester-plugins
+
+  lint:
+    name: Lint and typecheck
+    if: ${{ inputs.only == 'all' || inputs.only == 'lint' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+
+      # check-entry-graphs walks the built output, so it needs js/core compiled
+      # first. Cheap here because typecheck has already warmed turbo's cache.
+      - name: Build js/core
+        run: cd js/core && pnpm run build
+      - name: Entry graphs
+        run: make check-entry-graphs
+
+  docs:
+    name: Docs build
+    if: ${{ inputs.only == 'all' || inputs.only == 'docs' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # The website is generated from README.md; this asserts the committed
+      # pages still match what the generator would produce.
+      - name: README → website drift
+        run: cd website && npm run sync:check
+
+      # onBrokenLinks: "throw" makes this the only broken-link check we have.
+      # It runs without `make gen-api`, so the /api tree is the placeholder
+      # from ensure-api-dir rather than the real reference — link checking
+      # inside generated API pages is not covered here.
+      - name: Build site
+        run: cd website && npm run build
