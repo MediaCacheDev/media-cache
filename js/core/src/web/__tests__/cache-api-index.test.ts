@@ -24,8 +24,9 @@ class FakeCache {
   }
 
   async put(input: RequestInfo | URL, response: Response): Promise<void> {
-    const headers: Record<string, string> = {};
-    response.headers.forEach((v, k) => (headers[k] = v));
+    // See auth-schemes.test.ts: Headers.forEach is a merged overload set here,
+    // so its callback parameters cannot be contextually typed.
+    const headers: Record<string, string> = Object.fromEntries(response.headers);
     this.store.set(this.urlOf(input), { body: await response.text(), headers });
   }
 

@@ -41,7 +41,10 @@ function headersOf(init?: RequestInit): Record<string, string> {
   const supplied = init?.headers;
   if (!supplied) return flat;
   if (supplied instanceof Headers) {
-    supplied.forEach((value, name) => (flat[name.toLowerCase()] = value));
+    // Iterate rather than forEach: lib.dom and @types/node's undici-types both
+    // declare Headers, and the merged forEach is an overload set, across which
+    // tsc will not contextually type the callback's parameters.
+    for (const [name, value] of supplied) flat[name.toLowerCase()] = value;
     return flat;
   }
   for (const [name, value] of Object.entries(supplied as Record<string, string>)) {
