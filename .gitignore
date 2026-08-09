@@ -172,3 +172,18 @@ dart/media_cache_video_player_avfoundation/pubspec.lock
 
 # Local design/session docs (kept out of git; see RENAME_PLAN restructure §12)
 /docs/
+
+# Generated API reference (`make gen-api`). ~30 MB of derived files across five
+# toolchains — TypeDoc/Moxygen Markdown under website/api/, and the DocC, Dokka
+# and dartdoc archives under website/static/api/. Regenerated in CI ahead of the
+# docs build; committing it would dwarf the diff of any real change.
+# Unlike website/docs/, none of this is hand-editable — edit the source comments.
+/website/api/
+/website/static/api/
+# Doxygen XML + the staging directories gen-api swaps output in from.
+/.api-scratch/
+
+# Only ever written by the DocC run (MEDIACACHE_BUILD_DOCS makes Package.swift
+# declare swift-docc-plugin). Committing it would pin a docs-only dependency for
+# a library package, whose consumers resolve their own versions regardless.
+/apple/MediaCacheKit/Package.resolved

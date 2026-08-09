@@ -1,3 +1,33 @@
+/**
+ * One cache for images, audio, video and arbitrary files, on every JavaScript
+ * runtime — browsers, service workers, Node, and React Native.
+ *
+ * Video is the reason this exists: {@link MediaCache.stream} fills the cache
+ * over HTTP range requests *while the video plays*, so a stream is never
+ * downloaded twice, and playback can start before the file is complete.
+ *
+ * ```ts
+ * import { createMediaCache } from "media-cache";
+ *
+ * const cache = createMediaCache({ maxSizeBytes: 512 * 1024 * 1024 });
+ * const media = await cache.get("https://cdn.example.com/image.jpg");
+ * ```
+ *
+ * This entry point is the engine and the pieces every runtime shares. The
+ * runtime- and framework-specific halves live behind their own subpaths so a
+ * bundler only ever sees the one being used:
+ *
+ * - `media-cache/web`, `media-cache/node`, `media-cache/react-native` —
+ *   storage and index adapters for a runtime
+ * - `media-cache/react`, `/vue`, `/svelte`, `/solid`, `/preact`, `/angular` —
+ *   framework bindings
+ * - `media-cache/video`, `/hls`, `/dash`, `/shaka` — video and adaptive streaming
+ * - `media-cache/sw`, `/sw-register` — the service worker half
+ * - `media-cache/testing` — fakes and helpers for testing against the cache
+ *
+ * @packageDocumentation
+ */
+
 export { createMediaCache } from "./media-cache.js";
 export {
   createEvictionPolicy,

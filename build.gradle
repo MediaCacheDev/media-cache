@@ -16,4 +16,12 @@ plugins {
     //
     // Configured per-module in media-cache-android/build.gradle.
     id 'com.vanniktech.maven.publish' version '0.30.0' apply false
+
+    // Dokka generates the Kotlin API reference (`make gen-api` →
+    // website/static/api/kotlin). It earns its place twice over: Vanniktech
+    // detects it and builds the `-javadoc.jar` from the real KDoc, where
+    // without it Maven Central gets an empty jar that only exists to satisfy
+    // the "must have javadoc" rule. 1.9.20 is the release that pairs with
+    // Kotlin 1.9.22 above.
+    id 'org.jetbrains.dokka' version '1.9.20' apply false
 }

@@ -85,6 +85,33 @@ const config: Config = {
     ],
   ],
 
+  plugins: [
+    [
+      "@docusaurus/plugin-content-docs",
+      {
+        // Second docs instance for the generated API reference. Kept separate
+        // from the guides rather than nested inside them: the tree is ~600
+        // machine-written pages that would swamp a hand-curated sidebar, it is
+        // regenerated wholesale by `make gen-api`, and it wants its own
+        // routeBasePath so `/api` can be linked to directly.
+        //
+        // Only the Markdown toolchains land here. DocC, Dokka and dartdoc emit
+        // HTML into static/api/{swift,kotlin,dart}, which the dev server and
+        // the build serve verbatim, and sidebars.api.ts appends a link to each.
+        // The two sets of routes are disjoint, so nothing collides in build
+        // output.
+        id: "api",
+        path: "api",
+        routeBasePath: "api",
+        sidebarPath: "./sidebars.api.ts",
+        editUrl: undefined,
+        // Generated reference tracks the latest release rather than being
+        // versioned alongside the guides — see the launch checklist §4.
+        includeCurrentVersion: true,
+      },
+    ],
+  ],
+
   themes: [
     "@docusaurus/theme-mermaid",
     [
@@ -92,7 +119,9 @@ const config: Config = {
       {
         hashed: true,
         indexBlog: false,
-        docsRouteBasePath: ["/"],
+        // Both docs instances are indexed, so a search for a symbol name finds
+        // the reference page as well as the prose that mentions it.
+        docsRouteBasePath: ["/", "api"],
         highlightSearchTermsOnTargetPage: true,
       },
     ],
@@ -119,6 +148,7 @@ const config: Config = {
         // which is now the Configurator the logo already points at.
         { to: "/introduction", label: "Docs", position: "left" },
         { to: "/", label: "Configurator", position: "left", activeBaseRegex: "^/$" },
+        { to: "/api", label: "API", position: "left" },
         // Global content-dimension selectors (src/theme/NavbarItem/ComponentTypes.tsx).
         { type: "custom-platformDropdown", position: "right" },
         { type: "custom-versionDropdown", position: "right" },
@@ -138,6 +168,7 @@ const config: Config = {
             { label: "Configurator", to: "/" },
             { label: "Introduction", to: "/introduction" },
             { label: "Quick Start", to: "/getting-started/quick-start" },
+            { label: "API reference", to: "/api" },
           ],
         },
         {

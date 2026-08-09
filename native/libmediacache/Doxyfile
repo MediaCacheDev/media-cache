@@ -1,0 +1,77 @@
+# Doxygen configuration for the libmediacache public API reference.
+#
+# Driven by `make gen-api` (scripts/gen-api.mjs), which runs Doxygen to produce
+# XML and then Moxygen to turn that XML into Markdown for the Docusaurus site.
+# Doxygen has no Markdown backend of its own, and its HTML would be a third
+# visual style on a site that already carries DocC's and Dokka's.
+#
+# Paths are relative to this file, so `doxygen native/libmediacache/Doxyfile`
+# behaves the same from anywhere.
+
+PROJECT_NAME           = "libmediacache"
+PROJECT_BRIEF          = "C ABI and C++ core for media-cache"
+
+# An explicit list, not the whole of include/.
+#
+# Everything under include/ ships to consumers (it goes into the AAR via prefab
+# and into the xcframework), but "ships" and "is API" are different things:
+# pointing Doxygen at the directory pulls in DownloadManager::QueueEntry,
+# TeeBuffer::KeyBuffer and MockPlatformHttp, which are implementation detail
+# that happens to live in a header. What follows is the surface a consumer
+# actually writes against — the C ABI, the C++ facade, and the extension points
+# they implement.
+#
+# Adding a header here is a deliberate act: it promises the contents are stable.
+INPUT                  = include/mediacache/mediacache.h \
+                         include/mediacache/media_cache.h \
+                         include/mediacache/cache_plugin.h \
+                         include/mediacache/storage_adapter.h \
+                         include/mediacache/index_adapter.h \
+                         include/mediacache/platform_http.h \
+                         include/mediacache/eviction_policy.h \
+                         include/mediacache/scalar_config.h \
+                         include/mediacache/logging.h \
+                         include/mediacache/log_events.h
+FILE_PATTERNS          = *.h
+RECURSIVE              = NO
+
+# XML only. HTML/LaTeX would be generated and thrown away on every run.
+GENERATE_XML           = YES
+GENERATE_HTML          = NO
+GENERATE_LATEX         = NO
+XML_OUTPUT             = ../../.api-scratch/doxygen-xml
+XML_PROGRAMLISTING     = NO
+
+# Undocumented entities stay out. The alternative (EXTRACT_ALL = YES) would pad
+# the reference with hundreds of bare signatures carrying no explanation, which
+# reads as coverage without being it.
+EXTRACT_ALL            = NO
+EXTRACT_PRIVATE        = NO
+EXTRACT_STATIC         = NO
+HIDE_UNDOC_MEMBERS     = YES
+HIDE_UNDOC_CLASSES     = YES
+
+# A test double that lives in platform_http.h next to the interface it fakes.
+# Consumers implement PlatformHttp; they never construct this.
+EXCLUDE_SYMBOLS        = MockPlatformHttp \
+                         MockPlatformHttp::*
+
+# The headers are commented in `//` and `///` style rather than `/** */`.
+JAVADOC_AUTOBRIEF      = YES
+QT_AUTOBRIEF           = YES
+MULTILINE_CPP_IS_BRIEF = NO
+OPTIMIZE_OUTPUT_FOR_C  = YES
+MARKDOWN_SUPPORT       = YES
+AUTOLINK_SUPPORT       = YES
+
+# Expand the export/visibility macros so signatures read as plain C.
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = MC_API= \
+                         MC_EXPORT= \
+                         __cplusplus
+
+QUIET                  = YES
+WARN_IF_UNDOCUMENTED   = NO
+WARN_NO_PARAMDOC       = NO

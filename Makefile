@@ -54,6 +54,12 @@
 #   make reset-rn-metro       # clear Metro / watchman / haste-map caches (fixes TreeFS errors)
 #   make clean                # wipe all build caches (iOS, Android, C++, Flutter)
 #
+# Documentation site:
+#   make gen-api              # API reference for all 5 toolchains → website/
+#   make gen-api-list         # show which generators are available on this machine
+#   make check-api            # fail if a published subpath has no documented entry
+#   make docs                 # sync-docs + gen-api + docusaurus build
+#
 # Launch demo apps (interactive dev — installs modules, starts the test server,
 # boots the device, then builds/installs/launches the app in the foreground):
 #   make launch-test-app-android          # native Android (Compose)
@@ -160,6 +166,7 @@ QUIET := scripts/quiet-build.sh
         gen-rn-shared check-rn-shared verify-rn-standalone check-entry-graphs \
         gen-rn-oldarch-spec check-rn-oldarch-spec \
         gen-subpath-stubs check-subpath-stubs \
+        gen-api gen-api-list check-api docs \
         build-aar build-xcframework build-sdks \
         build-bridges build-bridges-android build-bridges-ios build-bridges-web \
         build-bridge-rn-android build-bridge-capacitor-android build-bridge-flutter-android \
@@ -388,6 +395,36 @@ check-log-vocabulary:
 # what it covers and the two ways out of it.
 check-log-sinks:
 	@./scripts/check-log-sinks.sh
+
+# ── Generate the API reference for every publishable module ──
+#
+# Five toolchains — TypeDoc, Doxygen+Moxygen, DocC, Dokka, dartdoc — writing
+# into the Docusaurus site. TypeScript and C become site pages (Markdown under
+# website/api/); Swift, Kotlin and Dart ship as their generators' own HTML under
+# website/static/api/. See scripts/gen-api.mjs for why the split exists.
+#
+# Every generator is optional: a machine without Doxygen still regenerates the
+# rest. `gen-api-list` says what is available and what is missing.
+#
+# Output is gitignored — it is ~30 MB of derived files, regenerated in CI ahead
+# of the docs build. `make docs` is the one command that does the whole thing.
+
+gen-api:
+	@node scripts/gen-api.mjs
+
+gen-api-list:
+	@node scripts/gen-api.mjs --list
+
+# The cheap half of "is the reference current?" — catches a subpath added to
+# package.json that nobody added an entry point for. Wire into CI next to
+# `sync-docs --check`; it needs no toolchains and runs in milliseconds.
+check-api:
+	@node scripts/gen-api.mjs --check
+
+docs:
+	@cd website && npm run sync
+	@$(MAKE) --no-print-directory gen-api
+	@cd website && npm run build
 
 # ── Copy what both React Native packages need ────────────────
 #

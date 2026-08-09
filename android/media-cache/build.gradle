@@ -9,6 +9,10 @@ plugins {
     id 'maven-publish'
     id 'com.vanniktech.maven.publish'
     id 'signing'
+    // Applying Dokka has a side effect worth knowing about: Vanniktech's
+    // `publishJavadocJar = true` below switches from an empty placeholder jar
+    // to one built from the real KDoc.
+    id 'org.jetbrains.dokka'
 }
 
 // Coordinate for downstream consumers. Published to the user's local Maven

@@ -1203,8 +1203,8 @@ export interface MediaCachePlugin {
 
   /**
    * Insert or replace a cache entry from caller-provided bytes. Mirrors
-   * [MediaCache.put](js/core) — `url` may be `null` for
-   * "URL-less" entries, in which case `options.cacheKey` is REQUIRED
+   * `MediaCache.put` in the `media-cache` core package — `url` may be `null`
+   * for "URL-less" entries, in which case `options.cacheKey` is REQUIRED
    * and the entry is non-refetchable on TTL expiry.
    *
    * Binary `data` crosses the Capacitor bridge as a base64 string so it
