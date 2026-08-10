@@ -222,7 +222,21 @@ $(JS_CORE_DIST):
 	@echo "→ building js/core (dist missing)"
 	@cd js/core && pnpm run build
 
-test-js: $(JS_CORE_DIST)
+# The root vitest run includes website/vitest.config.ts. Those tests import no
+# Docusaurus at all, but vite always resolves the nearest tsconfig for its
+# esbuild transform, and website/tsconfig.json extends "@docusaurus/tsconfig" —
+# unresolvable until website/node_modules exists. The website sits outside the
+# pnpm workspace (js/* only), so a root `pnpm install` never creates it.
+#
+# Keyed on npm's own marker rather than the directory, which survives as an
+# empty husk, and on the lockfile so a dependency bump reinstalls.
+WEBSITE_DEPS := website/node_modules/.package-lock.json
+
+$(WEBSITE_DEPS): website/package-lock.json
+	@echo "→ installing website deps (vitest covers the site's routing logic)"
+	@cd website && npm ci
+
+test-js: $(JS_CORE_DIST) $(WEBSITE_DEPS)
 	pnpm test
 
 # ── JS browser e2e tests (Playwright) ────────────────────────
