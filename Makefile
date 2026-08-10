@@ -91,6 +91,9 @@
 #   is dumped inline so you can see the real error without scrolling. Actual test
 #   runs (jest, maestro, flutter test, swift test) keep their normal live output.
 #   To watch a build live while it's running:   tail -f .build-logs/<step>.log
+#   Under CI ($CI set) the wrapper streams instead of capturing — there is no
+#   second terminal to tail from there, and a silent 40-minute build reads as a
+#   hang. Force either way with QUIET_BUILD_VERBOSE=1 / =0.
 #
 # Prerequisites:
 #   - Metro bundler running for RN tests (cd examples/rn && npm start)

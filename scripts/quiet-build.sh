@@ -38,18 +38,45 @@ logfile="$log_dir/$label.log"
 
 tail_lines="${QUIET_BUILD_TAIL_LINES:-200}"
 
+# Capturing output is right on a dev machine, where `tail -f` is a keystroke
+# away. On CI it is the opposite: nobody can attach to the log, so a 40-minute
+# RN/Gradle build shows one "→ rn-android-build" line and then nothing, which is
+# indistinguishable from a hang — and if the job is cancelled or times out the
+# log dies with the workspace, taking the only copy of the output with it.
+# Stream there, and keep writing the file so the artifact upload still gets it.
+#
+# Set QUIET_BUILD_VERBOSE=0 to force capture on CI, or =1 to stream locally.
+verbose="${QUIET_BUILD_VERBOSE:-}"
+if [ -z "$verbose" ] && [ -n "${CI:-}" ]; then
+  verbose=1
+fi
+[ "$verbose" = "0" ] && verbose=""
+
 indent() { sed 's/^/    /'; }
 
-echo "  → $label (log: .build-logs/$label.log)"
+run_step() {
+  if [ -n "$verbose" ]; then
+    "$@" 2>&1 | tee "$logfile"
+    return "${PIPESTATUS[0]}"
+  fi
+  "$@" >"$logfile" 2>&1
+}
+
+if [ -n "$verbose" ]; then
+  echo "  → $label (streaming; also at .build-logs/$label.log)"
+else
+  echo "  → $label (log: .build-logs/$label.log)"
+fi
 start_ts=$(date +%s 2>/dev/null || echo 0)
 
-if "$@" >"$logfile" 2>&1; then
+if run_step "$@"; then
   end_ts=$(date +%s 2>/dev/null || echo 0)
   dur=$((end_ts - start_ts))
   # Surface the useful one-liners that build tools print at the end.
   # Grep patterns matched: Gradle, Flutter, Xcode, Maestro summaries.
+  # Only worth extracting when the output was hidden; streaming already showed it.
   summary=$(
-    grep -E \
+    [ -n "$verbose" ] || grep -E \
       '^BUILD SUCCESSFUL|^BUILD FAILED|^[0-9]+ actionable tasks|^All tests passed|^[0-9]+ passed|tests? passed|tests? failed|^\*\* BUILD |^\*\* TEST |tests? total|Test Suites:|^\[Passed\]|^\[Failed\]' \
       "$logfile" 2>/dev/null | tail -3 || true
   )
@@ -69,8 +96,11 @@ else
   echo ""
   echo "    ══════════════════════════════════════════════════════════"
   echo "    ✗ $label FAILED (exit=$ec, ${dur}s)"
-  echo "    ──── last $tail_lines lines of .build-logs/$label.log ────"
-  tail -n "$tail_lines" "$logfile" | indent
+  # Nothing to replay when it was already on screen.
+  if [ -z "$verbose" ]; then
+    echo "    ──── last $tail_lines lines of .build-logs/$label.log ────"
+    tail -n "$tail_lines" "$logfile" | indent
+  fi
   echo "    ══════════════════════════════════════════════════════════"
   echo "    (full log: $logfile)"
   exit $ec

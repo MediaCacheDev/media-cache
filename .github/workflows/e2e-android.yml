@@ -16,6 +16,12 @@ on:
         type: choice
         default: all
         options: [all, native, rn, flutter, ionic]
+      # 34's google_apis image ships WebView 113 (mid-2023). The Ionic suite is
+      # the one to watch here: it asserts on text inside a WebView, and Maestro
+      # can only read that if Chromium exposes its accessibility tree to
+      # UIAutomator. Local runs use API 36. Try 35 or 36 if every Ionic flow
+      # fails on `"Test Runner" is visible` while the logcat shows the app
+      # launching and the cache initialising.
       api-level:
         description: "Android API level for the emulator"
         default: "34"
@@ -187,33 +193,22 @@ jobs:
           avd-name: ${{ inputs.avd-name }}
           emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot
           disable-animations: true
-          # Capture from the device *here*, inside the action's script: it kills
-          # the emulator the moment this returns, so the `Collect logs` step
-          # below has nothing left to ask. Without this, every Ionic flow failing
-          # on `"Test Runner" is visible` gave no way to tell a blank WebView
-          # from a stuck spinner from a crash dialog.
-          script: |
-            mkdir -p ci-failure
-            # Stream logcat for the whole run instead of dumping the buffer at the
-            # end. The Ionic suite is 41 flows over ~12 minutes against a 2 MB
-            # buffer, so a trailing `logcat -d` would have rolled well past the
-            # app's first launch — the only part that matters when the app never
-            # renders.
-            adb logcat -G 16M >/dev/null 2>&1 || true
-            adb logcat -c >/dev/null 2>&1 || true
-            adb logcat -v time > ci-failure/logcat.txt 2>&1 &
-            make e2e-${{ matrix.suite }}-android || status=$?
-            if [ -n "${status:-}" ]; then
-              adb exec-out screencap -p > ci-failure/screen.png 2>/dev/null || true
-              cp -r "$HOME/.maestro/tests" ci-failure/maestro 2>/dev/null || true
-              exit "$status"
-            fi
+          # One line on purpose. This action runs each line of `script` in its own
+          # `sh -c`, so anything spanning lines (an `if`, a variable that has to
+          # outlive the command that set it) breaks — and it breaks quietly,
+          # since the failing shell is not the one whose exit code the step
+          # reports. The suite run and the on-device capture live in the script.
+          script: ./scripts/ci_android_e2e.sh ${{ matrix.suite }}
 
       - name: Collect logs
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:
           name: android-${{ matrix.suite }}-logs
+          # Without this, `.build-logs/` is dropped without a word: v4 excludes
+          # dotted paths by default. The Ionic artifact arrived with two files in
+          # it and no hint that the build logs had been filtered out.
+          include-hidden-files: true
           path: |
             ci-failure/
             emulator.log
