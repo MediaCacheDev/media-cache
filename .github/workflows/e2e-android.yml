@@ -193,10 +193,17 @@ jobs:
           # on `"Test Runner" is visible` gave no way to tell a blank WebView
           # from a stuck spinner from a crash dialog.
           script: |
+            mkdir -p ci-failure
+            # Stream logcat for the whole run instead of dumping the buffer at the
+            # end. The Ionic suite is 41 flows over ~12 minutes against a 2 MB
+            # buffer, so a trailing `logcat -d` would have rolled well past the
+            # app's first launch — the only part that matters when the app never
+            # renders.
+            adb logcat -G 16M >/dev/null 2>&1 || true
+            adb logcat -c >/dev/null 2>&1 || true
+            adb logcat -v time > ci-failure/logcat.txt 2>&1 &
             make e2e-${{ matrix.suite }}-android || status=$?
             if [ -n "${status:-}" ]; then
-              mkdir -p ci-failure
-              adb logcat -d > ci-failure/logcat.txt 2>&1 || true
               adb exec-out screencap -p > ci-failure/screen.png 2>/dev/null || true
               cp -r "$HOME/.maestro/tests" ci-failure/maestro 2>/dev/null || true
               exit "$status"
