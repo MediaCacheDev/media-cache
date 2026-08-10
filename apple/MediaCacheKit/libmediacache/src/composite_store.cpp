@@ -1,4 +1,5 @@
 #include <mediacache/composite_store.h>
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <sstream>

@@ -1,4 +1,5 @@
 #include <mediacache/video_member_store.h>
+#include <cstdint>
 #include <mediacache/cache_key.h>
 #include <nlohmann/json.hpp>
 #include <fstream>

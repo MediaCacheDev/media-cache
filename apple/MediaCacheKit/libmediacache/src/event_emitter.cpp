@@ -1,4 +1,5 @@
 #include <mediacache/event_emitter.h>
+#include <functional>
 
 namespace mediacache {
 

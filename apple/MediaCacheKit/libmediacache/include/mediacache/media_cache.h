@@ -1,5 +1,7 @@
 #pragma once
 #include "strategy_engine.h"
+#include <functional>
+#include <cstdint>
 #include "logging.h"
 #include "composite_store.h"
 #include "video_member_store.h"

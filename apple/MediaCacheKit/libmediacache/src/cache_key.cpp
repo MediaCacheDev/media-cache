@@ -1,4 +1,5 @@
 #include <mediacache/cache_key.h>
+#include <cstdint>
 #include <algorithm>
 #include <sstream>
 #include <vector>

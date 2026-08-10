@@ -1,4 +1,5 @@
 #include <mediacache/signed_url.h>
+#include <cstdint>
 #include <algorithm>
 #include <chrono>
 #include <sstream>

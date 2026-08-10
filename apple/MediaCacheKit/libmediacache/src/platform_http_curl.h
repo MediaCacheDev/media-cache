@@ -1,5 +1,7 @@
 #pragma once
 #include <mediacache/platform_http.h>
+#include <functional>
+#include <cstdint>
 #include <string>
 #include <unordered_set>
 #include <mutex>

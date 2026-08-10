@@ -1,4 +1,6 @@
 #include <mediacache/mediacache.h>
+#include <functional>
+#include <cstdint>
 #include <mediacache/media_cache.h>
 #include <mediacache/cache_plugin.h>
 #include <mediacache/tee_buffer.h>

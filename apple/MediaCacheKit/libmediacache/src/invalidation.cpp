@@ -1,4 +1,5 @@
 #include <mediacache/invalidation.h>
+#include <cstdint>
 #include <mediacache/range_store.h>
 
 namespace mediacache {

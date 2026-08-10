@@ -1,4 +1,6 @@
 #include <mediacache/cache_index.h>
+#include <functional>
+#include <cstdint>
 #include <mediacache/cache_key.h>
 #include <nlohmann/json.hpp>
 #include <fstream>

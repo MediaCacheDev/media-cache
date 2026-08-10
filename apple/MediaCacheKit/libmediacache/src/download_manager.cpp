@@ -1,4 +1,6 @@
 #include "mediacache/download_manager.h"
+#include <functional>
+#include <cstdint>
 #include <algorithm>
 #include <sstream>
 #include <atomic>

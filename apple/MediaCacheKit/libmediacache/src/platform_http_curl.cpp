@@ -1,5 +1,7 @@
 #ifdef MC_HAS_CURL
 #include "platform_http_curl.h"
+#include <functional>
+#include <cstdint>
 #include <curl/curl.h>
 #include <algorithm>
 #include <cctype>

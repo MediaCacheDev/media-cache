@@ -1,4 +1,6 @@
 #include <mediacache/strategy_engine.h>
+#include <functional>
+#include <cstdint>
 #include <mediacache/range_store.h>
 #include <mediacache/eviction_manager.h>
 #include <mediacache/cache_key.h>

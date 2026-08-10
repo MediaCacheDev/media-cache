@@ -1,4 +1,5 @@
 #include <mediacache/metrics_collector.h>
+#include <cstdint>
 
 namespace mediacache {
 

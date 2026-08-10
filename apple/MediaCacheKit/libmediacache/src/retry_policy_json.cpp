@@ -1,4 +1,5 @@
 #include "mediacache/retry_policy_json.h"
+#include <cstdint>
 
 #include <nlohmann/json.hpp>
 #include <string>

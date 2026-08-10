@@ -1,4 +1,5 @@
 #include <limits>
+#include <cstdint>
 #include <mediacache/range_store.h>
 #include <mediacache/cache_key.h>
 #include <nlohmann/json.hpp>
