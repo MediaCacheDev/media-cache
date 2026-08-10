@@ -98,6 +98,8 @@ export class RangeStore {
   private tee?: TeeBuffer;
   private mode: VideoStorageMode;
   private segmentSize: number;
+  /** The tail of the in-flight manifest read-modify-write chain, per key. */
+  private manifestLocks = new Map<string, Promise<unknown>>();
 
   constructor(
     private storage: StorageAdapter,
@@ -146,6 +148,36 @@ export class RangeStore {
   }
 
   /**
+   * Run a read-modify-write of one key's manifest with no other one
+   * interleaved.
+   *
+   * Every write updates that key's coverage map, and concurrent writes to one
+   * video are the normal case rather than the exception: the MSE feeder fills
+   * its playback window while an explicit `requestRange` fills the rest, and
+   * off the main thread the Service Worker fills gaps of its own. Unserialised,
+   * two of them load the same manifest, each adds its own range, and the later
+   * save wins — dropping a range whose bytes are sitting on disk. Nothing
+   * detects that: the next session reads the coverage map, believes the range
+   * was never fetched, and downloads it again.
+   *
+   * Locks are per key, so unrelated videos still write in parallel.
+   */
+  private async withManifestLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.manifestLocks.get(key);
+    // Swallow the predecessor's rejection: it belongs to that caller, and a
+    // failed write must not stop the ones queued behind it.
+    const mine = (previous ? previous.catch(() => {}) : Promise.resolve()).then(fn);
+    this.manifestLocks.set(key, mine);
+    try {
+      return await mine;
+    } finally {
+      // Whoever is last out clears the entry, so the map tracks live writes
+      // rather than every key this store has ever touched.
+      if (this.manifestLocks.get(key) === mine) this.manifestLocks.delete(key);
+    }
+  }
+
+  /**
    * Write a byte range for a resource.
    * If a TeeBuffer is attached, the data is also kept in RAM for fast reads.
    */
@@ -154,20 +186,22 @@ export class RangeStore {
     start: number,
     data: ArrayBuffer
   ): Promise<void> {
-    // Loaded here rather than in each strategy so the dispatch below and the
-    // bookkeeping afterwards agree on one manifest.
-    const manifest = await this.loadManifest(key);
-    switch (manifest.mode ?? this.mode) {
-      case "sparse":
-        await this.writeSparse(key, start, data, manifest);
-        break;
-      case "segmented":
-        await this.writeSegmented(key, start, data, manifest);
-        break;
-      default:
-        await this.writeChunked(key, start, data, manifest);
-        break;
-    }
+    await this.withManifestLock(key, async () => {
+      // Loaded here rather than in each strategy so the dispatch below and the
+      // bookkeeping afterwards agree on one manifest.
+      const manifest = await this.loadManifest(key);
+      switch (manifest.mode ?? this.mode) {
+        case "sparse":
+          await this.writeSparse(key, start, data, manifest);
+          break;
+        case "segmented":
+          await this.writeSegmented(key, start, data, manifest);
+          break;
+        default:
+          await this.writeChunked(key, start, data, manifest);
+          break;
+      }
+    });
     this.tee?.write(key, start, data);
   }
 
@@ -223,15 +257,17 @@ export class RangeStore {
     key: string,
     meta: RangeManifestMeta
   ): Promise<void> {
-    const manifest = await this.loadManifest(key);
-    if (meta.totalSize != null) manifest.totalSize = meta.totalSize;
-    if (meta.contentType != null) manifest.contentType = meta.contentType;
-    if (meta.signedUrl != null) manifest.signedUrl = meta.signedUrl;
-    if (meta.signedUrlExpiresAt != null) {
-      manifest.signedUrlExpiresAt = meta.signedUrlExpiresAt;
-    }
-    if (meta.resolverScope != null) manifest.resolverScope = meta.resolverScope;
-    await this.saveManifest(key, manifest);
+    await this.withManifestLock(key, async () => {
+      const manifest = await this.loadManifest(key);
+      if (meta.totalSize != null) manifest.totalSize = meta.totalSize;
+      if (meta.contentType != null) manifest.contentType = meta.contentType;
+      if (meta.signedUrl != null) manifest.signedUrl = meta.signedUrl;
+      if (meta.signedUrlExpiresAt != null) {
+        manifest.signedUrlExpiresAt = meta.signedUrlExpiresAt;
+      }
+      if (meta.resolverScope != null) manifest.resolverScope = meta.resolverScope;
+      await this.saveManifest(key, manifest);
+    });
   }
 
   /**
@@ -299,33 +335,35 @@ export class RangeStore {
    *   {@link deleteAll}.
    */
   async deleteRange(key: string, start: number, end: number): Promise<void> {
-    const manifest = await this.loadManifest(key);
-    const mode = manifest.mode ?? "chunked";
+    await this.withManifestLock(key, async () => {
+      const manifest = await this.loadManifest(key);
+      const mode = manifest.mode ?? "chunked";
 
-    if (mode === "chunked") {
-      await this.storage.delete(`${key}${RANGE_PREFIX}${start}-${end}`);
-      manifest.fragments = manifest.fragments.filter(
-        (f) => !(f.start === start && f.end === end)
-      );
-    } else if (mode === "segmented") {
-      const segSize = manifest.segmentSize ?? this.segmentSize;
-      const remaining = new Set(manifest.segments ?? []);
-      for (const n of manifest.segments ?? []) {
-        const segStart = n * segSize;
-        const segEnd = segStart + segSize;
-        if (segStart >= start && segEnd <= end) {
-          await this.storage.delete(`${key}${SEG_PREFIX}${n}`);
-          remaining.delete(n);
+      if (mode === "chunked") {
+        await this.storage.delete(`${key}${RANGE_PREFIX}${start}-${end}`);
+        manifest.fragments = manifest.fragments.filter(
+          (f) => !(f.start === start && f.end === end)
+        );
+      } else if (mode === "segmented") {
+        const segSize = manifest.segmentSize ?? this.segmentSize;
+        const remaining = new Set(manifest.segments ?? []);
+        for (const n of manifest.segments ?? []) {
+          const segStart = n * segSize;
+          const segEnd = segStart + segSize;
+          if (segStart >= start && segEnd <= end) {
+            await this.storage.delete(`${key}${SEG_PREFIX}${n}`);
+            remaining.delete(n);
+          }
         }
+        manifest.segments = Array.from(remaining).sort((a, b) => a - b);
       }
-      manifest.segments = Array.from(remaining).sort((a, b) => a - b);
-    }
-    // sparse: nothing to delete physically here.
+      // sparse: nothing to delete physically here.
 
-    const map = RangeMap.fromJSON(manifest.ranges);
-    map.remove(start, end);
-    manifest.ranges = map.toJSON();
-    await this.saveManifest(key, manifest);
+      const map = RangeMap.fromJSON(manifest.ranges);
+      map.remove(start, end);
+      manifest.ranges = map.toJSON();
+      await this.saveManifest(key, manifest);
+    });
   }
 
   /**

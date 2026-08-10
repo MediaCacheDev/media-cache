@@ -366,6 +366,61 @@ describe("RangeStore — sparse mode", () => {
   });
 });
 
+describe("RangeStore — concurrent manifest updates", () => {
+  // Concurrent writes to one video are the normal case: the MSE feeder fills
+  // its playback window while an explicit `requestRange` fills the rest, and
+  // the Service Worker fills gaps of its own off-thread. Each one is a
+  // read-modify-write of the same coverage map, so without serialisation the
+  // later save drops the earlier one's range — and because the bytes really
+  // are on disk, nothing ever notices except the next session, which
+  // re-downloads a range it already has.
+  for (const mode of ["chunked", "segmented", "sparse"] as const) {
+    it(`keeps every concurrently written range in the map (${mode})`, async () => {
+      const store = new RangeStore(new MemoryStorageAdapter(), undefined, { mode });
+
+      await Promise.all([
+        store.writeRange("v", 0, ramp(10)),
+        store.writeRange("v", 10, ramp(10, 10)),
+        store.writeRange("v", 20, ramp(10, 20)),
+      ]);
+
+      expect((await store.getRangeMap("v")).getAll()).toEqual([{ start: 0, end: 30 }]);
+      const out = await store.readRange("v", 0, 30);
+      expect(new Uint8Array(out!)).toEqual(new Uint8Array(ramp(30)));
+    });
+  }
+
+  it("does not lose coverage to a concurrent setMeta", async () => {
+    const store = new RangeStore(new MemoryStorageAdapter(), undefined, { mode: "sparse" });
+
+    await Promise.all([
+      store.writeRange("v", 0, ramp(10)),
+      store.setMeta("v", { totalSize: 100, contentType: "video/mp4" }),
+      store.writeRange("v", 10, ramp(10, 10)),
+    ]);
+
+    const manifest = await store.getManifest("v");
+    expect(manifest.totalSize).toBe(100);
+    expect(manifest.contentType).toBe("video/mp4");
+    expect((await store.getRangeMap("v")).getAll()).toEqual([{ start: 0, end: 20 }]);
+  });
+
+  it("lets a write queued behind a failed one still land", async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = new RangeStore(storage, undefined, { mode: "chunked" });
+    const write = vi.spyOn(storage, "write");
+    write.mockRejectedValueOnce(new Error("disk full"));
+
+    const [failed] = await Promise.allSettled([
+      store.writeRange("v", 0, ramp(10)),
+      store.writeRange("v", 10, ramp(10, 10)),
+    ]);
+
+    expect(failed.status).toBe("rejected");
+    expect((await store.getRangeMap("v")).getAll()).toEqual([{ start: 10, end: 20 }]);
+  });
+});
+
 describe("resolveVideoShape", () => {
   it("defaults both knobs to whole", () => {
     const r = resolveVideoShape(undefined);
