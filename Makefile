@@ -691,6 +691,25 @@ $(SQLITE_AMALGAMATION):
 
 fetch-sqlite: $(SQLITE_AMALGAMATION)
 
+# The keystore every examples/rn Android build signs with — debug *and* release,
+# since `signingConfigs.release` points at the debug one (a demo app, never
+# shipped). `app/build.gradle` names the file, the alias and the passwords, so
+# these values are not a choice; they are the canonical Android debug key, known
+# to everyone and worth nothing.
+#
+# Git-ignored alongside `build/` and `local.properties`, i.e. treated as local
+# junk — which it is, except that without it Gradle stops at
+# `validateSigningRelease: Keystore file ... not found`. That is every fresh
+# clone as well as every CI run, so generate it rather than documenting it.
+RN_DEBUG_KEYSTORE := examples/rn/android/app/debug.keystore
+
+$(RN_DEBUG_KEYSTORE):
+	@echo "🔑 Generating the examples/rn debug keystore..."
+	@keytool -genkeypair -v -storetype PKCS12 -keystore $@ \
+		-alias androiddebugkey -storepass android -keypass android \
+		-keyalg RSA -keysize 2048 -validity 10000 \
+		-dname "CN=Android Debug,O=Android,C=US" >/dev/null
+
 # Hung off verify-tester-plugins because that target already gates every build
 # that compiles a tester app's native code, so there is one place to keep in sync
 # rather than seventeen prerequisite lists. The symlinks under
@@ -1297,7 +1316,7 @@ launch-test-app-ios: build-xcframework verify-tester-plugins ensure-ios-simulato
 
 # ── React Native (Expo run — builds, installs, launches, starts Metro) ──
 # expo run:* boots the app AND runs the Metro dev server in the foreground.
-launch-test-app-rn-android: build-aar install-test-app-rn verify-tester-plugins ensure-android-emulator start-test-server
+launch-test-app-rn-android: build-aar install-test-app-rn verify-tester-plugins $(RN_DEBUG_KEYSTORE) ensure-android-emulator start-test-server
 	@echo "🚀 Building + launching examples/rn on Android (Metro runs in the foreground; Ctrl-C to stop)..."
 	cd examples/rn && npx expo run:android
 
@@ -1524,7 +1543,7 @@ e2e-native-ios: sync-cpp verify-tester-plugins ensure-ios-simulator start-test-s
 # ── React Native (Detox) ─────────────────────────────────────
 # install-test-app-rn implies pack-core + pack-rn (which itself implies sync-cpp).
 
-e2e-rn-android: build-aar install-test-app-rn verify-tester-plugins ensure-android-emulator start-test-server $(RN_METRO_ANDROID)
+e2e-rn-android: build-aar install-test-app-rn verify-tester-plugins $(RN_DEBUG_KEYSTORE) ensure-android-emulator start-test-server $(RN_METRO_ANDROID)
 	@$(QUIET) rn-android-build -- \
 		bash -c "cd examples/rn && npx detox build -c $(RN_DETOX_ANDROID)"
 	@# Clear leftover `adb reverse` bindings from previous runs. Detox picks
