@@ -326,6 +326,31 @@ describe("RangeStore — sparse mode", () => {
     expect(new Uint8Array(out!)).toEqual(new Uint8Array(ramp(10)));
   });
 
+  it("a second store with no configured mode fills a sparse video sparsely", async () => {
+    // What the Service Worker does: it builds its own `RangeStore` over the
+    // same adapter with no mode at all, then fills the gaps the page left. If
+    // it wrote those gaps in its own default mode it would stamp the manifest
+    // `chunked`, and every byte the page had written into the sparse file would
+    // become unreachable — reads would report full coverage and hand back
+    // holes, which a demuxer sees as a corrupt file rather than a missing one.
+    await store.writeRange("v", 0, ramp(10));
+    await store.writeRange("v", 30, ramp(10, 30));
+
+    const sw = new RangeStore(storage);
+    expect(sw.effectiveMode).toBe("chunked");
+    await sw.writeRange("v", 10, ramp(20, 10));
+
+    const manifest = await sw.getManifest("v");
+    expect(manifest.mode).toBe("sparse");
+    expect(await storage.read("v:range:10-30")).toBeNull();
+
+    // The whole span reads back intact through either store.
+    for (const s of [store, sw]) {
+      const out = await s.readRange("v", 0, 40);
+      expect(new Uint8Array(out!)).toEqual(new Uint8Array(ramp(40)));
+    }
+  });
+
   it("stays quiet about a downgrade nobody asked for", async () => {
     // The default shape is `whole`, so on a key/value adapter every single
     // stream would print a warning about a choice the caller never made.

@@ -259,11 +259,13 @@ for (const adapterId of ADAPTERS) {
       expect(ranges[0].start).toBe(0);
       expect((await mediaHits(page, `/cdn/media/${FASTSTART}`)).length).toBeGreaterThan(0);
 
-      // Requested sparse resolves per adapter capability (V8.1 vs V8.2/V8.3)
-      // and the persisted manifest records the effective mode.
+      // The default "whole" shape resolves per adapter capability (V8.1 vs
+      // V8.2/V8.3): it survives only where the adapter can write at an offset.
+      // The handle reports the shape; the manifest records the physical layout
+      // that shape resolved to.
       expect(
-        await page.evaluate(() => (window as any).__vp.handle.storageMode),
-      ).toBe(expectedMode);
+        await page.evaluate(() => (window as any).__vp.handle.videoStorageMode),
+      ).toBe(expectedMode === "sparse" ? "whole" : "chunk");
       expect(
         await manifestMode(page, adapterId, store, cacheName, `/cdn/media/${FASTSTART}`),
       ).toBe(expectedMode);

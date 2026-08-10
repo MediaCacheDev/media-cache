@@ -130,9 +130,16 @@ export class RangeStore {
   }
 
   /**
-   * The effective on-disk write mode after capability resolution. May differ
-   * from the requested mode (e.g. `sparse` → `chunked` on a non-random-access
-   * adapter). Reads always dispatch on each manifest's recorded mode.
+   * The mode this store lays down a **new** resource in, after capability
+   * resolution — it may differ from the requested one (e.g. `sparse` →
+   * `chunked` on a non-random-access adapter).
+   *
+   * It does not decide how an *existing* resource is written. Both reads and
+   * writes dispatch on the mode recorded in that resource's own manifest,
+   * because a resource can outlive the store that created it: the Service
+   * Worker builds its own `RangeStore` with no mode at all, and filling one gap
+   * of a sparse video as chunks would leave the bytes the page already wrote
+   * where no reader will look for them.
    */
   get effectiveMode(): VideoStorageMode {
     return this.mode;
@@ -147,15 +154,18 @@ export class RangeStore {
     start: number,
     data: ArrayBuffer
   ): Promise<void> {
-    switch (this.mode) {
+    // Loaded here rather than in each strategy so the dispatch below and the
+    // bookkeeping afterwards agree on one manifest.
+    const manifest = await this.loadManifest(key);
+    switch (manifest.mode ?? this.mode) {
       case "sparse":
-        await this.writeSparse(key, start, data);
+        await this.writeSparse(key, start, data, manifest);
         break;
       case "segmented":
-        await this.writeSegmented(key, start, data);
+        await this.writeSegmented(key, start, data, manifest);
         break;
       default:
-        await this.writeChunked(key, start, data);
+        await this.writeChunked(key, start, data, manifest);
         break;
     }
     this.tee?.write(key, start, data);
@@ -368,12 +378,12 @@ export class RangeStore {
   private async writeChunked(
     key: string,
     start: number,
-    data: ArrayBuffer
+    data: ArrayBuffer,
+    manifest: RangeManifest
   ): Promise<void> {
     const end = start + data.byteLength;
     await this.storage.write(`${key}${RANGE_PREFIX}${start}-${end}`, data);
 
-    const manifest = await this.loadManifest(key);
     manifest.mode = "chunked";
     const map = RangeMap.fromJSON(manifest.ranges);
     map.add(start, end);
@@ -415,7 +425,8 @@ export class RangeStore {
   private async writeSegmented(
     key: string,
     start: number,
-    data: ArrayBuffer
+    data: ArrayBuffer,
+    manifest: RangeManifest
   ): Promise<void> {
     const end = start + data.byteLength;
     const segSize = this.segmentSize;
@@ -447,7 +458,6 @@ export class RangeStore {
       touched.push(n);
     }
 
-    const manifest = await this.loadManifest(key);
     manifest.mode = "segmented";
     manifest.segmentSize = segSize;
     const map = RangeMap.fromJSON(manifest.ranges);
@@ -497,7 +507,8 @@ export class RangeStore {
   private async writeSparse(
     key: string,
     start: number,
-    data: ArrayBuffer
+    data: ArrayBuffer,
+    manifest: RangeManifest
   ): Promise<void> {
     if (!this.storage.writeAt) {
       throw new Error(
@@ -508,7 +519,6 @@ export class RangeStore {
     const end = start + data.byteLength;
     await this.storage.writeAt(this.sparseKey(key), start, data);
 
-    const manifest = await this.loadManifest(key);
     manifest.mode = "sparse";
     const map = RangeMap.fromJSON(manifest.ranges);
     map.add(start, end);

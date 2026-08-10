@@ -85,11 +85,11 @@ async function streamInPage(
     scope: string;
     prefetchBytes?: number;
     videoStorageMode?: string;
-    segmentSize?: number;
+    chunkSizeBytes?: number;
   },
 ): Promise<{ serviceWorker: boolean; totalSize: number | null; storageMode: string }> {
   return page.evaluate(
-    async ({ url, adapterId, scope, prefetchBytes, videoStorageMode, segmentSize }) => {
+    async ({ url, adapterId, scope, prefetchBytes, videoStorageMode, chunkSizeBytes }) => {
       const w = window as any;
       const makeAdapter = (id: string, sc: string) => {
         const name = `e2e-${sc}-${id}`;
@@ -111,7 +111,7 @@ async function streamInPage(
       const cache = w.createMediaCache({ name: cacheName, storage: adapter });
       const streamOpts: Record<string, unknown> = { cacheKey: key, prefetchBytes };
       if (videoStorageMode) streamOpts.videoStorageMode = videoStorageMode;
-      if (segmentSize) streamOpts.segmentSize = segmentSize;
+      if (chunkSizeBytes) streamOpts.chunkSizeBytes = chunkSizeBytes;
       const handle = cache.stream(url, streamOpts);
       await handle.ready;
       await handle.prefetched;
@@ -119,7 +119,7 @@ async function streamInPage(
       return {
         serviceWorker: handle.serviceWorker,
         totalSize: handle.totalSize,
-        storageMode: handle.storageMode,
+        storageMode: handle.videoStorageMode,
       };
     },
     {
@@ -128,7 +128,7 @@ async function streamInPage(
       scope: opts.scope,
       prefetchBytes: opts.prefetchBytes ?? 0,
       videoStorageMode: opts.videoStorageMode ?? null,
-      segmentSize: opts.segmentSize ?? null,
+      chunkSizeBytes: opts.chunkSizeBytes ?? null,
     },
   );
 }
@@ -360,26 +360,36 @@ for (const adapterId of MSE_ADAPTERS) {
 }
 
 // ===========================================================================
-// Storage-mode matrix — chunked / segmented / sparse across adapters
+// Storage-shape matrix — whole / chunk across adapters
 //
-// `chunked` + `segmented` work on every adapter (segmented read-modify-writes
-// when the adapter lacks random access). `sparse` needs a random-access
-// `writeAt()` adapter (OPFS, Memory); on IndexedDB / Cache API it gracefully
-// degrades to `chunked` (no throw). We assert the *effective* mode + the
-// persisted manifest mode + byte-level data integrity for each combination.
+// Callers ask for a *shape* — one whole video or a chunked one — and the store
+// picks the physical layout that shape needs from what the adapter can do:
+//
+//   whole + random access (OPFS, Memory) → sparse    (one growable file)
+//   chunk + random access                → segmented (fixed-size blobs)
+//   either, without random access        → chunked   (a blob per written range)
+//
+// So "whole" is the only request that can be refused, and it degrades rather
+// than throwing. We assert the shape the handle reports, the physical mode the
+// manifest records, and byte-level integrity for each combination.
 // ===========================================================================
-const STORAGE_MODES = ["chunked", "segmented", "sparse"] as const;
-/** Adapters with random-access writeAt() — sparse stays sparse on these. */
+const STORAGE_SHAPES = ["whole", "chunk"] as const;
+/** Adapters with random-access writeAt() — "whole" survives only on these. */
 const RANDOM_ACCESS = new Set(["opfs", "memory"]);
 
 for (const adapterId of MSE_ADAPTERS) {
-  for (const requested of STORAGE_MODES) {
-    const expected =
-      requested === "sparse" && !RANDOM_ACCESS.has(adapterId) ? "chunked" : requested;
-    const fellBack = expected !== requested;
+  for (const requested of STORAGE_SHAPES) {
+    const randomAccess = RANDOM_ACCESS.has(adapterId);
+    const expectedShape = requested === "whole" && !randomAccess ? "chunk" : requested;
+    const expectedPhysical = !randomAccess
+      ? "chunked"
+      : requested === "whole"
+        ? "sparse"
+        : "segmented";
+    const fellBack = expectedShape !== requested;
 
-    test.describe(`storage mode ${requested} — ${adapterId}`, () => {
-      test(`[${adapterId}] ${requested} → effective ${expected}${
+    test.describe(`storage shape ${requested} — ${adapterId}`, () => {
+      test(`[${adapterId}] ${requested} → effective ${expectedShape} (${expectedPhysical})${
         fellBack ? " (fallback)" : ""
       }, data integrity holds`, async ({ page }) => {
         await setupPage(page, { withSW: false });
@@ -390,16 +400,17 @@ for (const adapterId of MSE_ADAPTERS) {
           adapterId,
           scope: `mode-${requested}`,
           videoStorageMode: requested,
-          // Small segments so a 128 KB file spans several segmented blobs.
-          segmentSize: 16 * 1024,
+          // Small chunks so a 128 KB file spans several segmented blobs.
+          chunkSizeBytes: 16 * 1024,
           prefetchBytes: 40 * 1024,
         });
 
-        // The handle reports the *resolved* write mode.
-        expect(storageMode).toBe(expected);
+        // The handle reports the *resolved* shape.
+        expect(storageMode).toBe(expectedShape);
         expect(totalSize).toBe(VIDEO_SIZE);
-        // The persisted manifest is self-describing and matches.
-        expect(await manifestMode(page)).toBe(expected);
+        // The persisted manifest is self-describing and records the physical
+        // layout that shape resolved to.
+        expect(await manifestMode(page)).toBe(expectedPhysical);
 
         // Bytes round-trip regardless of physical shape.
         const head = await readBack(page, 0, 256);
