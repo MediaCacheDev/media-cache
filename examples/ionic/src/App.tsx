@@ -89,14 +89,23 @@ function buildCacheConfig(): CacheConfig {
 
 export default function App() {
   const [cacheId, setCacheId] = useState<string | null>(null);
+  const [initError, setInitError] = useState<string | null>(null);
   const cacheConfig = useMemo(() => buildCacheConfig(), []);
 
   useEffect(() => {
     let id: string | null = null;
-    MediaCache.create({ config: cacheConfig }).then((result) => {
-      id = result.cacheId;
-      setCacheId(id);
-    });
+    MediaCache.create({ config: cacheConfig })
+      .then((result) => {
+        id = result.cacheId;
+        setCacheId(id);
+      })
+      // Render the failure instead of swallowing it. Without this a rejected
+      // create() leaves the spinner below on screen forever, and every Maestro
+      // flow fails on `"Test Runner" is visible` with no hint as to why — which
+      // is indistinguishable from a WebView that never loaded at all.
+      .catch((err: unknown) => {
+        setInitError(err instanceof Error ? err.message : String(err));
+      });
     return () => {
       if (id) MediaCache.destroy({ cacheId: id }).catch(() => {});
     };
@@ -129,6 +138,16 @@ export default function App() {
     }
     return () => { cancelled = true; sub?.remove(); };
   }, []);
+
+  if (initError) {
+    return (
+      <IonApp>
+        <div data-testid="init-error" style={{ padding: 16, fontFamily: 'monospace' }}>
+          CACHE INIT FAILED: {initError}
+        </div>
+      </IonApp>
+    );
+  }
 
   if (!cacheId) {
     return (

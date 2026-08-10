@@ -23,6 +23,26 @@ final testUrlA = '$_testServerBase/image/a';
 final testUrlB = '$_testServerBase/image/b';
 final testUrlC = '$_testServerBase/image/c';
 
+/// Poll [condition] until it holds, failing with [because] if it never does.
+///
+/// For state that settles on the platform side rather than when a Dart future
+/// completes. A fixed `Future.delayed` is a guess at how slow the slowest
+/// machine is, and a CI emulator with two shared cores is slower than that
+/// guess — so wait for the condition and let the timeout be the only deadline.
+Future<void> _waitUntil(
+  Future<bool> Function() condition, {
+  required String because,
+  Duration timeout = const Duration(seconds: 10),
+  Duration interval = const Duration(milliseconds: 50),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(deadline)) {
+    if (await condition()) return;
+    await Future<void>.delayed(interval);
+  }
+  fail('timed out after ${timeout.inSeconds}s: $because');
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -320,25 +340,45 @@ void main() {
     testWidgets('cancelAllDownloads drains the download queue',
         (tester) async {
       await cache.clear();
-      // Fire-and-forget a handful of downloads to prime the queue. We don't
-      // await them — the point is to observe activeDownloads == 0 after cancel.
       // Cancelling in-flight gets rejects them with MediaCacheException
-      // (GET_FAILED: Cancelled) under the response-or-throw contract, so we
-      // must swallow those expected rejections or they surface as unhandled
-      // async errors and fail the test.
-      void ignoreCancel(Future<Object?> f) {
-        f.catchError((Object _) => null);
-      }
+      // (GET_FAILED: Cancelled) under the response-or-throw contract, so the
+      // rejections have to be swallowed or they surface as unhandled async
+      // errors and fail the test. We keep the futures, though — see below.
+      Future<void> settled(Future<Object?> f) => f.then<void>(
+            (_) {},
+            onError: (Object _) {},
+          );
 
-      ignoreCancel(cache.get('$_testServerBase/image/a'));
-      ignoreCancel(cache.get('$_testServerBase/image/b'));
-      ignoreCancel(cache.get('$_testServerBase/image/c'));
+      final gets = [
+        settled(cache.get('$_testServerBase/image/a')),
+        settled(cache.get('$_testServerBase/image/b')),
+        settled(cache.get('$_testServerBase/image/c')),
+      ];
+
+      // Wait for at least one download to exist before cancelling, so the
+      // cancel has something to act on. MethodChannel messages arrive in order,
+      // but the plugin's `get` handler registers its download asynchronously —
+      // so "fire three gets, then cancel" does not imply the cancel sees three
+      // downloads. On a two-core CI emulator it saw one, and this failed with
+      // `Actual: <2>`.
+      await _waitUntil(() async {
+        final s = await cache.stats();
+        return s.activeDownloads + s.queuedDownloads > 0;
+      }, because: 'no download ever registered to cancel');
 
       await cache.cancelAllDownloads();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      final s = await cache.stats();
-      expect(s.activeDownloads, 0);
-      expect(s.queuedDownloads, 0);
+
+      // Once every get has settled, nothing can register a further download:
+      // the ones the cancel caught rejected, and any that beat it ran to
+      // completion. Without this, a get still in flight on the platform side
+      // starts a download *after* the cancel and the queue is legitimately
+      // non-empty.
+      await Future.wait(gets);
+
+      await _waitUntil(() async {
+        final s = await cache.stats();
+        return s.activeDownloads == 0 && s.queuedDownloads == 0;
+      }, because: 'queue never drained after cancelAllDownloads');
     });
   });
 

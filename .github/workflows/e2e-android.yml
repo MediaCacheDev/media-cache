@@ -187,7 +187,20 @@ jobs:
           avd-name: ${{ inputs.avd-name }}
           emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot
           disable-animations: true
-          script: make e2e-${{ matrix.suite }}-android
+          # Capture from the device *here*, inside the action's script: it kills
+          # the emulator the moment this returns, so the `Collect logs` step
+          # below has nothing left to ask. Without this, every Ionic flow failing
+          # on `"Test Runner" is visible` gave no way to tell a blank WebView
+          # from a stuck spinner from a crash dialog.
+          script: |
+            make e2e-${{ matrix.suite }}-android || status=$?
+            if [ -n "${status:-}" ]; then
+              mkdir -p ci-failure
+              adb logcat -d > ci-failure/logcat.txt 2>&1 || true
+              adb exec-out screencap -p > ci-failure/screen.png 2>/dev/null || true
+              cp -r "$HOME/.maestro/tests" ci-failure/maestro 2>/dev/null || true
+              exit "$status"
+            fi
 
       - name: Collect logs
         if: ${{ failure() }}
@@ -195,9 +208,11 @@ jobs:
         with:
           name: android-${{ matrix.suite }}-logs
           path: |
+            ci-failure/
             emulator.log
             test-server/server.log
             .build-logs/
             examples/rn/artifacts/
+            examples/ionic/maestro-output/
             android/media-cache/build/reports/
           if-no-files-found: ignore
