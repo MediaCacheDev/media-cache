@@ -1,3 +1,6 @@
+// @vitest-environment jsdom
+//
+// Vue bindings are web bindings; `src` only has a meaningful value on the web.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createTestCache, createMockNetwork } from "../../testing.js";
 import {

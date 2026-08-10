@@ -236,7 +236,7 @@ export class MediaCacheService {
 
       // Auto-fetch on first subscribe — `store.resolve()` dedupes
       // concurrent in-flight requests by key.
-      if (!(current?.complete && current.src)) {
+      if (!(current?.complete && current.src !== null)) {
         const dl = this._store.getDownload(key);
         if (dl?.status !== "downloading" && dl?.status !== "pending") {
           this._store.resolve(urlOrKey, options);

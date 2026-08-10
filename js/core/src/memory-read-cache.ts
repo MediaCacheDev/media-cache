@@ -109,7 +109,7 @@ export function createMemoryReadCacheAdapter(
     return RANGE_KEY_PATTERN.test(key);
   }
 
-  return {
+  const adapter: StorageAdapter = {
     async read(key: string): Promise<ArrayBuffer | null> {
       if (!isRangeKey(key)) {
         const cached = memCache.read(key);
@@ -146,4 +146,33 @@ export function createMemoryReadCacheAdapter(
       return inner.getTotalSize();
     },
   };
+
+  // Forward every optional capability the inner adapter has. Omitting these
+  // does not merely lose a fast path — capability detection is how the core
+  // decides what a backend can do, so a dropped `writeAt` silently downgrades
+  // sparse video storage and a dropped `createIndexAdapter` silently returns
+  // the index to the blob tier, rewriting the whole thing on every flush.
+  // Turning on a read cache must not change what the storage is capable of.
+  if (inner.writeAt) adapter.writeAt = (k, offset, data) => inner.writeAt!(k, offset, data);
+  if (inner.readAt) adapter.readAt = (k, offset, length) => inner.readAt!(k, offset, length);
+  if (inner.writeFromPath) {
+    adapter.writeFromPath = (k, srcPath, options) => inner.writeFromPath!(k, srcPath, options);
+  }
+  if (inner.downloadToStorage) {
+    adapter.downloadToStorage = (k, url, init) => inner.downloadToStorage!(k, url, init);
+  }
+  if (inner.move) {
+    adapter.move = async (srcKey, destKey) => {
+      await inner.move!(srcKey, destKey);
+      // The bytes now answer to a different key; a stale hit under the old one
+      // would outlive the file.
+      memCache.delete(srcKey);
+      memCache.delete(destKey);
+    };
+  }
+  if (inner.getFilePath) adapter.getFilePath = (k) => inner.getFilePath!(k);
+  if (inner.createIndexAdapter) adapter.createIndexAdapter = () => inner.createIndexAdapter!();
+  if (inner.readContentType) adapter.readContentType = (k) => inner.readContentType!(k);
+
+  return adapter;
 }

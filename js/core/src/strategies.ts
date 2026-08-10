@@ -26,6 +26,7 @@ import {
   isAbortError,
 } from "./errors.js";
 import { ttlIsSet } from "./ttl.js";
+import { objectUrlFor, resolveWholeEntrySrc } from "./src-resolution.js";
 
 /**
  * Build the `init.onProgress` callback wired into the fetcher when at
@@ -329,7 +330,7 @@ async function cacheFirst(
       ctx.metadata.set(key, entry);
       emitHit(ctx, key, url, data.byteLength, cacheLatency);
       const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
-      return buildResult(key, entry, "cached", true, ctx.storage, out);
+      return await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out);
     }
     // Lazy self-heal (design §9.7): a fresh whole-file entry whose blob has
     // vanished is a dead row — drop it instead of keeping it so the index stays
@@ -406,7 +407,7 @@ async function staleWhileRevalidate(
         ctx.metadata.set(key, entry);
         emitHit(ctx, key, url, data.byteLength, cacheLatency);
         const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
-        return { result: buildResult(key, entry, "cached", true, ctx.storage, out) };
+        return { result: await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out) };
       }
 
       // Determine if we're within the SWR window
@@ -436,7 +437,7 @@ async function staleWhileRevalidate(
 
         const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
         return {
-          result: buildResult(key, entry, "cached", true, ctx.storage, out),
+          result: await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out),
           revalidationPromise,
         };
       }
@@ -482,7 +483,7 @@ async function cacheOnly(
       ctx.metadata.set(key, entry);
       emitHit(ctx, key, url, data.byteLength, cacheLatency);
       const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
-      return buildResult(key, entry, "cached", true, ctx.storage, out);
+      return await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out);
     }
   }
 
@@ -615,7 +616,7 @@ async function networkOnly(
     return cachedRead;
   }
 
-  return {
+  const media: CachedMedia = {
     src: url,
     status: "downloaded",
     metadata: {
@@ -631,7 +632,14 @@ async function networkOnly(
     data: () => readOnce(),
     text: () => readOnce().then((buf) => new TextDecoder().decode(buf)),
     json: <T = unknown>() => readOnce().then((buf) => JSON.parse(new TextDecoder().decode(buf)) as T),
+    objectUrl: () =>
+      objectUrlFor(
+        media,
+        readOnce,
+        response.headers.get("Content-Type") ?? "application/octet-stream",
+      ),
   };
+  return media;
 }
 
 // ─── Shared Helpers ─────────────────────────────────────────────
@@ -911,7 +919,7 @@ async function doFetchAndStoreLeader(
     // observable identically across cores.
     ctx.emitter.emit({ type: "entryRevalidated", timestamp: Date.now(), key, url });
 
-    return buildResult(key, existingEntry, "revalidated", true, ctx.storage);
+    return await buildResult(key, existingEntry, "revalidated", true, ctx.storage, ctx.log);
   }
 
   if (!response.ok) {
@@ -1031,17 +1039,18 @@ async function doFetchAndStoreLeader(
     url,
   });
 
-  return buildResult(key, entry, "downloaded", false, ctx.storage, finalData ?? undefined);
+  return await buildResult(key, entry, "downloaded", false, ctx.storage, ctx.log, finalData ?? undefined);
 }
 
-function buildResult(
+async function buildResult(
   key: string,
   metadata: CacheEntry,
   status: CachedMedia["status"],
   fromCache: boolean,
   storage: StorageAdapter,
+  log: Log,
   preloadedData?: ArrayBuffer,
-): CachedMedia {
+): Promise<CachedMedia> {
   let cachedRead: Promise<ArrayBuffer> | null =
     preloadedData ? Promise.resolve(preloadedData) : null;
 
@@ -1055,15 +1064,23 @@ function buildResult(
     return cachedRead;
   }
 
-  return {
-    src: key,
+  // On the web the key is the honest placeholder rather than the final answer:
+  // blobbing here would force an eager read of every entry on every `get()`,
+  // so the handle path does it lazily instead (see `download-handle.ts`).
+  const src = await resolveWholeEntrySrc({ storage, key, webFallback: key, log });
+
+  const media: CachedMedia = {
+    src,
     status,
     metadata,
     fromCache,
     data: () => readOnce(),
     text: () => readOnce().then((buf) => new TextDecoder().decode(buf)),
     json: <T = unknown>() => readOnce().then((buf) => JSON.parse(new TextDecoder().decode(buf)) as T),
+    objectUrl: () =>
+      objectUrlFor(media, readOnce, metadata.contentType ?? "application/octet-stream"),
   };
+  return media;
 }
 
 function isExpired(entry: CacheEntry): boolean {
@@ -1143,7 +1160,7 @@ async function tryServeStaleOnError(
   });
   emitHit(ctx, key, url, data.byteLength, cacheLatency);
   const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
-  return buildResult(key, entry, "cached", true, ctx.storage, out);
+  return await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out);
 }
 
 /**

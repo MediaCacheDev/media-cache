@@ -447,7 +447,9 @@ export class JsBackend implements MediaCacheBackend {
   }
 
   async destroy(): Promise<void> {
-    this._cache.destroy();
+    // Awaited, so this promise means what a caller assumes: the final index
+    // flush has landed, not merely that teardown was started.
+    await this._cache.destroy();
   }
 }
 

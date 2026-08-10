@@ -22,7 +22,7 @@ export const NAMESPACE_SEPARATOR = "::";
 /**
  * Wrap a {@link StorageAdapter} so every key is transparently namespaced with
  * `${ns}::`. Optional capabilities (`writeAt`, `readAt`, `writeFromPath`,
- * `downloadToStorage`, `move`) are forwarded only when the inner adapter
+ * `downloadToStorage`, `move`, `getFilePath`) are forwarded only when the inner adapter
  * implements them, so capability detection (e.g. `sparse` needs `writeAt`)
  * still works through the wrapper.
  */
@@ -73,6 +73,12 @@ export function createNamespacedStorageAdapter(inner: StorageAdapter, ns: string
   }
   if (inner.move) {
     adapter.move = (srcKey, destKey) => inner.move!(p(srcKey), p(destKey));
+  }
+  if (inner.getFilePath) {
+    adapter.getFilePath = (key) => inner.getFilePath!(p(key));
+  }
+  if (inner.readContentType) {
+    adapter.readContentType = (key) => inner.readContentType!(p(key));
   }
 
   return adapter;

@@ -107,7 +107,7 @@ export function useCachedEntry(
   const maybeResolve = (): void => {
     if (!urlOrKey) return;
     const e = state.value;
-    if (e?.complete && e.src) return;
+    if (e?.complete && e.src !== null) return;
     const dl = store.getDownload(explicitKey);
     if (dl?.status === "downloading" || dl?.status === "pending") return;
     store.resolve(urlOrKey, options);

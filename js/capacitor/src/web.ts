@@ -432,7 +432,9 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       }
       this.blobSrcs.delete(options.cacheId);
     }
-    if (cache.destroy) cache.destroy();
+    // Awaited so this plugin call resolves after the final index flush, not
+    // merely after teardown was kicked off.
+    if (cache.destroy) await cache.destroy();
     this.caches.delete(options.cacheId);
     this.cacheStorages.delete(options.cacheId);
     await this.unregisterSW(this.logs.get(options.cacheId) ?? silentLog);
@@ -474,9 +476,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const result = await handle;
     if (result == null) return null;
     // In non-SW mode the JS core materialises the cached bytes into a blob
-    // URL on `handle.src` (the entry's own `src` is the cache key). Prefer
-    // it for the wire result — it's the value an `<img>`/`<video>` can
-    // consume directly — and track it so `release()` / `destroy()` can
+    // URL on `handle.src`, while the entry's own `src` is whatever the storage
+    // could name it (the cache key on the web, a `file://` URI when
+    // file-backed). Prefer the handle's — it's the value an `<img>`/`<video>`
+    // can consume directly — and track it so `release()` / `destroy()` can
     // revoke it (the handle itself never crosses the bridge).
     const handleSrc = handle.src;
     const unstampedHandleSrc =

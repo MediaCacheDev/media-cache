@@ -50,7 +50,12 @@ export {
   StorageError,
 } from "./errors.js";
 export type { IndexAdapter, IndexCapabilities, IndexQueryDescriptor, IndexEvictionFilters } from "./index-storage.js";
-export { MemoryIndexAdapter, StorageBackedIndexAdapter, BLOB_ONLY_CAPABILITIES } from "./index-storage.js";
+export {
+  MemoryIndexAdapter,
+  GranularMemoryIndexAdapter,
+  StorageBackedIndexAdapter,
+  BLOB_ONLY_CAPABILITIES,
+} from "./index-storage.js";
 export { MemoryStorageAdapter } from "./storage/memory-storage.js";
 export { CacheEventEmitter } from "./event-emitter.js";
 export { resolveCacheKey, normalizeUrl, resolveFilename } from "./cache-key.js";

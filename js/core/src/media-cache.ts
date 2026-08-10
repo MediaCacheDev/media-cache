@@ -52,6 +52,7 @@ import { resolveCacheKey } from "./cache-key.js";
 import { attachLog, createLog, logBusEvents, LOG_LEVELS, type Log, type LogLevel } from "./logging/index.js";
 import { asError, ConfigError, createAbortError } from "./errors.js";
 import { MemoryReadCache, createMemoryReadCacheAdapter } from "./memory-read-cache.js";
+import { blobSrcForWindow } from "./src-resolution.js";
 import {
   createNamespacedStorageAdapter,
   createNamespacedIndexAdapter,
@@ -190,6 +191,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   let config: MediaCacheConfig & { storage: StorageAdapter } = { ...configIn, storage: storageInitial };
 
   const createdAt = Date.now();
+  /** Set by the first `destroy()`; later calls return it rather than re-running. */
+  let destroyPromise: Promise<void> | null = null;
+  /** The un-awaited startup reconciliation pass, if one was scheduled. */
+  let startupSync: Promise<void> | null = null;
   const log = createLog({
     sink: config.logger,
     level: config.logLevel,
@@ -954,7 +959,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       if (swControlled && url) {
         src = instanceTag ? appendInstanceTag(url, instanceTag) : url;
       } else {
-        src = URL.createObjectURL(new Blob([bytes], { type: contentType }));
+        src = blobSrcForWindow(bytes, contentType, "a ranged read");
       }
 
       const media: CachedMedia = {
@@ -971,6 +976,9 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         async json<T = unknown>() {
           return JSON.parse(new TextDecoder().decode(bytes)) as T;
         },
+        // A window already has a blob URL as its `src`; hand back that one
+        // rather than minting a second over the same bytes.
+        objectUrl: async () => src,
       };
       return media;
     })();
@@ -1180,7 +1188,9 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       if (swControlled && url) {
         src = instanceTag ? appendInstanceTag(url, instanceTag) : url;
       } else {
-        src = URL.createObjectURL(new Blob([manifestBytes], { type: contentType }));
+        // A manifest is a member: an (offset, len) window into the parent's
+        // synthetic space, not a standalone file. Same shape as a ranged read.
+        src = blobSrcForWindow(manifestBytes, contentType, "a manifest");
       }
 
       emitter.emit({
@@ -1206,6 +1216,8 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         async json<T = unknown>() {
           return JSON.parse(manifestText) as T;
         },
+        // Already a blob URL over the manifest window (see `src` above).
+        objectUrl: async () => src,
       };
       return media;
     })();
@@ -1676,14 +1688,46 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     return emitter.once<T>(type, options);
   }
 
-  function destroy(): void {
+  /**
+   * Tear down the cache. Detachment is synchronous — timers are cancelled and
+   * listeners dropped before this returns, so nothing fires afterwards — while
+   * the returned promise settles once the final writes have landed.
+   *
+   * Awaiting is optional and old fire-and-forget calls keep working, so the
+   * promise never rejects: a failed flush is logged rather than thrown, since
+   * an unhandled rejection from an un-awaited `destroy()` would be a worse
+   * outcome than the flush already being lost. Await it when what happens next
+   * touches the same storage — removing the cache directory, most obviously,
+   * which otherwise races the last write.
+   */
+  function destroy(): Promise<void> {
+    if (destroyPromise) return destroyPromise;
+
     eviction.stop();
     busLog.detach();
     emitter.removeAllListeners();
-    // Lifecycle flush (design §9.6): write back any coalesced index changes.
-    void metadata.dispose();
     unregisterNamespace();
-    log.info("lifecycle.destroyed", { durationMs: Date.now() - createdAt });
+
+    destroyPromise = (async () => {
+      try {
+        // Startup reconciliation and sweeps first: either can still be writing,
+        // and flushing before they settle would persist a state that is already
+        // stale — or worse, let a delete land after the final flush.
+        await startupSync;
+        await eviction.drain();
+        // Lifecycle flush (design §9.6): write back any coalesced index changes.
+        await metadata.dispose();
+      } catch (err) {
+        log.error("storage.write_failed", {
+          reason: "destroy-flush",
+          error: asError(err),
+          message: "the final index flush failed; recent metadata changes are lost",
+        });
+      }
+      log.info("lifecycle.destroyed", { durationMs: Date.now() - createdAt });
+    })();
+
+    return destroyPromise;
   }
 
   function getMetadataSync(url: string): import("./types.js").CacheEntry | null {
@@ -1907,20 +1951,24 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   // Wrap destroy to clear sync timer
   const originalDestroy = destroy;
-  function destroyWithSync(): void {
+  function destroyWithSync(): Promise<void> {
     if (syncTimer) {
       clearInterval(syncTimer);
       syncTimer = null;
     }
-    originalDestroy();
+    return originalDestroy();
   }
 
   // Reconcile once per launch unless told not to. Deliberately not awaited:
   // create() must not wait on a pass whose size is the host's index, and nothing
   // a caller does next depends on it having finished.
   if (syncConfig.onStartup !== false) {
-    ensureInitialized()
+    // Held so `destroy()` can wait for it: a pass still running writes to the
+    // index and may delete orphans, which is the last thing that should be
+    // happening while a caller believes the cache is torn down.
+    startupSync = ensureInitialized()
       .then(() => sync(undefined, true))
+      .then(() => {})
       .catch((err: unknown) => {
         log.warn("index.sync_failed", { reason: "on-startup", error: asError(err) });
       });

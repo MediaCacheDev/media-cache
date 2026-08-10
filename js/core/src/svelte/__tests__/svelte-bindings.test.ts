@@ -1,3 +1,7 @@
+// @vitest-environment jsdom
+//
+// Svelte bindings are web bindings: `src` is only a blob URL on the web, so
+// testing them under Node exercised a code path real users never hit.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createTestCache, createMockNetwork } from "../../testing.js";
 import {
@@ -61,8 +65,10 @@ describe("Svelte bindings", () => {
       let n = 0;
       const createSpy = vi.fn(() => `blob:nodedata:svelte-unsub-${++n}`);
       const revokeSpy = vi.fn();
-      (URL as any).createObjectURL = createSpy;
-      (URL as any).revokeObjectURL = revokeSpy;
+      vi.stubGlobal("URL", Object.assign(Object.create(URL), URL, {
+        createObjectURL: createSpy,
+        revokeObjectURL: revokeSpy,
+      }));
       try {
         const store = createCachedMediaStore(cache, "https://cdn.example.com/photo.jpg");
         const states: Array<{ status: string; src: string | null }> = [];
@@ -78,8 +84,10 @@ describe("Svelte bindings", () => {
         unsub();
         expect(revokeSpy.mock.calls.flat()).toContain(blobUrl);
       } finally {
-        delete (URL as any).createObjectURL;
-        delete (URL as any).revokeObjectURL;
+        // Restore rather than `delete`: on Node `createObjectURL` is an own
+        // property of `URL`, so deleting it strips the native implementation
+        // for every later test in the file.
+        vi.unstubAllGlobals();
       }
     });
 

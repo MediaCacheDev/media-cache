@@ -113,18 +113,32 @@ describe("MediaCacheWeb — real integration", () => {
     let counter = 0;
 
     beforeEach(() => {
-      // Node has no createObjectURL — install one so the JS core's non-SW
-      // blob path runs and the plugin's tracking kicks in.
+      // Spy on the blob lifecycle so the plugin's tracking can be observed.
+      // (Node *does* have `createObjectURL` — an earlier comment here claimed
+      // otherwise, and `delete`ing it in teardown stripped the native
+      // implementation for every later test in this file.)
       counter = 0;
       createSpy = vi.fn(() => `blob:nodedata:cap-${++counter}`);
       revokeSpy = vi.fn();
-      (URL as any).createObjectURL = createSpy;
-      (URL as any).revokeObjectURL = revokeSpy;
+      vi.stubGlobal("URL", Object.assign(Object.create(URL), URL, {
+        createObjectURL: createSpy,
+        revokeObjectURL: revokeSpy,
+      }));
+      // The blob path is web-only, and the core now gates on the runtime
+      // rather than on whether `createObjectURL` happens to exist — which it
+      // does on Node, and which is how `src` stayed wrong off the web. This
+      // file cannot switch to the jsdom environment — the browser resolve
+      // conditions break the `media-cache/web` dynamic import — so it declares
+      // the web with the one global the gate actually reads.
+      vi.stubGlobal("document", {
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        visibilityState: "visible",
+      });
     });
 
     afterEach(() => {
-      delete (URL as any).createObjectURL;
-      delete (URL as any).revokeObjectURL;
+      vi.unstubAllGlobals();
     });
 
     it("get() returns the blob src and release() revokes it", async () => {

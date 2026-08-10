@@ -124,6 +124,86 @@ export class MemoryIndexAdapter implements IndexAdapter {
   }
 }
 
+/**
+ * Granular in-memory index adapter — what {@link MemoryStorageAdapter} hands
+ * back from `createIndexAdapter()`, and therefore the default index wherever no
+ * persistent backend is configured (Node, tests, any runtime without the Cache
+ * API).
+ *
+ * Distinct from {@link MemoryIndexAdapter}, which is blob-tier: that one is
+ * still the right choice when you *want* to exercise the blob path. The point
+ * of this one is that a blob-tier index over memory storage re-serialises the
+ * entire index to a JSON string on every flush — an O(entries) cost per touched
+ * entry, paid to produce a string that no one will ever read back, because a
+ * memory cache has no next process to load it.
+ */
+export class GranularMemoryIndexAdapter implements IndexAdapter {
+  readonly capabilities: IndexCapabilities = {
+    granularEntries: true,
+    granularChunks: true,
+    query: false,
+    append: false,
+    atomic: false,
+  };
+
+  private blobs = new Map<string, string>();
+  private entries = new Map<string, CacheEntry>();
+  private chunks = new Map<string, Map<string, ChunkMeta>>();
+
+  async getBlob(key: string): Promise<string | null> {
+    return this.blobs.get(key) ?? null;
+  }
+
+  async setBlob(key: string, value: string): Promise<void> {
+    this.blobs.set(key, value);
+  }
+
+  async deleteBlob(key: string): Promise<void> {
+    this.blobs.delete(key);
+  }
+
+  async getEntry(key: string): Promise<CacheEntry | null> {
+    const entry = this.entries.get(key);
+    // Copy on the way out: the core mutates entries in place, and a shared
+    // reference would let it edit "persisted" state without a write.
+    return entry ? { ...entry } : null;
+  }
+
+  async putEntry(entry: CacheEntry): Promise<void> {
+    this.entries.set(entry.key, { ...entry });
+  }
+
+  async deleteEntry(key: string): Promise<void> {
+    this.entries.delete(key);
+  }
+
+  async *iterate(): AsyncIterable<CacheEntry> {
+    for (const entry of [...this.entries.values()]) yield { ...entry };
+  }
+
+  async putChunk(parentKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
+    let table = this.chunks.get(parentKey);
+    if (!table) {
+      table = new Map();
+      this.chunks.set(parentKey, table);
+    }
+    table.set(chunkId, { ...meta });
+  }
+
+  async deleteChunk(parentKey: string, chunkId: string): Promise<void> {
+    const table = this.chunks.get(parentKey);
+    if (!table) return;
+    table.delete(chunkId);
+    if (table.size === 0) this.chunks.delete(parentKey);
+  }
+
+  async getChunks(parentKey: string): Promise<Record<string, ChunkMeta>> {
+    const table = this.chunks.get(parentKey);
+    if (!table) return {};
+    return Object.fromEntries([...table].map(([id, meta]) => [id, { ...meta }]));
+  }
+}
+
 /** Minimal binary surface the blob-tier wrapper needs from a StorageAdapter. */
 interface BlobBackingStore {
   read(key: string): Promise<ArrayBuffer | null>;

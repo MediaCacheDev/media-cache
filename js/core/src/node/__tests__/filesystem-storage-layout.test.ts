@@ -9,6 +9,9 @@ import { FilesystemStorageAdapter } from "../filesystem-storage.js";
 // dispatcher (mirror/flat/hashed) can't quietly slip past the
 // path-derivation unit tests in `cache-key.test.ts`.
 
+/** Drop the `.meta` key/content-type sidecars — these tests are about payload paths. */
+const payloadsOnly = (names: string[]) => names.filter((n) => !n.endsWith(".meta")).sort();
+
 describe("FilesystemStorageAdapter — layout=mirror (default)", () => {
   let dir: string;
   let storage: FilesystemStorageAdapter;
@@ -39,7 +42,7 @@ describe("FilesystemStorageAdapter — layout=mirror (default)", () => {
     // cache root naturally groups by URL hierarchy.
     const teamDir = join(dir, "cdn.com", "team");
     const entries = await readdir(teamDir);
-    expect(entries.sort()).toEqual(["img1.png", "img2.png"]);
+    expect(payloadsOnly(entries)).toEqual(["img1.png", "img2.png"]);
   });
 
   it("read/write/delete round-trips for the same key", async () => {
@@ -107,7 +110,7 @@ describe("FilesystemStorageAdapter — layout=hashed", () => {
     expect(entries[0]).toMatch(/^[0-9a-f]{16}$/);
 
     const inner = await readdir(join(dir, entries[0]));
-    expect(inner).toEqual(["img.png"]);
+    expect(payloadsOnly(inner)).toEqual(["img.png"]);
   });
 
   it("isolates two distinct keys into different hashed dirs", async () => {

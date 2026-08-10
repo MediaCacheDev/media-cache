@@ -653,7 +653,13 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     const existing = entriesMap[key];
     const inflight = inFlightResolves.get(key);
     if (inflight) return null;
-    if (existing?.complete && existing.src) {
+    // `src !== null`, not `src` — the two falsy values mean opposite things.
+    // `null` is "never resolved", which is how startup hydration seeds every
+    // entry `cache.list()` reports, and those still need a resolve to get a
+    // URL. `""` is a *completed* resolve that had no URL to offer, which is the
+    // honest answer for memory storage off the web; treating it as unresolved
+    // re-fetches something already cached on every call.
+    if (existing?.complete && existing.src !== null) {
       // Mirror the signed-URL refresh logic that lives in `cache.get()` —
       // if the URL is still valid we can serve from cache without going to
       // the network.

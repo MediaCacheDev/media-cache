@@ -48,6 +48,7 @@ export type LogEventName =
   | "revalidate.failed"
   | "storage.write_failed"
   | "storage.read_failed"
+  | "storage.src_unavailable"
   | "storage.delete_failed"
   | "storage.corrupt"
   | "storage.pressure"
@@ -158,6 +159,8 @@ export const LogEvent = {
   storageWriteFailed: "storage.write_failed",
   /** A read failed for an entry the index believed present. */
   storageReadFailed: "storage.read_failed",
+  /** No `src` could be produced: storage is not file-backed and this is not the web, so the bytes have no nameable location. `.data()` still works. */
+  storageSrcUnavailable: "storage.src_unavailable",
   /** Bytes that were supposed to be removed are still there. The index has already forgotten them, so nothing will ever try again — the space stays used and the cache runs above its budget. Emitted at warn because it accumulates silently. */
   storageDeleteFailed: "storage.delete_failed",
   /** An on-disk structure could not be parsed and was reset or skipped. */
@@ -291,6 +294,7 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "revalidate.failed": "warn",
   "storage.write_failed": "error",
   "storage.read_failed": "warn",
+  "storage.src_unavailable": "warn",
   "storage.delete_failed": "warn",
   "storage.corrupt": "warn",
   "storage.pressure": "warn",

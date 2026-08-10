@@ -1,3 +1,9 @@
+// @vitest-environment jsdom
+//
+// Blob URLs are a web behaviour, so the handle's blob lifecycle has to be
+// exercised in a web environment. These tests used to pass under Node only
+// because Node happens to have `URL.createObjectURL` — the same coincidence
+// that let `src` be wrong off the web for so long.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createDownloadHandle } from "../download-handle.js";
 import { CacheEventEmitter } from "../event-emitter.js";
@@ -39,6 +45,7 @@ function makeCacheEntry(overrides: Partial<CachedMedia> = {}): CachedMedia {
     data: () => Promise.resolve(buf),
     text: () => Promise.resolve(new TextDecoder().decode(buf)),
     json: () => Promise.resolve(JSON.parse(new TextDecoder().decode(buf))),
+    objectUrl: () => Promise.resolve(URL.createObjectURL(new Blob([buf]))),
     ...overrides,
   };
 }

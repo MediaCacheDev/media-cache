@@ -545,6 +545,7 @@ describe("createMediaCache", () => {
         data: async () => new ArrayBuffer(0),
         text: async () => "",
         json: async <T = unknown>() => ({} as T),
+        objectUrl: async () => "fallback://a.jpg",
       };
       const plugin = {
         name: "test-recover-plugin",
@@ -1690,7 +1691,10 @@ describe("createMediaCache", () => {
 
       await c.get("https://cdn.example.com/quiet.jpg");
 
-      expect(logger.records).toHaveLength(0);
+      // One legitimate warning: memory storage off the web cannot produce a
+      // `src`, and an empty one without an explanation is worse than a record.
+      // It fires once per adapter, so it is not per-request noise.
+      expect(logger.records.map((r) => r.event)).toEqual(["storage.src_unavailable"]);
       c.destroy();
     });
 

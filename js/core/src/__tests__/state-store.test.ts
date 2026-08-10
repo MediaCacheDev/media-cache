@@ -324,7 +324,10 @@ describe("createCacheStore", () => {
 
     const entry = store.getSnapshot().entries[url];
     expect(entry).toBeDefined();
-    expect(entry.src).toBeTruthy();
+    // `complete` is the resolution signal. `src` is empty here because memory
+    // storage off the web has no URL for its bytes — it used to be the origin
+    // URL, which made this assertion pass while `src` pointed at the network.
+    expect(entry.src).toBe("");
     expect(entry.complete).toBe(true);
     expect(entry.error).toBeNull();
   });
@@ -351,7 +354,7 @@ describe("createCacheStore", () => {
     await new Promise((r) => setTimeout(r, 50));
 
     expect(store.getSnapshot().entries[url].complete).toBe(true);
-    expect(store.getSnapshot().entries[url].src).toBeTruthy();
+    expect(store.getSnapshot().entries[url].src).toBe("");
 
     const getSpy = vi.spyOn(cache, "get");
     store.resolve(url);
@@ -362,6 +365,33 @@ describe("createCacheStore", () => {
     );
     expect(getCalls.length).toBe(0);
     getSpy.mockRestore();
+  });
+
+  it("resolve() still fetches an entry hydrated from list() but never resolved", async () => {
+    // The counterpart to the test above, and the reason the guard tests
+    // `src !== null` rather than truthiness. Startup hydration projects
+    // everything `cache.list()` reports, and it cannot know a `src` for any of
+    // them — so a reloaded page's entries arrive complete with `src: null`.
+    // Reading that as "already resolved" would leave them without a URL
+    // forever, which is the opposite failure to the memory-storage `""` case.
+    const url = "https://cdn.example.com/hydrated.jpg";
+    await cache.get(url);
+
+    const freshStore = createCacheStore(cache);
+    await new Promise((r) => setTimeout(r, 50));
+
+    const hydrated = freshStore.getSnapshot().entries[url];
+    expect(hydrated.complete).toBe(true);
+    expect(hydrated.src).toBeNull();
+
+    const getSpy = vi.spyOn(cache, "get");
+    freshStore.resolve(url);
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(getSpy).toHaveBeenCalled();
+    expect(freshStore.getSnapshot().entries[url].src).not.toBeNull();
+    getSpy.mockRestore();
+    freshStore.destroy();
   });
 
   it("resolve() sets error status on failure", async () => {
@@ -435,7 +465,7 @@ describe("createCacheStore", () => {
     const entry = store.getSnapshot().entries["my-asset-key"];
     expect(entry).toBeDefined();
     expect(entry.complete).toBe(true);
-    expect(entry.src).toBeTruthy();
+    expect(entry.src).toBe("");
     expect(entry.signedUrlExpiresAt).toBeGreaterThan(Date.now());
     // Internally the resolved URL was used as the fetch target — the entry
     // records it as `url`.

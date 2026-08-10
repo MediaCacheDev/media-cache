@@ -97,6 +97,8 @@ export class MetadataStore {
   /** Read-through recency: epoch ms of the last backend consult per key. */
   private lastReadAt = new Map<string, number>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The flush currently writing, so a later one queues behind it. */
+  private inflight: Promise<void> | null = null;
   private firstDirtyAt = 0;
   private disposed = false;
   private hiddenFlushHandler: (() => void) | null = null;
@@ -357,11 +359,30 @@ export class MetadataStore {
    * only the changed entries and deletes the removed ones (design §9.6).
    */
   async persist(): Promise<void> {
+    // Disarm synchronously, before yielding, so a timer that has not fired yet
+    // cannot fire behind this call.
     if (this.flushTimer) {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
     this.firstDirtyAt = 0;
+
+    // Queue behind a flush that is already writing rather than running beside
+    // it. Two passes over the same index records interleave, and — the reason
+    // this matters for teardown — `dispose()` would otherwise see `hasPending`
+    // already cleared by the running flush and return while its writes were
+    // still in the air.
+    const run = (this.inflight ?? Promise.resolve()).then(() => this.flushPending());
+    // A failure must not poison every later flush, so the chain swallows it;
+    // the caller still sees it through `run`.
+    this.inflight = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
+  }
+
+  private async flushPending(): Promise<void> {
     if (!this.hasPending) return;
 
     if (this.granular) {

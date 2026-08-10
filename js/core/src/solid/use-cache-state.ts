@@ -129,7 +129,7 @@ export function createCachedEntry(
     const opts = options?.();
     const key = opts?.cacheKey ?? url;
     const e = entry();
-    if (e?.complete && e.src) return;
+    if (e?.complete && e.src !== null) return;
     const dl = store.getDownload(key);
     if (dl?.status === "downloading" || dl?.status === "pending") return;
     store.resolve(url, opts);

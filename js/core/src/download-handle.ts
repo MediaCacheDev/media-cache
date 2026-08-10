@@ -15,6 +15,13 @@ import type {
   StorageAdapter,
 } from "./types.js";
 import type { CacheEventEmitter } from "./event-emitter.js";
+import {
+  filePathFor,
+  isWebRuntime,
+  mintedObjectUrlFor,
+  resolveWholeEntrySrc,
+  toFileUri,
+} from "./src-resolution.js";
 
 interface HandleInit {
   promise: Promise<CachedMedia>;
@@ -246,6 +253,11 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     if (released) return;
     released = true;
     revokeOwnedExcept(null);
+    // A blob URL the caller asked for with `entry.objectUrl()`. It is not in
+    // `ownedBlobUrls` because it was never `src` — nothing here handed it out,
+    // so nothing here saw it minted.
+    const minted = state.entry ? mintedObjectUrlFor(state.entry) : undefined;
+    if (minted) void minted.then(safeRevoke, () => {});
   }
 
   function notify(): void {
@@ -261,6 +273,22 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
   async function resolveSrc(result: CachedMedia): Promise<string> {
     let resolvedSrc = state.src ?? result.src;
     if (!init.immediateSrc && init.storage) {
+      const path = await filePathFor(init.storage, result.metadata.key);
+      if (path) {
+        // Already a file — a blob here would copy the whole asset into the heap
+        // and pin it until `release()`.
+        return adoptIfBlob(toFileUri(path));
+      }
+      if (!isWebRuntime()) {
+        return adoptIfBlob(
+          await resolveWholeEntrySrc({
+            storage: init.storage,
+            key: result.metadata.key,
+            webFallback: resolvedSrc,
+            log,
+          }),
+        );
+      }
       try {
         const data = await init.storage.read(result.metadata.key);
         if (data) {
@@ -279,10 +307,17 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         });
       }
     }
-    // Own whatever blob URL ends up as `src` — created above, or built
-    // inline by the ranged-get / manifest paths (arrives via `result.src`).
-    if (isBlobUrl(resolvedSrc)) adoptBlobUrl(resolvedSrc);
-    return resolvedSrc;
+    return adoptIfBlob(resolvedSrc);
+  }
+
+  /**
+   * Own whatever blob URL ends up as `src` — created above, or built inline by
+   * the ranged-get / manifest paths (arrives via `result.src`). A `file://` src
+   * passes through: there is nothing to revoke, so `release()` becomes a no-op.
+   */
+  function adoptIfBlob(src: string): string {
+    if (isBlobUrl(src)) adoptBlobUrl(src);
+    return src;
   }
 
   async function monitorRevalidation(revalPromise: Promise<CachedMedia | null>): Promise<void> {
@@ -297,7 +332,13 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
 
       // 200: new data available — resolve fresh URL (don't fall back to stale state.src)
       let newSrc: string = freshResult.src;
-      if (!init.immediateSrc && init.storage) {
+      const freshPath =
+        !init.immediateSrc && init.storage
+          ? await filePathFor(init.storage, freshResult.metadata.key)
+          : null;
+      if (freshPath) {
+        newSrc = toFileUri(freshPath);
+      } else if (!init.immediateSrc && init.storage && isWebRuntime()) {
         try {
           const data = await init.storage.read(freshResult.metadata.key);
           if (data) {

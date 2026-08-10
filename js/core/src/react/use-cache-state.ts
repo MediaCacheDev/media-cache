@@ -142,7 +142,7 @@ export function useCachedEntry(
   useEffect(() => {
     if (!urlOrKey) return;
     const key = optionsRef.current?.cacheKey ?? urlOrKey;
-    if (entry?.complete && entry.src) return;
+    if (entry?.complete && entry.src !== null) return;
     const dl = store.getDownload(key);
     if (dl?.status === "downloading" || dl?.status === "pending") return;
     store.resolve(urlOrKey, optionsRef.current);

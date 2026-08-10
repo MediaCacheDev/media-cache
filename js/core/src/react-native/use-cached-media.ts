@@ -4,6 +4,7 @@ import type { CachedMedia, HandleStatus } from "../types.js";
 import type { CacheBindingOptions } from "../cache-registry.js";
 import { useCachedEntry, useCacheDownload } from "./use-cache-state.js";
 import { useCacheStoreContext } from "./context.js";
+import { objectUrlFor } from "../src-resolution.js";
 
 export interface UseCachedMediaOptions
   extends ResolveOptions,
@@ -69,11 +70,13 @@ export interface UseCachedMediaResult {
 /**
  * Derive a stable, change-detecting version stamp from a {@link StoreEntry}.
  *
- * Priority: `etag` → `version` → `size:lastAccessedAt`. Returns `null` if the
- * entry has no on-disk bytes yet.
+ * Priority: `etag` → `version` → `size:lastAccessedAt`. Returns `null` until
+ * the entry has been resolved — `src === null` means no resolve has happened
+ * yet, while `""` means one has and the bytes simply live somewhere with no
+ * URL (memory storage off the web), which is still worth a version stamp.
  */
 function deriveVersion(entry: StoreEntry | null): string | null {
-  if (!entry || !entry.src) return null;
+  if (!entry?.complete || entry.src === null) return null;
   if (entry.etag) return entry.etag;
   if (entry.version) return entry.version;
   if (entry.size > 0 || entry.lastAccessedAt > 0) {
@@ -107,7 +110,7 @@ function toCachedMedia(storeEntry: StoreEntry, src: string): CachedMedia {
     }
     return res;
   };
-  return {
+  const media: CachedMedia = {
     src,
     status: "cached",
     metadata: storeEntry,
@@ -121,7 +124,14 @@ function toCachedMedia(storeEntry: StoreEntry, src: string): CachedMedia {
     async json<T = unknown>(): Promise<T> {
       return (await readResponse()).json() as Promise<T>;
     },
+    objectUrl: () =>
+      objectUrlFor(
+        media,
+        () => media.data(),
+        storeEntry.contentType ?? "application/octet-stream",
+      ),
   };
+  return media;
 }
 
 /**
@@ -138,7 +148,7 @@ function deriveStatus(
   if (download?.status === "downloading" || download?.status === "pending") {
     return "downloading";
   }
-  if (entry?.src) return "cached";
+  if (entry?.complete && entry.src !== null) return "cached";
   if (url) return "downloading"; // about to start (effect not run yet)
   return "idle";
 }

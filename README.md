@@ -534,7 +534,11 @@ optional Service Worker is a separate serving realm, not part of `get()`.
   decrements the queue subscriber count; the leader's fetch is aborted only
   when the *last* subscriber cancels (mirror of the C++ dedup semantics).
 - **destroy** — `cache.destroy()`: stop eviction timers → remove listeners →
-  dispose metadata → unregister namespace. No threads to drain.
+  unregister namespace, all synchronously; then the returned promise settles
+  once the startup sync and any in-flight sweeps have drained and the index has
+  been flushed. `await` it when the next thing you do touches the same storage
+  (deleting the cache directory, most obviously); it never rejects, so
+  fire-and-forget stays safe.
 - **events** — direct in-process `CacheEventEmitter` callbacks.
 
 #### Request path (React Native)
@@ -3740,18 +3744,20 @@ const cache = await createMediaCache({
 
 **Which to pick:** `CacheApiStorageAdapter` is the recommended default when you use the optional Service Worker — it's durable, supports HTTP range responses out of the box, and the SW serves it zero-copy. For large video libraries or predictable quota behavior use `OPFSStorageAdapter`. `IndexedDBStorageAdapter` is the safe universal default when neither applies, and `MemoryStorageAdapter` (root export) covers tests and in-memory scenarios. On-disk/key layout is configurable per adapter (`mirror` / `flat` / `hashed`) — see [Storage Layout & Filenaming](#storage-layout--filenaming).
 
-### Web index adapters — comparison
+### JS index adapters — comparison
 
 The index is always held in memory as a `Map` (O(1) hot-path lookups); the adapter governs **persistence** — how cheaply changes write back and how the index re-hydrates on cold start. Adapters declare **capability tiers** (0 = whole-blob KV, 1 = per-entry records, 2 = per-chunk rows, 3 = query pushdown) and the core picks the persistence strategy automatically:
 
 | Adapter | Import | Tiers | Notes |
 | --- | --- | --- | --- |
-| _(none — default)_ | — | 0 | Falls back to your data `storage` wrapped as a blob-tier index under one namespaced key. |
+| _(none — default)_ | — | 0 · 1 · 2 | Your data adapter's companion index, via `createIndexAdapter()`. Every built-in adapter provides one, so the default is granular. |
 | `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentKey, chunkId]` chunks store. |
 | `OPFSIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One file per record under an OPFS directory; same `StorageLayout` options as data. |
 | `CacheApiIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One `Response` per record/chunk in a dedicated Cache API bucket — granular writes without IDB. |
-| `MemoryIndexAdapter` | `media-cache` | 0 | Non-persistent; tests / ephemeral caches. |
-| `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index — the default. |
+| `FilesystemIndexAdapter` | `media-cache/node` | 0 · 1 · 2 | One file per record in a sibling `<directory>-index` tree; written temp-then-rename so a crash cannot leave an unparseable record. |
+| `GranularMemoryIndexAdapter` | `media-cache` | 0 · 1 · 2 | Non-persistent, but avoids re-serialising the whole index per flush. What `MemoryStorageAdapter` hands back. |
+| `MemoryIndexAdapter` | `media-cache` | 0 | Non-persistent, blob-tier. Use when you specifically want to exercise the blob path. |
+| `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index — the fallback for a custom adapter with no companion. |
 
 Why tiers matter: a 1000-segment video that would rewrite the whole index on every segment at the blob tier writes **one record** (tier 1) or **one chunk row** (tier 2) per segment instead. Full detail — tier semantics, persistence cadence (`indexPersistence`), cross-realm coherence, query pushdown, and the custom-adapter tutorial — lives in [The Metadata Index](#the-metadata-index--adapters-capability-tiers--persistence).
 
@@ -8303,7 +8309,7 @@ You can verify the fast path is live in JS via `typeof globalThis.__mc_index?.ge
 
 > **Applies only to the JS core on RN native** (e.g. Expo-managed apps that can't ship the C++ module). If you use the native C++ core, downloads are already bridge-free and stream-while-caching — this section doesn't apply.
 
-On RN, the JS core's **download path** normally crosses the bridge twice: the network response is delivered into the JS heap (`fetch` → `ArrayBuffer`), then shipped *back* over the bridge to disk (`StorageAdapter.write`, base64 / ascii array). The read-for-render path is already bridge-free — the JS core returns `src` = the on-disk file path, so `<Image source={{ uri: src }}>` reads natively; bytes only re-enter JS if you explicitly call `body.data()/text()/json()`.
+On RN, the JS core's **download path** normally crosses the bridge twice: the network response is delivered into the JS heap (`fetch` → `ArrayBuffer`), then shipped *back* over the bridge to disk (`StorageAdapter.write`, base64 / ascii array). The read-for-render path is already bridge-free — the JS core returns `src` as a `file://` URI over the on-disk path, so `<Image source={{ uri: src }}>` reads natively; bytes only re-enter JS if you explicitly call `body.data()/text()/json()`.
 
 The three bundled RN storage adapters each implement an **optional** `downloadToStorage(key, url, init)` that routes the download through their library's native fetch-to-disk API, so **payload bytes go network → disk natively and never enter the JS heap or cross the bridge**:
 
@@ -8770,6 +8776,19 @@ Additional helpers from `media-cache/sw-register` and `media-cache/web`:
 ### Enriched DownloadHandle (SW-aware)
 
 `cache.get()` returns a `DownloadHandle` — a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.src` resolves immediately to the original URL (the SW serves it from cache). For [named multi-instance caches](#multiple-cache-instances-sw-routing), `handle.src` includes a `?__mc={name}` tag so the SW routes to the correct bucket. Without a SW, `handle.src` resolves to a blob URL after the cache operation completes.
+
+Off the web the answer differs, because a blob URL there would copy the whole asset into the heap and pin it: with file-backed storage (`FilesystemStorageAdapter` on Node, the React Native adapters) `src` is a `file://` URI, and with memory storage it is an empty string, since bytes in a heap `Map` have no URL — use the body methods for those. A ranged `get({ range })` is a blob URL in the JS core, because no path can name "bytes X to Y". The native SDKs answer differently: with sparse storage `src` is the whole backing file's path (seek to the range yourself), and with segmented storage it is empty and you read the window with `readRange`.
+
+If you do need a URL for memory-stored bytes — a server handing them to something that only speaks URLs — `objectUrl()` mints one on demand:
+
+```ts
+const media = await cache.get(url);
+const href = await media.objectUrl();   // blob: URL over the cached bytes
+// ...
+media.release?.();                      // or URL.revokeObjectURL(href)
+```
+
+Nothing is allocated unless you call it, the result is memoised so repeated calls share one blob, and `DownloadHandle.release()` revokes it. It is a method rather than a lazily-computed `src` precisely so the allocation is visible at the call site: a getter would mint a pinned copy of the asset on any incidental read — a log, a spread, a deep-equal in a test.
 
 ```typescript
 const handle = cache.get(imageUrl);
@@ -12268,11 +12287,13 @@ features follow the runtime: web storage adapters, the Service Worker, MSE
 playback, and framework hooks are renderer-only; `FilesystemStorageAdapter`
 is main-process (Node) only.
 
-Two caveats in the main process: `DownloadHandle.src` cannot mint a blob URL
-in Node (`URL.createObjectURL` is browser-only), so `.src` stays the cache
-key — read bytes via the body methods or serve via a custom protocol instead.
-And playback always happens in the renderer: bridge pre-cached video over IPC,
-a shared `file://` path, or a `protocol.handle` stream handler.
+One caveat in the main process: `.src` is a `file://` URI when you use
+`FilesystemStorageAdapter`, and an empty string with memory storage, which has
+no path to point at — read those bytes via the body methods instead. (Node
+*does* have `URL.createObjectURL`, but a blob URL there copies the whole asset
+into the heap and pins it until `release()`, so the cache never mints one off
+the web.) And playback always happens in the renderer: bridge pre-cached video
+over IPC, a shared `file://` path, or a `protocol.handle` stream handler.
 
 **Minimum versions:** Electron 25+ / Node 18+ (native `fetch`); on older
 runtimes pass a custom [`request` fetcher](#networking--http-adapters).

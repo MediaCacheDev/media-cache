@@ -40,7 +40,9 @@ describe("per-call logLevel", () => {
     const { cache, logger } = setup();
 
     await cache.get("https://e.test/quiet.mp4");
-    expect(logger.records).toEqual([]);
+    // Memory storage warns once that it has no `src` to offer; that is a
+    // property of the storage, not of this request's log level.
+    expect(logger.records.filter((r) => r.event !== "storage.src_unavailable")).toEqual([]);
 
     await cache.get("https://e.test/loud.mp4", { logLevel: "debug" });
 

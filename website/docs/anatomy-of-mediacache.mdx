@@ -320,7 +320,11 @@ optional Service Worker is a separate serving realm, not part of `get()`.
   decrements the queue subscriber count; the leader's fetch is aborted only
   when the *last* subscriber cancels (mirror of the C++ dedup semantics).
 - **destroy** — `cache.destroy()`: stop eviction timers → remove listeners →
-  dispose metadata → unregister namespace. No threads to drain.
+  unregister namespace, all synchronously; then the returned promise settles
+  once the startup sync and any in-flight sweeps have drained and the index has
+  been flushed. `await` it when the next thing you do touches the same storage
+  (deleting the cache directory, most obviously); it never rejects, so
+  fire-and-forget stays safe.
 - **events** — direct in-process `CacheEventEmitter` callbacks.
 
 </TabItem>

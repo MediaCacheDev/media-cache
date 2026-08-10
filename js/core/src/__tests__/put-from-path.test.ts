@@ -28,6 +28,8 @@ describe("MediaCache.put({ path }) — file-path input", () => {
   });
 
   afterEach(async () => {
+    // No retries: every cache that writes under `workspace` is destroyed (and
+    // awaited) by the block that made it, so nothing is still writing here.
     await rm(workspace, { recursive: true, force: true });
   });
 
@@ -52,6 +54,12 @@ describe("MediaCache.put({ path }) — file-path input", () => {
     beforeEach(() => {
       const storage = new FilesystemStorageAdapter({ directory: cacheDir });
       cache = createMediaCache({ storage, request: fetcher404 });
+    });
+
+    // Without this the cache keeps writing into `cacheDir` while the outer
+    // hook removes it. That used to be papered over with `rm(..., maxRetries)`.
+    afterEach(async () => {
+      await cache.destroy();
     });
 
     it("copy mode leaves source in place", async () => {
@@ -163,12 +171,16 @@ describe("MediaCache.put({ path }) — file-path input", () => {
       const src = await makeSourceFile(scratch, "uri-payload", "with-uri.bin");
       const uri = `file://${src}`;
 
-      const key = await cache.put("https://cdn.example.com/uri.bin", { path: uri });
-      const entries = await cache.list();
-      const entry = entries.find((e) => e.key === key)!;
-      expect(entry.size).toBe(11);
-      // Filename derives from basename of the *clean* path, not the URI.
-      expect(entry.filename).toBe("with-uri.bin");
+      try {
+        const key = await cache.put("https://cdn.example.com/uri.bin", { path: uri });
+        const entries = await cache.list();
+        const entry = entries.find((e) => e.key === key)!;
+        expect(entry.size).toBe(11);
+        // Filename derives from basename of the *clean* path, not the URI.
+        expect(entry.filename).toBe("with-uri.bin");
+      } finally {
+        await cache.destroy();
+      }
     });
 
     it("accepts file:/// URIs (fs.readFile fallback path)", async () => {

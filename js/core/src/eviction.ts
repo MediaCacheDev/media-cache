@@ -22,6 +22,8 @@ export class EvictionManager {
   private proactiveSweepTimer: ReturnType<typeof setInterval> | null = null;
   private idleSweepTimer: ReturnType<typeof setInterval> | null = null;
   private visibilityHandler: (() => void) | null = null;
+  /** Fire-and-forget work in flight, so {@link drain} can wait for it. */
+  private readonly background = new Set<Promise<unknown>>();
   private policyType: string;
   private lastActiveAt: number = Date.now();
   private proactiveSweepConfig: Required<ProactiveSweepConfig>;
@@ -87,7 +89,7 @@ export class EvictionManager {
 
     if (this.cleanupIntervalMs && this.cleanupIntervalMs > 0) {
       this.cleanupTimer = setInterval(() => {
-        void this.runCleanup().catch((err: unknown) => {
+        void this.track(this.runCleanup()).catch((err: unknown) => {
           this.log.error("eviction.failed", { reason: "scheduled-cleanup", error: asError(err) });
         });
       }, this.cleanupIntervalMs);
@@ -96,7 +98,7 @@ export class EvictionManager {
     if (this.proactiveSweepConfig.enabled) {
       const intervalMs = this.proactiveSweepConfig.intervalHours * 3_600_000;
       this.proactiveSweepTimer = setInterval(() => {
-        void this.runProactiveSweep().catch((err: unknown) => {
+        void this.track(this.runProactiveSweep()).catch((err: unknown) => {
           this.log.error("eviction.failed", { reason: "proactive-sweep", error: asError(err) });
         });
       }, intervalMs);
@@ -105,7 +107,7 @@ export class EvictionManager {
     if (this.idleCacheDecayConfig.enabled) {
       const intervalMs = this.idleCacheDecayConfig.sweepIntervalHours * 3_600_000;
       this.idleSweepTimer = setInterval(() => {
-        void this.runIdleSweep().catch((err: unknown) => {
+        void this.track(this.runIdleSweep()).catch((err: unknown) => {
           this.log.error("eviction.failed", { reason: "idle-sweep", error: asError(err) });
         });
       }, intervalMs);
@@ -114,13 +116,37 @@ export class EvictionManager {
     if (typeof document !== "undefined") {
       this.visibilityHandler = () => {
         if (document.visibilityState === "hidden") {
-          void this.persistLastActiveAt();
+          void this.track(this.persistLastActiveAt());
         } else {
-          void this.runBackgroundSweep().then(() => this.markActive());
+          void this.track(this.runBackgroundSweep().then(() => this.markActive()));
         }
       };
       document.addEventListener("visibilitychange", this.visibilityHandler);
     }
+  }
+
+  /**
+   * Wait for background work that has already started.
+   *
+   * `stop()` cancels the *timers*, but a sweep the timer already fired keeps
+   * deleting files, and `markActive()` writes the last-active marker without
+   * awaiting it. Both outlive teardown, so a caller that tears the cache down
+   * and then removes its directory races writes it has no way to see. Call
+   * after `stop()`.
+   */
+  async drain(): Promise<void> {
+    // A loop, not a single await: draining work can start more of it —
+    // `runBackgroundSweep().then(markActive)` schedules a write as it settles.
+    while (this.background.size > 0) {
+      await Promise.allSettled([...this.background]);
+    }
+  }
+
+  /** Register async work started outside a caller's await, so `drain()` sees it. */
+  private track<T>(work: Promise<T>): Promise<T> {
+    this.background.add(work);
+    void work.catch(() => {}).then(() => this.background.delete(work));
+    return work;
   }
 
   stop(): void {
@@ -144,7 +170,7 @@ export class EvictionManager {
 
   markActive(): void {
     this.lastActiveAt = Date.now();
-    void this.persistLastActiveAt();
+    void this.track(this.persistLastActiveAt());
   }
 
   /**
@@ -516,7 +542,7 @@ export class EvictionManager {
       if (entry.etag || entry.lastModified) {
         return false; // stale but revalidatable — don't evict
       }
-      void this.evict(key, "ttl");
+      void this.track(this.evict(key, "ttl"));
       return false;
     }
     return !entry.stale;

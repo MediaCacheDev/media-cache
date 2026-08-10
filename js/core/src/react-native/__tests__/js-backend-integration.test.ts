@@ -46,7 +46,10 @@ describe("JsBackend — real integration", () => {
     it("createJSBackend returns a working JsBackend", async () => {
       const b = createJSBackend({ storage: new MemoryStorageAdapter(), request: fetcher });
       const result = await b.get(URL_A);
-      expect(result.src).toBeTruthy();
+      // Memory storage off the web has no path and no blob: `src` is empty by
+      // contract. `sizeBytes` is what says the get succeeded.
+      expect(result.src).toBe("");
+      expect(result.sizeBytes).toBe(BODY.byteLength);
       b.destroy();
     });
 
@@ -63,7 +66,7 @@ describe("JsBackend — real integration", () => {
       const result = await backend.get(URL_A);
       expect(result.fromCache).toBe(false);
       expect(result.sizeBytes).toBe(BODY.byteLength);
-      expect(result.src).toBeTruthy();
+      expect(result.src).toBe("");
       expect(fetcher).toHaveBeenCalledTimes(1);
     });
 
@@ -258,7 +261,32 @@ describe("JsBackend — real integration", () => {
       const result = await backend.get(URL_A, {
         onProgress: (e) => progress.push(e),
       });
-      expect(result.src).toBeTruthy();
+      expect(result.sizeBytes).toBe(BODY.byteLength);
+    });
+  });
+
+  // ── src on a file-backed adapter ───────────────────────────
+
+  describe("src with file-backed storage", () => {
+    /**
+     * What every real RN adapter (RNFS, Expo, blob-util) looks like to the
+     * core: memory semantics plus a `getFilePath`. The JS backend used to hand
+     * `result.src` straight through with no scheme applied, so it returned the
+     * cache key while the docs claimed it returned a path — `toFileUri` lives
+     * in the RN binding and only ever ran on the *native* path.
+     */
+    class FileBackedStorage extends MemoryStorageAdapter {
+      getFilePath(key: string): string {
+        return `/var/mobile/Containers/Data/cache/${encodeURIComponent(key)}`;
+      }
+    }
+
+    it("returns a file:// URI, not the origin URL", async () => {
+      const b = new JsBackend({ storage: new FileBackedStorage(), request: spyFetcher() });
+      const result = await b.get(URL_A);
+      expect(result.src.startsWith("file:///var/mobile/")).toBe(true);
+      expect(result.src).not.toBe(URL_A);
+      b.destroy();
     });
   });
 

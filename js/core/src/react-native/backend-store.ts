@@ -672,7 +672,7 @@ export function createBackendCacheStore(
     const existing = entriesMap[key];
     const inflight = inFlightResolves.get(key);
     if (inflight) return null;
-    if (existing?.complete && existing.src) {
+    if (existing?.complete && existing.src !== null) {
       // Mirror the signed-URL refresh logic that lives in `backend.get` —
       // serve from cache without going to the network if still valid.
       if (

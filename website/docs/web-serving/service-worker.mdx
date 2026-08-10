@@ -110,6 +110,19 @@ Additional helpers from `media-cache/sw-register` and `media-cache/web`:
 
 `cache.get()` returns a `DownloadHandle` — a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.src` resolves immediately to the original URL (the SW serves it from cache). For [named multi-instance caches](#multiple-cache-instances-sw-routing), `handle.src` includes a `?__mc={name}` tag so the SW routes to the correct bucket. Without a SW, `handle.src` resolves to a blob URL after the cache operation completes.
 
+Off the web the answer differs, because a blob URL there would copy the whole asset into the heap and pin it: with file-backed storage (`FilesystemStorageAdapter` on Node, the React Native adapters) `src` is a `file://` URI, and with memory storage it is an empty string, since bytes in a heap `Map` have no URL — use the body methods for those. A ranged `get({ range })` is a blob URL in the JS core, because no path can name "bytes X to Y". The native SDKs answer differently: with sparse storage `src` is the whole backing file's path (seek to the range yourself), and with segmented storage it is empty and you read the window with `readRange`.
+
+If you do need a URL for memory-stored bytes — a server handing them to something that only speaks URLs — `objectUrl()` mints one on demand:
+
+```ts
+const media = await cache.get(url);
+const href = await media.objectUrl();   // blob: URL over the cached bytes
+// ...
+media.release?.();                      // or URL.revokeObjectURL(href)
+```
+
+Nothing is allocated unless you call it, the result is memoised so repeated calls share one blob, and `DownloadHandle.release()` revokes it. It is a method rather than a lazily-computed `src` precisely so the allocation is visible at the call site: a getter would mint a pinned copy of the asset on any incidental read — a log, a spread, a deep-equal in a test.
+
 ```typescript
 const handle = cache.get(imageUrl);
 

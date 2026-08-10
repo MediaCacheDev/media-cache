@@ -83,7 +83,7 @@ export function createCachedEntryStore(
       const current = get();
       run(current);
 
-      if (!(current?.complete && current.src)) {
+      if (!(current?.complete && current.src !== null)) {
         const dl = store.getDownload(key);
         if (dl?.status !== "downloading" && dl?.status !== "pending") {
           store.resolve(urlOrKey, options);

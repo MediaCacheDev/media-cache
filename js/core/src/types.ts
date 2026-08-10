@@ -110,6 +110,28 @@ export interface StorageAdapter {
    * falls back to `read(src) + write(dest) + delete(src)` (correct, but pulls
    * the bytes through the JS heap).
    */
+  /**
+   * Optional absolute path of the file backing `key`.
+   *
+   * Implemented by adapters whose bytes are real files (Node's
+   * `FilesystemStorageAdapter`, the React Native ones). This is what lets
+   * {@link CachedMedia.src} be a `file://` URI off the web instead of a
+   * `blob:` URL that copies the whole asset into the heap and pins it there.
+   *
+   * Adapters that leave it unimplemented are treated as not file-backed, and
+   * `src` falls back per the runtime (see `src-resolution.ts`). May be sync or
+   * async; callers always `await`.
+   */
+  getFilePath?(key: string): string | null | Promise<string | null>;
+  /**
+   * Optional content type recorded alongside the bytes.
+   *
+   * Adapters that keep sidecar metadata (OPFS, Node's filesystem) can answer
+   * this without consulting the index. The Service Worker handler uses it to
+   * set `Content-Type` on a served response; without it the response falls
+   * back to `application/octet-stream`, which browsers will refuse to play.
+   */
+  readContentType?(key: string): Promise<string | null>;
   move?(srcKey: string, destKey: string): Promise<void>;
   delete(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
@@ -1271,12 +1293,24 @@ export interface WarmVideoSectionResult {
  */
 export interface CachedMedia {
   /**
-   * Usable URL for the cached resource.
+   * Usable URL for the cached resource. Bind directly to `<img src>`,
+   * `<video src>`, `<audio src>`, etc.
+   *
+   * What it is depends on where the bytes live, in this order:
    *
    * - **With SW active**: the original request URL (the SW intercepts and serves).
-   * - **Without SW**: a `blob:` URL created from the cached bytes.
-   *
-   * Bind directly to `<img src>`, `<video src>`, `<audio src>`, etc.
+   * - **A byte window** — a ranged `get({ range })` or a manifest: a `blob:`
+   *   URL over that window. No path can express "bytes X to Y", so this is the
+   *   one case with no alternative.
+   * - **File-backed storage** (Node's `FilesystemStorageAdapter`, the React
+   *   Native adapters): a `file://` URI. Zero-copy and streamable — unlike a
+   *   `blob:` URL, which would copy the whole asset into the heap and pin it
+   *   there until {@link DownloadHandle.release}.
+   * - **On the web**: a `blob:` URL created from the cached bytes.
+   * - **Neither** (memory storage off the web): `""`, with a warning. There is
+   *   no honest URL for bytes that live only in a heap `Map` — the cache key
+   *   would be the origin URL, so binding it would re-download what you just
+   *   cached. Use {@link CachedMedia.data} instead.
    */
   src: string;
   status: "cached" | "downloaded" | "revalidated" | "passthrough";
@@ -1289,6 +1323,21 @@ export interface CachedMedia {
   text(): Promise<string>;
   /** Read and JSON-parse the cached body (like `Response.json()`). */
   json<T = unknown>(): Promise<T>;
+  /**
+   * A `blob:` URL over the cached bytes, minted on demand.
+   *
+   * For the case {@link CachedMedia.src} cannot serve: memory storage off the
+   * web, where the bytes have no path and so no URL. Reach for it when
+   * something needs *a URL* rather than the bytes — otherwise use `data()`,
+   * which copies nothing.
+   *
+   * Nothing is allocated unless you call this. The result is memoised, so
+   * calling it twice returns the same URL, and
+   * {@link DownloadHandle.release} revokes it. If you are holding a bare
+   * `CachedMedia` with no handle, revoke it yourself with
+   * `URL.revokeObjectURL` — until you do, the bytes stay pinned in the heap.
+   */
+  objectUrl(): Promise<string>;
 }
 
 /**
@@ -2200,7 +2249,16 @@ export interface MediaCache {
    * in-flight download or an actively-streamed key are never evicted.
    */
   runProactiveSweep(): Promise<number>;
-  destroy(): void;
+  /**
+   * Tear down the cache: stop timers, drop listeners, and flush the index.
+   *
+   * Detachment is synchronous — nothing fires after this returns — but the
+   * final writes are not. **Await the returned promise when the next thing you
+   * do touches the same storage**, such as deleting the cache directory;
+   * otherwise that deletion races the last flush. Fire-and-forget remains
+   * valid, and the promise never rejects (a failed flush is logged).
+   */
+  destroy(): Promise<void>;
 
   /**
    * Synchronous cache-read-only methods.

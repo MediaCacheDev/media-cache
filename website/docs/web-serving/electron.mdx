@@ -115,11 +115,13 @@ features follow the runtime: web storage adapters, the Service Worker, MSE
 playback, and framework hooks are renderer-only; `FilesystemStorageAdapter`
 is main-process (Node) only.
 
-Two caveats in the main process: `DownloadHandle.src` cannot mint a blob URL
-in Node (`URL.createObjectURL` is browser-only), so `.src` stays the cache
-key — read bytes via the body methods or serve via a custom protocol instead.
-And playback always happens in the renderer: bridge pre-cached video over IPC,
-a shared `file://` path, or a `protocol.handle` stream handler.
+One caveat in the main process: `.src` is a `file://` URI when you use
+`FilesystemStorageAdapter`, and an empty string with memory storage, which has
+no path to point at — read those bytes via the body methods instead. (Node
+*does* have `URL.createObjectURL`, but a blob URL there copies the whole asset
+into the heap and pins it until `release()`, so the cache never mints one off
+the web.) And playback always happens in the renderer: bridge pre-cached video
+over IPC, a shared `file://` path, or a `protocol.handle` stream handler.
 
 **Minimum versions:** Electron 25+ / Node 18+ (native `fetch`); on older
 runtimes pass a custom [`request` fetcher](/platform-integration/networking-http-adapters).

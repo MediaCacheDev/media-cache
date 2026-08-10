@@ -36,18 +36,20 @@ const cache = await createMediaCache({
 
 **Which to pick:** `CacheApiStorageAdapter` is the recommended default when you use the optional Service Worker — it's durable, supports HTTP range responses out of the box, and the SW serves it zero-copy. For large video libraries or predictable quota behavior use `OPFSStorageAdapter`. `IndexedDBStorageAdapter` is the safe universal default when neither applies, and `MemoryStorageAdapter` (root export) covers tests and in-memory scenarios. On-disk/key layout is configurable per adapter (`mirror` / `flat` / `hashed`) — see [Storage Layout & Filenaming](/storage/storage-layout-filenaming).
 
-## Web index adapters — comparison
+## JS index adapters — comparison
 
 The index is always held in memory as a `Map` (O(1) hot-path lookups); the adapter governs **persistence** — how cheaply changes write back and how the index re-hydrates on cold start. Adapters declare **capability tiers** (0 = whole-blob KV, 1 = per-entry records, 2 = per-chunk rows, 3 = query pushdown) and the core picks the persistence strategy automatically:
 
 | Adapter | Import | Tiers | Notes |
 | --- | --- | --- | --- |
-| _(none — default)_ | — | 0 | Falls back to your data `storage` wrapped as a blob-tier index under one namespaced key. |
+| _(none — default)_ | — | 0 · 1 · 2 | Your data adapter's companion index, via `createIndexAdapter()`. Every built-in adapter provides one, so the default is granular. |
 | `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentKey, chunkId]` chunks store. |
 | `OPFSIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One file per record under an OPFS directory; same `StorageLayout` options as data. |
 | `CacheApiIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One `Response` per record/chunk in a dedicated Cache API bucket — granular writes without IDB. |
-| `MemoryIndexAdapter` | `media-cache` | 0 | Non-persistent; tests / ephemeral caches. |
-| `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index — the default. |
+| `FilesystemIndexAdapter` | `media-cache/node` | 0 · 1 · 2 | One file per record in a sibling `<directory>-index` tree; written temp-then-rename so a crash cannot leave an unparseable record. |
+| `GranularMemoryIndexAdapter` | `media-cache` | 0 · 1 · 2 | Non-persistent, but avoids re-serialising the whole index per flush. What `MemoryStorageAdapter` hands back. |
+| `MemoryIndexAdapter` | `media-cache` | 0 | Non-persistent, blob-tier. Use when you specifically want to exercise the blob path. |
+| `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index — the fallback for a custom adapter with no companion. |
 
 Why tiers matter: a 1000-segment video that would rewrite the whole index on every segment at the blob tier writes **one record** (tier 1) or **one chunk row** (tier 2) per segment instead. Full detail — tier semantics, persistence cadence (`indexPersistence`), cross-realm coherence, query pushdown, and the custom-adapter tutorial — lives in [The Metadata Index](/storage/metadata-index).
 

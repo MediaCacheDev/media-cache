@@ -113,7 +113,7 @@ describe("indexStorage config option", () => {
     expect(indexData!.byteLength).toBeGreaterThan(0);
   });
 
-  it("default (no indexStorage) uses StorageBackedIndexStorage implicitly", async () => {
+  it("default (no indexStorage) uses the adapter's granular companion, not the blob tier", async () => {
     const storage = new MemoryStorageAdapter();
 
     cache = createMediaCache({
@@ -123,8 +123,25 @@ describe("indexStorage config option", () => {
 
     await cache.get("https://cdn.example.com/a.jpg");
 
-    // Index should be stored in the main storage
-    const indexData = await storage.read("default::__meta_index__");
-    expect(indexData).not.toBeNull();
+    // The blob tier would have parked one whole-index JSON in the data store
+    // and rewritten it on every flush. The companion keeps per-entry records
+    // out of the payload namespace instead.
+    expect(await storage.read("default::__meta_index__")).toBeNull();
+    expect(await storage.listKeys()).not.toContain("default::__meta_index__");
+  });
+
+  it("keeps one index per storage instance so a re-opened cache still loads", async () => {
+    const storage = new MemoryStorageAdapter();
+    const request = createMockFetcher();
+
+    const first = createMediaCache({ storage, request });
+    await first.get("https://cdn.example.com/a.jpg");
+    first.destroy();
+
+    cache = createMediaCache({ storage, request });
+    const reopened = await cache.get("https://cdn.example.com/a.jpg");
+
+    expect(reopened.fromCache).toBe(true);
+    expect(request).toHaveBeenCalledTimes(1);
   });
 });
