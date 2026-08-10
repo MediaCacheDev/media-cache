@@ -52,19 +52,53 @@ adb logcat -c >/dev/null 2>&1 || true
 adb logcat -v time >ci-failure/logcat.txt 2>&1 &
 logcat_pid=$!
 
+# Build native code for the ABI this emulator actually runs, and no others.
+# React Native's default is all four, so the rn app compiles hermes, reanimated
+# and screens four times over — three for ABIs the emulator cannot load, at
+# roughly two minutes each plus a configure step. `.detoxrc.js` turns this into
+# `-PreactNativeArchitectures`.
+#
+# Asking the device beats hardcoding x86_64: if the workflow's `arch:` ever
+# changes, this follows it instead of quietly building the wrong thing.
+device_abi=$(adb shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r\n')
+if [ -n "$device_abi" ]; then
+  export RN_ANDROID_ABI="$device_abi"
+  echo "[ci] building native code for $device_abi only"
+fi
+
+# Sample memory and disk to *stdout*, once a minute, for the whole run.
+#
+# The rn leg died mid-build with nothing but "The runner has received a shutdown
+# signal" — the trace a VM leaves when it is killed rather than when it fails,
+# and by definition the artifact upload never runs, so a file would not have
+# survived either. The streamed log does. Four ABIs of clang, a Gradle daemon, a
+# booted emulator, Verdaccio and Metro on a 16 GB runner make memory the first
+# thing to suspect, and this is what turns that into something we can read.
+(
+  while :; do
+    mem=$(free -m 2>/dev/null | awk '/^Mem:/ {print "avail=" $7 "MB"}')
+    swp=$(free -m 2>/dev/null | awk '/^Swap:/ {print "swap_used=" $3 "MB"}')
+    dsk=$(df -Pm . 2>/dev/null | awk 'NR==2 {print "disk_avail=" $4 "MB"}')
+    echo "[res] $(date -u +%H:%M:%S) $mem $swp $dsk"
+    sleep 60
+  done
+) &
+sampler_pid=$!
+
 status=0
 make "e2e-${suite}-android" || status=$?
 
 if [ "$status" -ne 0 ]; then
   # A screenshot of whatever is on screen when the suite gives up, plus the
-  # hierarchy Maestro was matching against. Between them they separate "the
-  # WebView never rendered" from "it rendered and the text is simply not in the
-  # accessibility tree" — the two explanations for `"Test Runner" is visible`
-  # failing that the logcat alone cannot tell apart.
+  # hierarchy Maestro was matching against. This is what showed the Ionic app
+  # rendered correctly under an ANR dialog — a conclusion no amount of logcat
+  # could reach, because "the app never rendered" and "something is covering it"
+  # look identical from there.
   adb exec-out screencap -p >ci-failure/screen.png 2>/dev/null || true
   cp -r "$HOME/.maestro/tests" ci-failure/maestro-tests 2>/dev/null || true
   cp -r examples/ionic/maestro-output ci-failure/maestro-output 2>/dev/null || true
 fi
 
+kill "$sampler_pid" 2>/dev/null || true
 kill "$logcat_pid" 2>/dev/null || true
 exit "$status"

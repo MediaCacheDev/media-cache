@@ -1,3 +1,18 @@
+// Restrict the native build to one ABI when the caller names one.
+//
+// `gradle.properties` asks for all four (armeabi-v7a, arm64-v8a, x86, x86_64),
+// which is right for a shareable APK and wasteful for a test run: hermes,
+// reanimated and screens each get compiled four times, three of them for ABIs
+// the target device cannot load. On CI that was ~25 minutes of the build, on a
+// runner also hosting an emulator and a Gradle daemon.
+//
+// Passed as `-P` rather than `ORG_GRADLE_PROJECT_reactNativeArchitectures`
+// because Gradle's own docs disagree with themselves about whether that
+// environment variable outranks a project `gradle.properties` (gradle#32795),
+// and a silently ignored override is worse than none. `-P` wins everywhere.
+const abi = process.env.RN_ANDROID_ABI;
+const abiArg = abi ? ` -PreactNativeArchitectures=${abi}` : "";
+
 /** @type {import('detox').DetoxConfig} */
 module.exports = {
   testRunner: {
@@ -15,14 +30,14 @@ module.exports = {
       type: "android.apk",
       binaryPath: "android/app/build/outputs/apk/debug/app-debug.apk",
       build:
-        "cd android && ./gradlew :app:assembleDebug :app:assembleAndroidTest -DtestBuildType=debug",
+        `cd android && ./gradlew :app:assembleDebug :app:assembleAndroidTest -DtestBuildType=debug${abiArg}`,
       reversePorts: [8081],
     },
     "android.release": {
       type: "android.apk",
       binaryPath: "android/app/build/outputs/apk/release/app-release.apk",
       build:
-        "cd android && ./gradlew :app:assembleRelease :app:assembleAndroidTest -DtestBuildType=release",
+        `cd android && ./gradlew :app:assembleRelease :app:assembleAndroidTest -DtestBuildType=release${abiArg}`,
     },
     "ios.debug": {
       type: "ios.app",
