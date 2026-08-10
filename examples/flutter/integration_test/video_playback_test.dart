@@ -39,12 +39,39 @@ const _webm = 'testvideo.webm';
 const _long = 'testvideo-long.mp4';
 const _hls = 'hls/master.m3u8';
 const _dash = 'dash/manifest.mpd';
-const _faststartBytes = 1172481;
-// Ground truth for the ~30s asset (used by the V5 prefetch/fetch-ahead ops so a
-// 5s / 256 KB warm stays a small fraction of the file — impossible on the 8s
-// fixtures where 5s ≈ the whole clip).
-const _longBytes = 4847630;
 const _longDurationSec = 30;
+
+// Byte counts are read from the fixture manifest at run time, never written
+// down here. `scripts/generate_test_media.sh` re-encodes the fixtures with
+// whatever ffmpeg the machine has, and two ffmpeg builds do not agree on the
+// byte count for identical input — this file's old literal (1172481) was from
+// neither the CI runner's build (1189274) nor the one on this laptop (1200471).
+// A literal encodes "the ffmpeg installed the day I wrote this" into an
+// assertion about the cache.
+Map<String, int> _fixtureBytes = const {};
+
+/// Load `/media/manifest.json`, which the generator writes next to the media it
+/// produced, so sizes come from the same run that made the files.
+Future<void> _loadFixtureManifest() async {
+  final decoded = jsonDecode(await _httpGet('/media/manifest.json'));
+  final entries = <String, int>{};
+  (decoded as Map<String, dynamic>).forEach((file, meta) {
+    final bytes = meta is Map ? meta['bytes'] : null;
+    if (bytes is num) entries[file] = bytes.toInt();
+  });
+  _fixtureBytes = entries;
+}
+
+int _bytesOf(String file) {
+  final bytes = _fixtureBytes[file];
+  if (bytes == null) {
+    throw StateError(
+      'fixture "$file" is not in /media/manifest.json — regenerate with '
+      '`make fixtures` (delete test-server/media/.stamp to force)',
+    );
+  }
+  return bytes;
+}
 
 String _mediaUrl(String file, [int? throttleKbps]) =>
     '$_testServerBase/media/$file${throttleKbps != null ? '?__throttle_kbps=$throttleKbps' : ''}';
@@ -350,6 +377,7 @@ void main() {
   late String basePath;
 
   setUpAll(() async {
+    await _loadFixtureManifest();
     final dir = await getTemporaryDirectory();
     basePath = '${dir.path}/mediacache_video_test';
     final testDir = Directory(basePath);
@@ -508,7 +536,7 @@ void main() {
           expect(loaded, isTrue);
           expect(await cache.has(url), isTrue);
           final entry = await cache.getEntry(url);
-          expect(entry?.totalSize, _faststartBytes);
+          expect(entry?.totalSize, _bytesOf(_faststart));
           await _ctlReset();
           final live =
               await _waitFor(() => events.maxTimeSec >= 2, const Duration(seconds: 30));
@@ -539,7 +567,7 @@ void main() {
           reason: 'head not warmed to target ($cached < $target)');
       expect(cached, lessThan(target + 2 * 1024 * 1024),
           reason: 'warm overshot the head (native slack)');
-      expect(cached, lessThan(_longBytes),
+      expect(cached, lessThan(_bytesOf(_long)),
           reason: 'warm ran away to the whole file');
       expect(ranges, isNotEmpty);
       expect(ranges.first.start, 0, reason: 'ranges did not start at byte 0');
@@ -555,7 +583,7 @@ void main() {
       final url = _mediaUrl(_long);
       const seconds = 5;
       // Lower bound: a quarter of the naive proportional estimate (native formula).
-      final minExpected = (_longBytes * seconds) ~/ _longDurationSec ~/ 4;
+      final minExpected = (_bytesOf(_long) * seconds) ~/ _longDurationSec ~/ 4;
       await cache.prefetchStream(url,
           options: const StreamingSessionOptions(prefetchSeconds: seconds));
       final cached = await _waitCachedBytes(cache, url, minExpected);
@@ -563,7 +591,7 @@ void main() {
       final settled = await _assertRequestsSettled(_mediaPath(_long));
       expect(cached, greaterThanOrEqualTo(minExpected),
           reason: 'seconds warm too small ($cached < $minExpected)');
-      expect(cached, lessThan((_longBytes * 0.75).floor()),
+      expect(cached, lessThan((_bytesOf(_long) * 0.75).floor()),
           reason: 'seconds warm ran away');
       expect(ranges, isNotEmpty);
       expect(ranges.first.start, 0, reason: 'ranges did not start at byte 0');
@@ -596,7 +624,7 @@ void main() {
         final settled = await _assertRequestsSettled(_mediaPath(_long));
         expect(cached, greaterThanOrEqualTo(target),
             reason: 'cache-level default did not warm the head');
-        expect(cached, lessThan(_longBytes),
+        expect(cached, lessThan(_bytesOf(_long)),
             reason: 'cache-level default ran away to the whole file');
         expect(ranges, isNotEmpty);
         expect(ranges.first.start, 0);
