@@ -96,7 +96,8 @@
 #   hang. Force either way with QUIET_BUILD_VERBOSE=1 / =0.
 #
 # Prerequisites:
-#   - Metro bundler running for RN tests (cd examples/rn && npm start)
+#   - none for RN: `make e2e-rn-*` starts Metro itself (`make stop-metro` ends
+#     it). CI builds the release config instead, which has no Metro at all.
 #   - lcov + genhtml for coverage reports (brew install lcov)
 #
 # The emulator/simulator will be auto-launched if not already running.
@@ -115,6 +116,21 @@ SHELL := /bin/bash
 AVD_NAME ?= Pixel_9_Pro
 IOS_SIMULATOR ?= iPhone 16 Pro
 LCOV_IGNORE_ALL := mismatch,inconsistent,unsupported,format,corrupt,unused,empty,negative,category
+
+# Which Detox configuration the rn suites build and run.
+#
+# Debug locally: it is the build you already have cached, and Metro gives you a
+# readable stack when something throws. CI overrides the Android one to
+# `android.emu.release`, because a release APK carries its JS inside it — no
+# second server to keep alive beside an emulator on a runner that has already
+# run out of memory once.
+#
+# A release build has its bundle baked in, so Metro is only a prerequisite of
+# the debug ones; these decide whether `start-metro` is pulled in below.
+RN_DETOX_ANDROID ?= android.emu.debug
+RN_DETOX_IOS ?= ios.sim.debug
+RN_METRO_ANDROID := $(if $(findstring release,$(RN_DETOX_ANDROID)),,start-metro)
+RN_METRO_IOS := $(if $(findstring release,$(RN_DETOX_IOS)),,start-metro)
 
 # ── Emulator UX knobs ─────────────────────────────────────────
 #
@@ -173,7 +189,7 @@ QUIET := scripts/quiet-build.sh
         e2e-flutter-android e2e-flutter-ios \
         e2e-ionic-android e2e-ionic-ios e2e-ionic-web \
         ensure-android-emulator ensure-ios-simulator \
-        start-test-server stop-test-server fixtures \
+        start-test-server stop-test-server start-metro stop-metro fixtures \
         sync-cpp verify-tester-plugins fetch-sqlite \
         gen-log-vocabulary check-log-vocabulary check-log-sinks \
         gen-rn-shared check-rn-shared verify-rn-standalone check-entry-graphs \
@@ -417,6 +433,43 @@ test-all:
 # its own hash matches the last run's stamp, so this is cheap to depend on.
 fixtures:
 	@./scripts/generate_test_media.sh
+
+# Metro — the dev server a *debug* React Native build fetches its JS bundle from
+# at launch. It was a manual prerequisite ("have `npm start` running in another
+# terminal"), which is fine until you forget: the app installs, launches, and
+# every Detox test fails on a connection error that says nothing about Metro.
+#
+# Started the way start-test-server is, and left running afterwards for the same
+# reason — the next run reuses it. `make stop-metro` when you want it gone.
+start-metro:
+	@if curl -sf http://localhost:8081/status 2>/dev/null | grep -q 'packager-status:running'; then \
+		echo "📦 Metro already running on port 8081."; \
+	else \
+		if lsof -i :8081 -sTCP:LISTEN >/dev/null 2>&1; then \
+			echo "📦 Port 8081 held by something that isn't Metro – stopping it..."; \
+			kill $$(lsof -t -i :8081) 2>/dev/null || true; \
+			sleep 1; \
+		fi; \
+		echo "📦 Starting Metro (log: examples/rn/metro.log)..."; \
+		( cd examples/rn && exec npm start >metro.log 2>&1 ) & \
+		for _ in $$(seq 1 60); do \
+			if curl -sf http://localhost:8081/status 2>/dev/null | grep -q 'packager-status:running'; then \
+				echo "   Metro ready."; exit 0; \
+			fi; \
+			sleep 2; \
+		done; \
+		echo "   ❌ Metro did not come up within 120s. Last 20 lines of examples/rn/metro.log:"; \
+		tail -20 examples/rn/metro.log; \
+		exit 1; \
+	fi
+
+stop-metro:
+	@if lsof -i :8081 -sTCP:LISTEN >/dev/null 2>&1; then \
+		kill $$(lsof -t -i :8081) 2>/dev/null || true; \
+		echo "📦 Metro stopped."; \
+	else \
+		echo "📦 Metro is not running."; \
+	fi
 
 start-test-server: fixtures
 	@if lsof -i :4567 -sTCP:LISTEN >/dev/null 2>&1; then \
@@ -1471,22 +1524,22 @@ e2e-native-ios: sync-cpp verify-tester-plugins ensure-ios-simulator start-test-s
 # ── React Native (Detox) ─────────────────────────────────────
 # install-test-app-rn implies pack-core + pack-rn (which itself implies sync-cpp).
 
-e2e-rn-android: build-aar install-test-app-rn verify-tester-plugins ensure-android-emulator start-test-server
+e2e-rn-android: build-aar install-test-app-rn verify-tester-plugins ensure-android-emulator start-test-server $(RN_METRO_ANDROID)
 	@$(QUIET) rn-android-build -- \
-		bash -c "cd examples/rn && npm run e2e:build:android"
+		bash -c "cd examples/rn && npx detox build -c $(RN_DETOX_ANDROID)"
 	@# Clear leftover `adb reverse` bindings from previous runs. Detox picks
 	@# a random host port for the Metro bundler and binds it via `adb reverse`;
 	@# if a prior (cancelled) detox session left the port bound, every test in
 	@# the current run fails with `cannot bind listener: Address already in use`.
 	@adb reverse --remove-all 2>/dev/null || true
-	cd examples/rn && npm run e2e:test:android
+	cd examples/rn && npx detox test -c $(RN_DETOX_ANDROID)
 
-e2e-rn-ios: build-xcframework install-test-app-rn verify-tester-plugins ensure-ios-simulator start-test-server
+e2e-rn-ios: build-xcframework install-test-app-rn verify-tester-plugins ensure-ios-simulator start-test-server $(RN_METRO_IOS)
 	@$(QUIET) rn-ios-pod-install -- \
 		bash -c "cd examples/rn/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install"
 	@$(QUIET) rn-ios-build -- \
-		bash -c "cd examples/rn && npm run e2e:build:ios"
-	cd examples/rn && npm run e2e:test:ios
+		bash -c "cd examples/rn && npx detox build -c $(RN_DETOX_IOS)"
+	cd examples/rn && npx detox test -c $(RN_DETOX_IOS)
 
 # ── Flutter (integration_test) ────────────────────────────────
 

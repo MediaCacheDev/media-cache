@@ -66,6 +66,14 @@ if [ -n "$device_abi" ]; then
   echo "[ci] building native code for $device_abi only"
 fi
 
+# Run the rn suite against a release APK, which carries its JS bundle inside it.
+# The debug build fetches the bundle from Metro at launch, so on CI it would
+# need a dev server running for the whole suite — a second node process beside
+# an emulator on a runner that has already been killed once, and a new way for
+# the run to fail that has nothing to do with the cache. The Makefile default
+# stays debug, where Metro earns its keep.
+export RN_DETOX_ANDROID=android.emu.release
+
 # Sample memory and disk to *stdout*, once a minute, for the whole run.
 #
 # The rn leg died mid-build with nothing but "The runner has received a shutdown
