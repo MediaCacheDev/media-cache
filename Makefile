@@ -46,6 +46,8 @@
 # Maintenance:
 #   make sync-cpp             # copy libmediacache C++ sources to all SDK targets
 #   make verify-tester-plugins # sanity-check tester-plugins symlinks in every test app
+#   make fetch-sqlite         # pinned SQLite amalgamation the example adapters compile
+#                             # (implied by every tester-app build; no need to run by hand)
 #   make pack-core            # build + npm pack media-cache              → js/core/*.tgz
 #   make pack-rn              # npm pack media-cache-react-native         → js/react-native/*.tgz
 #   make pack-capacitor       # build + npm pack media-cache-capacitor    → js/capacitor/*.tgz
@@ -169,7 +171,7 @@ QUIET := scripts/quiet-build.sh
         e2e-ionic-android e2e-ionic-ios e2e-ionic-web \
         ensure-android-emulator ensure-ios-simulator \
         start-test-server stop-test-server fixtures \
-        sync-cpp verify-tester-plugins \
+        sync-cpp verify-tester-plugins fetch-sqlite \
         gen-log-vocabulary check-log-vocabulary check-log-sinks \
         gen-rn-shared check-rn-shared verify-rn-standalone check-entry-graphs \
         gen-rn-oldarch-spec check-rn-oldarch-spec \
@@ -621,11 +623,25 @@ PLUGIN_LINKS := \
 	examples/ionic/android/app/src/main/cpp/sqlite_adapters_example.cpp \
 	examples/ionic/android/app/src/main/cpp/sqlite_adapters_example.h
 
-# The fetched SQLite amalgamation (sqlite3.{c,h}) is symlinked into the same
-# dirs but is intentionally NOT verified here — those targets live in the
-# git-ignored tester-plugins/third_party/ and only exist after
-# `scripts/fetch_sqlite.sh`, so they legitimately dangle on a fresh checkout.
-verify-tester-plugins:
+# The SQLite amalgamation the example adapters compile against. Not vendored (see
+# scripts/fetch_sqlite.sh) and git-ignored, so it is absent on any fresh checkout
+# — which is every CI run. Left as a manual step it took the whole Flutter suite
+# down: all seven specs failed to load, each one a `CMake Error: SQLite
+# amalgamation missing`. A file target fetches it once and costs nothing after.
+SQLITE_AMALGAMATION := native/tester-plugins/third_party/sqlite3/sqlite3.c
+
+$(SQLITE_AMALGAMATION):
+	@./scripts/fetch_sqlite.sh
+
+fetch-sqlite: $(SQLITE_AMALGAMATION)
+
+# Hung off verify-tester-plugins because that target already gates every build
+# that compiles a tester app's native code, so there is one place to keep in sync
+# rather than seventeen prerequisite lists. The symlinks under
+# tester-plugins/third_party/ are still not checked in the body below: they point
+# into the fetched directory, and the fetch is now the prerequisite that makes
+# them resolvable at all.
+verify-tester-plugins: $(SQLITE_AMALGAMATION)
 	@failed=""; \
 	for link in $(PLUGIN_LINKS); do \
 		if [ ! -L "$$link" ]; then \

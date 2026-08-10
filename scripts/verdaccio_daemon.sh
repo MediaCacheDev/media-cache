@@ -55,10 +55,14 @@ NPMRC_FILE="$STORAGE_DIR/.npmrc"
 VERDACCIO_PORT="${VERDACCIO_PORT:-4873}"
 # Pinned to a major rather than `@latest`. The registry is part of the test
 # harness, and `@latest` means a Verdaccio release can change what the harness
-# is under an otherwise untouched commit — which is how 8.x's "requires Node
-# >= 22" arrived mid-CI-run and took the rn and ionic suites down. 8 needs Node
-# 22, which every workflow that reaches this script now installs.
-VERDACCIO_BIN="${VERDACCIO_BIN:-npx --yes verdaccio@8}"
+# is under an otherwise untouched commit — which is how "requires Node >= 22"
+# arrived mid-CI-run and took the rn and ionic suites down.
+#
+# 6 is the stable line: `latest` is 6.9.2, and 7, 8 and 9 exist only as
+# `-next` prereleases that a bare major range will not match at all. 6.9.2 is
+# also the release that needs Node 22, which every workflow reaching this
+# script now installs.
+VERDACCIO_BIN="${VERDACCIO_BIN:-npx --yes verdaccio@6}"
 REGISTRY_URL="http://localhost:${VERDACCIO_PORT}"
 
 # Default user created on first daemon start. All three fields are committed to
