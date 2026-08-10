@@ -29,6 +29,20 @@ esac
 
 mkdir -p ci-failure
 
+# Suppress the "X isn't responding" dialogs. This is not cosmetic: on a
+# software-rendered emulator sharing four vCPUs, Play services and SystemUI miss
+# their deadlines constantly (`ANR in com.android.systemui`, `ANR in
+# com.google.android.gms`), and each ANR puts a modal system dialog over
+# whatever is in front. Maestro's screenshot caught it exactly — the Ionic app
+# had rendered its Test Runner page correctly, with "System UI isn't responding"
+# on top of it, and all 41 flows failed on `"Test Runner" is visible` because
+# the assertion only reads the focused window.
+#
+# It hides our own app's dialogs too, which is fine: a crash or an ANR in the
+# app under test still shows up in the logcat this script keeps, and still fails
+# the flow that was waiting on it.
+adb shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
+
 # Stream logcat for the whole run instead of dumping the buffer at the end. The
 # Ionic suite is 41 flows over ~30 minutes, and against the default 2 MB buffer
 # a trailing `logcat -d` has long since rolled past the app's first launch —

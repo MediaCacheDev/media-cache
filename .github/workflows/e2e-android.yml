@@ -16,12 +16,9 @@ on:
         type: choice
         default: all
         options: [all, native, rn, flutter, ionic]
-      # 34's google_apis image ships WebView 113 (mid-2023). The Ionic suite is
-      # the one to watch here: it asserts on text inside a WebView, and Maestro
-      # can only read that if Chromium exposes its accessibility tree to
-      # UIAutomator. Local runs use API 36. Try 35 or 36 if every Ionic flow
-      # fails on `"Test Runner" is visible` while the logcat shows the app
-      # launching and the cache initialising.
+      # 34 matches nothing in particular — local runs use API 36. Raise it if a
+      # suite trips over something version-specific; the WebView on this image is
+      # from mid-2023.
       api-level:
         description: "Android API level for the emulator"
         default: "34"
