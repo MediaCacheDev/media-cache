@@ -340,27 +340,28 @@ void main() {
     testWidgets('cancelAllDownloads drains the download queue',
         (tester) async {
       await cache.clear();
-      // Cancelling in-flight gets rejects them with MediaCacheException
-      // (GET_FAILED: Cancelled) under the response-or-throw contract, so the
-      // rejections have to be swallowed or they surface as unhandled async
-      // errors and fail the test. We keep the futures, though — see below.
-      Future<void> settled(Future<Object?> f) => f.then<void>(
-            (_) {},
-            onError: (Object _) {},
-          );
 
+      // A delay the downloads cannot outrun. Against the plain `/image/a` all
+      // three gets can finish before the cancel is even processed, and then an
+      // empty queue proves nothing about cancelling — the assertions hold either
+      // way. The delay is what makes a pass mean something.
+      const slow = '?__delay_ms=3000';
       final gets = [
-        settled(cache.get('$_testServerBase/image/a')),
-        settled(cache.get('$_testServerBase/image/b')),
-        settled(cache.get('$_testServerBase/image/c')),
+        cache.get('$_testServerBase/image/a$slow'),
+        cache.get('$_testServerBase/image/b$slow'),
+        cache.get('$_testServerBase/image/c$slow'),
       ];
 
-      // Wait for at least one download to exist before cancelling, so the
-      // cancel has something to act on. MethodChannel messages arrive in order,
-      // but the plugin's `get` handler registers its download asynchronously —
-      // so "fire three gets, then cancel" does not imply the cancel sees three
-      // downloads. On a two-core CI emulator it saw one, and this failed with
-      // `Actual: <2>`.
+      // Cancelling an in-flight get rejects it with MediaCacheException under
+      // the response-or-throw contract. Keep those outcomes rather than
+      // swallowing them: the rejection is the only direct evidence that the
+      // cancel reached a download, so it is the point of the test.
+      final outcomes =
+          gets.map((f) => f.then<Object?>((v) => v, onError: (Object e) => e));
+
+      // Wait for a download to exist first. MethodChannel messages arrive in
+      // order, but the plugin registers its download asynchronously, so "fire
+      // three gets, then cancel" does not imply the cancel sees three of them.
       await _waitUntil(() async {
         final s = await cache.stats();
         return s.activeDownloads + s.queuedDownloads > 0;
@@ -368,13 +369,17 @@ void main() {
 
       await cache.cancelAllDownloads();
 
-      // Once every get has settled, nothing can register a further download:
-      // the ones the cancel caught rejected, and any that beat it ran to
-      // completion. Without this, a get still in flight on the platform side
-      // starts a download *after* the cancel and the queue is legitimately
-      // non-empty.
-      await Future.wait(gets);
+      final results = await Future.wait(outcomes);
+      expect(
+        results.whereType<Exception>(),
+        isNotEmpty,
+        reason: 'cancelAllDownloads rejected none of the three in-flight gets',
+      );
 
+      // Awaiting the gets above also rules out the other half of the original
+      // flake: a get that reached the platform after the cancel starts a
+      // download the cancel was never asked about, and the queue is then
+      // legitimately non-empty.
       await _waitUntil(() async {
         final s = await cache.stats();
         return s.activeDownloads == 0 && s.queuedDownloads == 0;
