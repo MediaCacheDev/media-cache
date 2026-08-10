@@ -112,6 +112,8 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_STORAGE_CORRUPT "storage.corrupt"
 /* Low free space triggered a pressure response. */
 #define MC_LOG_EVENT_STORAGE_PRESSURE "storage.pressure"
+/* Entries are cached but `src` is empty, because the storage is not file-backed and the runtime is not the web — so no URL points at the bytes. Read them with `.data()`, call `.objectUrl()` for a blob URL, or configure a file-backed adapter. Emitted once per storage adapter: memory is the default off the web, so this is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to. */
+#define MC_LOG_EVENT_STORAGE_SRC_UNAVAILABLE "storage.src_unavailable"
 /* The metadata index was loaded from disk. */
 #define MC_LOG_EVENT_INDEX_LOADED "index.loaded"
 /* The metadata index was persisted. */

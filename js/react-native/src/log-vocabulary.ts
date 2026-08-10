@@ -51,6 +51,7 @@ export type LogEventName =
   | "storage.delete_failed"
   | "storage.corrupt"
   | "storage.pressure"
+  | "storage.src_unavailable"
   | "index.loaded"
   | "index.flushed"
   | "index.flush_failed"
@@ -164,6 +165,8 @@ export const LogEvent = {
   storageCorrupt: "storage.corrupt",
   /** Low free space triggered a pressure response. */
   storagePressure: "storage.pressure",
+  /** Entries are cached but `src` is empty, because the storage is not file-backed and the runtime is not the web — so no URL points at the bytes. Read them with `.data()`, call `.objectUrl()` for a blob URL, or configure a file-backed adapter. Emitted once per storage adapter: memory is the default off the web, so this is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to. */
+  storageSrcUnavailable: "storage.src_unavailable",
   /** The metadata index was loaded from disk. */
   indexLoaded: "index.loaded",
   /** The metadata index was persisted. */
@@ -294,6 +297,7 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "storage.delete_failed": "warn",
   "storage.corrupt": "warn",
   "storage.pressure": "warn",
+  "storage.src_unavailable": "warn",
   "index.loaded": "info",
   "index.flushed": "debug",
   "index.flush_failed": "warn",

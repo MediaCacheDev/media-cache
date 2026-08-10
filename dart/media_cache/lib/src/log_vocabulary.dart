@@ -93,6 +93,8 @@ class LogEvents {
   static const String storageCorrupt = 'storage.corrupt';
   /// Low free space triggered a pressure response.
   static const String storagePressure = 'storage.pressure';
+  /// Entries are cached but `src` is empty, because the storage is not file-backed and the runtime is not the web — so no URL points at the bytes. Read them with `.data()`, call `.objectUrl()` for a blob URL, or configure a file-backed adapter. Emitted once per storage adapter: memory is the default off the web, so this is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to.
+  static const String storageSrcUnavailable = 'storage.src_unavailable';
   /// The metadata index was loaded from disk.
   static const String indexLoaded = 'index.loaded';
   /// The metadata index was persisted.

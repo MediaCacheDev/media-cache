@@ -29,7 +29,7 @@ level means the same thing in every SDK.
 
 ## Events
 
-79 events across 15 subsystems. **Always** lists the fields
+80 events across 15 subsystems. **Always** lists the fields
 every record of that event carries; **Sometimes** lists those that appear when
 the situation provides them.
 
@@ -94,6 +94,7 @@ the situation provides them.
 | `storage.delete_failed` | `warn` | Bytes that were supposed to be removed are still there. The index has already forgotten them, so nothing will ever try again — the space stays used and the cache runs above its budget. Emitted at warn because it accumulates silently. | `reason` | `cacheKey`, `path`, `bytes`, `error`, `errorCode`, `plugin`, `message` |
 | `storage.corrupt` | `warn` | An on-disk structure could not be parsed and was reset or skipped. | `reason` | `cacheKey`, `path`, `error`, `errorCode` |
 | `storage.pressure` | `warn` | Low free space triggered a pressure response. | `freeBytes`, `thresholdBytes` | `freedBytes` |
+| `storage.src_unavailable` | `warn` | Entries are cached but `src` is empty, because the storage is not file-backed and the runtime is not the web — so no URL points at the bytes. Read them with `.data()`, call `.objectUrl()` for a blob URL, or configure a file-backed adapter. Emitted once per storage adapter: memory is the default off the web, so this is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to. | `cacheKey` | `message` |
 
 ### `index`
 

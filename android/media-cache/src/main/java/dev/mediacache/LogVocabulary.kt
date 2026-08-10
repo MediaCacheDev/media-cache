@@ -89,6 +89,8 @@ public object LogEvents {
     public const val STORAGE_CORRUPT: String = "storage.corrupt"
     /** Low free space triggered a pressure response. */
     public const val STORAGE_PRESSURE: String = "storage.pressure"
+    /** Entries are cached but `src` is empty, because the storage is not file-backed and the runtime is not the web — so no URL points at the bytes. Read them with `.data()`, call `.objectUrl()` for a blob URL, or configure a file-backed adapter. Emitted once per storage adapter: memory is the default off the web, so this is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to. */
+    public const val STORAGE_SRC_UNAVAILABLE: String = "storage.src_unavailable"
     /** The metadata index was loaded from disk. */
     public const val INDEX_LOADED: String = "index.loaded"
     /** The metadata index was persisted. */
