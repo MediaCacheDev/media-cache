@@ -133,7 +133,7 @@ MISMATCHES=0
 # write_inplace <file> <desc> <pattern_check> <sed_script>
 #  - CHECK_ONLY: greps for pattern_check; ✓/✗ each file
 #  - DRY_RUN:    runs sed-script through a tmpfile and prints diff
-#  - default:    runs sed -i '' (BSD/macOS) and re-checks pattern_check
+#  - default:    rewrites the file through a tmpfile and re-checks pattern_check
 write_inplace() {
   local file="$1" desc="$2" pattern_check="$3" sed_script="$4"
 
@@ -160,7 +160,18 @@ write_inplace() {
     return 0
   fi
 
-  sed -i '' -E "$sed_script" "$file"
+  # Not `sed -i`: the two flavours disagree about it. BSD/macOS wants the backup
+  # suffix as its own argument, GNU wants it glued on and reads a lone `''` as
+  # the *script*, which pushes the real script into filename position — so on
+  # Linux this failed with `sed: can't read s|^private let mediaCacheVersion...`
+  # and took every publish path with it. Rewriting through a tmpfile asks no
+  # questions about which sed is installed, and `cat`-ing the result back rather
+  # than moving it keeps the original file's mode and inode.
+  local tmp; tmp="$(mktemp)"
+  sed -E "$sed_script" "$file" > "$tmp"
+  cat "$tmp" > "$file"
+  rm -f "$tmp"
+
   grep -qE "$pattern_check" "$file" || {
     echo "❌  Failed to update $file ($desc)" >&2
     return 1

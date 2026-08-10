@@ -39,7 +39,7 @@
 # Environment
 # ───────────
 #   VERDACCIO_PORT      Default 4873. Override if 4873 is taken.
-#   VERDACCIO_BIN       Default `npx --yes verdaccio`. Override to a
+#   VERDACCIO_BIN       Default `npx --yes verdaccio@8`. Override to a
 #                       globally installed `verdaccio` if you have one
 #                       (skip the npx download).
 
@@ -53,7 +53,12 @@ STORAGE_DIR="$REPO_ROOT/.local-registries/verdaccio"
 NPMRC_FILE="$STORAGE_DIR/.npmrc"
 
 VERDACCIO_PORT="${VERDACCIO_PORT:-4873}"
-VERDACCIO_BIN="${VERDACCIO_BIN:-npx --yes verdaccio@latest}"
+# Pinned to a major rather than `@latest`. The registry is part of the test
+# harness, and `@latest` means a Verdaccio release can change what the harness
+# is under an otherwise untouched commit — which is how 8.x's "requires Node
+# >= 22" arrived mid-CI-run and took the rn and ionic suites down. 8 needs Node
+# 22, which every workflow that reaches this script now installs.
+VERDACCIO_BIN="${VERDACCIO_BIN:-npx --yes verdaccio@8}"
 REGISTRY_URL="http://localhost:${VERDACCIO_PORT}"
 
 # Default user created on first daemon start. All three fields are committed to
@@ -135,7 +140,14 @@ start_daemon() {
     sleep 1
     waited=$((waited + 1))
   done
+  # Dump the log here too, not just on the died-outright branch. `$pid` is npx's,
+  # and npx can outlive the Verdaccio it spawned — so the same fatal error shows
+  # up as a death on one machine and a 60-second silence on another. That is
+  # exactly what happened across two CI legs of one run: identical Node-version
+  # rejection, but only the leg that tripped the `kill -0` check said why.
   echo "❌  Verdaccio didn't start listening on $REGISTRY_URL within 60 s" >&2
+  echo "    Last 20 lines of $LOG_FILE:" >&2
+  tail -20 "$LOG_FILE" >&2 || true
   return 1
 }
 

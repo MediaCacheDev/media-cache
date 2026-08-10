@@ -30,7 +30,9 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: "20"
+  # 22 for the same reason as e2e-android.yml: Verdaccio 8, which the rn and
+  # ionic suites install through, will not run on 20.
+  NODE_VERSION: "22"
   PNPM_VERSION: "9.15.0"
 
 jobs:

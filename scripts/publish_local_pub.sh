@@ -174,7 +174,13 @@ if [ "$FORCE" -eq 1 ]; then
 
     if ! unpub_delete_names "$MONGO_URI" ${FORCE_PACKAGES[@]+"${FORCE_PACKAGES[@]}"}; then
       echo "    ⚠️   No MongoDB client found on PATH (mongosh, mongo, mongoimport)." >&2
-      echo "       Install with:  brew install mongosh" >&2
+      if [ "$(uname -s)" = "Darwin" ]; then
+        echo "       Install with:  brew install mongosh" >&2
+      else
+        # Linux CI reaches this too, where brew is not the answer. mongosh ships
+        # on npm, which every runner here already has.
+        echo "       Install with:  npm install -g mongosh" >&2
+      fi
       echo "       (unpub's metadata stays put, so the publish below will fail with" >&2
       echo "        'version already exists'.)" >&2
     fi

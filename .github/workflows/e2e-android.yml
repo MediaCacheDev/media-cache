@@ -31,7 +31,11 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: "20"
+  # 22, not the 20 the other workflows use: the rn and ionic suites install from
+  # a local Verdaccio, and Verdaccio 8 refuses to start on anything below 22.
+  # This is toolchain-only — the library's own `engines.node` floor of 18 is what
+  # `unit.yml` covers by running the suite on 20.
+  NODE_VERSION: "22"
   PNPM_VERSION: "9.15.0"
   JAVA_VERSION: "17"
 
@@ -131,10 +135,16 @@ jobs:
       # unpub is the local pub registry the Flutter suite installs through; it
       # keeps its package index in MongoDB. A `services:` block would start for
       # every matrix leg, so run it only where it is needed.
+      #
+      # mongosh goes on the host PATH as well: publish_local_pub.sh's force mode
+      # clears our own metadata documents through a client of its own, and
+      # without one it can only delete tarballs — leaving the index behind and
+      # the republish failing with "version already exists".
       - name: Start MongoDB for unpub
         if: ${{ matrix.suite == 'flutter' }}
         run: |
           docker run -d --name mongo -p 27017:27017 mongo:7
+          npm install -g mongosh
           for _ in $(seq 1 30); do
             if docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1})' >/dev/null 2>&1; then
               echo "MongoDB ready"; exit 0
@@ -155,6 +165,13 @@ jobs:
       # ensure-android-emulator sees a live `emulator-*` in `adb devices` and
       # leaves it alone, so make drives the suite and the action owns the
       # device lifecycle.
+      #
+      # Expect a wall of `Warning: Failed to fetch URL .../sys-img2-4.xml` and
+      # `javax.xml.bind.UnmarshalException` in the log around the NDK install.
+      # That is sdkmanager refreshing every remote system-image channel, some of
+      # which Google now serves only under a newer manifest schema than the
+      # runner's cmdline-tools asks for. The packages we actually name install
+      # fine; the 404s are for images we never request.
       - name: Run ${{ matrix.suite }} suite
         uses: reactivecircus/android-emulator-runner@v2
         with:
