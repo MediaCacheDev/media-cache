@@ -28,12 +28,25 @@ OUT="${1:-$REPO_ROOT/test-server/media}"
 FPS=30
 GOP=$FPS
 
-command -v ffmpeg >/dev/null || { echo "ffmpeg not found (brew install ffmpeg)"; exit 1; }
-command -v ffprobe >/dev/null || { echo "ffprobe not found"; exit 1; }
+if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+  case "$(uname -s)" in
+    Darwin) hint="brew install ffmpeg" ;;
+    *)      hint="sudo apt-get install -y ffmpeg" ;;
+  esac
+  # ffprobe ships with ffmpeg, so one hint covers both.
+  echo "ffmpeg/ffprobe not found — needed to build the video fixtures ($hint)" >&2
+  exit 1
+fi
 
 # Skip regeneration when the script hasn't changed since the last run.
 STAMP="$OUT/.stamp"
-SELF_HASH=$(shasum -a 256 "$0" | cut -d' ' -f1)
+# sha256sum on Linux, shasum on macOS — the stamp only has to change when this
+# file does, so either digest will do.
+if command -v sha256sum >/dev/null; then
+  SELF_HASH=$(sha256sum "$0" | cut -d' ' -f1)
+else
+  SELF_HASH=$(shasum -a 256 "$0" | cut -d' ' -f1)
+fi
 if [[ -f "$STAMP" && "$(cat "$STAMP")" == "$SELF_HASH" && -f "$OUT/manifest.json" ]]; then
   echo "Fixtures up to date ($OUT) — delete $STAMP to force."
   exit 0

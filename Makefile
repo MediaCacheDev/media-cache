@@ -241,7 +241,11 @@ test-js: $(JS_CORE_DIST) $(WEBSITE_DEPS)
 
 # ── JS browser e2e tests (Playwright) ────────────────────────
 
-test-js-e2e:
+# Depends on `fixtures` so a missing ffmpeg fails once, up front, with the
+# install hint — rather than four times inside Playwright's collection phase,
+# where each video spec generates them on demand and reports the same failure
+# as an error in an unrelated-looking line of test code.
+test-js-e2e: fixtures
 	cd js/core && pnpm exec playwright test
 
 # ── C++ unit tests (GTest) ───────────────────────────────────
