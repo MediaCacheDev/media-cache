@@ -6,6 +6,32 @@
 # public. Until then prefer dispatching a single `suite` over `all`, which is
 # why the input defaults to `native` rather than everything.
 #
+# Which is why `runner` defaults to your own Mac. A self-hosted runner costs
+# nothing, and for iOS it is the machine you already keep working: Xcode,
+# simulators, CocoaPods and applesimutils are installed, so the steps below are
+# written to *check before installing* rather than treating the machine as a
+# disposable image. Nothing here runs in a container — the runner agent executes
+# each step in your own shell, under `_work/` in the runner's directory.
+#
+# Setting one up (once):
+#
+#   Settings → Actions → Runners → New self-hosted runner → macOS / arm64, then
+#   follow the download block it gives you and configure with a label:
+#
+#     ./config.sh --url https://github.com/<owner>/<repo> --token <token> \
+#         --labels mc-mac --name <machine> --unattended
+#     ./run.sh                       # foreground, ends when you close it
+#     # or: ./svc.sh install && ./svc.sh start   # launchd, survives logout
+#
+#   Prefer `./run.sh` from a Terminal while iterating: the simulator needs a
+#   logged-in GUI session, and a launchd service inherits a minimal PATH that
+#   usually lacks /opt/homebrew/bin (fixable via the runner's `.path` file).
+#
+# ⚠️  Never point a self-hosted runner at a public repo with fork-triggered
+# workflows: a pull request from anyone would run their code on your machine.
+# These workflows are `workflow_dispatch`-only, which is what makes this safe;
+# keep it that way when the repo goes public.
+#
 # Manual dispatch only. See docs/ci-plan.md.
 
 name: E2E — iOS
@@ -19,8 +45,13 @@ on:
         default: native
         options: [native, rn, flutter, ionic, all]
       simulator:
-        description: "Simulator device name (must exist on the runner image)"
+        description: "Simulator device name (must exist on whichever runner you pick)"
         default: "iPhone 16 Pro"
+      runner:
+        description: "Where to run — your own Mac, or GitHub's macOS runners at 10× billing"
+        type: choice
+        default: self-hosted
+        options: [self-hosted, github]
 
 concurrency:
   group: e2e-ios-${{ github.ref }}
@@ -41,6 +72,9 @@ jobs:
   # more here, where an idle job still costs macOS minutes at 10×.
   matrix:
     name: Select suites
+    # Stays on GitHub's Linux even for a self-hosted dispatch: it is seconds of
+    # 1×-billed time, against the 10× macOS minutes this whole input exists to
+    # avoid, and keeping it here means the Mac only ever runs the real work.
     runs-on: ubuntu-latest
     outputs:
       suites: ${{ steps.pick.outputs.suites }}
@@ -56,7 +90,14 @@ jobs:
   e2e:
     name: ${{ matrix.suite }}
     needs: matrix
-    runs-on: macos-15
+    # One label rather than `["self-hosted", "macOS"]`: a `runs-on` expression
+    # has to produce a string or an array, and a string that merely *looks* like
+    # JSON is read as a single (nonexistent) label. `fromJSON` would work; a
+    # dedicated label is simpler and targets one machine unambiguously.
+    #
+    # A dispatch aimed at `self-hosted` with no runner online queues rather than
+    # failing, until it hits the timeout below.
+    runs-on: ${{ inputs.runner == 'github' && 'macos-15' || 'mc-mac' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -71,12 +112,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Only when it is not already right. On a personal Mac the selection is
+      # whatever you chose, `sudo` has no terminal to prompt at, and silently
+      # repointing a developer's global Xcode is rude even when it works.
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app
+        run: |
+          current=$(xcode-select -p 2>/dev/null || true)
+          if [ "$current" = "/Applications/Xcode.app/Contents/Developer" ]; then
+            echo "Xcode already selected: $current"
+          else
+            echo "Selecting /Applications/Xcode.app (was: ${current:-none})"
+            sudo xcode-select -s /Applications/Xcode.app
+          fi
 
       # Fail early and legibly. Runner images rotate simulator devices between
-      # releases, and a missing device otherwise surfaces much later as an
-      # opaque `simctl boot` failure part-way through a paid macOS job.
+      # releases — and your own Mac has whatever devices you installed — so a
+      # missing one otherwise surfaces much later as an opaque `simctl boot`
+      # failure part-way through the run.
       - name: Verify simulator exists
         run: |
           if ! xcrun simctl list devices available | grep -q "$IOS_SIMULATOR"; then
@@ -86,7 +138,7 @@ jobs:
           fi
 
       - name: Install ffmpeg
-        run: brew install ffmpeg
+        run: command -v ffmpeg >/dev/null || brew install ffmpeg
 
       - uses: pnpm/action-setup@v4
         with:
@@ -106,6 +158,13 @@ jobs:
       - name: Start MongoDB for unpub
         if: ${{ matrix.suite == 'flutter' }}
         run: |
+          # Leave an already-running MongoDB alone: on a personal Mac it may be
+          # your own, holding data that is none of this workflow's business, and
+          # `brew services start` on top of it would restart it.
+          if nc -z localhost 27017; then
+            echo "MongoDB already listening on 27017 — using it."
+            exit 0
+          fi
           brew tap mongodb/brew
           brew install mongodb-community@7.0
           brew services start mongodb-community@7.0
@@ -118,7 +177,12 @@ jobs:
       - name: Install Maestro
         if: ${{ matrix.suite == 'ionic' }}
         run: |
-          curl -Ls "https://get.maestro.mobile.dev" | bash
+          # A launchd-run agent gets a minimal PATH, so an installed Maestro can
+          # be invisible to `command -v` while sitting in its usual place. Look
+          # there before reinstalling, and put it on PATH either way.
+          if ! command -v maestro >/dev/null && [ ! -x "$HOME/.maestro/bin/maestro" ]; then
+            curl -Ls "https://get.maestro.mobile.dev" | bash
+          fi
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
       # Detox needs applesimutils to talk to the simulator; it is not on the
@@ -126,8 +190,10 @@ jobs:
       - name: Install applesimutils
         if: ${{ matrix.suite == 'rn' }}
         run: |
-          brew tap wix/brew
-          brew install applesimutils
+          if ! command -v applesimutils >/dev/null; then
+            brew tap wix/brew
+            brew install applesimutils
+          fi
 
       - name: Run ${{ matrix.suite }} suite
         run: make e2e-${{ matrix.suite }}-ios
