@@ -220,6 +220,39 @@ async function waitCachedBytes(
   return cached;
 }
 
+type QueueShape = { activeDownloads: number; queuedDownloads: number };
+
+/**
+ * Poll `getStats()` until the download queue has the shape `pred` wants.
+ *
+ * For tests whose subject is queue behaviour, the queue's own counters are the
+ * only honest way to know a request has reached the engine — `get()` resolves
+ * on completion, which is far too late, and a `sleep()` is a guess about a
+ * device we do not control. On a CI emulator down to 500 MB of free memory the
+ * guess was wrong, and the test reported a priority bug that did not exist.
+ *
+ * Reports the last shape it saw either way, so a caller can say what the queue
+ * was actually doing instead of just that it timed out.
+ */
+async function waitForQueue(
+  cacheId: string,
+  pred: (s: QueueShape) => boolean,
+  timeoutMs = 5000,
+): Promise<QueueShape & { ok: boolean }> {
+  const start = Date.now();
+  let last: QueueShape = { activeDownloads: 0, queuedDownloads: 0 };
+  for (;;) {
+    const s = await MediaCache.getStats({ cacheId });
+    last = {
+      activeDownloads: s.activeDownloads,
+      queuedDownloads: s.queuedDownloads,
+    };
+    if (pred(last)) return { ok: true, ...last };
+    if (Date.now() - start >= timeoutMs) return { ok: false, ...last };
+    await sleep(50);
+  }
+}
+
 /** Toggle the media-route blackhole (simulated dead network for offline replay). */
 async function ctlBlackhole(on: boolean): Promise<void> {
   try {
@@ -2480,18 +2513,29 @@ const TestRunnerPage: React.FC = () => {
         });
         try {
           const tag = `${Date.now()}`;
+          // 6 s of blocker, not 1.5: the window has to cover three bridge
+          // round-trips on whatever device this runs on, and on a CI emulator
+          // it did not. Nothing here is idle time — the siblings drain the
+          // moment it ends.
           const blockerUrl =
-            `${TEST_URL_A}?prio=blocker-${tag}&__delay_ms=1500`;
+            `${TEST_URL_A}?prio=blocker-${tag}&__delay_ms=6000`;
           const lowUrl = `${TEST_URL_A}?prio=low-${tag}`;
           const normalUrl = `${TEST_URL_A}?prio=normal-${tag}`;
           const highUrl = `${TEST_URL_A}?prio=high-${tag}`;
 
           const order: string[] = [];
+          const notes: string[] = [];
           const blocker = MediaCache.get({
             cacheId: sId, url: blockerUrl, options: { priority: 'normal' },
           });
-          // Yield once so the blocker actually starts before we enqueue.
-          await new Promise((res) => setTimeout(res, 50));
+          // Wait for the blocker to actually hold the only slot. This used to
+          // be `sleep(50)`, and the whole assertion rests on it: with the slot
+          // still free, the first sibling to arrive runs immediately and
+          // priority never gets a say. That is exactly what a loaded CI
+          // emulator produced — `low` first, order ["low","high","normal"],
+          // reported as a priority bug.
+          const parked = await waitForQueue(sId, (s) => s.activeDownloads >= 1);
+          if (!parked.ok) notes.push('blocker never took the slot');
           // Enqueue in inverse priority order so the assertion proves
           // priority — not enqueue-order — drives completion.
           const lowP = MediaCache.get({
@@ -2503,6 +2547,14 @@ const TestRunnerPage: React.FC = () => {
           const highP = MediaCache.get({
             cacheId: sId, url: highUrl, options: { priority: 'high' },
           }).then(() => { order.push('high'); });
+          // All three have to be waiting *together* before the slot frees, or
+          // the queue never has to choose between them. Checked rather than
+          // assumed, so that a device too slow to get them there says so
+          // instead of failing as a wrong order.
+          const queued = await waitForQueue(sId, (s) => s.queuedDownloads >= 3);
+          if (!queued.ok) {
+            notes.push(`only ${queued.queuedDownloads}/3 siblings queued behind the blocker`);
+          }
           await Promise.all([blocker, lowP, normalP, highP]);
 
           const orderOk =
@@ -2511,8 +2563,8 @@ const TestRunnerPage: React.FC = () => {
             order[1] === 'normal' &&
             order[2] === 'low';
           return {
-            ok: orderOk,
-            data: { order },
+            ok: orderOk && notes.length === 0,
+            data: { order, notes },
           };
         } finally {
           await MediaCache.destroy({ cacheId: sId });

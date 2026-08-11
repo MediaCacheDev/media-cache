@@ -49,6 +49,25 @@ class MediaCacheInstrumentedTest {
 
     private fun url(path: String = "/data"): String = server.url(path).toString()
 
+    /**
+     * Poll until [pred] holds, and report whether it ever did.
+     *
+     * For a test whose subject is queue behaviour, the queue's own counters
+     * are the only honest way to know a request has reached the engine: the
+     * blocking `get` returns far too late to observe, and a fixed sleep is a
+     * guess about the device it runs on. On a CI emulator the equivalent
+     * guess in the Capacitor twin of the priority test was wrong, and it
+     * reported a priority bug that did not exist.
+     */
+    private fun waitUntil(timeoutMs: Long = 5000, pred: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (pred()) return true
+            Thread.sleep(25)
+        }
+        return pred()
+    }
+
     private fun fetchAssertOk(urlPath: String, options: GetOptions = GetOptions()): CachedMedia {
         val result = cache.getBlocking(url(urlPath), options)
         assertNotNull("getBlocking($urlPath) returned null — HTTP fetch likely failed", result)
@@ -942,13 +961,13 @@ class MediaCacheInstrumentedTest {
         ))
 
         try {
-            // 4 server-side responses — blocker takes 1.0 s on the wire,
+            // 4 server-side responses — blocker takes 3.0 s on the wire,
             // others return immediately. The queue inside the C++ engine
             // must therefore order them by `req.priority`.
             server.enqueue(MockResponse()
                 .setBody("blocker")
                 .setResponseCode(200)
-                .setBodyDelay(1000, TimeUnit.MILLISECONDS))
+                .setBodyDelay(3000, TimeUnit.MILLISECONDS))
             server.enqueue(MockResponse().setBody("low").setResponseCode(200))
             server.enqueue(MockResponse().setBody("normal").setResponseCode(200))
             server.enqueue(MockResponse().setBody("high").setResponseCode(200))
@@ -966,9 +985,17 @@ class MediaCacheInstrumentedTest {
                     GetOptions(priority = DownloadPriority.NORMAL),
                 )
             }
-            // Tiny yield so the worker actually picks up the blocker
-            // before we enqueue the priority-ordered siblings.
-            Thread.sleep(50)
+            // Wait for the worker to actually pick the blocker up, rather
+            // than sleeping 50 ms and hoping. The whole assertion rests on
+            // this: with the only slot still free, the first sibling to
+            // arrive runs straight away and priority never gets a say —
+            // which is what a loaded CI emulator produced for the Capacitor
+            // twin of this test, read there as a priority bug.
+            assertTrue(
+                "the blocker never took the only download slot, so nothing " +
+                    "below would be measuring priority",
+                waitUntil { priorityCache.stats().activeDownloads >= 1 },
+            )
 
             // Submit in inverse priority order on purpose: enqueue order
             // is low → normal → high but completion order should reorder
@@ -987,12 +1014,24 @@ class MediaCacheInstrumentedTest {
                 }
             }
 
-            // Must be > 1.0 s blocker delay + 3 instant responses, with
+            // All three have to be waiting *together* before the slot frees,
+            // or the queue never has to choose between them. Checked rather
+            // than assumed, so a device too slow to get them there says so
+            // instead of failing as a wrong order.
+            val allQueued = waitUntil { priorityCache.stats().queuedDownloads >= 3 }
+
+            // Must be > 3.0 s blocker delay + 3 instant responses, with
             // headroom for thread scheduling on slow CI hosts.
-            blockerFuture.get(10, TimeUnit.SECONDS)
-            for (f in followUps) f.get(10, TimeUnit.SECONDS)
+            blockerFuture.get(15, TimeUnit.SECONDS)
+            for (f in followUps) f.get(15, TimeUnit.SECONDS)
             pool.shutdown()
 
+            assertTrue(
+                "only some siblings reached the queue before the blocker " +
+                    "finished, so the queue never had to order all three; " +
+                    "completion order was $order",
+                allQueued,
+            )
             assertEquals(
                 "expected priority queue to reorder pending work to high → normal → low, got $order",
                 listOf("high", "normal", "low"),

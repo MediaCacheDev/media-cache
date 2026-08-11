@@ -41,6 +41,28 @@ void main() {
     if (d.existsSync()) d.deleteSync(recursive: true);
   });
 
+  /// Poll `stats()` until the download queue has the shape [pred] wants, and
+  /// report whether it ever got there.
+  ///
+  /// For a test whose subject is queue behaviour, the queue's own counters are
+  /// the only honest way to know a request has reached the engine: `get()`
+  /// completes far too late to observe, and a fixed delay is a guess about a
+  /// device we do not control. On a CI emulator down to 500 MB of free memory
+  /// that guess was wrong, and the Capacitor twin of this test reported a
+  /// priority bug that did not exist.
+  Future<bool> waitForQueue(
+    MediaCache cache,
+    bool Function(CacheStats) pred, {
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(deadline)) {
+      if (pred(await cache.stats())) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    return false;
+  }
+
   Future<MediaCache> makeCache({
     int maxSizeBytes = 50 * 1024 * 1024,
     int maxConcurrentDownloads = 4,
@@ -122,7 +144,7 @@ void main() {
       // With `maxConcurrentDownloads = 1` the C++ download manager
       // runs a single worker thread, so the priority queue's `top()`
       // ordering is the only thing that decides which pending request
-      // runs next. We park the slot on a slow blocker (1500 ms via
+      // runs next. We park the slot on a slow blocker (6000 ms via
       // `__delay_ms`) then enqueue three siblings at low / normal /
       // high in inverse priority order so the assertion proves
       // priority — not enqueue-order — drives completion.
@@ -130,7 +152,7 @@ void main() {
       try {
         final tag = '${DateTime.now().microsecondsSinceEpoch}';
         final blockerUrl =
-            '$_testServerBase/image/a?prio=blocker-$tag&__delay_ms=1500';
+            '$_testServerBase/image/a?prio=blocker-$tag&__delay_ms=6000';
         final lowUrl = '$_testServerBase/image/a?prio=low-$tag';
         final normalUrl = '$_testServerBase/image/a?prio=normal-$tag';
         final highUrl = '$_testServerBase/image/a?prio=high-$tag';
@@ -144,9 +166,17 @@ void main() {
           blockerUrl,
           options: const GetOptions(priority: DownloadPriority.normal),
         );
-        // Tiny yield so the worker actually picks up the blocker
-        // before we enqueue the priority-ordered siblings.
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        // Wait for the worker to actually pick the blocker up. This used
+        // to be a 50 ms delay, and the whole assertion rests on it: with
+        // the slot still free, the first sibling to arrive runs straight
+        // away and priority never gets a say. That is what a loaded CI
+        // emulator produced for the Capacitor twin of this test — `low`
+        // first, order ["low","high","normal"], read as a priority bug.
+        final parked = await waitForQueue(
+            cache, (s) => s.activeDownloads >= 1);
+        expect(parked, isTrue,
+            reason: 'the blocker never took the only download slot, so '
+                'nothing below would be measuring priority');
 
         // Submit in inverse priority order on purpose: enqueue order
         // is low → normal → high but completion order should reorder
@@ -164,8 +194,19 @@ void main() {
                 options: const GetOptions(priority: DownloadPriority.high))
             .then((_) => order.add('high'));
 
+        // All three have to be waiting *together* before the slot frees,
+        // or the queue never has to choose between them. Checked rather
+        // than assumed, so a device too slow to get them there says so
+        // instead of failing as a wrong order.
+        final allQueued = await waitForQueue(
+            cache, (s) => s.queuedDownloads >= 3);
+
         await Future.wait<void>([blocker, lowF, normalF, highF]);
 
+        expect(allQueued, isTrue,
+            reason: 'only some siblings reached the queue before the '
+                'blocker finished, so the queue never had to order all '
+                'three; completion order was $order');
         expect(order, equals(<String>['high', 'normal', 'low']),
             reason: 'expected priority queue to reorder pending work '
                 'to high → normal → low, got $order');

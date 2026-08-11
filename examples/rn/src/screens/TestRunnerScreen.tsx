@@ -78,6 +78,10 @@ type TestCache = {
   get: (url: string, opts?: unknown) => Promise<unknown>;
   has: (key: string) => Promise<boolean>;
   getEntry: (key: string) => Promise<{ pinned?: boolean } | null>;
+  stats: () => Promise<{
+    activeDownloads?: number;
+    queuedDownloads?: number;
+  } | null>;
   destroy: () => Promise<void>;
 };
 
@@ -467,6 +471,40 @@ async function waitCachedBytes(
     await sleep(100);
   }
   return cached;
+}
+
+type QueueShape = { activeDownloads: number; queuedDownloads: number };
+
+/**
+ * Poll `stats()` until the download queue has the shape `pred` wants.
+ *
+ * For a test whose subject is queue behaviour, the queue's own counters are
+ * the only honest way to know a request has reached the engine: `get()`
+ * resolves on completion, which is far too late, and a `sleep()` is a guess
+ * about a device we do not control. On a CI emulator down to 500 MB of free
+ * memory that guess was wrong, and the Ionic twin of this op reported a
+ * priority bug that did not exist.
+ *
+ * Reports the last shape it saw either way, so a caller can say what the queue
+ * was actually doing rather than only that it timed out.
+ */
+async function waitForQueue(
+  mc: { stats: () => Promise<{ activeDownloads?: number; queuedDownloads?: number } | null> },
+  pred: (s: QueueShape) => boolean,
+  timeoutMs = 5000,
+): Promise<QueueShape & { ok: boolean }> {
+  const start = Date.now();
+  let last: QueueShape = { activeDownloads: 0, queuedDownloads: 0 };
+  for (;;) {
+    const s = await mc.stats();
+    last = {
+      activeDownloads: s?.activeDownloads ?? 0,
+      queuedDownloads: s?.queuedDownloads ?? 0,
+    };
+    if (pred(last)) return { ok: true, ...last };
+    if (Date.now() - start >= timeoutMs) return { ok: false, ...last };
+    await sleep(50);
+  }
 }
 
 function json(r: Result): string {
@@ -3878,16 +3916,27 @@ export function TestRunnerScreen() {
         });
         try {
           const tag = `${Date.now()}`;
+          // 6 s of blocker, not 1.5: the window has to cover three bridge
+          // round-trips on whatever device this runs on, and on a CI emulator
+          // it did not. Nothing here is idle time — the siblings drain the
+          // moment it ends.
           const blockerUrl =
-            `${TEST_SERVER}/image/a?prio=blocker-${tag}&__delay_ms=1500`;
+            `${TEST_SERVER}/image/a?prio=blocker-${tag}&__delay_ms=6000`;
           const lowUrl = `${TEST_SERVER}/image/a?prio=low-${tag}`;
           const normalUrl = `${TEST_SERVER}/image/a?prio=normal-${tag}`;
           const highUrl = `${TEST_SERVER}/image/a?prio=high-${tag}`;
 
           const order: string[] = [];
+          const notes: string[] = [];
           const blocker = mc.get(blockerUrl, { priority: 'normal' });
-          // Yield once so the blocker actually starts before we enqueue.
-          await new Promise((res) => setTimeout(res, 50));
+          // Wait for the blocker to actually hold the only slot. This used to
+          // be `sleep(50)`, and the whole assertion rests on it: with the slot
+          // still free, the first sibling to arrive runs immediately and
+          // priority never gets a say. That is exactly what a loaded CI
+          // emulator produced for the Ionic twin of this op — `low` first,
+          // order ["low","high","normal"], reported as a priority bug.
+          const parked = await waitForQueue(mc, (s) => s.activeDownloads >= 1);
+          if (!parked.ok) notes.push('blocker never took the slot');
           // Enqueue in inverse priority order so the assertion proves
           // priority — not enqueue-order — drives completion.
           const lowP = mc.get(lowUrl, { priority: 'low' }).then(() => {
@@ -3899,6 +3948,14 @@ export function TestRunnerScreen() {
           const highP = mc.get(highUrl, { priority: 'high' }).then(() => {
             order.push('high');
           });
+          // All three have to be waiting *together* before the slot frees, or
+          // the queue never has to choose between them. Checked rather than
+          // assumed, so that a device too slow to get them there says so
+          // instead of failing as a wrong order.
+          const queued = await waitForQueue(mc, (s) => s.queuedDownloads >= 3);
+          if (!queued.ok) {
+            notes.push(`only ${queued.queuedDownloads}/3 siblings queued behind the blocker`);
+          }
           await Promise.all([blocker, lowP, normalP, highP]);
 
           const orderOk =
@@ -3907,8 +3964,8 @@ export function TestRunnerScreen() {
             order[1] === 'normal' &&
             order[2] === 'low';
           return {
-            ok: orderOk,
-            data: { order },
+            ok: orderOk && notes.length === 0,
+            data: { order, notes },
           };
         } finally {
           await mc.destroy();

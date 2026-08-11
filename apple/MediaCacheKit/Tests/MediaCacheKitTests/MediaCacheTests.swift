@@ -1327,6 +1327,26 @@ final class MediaCacheGetOptionsTests: XCTestCase {
         super.tearDown()
     }
 
+    /// Poll until `pred` holds, and report whether it ever did.
+    ///
+    /// For a test whose subject is queue behaviour, the queue's own counters
+    /// are the only honest way to know a request has reached the engine: the
+    /// `get` completes far too late to observe, and a fixed sleep is a guess
+    /// about the machine it runs on. On a CI emulator the equivalent guess in
+    /// the Capacitor twin of this test was wrong, and it reported a priority
+    /// bug that did not exist.
+    private static func waitUntil(
+        timeout: TimeInterval = 5,
+        _ pred: () -> Bool
+    ) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if pred() { return true }
+            try? await Task.sleep(nanoseconds: 25_000_000)
+        }
+        return pred()
+    }
+
     /// With `maxConcurrentDownloads = 1` the C++ download manager runs a
     /// single worker thread, so the priority queue's `top()` ordering is
     /// the only thing that decides which pending request runs next. We
@@ -1334,10 +1354,10 @@ final class MediaCacheGetOptionsTests: XCTestCase {
     /// low → normal → high in inverse priority order so the assertion
     /// proves priority — not enqueue-order — drives completion.
     func testPriorityOrderingDrivesQueueOrder() async throws{
-        // 4 server-side responses: the blocker holds the wire for 1.0s,
+        // 4 server-side responses: the blocker holds the wire for 3.0s,
         // the other three return immediately. The queue inside the C++
         // engine must therefore order them by `req.priority`.
-        server.enqueue("blocker", delay: 1.0)
+        server.enqueue("blocker", delay: 3.0)
         server.enqueue("low")
         server.enqueue("normal")
         server.enqueue("high")
@@ -1362,14 +1382,19 @@ final class MediaCacheGetOptionsTests: XCTestCase {
             _ = try? await blockerCache.get(blockerServer.url("/blocker.txt"), options: GetOptions(priority: .normal)).value
         }()
 
-        // Tiny yield so the worker actually picks up the blocker before
-        // we enqueue the priority-ordered siblings.
-        try await Task.sleep(nanoseconds: 50_000_000)
+        // Wait for the worker to actually pick the blocker up, rather than
+        // sleeping 50 ms and hoping. The whole assertion rests on this: with
+        // the only slot still free, the first sibling to arrive runs straight
+        // away and priority never gets a say.
+        let parked = await Self.waitUntil { cache.stats.activeDownloads >= 1 }
+        XCTAssertTrue(parked,
+                      "the blocker never took the only download slot, so "
+                      + "nothing below would be measuring priority")
 
         // Submit in inverse priority order on purpose: enqueue order is
         // low → normal → high but completion order should reorder to
         // high → normal → low because of the C++ priority queue.
-        let order: [String] = await withTaskGroup(of: (Date, String).self) { group in
+        let (order, allQueued): ([String], Bool) = await withTaskGroup(of: (Date, String).self) { group in
             for (path, prio, tag) in [
                 ("/low.txt", DownloadPriority.low, "low"),
                 ("/normal.txt", DownloadPriority.normal, "normal"),
@@ -1382,18 +1407,27 @@ final class MediaCacheGetOptionsTests: XCTestCase {
                     return (Date(), tag)
                 }
             }
+            // All three have to be waiting *together* before the slot frees,
+            // or the queue never has to choose between them. Checked rather
+            // than assumed, so a machine too slow to get them there says so
+            // instead of failing as a wrong order.
+            let queued = await Self.waitUntil { cache.stats.queuedDownloads >= 3 }
             // Sort by completion timestamp so we observe the order in which
             // the priority queue actually drained — independent of the
             // (non-deterministic) order TaskGroup yields finished children.
             var stamped: [(Date, String)] = []
             for await pair in group { stamped.append(pair) }
-            return stamped.sorted { $0.0 < $1.0 }.map { $0.1 }
+            return (stamped.sorted { $0.0 < $1.0 }.map { $0.1 }, queued)
         }
 
         // Make sure the blocker has finished too so we don't tear down the
         // cache mid-flight.
         _ = await blocker
 
+        XCTAssertTrue(allQueued,
+                      "only some siblings reached the queue before the blocker "
+                      + "finished, so the queue never had to order all three; "
+                      + "completion order was \(order)")
         XCTAssertEqual(order, ["high", "normal", "low"],
                        "expected priority queue to reorder pending work to high → normal → low, got \(order)")
     }
