@@ -164,17 +164,41 @@ if [ -d "$HOME/Library/Caches/CocoaPods" ]; then
 fi
 
 # ── Gradle's shared caches ────────────────────────────────────────────
-# The daemon holds file handles under ~/.gradle/caches, so stop it first where a
-# wrapper is available.
+# Daemons hold file handles under ~/.gradle/caches, so they have to stop before
+# it goes. `--stop` only reaches daemons of the wrapper's own Gradle version,
+# and this repo runs several at once (8.6 for the Android and Ionic examples,
+# 8.10.2 for React Native, 8.14 for Flutter), so every wrapper has to be asked.
+#
+# Asking only one is not a partial fix, it is a trap: the survivor keeps
+# in-memory state pointing into a cache that no longer exists, the next build
+# connects to it rather than starting fresh, and it fails on something like
+# "Could not read workspace metadata from .../metadata.bin" — a file the build
+# never wrote and a path that is simply absent. Nothing about that names the
+# daemon, so it reads as a corrupt cache and survives another `clean-all`.
 if [ -d "$HOME/.gradle/caches" ]; then
   if [ "$DRY_RUN" = "1" ]; then
-    echo "    would stop the Gradle daemon, then remove ~/.gradle/caches ($(du -sh "$HOME/.gradle/caches" 2>/dev/null | cut -f1))"
+    echo "    would stop every Gradle daemon, then remove ~/.gradle/caches ($(du -sh "$HOME/.gradle/caches" 2>/dev/null | cut -f1))"
   else
-    if [ -x examples/android/gradlew ]; then
-      ( cd examples/android && ./gradlew --stop >/dev/null 2>&1 ) || true
-    fi
+    find . -maxdepth 4 -name gradlew -type f -not -path '*/node_modules/*' -print0 2>/dev/null |
+      while IFS= read -r -d '' wrapper; do
+        ( cd "$(dirname "$wrapper")" && ./gradlew --stop >/dev/null 2>&1 ) || true
+      done
     rm -rf "$HOME/.gradle/caches" || true
     echo "    🗑   Gradle caches removed"
+
+    # A daemon that has been dropped from ~/.gradle/daemon is invisible to
+    # `--stop`, which cheerfully reports "No Gradle daemons are running" while it
+    # is still up. That orphan will break the next build exactly as above, so say
+    # so plainly here rather than let it be discovered later. Not killed
+    # automatically: it may belong to a build running in another window, and
+    # interrupting that is worse than making it rebuild.
+    survivors="$(pgrep -f GradleDaemon 2>/dev/null | tr '\n' ' ')"
+    if [ -n "${survivors// /}" ]; then
+      echo "    ⚠️   Gradle daemon(s) still running: ${survivors% }"
+      echo "        They outlived the cache they were using and will fail the next"
+      echo "        build with an unreadable workspace. Stop them with:"
+      echo "            kill ${survivors% }"
+    fi
   fi
 fi
 
