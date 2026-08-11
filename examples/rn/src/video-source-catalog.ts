@@ -47,8 +47,56 @@ export interface VideoAsset {
   format?: 'hls' | 'dash';
   /** Ground-truth duration (seconds) from the fixture manifest. */
   approxDurationSec: number;
-  /** Ground-truth byte size from the fixture manifest (progressive assets). */
-  bytes?: number;
+}
+
+/**
+ * Byte sizes come from {@link assetBytes}, never from a literal in this file.
+ *
+ * `scripts/generate_test_media.sh` re-encodes the fixtures with whatever ffmpeg
+ * the machine has, and two ffmpeg builds do not agree on the byte count for
+ * identical input. The literals this replaces (1172481 and friends) matched
+ * neither this laptop's ffmpeg (1200471) nor the CI runner's (1189444) — which
+ * is how `video-multi-concurrent` came to report cross-talk between two videos
+ * that were in fact perfectly separate.
+ */
+let fixtureBytesPromise: Promise<Record<string, number>> | null = null;
+
+/** Fetch `/media/manifest.json` once — the generator writes it beside the media it made. */
+export function loadFixtureBytes(): Promise<Record<string, number>> {
+  if (!fixtureBytesPromise) {
+    fixtureBytesPromise = fetch(`${TEST_SERVER}/media/manifest.json`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`GET /media/manifest.json → HTTP ${r.status}`);
+        return r.json() as Promise<Record<string, { bytes?: number }>>;
+      })
+      .then((raw) => {
+        const sizes: Record<string, number> = {};
+        for (const [file, meta] of Object.entries(raw ?? {})) {
+          if (typeof meta?.bytes === 'number') sizes[file] = meta.bytes;
+        }
+        return sizes;
+      })
+      .catch((err) => {
+        // A failed load must not be remembered as the answer for the rest of
+        // the run; the next op should get to try again.
+        fixtureBytesPromise = null;
+        throw err;
+      });
+  }
+  return fixtureBytesPromise;
+}
+
+/** Ground-truth byte size of a progressive fixture, as this machine encoded it. */
+export async function assetBytes(id: VideoAssetId): Promise<number> {
+  const { file } = VIDEO_ASSETS[id];
+  const bytes = (await loadFixtureBytes())[file];
+  if (bytes == null) {
+    throw new Error(
+      `fixture "${file}" is not in /media/manifest.json — regenerate with ` +
+        '`make fixtures` (delete test-server/media/.stamp to force)',
+    );
+  }
+  return bytes;
 }
 
 /** Progressive + adaptive fixtures, keyed by id (values from manifest.json). */
@@ -59,7 +107,6 @@ export const VIDEO_ASSETS: Record<VideoAssetId, VideoAsset> = {
     file: 'testvideo-faststart.mp4',
     mimeType: 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"',
     approxDurationSec: 8,
-    bytes: 1172481,
   },
   slowstart: {
     id: 'slowstart',
@@ -67,7 +114,6 @@ export const VIDEO_ASSETS: Record<VideoAssetId, VideoAsset> = {
     file: 'testvideo-slowstart.mp4',
     mimeType: 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"',
     approxDurationSec: 8,
-    bytes: 1172481,
   },
   frag: {
     id: 'frag',
@@ -75,7 +121,6 @@ export const VIDEO_ASSETS: Record<VideoAssetId, VideoAsset> = {
     file: 'testvideo-frag.mp4',
     mimeType: 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"',
     approxDurationSec: 8.067,
-    bytes: 1169170,
   },
   webm: {
     id: 'webm',
@@ -83,7 +128,6 @@ export const VIDEO_ASSETS: Record<VideoAssetId, VideoAsset> = {
     file: 'testvideo.webm',
     mimeType: 'video/webm; codecs="vp9"',
     approxDurationSec: 8,
-    bytes: 538499,
   },
   long: {
     id: 'long',
@@ -91,7 +135,6 @@ export const VIDEO_ASSETS: Record<VideoAssetId, VideoAsset> = {
     file: 'testvideo-long.mp4',
     mimeType: 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"',
     approxDurationSec: 30,
-    bytes: 4847630,
   },
   hls: {
     id: 'hls',

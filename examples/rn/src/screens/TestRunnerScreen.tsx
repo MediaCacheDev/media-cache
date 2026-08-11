@@ -50,6 +50,7 @@ import type {
 import {
   TEST_SERVER as MEDIA_TEST_SERVER,
   VIDEO_ASSETS,
+  assetBytes,
   assetUrl,
   type VideoAssetId,
 } from '../video-source-catalog';
@@ -385,6 +386,23 @@ async function ctlCountContains(needle: string): Promise<number> {
     return n;
   } catch {
     return -1;
+  }
+}
+
+/** The URLs behind {@link ctlCountContains}, so a non-zero count can say *what*
+ * was fetched. A warm-replay assertion that only reports "13" cannot tell a
+ * cache that failed to serve from a player that picked a different DASH
+ * representation, and those want opposite fixes. */
+async function ctlUrlsContaining(needle: string, limit = 15): Promise<string[]> {
+  try {
+    const r = await fetch(`${MEDIA_TEST_SERVER}/_counts`);
+    const j = (await r.json()) as { byUrl?: Record<string, number> };
+    return Object.entries(j.byUrl ?? {})
+      .filter(([u]) => u.includes(needle))
+      .map(([u, c]) => `${u} ×${c}`)
+      .slice(0, limit);
+  } catch {
+    return [];
   }
 }
 
@@ -5458,7 +5476,7 @@ export function TestRunnerScreen() {
               data: {
                 has,
                 size: entry?.size ?? null,
-                expectedBytes: VIDEO_ASSETS[id].bytes,
+                expectedBytes: await assetBytes(id),
                 maxTime: events.maxTime,
                 reqsDuringPlay,
               },
@@ -5481,8 +5499,8 @@ export function TestRunnerScreen() {
         await ctlReset();
         const idA: VideoAssetId = 'faststart';
         const idB: VideoAssetId = 'frag';
-        const bytesA = VIDEO_ASSETS[idA].bytes ?? 0;
-        const bytesB = VIDEO_ASSETS[idB].bytes ?? 0;
+        const bytesA = await assetBytes(idA);
+        const bytesB = await assetBytes(idB);
         const a: StreamingVideoSource = {
           key: 'v-multi-a',
           url: assetUrl(idA),
@@ -5557,7 +5575,7 @@ export function TestRunnerScreen() {
         await backend.clear();
         await ctlReset();
         const id: VideoAssetId = 'long';
-        const totalBytes = VIDEO_ASSETS[id].bytes ?? 0;
+        const totalBytes = await assetBytes(id);
         // Throttle at ~2500 kbps — above the fixture's ~1.29 Mbps content rate so
         // pass-2 playback reaches 2 s in a few seconds (keeping the DetoxSync
         // idle-wait short), yet the fetch-ahead window is still filling at the
@@ -5631,7 +5649,7 @@ export function TestRunnerScreen() {
         const id: VideoAssetId = 'long';
         const key = 'v5-1';
         const url = assetUrl(id);
-        const fileBytes = VIDEO_ASSETS[id].bytes ?? 0;
+        const fileBytes = await assetBytes(id);
         const TARGET = 256 * 1024;
         await mc.prefetchStream(url, { cacheKey: key, prefetchBytes: TARGET });
         const cached = await waitCachedBytes(mc, key, TARGET);
@@ -5674,7 +5692,7 @@ export function TestRunnerScreen() {
         const id: VideoAssetId = 'long';
         const key = 'v5-2';
         const url = assetUrl(id);
-        const fileBytes = VIDEO_ASSETS[id].bytes ?? 0;
+        const fileBytes = await assetBytes(id);
         const durationSec = VIDEO_ASSETS[id].approxDurationSec;
         const SECONDS = 5;
         // Lower bound: a quarter of the naive proportional estimate (native formula).
@@ -5725,7 +5743,7 @@ export function TestRunnerScreen() {
           const id: VideoAssetId = 'long';
           const key = 'v5-3';
           const url = assetUrl(id);
-          const fileBytes = VIDEO_ASSETS[id].bytes ?? 0;
+          const fileBytes = await assetBytes(id);
           // No per-call prefetch opts → the session inherits the cache-level
           // default. Only the cacheKey is supplied (it's not a prefetch opt, so
           // prefetchBytes still falls back to config_.videoPrefetch).
@@ -6084,6 +6102,14 @@ export function TestRunnerScreen() {
           },
         );
         await sleep(300);
+        // What the cache is holding at the moment the warm pass starts, read
+        // after the cold player has gone. Without it, a warm replay that
+        // re-fetches everything is ambiguous between "the segments were never
+        // retained" and "they were there and playback went around them" — and
+        // on a slow emulator both are plausible.
+        const warmStartMembers = (await compositeList(backend, url)).filter(
+          (m) => m.id.includes('.m4s') && m.present,
+        ).length;
         await ctlReset();
         // Warm: replay; cached representation must serve every .m4s segment.
         return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
@@ -6094,12 +6120,20 @@ export function TestRunnerScreen() {
           await sleep(1500);
           const m4sFetches = await ctlCountContains('.m4s');
           return {
-            ok: cold.live && cold.hasM4s && cold.segs >= 5 && live && m4sFetches === 0,
+            ok:
+              cold.live &&
+              cold.hasM4s &&
+              cold.segs >= 5 &&
+              live &&
+              warmStartMembers >= 5 &&
+              m4sFetches === 0,
             data: {
               coldSegs: cold.segs,
               coldHasM4s: cold.hasM4s,
               coldMembers: cold.members,
+              warmStartMembers,
               m4sFetchesDuringWarm: m4sFetches,
+              m4sFetchedDuringWarm: m4sFetches > 0 ? await ctlUrlsContaining('.m4s') : [],
               warmMaxTime: events.maxTime,
             },
           };
