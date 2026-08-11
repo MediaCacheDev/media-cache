@@ -8,9 +8,13 @@
  *
  * Behaviour:
  *   - 206 + Content-Range for `bytes=a-b` / `bytes=a-` / `bytes=-n`; 416 when
- *     unsatisfiable. Multi-range requests are answered with the first range
- *     (no multipart) — none of the client stacks under test issue them.
- *   - Correct Content-Type per extension (m3u8/mpd/ts/m4s/mp4/webm/key).
+ *     unsatisfiable, and 416 for multi-range (`bytes=a-b,c-d`) rather than the
+ *     first span alone, which would look like a correct answer to a client that
+ *     asked for two. Nothing under test sends one — every Range we build is a
+ *     single span, and AVFoundation asks for one contiguous range per loading
+ *     request — so the 416 is the signal to implement multipart/byteranges if
+ *     that ever changes.
+ *   - Correct Content-Type per extension (m3u8/mpd/ts/m4s/mp4/webm/key/jpg).
  *   - `?__throttle_kbps=N` paces the body at N kilobits/s in 16 KB chunks so
  *     fetch-ahead / download-mode window assertions are observable.
  *   - HEAD supported.
@@ -27,6 +31,8 @@ const MEDIA_TYPES = {
   '.m4s': 'video/iso.segment',
   '.key': 'application/octet-stream',
   '.json': 'application/json',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
 };
 
 const DEFAULT_MEDIA_DIR = path.join(__dirname, 'media');
@@ -64,7 +70,7 @@ function serveMedia(req, res, parsed, relPath, mediaDir = DEFAULT_MEDIA_DIR, ext
   let status = 200;
 
   if (rangeHeader) {
-    const m = /^bytes=(\d*)-(\d*)/.exec(rangeHeader);
+    const m = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
     if (!m || (m[1] === '' && m[2] === '')) {
       res.writeHead(416, { 'Content-Range': `bytes */${total}` });
       return res.end();

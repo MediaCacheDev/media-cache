@@ -71,13 +71,4 @@ export default defineConfig({
     },
   },
   resolve: { alias: aliases },
-  server: {
-    proxy: {
-      '/video-proxy': {
-        target: 'https://download.blender.org',
-        changeOrigin: true,
-        rewrite: (p) => p.replace(/^\/video-proxy/, ''),
-      },
-    },
-  },
 });

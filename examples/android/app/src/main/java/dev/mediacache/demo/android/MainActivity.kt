@@ -40,21 +40,25 @@ import dev.mediacache.demo.android.screens.EventsScreen
 import dev.mediacache.demo.android.screens.StrategiesScreen
 import dev.mediacache.demo.android.screens.VideoStreamingScreen
 
+/**
+ * Media shown by the demo screens (Basic Cache, Strategies, Events, Downloads).
+ *
+ * Served by the local test-server through the same catalog the automated ops use
+ * (`make fixtures`), so the demo works offline and depends on no third party.
+ */
 object DemoConfig {
-    const val VIDEO_URL = "https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4"
-    val IMAGE_URLS = (1..5).map { "https://picsum.photos/id/${it * 10}/400/300" }
-    const val LARGE_FILE = "https://speed.hetzner.de/100MB.bin"
+    /** ~30 s, ~5 MB: long enough that download progress is watchable. */
+    val VIDEO_URL = VideoSourceCatalog.mediaUrl("testvideo-long.mp4")
+
+    /** Five visibly different frames — the galleries show them side by side. */
+    val IMAGE_URLS = (1..5).map { VideoSourceCatalog.mediaUrl("images/photo_0$it.jpg") }
 }
 
-private val PICSUM_REGEX = Regex("""picsum\.photos/id/(\d+)/(\d+)/(\d+)""")
+private val PHOTO_REGEX = Regex("""/media/images/photo_0*(\d+)\.jpg""")
 
 fun urlDisplayName(url: String): String {
-    PICSUM_REGEX.find(url)?.let { m ->
-        val (id, w, h) = m.destructured
-        return "Picsum #$id (${w}\u00D7${h})"
-    }
-    if ("BigBuckBunny" in url) return "Big Buck Bunny (MP4)"
-    if ("100MB" in url) return "100 MB test file"
+    PHOTO_REGEX.find(url)?.let { return "Photo ${it.groupValues[1]} (400\u00D7300)" }
+    url.substringAfter("/media/", "").takeIf { it.isNotEmpty() }?.let { return it }
     val path = url.removePrefix("https://").removePrefix("http://")
     return if (path.length > 45) "\u2026${path.takeLast(43)}" else path
 }

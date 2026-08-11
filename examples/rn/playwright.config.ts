@@ -8,24 +8,19 @@
  * stub (so `createNativeBackend` is never bundled), plus the JS
  * `createJSBackend` driving `media-cache`'s Cache API storage adapter.
  *
- * Three `webServer` entries:
+ * Two `webServer` entries:
  *
  *   1. The deterministic test HTTP server at port 4567 (shared with
- *      every other test app's e2e runs).
+ *      every other test app's e2e runs), which serves both the fixtures
+ *      the ops assert on and the media the demo tabs display.
  *
- *   2. A small CORS proxy at :3999 (exists already — used for video
- *      streaming demos against `download.blender.org`). Only needed
- *      if a test exercises the streaming/range-serving path; harmless
- *      otherwise.
- *
- *   3. `npx serve` serving the static Expo Web export at `dist/`
+ *   2. `npx serve` serving the static Expo Web export at `dist/`
  *      (built by `npm run web:export` ahead of this run).
  */
 import { defineConfig } from '@playwright/test';
 
 const STATIC_PORT = 4174;
 const TEST_SERVER_PORT = 4567;
-const CORS_PROXY_PORT = 3999;
 
 export default defineConfig({
   testDir: './e2e',
@@ -46,13 +41,6 @@ export default defineConfig({
     {
       command: 'node ../../test-server/index.js',
       port: TEST_SERVER_PORT,
-      reuseExistingServer: !process.env.CI,
-      stdout: 'ignore',
-      stderr: 'pipe',
-    },
-    {
-      command: 'node cors-proxy.js',
-      port: CORS_PROXY_PORT,
       reuseExistingServer: !process.env.CI,
       stdout: 'ignore',
       stderr: 'pipe',

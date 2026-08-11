@@ -1670,8 +1670,8 @@ e2e-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins en
 #
 # Each target rebuilds the static bundle from the just-packed tarballs
 # (so the JS core / RN SDK pinned in the tester app always matches HEAD)
-# and lets Playwright's `webServer` config bring up the test server,
-# CORS proxy, and static server itself — no manual orchestration.
+# and lets Playwright's `webServer` config bring up the test server and
+# static server itself — no manual orchestration.
 
 e2e-ionic-web: install-test-app-ionic
 	@echo "🌐 Building Capacitor web bundle..."
@@ -1686,7 +1686,7 @@ e2e-ionic-web: install-test-app-ionic
 e2e-rn-web: install-test-app-rn
 	@echo "🌐 Building RN-Web bundle (expo export -p web)..."
 	@cd examples/rn && rm -rf dist && npx expo export --platform web --output-dir dist >/dev/null
-	@lsof -ti:4174,4567,3999 2>/dev/null | xargs kill -9 2>/dev/null || true
+	@lsof -ti:4174,4567 2>/dev/null | xargs kill -9 2>/dev/null || true
 	@echo "🎭 Running Playwright (RN Web) ..."
 	cd examples/rn && npx playwright test --reporter=list
 

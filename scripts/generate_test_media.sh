@@ -15,6 +15,7 @@
 #   hls-fmp4/             fMP4 segments + EXT-X-MAP      — init-segment handling
 #   hls-enc/              AES-128 variant + enc.key      — key-member caching
 #   dash/                 MPD + init + m4s, 2v + 1a reps — DASH VOD
+#   images/               5 distinct JPEGs               — demo galleries
 #   manifest.json         per-asset {bytes, durationSec} — assertion ground truth
 #
 # Every encode uses ~1 s GOP (-g == fps, -sc_threshold 0) so seconds→bytes
@@ -89,6 +90,15 @@ echo "── WebM ──"
 # and the WebM passthrough feed has no audio-specific path to exercise (audio
 # coverage lives in the MP4 transmux fixtures).
 $FF $(src 8 320x180) -map 0:v -c:v libvpx-vp9 -b:v 800k -g $GOP testvideo.webm
+
+echo "── still images ──"
+# The demo apps' Basic Cache, Strategies, Events and Downloads tabs show a
+# gallery of five images, and used to fetch them from picsum.photos — a live
+# third-party host in a demo that is otherwise fully local. testsrc2 animates
+# and stamps a frame counter, so one frame per second gives five images that are
+# visibly different from each other, which is the whole point of a gallery.
+mkdir -p images
+$FF -f lavfi -i "testsrc2=duration=5:size=400x300:rate=1" -q:v 3 "images/photo_%02d.jpg"
 
 echo "── HLS (TS segments) ──"
 mkdir -p hls
