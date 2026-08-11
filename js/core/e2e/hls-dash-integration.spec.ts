@@ -15,10 +15,51 @@ import { test, expect, type Page } from "@playwright/test";
  *     parseDashMpd, createDashSession, attachDashCacheInterceptor
  *     (the dash.js-shaped MediaPlayer is stubbed similarly.)
  *
- * CDN routes (/cdn/hls/*, /cdn/dash/*) are served by e2e/vite.config.ts
- * and logged to /__test-request-log?ns=hlsdash so we can assert cache
- * vs. network behaviour end-to-end.
+ * The manifests and segments are the real ffmpeg fixtures under
+ * /cdn/media/hls/* and /cdn/media/dash/* (`make fixtures`), served by
+ * test-server and logged to /__test-request-log?ns=hlsdash so we can assert
+ * cache vs. network behaviour end-to-end.
+ *
+ * These used to be synthesised inline by the Vite plugin, which meant the
+ * parsers were only ever tested against manifests we had written ourselves in
+ * the shape we already believed they took. ffmpeg writes what a real packager
+ * writes — SegmentTimeline rather than a `duration` attribute, `$Number%03d$`
+ * rather than `$Number$`, EXT-X-PLAYLIST-TYPE, a real AES-128 key — so the
+ * parsers now have to cope with a packager's output instead of ours.
+ *
+ * Ground truth (segment counts, byte sizes) comes from the fixture
+ * `manifest.json` rather than from literals, because two ffmpeg builds do not
+ * agree on byte counts for identical input.
  */
+
+/** Fixture sizes from the generator's own manifest, memoized per worker. */
+let fixtureBytes: Promise<Record<string, number>> | null = null;
+
+async function bytesOf(
+  request: { get: (url: string) => Promise<{ json: () => Promise<any> }> },
+  file: string,
+): Promise<number> {
+  // Read straight from test-server, not through the page: a fetch from the page
+  // would land in the request log the assertions below count.
+  fixtureBytes ??= request
+    .get("http://localhost:4567/media/manifest.json")
+    .then(async (r) => {
+      const raw = (await r.json()) as Record<string, { bytes?: number }>;
+      const out: Record<string, number> = {};
+      for (const [f, meta] of Object.entries(raw ?? {})) {
+        if (typeof meta?.bytes === "number") out[f] = meta.bytes;
+      }
+      return out;
+    });
+  const sizes = await fixtureBytes;
+  const bytes = sizes[file];
+  if (bytes == null) {
+    throw new Error(
+      `fixture "${file}" is not in /media/manifest.json — regenerate with \`make fixtures\``,
+    );
+  }
+  return bytes;
+}
 
 async function setupPage(page: Page) {
   await page.goto("/");
@@ -59,7 +100,7 @@ test.describe("HLS integration", () => {
     page,
   }) => {
     const result = await page.evaluate(async () => {
-      const url = `${location.origin}/cdn/hls/720p.m3u8`;
+      const url = `${location.origin}/cdn/media/hls/v480.m3u8`;
       const resp = await fetch(url);
       const text = await resp.text();
       const parsed = (window as any).parseHlsManifest(text, url) as {
@@ -74,15 +115,15 @@ test.describe("HLS integration", () => {
     });
 
     expect(result.type).toBe("media");
-    expect(result.segCount).toBe(3);
-    expect(result.firstSegUri).toMatch(/\/cdn\/hls\/720p\/seg0\.ts$/);
+    expect(result.segCount).toBe(5);
+    expect(result.firstSegUri).toMatch(/\/cdn\/media\/hls\/v480_000\.ts$/);
   });
 
   test("createHlsSession(master) parses master + auto-selects first variant", async ({
     page,
   }) => {
     const result = await page.evaluate(async () => {
-      const url = `${location.origin}/cdn/hls/master.m3u8`;
+      const url = `${location.origin}/cdn/media/hls/master.m3u8`;
       const session = await (window as any).createHlsSession(
         url,
         (u: string, init?: RequestInit) => fetch(u, init),
@@ -97,8 +138,8 @@ test.describe("HLS integration", () => {
     });
 
     expect(result.variantCount).toBe(2);
-    expect(result.firstVariantUri).toMatch(/720p\.m3u8$/);
-    expect(result.mediaSegCount).toBe(3);
+    expect(result.firstVariantUri).toMatch(/v480\.m3u8$/);
+    expect(result.mediaSegCount).toBe(5);
     expect(result.streamType).toBe("vod");
   });
 
@@ -107,32 +148,25 @@ test.describe("HLS integration", () => {
   }) => {
     const cacheName = `hls-prefetch-${Date.now()}`;
 
-    await page.evaluate(async (name: string) => {
-      const cache = (window as any).createMediaCache({ name });
-      const session = await (window as any).createHlsSession(
-        `${location.origin}/cdn/hls/master.m3u8`,
-        (u: string, init?: RequestInit) => fetch(u, init),
-      );
-      await session.prefetchSegments(cache, 0, 3);
-    }, cacheName);
+    const prefetch = async (name: string) =>
+      page.evaluate(async (n: string) => {
+        const cache = (window as any).createMediaCache({ name: n });
+        const session = await (window as any).createHlsSession(
+          `${location.origin}/cdn/media/hls/master.m3u8`,
+          (u: string, init?: RequestInit) => fetch(u, init),
+        );
+        await session.prefetchSegments(cache, 0, 5);
+      }, name);
 
-    const firstLog = await getLog(page);
-    const firstSegHits = countMatching(firstLog, /\/cdn\/hls\/720p\/seg\d\.ts/);
-    expect(firstSegHits).toBe(3);
+    await prefetch(cacheName);
+
+    const SEGMENTS = /\/cdn\/media\/hls\/v480_\d{3}\.ts/;
+    expect(countMatching(await getLog(page), SEGMENTS)).toBe(5);
 
     await resetLog(page);
+    await prefetch(cacheName);
 
-    await page.evaluate(async (name: string) => {
-      const cache = (window as any).createMediaCache({ name });
-      const session = await (window as any).createHlsSession(
-        `${location.origin}/cdn/hls/master.m3u8`,
-        (u: string, init?: RequestInit) => fetch(u, init),
-      );
-      await session.prefetchSegments(cache, 0, 3);
-    }, cacheName);
-
-    const secondLog = await getLog(page);
-    expect(countMatching(secondLog, /\/cdn\/hls\/720p\/seg\d\.ts/)).toBe(0);
+    expect(countMatching(await getLog(page), SEGMENTS)).toBe(0);
   });
 
   test("createHlsCacheLoader.load(manifest): round-trips text data; 2nd load hits cache", async ({
@@ -144,7 +178,7 @@ test.describe("HLS integration", () => {
       const LoaderClass = (window as any).createHlsCacheLoader({ cache });
 
       const ctx = {
-        url: `${location.origin}/cdn/hls/720p.m3u8?nonce=${n}`,
+        url: `${location.origin}/cdn/media/hls/v480.m3u8?nonce=${n}`,
         responseType: "text",
         type: "level",
       };
@@ -182,6 +216,7 @@ test.describe("HLS integration", () => {
 
   test("createHlsCacheLoader.load(segment): ArrayBuffer round-trip; 2nd load hits cache", async ({
     page,
+    request,
   }) => {
     const nonce = `loaderseg${Date.now()}`;
     const result = await page.evaluate(async (n: string) => {
@@ -189,7 +224,7 @@ test.describe("HLS integration", () => {
       const LoaderClass = (window as any).createHlsCacheLoader({ cache });
 
       const ctx = {
-        url: `${location.origin}/cdn/hls/720p/seg0.ts?size=512&nonce=${n}`,
+        url: `${location.origin}/cdn/media/hls/v480_000.ts?nonce=${n}`,
         responseType: "arraybuffer",
         type: "fragment",
       };
@@ -224,7 +259,8 @@ test.describe("HLS integration", () => {
       return { size: a.byteLength, bytesMatch };
     }, nonce);
 
-    expect(result.size).toBe(512);
+    // The real segment, not a size we asked the origin to invent.
+    expect(result.size).toBe(await bytesOf(request, "hls/v480_000.ts"));
     expect(result.bytesMatch).toBe(true);
 
     const log = await getLog(page);
@@ -240,7 +276,8 @@ test.describe("HLS integration", () => {
       const LoaderClass = (window as any).createHlsCacheLoader({ cache });
 
       const ctx = {
-        url: `${location.origin}/cdn/hls/key.bin?nonce=${n}`,
+        // The real AES-128 key ffmpeg generated for the encrypted variant.
+        url: `${location.origin}/cdn/media/hls-enc/enc.key?nonce=${n}`,
         responseType: "arraybuffer",
         type: "key",
       };
@@ -285,7 +322,7 @@ test.describe("HLS integration", () => {
       const cache = (window as any).createMediaCache({ name: `hls-${n}` });
       const LoaderClass = (window as any).createHlsCacheLoader({ cache });
 
-      const url = `${location.origin}/cdn/hls/720p/seg1.ts?size=1024&nonce=${n}`;
+      const url = `${location.origin}/cdn/media/hls/v480_001.ts?nonce=${n}`;
       const ctx = { url, responseType: "arraybuffer", type: "fragment" };
       const loader = new LoaderClass();
 
@@ -328,7 +365,7 @@ test.describe("DASH integration", () => {
 
   test("parseDashMpd round-trips a served MPD manifest", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const url = `${location.origin}/cdn/dash/manifest.mpd`;
+      const url = `${location.origin}/cdn/media/dash/manifest.mpd`;
       const resp = await fetch(url);
       const text = await resp.text();
       const mpd = (window as any).parseDashMpd(text, url) as {
@@ -350,8 +387,10 @@ test.describe("DASH integration", () => {
     });
 
     expect(result.type).toBe("static");
-    expect(result.duration).toBe(20);
-    expect(result.repIds).toEqual(["v720", "v480", "audio_en"]);
+    expect(result.duration).toBe(10);
+    // ffmpeg's dash muxer numbers representations rather than naming them:
+    // two video reps (480x270, 256x144) then the audio rep.
+    expect(result.repIds).toEqual(["0", "1", "2"]);
   });
 
   test("createDashSession exposes video reps sorted by bandwidth", async ({
@@ -359,7 +398,7 @@ test.describe("DASH integration", () => {
   }) => {
     const result = await page.evaluate(async () => {
       const session = await (window as any).createDashSession(
-        `${location.origin}/cdn/dash/manifest.mpd`,
+        `${location.origin}/cdn/media/dash/manifest.mpd`,
         (u: string, init?: RequestInit) => fetch(u, init),
       );
       const video = session.getVideoRepresentations();
@@ -371,9 +410,10 @@ test.describe("DASH integration", () => {
       };
     });
 
-    expect(result.videoIds).toEqual(["v480", "v720"]);
-    expect(result.videoBw).toEqual([600000, 1500000]);
-    expect(result.audioIds).toEqual(["audio_en"]);
+    // Ascending bandwidth, so the 256x144 rep ("1") sorts ahead of 480x270 ("0").
+    expect(result.videoIds).toEqual(["1", "0"]);
+    expect(result.videoBw).toEqual([300000, 800000]);
+    expect(result.audioIds).toEqual(["2"]);
   });
 
   test("DashSession.prefetchSegments caches segments; re-prefetch serves from cache", async ({
@@ -381,32 +421,25 @@ test.describe("DASH integration", () => {
   }) => {
     const cacheName = `dash-prefetch-${Date.now()}`;
 
-    await page.evaluate(async (name: string) => {
-      const cache = (window as any).createMediaCache({ name });
-      const session = await (window as any).createDashSession(
-        `${location.origin}/cdn/dash/manifest.mpd`,
-        (u: string, init?: RequestInit) => fetch(u, init),
-      );
-      await session.prefetchSegments(cache, "v720", 0, 3);
-    }, cacheName);
+    const prefetch = async (name: string) =>
+      page.evaluate(async (n: string) => {
+        const cache = (window as any).createMediaCache({ name: n });
+        const session = await (window as any).createDashSession(
+          `${location.origin}/cdn/media/dash/manifest.mpd`,
+          (u: string, init?: RequestInit) => fetch(u, init),
+        );
+        await session.prefetchSegments(cache, "0", 0, 3);
+      }, name);
 
-    const log1 = await getLog(page);
-    const segHits1 = countMatching(log1, /\/cdn\/dash\/video_v720_seg\d\.m4s/);
-    expect(segHits1).toBe(3);
+    await prefetch(cacheName);
+
+    const SEGMENTS = /\/cdn\/media\/dash\/seg_0_\d{3}\.m4s/;
+    expect(countMatching(await getLog(page), SEGMENTS)).toBe(3);
 
     await resetLog(page);
+    await prefetch(cacheName);
 
-    await page.evaluate(async (name: string) => {
-      const cache = (window as any).createMediaCache({ name });
-      const session = await (window as any).createDashSession(
-        `${location.origin}/cdn/dash/manifest.mpd`,
-        (u: string, init?: RequestInit) => fetch(u, init),
-      );
-      await session.prefetchSegments(cache, "v720", 0, 3);
-    }, cacheName);
-
-    const log2 = await getLog(page);
-    expect(countMatching(log2, /\/cdn\/dash\/video_v720_seg\d\.m4s/)).toBe(0);
+    expect(countMatching(await getLog(page), SEGMENTS)).toBe(0);
   });
 
   test("attachDashCacheInterceptor: response interceptor writes to cache", async ({

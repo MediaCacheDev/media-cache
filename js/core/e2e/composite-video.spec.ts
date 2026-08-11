@@ -3,7 +3,9 @@ import { test, expect, type Page } from "@playwright/test";
 /**
  * Phase 1.8 — browser e2e for the composite/member video model.
  *
- * Verifies the end-state contract over the real CDN fixtures (e2e/vite.config.ts):
+ * Runs over the real ffmpeg fixtures under /cdn/media/* (`make fixtures`), served
+ * by test-server: a 10 s HLS VOD as two renditions of five 2 s segments, and a
+ * DASH VOD as two video reps plus audio. Verifies the end-state contract:
  *  - an HLS / DASH stream warmed via `cache.get(manifest, { range })` lands as
  *    members under ONE composite parent entry;
  *  - a warmed section replays through the hls.js loader with zero network and
@@ -49,7 +51,7 @@ test.describe("composite video model", () => {
   test("HLS warm: every part is a member under one composite parent", async ({ page }) => {
     const result = await page.evaluate(async () => {
       const cache = (window as any).createMediaCache({ name: `hls-one-${Date.now()}` });
-      const master = `${location.origin}/cdn/hls/master.m3u8`;
+      const master = `${location.origin}/cdn/media/hls/master.m3u8`;
       await cache.get(master, { range: { fromSec: 0, toSec: 60 } });
 
       const list = await cache.composite(master).members().list();
@@ -62,18 +64,19 @@ test.describe("composite video model", () => {
 
     expect(result.allPresent).toBe(true);
     expect(result.ids).toContain("manifest");
-    expect(result.ids).toContain(`${result.origin}/cdn/hls/720p.m3u8`);
-    for (let i = 0; i < 3; i++) {
-      expect(result.ids).toContain(`${result.origin}/cdn/hls/720p/seg${i}.ts`);
+    expect(result.ids).toContain(`${result.origin}/cdn/media/hls/v480.m3u8`);
+    for (let i = 0; i < 5; i++) {
+      const seg = String(i).padStart(3, "0");
+      expect(result.ids).toContain(`${result.origin}/cdn/media/hls/v480_${seg}.ts`);
     }
-    // Highest variant only — the 480p playlist is never warmed.
-    expect(result.ids.some((id: string) => id.includes("480p"))).toBe(false);
+    // Highest variant only — the 256x144 playlist is never warmed.
+    expect(result.ids.some((id: string) => id.includes("v240"))).toBe(false);
   });
 
   test("DASH warm: init + covering segments are members under one MPD parent", async ({ page }) => {
     const result = await page.evaluate(async () => {
       const cache = (window as any).createMediaCache({ name: `dash-one-${Date.now()}` });
-      const mpd = `${location.origin}/cdn/dash/manifest.mpd`;
+      const mpd = `${location.origin}/cdn/media/dash/manifest.mpd`;
       await cache.get(mpd, { range: { fromSec: 0, toSec: 6 } });
 
       const list = await cache.composite(mpd).members().list();
@@ -86,10 +89,10 @@ test.describe("composite video model", () => {
 
     expect(result.allPresent).toBe(true);
     expect(result.ids).toContain("manifest");
-    expect(result.ids).toContain(`${result.origin}/cdn/dash/video_v720_init.mp4`);
-    expect(result.ids.some((id: string) => /video_v720_seg\d+\.m4s$/.test(id))).toBe(true);
-    // Highest video rep only (v720) — never the v480 rep.
-    expect(result.ids.some((id: string) => id.includes("v480"))).toBe(false);
+    expect(result.ids).toContain(`${result.origin}/cdn/media/dash/init_0.m4s`);
+    expect(result.ids.some((id: string) => /seg_0_\d+\.m4s$/.test(id))).toBe(true);
+    // Highest video rep only ("0", 480x270) — never the 256x144 rep ("1").
+    expect(result.ids.some((id: string) => /(init|seg)_1_/.test(id))).toBe(false);
   });
 
   test("warmed HLS section replays through the loader offline after reload", async ({ page }) => {
@@ -98,7 +101,9 @@ test.describe("composite video model", () => {
     // Phase A — warm the whole window into a cache instance.
     await page.evaluate(async (n: string) => {
       const cache = (window as any).createMediaCache({ name: n });
-      await cache.get(`${location.origin}/cdn/hls/master.m3u8`, { range: { fromSec: 0, toSec: 60 } });
+      await cache.get(`${location.origin}/cdn/media/hls/master.m3u8`, {
+        range: { fromSec: 0, toSec: 60 },
+      });
     }, name);
 
     await resetLog(page);
@@ -119,10 +124,13 @@ test.describe("composite video model", () => {
 
       const origin = location.origin;
       const ok: boolean[] = [];
-      ok.push(await run(`${origin}/cdn/hls/master.m3u8`, "manifest", "text"));
-      ok.push(await run(`${origin}/cdn/hls/720p.m3u8`, "level", "text"));
-      for (let i = 0; i < 3; i++) {
-        ok.push(await run(`${origin}/cdn/hls/720p/seg${i}.ts`, "fragment", "arraybuffer"));
+      ok.push(await run(`${origin}/cdn/media/hls/master.m3u8`, "manifest", "text"));
+      ok.push(await run(`${origin}/cdn/media/hls/v480.m3u8`, "level", "text"));
+      for (let i = 0; i < 5; i++) {
+        const seg = String(i).padStart(3, "0");
+        ok.push(
+          await run(`${origin}/cdn/media/hls/v480_${seg}.ts`, "fragment", "arraybuffer"),
+        );
       }
       return ok;
     }, name);
@@ -131,23 +139,25 @@ test.describe("composite video model", () => {
 
     // Nothing hit the network during offline replay.
     const log = await getLog(page);
-    expect(countMatching(log, /\/cdn\/hls\//)).toBe(0);
+    expect(countMatching(log, /\/cdn\/media\/hls\//)).toBe(0);
   });
 
   test("section get({ range }) warms only the covering segments", async ({ page }) => {
     await page.evaluate(async () => {
       const cache = (window as any).createMediaCache({ name: `hls-section-${Date.now()}` });
-      // Each segment is 9.009s; [0,5) overlaps only seg0.
-      await cache.get(`${location.origin}/cdn/hls/master.m3u8`, { range: { fromSec: 0, toSec: 5 } });
+      // Each segment is 2s; [0,1) overlaps only the first.
+      await cache.get(`${location.origin}/cdn/media/hls/master.m3u8`, {
+        range: { fromSec: 0, toSec: 1 },
+      });
     });
 
     const log = await getLog(page);
-    expect(countMatching(log, /\/cdn\/hls\/720p\/seg0\.ts/)).toBe(1);
-    expect(countMatching(log, /\/cdn\/hls\/720p\/seg1\.ts/)).toBe(0);
-    expect(countMatching(log, /\/cdn\/hls\/720p\/seg2\.ts/)).toBe(0);
+    expect(countMatching(log, /\/cdn\/media\/hls\/v480_000\.ts/)).toBe(1);
+    expect(countMatching(log, /\/cdn\/media\/hls\/v480_001\.ts/)).toBe(0);
+    expect(countMatching(log, /\/cdn\/media\/hls\/v480_002\.ts/)).toBe(0);
     // The manifest and the selected media playlist were still fetched.
-    expect(countMatching(log, /\/cdn\/hls\/master\.m3u8/)).toBe(1);
-    expect(countMatching(log, /\/cdn\/hls\/720p\.m3u8/)).toBe(1);
+    expect(countMatching(log, /\/cdn\/media\/hls\/master\.m3u8/)).toBe(1);
+    expect(countMatching(log, /\/cdn\/media\/hls\/v480\.m3u8/)).toBe(1);
   });
 
   test("arbitrary-file byte-range get returns the exact slice and caches it", async ({ page }) => {

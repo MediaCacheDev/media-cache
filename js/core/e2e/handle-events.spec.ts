@@ -27,7 +27,7 @@ import { test, expect, type Page } from "@playwright/test";
  * tiers.
  *
  * The CDN endpoint is `/cdn/bench/<tag>?size=N&delay=M` (see
- * `e2e/vite.config.ts`) — `size` controls payload bytes, `delay` holds the
+ * `test-server/cdn-routes.js`) — `size` controls payload bytes, `delay` holds the
  * response open server-side before flushing the body. We rely on `delay`
  * to give us a predictable window in which to observe streaming progress
  * and cancellation transitions before the response settles.
