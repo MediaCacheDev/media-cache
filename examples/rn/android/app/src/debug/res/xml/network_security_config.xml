@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug builds keep the permissive behaviour they have always had.
+
+  This file shadows `src/main/res/xml/network_security_config.xml` by resource
+  merging, and exists so that scoping the release variant to the loopback hosts
+  does not quietly break the ordinary case of running the demo on a physical
+  device, where Metro lives on whatever LAN address the machine happens to have.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

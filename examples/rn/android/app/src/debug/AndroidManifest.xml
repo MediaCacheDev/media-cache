@@ -3,5 +3,11 @@
 
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
 
-    <application android:usesCleartextTraffic="true" tools:targetApi="28" tools:ignore="GoogleAppIndexingWarning" tools:replace="android:usesCleartextTraffic" />
+    <!--
+      Cleartext is decided by `src/debug/res/xml/network_security_config.xml`,
+      not here: from API 24 up, `usesCleartextTraffic` is ignored wherever a
+      network security config is present, and the main manifest now points at
+      one for every variant.
+    -->
+    <application tools:targetApi="28" tools:ignore="GoogleAppIndexingWarning" />
 </manifest>

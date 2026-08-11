@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext HTTP to the local test rigs, and nowhere else.
+
+  Android blocks plaintext traffic by default from API 28, which is correct for
+  a real app and fatal for this one: the e2e suites drive it against a test
+  server on the developer's machine, over http. Until this file existed that was
+  papered over by `usesCleartextTraffic="true"` in the *debug* manifest, so the
+  moment CI built a release APK to avoid running Metro, Detox could not open its
+  own socket to the app — 134 tests failing with "Detox can't seem to connect to
+  the test app(s)!" — and every request to the test server would have been
+  blocked behind it.
+
+  Scoped to three names rather than a blanket permit, so a demo people copy does
+  not carry "cleartext to anywhere" into their app. Note `usesCleartextTraffic`
+  is ignored from API 24 up wherever a config like this is present, and this
+  app's minSdk is 24, so this file is the only thing deciding.
+
+  The debug variant overrides this with a permissive copy in `src/debug/res/`:
+  Metro reached over LAN from a physical device is a different host every time,
+  and that is a normal thing to be doing on a dev machine.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- Metro and the Detox server, reached through `adb reverse`. -->
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <!-- The host machine as an Android emulator addresses it: test-server. -->
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>
