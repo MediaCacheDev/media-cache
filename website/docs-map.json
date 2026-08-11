@@ -127,10 +127,10 @@
           "title": "Local Registry Publishing",
           "fromH2": "Packaging & Distribution",
           "h3s": [
-            "Dev workflow — local registries for every layer",
-            "Local publish — the dev-loop equivalent of public publish",
-            "Same-version republish — the dev-loop reality",
-            "Re-publishing the C++ core only"
+            "local-registry-dev-workflow",
+            "local-publish",
+            "local-republish-same-version",
+            "local-republish-core"
           ],
           "intro": "The dev loop installs the test apps from **real registries**, not symlinks — Verdaccio for npm, unpub (backed by MongoDB) for pub.dev. These sections cover the local-publish workflow; shipping to public registries lives in [Packaging & Releases](/development/packaging-and-releases)."
         },

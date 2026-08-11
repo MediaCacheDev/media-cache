@@ -13169,6 +13169,7 @@ Running `make build-sdks` (or any `make e2e-*` which depends on it) produces fou
 
 The C++ headers that user-authored plugins / eviction policies need (`<mediacache/cache_plugin.h>`, `<mediacache/eviction_policy.h>`, `<mediacache/scalar_config.h>`, …) are **bundled inside the AAR (via `prefab`) and inside `CMediaCache.xcframework/Headers/`**, so consumer apps can `#include` them without a separate header-only package.
 
+<!-- docs:id local-registry-dev-workflow -->
 ### Dev workflow — local registries for every layer
 
 When building from this repo, every package is published to a per-user local registry that the matching ecosystem tool consumes transparently:
@@ -13415,6 +13416,7 @@ The `--registry <url>` flag redirects the entire publish to a custom registry �
 
 The `--hosted-url <url>` flag (or `PUB_HOSTED_URL` env var) redirects the publish to a custom registry — used by `publish_local_pub.sh` to target unpub.
 
+<!-- docs:id local-publish -->
 ### Local publish — the dev-loop equivalent of public publish
 
 Every public registry has a local-mirror counterpart so the dev loop can install **by package name** (not by tarball path) — exactly like a public consumer would. Test apps ship configured for the local mirrors:
@@ -13452,6 +13454,7 @@ make mongo-status
 
 > **Why a wrapper around unpub?** unpub's bundled `bin/unpub.dart` validates every upload's bearer token by calling `oauth2.googleapis.com/tokeninfo` — making fully offline operation impossible and surfacing as a confusing `DetailedApiRequestError(status: 400)`. The fix is upstream-friendly: `unpub.App` exposes `overrideUploaderEmail`, but the bundled CLI doesn't. Our 30-line wrapper at `tools/unpub_local/bin/unpub_local.dart` re-uses the same App class with that flag set. No fork, no patched pub-cache.
 
+<!-- docs:id local-republish-same-version -->
 ### Same-version republish — the dev-loop reality
 
 The whole point of local registries is **iterating without bumping versions**. `make publish-local{,-npm,-pub}` defaults to **force mode**: it wipes the existing version from the local registry before publishing fresh. Edit code, run, see the change in your test app — no version dance.
@@ -13568,6 +13571,7 @@ make verdaccio-remint   # mint unconditionally
 
 Two details make a stale token worth explaining rather than just fixing. It goes stale because Verdaccio encrypts each token with the `secret` in `storage/.verdaccio-db.json`, so regenerating that storage — which any wipe of the directory does — silently invalidates every token minted before it, with nothing in the file to say so. And the failure is lopsided: Verdaccio treats a token it cannot decode as *anonymous* rather than refusing it, so writes to our own three packages keep working (they grant anonymous publish and unpublish), while any other package — yours, under the `$authenticated` catch-all — fails with `E401`. A registry hosting only our packages can carry a dead token indefinitely without a symptom; add one of your own and it surfaces immediately.
 
+<!-- docs:id local-republish-core -->
 ### Re-publishing the C++ core only
 
 ```bash

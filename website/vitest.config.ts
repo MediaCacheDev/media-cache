@@ -1,8 +1,8 @@
 import { defineConfig } from "vitest/config";
 
 /**
- * Unit tests for the site's pure logic — the platform/version registry and the
- * API reference routing rules.
+ * Unit tests for the site's pure logic — the platform/version registry, the
+ * API reference routing rules, and the README → docs parsing in scripts/.
  *
  * Nothing here renders a component or boots Docusaurus; those modules are
  * deliberately free of React and of the `@site` alias so they can be imported
@@ -12,7 +12,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     globals: true,
-    include: ["src/**/*.{test,spec}.{js,ts,jsx,tsx}"],
+    include: ["{src,scripts}/**/*.{test,spec}.{js,mjs,ts,jsx,tsx}"],
     exclude: ["**/node_modules/**", "**/build/**", "**/.docusaurus/**"],
   },
 });
