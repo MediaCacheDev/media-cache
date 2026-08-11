@@ -215,7 +215,7 @@ QUIET := scripts/quiet-build.sh
         launch-test-app-rn-android launch-test-app-rn-ios launch-test-app-rn-web \
         launch-test-app-ionic-android launch-test-app-ionic-ios launch-test-app-ionic-web \
         launch-test-app-flutter-android launch-test-app-flutter-ios \
-        reset-rn-metro clean clean-all
+        reset-rn-metro clean clean-all clean-actions-runner
 
 # Tarball locations — derived from each package's "version" field. Bump these
 # (or query them dynamically) if you cut a new version of any of these packages.
@@ -1375,6 +1375,9 @@ launch-test-app-flutter-ios: build-xcframework install-test-app-flutter verify-t
 # deleting build state that belongs to other projects and costs their owner a
 # rebuild or a re-download. It asks first; `YES=1 make clean-all` skips the
 # prompt.
+#
+# `clean-actions-runner` is neither: it clears what the self-hosted CI runner
+# leaves in its own directory, which no build on this machine reads.
 
 clean:
 	@echo "🧹 Cleaning this repo's build caches..."
@@ -1433,6 +1436,24 @@ clean:
 # skips the prompt; `ARGS=--dry-run` prints the sweep without running it.
 clean-all:
 	@MAKE="$(MAKE)" ./scripts/clean_shared_caches.sh $(if $(YES),--yes,) $(ARGS)
+
+# The self-hosted GitHub Actions runner, which neither of the above reaches: it
+# keeps a job workspace and a hosted-tool cache per repo and prunes neither, so
+# a few e2e runs are worth ten gigabytes. Nothing it clears is unique — the
+# workspace comes back with actions/checkout, the tool cache with the setup-*
+# actions — but the tool cache is a slow re-download, so that one is opt-in.
+#
+# Registration and the runner binaries are never touched, and neither are the
+# caches the runner shares with local builds; `clean-all` owns those.
+#
+#   make clean-actions-runner                    # workspaces, logs, installer
+#   make clean-actions-runner ARGS=--tools       # ...and the tool cache
+#   make clean-actions-runner ARGS=--dry-run     # print the sweep
+#
+# Defaults to ~/code/actions-runner; MC_ACTIONS_RUNNER or ARGS="--runner PATH"
+# points it elsewhere. It asks first; YES=1 skips the prompt.
+clean-actions-runner:
+	@./scripts/clean_actions_runner.sh $(if $(YES),--yes,) $(ARGS)
 
 # ── Emulator/Simulator helpers ────────────────────────────────
 
