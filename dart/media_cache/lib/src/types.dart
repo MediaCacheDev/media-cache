@@ -356,6 +356,57 @@ class IdleCacheDecayConfig {
   });
 }
 
+/// Where on the device the cache keeps its bytes.
+///
+/// |  | Android | iOS |
+/// | --- | --- | --- |
+/// | [cache] | `cacheDir` | `Library/Caches` |
+/// | [files] | `noBackupFilesDir` | `Library/Application Support` |
+/// | [documents] | app-specific external Documents | `Documents` |
+///
+/// The same three names mean the same three things in the React Native and
+/// Capacitor bindings, because all three resolve through one implementation per
+/// platform in the native SDK.
+///
+/// Android and iOS only. On desktop the cache runs over FFI with no platform
+/// plugin to resolve a name, so [CacheConfig.basePath] is required there.
+enum CacheLocation {
+  /// The default, and the honest place for a cache: both systems reclaim it
+  /// under storage pressure, which is right for content that can be re-fetched.
+  ///
+  /// Choose another when re-fetching is expensive enough to justify holding
+  /// space the system wants back — not merely because losing it is annoying.
+  cache('cache'),
+
+  /// Persistent, and survives storage pressure.
+  ///
+  /// Excluded from backup, so cached media does not spend the user's iCloud or
+  /// Drive quota on bytes the app can fetch again. Apple asks for that
+  /// explicitly on re-downloadable content; Android's no-backup directory gives
+  /// it without the app having to merge backup rules into its manifest.
+  files('files'),
+
+  /// Persistent, and visible to the user in the iOS Files app when the app sets
+  /// `UIFileSharingEnabled` — usually the reason to choose it.
+  ///
+  /// Excluded from backup, as [files] is. The one name whose two platforms are
+  /// not quite equivalent: on Android it lands on app-specific external
+  /// storage, which may be a removable volume.
+  documents('documents');
+
+  /// Value carried across the method channel.
+  final String wireValue;
+  const CacheLocation(this.wireValue);
+
+  /// [cache] for null, empty, or an unrecognised value — the same fallback the
+  /// native side applies, so a mismatch degrades identically at both ends.
+  static CacheLocation fromWire(String? value) => switch (value) {
+        'files' => CacheLocation.files,
+        'documents' => CacheLocation.documents,
+        _ => CacheLocation.cache,
+      };
+}
+
 /// The two-valued vocabulary shared by [CacheConfig.videoStorageMode] and
 /// [CacheConfig.videoEvictionMode], at both cache and item level.
 enum VideoShape {
@@ -414,9 +465,33 @@ class SignedUrlResult {
 typedef SignedUrlResolver = Future<SignedUrlResult> Function(String key);
 
 class CacheConfig {
-  /// Filesystem base path for native platforms, or IndexedDB database name on web.
-  /// Defaults to `'mediacache'` when omitted (useful for web where no filesystem path is needed).
-  final String basePath;
+  /// Absolute filesystem path for the cache root.
+  ///
+  /// Optional. When omitted, [location] and [name] decide, which is the
+  /// portable way to ask — on Android and iOS the plugin resolves them through
+  /// the same platform SDK React Native and Capacitor use, so the three
+  /// bindings cannot disagree about what `'files'` means.
+  ///
+  /// Set it when you want a directory the three names do not cover; it wins
+  /// over [location] and [name]. **Required on desktop** (macOS, Linux,
+  /// Windows), where the cache runs over FFI with no platform plugin to resolve
+  /// a name — use `path_provider` and pass the result.
+  ///
+  /// This used to default to the string `'mediacache'`, which is a relative
+  /// path. The engine rejects those, logged one error, and then wrote to
+  /// `mediacache/…` relative to the process working directory — so a config
+  /// that omitted it produced a cache that failed every write and looked fine.
+  final String? basePath;
+
+  /// Where on the device the cache keeps its bytes, when [basePath] is not set.
+  ///
+  /// Android and iOS only. Defaults to [CacheLocation.cache].
+  final CacheLocation location;
+
+  /// Directory name under the resolved [location]. Defaults to `'mediacache'`.
+  ///
+  /// Ignored when [basePath] is set, which names the directory outright.
+  final String name;
   final int maxSizeBytes;
   final CacheStrategy defaultStrategy;
   /// TTL in seconds for cached entries.
@@ -667,7 +742,9 @@ class CacheConfig {
   final String? webServiceWorkerUrl;
 
   const CacheConfig({
-    this.basePath = 'mediacache',
+    this.basePath,
+    this.location = CacheLocation.cache,
+    this.name = 'mediacache',
     this.maxSizeBytes = 500 * 1024 * 1024,
     this.defaultStrategy = CacheStrategy.cacheFirst,
     this.defaultTTL,

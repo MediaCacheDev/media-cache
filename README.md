@@ -1558,14 +1558,12 @@ flutter pub add media_cache media_cache_video_player path_provider
 ```dart
 import 'package:media_cache/media_cache.dart';
 import 'package:media_cache_video_player/media_cache_video_player.dart';
-import 'package:path_provider/path_provider.dart';
 
 // Create a cache. On Android and iOS use the async factory — the sync
 // `MediaCache(config:)` constructor is desktop-only (FFI) and throws there.
-final dir = await getApplicationCacheDirectory();
 final cache = await MediaCache.create(
   config: CacheConfig(
-    basePath: '${dir.path}/mediacache',
+    location: CacheLocation.cache,   // or .files, to survive an OS reclaim
     maxSizeBytes: 500 * 1024 * 1024,
   ),
 );
@@ -2239,7 +2237,7 @@ import { createNativeBackend } from "media-cache-react-native"
 
 const backend = createNativeBackend({
   name: "media",
-  location: "cache",     // iOS: Library/Caches/<name> · "files" → Library/Files/<name> · "documents" → Documents/<name>
+  location: "cache",     // iOS: Library/Caches/<name> · "files" → Library/Application Support/<name> · "documents" → Documents/<name>
   // basePath: "/absolute/override",   // ignores location + name entirely
   maxSizeBytes: 500 * 1024 * 1024,
 })
@@ -2277,7 +2275,9 @@ defaults.
 final cache = MediaCache(
   config: CacheConfig(
     // ── Identity & location ─────────────────────────────────────────
-    basePath: 'mediacache',                           // filesystem path on native; IndexedDB DB name on web
+    location: CacheLocation.cache,                    // cache (default) | files | documents — see the table below
+    name: 'mediacache',                               // directory name under the resolved location
+    basePath: null,                                   // absolute path; wins over location + name. Required on desktop
 
     // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
     layout: 'mirror',                                 // 'mirror' (default — slashes in cacheKey become folders) | 'flat' | 'hashed'
@@ -2392,7 +2392,8 @@ import { MediaCache } from 'media-cache-capacitor'
 const { cacheId } = await MediaCache.create({
   config: {
     // ── Identity & location ───────────────────────────────────────────
-    name: 'media',                                       // cache directory name (resolved under platform cache dir)
+    name: 'media',                                       // cache directory name, under the resolved location
+    location: 'cache',                                   // 'cache' | 'files' | 'documents' (native only — ignored on web)
     basePath: undefined,                                 // absolute path override (native only — ignored on web)
 
     // ── Storage layout & naming (see §"Storage Layout & Filenaming") ──
@@ -2492,9 +2493,11 @@ const { cacheId } = await MediaCache.create({
     },
     native: {
       // maxSizeBytes: 200 * 1024 * 1024,                // applies to both iOS and Android
+      // location: 'files',                              // keep media when the OS reclaims caches
     },
     ios: {
       // basePath: '/custom/ios/path',                   // wins over `native`
+      // location: 'documents',                          // visible in Files.app with UIFileSharingEnabled
     },
     android: {
       // maxConcurrentDownloads: 4,                      // wins over `native`
@@ -2507,8 +2510,9 @@ const { cacheId } = await MediaCache.create({
 
 | Field | Type | Default | Platforms | Description |
 |-------|------|---------|-----------|-------------|
-| `name` | `string` | `'mediacache'` | All | Cache directory name |
-| `basePath` | `string` | — | Native | Full path override (ignores `name`) |
+| `name` | `string` | `'mediacache'` | All | Cache directory name, under the resolved `location` |
+| `location` | `'cache' \| 'files' \| 'documents'` | `'cache'` | Native | Which platform directory holds the cache. See the table under [Capacitor per-platform configuration](#capacitor-per-platform-configuration). |
+| `basePath` | `string` | — | Native | Full path override (ignores `name` and `location`) |
 | `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | All | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](#storage-layout--filenaming). |
 | `defaultNaming` | `'original' \| 'uuid' \| 'custom'` | `'original'` | All | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension; `custom` defers entirely to per-call `options.filename`. Per-call `options.naming` overrides this. |
 | `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
@@ -2542,7 +2546,9 @@ import MediaCacheKit
 
 let cache = MediaCache(config: CacheConfig(
     // ── Identity & location ─────────────────────────────────────────
-    basePath: nil,                                      // nil = ~/Library/Caches/MediaCache; pass a String to override
+    basePath: nil,                                      // absolute path; nil = resolve from location + name below
+    location: .cache,                                   // .cache (Library/Caches) | .files (Application Support) | .documents
+    name: "MediaCache",                                 // directory name under the resolved location
 
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes: 500_000_000,                          // bytes
@@ -2640,7 +2646,10 @@ import dev.mediacache.*
 
 val cache = MediaCache(CacheConfig(
     // ── Identity & location ─────────────────────────────────────────
-    basePath = context.cacheDir.resolve("mediacache").absolutePath,  // required
+    // Required. `CacheLocation.resolveBasePath` is the same mapping the React
+    // Native, Capacitor and Flutter bindings use; pass any absolute path to
+    // put the cache somewhere its three names do not cover.
+    basePath = CacheLocation.resolveBasePath(context, CacheLocation.CACHE, "mediacache"),
 
     // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
     layout = "mirror",                                  // "mirror" (default — slashes in cacheKey become folders) | "flat" | "hashed"
@@ -2745,11 +2754,19 @@ Each `createNativeBackend()` (or `MediaCache.create()`) call creates a separate 
 
 The `location` maps to platform-specific directories:
 
-| Location | iOS | Android |
-|----------|-----|---------|
-| `cache` | `Library/Caches/<name>` | `context.cacheDir/<name>` |
-| `files` | `Library/Files/<name>` | `context.filesDir/<name>` |
-| `documents` | `Documents/<name>` | `context.getExternalFilesDir(DOCUMENTS)/<name>` |
+| Location | iOS | Android | Survives storage pressure | Backed up |
+|----------|-----|---------|---------------------------|-----------|
+| `cache` | `Library/Caches/<name>` | `context.cacheDir/<name>` | No | No |
+| `files` | `Library/Application Support/<name>` | `context.noBackupFilesDir/<name>` | Yes | No |
+| `documents` | `Documents/<name>` | `context.getExternalFilesDir(DOCUMENTS)/<name>` | Yes | No |
+
+The same three names mean the same three things in every binding — React Native, Capacitor and Flutter all resolve them through one implementation per platform inside the native SDK.
+
+`cache` is the default and the honest choice: both systems reclaim it when the device runs low on space, which is correct for content that can be re-fetched. Choose one of the others when re-fetching is expensive enough to justify holding space the system wants back.
+
+Neither persistent location is backed up. Cached media is re-downloadable by definition, so backing it up spends the user's iCloud or Drive quota to preserve what the app can fetch again — and [Apple asks explicitly](https://developer.apple.com/documentation/foundation/optimizing-your-app-s-data-for-icloud-backup) that it not be. On iOS the directory is marked `isExcludedFromBackup`; on Android `noBackupFilesDir` is excluded by construction, so your app does not have to merge backup rules into its manifest. Note that this is backup, not sync: nothing here reaches iCloud Drive, which would need a ubiquity container your app declares.
+
+`documents` is the one name whose two platforms are not quite equivalent. On iOS it is visible to the user in the Files app when your app sets `UIFileSharingEnabled`, which is usually the reason to pick it; on Android it lands on app-specific external storage, which may be a removable volume.
 
 Call `destroy()` to release native resources when a cache instance is no longer needed.
 
@@ -2773,6 +2790,7 @@ const { cacheId } = await MediaCache.create({
   config: {
     // ── Shared defaults (all platforms) ──────────────────────
     name: 'media',
+    location: 'cache',                                // 'cache' | 'files' | 'documents' — see the table below
     maxSizeBytes: 500 * 1024 * 1024,
     defaultStrategy: 'cache-first',
     evictionPolicy: 'decay',
@@ -2787,11 +2805,12 @@ const { cacheId } = await MediaCache.create({
     // ── Shared native overrides (iOS + Android) ──────────────
     native: {
       maxSizeBytes: 200 * 1024 * 1024,
+      location: 'files',              // keep media when the OS reclaims caches
     },
 
     // ── iOS-only overrides (wins over `native`) ──────────────
     ios: {
-      basePath: '/custom/ios/path',
+      basePath: '/custom/ios/path',   // absolute path; ignores name + location
     },
 
     // ── Android-only overrides (wins over `native`) ──────────
@@ -2801,6 +2820,18 @@ const { cacheId } = await MediaCache.create({
   },
 });
 ```
+
+`location` decides which platform directory the cache lives in, and takes the same three values with the same meanings as on React Native and Flutter:
+
+| Location | iOS | Android | Survives storage pressure | Backed up |
+|----------|-----|---------|---------------------------|-----------|
+| `cache` | `Library/Caches/<name>` | `context.cacheDir/<name>` | No | No |
+| `files` | `Library/Application Support/<name>` | `context.noBackupFilesDir/<name>` | Yes | No |
+| `documents` | `Documents/<name>` | `context.getExternalFilesDir(DOCUMENTS)/<name>` | Yes | No |
+
+`cache` is the default and the honest choice: both systems reclaim it when the device runs low on space, which is correct for content that can be re-fetched. Choose one of the others when re-fetching is expensive enough to justify holding space the system wants back. `basePath` is the escape hatch for a directory these three do not cover, and ignores both `name` and `location`.
+
+Neither persistent location is backed up — see [React Native native cache configuration](#react-native-native-cache-configuration) for why, and for what `documents` means on each platform. Ignored on web, where the browser owns storage placement.
 
 <!-- docs:/platforms -->
 
@@ -4716,10 +4747,10 @@ What keeps instances apart is **identity**, and it differs by core:
   *live* cache with a name already in use throws — call `destroy()` first
   (see [Hot reload during development](#hot-reload-during-development)).
 - **C++ core** — the resolved directory: `basePath`, or the `location` +
-  `name` pair on React Native / Capacitor. Every create call opens an
-  independent engine over that directory; nothing guards against pointing two
-  instances at the *same* directory, so treat distinct directories as a hard
-  requirement.
+  `name` pair on React Native, Capacitor and Flutter. Every create call opens
+  an independent engine over that directory; nothing guards against pointing
+  two instances at the *same* directory, so treat distinct directories as a
+  hard requirement.
 
 <!-- docs:platforms js -->
 
@@ -4805,18 +4836,17 @@ const videos = await createNativeBackend({
 ```
 
 ```dart
-// Flutter — distinct basePath per cache
-final dir = await getApplicationCacheDirectory();
-
-final thumbs = MediaCache(config: CacheConfig(
-  basePath: '${dir.path}/thumbs',
+// Flutter — a distinct name per cache, resolved under the chosen location
+final thumbs = await MediaCache.create(config: CacheConfig(
+  name: 'thumbs',
   maxSizeBytes: 50 * 1024 * 1024,
 ));
 
-final videos = MediaCache(config: CacheConfig(
-  basePath: '${dir.path}/videos',
+final videos = await MediaCache.create(config: CacheConfig(
+  name: 'videos',
+  location: CacheLocation.files,          // survives OS cache-dir purges
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
-  videoEvictionMode: VideoShape.chunk,   // storage is promoted to chunk to match
+  videoEvictionMode: VideoShape.chunk,    // storage is promoted to chunk to match
 ));
 ```
 
@@ -4831,6 +4861,7 @@ const { cacheId: thumbs } = await MediaCache.create({
 const { cacheId: videos } = await MediaCache.create({
   config: {
     name: "videos",
+    location: "files",            // survives OS cache-dir purges
     maxSizeBytes: 2 * 1024 * 1024 * 1024,
     videoEvictionMode: "chunk",   // storage is promoted to "chunk" to match
   },
@@ -4838,16 +4869,15 @@ const { cacheId: videos } = await MediaCache.create({
 ```
 
 ```swift
-// iOS — distinct basePath per cache (default is Library/Caches/MediaCache)
-let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-
+// iOS — a distinct name per cache (default is Library/Caches/MediaCache)
 let thumbs = MediaCache(config: CacheConfig(
-    basePath: cachesDir.appendingPathComponent("thumbs").path,
+    name: "thumbs",
     maxSizeBytes: 50 * 1024 * 1024
 ))
 
 let videos = MediaCache(config: CacheConfig(
-    basePath: cachesDir.appendingPathComponent("videos").path,
+    location: .files,           // Application Support — survives cache purges
+    name: "videos",
     maxSizeBytes: 2 * 1024 * 1024 * 1024,
     videoEvictionMode: .chunk   // storage is promoted to .chunk to match
 ))
@@ -4856,12 +4886,13 @@ let videos = MediaCache(config: CacheConfig(
 ```kotlin
 // Android — distinct basePath per cache
 val thumbs = MediaCache(CacheConfig(
-    basePath = context.cacheDir.resolve("thumbs").absolutePath,
+    basePath = CacheLocation.resolveBasePath(context, CacheLocation.CACHE, "thumbs"),
     maxSizeBytes = 50L * 1024 * 1024,
 ))
 
 val videos = MediaCache(CacheConfig(
-    basePath = context.filesDir.resolve("videos").absolutePath,  // survives cache-dir purges
+    // noBackupFilesDir — survives cache-dir purges, stays out of Auto Backup
+    basePath = CacheLocation.resolveBasePath(context, CacheLocation.FILES, "videos"),
     maxSizeBytes = 2L * 1024 * 1024 * 1024,
     videoEvictionMode = VideoShape.CHUNK,   // storage is promoted to CHUNK to match
 ))
@@ -12737,6 +12768,7 @@ If you write your own `PlatformHttp`, disable that client's response cache — s
 |---------|--------|----------|-------------|-------------------|--------------|---------------|-----------------|
 | **Cache Config** | | | | | | | |
 | `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes | Yes | Yes (all platforms) |
+| `location` (`cache` / `files` / `documents`) | N/A (browser owns placement) | N/A (takes a resolved path) | Yes (`CacheConfig.location`) | Yes (`CacheLocation.resolveBasePath`) | Yes (`location`) | Yes (`CacheConfig.location`; desktop needs `basePath`) | Yes (config + per-platform overrides) |
 | `layout` (`mirror` / `flat` / `hashed`) | Yes (FS, OPFS, Cache API, IDB) | Yes (`StorageLayout` enum on `MediaCacheConfig`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (config + per-platform overrides) |
 | `defaultNaming` (`original` / `uuid` / `custom`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (config + per-platform overrides) |
 | `defaultStrategy` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

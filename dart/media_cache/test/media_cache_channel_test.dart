@@ -71,6 +71,47 @@ void main() {
       expect(onEventCalls, isNotEmpty);
     });
 
+    test('init sends location and name so native can resolve a directory',
+        () async {
+      nextResult = <String, dynamic>{'cachePtr': 12, 'connectivityPtr': 0};
+      await cache.init(const CacheConfig(
+        location: CacheLocation.files,
+        name: 'thumbs',
+      ));
+
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      // Null rather than absent, and the location carried as its wire string:
+      // the plugin resolves `location` + `name` through the same platform SDK
+      // React Native and Capacitor use, so all three land in one directory for
+      // one name. A `basePath` here would win over both.
+      expect(createCall.arguments['basePath'], isNull);
+      expect(createCall.arguments['location'], 'files');
+      expect(createCall.arguments['name'], 'thumbs');
+    });
+
+    test('init defaults to the reclaimable cache location', () async {
+      nextResult = <String, dynamic>{'cachePtr': 13, 'connectivityPtr': 0};
+      await cache.init(const CacheConfig());
+
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      expect(createCall.arguments['location'], 'cache');
+      expect(createCall.arguments['name'], 'mediacache');
+    });
+
+    test('an explicit basePath still crosses the channel untouched', () async {
+      nextResult = <String, dynamic>{'cachePtr': 14, 'connectivityPtr': 0};
+      await cache.init(const CacheConfig(
+        basePath: '/data/somewhere/else',
+        location: CacheLocation.documents,
+      ));
+
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      // The native side applies the precedence — path beats name — so Dart
+      // must send both rather than deciding here.
+      expect(createCall.arguments['basePath'], '/data/somewhere/else');
+      expect(createCall.arguments['location'], 'documents');
+    });
+
     test('init always sends the sync group, defaulting to repair-only', () async {
       nextResult = <String, dynamic>{'cachePtr': 71, 'connectivityPtr': 0};
       await cache.init(defaultConfig());

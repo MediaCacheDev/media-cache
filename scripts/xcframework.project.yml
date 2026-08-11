@@ -72,6 +72,7 @@ targets:
           - platform_http_mock.cpp
       # ObjC++ bridge (MCNativeCache.mm + the URLSession platform glue)
       - path: ../apple/MediaCacheKit/Sources/CMediaCache/MCNativeCache.mm
+      - path: ../apple/MediaCacheKit/Sources/CMediaCache/MCPaths.mm
       - path: ../apple/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.mm
       # URLSessionPlatformHttp.h is kept at project-visibility so it does
       # NOT land in the auto-generated Clang module map (its body
@@ -88,6 +89,8 @@ targets:
       - path: ../apple/MediaCacheKit/Sources/CMediaCache/include/CMediaCache.h
         headerVisibility: public
       - path: ../apple/MediaCacheKit/Sources/CMediaCache/include/MCNativeCache.h
+        headerVisibility: public
+      - path: ../apple/MediaCacheKit/Sources/CMediaCache/include/MCPaths.h
         headerVisibility: public
       # NOTE: The C++ plugin-author headers (libmediacache/include/mediacache/*.h)
       # are injected into the built .framework by

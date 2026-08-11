@@ -24,10 +24,10 @@ What keeps instances apart is **identity**, and it differs by core:
   *live* cache with a name already in use throws — call `destroy()` first
   (see [Hot reload during development](#hot-reload-during-development)).
 - **C++ core** — the resolved directory: `basePath`, or the `location` +
-  `name` pair on React Native / Capacitor. Every create call opens an
-  independent engine over that directory; nothing guards against pointing two
-  instances at the *same* directory, so treat distinct directories as a hard
-  requirement.
+  `name` pair on React Native, Capacitor and Flutter. Every create call opens
+  an independent engine over that directory; nothing guards against pointing
+  two instances at the *same* directory, so treat distinct directories as a
+  hard requirement.
 
 <PlatformSection platforms="js">
 
@@ -122,18 +122,17 @@ const videos = await createNativeBackend({
 <TabItem value="flutter" label="Flutter">
 
 ```dart
-// Flutter — distinct basePath per cache
-final dir = await getApplicationCacheDirectory();
-
-final thumbs = MediaCache(config: CacheConfig(
-  basePath: '${dir.path}/thumbs',
+// Flutter — a distinct name per cache, resolved under the chosen location
+final thumbs = await MediaCache.create(config: CacheConfig(
+  name: 'thumbs',
   maxSizeBytes: 50 * 1024 * 1024,
 ));
 
-final videos = MediaCache(config: CacheConfig(
-  basePath: '${dir.path}/videos',
+final videos = await MediaCache.create(config: CacheConfig(
+  name: 'videos',
+  location: CacheLocation.files,          // survives OS cache-dir purges
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
-  videoEvictionMode: VideoShape.chunk,   // storage is promoted to chunk to match
+  videoEvictionMode: VideoShape.chunk,    // storage is promoted to chunk to match
 ));
 ```
 
@@ -151,6 +150,7 @@ const { cacheId: thumbs } = await MediaCache.create({
 const { cacheId: videos } = await MediaCache.create({
   config: {
     name: "videos",
+    location: "files",            // survives OS cache-dir purges
     maxSizeBytes: 2 * 1024 * 1024 * 1024,
     videoEvictionMode: "chunk",   // storage is promoted to "chunk" to match
   },
@@ -161,16 +161,15 @@ const { cacheId: videos } = await MediaCache.create({
 <TabItem value="ios" label="iOS">
 
 ```swift
-// iOS — distinct basePath per cache (default is Library/Caches/MediaCache)
-let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-
+// iOS — a distinct name per cache (default is Library/Caches/MediaCache)
 let thumbs = MediaCache(config: CacheConfig(
-    basePath: cachesDir.appendingPathComponent("thumbs").path,
+    name: "thumbs",
     maxSizeBytes: 50 * 1024 * 1024
 ))
 
 let videos = MediaCache(config: CacheConfig(
-    basePath: cachesDir.appendingPathComponent("videos").path,
+    location: .files,           // Application Support — survives cache purges
+    name: "videos",
     maxSizeBytes: 2 * 1024 * 1024 * 1024,
     videoEvictionMode: .chunk   // storage is promoted to .chunk to match
 ))
@@ -182,12 +181,13 @@ let videos = MediaCache(config: CacheConfig(
 ```kotlin
 // Android — distinct basePath per cache
 val thumbs = MediaCache(CacheConfig(
-    basePath = context.cacheDir.resolve("thumbs").absolutePath,
+    basePath = CacheLocation.resolveBasePath(context, CacheLocation.CACHE, "thumbs"),
     maxSizeBytes = 50L * 1024 * 1024,
 ))
 
 val videos = MediaCache(CacheConfig(
-    basePath = context.filesDir.resolve("videos").absolutePath,  // survives cache-dir purges
+    // noBackupFilesDir — survives cache-dir purges, stays out of Auto Backup
+    basePath = CacheLocation.resolveBasePath(context, CacheLocation.FILES, "videos"),
     maxSizeBytes = 2L * 1024 * 1024 * 1024,
     videoEvictionMode = VideoShape.CHUNK,   // storage is promoted to CHUNK to match
 ))

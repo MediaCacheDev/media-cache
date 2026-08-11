@@ -7,11 +7,12 @@
 // and are NOT importable from Swift — but they MUST stay reachable for
 // C++ plugin authors via `#include <mediacache/cache_plugin.h>`.
 //
-// Listing only the two Objective-C/C headers keeps the Swift module clean
-// while SPM still exposes the entire `include/` directory as a header
-// search path for C/C++/Obj-C++ dependents.
+// Listing only the Objective-C/C headers keeps the Swift module clean while
+// SPM still exposes the entire `include/` directory as a header search path
+// for C/C++/Obj-C++ dependents.
 module CMediaCache {
     header "CMediaCache.h"
     header "MCNativeCache.h"
+    header "MCPaths.h"
     export *
 }

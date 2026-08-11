@@ -83,7 +83,14 @@ class MediaCacheChannel {
     if (forwardLogs) _subscribeToNativeLogs();
 
     final result = await _channel.invokeMapMethod<String, dynamic>('create', {
+      // Null when the caller named a location instead of a path; the plugin
+      // resolves `location` + `name` through the platform SDK, so Flutter,
+      // React Native and Capacitor all land in the same directory for the same
+      // name. Sent explicitly rather than omitted so the native side can tell
+      // "not set" from "set to empty".
       'basePath': config.basePath,
+      'location': config.location.wireValue,
+      'name': config.name,
       'maxSizeBytes': config.maxSizeBytes,
       'defaultStrategy': config.defaultStrategy.value,
       'defaultTTL': config.defaultTTL ?? -1,

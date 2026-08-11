@@ -138,8 +138,25 @@ class MediaCache {
     _bindings ??= MediaCacheBindings();
     final b = _bindings!;
 
+    // Desktop reaches the engine through FFI, with no platform plugin to turn
+    // `location` into a directory — and this constructor is synchronous, so it
+    // cannot await `path_provider` either. Say that, rather than passing a
+    // relative path the engine will reject into a cache that fails every write
+    // while looking configured, which is what the old `'mediacache'` default
+    // did.
+    final basePath = config.basePath;
+    if (basePath == null || !basePath.startsWith('/')) {
+      throw ArgumentError.value(
+        config.basePath,
+        'config.basePath',
+        'an absolute path is required on desktop, where `location` cannot be '
+            'resolved — e.g. `basePath: "${'\${(await getApplicationCacheDirectory()).path}'}/mediacache"` '
+            'from package:path_provider',
+      );
+    }
+
     final configPtr = calloc<McConfig>();
-    final pathPtr = config.basePath.toNativeUtf8();
+    final pathPtr = basePath.toNativeUtf8();
     configPtr.ref.basePath = pathPtr;
     configPtr.ref.maxSizeBytes = config.maxSizeBytes;
     configPtr.ref.defaultStrategy = config.defaultStrategy.value;

@@ -1,6 +1,7 @@
 package dev.mediacache
 
 import android.content.Context
+import android.os.Environment
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import android.graphics.BitmapFactory
@@ -422,6 +423,92 @@ enum class VideoShape(val wireValue: String) {
             "whole" -> WHOLE
             "chunk" -> CHUNK
             else -> null
+        }
+    }
+}
+
+/**
+ * Where on the device a cache keeps its bytes, named rather than spelled out as
+ * a path.
+ *
+ * The same three names mean the same three things on iOS, and are what the
+ * React Native, Capacitor and Flutter bindings expose — they all resolve
+ * through [resolveBasePath] rather than each spelling out `context.cacheDir`,
+ * which is how the three of them managed to disagree in the first place.
+ *
+ * Pass an absolute `CacheConfig.basePath` instead when you want somewhere else
+ * entirely; this enum is the shorthand for the three answers almost everybody
+ * wants.
+ */
+enum class CacheLocation(val wireValue: String) {
+    /**
+     * `context.cacheDir` — the default, and the honest place for a cache.
+     *
+     * Android reclaims it when the device runs low on storage, without asking
+     * and without telling the app. That is correct for content that can be
+     * re-fetched, and the reason to choose something else is not "I do not want
+     * to lose it" but "re-fetching it is expensive enough to justify holding
+     * space the system wants back".
+     */
+    CACHE("cache"),
+
+    /**
+     * `context.noBackupFilesDir` — persistent, survives storage pressure.
+     *
+     * `noBackupFilesDir` rather than `filesDir`, because Android Auto Backup
+     * covers `filesDir` and would upload the cache to the user's Drive quota.
+     * Everything here is by definition re-downloadable, so backing it up costs
+     * the user quota to preserve bytes the app can fetch again. The no-backup
+     * directory is excluded by construction, with no manifest rules for the app
+     * to merge.
+     */
+    FILES("files"),
+
+    /**
+     * `getExternalFilesDir(DIRECTORY_DOCUMENTS)` — app-specific external
+     * storage, still private to the app and removed with it.
+     *
+     * The counterpart of iOS's Documents, and the one place the three names are
+     * not quite equivalent across platforms: this lands on external storage,
+     * which can be a removable volume and is not covered by
+     * `noBackupFilesDir`'s exclusion. Falls back to [FILES] when no external
+     * volume is mounted.
+     */
+    DOCUMENTS("documents");
+
+    companion object {
+        @JvmStatic
+        fun fromWire(value: String?): CacheLocation? = when (value) {
+            "cache" -> CACHE
+            "files" -> FILES
+            "documents" -> DOCUMENTS
+            else -> null
+        }
+
+        /**
+         * Resolve [location] + [name] to an absolute path, creating it.
+         *
+         * The single implementation of the mapping for Android. The bindings
+         * call this rather than reimplementing it, which is the whole point:
+         * before it existed, React Native resolved three locations, Capacitor
+         * hardcoded `cacheDir`, and Flutter passed a relative string that could
+         * not work at all.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun resolveBasePath(
+            context: Context,
+            location: CacheLocation = CACHE,
+            name: String = "mediacache",
+        ): String {
+            val base = when (location) {
+                CACHE -> context.cacheDir
+                FILES -> context.noBackupFilesDir
+                DOCUMENTS ->
+                    context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
+                        ?: context.noBackupFilesDir
+            }
+            return File(base, name).apply { mkdirs() }.absolutePath
         }
     }
 }
@@ -1103,9 +1190,15 @@ class MediaCache private constructor(nativePtr: Long) {
         initNative(config)
     )
 
-    constructor(context: Context, maxSizeBytes: Long = 500L * 1024 * 1024) : this(
+    @JvmOverloads
+    constructor(
+        context: Context,
+        maxSizeBytes: Long = 500L * 1024 * 1024,
+        location: CacheLocation = CacheLocation.CACHE,
+        name: String = "mediacache",
+    ) : this(
         CacheConfig(
-            basePath = context.cacheDir.resolve("mediacache").absolutePath,
+            basePath = CacheLocation.resolveBasePath(context, location, name),
             maxSizeBytes = maxSizeBytes
         )
     )

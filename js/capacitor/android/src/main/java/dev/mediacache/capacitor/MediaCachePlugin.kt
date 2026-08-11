@@ -21,6 +21,7 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import dev.mediacache.CacheConfig
+import dev.mediacache.CacheLocation
 import dev.mediacache.LogEvents
 import dev.mediacache.LogFields
 import dev.mediacache.LogLevel
@@ -246,10 +247,18 @@ class MediaCachePlugin : Plugin() {
         val rawConfig = call.getObject("config") ?: JSObject()
         val config = resolveAndroidConfig(rawConfig)
 
+        // `location` resolves through the SDK, same as React Native and
+        // Flutter. Until it did, this hardcoded `cacheDir`, so an Ionic app that
+        // wanted its media to survive Android reclaiming the cache directory had
+        // no way to say so short of computing an absolute path itself.
         val basePath = config.optString("basePath", "")
             .ifEmpty {
-                val name = config.optString("name", "mediacache")
-                context.cacheDir.resolve(name).absolutePath
+                CacheLocation.resolveBasePath(
+                    context,
+                    CacheLocation.fromWire(config.optString("location", "cache"))
+                        ?: CacheLocation.CACHE,
+                    config.optString("name", "mediacache"),
+                )
             }
 
         val decayHalfLifeMs = config.optLong("decayHalfLifeMs", 604_800_000)

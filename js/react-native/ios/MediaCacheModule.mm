@@ -19,6 +19,7 @@
 // `AVAssetResourceLoaderDelegate` and `MCLogHandler` undeclared.
 #import <AVFoundation/AVFoundation.h>
 #import <CMediaCache/MCNativeCache.h>
+#import <CMediaCache/MCPaths.h>
 #import <MediaCacheKit/MediaCacheKit-Swift.h>
 #include <jsi/jsi.h>
 #include "JSIReadBytesInstaller.h"
@@ -396,25 +397,14 @@ static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::Me
     return opts;
 }
 
+// Delegated to MediaCacheKit so that React Native, Capacitor and Flutter cannot
+// drift. They already had: this resolved `files` to `Library/Files`, which is
+// not a directory iOS has — invented here, and working only because creating it
+// succeeded. `Library/Application Support` is the actual counterpart of
+// Android's private files directory, and the SDK also excludes both persistent
+// locations from backup, which nothing did before.
 static NSString* resolveBasePath(NSString *name, NSString *location) {
-    NSString *base;
-    if ([location isEqualToString:@"files"]) {
-        NSString *lib = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES)
-                         firstObject];
-        base = [lib stringByAppendingPathComponent:@"Files"];
-    } else if ([location isEqualToString:@"documents"]) {
-        base = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)
-                firstObject];
-    } else {
-        base = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES)
-                firstObject];
-    }
-    NSString *path = [base stringByAppendingPathComponent:name];
-    [[NSFileManager defaultManager] createDirectoryAtPath:path
-                              withIntermediateDirectories:YES
-                                               attributes:nil
-                                                    error:nil];
-    return path;
+    return [MCPaths resolveBasePathWithLocation:location name:name];
 }
 
 // One C++ `on(...)` subscription is installed per (instanceId, eventType) and

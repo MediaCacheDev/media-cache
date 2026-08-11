@@ -232,11 +232,46 @@ export interface WebEvictionPolicy {
 
 // ── Shared config fields ──────────────────────────────────────────────
 
+/**
+ * Where on the device the cache keeps its bytes.
+ *
+ * | | Android | iOS |
+ * | --- | --- | --- |
+ * | `cache` | `cacheDir` | `Library/Caches` |
+ * | `files` | `noBackupFilesDir` | `Library/Application Support` |
+ * | `documents` | app-specific external Documents | `Documents` |
+ *
+ * `cache` is the default and the honest choice: both systems reclaim it under
+ * storage pressure, which is right for content that can be re-fetched. Choose
+ * another when re-fetching is expensive enough to justify holding space the
+ * system wants back — not merely because losing it would be inconvenient.
+ *
+ * Both persistent locations are excluded from backup: Android's no-backup
+ * directory by construction, iOS through `isExcludedFromBackup`. Cached media
+ * is re-downloadable by definition, so backing it up spends the user's iCloud
+ * or Drive quota to preserve what the app can fetch again — and Apple asks
+ * explicitly that it not be. Nothing here syncs to iCloud Drive in any case;
+ * that needs a ubiquity container the app would have to declare.
+ *
+ * `documents` is the one name whose platforms are not quite equivalent: on iOS
+ * it is visible in the Files app when the app sets `UIFileSharingEnabled`
+ * (usually the reason to pick it), while on Android it lands on app-specific
+ * external storage, which may be a removable volume.
+ *
+ * Ignored on web, where the browser owns storage placement.
+ */
+export type CacheLocation = 'cache' | 'files' | 'documents';
+
 /** Fields shared across all platforms (serializable over the native bridge). */
 export interface CacheConfigBase {
-  /** Cache directory name (resolved under platform cache dir). */
+  /** Cache directory name (resolved under the chosen {@link location}). */
   name?: string;
-  /** Absolute path override (ignores name). Native only — ignored on web. */
+  /** Storage location on device. Default: `'cache'`. See {@link CacheLocation}. */
+  location?: CacheLocation;
+  /**
+   * Absolute path override (ignores `name` and `location`). Native only —
+   * ignored on web.
+   */
   basePath?: string;
   maxSizeBytes?: number;
   defaultStrategy?: CacheStrategy;

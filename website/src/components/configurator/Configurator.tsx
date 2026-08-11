@@ -1911,19 +1911,19 @@ const MOBILE_LOCATION: FeatureSection = {
       label: "Cache",
       icon: "\uD83D\uDCBE",
       isDefault: true,
-      description: "iOS NSCachesDirectory / Android cacheDir / Flutter getTemporaryDirectory(). The OS may evict files here under storage pressure - perfect for media that can be re-downloaded. (Default everywhere.)",
+      description: "iOS Library/Caches / Android cacheDir. The OS may reclaim files here under storage pressure - which is right for media that can be re-downloaded. (Default everywhere.)",
     },
     {
       id: "files",
       label: "Files",
       icon: "\uD83D\uDCC1",
-      description: "iOS Application Support / Android filesDir / Flutter getApplicationSupportDirectory(). Persists across OS clean-up, counts toward app storage. Use for caches that are expensive to rebuild.",
+      description: "iOS Library/Application Support / Android noBackupFilesDir. Survives OS clean-up and counts toward app storage; excluded from iCloud and Android backup, so it never spends the user's quota on bytes you can re-download. Use when re-fetching is expensive.",
     },
     {
       id: "documents",
       label: "Documents",
       icon: "\uD83D\uDCDD",
-      description: "iOS NSDocumentDirectory / Android filesDir / Flutter getApplicationDocumentsDirectory(). User-visible on iOS (iCloud-backed by default), survives uninstall on Android only via backup. Use sparingly.",
+      description: "iOS Documents / Android app-specific external Documents. Like Files, plus user visibility in the iOS Files app when your app sets UIFileSharingEnabled - which is the reason to pick it. Also excluded from backup. On Android this may be a removable volume.",
     },
   ],
 };
@@ -4360,19 +4360,22 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     const swiftEviction: Record<string, string> = { lru: ".lru", lfu: ".lfu", decay: ".decay" };
     const swiftStrategy = strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
     const swiftLines: string[] = [];
-    if (cacheName) {
-      swiftLines.push(`    name: ${JSON.stringify(cacheName)},`);
+    // `location` + `name`, not a hand-assembled path: MediaCacheKit resolves
+    // the directory and marks the persistent locations excluded from backup,
+    // which a caller building a URL themselves would have to remember to do.
+    if (!mobileLocationAtDefault) {
+      swiftLines.push(`    location: .${mobileLocation},`);
     } else if (opts.verbose) {
-      swiftLines.push(`    // name: nil, // default - only needed when several caches share a base path`);
+      swiftLines.push(`    location: .cache, // default - Library/Caches, reclaimable by the OS`);
     }
-    const swiftDirEnum: Record<string, string> = {
-      cache: ".cachesDirectory",
-      files: ".applicationSupportDirectory",
-      documents: ".documentDirectory",
-    };
-    const swiftDir = swiftDirEnum[mobileLocation] ?? ".cachesDirectory";
-    swiftLines.push(`    basePath: FileManager.default.urls(for: ${swiftDir}, in: .userDomainMask)[0]
-        .appendingPathComponent(${JSON.stringify(userBasePath ?? "mediacache")}).path,${mobileLocationAtDefault && opts.verbose ? " // default location - .cachesDirectory" : ""}`);
+    // The sub-directory field, falling back to the cache name: on the native
+    // SDKs `name` *is* the directory, so the two collapse into one argument.
+    const swiftDirName = userBasePath ?? cacheName;
+    if (swiftDirName) {
+      swiftLines.push(`    name: ${JSON.stringify(swiftDirName)},`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    name: "MediaCache", // default - directory name under the location`);
+    }
     if (customNativeStorage) {
       swiftLines.push(`    storageAdapterType: "my-store", // registered via registerStorageAdapterFactory() in your app's C++`);
     } else if (opts.verbose) {
@@ -4556,21 +4559,18 @@ player.play()`,
       decay: "DecayEvictionPolicy()", custom: "MyEvictionPolicy()",
     };
     const ktLines: string[] = [];
-    if (cacheName) {
-      ktLines.push(`    name = ${JSON.stringify(cacheName)},`);
-    } else if (opts.verbose) {
-      ktLines.push(`    // name = null, // default - only needed when several caches share a base path`);
-    }
-    // Android exposes only `cacheDir` and `filesDir` natively; we map
-    // "documents" to `filesDir` (no user-visible Documents on Android,
-    // so this matches the React Native module's behaviour).
-    const ktDir: Record<string, string> = {
-      cache: "context.cacheDir",
-      files: "context.filesDir",
-      documents: "context.filesDir",
+    // `CacheConfig` takes an absolute path, and `resolveBasePath` is the same
+    // mapping the React Native, Capacitor and Flutter bindings resolve through
+    // — including `noBackupFilesDir` for "files", which keeps re-downloadable
+    // media out of the user's Android Auto Backup.
+    const ktLocation: Record<string, string> = {
+      cache: "CacheLocation.CACHE",
+      files: "CacheLocation.FILES",
+      documents: "CacheLocation.DOCUMENTS",
     };
-    const ktDirExpr = ktDir[mobileLocation] ?? "context.cacheDir";
-    ktLines.push(`    basePath = ${ktDirExpr}.absolutePath + "/${userBasePath ?? "mediacache"}",${mobileLocationAtDefault && opts.verbose ? " // default location - context.cacheDir" : ""}`);
+    const ktLocationExpr = ktLocation[mobileLocation] ?? "CacheLocation.CACHE";
+    const ktDirName = userBasePath ?? cacheName ?? "mediacache";
+    ktLines.push(`    basePath = CacheLocation.resolveBasePath(context, ${ktLocationExpr}, ${JSON.stringify(ktDirName)}),${mobileLocationAtDefault && opts.verbose ? " // default location - context.cacheDir" : ""}`);
     if (customNativeStorage) {
       ktLines.push(`    storageAdapterType = "my-store", // registered via registerStorageAdapterFactory() in your app's C++`);
     } else if (opts.verbose) {
@@ -5443,22 +5443,22 @@ function Player({ url }) {
     const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
     const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
     const flutterLines: string[] = [];
-    if (cacheName) {
-      flutterLines.push(`    name: ${JSON.stringify(cacheName)},`);
+    // `location` + `name` on Android and iOS, resolved by the plugin through
+    // the same platform SDK React Native and Capacitor use. No path_provider
+    // and no hand-built path — which also means the persistent locations get
+    // their backup exclusion, which a hand-built path would not.
+    if (!mobileLocationAtDefault) {
+      flutterLines.push(`    location: CacheLocation.${mobileLocation},`);
     } else if (opts.verbose) {
-      flutterLines.push(`    // name: null, // default - only needed when several caches share a base path`);
+      flutterLines.push(`    location: CacheLocation.cache, // default - reclaimable by the OS`);
     }
-    if (mobileLocationAtDefault) {
-      flutterLines.push(`    basePath: ${JSON.stringify(userBasePath ?? "mediacache")},${opts.verbose ? " // default location - getTemporaryDirectory()" : ""}`);
-    } else {
-      // Non-default location requires path_provider on the user side; we
-      // emit the resolved absolute path inline so the snippet is copy-paste
-      // ready (the surrounding `await` block below imports path_provider).
-      const dartDirCall: Record<string, string> = {
-        files: "getApplicationSupportDirectory()",
-        documents: "getApplicationDocumentsDirectory()",
-      };
-      flutterLines.push(`    basePath: '\${(await ${dartDirCall[mobileLocation]}).path}/${userBasePath ?? "mediacache"}',`);
+    // The sub-directory field, falling back to the cache name: on the native
+    // SDKs `name` *is* the directory, so the two collapse into one argument.
+    const dartDirName = userBasePath ?? cacheName;
+    if (dartDirName) {
+      flutterLines.push(`    name: ${JSON.stringify(dartDirName)},`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    name: 'mediacache', // default - directory name under the location`);
     }
     if (customNativeStorage) {
       flutterLines.push(`    storageAdapterType: 'my-store', // registered via registerStorageAdapterFactory() in your app's C++`);
@@ -5595,13 +5595,12 @@ function Player({ url }) {
     flutterLines.push(...buildIndexTuningEntry(ctx, "dart", 4, opts));
     const dartRetry = buildRetryEntry(ctx, "dart", 4, opts);
     if (dartRetry) flutterLines.push(dartRetry + ",");
+    // path_provider is no longer part of this: naming a location is enough on
+    // Android and iOS. Desktop still needs an absolute `basePath`, and that is
+    // where the package belongs — in the app, not in this snippet.
     const flutterImports = ["import 'package:media_cache/media_cache.dart';"];
-    if (!mobileLocationAtDefault) {
-      flutterImports.push("import 'package:path_provider/path_provider.dart';");
-    }
     const flutterDeps = ["  media_cache: ^1.0.0"];
     flutterDeps.push("  media_cache_video_player: ^1.0.0  # cache-backed video playback");
-    if (!mobileLocationAtDefault) flutterDeps.push("  path_provider: ^2.1.0");
     return {
       install: `# pubspec.yaml
 dependencies:
@@ -5652,6 +5651,12 @@ await controller.initialize();
       ionicLines.push(`  name: ${JSON.stringify(cacheName)},`);
     } else if (opts.verbose) {
       ionicLines.push(`  // name: undefined, // default - only needed when several caches share storage`);
+    }
+    // Native only, and ignored on web where the browser owns placement.
+    if (!mobileLocationAtDefault) {
+      ionicLines.push(`  location: '${mobileLocation}', // native only - ignored on web`);
+    } else if (opts.verbose) {
+      ionicLines.push(`  // location: 'cache', // default - reclaimable by the OS (native only)`);
     }
     if (userBasePath) ionicLines.push(`  basePath: ${JSON.stringify(userBasePath)},`);
     if (customNativeStorage) {
@@ -7609,7 +7614,7 @@ export function ConfiguratorPage() {
         logger: "(logLevel|log_level|logger)",
         state: "(createCacheStore|createBackendCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer|createVuexPlugin|createPiniaCacheStore)",
         stateEnabled: "(createCacheStore|createBackendCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer|createVuexPlugin|createPiniaCacheStore)",
-        mobileLocation: "(basePath|base_path|cacheDir|CachesDirectory|filesDir|TemporaryDirectory|DocumentsDirectory|ApplicationSupportDirectory)",
+        mobileLocation: "(location[: =]|CacheLocation|resolveBasePath|basePath|base_path)",
         name: "^\\s*name[: =]",
         basePath: "(basePath|base_path)",
         maxSize: "(maxSizeBytes|max_size_bytes)",

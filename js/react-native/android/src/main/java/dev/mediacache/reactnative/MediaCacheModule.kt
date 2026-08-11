@@ -1,6 +1,5 @@
 package dev.mediacache.reactnative
 
-import android.os.Environment
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -11,6 +10,7 @@ import com.facebook.react.bridge.ReadableType
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import dev.mediacache.ByteRange
 import dev.mediacache.CacheConfig
+import dev.mediacache.CacheLocation
 import dev.mediacache.CacheStrategy
 import dev.mediacache.LogEvents
 import dev.mediacache.LogFields
@@ -38,7 +38,6 @@ import dev.mediacache.SecondsRange
 import dev.mediacache.VideoShape
 import dev.mediacache.VideoDownloadMode
 import dev.mediacache.VideoPrefetchConfig
-import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
@@ -167,15 +166,16 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // and on long warms. Narrower: one player's control plane never needs more.
     private val videoLane: ExecutorService = boundedLane("video", 8)
 
-    private fun resolveBasePath(name: String, location: String): String {
-        val base = when (location) {
-            "files" -> reactApplicationContext.filesDir
-            "documents" -> reactApplicationContext.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
-                ?: reactApplicationContext.filesDir
-            else -> reactApplicationContext.cacheDir
-        }
-        return File(base, name).apply { mkdirs() }.absolutePath
-    }
+    // Delegated to the SDK so that React Native, Capacitor and Flutter cannot
+    // drift: this used to be its own copy of the mapping, and `files` resolved
+    // to `filesDir`, which Android Auto Backup uploads to the user's Drive
+    // quota — for bytes the app can re-download.
+    private fun resolveBasePath(name: String, location: String): String =
+        CacheLocation.resolveBasePath(
+            reactApplicationContext,
+            CacheLocation.fromWire(location) ?: CacheLocation.CACHE,
+            name,
+        )
 
     private fun getInstance(instanceId: Int): MediaCache {
         return instances[instanceId]

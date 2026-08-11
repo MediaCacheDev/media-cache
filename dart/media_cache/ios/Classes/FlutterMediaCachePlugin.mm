@@ -6,6 +6,7 @@
 #include <CMediaCache/mediacache/retry_policy_json.h>
 #include <CMediaCache/mediacache/config_json.h>
 #include <CMediaCache/URLSessionPlatformHttp.h>
+#import <CMediaCache/MCPaths.h>
 #include <string_view>
 #include <memory>
 #include <string>
@@ -1112,6 +1113,23 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     id ignoreHdrs = cfgDict[@"configIgnoreServerHeaders"];
     if (ignoreHdrs != nil && ignoreHdrs != [NSNull null] && cfgDict[@"ignoreServerHeaders"] == nil) {
         cfgDict[@"ignoreServerHeaders"] = ignoreHdrs;
+    }
+    // `location` + `name` → an absolute path, through the same MediaCacheKit
+    // resolver React Native and Capacitor use. Only when the caller did not name
+    // a path outright: `basePath` is the escape hatch and wins. The C++ parser
+    // takes `basePath` verbatim and rejects anything relative, so this is the
+    // only place a Flutter cache on iOS gets a directory that works — and it is
+    // what applies the backup exclusion.
+    id rawBasePath = cfgDict[@"basePath"];
+    NSString *explicitBasePath = [rawBasePath isKindOfClass:[NSString class]] ? rawBasePath : nil;
+    if (explicitBasePath.length == 0) {
+        id rawName = cfgDict[@"name"];
+        NSString *name = [rawName isKindOfClass:[NSString class]] && [rawName length] > 0
+                             ? rawName
+                             : @"mediacache";
+        id rawLocation = cfgDict[@"location"];
+        NSString *location = [rawLocation isKindOfClass:[NSString class]] ? rawLocation : @"cache";
+        cfgDict[@"basePath"] = [MCPaths resolveBasePathWithLocation:location name:name];
     }
 
     NSError *jsonErr = nil;

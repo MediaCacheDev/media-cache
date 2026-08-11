@@ -722,13 +722,38 @@ export interface CacheEvent {
   ranges?: ByteRange[];
 }
 
-/** Where on the device the cache directory should live. */
+/**
+ * Where on the device the cache keeps its bytes.
+ *
+ * | | Android | iOS |
+ * | --- | --- | --- |
+ * | `cache` | `cacheDir` | `Library/Caches` |
+ * | `files` | `noBackupFilesDir` | `Library/Application Support` |
+ * | `documents` | app-specific external Documents | `Documents` |
+ *
+ * `cache` is the default and the honest choice: both systems reclaim it under
+ * storage pressure, which is right for content that can be re-fetched. Choose
+ * another when re-fetching is expensive enough to justify holding space the
+ * system wants back — not merely because losing it would be inconvenient.
+ *
+ * Both persistent locations are excluded from backup: Android's no-backup
+ * directory by construction, iOS through `isExcludedFromBackup`. Cached media
+ * is re-downloadable by definition, so backing it up spends the user's iCloud
+ * or Drive quota to preserve what the app can fetch again — and Apple asks
+ * explicitly that it not be. Nothing here syncs to iCloud Drive in any case;
+ * that needs a ubiquity container the app would have to declare.
+ *
+ * `documents` is the one name whose platforms are not quite equivalent: on iOS
+ * it is visible in the Files app when the app sets `UIFileSharingEnabled`
+ * (usually the reason to pick it), while on Android it lands on app-specific
+ * external storage, which may be a removable volume.
+ */
 export type CacheLocation = 'cache' | 'files' | 'documents';
 
 export interface MediaCacheConfig {
   /** Instance name — becomes a subdirectory under the resolved location. */
   name: string;
-  /** Storage location on device. Default: 'cache'. */
+  /** Storage location on device. Default: `'cache'`. See {@link CacheLocation}. */
   location?: CacheLocation;
   /** Full filesystem base path — overrides location+name if provided. */
   basePath?: string;

@@ -55,6 +55,7 @@
 #   dist/MediaCacheKit.xcframework.zip
 #   dist/mediacache-headers/CMediaCache/CMediaCache.h
 #   dist/mediacache-headers/CMediaCache/MCNativeCache.h
+#   dist/mediacache-headers/CMediaCache/MCPaths.h
 #   dist/mediacache-headers/CMediaCache/mediacache/*.h
 #   ~/.cocoapods/repos/media-cache-local/
 #     CMediaCache/1.0.0/CMediaCache.podspec
@@ -237,6 +238,7 @@ mkdir -p "$HEADERS_OUT/mediacache"
 # Public C API headers
 cp "$REPO_ROOT/apple/MediaCacheKit/Sources/CMediaCache/include/CMediaCache.h"   "$HEADERS_OUT/"
 cp "$REPO_ROOT/apple/MediaCacheKit/Sources/CMediaCache/include/MCNativeCache.h" "$HEADERS_OUT/"
+cp "$REPO_ROOT/apple/MediaCacheKit/Sources/CMediaCache/include/MCPaths.h"       "$HEADERS_OUT/"
 
 # Public C++ plugin-author headers
 cp "$REPO_ROOT"/native/libmediacache/include/mediacache/*.h "$HEADERS_OUT/mediacache/"

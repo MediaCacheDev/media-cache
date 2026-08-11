@@ -9,10 +9,9 @@
 /// it with `get`:
 ///
 /// ```dart
-/// final dir = await getApplicationCacheDirectory();
 /// final cache = await MediaCache.create(
 ///   config: CacheConfig(
-///     basePath: '${dir.path}/mediacache',
+///     location: CacheLocation.cache,   // or .files, to survive an OS reclaim
 ///     maxSizeBytes: 500 * 1024 * 1024,
 ///   ),
 /// );
@@ -23,7 +22,9 @@
 /// ```
 ///
 /// Use the async factory on Android and iOS. The synchronous `MediaCache(...)`
-/// constructor is desktop-only (direct FFI) and throws on mobile.
+/// constructor is desktop-only (direct FFI) and throws on mobile; there,
+/// `location` cannot be resolved and [CacheConfig.basePath] is required —
+/// `path_provider` is the usual way to get one.
 ///
 /// Supported on Android, iOS, macOS, Linux and Windows. Flutter Web is not
 /// supported — the core is native code reached over FFI.

@@ -39,6 +39,7 @@ Pod::Spec.new do |s|
   s.public_header_files = [
     'Sources/CMediaCache/include/CMediaCache.h',
     'Sources/CMediaCache/include/MCNativeCache.h',
+    'Sources/CMediaCache/include/MCPaths.h',
   ]
 
   s.preserve_paths = [

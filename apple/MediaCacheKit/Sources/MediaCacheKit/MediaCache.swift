@@ -347,6 +347,61 @@ public struct VideoPrefetchConfig: Sendable {
     }
 }
 
+/// Where on the device a cache keeps its bytes, named rather than spelled out
+/// as a path.
+///
+/// The same three names mean the same three things on Android, and are what the
+/// React Native, Capacitor and Flutter bindings expose — they all resolve
+/// through ``resolveBasePath(location:name:)`` rather than each spelling out
+/// its own `NSSearchPathForDirectoriesInDomains` call, which is how the three
+/// of them managed to disagree in the first place.
+///
+/// Pass an absolute `basePath` instead when you want somewhere else entirely;
+/// this is the shorthand for the three answers almost everybody wants.
+public enum CacheLocation: String, Sendable {
+    /// `Library/Caches` — the default, and the honest place for a cache.
+    ///
+    /// iOS reclaims it under storage pressure without asking and without
+    /// telling the app. That is correct for content that can be re-fetched, and
+    /// the reason to choose something else is not "I do not want to lose it"
+    /// but "re-fetching it is expensive enough to justify holding space the
+    /// system wants back".
+    case cache
+
+    /// `Library/Application Support` — persistent, survives storage pressure.
+    ///
+    /// Apple's directory for data the app needs but the user never browses,
+    /// and the counterpart of Android's private files directory. Excluded from
+    /// backup by ``resolveBasePath(location:name:)``.
+    ///
+    /// An earlier React Native build resolved this to `Library/Files`, which is
+    /// not a directory iOS has; it worked only because creating it succeeded.
+    case files
+
+    /// `Documents` — persistent, and visible to the user in the Files app if
+    /// the app sets `UIFileSharingEnabled`.
+    ///
+    /// Choose it for that visibility. Excluded from backup by
+    /// ``resolveBasePath(location:name:)``, so cached media does not consume
+    /// the user's iCloud quota — Apple explicitly asks for that on
+    /// re-downloadable content, and an app that ignores it can be rejected.
+    case documents
+
+    /// Resolve to an absolute path, creating the directory and excluding it
+    /// from backup where that applies.
+    ///
+    /// Delegates to ``MCPaths`` in the C layer rather than implementing the
+    /// mapping here, because the React Native and Flutter plugins are
+    /// Objective-C++ and reach it there without importing a generated Swift
+    /// header. One implementation, three bindings, no room to drift.
+    public static func resolveBasePath(
+        location: CacheLocation = .cache,
+        name: String = "MediaCache"
+    ) -> String {
+        MCPaths.resolveBasePath(withLocation: location.rawValue, name: name)
+    }
+}
+
 public struct CacheConfig: @unchecked Sendable {
     public let basePath: String
     public let maxSizeBytes: Int64
@@ -530,6 +585,8 @@ public struct CacheConfig: @unchecked Sendable {
 
     public init(
         basePath: String? = nil,
+        location: CacheLocation = .cache,
+        name: String = "MediaCache",
         maxSizeBytes: Int64 = 500 * 1024 * 1024,
         defaultStrategy: CacheStrategy = .cacheFirst,
         defaultTTL: Int64? = nil,
@@ -568,12 +625,10 @@ public struct CacheConfig: @unchecked Sendable {
         storagePressure: StoragePressureConfig? = nil,
         sync: SyncConfig = SyncConfig()
     ) {
-        if let basePath {
-            self.basePath = basePath
-        } else {
-            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            self.basePath = caches.appendingPathComponent("MediaCache").path
-        }
+        // An explicit path wins over the named location, which is the same
+        // precedence every binding applies: `basePath` is the escape hatch for
+        // somewhere the three names do not cover.
+        self.basePath = basePath ?? CacheLocation.resolveBasePath(location: location, name: name)
         self.maxSizeBytes = maxSizeBytes
         self.defaultStrategy = defaultStrategy
         self.defaultTTL = defaultTTL

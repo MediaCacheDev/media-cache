@@ -12,6 +12,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import dev.mediacache.CacheLocation
 import dev.mediacache.EventCallback
 import dev.mediacache.KeyedEventCallback
 import dev.mediacache.LogEvents
@@ -811,6 +812,29 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         // `ignoreServerHeaders` key.
         cfgMap["configIgnoreServerHeaders"]?.let {
             if (!cfgMap.containsKey("ignoreServerHeaders")) cfgMap["ignoreServerHeaders"] = it
+        }
+        // `location` + `name` → an absolute path, through the same SDK resolver
+        // React Native and Capacitor use. Only when the caller did not name a
+        // path outright: `basePath` is the escape hatch and wins. The C++ parser
+        // takes `basePath` verbatim and rejects anything relative, so this is
+        // the only place a Flutter cache on Android gets a directory that works.
+        val explicitBasePath = cfgMap["basePath"] as? String
+        if (explicitBasePath.isNullOrEmpty()) {
+            val ctx = appContext
+            if (ctx == null) {
+                result.error(
+                    "NO_CONTEXT",
+                    "Cannot resolve a cache location before the plugin is attached to an " +
+                        "engine. Pass CacheConfig.basePath, or create the cache after startup.",
+                    null,
+                )
+                return
+            }
+            cfgMap["basePath"] = CacheLocation.resolveBasePath(
+                ctx,
+                CacheLocation.fromWire(cfgMap["location"] as? String) ?: CacheLocation.CACHE,
+                (cfgMap["name"] as? String)?.takeIf { it.isNotEmpty() } ?: "mediacache",
+            )
         }
 
         val retryConfigJson = call.argument<String>("retryConfigJson")

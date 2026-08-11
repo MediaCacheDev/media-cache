@@ -6,6 +6,7 @@
 
 #ifdef __OBJC__
 #import "MCNativeCache.h"
+#import "MCPaths.h"
 #endif
 
 #ifdef __cplusplus

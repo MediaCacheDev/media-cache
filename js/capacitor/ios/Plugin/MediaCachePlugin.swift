@@ -179,11 +179,19 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
         let config = resolveIOSConfig(rawConfig)
 
+        // `location` resolves through MediaCacheKit, same as React Native and
+        // Flutter. Until it did, this hardcoded Caches, so an Ionic app that
+        // wanted its media to survive iOS reclaiming the caches directory had
+        // no way to say so short of computing an absolute path itself. The SDK
+        // also excludes the persistent locations from backup, which matters
+        // more here than on Android: Apple asks for it on re-downloadable
+        // content and reviews against it.
         let name = config["name"] as? String ?? "mediacache"
-        let basePath = config["basePath"] as? String ?? {
-            let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-            return cachesDir.appendingPathComponent(name).path
-        }()
+        let basePath = config["basePath"] as? String
+            ?? CacheLocation.resolveBasePath(
+                location: CacheLocation(rawValue: config["location"] as? String ?? "cache") ?? .cache,
+                name: name
+            )
 
         let decayHalfLifeMs = config["decayHalfLifeMs"] as? Int64 ?? 604_800_000
         let sizeWeight = config["sizeWeight"] as? Double ?? 0.0
