@@ -79,10 +79,21 @@
  * K concurrent `cache.get(SAME_URL)` calls should reach the server exactly once
  * because the native leader gate coalesces the fetch. Control-plane requests
  * (`/_counts*`, `/health`, `OPTIONS`) are never counted.
+ *
+ *   /cdn/*                    — the browser e2e suites' origin, plus
+ *   /__test-request-log       — its namespaced request log and
+ *   /__signed-revoke          — its runtime token revocation. See cdn-routes.js.
+ *
+ * Those are mounted ahead of the counting, so they never appear in `/_counts`:
+ * they have their own accounting, and the device suites' arithmetic predates
+ * them. Vite proxies them here (`js/core/e2e/vite.config.ts`) rather than
+ * implementing a second origin, which is what keeps the specs' URLs same-origin
+ * with the page — the condition for a Service Worker to intercept them at all.
  */
 const http = require('http');
 const path = require('path');
 const { serveMedia } = require('./media-route');
+const { createCdnRoutes } = require('./cdn-routes');
 
 const PORT = parseInt(process.env.TEST_SERVER_PORT || '4567', 10);
 const MEDIA_DIR = path.join(__dirname, 'media');
@@ -90,6 +101,10 @@ const MEDIA_DIR = path.join(__dirname, 'media');
 const requestCounts = new Map(); // raw req.url (path+query) → int
 const rangeLog = new Map(); // raw req.url → [Range header or null, ...] (media routes only)
 let blackhole = false;
+
+// The browser suites' origin (`/cdn/*`) and its control plane, which Vite
+// proxies here instead of implementing. See cdn-routes.js.
+const handleCdn = createCdnRoutes({ mediaDir: MEDIA_DIR });
 
 // Pre-generate deterministic binary blobs.
 // Sizes chosen so that A+B+C (75 KB) exceeds the 50 KB eviction-test cache.
@@ -220,6 +235,12 @@ function handler(req, res) {
     res.writeHead(204);
     return res.end();
   }
+
+  // ── The browser suites' /cdn/* origin, and its control plane ──
+  // Ahead of the counting below, so none of it reaches `requestCounts` and the
+  // device suites' `/_counts` arithmetic stays exactly as it was. Those routes
+  // do their own accounting through the namespaced request log.
+  if (handleCdn(req, res)) return;
 
   // ── Retry control plane (counters live across reqs) ──
   // Reset BEFORE counting so the call itself is excluded from

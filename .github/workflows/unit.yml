@@ -113,9 +113,10 @@ jobs:
       - name: Install Chromium
         run: cd js/core && pnpm exec playwright install --with-deps chromium
 
-      # No test-server: Playwright's `webServer` brings up Vite on :4400, which
-      # serves the media fixtures itself. Those fixtures are ffmpeg-generated
-      # and gitignored, so the runner has to be able to build them.
+      # Playwright's `webServer` brings up both halves itself: test-server on
+      # :4567 as the origin, and Vite on :4400 serving the harness and proxying
+      # /cdn/* to it. The fixtures test-server serves are ffmpeg-generated and
+      # gitignored, so the runner has to be able to build them.
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
