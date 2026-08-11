@@ -87,7 +87,13 @@ export RN_DETOX_ANDROID=android.emu.release
     mem=$(free -m 2>/dev/null | awk '/^Mem:/ {print "avail=" $7 "MB"}')
     swp=$(free -m 2>/dev/null | awk '/^Swap:/ {print "swap_used=" $3 "MB"}')
     dsk=$(df -Pm . 2>/dev/null | awk 'NR==2 {print "disk_avail=" $4 "MB"}')
-    echo "[res] $(date -u +%H:%M:%S) $mem $swp $dsk"
+    # The guest's own /data, which is a different number from the host's disk
+    # and the one that matters for the cache: Android silently clears app cache
+    # directories when free space crosses the low-storage threshold (5% of the
+    # partition), and a suite that suddenly re-fetches what it just cached
+    # looks exactly like a cache bug from inside the app.
+    gst=$(adb shell df -k /data 2>/dev/null | awk 'NR==2 {printf "guest_data_avail=%dMB", $4/1024}')
+    echo "[res] $(date -u +%H:%M:%S) $mem $swp $dsk $gst"
     sleep 60
   done
 ) &
