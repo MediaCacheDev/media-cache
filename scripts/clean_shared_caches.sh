@@ -65,6 +65,7 @@ if [ "$ASSUME_YES" = "0" ] && [ "$DRY_RUN" = "0" ]; then
   echo "⚠️   About to run \`make clean\`, and then clear caches shared with every"
   echo "    other project on this machine:"
   echo "      • all Xcode DerivedData, not just this repo's workspaces"
+  echo "      • the Metro dev server on :8081, if one is up, and every Gradle daemon"
   echo "      • Metro's shared transform and file-map caches in \$TMPDIR"
   echo "      • every watchman watch"
   echo "      • the whole CocoaPods cache, downloaded specs included ($pods_size)"
@@ -105,6 +106,24 @@ if [ "$DRY_RUN" = "1" ]; then
   ./scripts/clean_derived_data.sh --every-project --dry-run
 else
   ./scripts/clean_derived_data.sh --every-project || true
+fi
+
+# ── Metro, the running server ─────────────────────────────────────────
+# Before its caches go, not after. A Metro that survives this sweep is
+# guaranteed stale: its transform cache and file map are about to be deleted and
+# its watchman watch dropped, all underneath a live process. And it will not be
+# replaced on the next run, because `make start-metro` reuses whatever answers
+# on :8081 — by design, so an e2e run does not kill a Metro you started
+# yourself. The result is a fresh APK bundled against a pre-wipe module graph,
+# which fails as stale JS rather than as anything naming Metro. Stopping it here
+# costs a ~30 s restart.
+if lsof -i :8081 -sTCP:LISTEN >/dev/null 2>&1; then
+  if [ "$DRY_RUN" = "1" ]; then
+    echo "    would stop the Metro dev server on :8081"
+  else
+    kill $(lsof -t -i :8081) 2>/dev/null || true
+    echo "    🗑   Metro dev server stopped"
+  fi
 fi
 
 # ── Metro, machine-wide ───────────────────────────────────────────────
