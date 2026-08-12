@@ -192,6 +192,26 @@ fs.writeFileSync('manifest.json', JSON.stringify(manifest, null, 2) + '\n');
 console.log(`manifest.json: ${Object.keys(manifest).length} assets`);
 EOF
 
+echo "── docs playground asset ──"
+# The one fixture that is committed rather than generated on demand: the docs
+# playground streams it, and website/static has to work on a machine that has
+# never run `make fixtures` (CI builds the site without ffmpeg). Same pinned
+# encode as above so the codec string is the same constant, but 480x270 at
+# 220 kbps keeps it ~340 KB — small enough to live in git, long enough (10 s)
+# that fetch-ahead and seek have somewhere to go.
+#
+# Only written when missing: ffmpeg output is not byte-reproducible across
+# versions, and a committed file that rewrites itself on every `make fixtures`
+# would show up as noise in every diff.
+DOCS_ASSET="$REPO_ROOT/website/static/media/playground-video.mp4"
+if [[ -f "$DOCS_ASSET" ]]; then
+  echo "playground-video.mp4 present — delete it to regenerate"
+else
+  mkdir -p "$(dirname "$DOCS_ASSET")"
+  $FF $(src 10 480x270) $V264 -b:v 220k -c:a aac -b:a 48k -movflags +faststart "$DOCS_ASSET"
+  echo "wrote $DOCS_ASSET"
+fi
+
 echo "$SELF_HASH" > "$STAMP"
 echo
 echo "Done → $OUT ($(du -sh "$OUT" | cut -f1))"

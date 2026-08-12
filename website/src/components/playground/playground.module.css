@@ -1,0 +1,615 @@
+/*
+ * Scoped to the playground. Colours come from Infima so light and dark mode
+ * follow the site without a second theme to maintain; only the handful of
+ * playground-specific tokens are declared here.
+ *
+ * The layout is two panes above 996px (Docusaurus's own sidebar breakpoint,
+ * matching the Configurator) and one below, with the stage and HUD sticky on a
+ * phone so cause and effect stay on screen while you scroll to a control.
+ */
+
+.root {
+  --pg-gap: 16px;
+  --pg-radius: var(--ifm-global-radius);
+  --pg-border: var(--ifm-color-emphasis-300);
+  --pg-surface: var(--ifm-background-surface-color);
+  --pg-muted: var(--ifm-color-emphasis-600);
+  --pg-accent: var(--ifm-color-primary);
+  --pg-track: var(--ifm-color-emphasis-200);
+  /*
+   * Infima's primary flips from a dark green to a light teal between themes,
+   * so a fixed white label on a filled button is unreadable in dark mode.
+   */
+  --pg-on-accent: #fff;
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--pg-gap);
+  padding-bottom: 48px;
+}
+
+:global([data-theme="dark"]) .root {
+  --pg-on-accent: #10161a;
+}
+
+.intro {
+  max-width: 62ch;
+}
+
+.title {
+  margin-bottom: 8px;
+}
+
+.lede {
+  color: var(--pg-muted);
+  margin-bottom: 0;
+}
+
+/* ── guided stories ─────────────────────────────────────────────── */
+
+.stories {
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius);
+  padding: 12px;
+  background: var(--pg-surface);
+}
+
+.storyRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.storyLabel {
+  font-weight: 600;
+  color: var(--pg-muted);
+}
+
+.storyButton {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--pg-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.storyButton[data-current="true"] {
+  border-color: var(--pg-accent);
+}
+
+.storyButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.claim {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--pg-accent);
+  background: var(--ifm-color-emphasis-100);
+  border-radius: 0 var(--pg-radius) var(--pg-radius) 0;
+}
+
+/* ── workbench ──────────────────────────────────────────────────── */
+
+.workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--pg-gap);
+  align-items: start;
+}
+
+.root[data-narrow="true"] .workbench {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stageColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stageTabs,
+.instrumentTabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.stageTab,
+.instrumentTab {
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--pg-muted);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.stageTab[data-active="true"],
+.instrumentTab[data-active="true"] {
+  color: var(--ifm-font-color-base);
+  border-bottom-color: var(--pg-accent);
+}
+
+.count {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ifm-color-emphasis-200);
+  font-size: 0.75em;
+}
+
+.stage {
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius);
+  background: var(--pg-surface);
+  padding: 12px;
+}
+
+.stageBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ── video ──────────────────────────────────────────────────────── */
+
+.videoFrame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: var(--pg-radius);
+  overflow: hidden;
+}
+
+.video {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.videoOverlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+}
+
+.overlayNote {
+  max-width: 42ch;
+  margin: 0;
+  font-size: 0.85em;
+  opacity: 0.82;
+}
+
+.bufferBar {
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.stageStats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 0;
+}
+
+.stageStats div {
+  display: flex;
+  flex-direction: column;
+}
+
+.stageStats dt {
+  font-size: 0.75em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pg-muted);
+}
+
+.stageStats dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* ── gallery ────────────────────────────────────────────────────── */
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.tile,
+.tilePlaceholder {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  border-radius: var(--pg-radius);
+  object-fit: cover;
+  display: block;
+}
+
+.tilePlaceholder {
+  background: var(--ifm-color-emphasis-200);
+}
+
+/* ── data ───────────────────────────────────────────────────────── */
+
+.jsonRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.endpoint {
+  font-size: 0.85em;
+}
+
+.badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ifm-color-emphasis-200);
+  font-size: 0.78em;
+  font-weight: 600;
+}
+
+.badge[data-from-cache="true"] {
+  background: var(--ifm-color-success-contrast-background);
+  color: var(--ifm-color-success-contrast-foreground);
+}
+
+.jsonBody {
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+  font-size: 0.8em;
+}
+
+.fetchHistory {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fetchHistory li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ── HUD ────────────────────────────────────────────────────────── */
+
+.hud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius);
+  background: var(--pg-surface);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+
+.hudItem strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Pinned under the navbar on a phone, for the whole scroll. Its containing
+ * block is .root, which spans the stage, the controls and the instruments, so
+ * it stays put while you reach any of them.
+ */
+.root[data-narrow="true"] .hud {
+  position: sticky;
+  top: calc(var(--ifm-navbar-height) - 2px);
+  z-index: 3;
+}
+
+/* ── controls ───────────────────────────────────────────────────── */
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.group {
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius);
+  background: var(--pg-surface);
+  overflow: hidden;
+}
+
+.groupHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.groupTitle {
+  font-weight: 600;
+}
+
+.groupSubtitle {
+  flex: 1;
+  color: var(--pg-muted);
+  font-size: 0.8em;
+}
+
+.chevron {
+  color: var(--pg-muted);
+  font-size: 1.2em;
+}
+
+.groupBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 12px 14px;
+}
+
+.groupNote {
+  margin: 0;
+  color: var(--pg-muted);
+  font-size: 0.8em;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fieldLabel {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.fieldValue {
+  color: var(--pg-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.field input[type="range"] {
+  width: 100%;
+  min-height: 32px;
+}
+
+.select {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius);
+  background: var(--ifm-background-color);
+  color: inherit;
+  font: inherit;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.buttonRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.primaryButton,
+.secondaryButton {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--pg-radius);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primaryButton {
+  border: 1px solid var(--pg-accent);
+  background: var(--pg-accent);
+  color: var(--pg-on-accent);
+}
+
+.primaryButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.secondaryButton {
+  border: 1px solid var(--pg-border);
+  background: transparent;
+  color: inherit;
+}
+
+.linkButton {
+  border: none;
+  background: none;
+  color: var(--pg-accent);
+  font: inherit;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.stageActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.actionNote,
+.muted {
+  color: var(--pg-muted);
+  font-size: 0.85em;
+}
+
+.stageHint {
+  margin: 0;
+  color: var(--pg-muted);
+  font-size: 0.85em;
+}
+
+.error {
+  margin: 0;
+  color: var(--ifm-color-danger);
+  font-size: 0.85em;
+}
+
+/* ── instruments ────────────────────────────────────────────────── */
+
+.instruments {
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius);
+  background: var(--pg-surface);
+}
+
+.instrumentTabs {
+  border-bottom: 1px solid var(--pg-border);
+  padding: 0 8px;
+}
+
+.instrumentBody {
+  padding: 10px 12px 14px;
+  max-height: 420px;
+  overflow: auto;
+}
+
+.panelBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.panelBarActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.logList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.82em;
+}
+
+.logRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--ifm-color-emphasis-200);
+}
+
+.root[data-narrow="true"] .logRow {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.logPath {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--ifm-font-family-monospace);
+}
+
+.method,
+.eventType {
+  font-weight: 700;
+  color: var(--pg-muted);
+}
+
+.logMeta {
+  display: flex;
+  flex-shrink: 0;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--pg-muted);
+}
+
+.logMeta [data-status="ok"] {
+  color: var(--ifm-color-success);
+}
+
+.logMeta [data-status="not-modified"] {
+  color: var(--ifm-color-info);
+}
+
+.logMeta [data-status="client-error"],
+.logMeta [data-status="server-error"],
+.logMeta [data-status="failed"] {
+  color: var(--ifm-color-danger);
+}
+
+.metricGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.metricGrid dt {
+  font-size: 0.75em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pg-muted);
+}
+
+.metricGrid dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--pg-muted);
+  font-size: 0.9em;
+}

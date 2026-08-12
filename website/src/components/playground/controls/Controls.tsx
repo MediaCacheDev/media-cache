@@ -1,0 +1,320 @@
+/**
+ * Controls, grouped by what they actually do — which is the distinction the
+ * design doc insists has to be visible or the playground lies.
+ *
+ *   - **Request** options have a per-request equivalent, so they apply to the
+ *     next click with no rebuild.
+ *   - **Cache** options are construction-time. Changing one arms Apply, which
+ *     builds a new cache over the *same* storage — so your data survives, and
+ *     that is the lesson rather than a caveat.
+ *   - **Origin** options are not cache configuration at all; they are the
+ *     server behaving differently.
+ *
+ * Collapsed accordion groups on a phone, one open at a time. Number inputs are
+ * sliders with human units — nobody types 52428800 on a phone.
+ */
+
+import React, { useState } from "react";
+
+import type { OriginKnobs } from "../origin";
+import {
+  STORAGE_LABELS,
+  STRATEGIES,
+  type BuildConfig,
+  type RequestConfig,
+  type StorageId,
+} from "../state";
+import styles from "../playground.module.css";
+
+type GroupId = "request" | "cache" | "origin";
+
+interface Props {
+  draft: BuildConfig;
+  applied: BuildConfig;
+  dirty: boolean;
+  request: RequestConfig;
+  knobs: OriginKnobs;
+  onDraft(next: Partial<BuildConfig>): void;
+  onRequest(next: Partial<RequestConfig>): void;
+  onKnobs(next: Partial<OriginKnobs>): void;
+  onApply(): void;
+  onClear(): void;
+}
+
+export function Controls({
+  draft,
+  dirty,
+  request,
+  knobs,
+  onDraft,
+  onRequest,
+  onKnobs,
+  onApply,
+  onClear,
+}: Props) {
+  const [open, setOpen] = useState<GroupId | null>("request");
+  const toggle = (id: GroupId) => setOpen((prev) => (prev === id ? null : id));
+
+  return (
+    <div className={styles.controls}>
+      <Group
+        id="request"
+        title="Request"
+        subtitle="applies to the next click"
+        open={open === "request"}
+        onToggle={toggle}
+      >
+        <Field label="Strategy">
+          <select
+            className={styles.select}
+            value={request.strategy}
+            onChange={(e) =>
+              onRequest({ strategy: e.target.value as RequestConfig["strategy"] })
+            }
+          >
+            {STRATEGIES.map((strategy) => (
+              <option key={strategy} value={strategy}>
+                {strategy}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        <Field
+          label="TTL"
+          value={request.ttlSeconds === null ? "from headers" : `${request.ttlSeconds}s`}
+        >
+          <input
+            type="range"
+            min={0}
+            max={300}
+            step={10}
+            value={request.ttlSeconds ?? 0}
+            onChange={(e) => {
+              const seconds = Number(e.target.value);
+              onRequest({ ttlSeconds: seconds === 0 ? null : seconds });
+            }}
+          />
+        </Field>
+      </Group>
+
+      <Group
+        id="cache"
+        title="Cache"
+        subtitle="needs a rebuild"
+        open={open === "cache"}
+        onToggle={toggle}
+      >
+        <Field label="Storage">
+          <select
+            className={styles.select}
+            value={draft.storage}
+            onChange={(e) => onDraft({ storage: e.target.value as StorageId })}
+          >
+            {(Object.keys(STORAGE_LABELS) as StorageId[]).map((id) => (
+              <option key={id} value={id}>
+                {STORAGE_LABELS[id]}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        <Field label="Max size" value={`${draft.maxSizeMB} MB`}>
+          <input
+            type="range"
+            min={1}
+            max={256}
+            step={1}
+            value={draft.maxSizeMB}
+            onChange={(e) => onDraft({ maxSizeMB: Number(e.target.value) })}
+          />
+        </Field>
+
+        <Field label="Eviction">
+          <select
+            className={styles.select}
+            value={draft.evictionPolicy}
+            onChange={(e) =>
+              onDraft({
+                evictionPolicy: e.target.value as BuildConfig["evictionPolicy"],
+              })
+            }
+          >
+            <option value="decay">decay</option>
+            <option value="lru">lru</option>
+            <option value="lfu">lfu</option>
+          </select>
+        </Field>
+
+        <Field label="Concurrent downloads" value={String(draft.maxConcurrentDownloads)}>
+          <input
+            type="range"
+            min={1}
+            max={8}
+            step={1}
+            value={draft.maxConcurrentDownloads}
+            onChange={(e) =>
+              onDraft({ maxConcurrentDownloads: Number(e.target.value) })
+            }
+          />
+        </Field>
+
+        <div className={styles.buttonRow}>
+          <button
+            type="button"
+            className={styles.primaryButton}
+            onClick={onApply}
+            disabled={!dirty}
+          >
+            {dirty ? "Apply (keeps data)" : "Applied"}
+          </button>
+          <button type="button" className={styles.secondaryButton} onClick={onClear}>
+            Clear entries
+          </button>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() => window.location.reload()}
+          >
+            Reload page
+          </button>
+        </div>
+        <p className={styles.groupNote}>
+          Apply builds a new cache over the same storage, so nothing is lost —
+          which is why reloading the page replays from cache too. Try it.
+        </p>
+      </Group>
+
+      <Group
+        id="origin"
+        title="Origin"
+        subtitle="the server, not the cache"
+        open={open === "origin"}
+        onToggle={toggle}
+      >
+        <label className={styles.toggle}>
+          <input
+            type="checkbox"
+            checked={knobs.offline}
+            onChange={(e) => onKnobs({ offline: e.target.checked })}
+          />
+          Offline
+        </label>
+
+        <Field label="Latency" value={`${knobs.latencyMs} ms`}>
+          <input
+            type="range"
+            min={0}
+            max={1500}
+            step={20}
+            value={knobs.latencyMs}
+            onChange={(e) => onKnobs({ latencyMs: Number(e.target.value) })}
+          />
+        </Field>
+
+        <Field
+          label="Bandwidth"
+          value={knobs.throttleKbps === 0 ? "unthrottled" : `${knobs.throttleKbps} kbps`}
+        >
+          <input
+            type="range"
+            min={0}
+            max={4000}
+            step={100}
+            value={knobs.throttleKbps}
+            onChange={(e) => onKnobs({ throttleKbps: Number(e.target.value) })}
+          />
+        </Field>
+
+        <Field label="Cache-Control">
+          <select
+            className={styles.select}
+            value={knobs.cacheControl}
+            onChange={(e) => onKnobs({ cacheControl: e.target.value })}
+          >
+            <option value="max-age=5">max-age=5</option>
+            <option value="max-age=60">max-age=60</option>
+            <option value="max-age=3600">max-age=3600</option>
+            <option value="no-store">no-store</option>
+          </select>
+        </Field>
+
+        <label className={styles.toggle}>
+          <input
+            type="checkbox"
+            checked={knobs.etag}
+            onChange={(e) => onKnobs({ etag: e.target.checked })}
+          />
+          Send ETag (enables 304s)
+        </label>
+
+        <div className={styles.buttonRow}>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() => onKnobs({ failNext: 2 })}
+          >
+            Fail the next 2
+          </button>
+          {knobs.failNext > 0 && (
+            <span className={styles.muted}>{knobs.failNext} queued</span>
+          )}
+        </div>
+      </Group>
+    </div>
+  );
+}
+
+function Group({
+  id,
+  title,
+  subtitle,
+  open,
+  onToggle,
+  children,
+}: {
+  id: GroupId;
+  title: string;
+  subtitle: string;
+  open: boolean;
+  onToggle(id: GroupId): void;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className={styles.group} data-open={open}>
+      <button
+        type="button"
+        className={styles.groupHeader}
+        onClick={() => onToggle(id)}
+        aria-expanded={open}
+      >
+        <span className={styles.groupTitle}>{title}</span>
+        <span className={styles.groupSubtitle}>{subtitle}</span>
+        <span className={styles.chevron} aria-hidden>
+          {open ? "−" : "+"}
+        </span>
+      </button>
+      {open && <div className={styles.groupBody}>{children}</div>}
+    </section>
+  );
+}
+
+function Field({
+  label,
+  value,
+  children,
+}: {
+  label: string;
+  value?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className={styles.field}>
+      <span className={styles.fieldLabel}>
+        {label}
+        {value && <span className={styles.fieldValue}>{value}</span>}
+      </span>
+      {children}
+    </label>
+  );
+}

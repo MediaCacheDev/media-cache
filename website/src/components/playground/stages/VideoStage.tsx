@@ -1,0 +1,191 @@
+/**
+ * The headline stage: progressive playback over Range requests, with a buffer
+ * bar showing what is cached.
+ *
+ * It is `useVideoStream` plus `CacheBufferBar`, both straight out of
+ * media-cache/react — the hook drives MSE and the caching, the bar is pure
+ * presentation fed from `mapBytesToTimeline`. The only local code is the
+ * "load the file" step, because the simulated origin needs bytes to serve.
+ */
+
+import React, {
+  forwardRef,
+  useCallback,
+  useImperativeHandle,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import useBaseUrl from "@docusaurus/useBaseUrl";
+import { CacheBufferBar, useVideoStream } from "media-cache/react";
+import type { TimeRange } from "media-cache/react";
+import { mapBytesToTimeline } from "media-cache/video";
+
+import type { PlaygroundOrigin } from "../origin";
+import { url as originUrl } from "../origin";
+import { DEMO_VIDEO_MIME, DEMO_VIDEO_PATH, loadDemoVideo } from "../origin/assets";
+import type { RequestConfig } from "../state";
+import { formatBytes } from "../state";
+import type { VideoHandle } from "../types";
+import styles from "../playground.module.css";
+
+const VIDEO_URL = originUrl("/cdn/media/playground-video.mp4");
+
+interface Props {
+  origin: PlaygroundOrigin;
+  request: RequestConfig;
+}
+
+export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
+  { origin },
+  ref,
+) {
+  const assetUrl = useBaseUrl(DEMO_VIDEO_PATH);
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [timeline, setTimeline] = useState<TimeRange[]>([]);
+  const [cached, setCached] = useState({ bytes: 0, total: 0 });
+  const [currentTimeMs, setCurrentTimeMs] = useState(0);
+  const [durationMs, setDurationMs] = useState(0);
+
+  const hasVideo = useSyncExternalStore(
+    origin.subscribe,
+    origin.hasVideo,
+    origin.hasVideo,
+  );
+
+  const stream = useVideoStream(hasVideo ? VIDEO_URL : null, {
+    mimeType: DEMO_VIDEO_MIME,
+    // Opt in to progress, which is what the buffer bar is drawn from. Without
+    // this the hook never subscribes, by design — see its comment on cost.
+    onCacheProgress: (event) => {
+      setCached({ bytes: event.cachedBytes, total: event.totalSize });
+      const duration = videoElRef.current?.duration;
+      const ms = Number.isFinite(duration) ? (duration as number) * 1000 : 0;
+      if (ms > 0) {
+        setDurationMs(ms);
+        setTimeline(mapBytesToTimeline(event.ranges, event.totalSize, ms));
+      }
+    },
+  });
+
+  /**
+   * The element is shared: the hook attaches MSE to it, and we keep our own
+   * reference so the guided stories can press play and seek.
+   */
+  const attachRef = useCallback(
+    (el: HTMLVideoElement | null) => {
+      videoElRef.current = el;
+      stream.videoRef(el);
+    },
+    [stream],
+  );
+
+  const load = useCallback(async () => {
+    if (origin.hasVideo()) return;
+    setLoading(true);
+    setError(null);
+    try {
+      origin.setVideoBlob(await loadDemoVideo(assetUrl));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [assetUrl, origin]);
+
+  useImperativeHandle(
+    ref,
+    (): VideoHandle => ({
+      load,
+      isLoaded: () => origin.hasVideo(),
+      async play() {
+        await videoElRef.current?.play();
+      },
+      pause() {
+        videoElRef.current?.pause();
+      },
+      seekFraction(fraction) {
+        const el = videoElRef.current;
+        if (el && Number.isFinite(el.duration)) {
+          el.currentTime = el.duration * fraction;
+        }
+      },
+    }),
+    [load, origin],
+  );
+
+  return (
+    <div className={styles.stageBody}>
+      <div className={styles.videoFrame}>
+        <video
+          ref={attachRef}
+          className={styles.video}
+          controls
+          playsInline
+          preload="none"
+          onTimeUpdate={(e) => setCurrentTimeMs(e.currentTarget.currentTime * 1000)}
+          onLoadedMetadata={(e) => {
+            const d = e.currentTarget.duration;
+            if (Number.isFinite(d)) setDurationMs(d * 1000);
+          }}
+        />
+        {!hasVideo && (
+          <div className={styles.videoOverlay}>
+            <button
+              type="button"
+              className={styles.primaryButton}
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              {loading ? "Loading…" : "Load demo video (343 KB)"}
+            </button>
+            <p className={styles.overlayNote}>
+              Fetched once from this site, then served to the cache by the
+              simulated origin — every Range request after this is local.
+            </p>
+          </div>
+        )}
+      </div>
+
+      <CacheBufferBar
+        timeline={timeline}
+        durationMs={durationMs}
+        currentTimeMs={currentTimeMs}
+        height={8}
+        trackColor="var(--pg-track)"
+        bufferedColor="var(--pg-accent)"
+        className={styles.bufferBar}
+      />
+
+      <dl className={styles.stageStats}>
+        <div>
+          <dt>Phase</dt>
+          <dd>{stream.phase}</dd>
+        </div>
+        <div>
+          <dt>Cached</dt>
+          <dd>
+            {formatBytes(cached.bytes)}
+            {cached.total > 0 && ` / ${formatBytes(cached.total)}`}
+          </dd>
+        </div>
+        <div>
+          <dt>Ranges</dt>
+          <dd>{timeline.length}</dd>
+        </div>
+      </dl>
+
+      {(error || stream.error) && (
+        <p className={styles.error}>{error ?? stream.error?.message}</p>
+      )}
+
+      <p className={styles.stageHint}>
+        Press play and watch the request log fill with 206s. Then press{" "}
+        <strong>Warm replay</strong> above: the same playback, and the log stays
+        empty.
+      </p>
+    </div>
+  );
+});

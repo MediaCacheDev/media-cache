@@ -1,3 +1,4 @@
+import path from "node:path";
 import { themes as prismThemes } from "prism-react-renderer";
 import npm2yarn from "@docusaurus/remark-plugin-npm2yarn";
 import type { Config } from "@docusaurus/types";
@@ -86,6 +87,36 @@ const config: Config = {
   ],
 
   plugins: [
+    /**
+     * `media-cache` is a `file:` dependency, which npm installs as a symlink to
+     * js/core. That package has its own React in js/core/node_modules (19.2.4
+     * against the site's 19.2.7), and a bare `react` import inside
+     * dist/react.js resolves from where the file lives, not from where it was
+     * imported — so the playground would get a second React and every hook
+     * would throw "Invalid hook call". Pinning both to the site's copy is the
+     * standard fix for a linked package in a monorepo.
+     */
+    function singleReactCopy() {
+      return {
+        name: "media-cache-single-react",
+        configureWebpack() {
+          return {
+            resolve: {
+              alias: {
+                react: path.resolve(__dirname, "node_modules/react"),
+                "react-dom": path.resolve(__dirname, "node_modules/react-dom"),
+              },
+              // The core reaches for `fs/promises` behind a
+              // `process.versions.node` check, for the Node filesystem
+              // adapter. The check is false in a browser and the branch never
+              // runs, but the bundler still tries to resolve the specifier and
+              // warns on every build.
+              fallback: { "fs/promises": false },
+            },
+          };
+        },
+      };
+    },
     [
       "@docusaurus/plugin-content-docs",
       {
@@ -146,8 +177,11 @@ const config: Config = {
       items: [
         // Not a docSidebar item: that links to the sidebar's first entry,
         // which is now the Configurator the logo already points at.
-        { to: "/introduction", label: "Docs", position: "left" },
-        { to: "/", label: "Configurator", position: "left", activeBaseRegex: "^/$" },
+        // `/` is docs/configurator.mdx (slug `/`, sidebar_position 0), so the
+        // Configurator already is the first docs page. Pointing Docs at it
+        // stops the navbar describing one page two ways.
+        { to: "/", label: "Docs", position: "left", activeBaseRegex: "^/$" },
+        { to: "/playground", label: "Playground", position: "left" },
         { to: "/api", label: "API", position: "left" },
         // Global content-dimension selectors (src/theme/NavbarItem/ComponentTypes.tsx).
         { type: "custom-platformDropdown", position: "right" },

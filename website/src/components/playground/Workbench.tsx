@@ -1,0 +1,273 @@
+/**
+ * The playground root: one live cache, one simulated origin, and the panels
+ * that show what happened between them.
+ *
+ * Layout follows the design doc — a stage that swaps, controls that persist,
+ * and four instruments that always reflect whatever the stage just did. The
+ * breakpoint is the Configurator's `NARROW_MAX`, which is where Docusaurus
+ * folds its sidebar away and this gets the full page.
+ *
+ * Nothing here reimplements the library. The cache is a plain
+ * `createMediaCache`, the stages are `media-cache/react` components, and the
+ * numbers come from `useCacheState()`. That is deliberate: a reader can open
+ * this file and it is the same code they would write.
+ */
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { createMediaCache, MemoryStorageAdapter } from "media-cache";
+import type { CacheEvent, MediaCache, StorageAdapter } from "media-cache";
+import {
+  CacheApiStorageAdapter,
+  IndexedDBStorageAdapter,
+  OPFSStorageAdapter,
+} from "media-cache/web";
+import { CacheProvider } from "media-cache/react";
+
+import { createPlaygroundOrigin } from "./origin";
+import type { PlaygroundOrigin } from "./origin";
+import {
+  DEFAULT_BUILD,
+  DEFAULT_REQUEST,
+  EVENT_TYPES,
+  type BuildConfig,
+  type RequestConfig,
+  type StageId,
+  type StorageId,
+} from "./state";
+import { Hud } from "./panels/Hud";
+import { Instruments } from "./panels/Instruments";
+import { Controls } from "./controls/Controls";
+import { VideoStage } from "./stages/VideoStage";
+import { ImagesStage } from "./stages/ImagesStage";
+import { DataStage } from "./stages/DataStage";
+import { Stories } from "./Stories";
+import type { PlaygroundActions, VideoHandle } from "./types";
+import styles from "./playground.module.css";
+
+/** Matches the Configurator, and therefore Docusaurus's sidebar breakpoint. */
+const NARROW_MAX = 996;
+
+const MAX_EVENTS = 200;
+
+const STAGES: { id: StageId; label: string }[] = [
+  { id: "video", label: "Video" },
+  { id: "images", label: "Images" },
+  { id: "data", label: "Data (JSON)" },
+];
+
+function createStorage(id: StorageId): StorageAdapter {
+  const name = "media-cache-playground";
+  switch (id) {
+    case "idb":
+      return new IndexedDBStorageAdapter({ dbName: name });
+    case "opfs":
+      return new OPFSStorageAdapter({ directoryName: name });
+    case "memory":
+      return new MemoryStorageAdapter();
+    case "cacheapi":
+    default:
+      return new CacheApiStorageAdapter({ cacheName: name });
+  }
+}
+
+function createCache(config: BuildConfig, origin: PlaygroundOrigin): MediaCache {
+  return createMediaCache({
+    name: "playground",
+    request: origin.fetcher,
+    storage: createStorage(config.storage),
+    maxSizeBytes: config.maxSizeMB * 1024 * 1024,
+    evictionPolicy: config.evictionPolicy,
+    maxConcurrentDownloads: config.maxConcurrentDownloads,
+    // The docs site is not the place to print a cache's internal log to a
+    // reader's console.
+    logLevel: "error",
+  });
+}
+
+export default function Workbench() {
+  // One origin for the life of the page: rebuilding the cache must not wipe
+  // the request log, or "Apply keeps your data" would be unprovable.
+  const [origin] = useState(createPlaygroundOrigin);
+
+  const [applied, setApplied] = useState<BuildConfig>(DEFAULT_BUILD);
+  const [draft, setDraft] = useState<BuildConfig>(DEFAULT_BUILD);
+  const [generation, setGeneration] = useState(0);
+  const [request, setRequest] = useState<RequestConfig>(DEFAULT_REQUEST);
+  const [stage, setStage] = useState<StageId>("video");
+  const [events, setEvents] = useState<CacheEvent[]>([]);
+  const [narrow, setNarrow] = useState(false);
+
+  const cache = useMemo(
+    () => createCache(applied, origin),
+    // `generation` is the Apply/Clear counter: same config, new instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [applied, generation, origin],
+  );
+
+  useEffect(() => {
+    return () => {
+      void cache.destroy();
+    };
+  }, [cache]);
+
+  useEffect(() => {
+    const mq = window.matchMedia(`(max-width: ${NARROW_MAX}px)`);
+    const apply = () => setNarrow(mq.matches);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, []);
+
+  // Every event type, capped, with the two chatty ones throttled at the
+  // subscription rather than filtered after the fact — `downloadProgress` on an
+  // unthrottled fetch can fire faster than React can render.
+  useEffect(() => {
+    setEvents([]);
+    const unsubscribes = EVENT_TYPES.map((type) =>
+      cache.on(
+        type,
+        (event: CacheEvent) =>
+          setEvents((prev) =>
+            prev.length < MAX_EVENTS
+              ? [...prev, event]
+              : [...prev.slice(prev.length - MAX_EVENTS + 1), event],
+          ),
+        type === "downloadProgress" ? { everyMs: 150 } : undefined,
+      ),
+    );
+    return () => unsubscribes.forEach((off) => off());
+  }, [cache]);
+
+  const log = useSyncExternalStore(origin.subscribe, origin.getLog, origin.getLog);
+  const knobs = useSyncExternalStore(
+    origin.subscribe,
+    origin.getKnobs,
+    origin.getKnobs,
+  );
+
+  const videoRef = useRef<VideoHandle | null>(null);
+
+  const dirty = useMemo(
+    () => JSON.stringify(draft) !== JSON.stringify(applied),
+    [draft, applied],
+  );
+
+  /** Rebuild over the same storage: new instance, every byte still there. */
+  const applyConfig = useCallback(() => {
+    setApplied(draft);
+    setGeneration((n) => n + 1);
+  }, [draft]);
+
+  /** Drop the entries but keep the configuration — the other half of §5. */
+  const clearData = useCallback(async () => {
+    await cache.clear();
+    setGeneration((n) => n + 1);
+  }, [cache]);
+
+  const actions: PlaygroundActions = useMemo(
+    () => ({
+      setStage,
+      setRequest: (next) => setRequest((prev) => ({ ...prev, ...next })),
+      setKnobs: origin.setKnobs,
+      setDraft: (next) => setDraft((prev) => ({ ...prev, ...next })),
+      applyConfig,
+      clearData,
+      clearLog: origin.clearLog,
+      clearEvents: () => setEvents([]),
+      bumpJsonVersion: origin.bumpJsonVersion,
+      video: () => videoRef.current,
+    }),
+    [applyConfig, clearData, origin],
+  );
+
+  return (
+    <CacheProvider value={cache}>
+      <div className={styles.root} data-narrow={narrow}>
+        <header className={styles.intro}>
+          <h1 className={styles.title}>Playground</h1>
+          <p className={styles.lede}>
+            A real <code>createMediaCache</code> against a simulated origin, both
+            running in this tab. Nothing is downloaded from a server —{" "}
+            <strong>the point is the requests that don't happen</strong>, so
+            watch the request log while you press things.
+          </p>
+        </header>
+
+        <Stories actions={actions} stage={stage} />
+
+        {/*
+          Above the workbench rather than under the stage, because on a phone
+          this is the one thing that must never scroll away: you change a
+          control and the numbers it moved are still on screen. A whole sticky
+          stage would eat the viewport; one sticky line costs 40px.
+        */}
+        <Hud log={log} />
+
+        <div className={styles.workbench}>
+          <div className={styles.stageColumn}>
+            <nav className={styles.stageTabs} aria-label="Scenario">
+              {STAGES.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={styles.stageTab}
+                  data-active={stage === entry.id}
+                  onClick={() => setStage(entry.id)}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </nav>
+
+            {/*
+              Keyed on the cache instance. The streaming hook only re-runs when
+              its URL changes, so after an Apply or a Clear it would happily go
+              on talking to the cache we just destroyed. Remounting is both the
+              honest thing and the demonstration — the gallery repopulating from
+              a rebuilt cache is the point of Apply.
+            */}
+            <div className={styles.stage} key={generation}>
+              {stage === "video" && (
+                <VideoStage origin={origin} request={request} ref={videoRef} />
+              )}
+              {stage === "images" && <ImagesStage request={request} />}
+              {stage === "data" && (
+                <DataStage origin={origin} request={request} />
+              )}
+            </div>
+          </div>
+
+          <div className={styles.controlColumn}>
+            <Controls
+              draft={draft}
+              applied={applied}
+              dirty={dirty}
+              request={request}
+              knobs={knobs}
+              onDraft={(next) => setDraft((prev) => ({ ...prev, ...next }))}
+              onRequest={(next) => setRequest((prev) => ({ ...prev, ...next }))}
+              onKnobs={origin.setKnobs}
+              onApply={applyConfig}
+              onClear={() => void clearData()}
+            />
+          </div>
+        </div>
+
+        <Instruments
+          log={log}
+          events={events}
+          onClearLog={origin.clearLog}
+          onClearEvents={() => setEvents([])}
+          storageLabel={applied.storage}
+        />
+      </div>
+    </CacheProvider>
+  );
+}

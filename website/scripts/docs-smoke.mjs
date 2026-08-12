@@ -228,9 +228,9 @@ ok(
 const nprogressStuck = await page.$("#nprogress");
 ok("no stuck nprogress bar after write-back navigation", nprogressStuck === null);
 
-// 15. Playground pages restored
-await page.goto(`${BASE}/docs/playground/conditional-blocks/`);
-ok("playground conditional-blocks page", /Conditional Blocks/.test(await page.$eval("h1", (e) => e.textContent.trim())));
+// 15. Docs-toolkit test pages restored
+await page.goto(`${BASE}/docs/docs-toolkit/conditional-blocks/`);
+ok("docs-toolkit conditional-blocks page", /Conditional Blocks/.test(await page.$eval("h1", (e) => e.textContent.trim())));
 
 // screenshots
 await page.setViewportSize({ width: 1440, height: 1000 });

@@ -551,7 +551,12 @@ gen-api-list:
 check-api:
 	@node scripts/gen-api.mjs --check
 
-docs:
+# Depends on the core build because the site imports it: the playground page is
+# a real `createMediaCache` against a simulated origin, wired up through
+# `media-cache/react`, and npm resolves that to js/core/dist — which is
+# gitignored, so on a clean checkout it has to be built before Docusaurus can
+# bundle the page.
+docs: $(JS_CORE_DIST)
 	@cd website && npm run sync
 	@$(MAKE) --no-print-directory gen-api
 	@cd website && npm run build

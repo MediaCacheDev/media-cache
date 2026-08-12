@@ -111,15 +111,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The website is deliberately outside the pnpm workspace — that only
-      # covers `js/*` — and carries its own package-lock.json. A root
-      # `pnpm install` therefore never installs Docusaurus, so this job uses
-      # npm against website/ and skips the workspace install entirely; both
-      # scripts below need only Node builtins.
+      # covers `js/*` — and carries its own package-lock.json, so it installs
+      # with npm. But it now depends on `media-cache` as `file:../js/core` for
+      # the playground, and npm only symlinks that: the site resolves
+      # `media-cache/react` to js/core/dist, which is gitignored. So the
+      # workspace install and a core build have to happen first, or the site
+      # build fails on an unresolvable import.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: website/package-lock.json
+      - name: Install workspace deps
+        run: pnpm install --frozen-lockfile
+      - name: Build js/core (the site imports it)
+        run: cd js/core && pnpm run build
       - name: Install website deps
         run: cd website && npm ci
 
