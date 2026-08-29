@@ -17,6 +17,12 @@ export interface VideoHandle {
   pause(): void;
   seekFraction(fraction: number): void;
   isLoaded(): boolean;
+  /**
+   * Seconds buffered from the start, and the media's length. Stories that need
+   * a warm cache wait on this rather than on a guessed duration — the wait
+   * depends on the bandwidth the reader has dialled in.
+   */
+  buffered(): { end: number; duration: number };
 }
 
 export interface PlaygroundActions {
@@ -30,4 +36,8 @@ export interface PlaygroundActions {
   clearEvents(): void;
   bumpJsonVersion(): number;
   video(): VideoHandle | null;
+  /** Remount the gallery tiles — the same URLs, requested again. */
+  reloadGallery(): void;
+  /** Re-issue the JSON request. Same URL, so the same cache key. */
+  fetchJson(): void;
 }

@@ -112,6 +112,15 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
           el.currentTime = el.duration * fraction;
         }
       },
+      buffered() {
+        const el = videoElRef.current;
+        if (!el || !Number.isFinite(el.duration)) return { end: 0, duration: 0 };
+        const ranges = el.buffered;
+        return {
+          end: ranges.length > 0 ? ranges.end(ranges.length - 1) : 0,
+          duration: el.duration,
+        };
+      },
     }),
     [load, origin],
   );
@@ -125,6 +134,10 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
           controls
           playsInline
           preload="none"
+          // The fixture's audio track is a 1 kHz test tone, which is not a
+          // thing to play at someone reading documentation. `controls` is
+          // still there if they want it.
+          muted
           onTimeUpdate={(e) => setCurrentTimeMs(e.currentTarget.currentTime * 1000)}
           onLoadedMetadata={(e) => {
             const d = e.currentTarget.duration;

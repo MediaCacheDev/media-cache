@@ -232,6 +232,12 @@ export function Controls({
             value={knobs.cacheControl}
             onChange={(e) => onKnobs({ cacheControl: e.target.value })}
           >
+            {/*
+              A two-second freshness window is the one that makes
+              stale-while-revalidate demonstrable: long enough to be a real
+              window, short enough that a reader can watch an entry go stale.
+            */}
+            <option value="max-age=2">max-age=2</option>
             <option value="max-age=5">max-age=5</option>
             <option value="max-age=60">max-age=60</option>
             <option value="max-age=3600">max-age=3600</option>

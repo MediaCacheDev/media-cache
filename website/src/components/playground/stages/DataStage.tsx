@@ -30,9 +30,14 @@ interface Fetched {
 interface Props {
   origin: PlaygroundOrigin;
   request: RequestConfig;
+  /**
+   * Bumped to re-issue the request. Owned by the workbench so a guided story
+   * can press Fetch as well as the reader.
+   */
+  fetchNonce: number;
 }
 
-export function DataStage({ origin, request }: Props) {
+export function DataStage({ origin, request, fetchNonce }: Props) {
   const [history, setHistory] = useState<Fetched[]>([]);
   const [polling, setPolling] = useState(false);
 
@@ -71,6 +76,14 @@ export function DataStage({ origin, request }: Props) {
 
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+
+  // Skips the initial value: the hook already fetches once on mount, and
+  // firing a second request for the same URL would make the log misleading.
+  const firstNonce = useRef(fetchNonce);
+  useEffect(() => {
+    if (fetchNonce === firstNonce.current) return;
+    refreshRef.current();
+  }, [fetchNonce]);
 
   useEffect(() => {
     if (!polling) return;

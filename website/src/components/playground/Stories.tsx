@@ -8,13 +8,23 @@
  *
  * A story does only things a reader could do by hand — that constraint is what
  * keeps them honest.
+ *
+ * Two rules learned the hard way. A story **narrates** each step, because a
+ * video that rewinds itself with no explanation looks broken rather than
+ * deliberate. And a story **never ends paused**: a frozen frame is
+ * indistinguishable from a stall, and the first thing anyone asked about this
+ * page was why the video kept freezing two seconds in. It was this script
+ * calling `pause()`.
  */
 
 import React, { useCallback, useState } from "react";
 
-import type { PlaygroundActions } from "./types";
+import type { PlaygroundActions, VideoHandle } from "./types";
 import type { StageId } from "./state";
 import styles from "./playground.module.css";
+
+/** Narrates the step currently running, so nothing looks like a malfunction. */
+type Say = (step: string) => void;
 
 interface Story {
   id: string;
@@ -22,7 +32,7 @@ interface Story {
   stage: StageId;
   /** Shown when the script finishes, pointing at what to look at. */
   claim: string;
-  run(actions: PlaygroundActions): Promise<void>;
+  run(actions: PlaygroundActions, say: Say): Promise<void>;
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -30,48 +40,103 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** Give the stage a moment to mount after a tab switch before driving it. */
 const settle = () => wait(350);
 
+/**
+ * Wait for the whole video to be cached. Polling the buffer beats a fixed
+ * sleep because how long it takes depends on the bandwidth the reader has
+ * dialled in on the Origin controls.
+ */
+async function waitForFullBuffer(video: VideoHandle | null, timeoutMs = 20000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const { end, duration } = video?.buffered() ?? { end: 0, duration: 0 };
+    if (duration > 0 && end >= duration - 0.3) return;
+    await wait(250);
+  }
+}
+
+/**
+ * Slow the origin to a few times the video's own bitrate. Unthrottled, the
+ * whole 343 KB arrives within a second of pressing play and there is nothing
+ * to watch — the buffer bar is simply full. At 600 kbps against a ~275 kbps
+ * encode it fills visibly ahead of the playhead, which is what fetch-ahead
+ * actually looks like.
+ */
+const STREAMING_KBPS = 600;
+
+/**
+ * Every story sets the origin conditions it depends on, rather than inheriting
+ * whatever the last one left behind. Freshness in particular: a story that
+ * needs a warm cache and one that needs a stale entry want opposite things,
+ * and the difference between them is the whole of `stale-while-revalidate`.
+ */
+const CACHED_LONG = "max-age=3600";
+const CACHED_BRIEFLY = "max-age=2";
+
 const STORIES: Story[] = [
   {
     id: "cold",
     label: "Cold play",
     stage: "video",
     claim:
-      "Those are Range requests, one per chunk the player needed — not the whole file.",
-    async run(actions) {
+      "Every line in the log is a Range request for a slice of the file, issued as the player needed it — and the buffer bar shows exactly what arrived.",
+    async run(actions, say) {
       actions.setStage("video");
       await settle();
+      actions.setKnobs({
+        offline: false,
+        throttleKbps: STREAMING_KBPS,
+        cacheControl: CACHED_LONG,
+      });
+      say("Emptying the cache…");
       await actions.clearData();
       actions.clearLog();
       await settle();
       const video = actions.video();
+      say("Loading the file into the simulated origin…");
       await video?.load();
       await settle();
+      actions.clearLog();
+      say(
+        `Playing from cold at ${STREAMING_KBPS} kbps — it takes a moment to start, then the buffer bar runs ahead of the playhead.`,
+      );
       await video?.play();
-      await wait(3000);
-      video?.pause();
+      await wait(4000);
+      // Left playing on purpose. Stopping here would freeze the picture, and a
+      // frozen picture is what a broken player looks like.
     },
   },
   {
     id: "warm",
     label: "Warm replay",
     stage: "video",
-    claim: "Same playback, and the request log stayed empty. That is the whole pitch.",
-    async run(actions) {
+    claim:
+      "Same playback, at the same throttled bandwidth, and the request log stayed empty. That is the whole pitch.",
+    async run(actions, say) {
       actions.setStage("video");
       await settle();
+      actions.setKnobs({
+        offline: false,
+        throttleKbps: STREAMING_KBPS,
+        cacheControl: CACHED_LONG,
+      });
       const video = actions.video();
+      say("Loading the file into the simulated origin…");
       await video?.load();
       await settle();
-      // Fill the cache first, quietly, so the replay is the part being watched.
+
+      say("First, filling the cache — this part is the setup, not the point.");
       await video?.play();
-      await wait(4000);
+      await waitForFullBuffer(video);
+
+      say("Rewinding, and clearing the log so nothing from the warm-up counts.");
       video?.pause();
       video?.seekFraction(0);
       actions.clearLog();
-      await wait(200);
+      await wait(400);
+
+      say("Replaying, entirely from cache.");
       await video?.play();
-      await wait(3000);
-      video?.pause();
+      await wait(4000);
     },
   },
   {
@@ -79,19 +144,31 @@ const STORIES: Story[] = [
     label: "Seek ahead",
     stage: "video",
     claim:
-      "The fetch position jumped with the playhead — it fetched around 60%, not everything up to it.",
-    async run(actions) {
+      "The fetch position jumped with the playhead — it went after the bytes around 60%, not everything leading up to them.",
+    async run(actions, say) {
       actions.setStage("video");
+      await settle();
+      actions.setKnobs({
+        offline: false,
+        throttleKbps: STREAMING_KBPS,
+        cacheControl: CACHED_LONG,
+      });
+      say("Emptying the cache, so there is nothing to seek into…");
+      await actions.clearData();
       await settle();
       const video = actions.video();
       await video?.load();
       await settle();
+
+      say("Playing from the start…");
+      actions.clearLog();
       await video?.play();
-      await wait(1200);
+      await wait(1500);
+
+      say("Jumping to 60% — watch where the next requests land.");
       actions.clearLog();
       video?.seekFraction(0.6);
-      await wait(2500);
-      video?.pause();
+      await wait(3000);
     },
   },
   {
@@ -99,23 +176,34 @@ const STORIES: Story[] = [
     label: "Go offline",
     stage: "video",
     claim:
-      "The origin is switched off and it still plays. Turn it back on in the Origin controls.",
-    async run(actions) {
+      "The origin is switched off and it still plays. The Origin controls will switch it back on.",
+    async run(actions, say) {
       actions.setStage("video");
       await settle();
+      actions.setKnobs({
+        offline: false,
+        throttleKbps: 0,
+        cacheControl: CACHED_LONG,
+      });
       const video = actions.video();
+      say("Loading the file into the simulated origin…");
       await video?.load();
       await settle();
+
+      say("Caching the whole video first…");
       await video?.play();
-      await wait(4000);
+      await waitForFullBuffer(video);
+
+      say("Pulling the plug on the origin.");
       video?.pause();
       video?.seekFraction(0);
       actions.setKnobs({ offline: true });
       actions.clearLog();
-      await wait(200);
+      await wait(400);
+
+      say("Playing with nothing to play from but the cache.");
       await video?.play();
-      await wait(2500);
-      video?.pause();
+      await wait(3500);
     },
   },
   {
@@ -123,28 +211,64 @@ const STORIES: Story[] = [
     label: "Stale-while-revalidate",
     stage: "data",
     claim:
-      "The old body rendered instantly, then swapped to the new one — and Events shows entryRevalidated.",
-    async run(actions) {
+      "The stale copy rendered instantly — that is the first badge — and the version swapped underneath you a moment later, off the back of one background request.",
+    async run(actions, say) {
       actions.setStage("data");
       actions.setRequest({ strategy: "stale-while-revalidate" });
+      // A short freshness window is the whole setup. Left at the default hour,
+      // the entry never goes stale, so there is correctly nothing to
+      // revalidate and the story would prove the opposite of its point.
+      actions.setKnobs({
+        offline: false,
+        throttleKbps: 0,
+        cacheControl: CACHED_BRIEFLY,
+      });
       await settle();
+
+      say("Fetching once, to put a copy in the cache…");
+      actions.fetchJson();
+      await wait(1400);
+
+      say("Changing the payload at the origin. The URL does not change.");
       actions.bumpJsonVersion();
       actions.clearLog();
-      await wait(1500);
+
+      say("Waiting for the two-second freshness window to lapse…");
+      await wait(2400);
+
+      say("Fetching again — watch the version number.");
+      actions.fetchJson();
+      await wait(2500);
     },
   },
   {
     id: "gallery",
     label: "Second load is free",
     stage: "images",
-    claim: "Six images, then six cache hits and no requests at all.",
-    async run(actions) {
+    claim: "The same six images, and the second time round the log stayed empty.",
+    async run(actions, say) {
       actions.setStage("images");
       actions.setRequest({ strategy: "cache-first" });
+      actions.setKnobs({
+        offline: false,
+        throttleKbps: 0,
+        cacheControl: CACHED_LONG,
+      });
       await settle();
-      await wait(1200);
+
+      say("Emptying the cache…");
+      await actions.clearData();
+      await settle();
+
+      say("Loading six images cold — six requests.");
       actions.clearLog();
-      await wait(1200);
+      actions.reloadGallery();
+      await wait(2500);
+
+      say("Loading exactly the same six again.");
+      actions.clearLog();
+      actions.reloadGallery();
+      await wait(2000);
     },
   },
 ];
@@ -157,6 +281,7 @@ export function Stories({
   stage: StageId;
 }) {
   const [running, setRunning] = useState<string | null>(null);
+  const [step, setStep] = useState<string | null>(null);
   const [claim, setClaim] = useState<string | null>(null);
 
   const play = useCallback(
@@ -164,11 +289,13 @@ export function Stories({
       if (running) return;
       setRunning(story.id);
       setClaim(null);
+      setStep(null);
       try {
-        await story.run(actions);
+        await story.run(actions, setStep);
         setClaim(story.claim);
       } finally {
         setRunning(null);
+        setStep(null);
       }
     },
     [actions, running],
@@ -191,6 +318,11 @@ export function Stories({
           </button>
         ))}
       </div>
+      {step && (
+        <p className={styles.step} aria-live="polite">
+          {step}
+        </p>
+      )}
       {claim && <p className={styles.claim}>{claim}</p>}
     </section>
   );

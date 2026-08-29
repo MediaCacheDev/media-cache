@@ -103,6 +103,10 @@ export default function Workbench() {
   const [stage, setStage] = useState<StageId>("video");
   const [events, setEvents] = useState<CacheEvent[]>([]);
   const [narrow, setNarrow] = useState(false);
+  // Two "press the button again" counters, held here rather than in the stages
+  // so the guided stories can drive the same affordances the reader can.
+  const [galleryPass, setGalleryPass] = useState(0);
+  const [fetchNonce, setFetchNonce] = useState(0);
 
   const cache = useMemo(
     () => createCache(applied, origin),
@@ -183,6 +187,8 @@ export default function Workbench() {
       clearEvents: () => setEvents([]),
       bumpJsonVersion: origin.bumpJsonVersion,
       video: () => videoRef.current,
+      reloadGallery: () => setGalleryPass((n) => n + 1),
+      fetchJson: () => setFetchNonce((n) => n + 1),
     }),
     [applyConfig, clearData, origin],
   );
@@ -237,9 +243,19 @@ export default function Workbench() {
               {stage === "video" && (
                 <VideoStage origin={origin} request={request} ref={videoRef} />
               )}
-              {stage === "images" && <ImagesStage request={request} />}
+              {stage === "images" && (
+                <ImagesStage
+                  request={request}
+                  pass={galleryPass}
+                  onReload={() => setGalleryPass((n) => n + 1)}
+                />
+              )}
               {stage === "data" && (
-                <DataStage origin={origin} request={request} />
+                <DataStage
+                  origin={origin}
+                  request={request}
+                  fetchNonce={fetchNonce}
+                />
               )}
             </div>
           </div>

@@ -7,7 +7,7 @@
  * the request log going quiet on the reload.
  */
 
-import React, { useState } from "react";
+import React from "react";
 import { CachedImage, useCacheState } from "media-cache/react";
 
 import { url as originUrl } from "../origin";
@@ -19,12 +19,15 @@ const TILES = [1, 2, 3, 4, 5, 6];
 
 interface Props {
   request: RequestConfig;
+  /**
+   * Bumped to remount the tiles: same URLs, same cache, and the second pass
+   * costs nothing. Owned by the workbench so a guided story can press it too.
+   */
+  pass: number;
+  onReload(): void;
 }
 
-export function ImagesStage({ request }: Props) {
-  // Remounting the tiles is what makes the point: same URLs, same cache, and
-  // the second pass costs nothing.
-  const [pass, setPass] = useState(0);
+export function ImagesStage({ request, pass, onReload }: Props) {
   const { metrics } = useCacheState();
 
   const cacheOptions = {
@@ -48,11 +51,7 @@ export function ImagesStage({ request }: Props) {
       </div>
 
       <div className={styles.stageActions}>
-        <button
-          type="button"
-          className={styles.primaryButton}
-          onClick={() => setPass((n) => n + 1)}
-        >
+        <button type="button" className={styles.primaryButton} onClick={onReload}>
           Reload the gallery
         </button>
         <span className={styles.actionNote}>
