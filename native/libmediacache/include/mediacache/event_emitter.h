@@ -67,6 +67,13 @@ struct CacheEvent {
     int64_t freedBytes = 0;
     int64_t bytesReceived = 0;
     int64_t totalBytes = 0;  // 0 = unknown (server omitted Content-Length)
+    // CacheMiss only: bytes already cached at request time, on a miss that
+    // still had *some* of the resource — a streaming session opening on a
+    // partly-watched video. A miss because the network was still needed, but
+    // these bytes are served locally, so MetricsCollector credits them to
+    // totalBytesServedFromCache without counting a hit. 0 for an ordinary
+    // whole-file miss, where nothing was there.
+    int64_t bytesFromCache = 0;
     // CacheProgress payload: cachedBytes lands in `bytesReceived`, totalSize in
     // `totalBytes`, percent in `percent`; the range that just changed is
     // `[rangeStart, rangeStart+rangeLength)` so subscribers can update

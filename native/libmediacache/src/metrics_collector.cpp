@@ -24,10 +24,16 @@ void MetricsCollector::subscribe() {
         cacheLatencyCount_++;
     }));
 
-    unsubscribers_.push_back(events_.on(EventType::CacheMiss, [this](const CacheEvent&) {
+    unsubscribers_.push_back(events_.on(EventType::CacheMiss, [this](const CacheEvent& e) {
         std::lock_guard<std::mutex> lock(mutex_);
         metrics_.cacheMisses++;
         metrics_.totalRequests++;
+        // A streaming session opening on a partly-cached video is a miss — it
+        // still needs the network — but the bytes already on disk are served
+        // locally and would otherwise vanish from bandwidthSaved.
+        if (e.bytesFromCache > 0) {
+            metrics_.totalBytesServedFromCache += e.bytesFromCache;
+        }
     }));
 
     unsubscribers_.push_back(events_.on(EventType::DownloadCompleted, [this](const CacheEvent& e) {

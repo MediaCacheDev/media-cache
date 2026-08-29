@@ -219,6 +219,7 @@ if(MC_BUILD_TESTS)
         tests/test_cache_index.cpp
         tests/test_event_emitter.cpp
         tests/test_cache_progress_events.cpp
+        tests/test_streaming_events.cpp
         tests/test_capi_events.cpp
         tests/test_mp4_parser.cpp
         tests/test_hls_manager.cpp

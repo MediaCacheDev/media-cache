@@ -8,6 +8,7 @@
 #include "strategy_engine.h"
 #include <string>
 #include <optional>
+#include <atomic>
 #include <mutex>
 #include <memory>
 #include <functional>
@@ -141,6 +142,42 @@ private:
                         std::shared_ptr<void> keepAlive);
     void applyTracksAndWarm(int64_t prefetchSeconds, std::vector<Mp4TrackInfo> tracks);
 
+    /**
+     * The once-per-session half of the cache-level accounting: one
+     * `MediaRequested` and exactly one `CacheHit` or `CacheMiss`, so
+     * `totalRequests` and `hitRate` keep meaning "of N media items, how many
+     * came from cache" rather than being swamped by one video's ranges.
+     * Per-range downloads are counted separately, by `downloadTracked`.
+     *
+     * Partial coverage is a **miss** — the session still has to reach the
+     * network — carrying `bytesFromCache` so the bytes already on disk are
+     * still credited to `totalBytesServedFromCache`.
+     *
+     * Must be called *without* `mutex_` held: it emits, and a listener that
+     * re-entered the session would deadlock.
+     */
+    void announceRequest();
+
+public:
+    /**
+     * Adopt a resource size already known from the cache index, so a warm
+     * session starts out knowing how big the file is instead of rediscovering
+     * it. Only takes effect before the session probes.
+     */
+    void seedTotalSize(int64_t totalSize);
+
+private:
+
+    /**
+     * `downloads_.downloadMissing` plus the cache-level download lifecycle, so
+     * streamed bytes reach `totalBytesDownloaded` and the queue view instead of
+     * only ever showing up as progress. Emits nothing when the window is
+     * already cached, which keeps `activeDownloads` balanced (the collector
+     * pairs Started with exactly one Completed or Failed).
+     */
+    void downloadTracked(int64_t start, int64_t end, DownloadPriority priority,
+                         std::function<void(const DownloadResult&)> then);
+
     std::string key_;
     std::string url_;
     RangeStore& store_;
@@ -155,6 +192,7 @@ private:
     std::vector<Mp4TrackInfo> tracks_;
     bool probed_ = false;
     bool aborted_ = false;
+    std::atomic<bool> announced_{false};
 };
 
 }  // namespace mediacache
