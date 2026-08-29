@@ -259,6 +259,7 @@ export function createStreamingSession(
   let fastStart = true;
   let fragmented = false;
   let probed = false;
+  let announced = false;
   let moovParsed = false;
   let controller = new AbortController();
 
@@ -339,8 +340,95 @@ export function createStreamingSession(
     }
   }
 
+  /**
+   * The once-per-session half of the cache-level accounting.
+   *
+   * A streaming session is one request for one media item, so it emits one
+   * `mediaRequested` and exactly one `cacheHit` or `cacheMiss` — which keeps
+   * `totalRequests` and `hitRate` meaning the same thing they mean for an
+   * image. Per-*range* downloads are counted separately, by
+   * {@link fetchRangeTracked}, so bytes stay accurate without a single video
+   * contributing fifty "requests" and swamping the hit rate.
+   *
+   * Partial coverage is a **miss**: the session still has to reach the
+   * network. The bytes already on disk ride along on the event so they are
+   * credited to `totalBytesServedFromCache` anyway — a half-watched video
+   * genuinely did save that bandwidth.
+   */
+  async function announceRequest(): Promise<void> {
+    if (announced) return;
+    announced = true;
+    const startedAt = Date.now();
+    emitter.emit({ type: "mediaRequested", timestamp: startedAt, key, url });
+
+    let cachedBytes = 0;
+    let knownSize: number | null = null;
+    let complete = false;
+    try {
+      const meta = await rangeStore.getMeta(key);
+      knownSize = meta.totalSize ?? null;
+      cachedBytes = (await rangeStore.getRangeMap(key)).getTotalBytes();
+      // The store's own notion of complete, rather than comparing byte totals
+      // here — range ends are exclusive and a hand-rolled comparison gets the
+      // boundary wrong by one, which silently turns a hit into a miss.
+      complete =
+        knownSize != null && (await rangeStore.isComplete(key, knownSize));
+    } catch {
+      // No manifest yet, which is simply a cold key — and a cold key is a miss.
+    }
+
+    if (complete && knownSize != null) {
+      emitter.emit({
+        type: "cacheHit",
+        timestamp: Date.now(),
+        key,
+        url,
+        size: knownSize,
+        latencyMs: Date.now() - startedAt,
+      });
+    } else {
+      emitter.emit({
+        type: "cacheMiss",
+        timestamp: Date.now(),
+        key,
+        url,
+        bytesFromCache: cachedBytes,
+      });
+    }
+  }
+
+  /**
+   * {@link fetchRangeResolved} plus the cache-level download lifecycle. Every
+   * range a session pulls is a download in its own right, so the byte counters
+   * and the queue view stay accurate as playback proceeds rather than only
+   * settling if and when the whole file happens to finish.
+   */
+  async function fetchRangeTracked(
+    start: number,
+    end: number,
+  ): Promise<RangeFetchResult> {
+    const startedAt = Date.now();
+    emitter.emit({ type: "downloadStarted", timestamp: startedAt, key, url });
+    try {
+      const result = await fetchRangeResolved(start, end);
+      emitter.emit({
+        type: "downloadCompleted",
+        timestamp: Date.now(),
+        key,
+        url,
+        size: result.data.byteLength,
+        latencyMs: Date.now() - startedAt,
+      });
+      return result;
+    } catch (err) {
+      emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+      throw err;
+    }
+  }
+
   async function probe(): Promise<void> {
     if (probed) return;
+    await announceRequest();
 
     if (cacheOnly) {
       probed = true;
@@ -362,7 +450,7 @@ export function createStreamingSession(
       ? Math.min(probeSize, totalSize)
       : probeSize;
 
-    const probeResult = await fetchRangeResolved(0, rangeEnd);
+    const probeResult = await fetchRangeTracked(0, rangeEnd);
 
     supportsRanges = probeResult.supportsRanges;
     if (probeResult.totalSize) {
@@ -418,7 +506,7 @@ export function createStreamingSession(
       if (!fastStart && layout.moov && supportsRanges && !moovParsed) {
         const moovBox = layout.moov;
         try {
-          const moovResult = await fetchRangeResolved(
+          const moovResult = await fetchRangeTracked(
             moovBox.offset, moovBox.offset + moovBox.size,
           );
           await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
@@ -583,10 +671,30 @@ export function createStreamingSession(
         }
         return response;
       };
-      const response = retryOptions
-        ? await withRetry(doFullFetch, retryOptions, controller.signal)
-        : await doFullFetch();
-      const data = await response.arrayBuffer();
+      // The no-Range fallback pulls the whole file, which is still one
+      // download and must show up as one — otherwise a server without Range
+      // support looks, to metrics, like a video that cost nothing.
+      const fullStartedAt = Date.now();
+      emitter.emit({ type: "downloadStarted", timestamp: fullStartedAt, key, url });
+      let response: Response;
+      let data: ArrayBuffer;
+      try {
+        response = retryOptions
+          ? await withRetry(doFullFetch, retryOptions, controller.signal)
+          : await doFullFetch();
+        data = await response.arrayBuffer();
+      } catch (err) {
+        emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+        throw err;
+      }
+      emitter.emit({
+        type: "downloadCompleted",
+        timestamp: Date.now(),
+        key,
+        url,
+        size: data.byteLength,
+        latencyMs: Date.now() - fullStartedAt,
+      });
       totalSize = data.byteLength;
       await rangeStore.writeRange(key, 0, data);
       onChunkReceived?.(0, data);
@@ -603,7 +711,7 @@ export function createStreamingSession(
     // budget throws and propagates — the caller decides how to surface it.
     for (const gap of missing) {
       if (controller.signal.aborted) return;
-      const result = await fetchRangeResolved(gap.start, gap.end);
+      const result = await fetchRangeTracked(gap.start, gap.end);
       await rangeStore.writeRange(key, result.start, result.data);
       onChunkReceived?.(result.start, result.data);
       onRangeWritten?.(key, result.start, result.start + result.data.byteLength);

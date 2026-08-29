@@ -365,7 +365,9 @@ export function createVideoSession(
         config.onMetadataUpdate?.(key, sessionUrl, totalSize);
       },
       onRangeWritten(parentKey, start, end) {
-        cacheInstance._registerVideoChunk(parentKey, url, start, end, chunkCounter++);
+        cacheInstance._registerVideoChunk(
+          parentKey, url, start, end, chunkCounter++, session.totalSize,
+        );
       },
     }
   );

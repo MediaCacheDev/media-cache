@@ -1924,7 +1924,17 @@ export type CacheEventType =
   | "cacheSyncOrphaned"
   | "cacheSyncCompleted"
   | "entryRevalidated"
-  | "error";
+  | "error"
+  /**
+   * Streamed bytes grew for a key. Coalesced by `cacheProgressIntervalMs` /
+   * `cacheProgressMinBytes`, which is why the payload is cumulative rather
+   * than a delta — a consumer that misses ticks still reads the right total.
+   *
+   * Parity with the native `EventType::CacheProgress` (17). The config and the
+   * throttling docs for this landed on the JS side long before the event type
+   * did, so `cache.on("cacheProgress")` silently matched nothing.
+   */
+  | "cacheProgress";
 
 /** Base event shape. */
 export interface CacheEvent {
@@ -1952,6 +1962,32 @@ export interface CacheHitEvent extends CacheEvent {
 /** Cache miss event. */
 export interface CacheMissEvent extends CacheEvent {
   type: "cacheMiss";
+  /**
+   * Bytes already cached at request time, on a miss that still had *some* of
+   * the resource — a streaming session opening on a partly-watched video.
+   *
+   * A miss because the network was needed, but these bytes will be served
+   * locally, so metrics credits them to `totalBytesServedFromCache` without
+   * counting a hit. Omitted (and treated as `0`) for an ordinary whole-file
+   * miss, where nothing was there.
+   */
+  bytesFromCache?: number;
+}
+
+/**
+ * Cache-level streaming progress. The stream-handle event of the same name
+ * ({@link StreamCacheProgressEvent}) is per-session and carries the merged
+ * range array for drawing a buffer bar; this one is the cache-wide signal, so
+ * a listener that never touched the streaming API still sees a video fill.
+ */
+export interface CacheProgressEvent extends CacheEvent {
+  type: "cacheProgress";
+  /** Bytes cached so far for this key, across every range. Cumulative. */
+  cachedBytes: number;
+  /** Total resource size, or 0 while it is still unknown. */
+  totalBytes: number;
+  /** `cachedBytes / totalBytes`, or null while the total is unknown. */
+  percent: number | null;
 }
 
 /** Download completed event — carries size + latency for metrics. */
@@ -2319,7 +2355,7 @@ export interface MediaCache {
    * with the RangeStore storage key so eviction can delete the correct blob.
    * @internal
    */
-  _registerVideoChunk(parentKey: string, url: string, start: number, end: number, chunkIndex: number): void;
+  _registerVideoChunk(parentKey: string, url: string, start: number, end: number, chunkIndex: number, totalSize?: number | null): void;
 
   /**
    * Register (or refresh) a streamed video as a first-class parent cache

@@ -216,8 +216,20 @@ export function createStream(
   // Warm head-fill producer-cadence anchor (design §10) — last wall-clock ms a
   // warm-path `cacheProgress` actually emitted.
   let warmLastCacheProgressEmitMs = 0;
+  /**
+   * Progress is expensive to compute (a walk of the buffered ranges), so it is
+   * produced on demand only. Demand now comes from either surface: a handle
+   * subscriber, or anyone who did `cache.on("cacheProgress")`.
+   */
+  function wantsProgress(): boolean {
+    return (
+      (listeners.get("cacheProgress")?.size ?? 0) > 0 ||
+      emitter.hasListenersFor("cacheProgress", key)
+    );
+  }
+
   async function emitProgress(): Promise<void> {
-    if (!listeners.get("cacheProgress")?.size) return;
+    if (!wantsProgress()) return;
     // Subscription-driven cadence: skip the buffered-range walk when the finest
     // requested `everyMs` is coarser than the time since the last warm emit.
     // `0` (nobody asked) ⇒ emit on every write, the historical behaviour.
@@ -241,9 +253,32 @@ export function createStream(
       percent,
       ranges: payloadRanges,
     });
+    emitCacheLevelProgress(cachedBytes, total);
   }
 
-  const emitter = new CacheEventEmitter();
+  /**
+   * The same progress, on the cache bus, for a listener that never touched the
+   * streaming API. Cumulative rather than a delta precisely because this is
+   * coalesced — a consumer that misses ticks still reads the right total.
+   */
+  function emitCacheLevelProgress(cachedBytes: number, total: number): void {
+    emitter.emit({
+      type: "cacheProgress",
+      timestamp: Date.now(),
+      key,
+      url: logicalUrl,
+      cachedBytes,
+      totalBytes: total,
+      percent: total > 0 ? cachedBytes / total : null,
+    });
+  }
+
+  // The session's events belong to the cache that owns the video. This used to
+  // be `new CacheEventEmitter()` — a throwaway nobody subscribed to, created
+  // only to satisfy the parameter — which is why `cache.on(...)` never fired
+  // for a video and `getMetrics()` counted a streamed byte as nothing at all.
+  const emitter =
+    (cache as { _emitter?: CacheEventEmitter })._emitter ?? new CacheEventEmitter();
   let chunkCounter = 0;
   const session = createStreamingSession(key, logicalUrl, rangeStore, fetcher, emitter, {
     log,
@@ -262,7 +297,9 @@ export function createStream(
     retryOptions,
     signal: options.signal,
     onRangeWritten(parentKey, start, end) {
-      cache._registerVideoChunk(parentKey, logicalUrl, start, end, chunkCounter++);
+      cache._registerVideoChunk(
+        parentKey, logicalUrl, start, end, chunkCounter++, session.totalSize,
+      );
       void emitProgress();
     },
   });
@@ -337,12 +374,12 @@ export function createStream(
   // events are forwarded unconditionally in `attach()`.
   let vsCacheProgressUnsub: (() => void) | null = null;
   function syncCacheProgressForwarder(): void {
-    const wanted =
-      (listeners.get("cacheProgress")?.size ?? 0) > 0 && attachedSession != null;
+    const wanted = wantsProgress() && attachedSession != null;
     if (wanted && !vsCacheProgressUnsub) {
-      vsCacheProgressUnsub = attachedSession!.on("cacheProgress", (e) =>
-        emit("cacheProgress", e),
-      );
+      vsCacheProgressUnsub = attachedSession!.on("cacheProgress", (e) => {
+        emit("cacheProgress", e);
+        emitCacheLevelProgress(e.cachedBytes, e.totalSize);
+      });
     } else if (!wanted && vsCacheProgressUnsub) {
       vsCacheProgressUnsub();
       vsCacheProgressUnsub = null;
@@ -371,7 +408,15 @@ export function createStream(
         video.removeEventListener(domType, handler as EventListener),
       );
     };
-    wire("timeupdate", () => emitTime("timeupdate"));
+    wire("timeupdate", () => {
+      emitTime("timeupdate");
+      // The forwarder is demand-driven, and the emitter has no way to announce
+      // a new subscriber. Re-checking on the transport tick the element already
+      // fires (~4 Hz, two map lookups) means a `cache.on("cacheProgress")`
+      // registered after playback started still starts receiving, rather than
+      // silently never working.
+      syncCacheProgressForwarder();
+    });
     wire("playing", () => emitTime("playing"));
     wire("pause", () => emitTime("pause"));
     wire("ended", () => emitTime("ended"));

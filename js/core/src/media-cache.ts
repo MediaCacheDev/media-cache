@@ -448,6 +448,13 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   emitter.on("cacheMiss", (event) => {
     metrics.cacheMisses++;
     metrics.totalRequests++;
+    // A streaming session that opens on a partly-cached video is a miss — it
+    // still needs the network — but the bytes already on disk are served
+    // locally and would otherwise vanish from `bandwidthSaved`.
+    const e = event as import("./types.js").CacheMissEvent;
+    if (e.bytesFromCache && e.bytesFromCache > 0) {
+      metrics.totalBytesServedFromCache += e.bytesFromCache;
+    }
   });
   emitter.on("downloadCompleted", (event) => {
     metrics.completedDownloads++;
@@ -2021,7 +2028,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     _config: config,
     _log: log,
     isServiceWorkerControlled: swControlled,
-    _registerVideoChunk(parentKey: string, url: string, start: number, end: number, _chunkIndex: number): void {
+    _registerVideoChunk(parentKey: string, url: string, start: number, end: number, _chunkIndex: number, totalSize?: number | null): void {
       // Packed table only (§9): the progressive/MSE path now records chunks the
       // same way the composite path does — previously it materialised child
       // rows and never populated the packed table, leaving the two video paths
@@ -2030,7 +2037,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       // is worth knowing (listChunks, coverage) whatever the entry evicts as.
       // Whether those records become eviction candidates is the entry's
       // resolved `videoEvictionMode`, set once when the stream registered.
-      metadata.upsertStreamingEntry(parentKey, url, null, {
+      // Record the resource size once the probe knows it. Without it the entry
+      // can never report `complete`, since completeness is cached-vs-total and
+      // the total was simply missing.
+      metadata.upsertStreamingEntry(parentKey, url, totalSize ?? null, {
         chunkType: "progressive",
       });
       metadata.upsertChunkMeta(parentKey, start, end);

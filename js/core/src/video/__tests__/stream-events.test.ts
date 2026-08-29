@@ -1,0 +1,262 @@
+/**
+ * A streamed video must be visible to the same instruments as everything else:
+ * `cache.on(...)` and `getMetrics()`.
+ *
+ * It was not. `cache.stream()` handed the session a `new CacheEventEmitter()`
+ * that nobody subscribed to, so a whole video played, cached and replayed
+ * without raising one cache event or moving one counter.
+ *
+ * The accounting these tests pin down:
+ *   • one session = one `mediaRequested` and one `cacheHit` *or* `cacheMiss`,
+ *     so `hitRate` still means "of N media items, how many came from cache"
+ *     and a video cannot swamp it with fifty range "requests";
+ *   • one *range* = one `downloadStarted`/`downloadCompleted` pair, so bytes
+ *     and the queue view stay accurate as playback proceeds;
+ *   • partial coverage is a miss that still credits the cached bytes.
+ */
+
+import { describe, it, expect, vi } from "vitest";
+import { createMediaCache } from "../../media-cache.js";
+import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
+import type { CacheEvent, CacheEventType, MediaCache } from "../../types.js";
+
+const TEST_URL = "https://cdn.example.com/reel.mp4";
+const FILE_SIZE = 256 * 1024;
+
+function makeData(size: number): ArrayBuffer {
+  const buf = new ArrayBuffer(size);
+  const view = new Uint8Array(buf);
+  for (let i = 0; i < size; i++) view[i] = i & 0xff;
+  return buf;
+}
+
+function rangeFetcher(data: ArrayBuffer) {
+  return vi.fn(async (_url: string, init?: RequestInit) => {
+    if ((init?.method ?? "GET").toUpperCase() === "HEAD") {
+      return new Response(null, {
+        status: 200,
+        headers: {
+          "Content-Length": String(data.byteLength),
+          "Accept-Ranges": "bytes",
+        },
+      });
+    }
+    const h = (init?.headers as Record<string, string> | undefined) ?? {};
+    const m = h["Range"]?.match(/bytes=(\d+)-(\d*)/);
+    if (!m) {
+      return new Response(new Uint8Array(data) as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          "Content-Length": String(data.byteLength),
+          "Accept-Ranges": "bytes",
+        },
+      });
+    }
+    const start = parseInt(m[1], 10);
+    const end = m[2] ? parseInt(m[2], 10) + 1 : data.byteLength;
+    const slice = data.slice(start, end);
+    return new Response(new Uint8Array(slice) as unknown as BodyInit, {
+      status: 206,
+      headers: {
+        "Content-Range": `bytes ${start}-${end - 1}/${data.byteLength}`,
+        "Content-Length": String(slice.byteLength),
+        "Accept-Ranges": "bytes",
+      },
+    });
+  });
+}
+
+/** Record every cache event, in order. */
+function record(cache: MediaCache) {
+  const seen: CacheEvent[] = [];
+  const types: CacheEventType[] = [
+    "mediaRequested",
+    "downloadStarted",
+    "downloadCompleted",
+    "downloadFailed",
+    "cacheHit",
+    "cacheMiss",
+    "cacheProgress",
+  ];
+  const offs = types.map((t) => cache.on(t, (e) => seen.push(e)));
+  return {
+    seen,
+    of: (type: CacheEventType) => seen.filter((e) => e.type === type),
+    stop: () => offs.forEach((off) => off()),
+  };
+}
+
+describe("streamed video is visible to cache events", () => {
+  it("emits the request lifecycle on the cache bus, not into a void", async () => {
+    const storage = new MemoryStorageAdapter();
+    const cache = createMediaCache({
+      storage,
+      request: rangeFetcher(makeData(FILE_SIZE)) as never,
+    });
+    const events = record(cache);
+
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 64 * 1024 });
+    await handle.prefetched;
+
+    expect(events.of("mediaRequested")).toHaveLength(1);
+    expect(events.of("mediaRequested")[0].key).toBe(handle.key);
+    // Cold key, so: a miss, and never both.
+    expect(events.of("cacheMiss")).toHaveLength(1);
+    expect(events.of("cacheHit")).toHaveLength(0);
+
+    events.stop();
+    await cache.destroy();
+  });
+
+  it("counts one request per session, not one per range", async () => {
+    const storage = new MemoryStorageAdapter();
+    const cache = createMediaCache({
+      storage,
+      request: rangeFetcher(makeData(FILE_SIZE)) as never,
+    });
+    const events = record(cache);
+
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 64 * 1024 });
+    await handle.prefetched;
+    // Force several more ranges, each of which is its own download.
+    await handle.session.requestRange(64 * 1024, 160 * 1024);
+
+    const started = events.of("downloadStarted");
+    const completed = events.of("downloadCompleted");
+    expect(started.length).toBeGreaterThan(1);
+    expect(completed).toHaveLength(started.length);
+    // …and yet still exactly one request against the hit rate.
+    expect(cache.getMetrics().totalRequests).toBe(1);
+
+    events.stop();
+    await cache.destroy();
+  });
+
+  it("counts the bytes it actually pulled", async () => {
+    const storage = new MemoryStorageAdapter();
+    const cache = createMediaCache({
+      storage,
+      request: rangeFetcher(makeData(FILE_SIZE)) as never,
+    });
+
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 64 * 1024 });
+    await handle.prefetched;
+    await handle.session.requestRange(0, FILE_SIZE - 1);
+
+    const buffered = (await handle.session.getBufferedRanges()).reduce(
+      (sum, r) => sum + (r.end - r.start),
+      0,
+    );
+    const metrics = cache.getMetrics();
+    // Every byte on disk came over the wire in this session, so the counter
+    // should agree exactly. It read 0 before the fix, whatever was downloaded.
+    expect(buffered).toBeGreaterThan(FILE_SIZE / 2);
+    expect(metrics.totalBytesDownloaded).toBe(buffered);
+    expect(metrics.cacheMisses).toBe(1);
+
+    await cache.destroy();
+  });
+
+  it("a fully cached replay is a hit, and costs no requests", async () => {
+    const storage = new MemoryStorageAdapter();
+    const fetcher = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fetcher as never });
+
+    const first = cache.stream(TEST_URL);
+    await first.ready;
+    await first.session.requestRange(0, FILE_SIZE);
+    first.cancel();
+
+    const callsAfterWarm = fetcher.mock.calls.length;
+    const events = record(cache);
+
+    const replay = cache.stream(TEST_URL);
+    await replay.ready;
+
+    expect(events.of("cacheHit")).toHaveLength(1);
+    expect(events.of("cacheMiss")).toHaveLength(0);
+    expect(events.of("cacheHit")[0]).toMatchObject({ size: FILE_SIZE });
+    // The point of the whole library: the replay reached the network not at all.
+    expect(fetcher.mock.calls.length).toBe(callsAfterWarm);
+    expect(cache.getMetrics().totalBytesServedFromCache).toBe(FILE_SIZE);
+
+    events.stop();
+    await cache.destroy();
+  });
+
+  it("a partly cached session is a miss that still credits the cached bytes", async () => {
+    const storage = new MemoryStorageAdapter();
+    const cache = createMediaCache({
+      storage,
+      request: rangeFetcher(makeData(FILE_SIZE)) as never,
+    });
+
+    const first = cache.stream(TEST_URL, { prefetchBytes: 64 * 1024 });
+    await first.prefetched;
+    const cachedSoFar = (await first.session.getBufferedRanges()).reduce(
+      (sum, r) => sum + (r.end - r.start),
+      0,
+    );
+    first.cancel();
+    expect(cachedSoFar).toBeGreaterThan(0);
+    expect(cachedSoFar).toBeLessThan(FILE_SIZE);
+
+    const events = record(cache);
+    const second = cache.stream(TEST_URL);
+    await second.ready;
+
+    // Still needed the network, so: a miss.
+    expect(events.of("cacheMiss")).toHaveLength(1);
+    expect(events.of("cacheHit")).toHaveLength(0);
+    // But those bytes really were saved, and bandwidthSaved should say so.
+    expect(events.of("cacheMiss")[0]).toMatchObject({ bytesFromCache: cachedSoFar });
+
+    events.stop();
+    await cache.destroy();
+  });
+
+  it("lists a streamed video at the size it actually occupies", async () => {
+    const storage = new MemoryStorageAdapter();
+    const cache = createMediaCache({
+      storage,
+      request: rangeFetcher(makeData(FILE_SIZE)) as never,
+    });
+
+    const handle = cache.stream(TEST_URL);
+    await handle.ready;
+    await handle.session.requestRange(0, FILE_SIZE);
+
+    const listed = (await cache.list()).find((e) => e.key === handle.key);
+    // Bytes live in the packed chunk table, not on the row — reporting the row
+    // raw listed a fully cached video as 0 B.
+    expect(listed).toBeDefined();
+    expect(listed!.size).toBe(FILE_SIZE);
+    expect(listed!.complete).toBe(true);
+
+    await cache.destroy();
+  });
+
+  it("reports cacheProgress on the cache bus, for a listener that never touched the handle", async () => {
+    const storage = new MemoryStorageAdapter();
+    const cache = createMediaCache({
+      storage,
+      request: rangeFetcher(makeData(FILE_SIZE)) as never,
+    });
+
+    const progress: Array<{ cachedBytes: number; totalBytes: number }> = [];
+    const off = cache.on("cacheProgress", (e) =>
+      progress.push(e as unknown as { cachedBytes: number; totalBytes: number }),
+    );
+
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 64 * 1024 });
+    await handle.prefetched;
+    await handle.session.requestRange(0, FILE_SIZE - 1);
+
+    expect(progress.length).toBeGreaterThan(0);
+    // Cumulative, so the last one is the true total even after coalescing.
+    expect(progress[progress.length - 1].cachedBytes).toBeGreaterThan(0);
+
+    off();
+    await cache.destroy();
+  });
+});

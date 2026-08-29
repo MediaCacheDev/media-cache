@@ -725,7 +725,14 @@ export class MetadataStore {
   }
 
   getAllTopLevel(): CacheEntry[] {
-    return this.getAll().filter((e) => !e.parentKey);
+    return this.getAll()
+      .filter((e) => !e.parentKey)
+      // A streamed parent carries its bytes in the packed chunk table, not on
+      // the row — the row's `size` is only ever written by a whole-file store.
+      // Reporting it raw made a fully cached video list as 0 B, so anything
+      // built on `list()` (a storage UI, a quota estimate) under-reported a
+      // cached video by its entire size.
+      .map((e) => (e.chunks ? this.aggregateParent(e.key) ?? e : e));
   }
 
   getTopLevelCount(): number {
