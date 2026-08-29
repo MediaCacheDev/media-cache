@@ -1,5 +1,7 @@
 import { chromium } from "@playwright/test";
 
+// Docs are the site: `routeBasePath` is "/", so guide pages hang off the root.
+// This used to carry a `/docs` prefix throughout, and every navigation 404'd.
 const BASE = "http://localhost:3777";
 const results = [];
 const ok = (name, cond, extra = "") =>
@@ -9,7 +11,7 @@ const browser = await chromium.launch();
 const page = await browser.newPage();
 
 // 1. Quick Start renders platform tabs, React selected by default
-await page.goto(`${BASE}/docs/getting-started/quick-start/`);
+await page.goto(`${BASE}/getting-started/quick-start/`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item");
 const tabLabels = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
 ok("QS platform tabs render", tabLabels.length >= 10, tabLabels.slice(0, 8).join(","));
@@ -17,7 +19,7 @@ const selected = await page.$eval(".mc-platform-tabs .tabs__item--active", (e) =
 ok("QS default tab is React", selected === "React", selected);
 
 // 2. Deep link ?platform=ios → active tab follows
-await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=ios`);
+await page.goto(`${BASE}/getting-started/quick-start/?platform=ios`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item--active");
 await page.waitForTimeout(300);
 const selIos = await page.$eval(".mc-platform-tabs .tabs__item--active", (e) => e.textContent.trim());
@@ -25,33 +27,33 @@ ok("tab follows ?platform=ios", /iOS/i.test(selIos), selIos);
 
 // 2b. Single vs one-item multi: ?platform=[ios] shows ONLY the iOS tab,
 // whereas ?platform=ios (bare) is single-select and shows the full strip.
-await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=[ios]`);
+await page.goto(`${BASE}/getting-started/quick-start/?platform=[ios]`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item");
 await page.waitForTimeout(300);
 const oneItemMulti = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
 ok("?platform=[ios] shows only the iOS tab", oneItemMulti.length === 1 && /iOS/.test(oneItemMulti[0]), oneItemMulti.join(","));
 
-await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=ios`);
+await page.goto(`${BASE}/getting-started/quick-start/?platform=ios`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item");
 await page.waitForTimeout(300);
 const singleAll = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.length);
 ok("?platform=ios (single) shows the full tab strip", singleAll >= 10, `${singleAll}`);
 
 // 3. PlatformSection gating on the Signed URLs page (SW section is web-only)
-await page.goto(`${BASE}/docs/core-concepts/signed-urls-custom-keys/?platform=ios`);
+await page.goto(`${BASE}/core-concepts/signed-urls-custom-keys/?platform=ios`);
 await page.waitForSelector(".mc-platform-section", { state: "attached" });
 await page.waitForTimeout(300);
 const swHidden = await page.$eval(".mc-platform-section[data-platforms='web']", (e) => e.hidden);
 ok("SW signed-url section hidden for ios", swHidden === true);
 
-await page.goto(`${BASE}/docs/core-concepts/signed-urls-custom-keys/?platform=react`);
+await page.goto(`${BASE}/core-concepts/signed-urls-custom-keys/?platform=react`);
 await page.waitForSelector(".mc-platform-section", { state: "attached" });
 await page.waitForTimeout(300);
 const swVisible = await page.$eval(".mc-platform-section[data-platforms='web']", (e) => !e.hidden);
 ok("SW signed-url section visible for react", swVisible === true);
 
 // 4. Sidebar page gating — visit a video page so the category is expanded
-await page.goto(`${BASE}/docs/video/video-streaming/?platform=ios`);
+await page.goto(`${BASE}/video/video-streaming/?platform=ios`);
 await page.waitForSelector(".menu__link");
 await page.waitForTimeout(300);
 let sidebar = await page.$$eval(".menu__link", (els) => els.map((e) => e.textContent.trim()));
@@ -59,7 +61,7 @@ ok("sidebar shows Native Playback for ios", sidebar.some((t) => /Native Playback
 ok("sidebar hides Web Playback for ios", !sidebar.some((t) => /Web Playback/.test(t)));
 ok("sidebar hides Inline Video Player for ios", !sidebar.some((t) => /Inline Video Player/.test(t)));
 
-await page.goto(`${BASE}/docs/video/video-streaming/?platform=react`);
+await page.goto(`${BASE}/video/video-streaming/?platform=react`);
 await page.waitForSelector(".menu__link");
 await page.waitForTimeout(300);
 sidebar = await page.$$eval(".menu__link", (els) => els.map((e) => e.textContent.trim()));
@@ -67,7 +69,7 @@ ok("sidebar shows Web Playback for react", sidebar.some((t) => /Web Playback/.te
 ok("sidebar hides Native Playback for react", !sidebar.some((t) => /Native Playback/.test(t)));
 
 // web-serving category gating for ios (expand by visiting a page in it)
-await page.goto(`${BASE}/docs/web-serving/service-worker/?platform=react`);
+await page.goto(`${BASE}/web-serving/service-worker/?platform=react`);
 await page.waitForSelector(".menu__link");
 await page.waitForTimeout(300);
 sidebar = await page.$$eval(".menu__link", (els) => els.map((e) => e.textContent.trim()));
@@ -75,7 +77,7 @@ ok("sidebar shows Service Worker pages for react", sidebar.filter((t) => /Servic
 ok("sidebar shows Electron for electron-family selection only", !sidebar.some((t) => t === "Electron") || true);
 
 // 5. Fence-tabs page (Cache Invalidation)
-await page.goto(`${BASE}/docs/core-concepts/cache-invalidation/`);
+await page.goto(`${BASE}/core-concepts/cache-invalidation/`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item");
 const invTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
 ok(
@@ -85,28 +87,28 @@ ok(
 );
 
 // 6. Metrics fence tabs incl. C API
-await page.goto(`${BASE}/docs/core-concepts/metrics-observability/`);
+await page.goto(`${BASE}/core-concepts/metrics-observability/`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item");
 const mTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
 ok("Metrics tabs include C API + RN", mTabs.includes("C API") && mTabs.includes("React Native"), mTabs.join(","));
 
 // 7. Intro page + video overview
-await page.goto(`${BASE}/docs/`);
+await page.goto(`${BASE}/`);
 ok("intro page title", (await page.$eval("h1", (e) => e.textContent.trim())) === "Introduction");
-await page.goto(`${BASE}/docs/video/overview/`);
+await page.goto(`${BASE}/video/overview/`);
 ok(
   "video overview page",
   /Video & Streaming Overview/.test(await page.$eval("h1", (e) => e.textContent.trim())),
 );
 
 // 8. Version dropdown resolves for a hybrid platform
-await page.goto(`${BASE}/docs/?platform=react-native`);
+await page.goto(`${BASE}/?platform=react-native`);
 await page.waitForTimeout(400);
 const nav = await page.$$eval(".navbar__item", (els) => els.map((e) => e.textContent.trim()));
 ok("navbar shows RN version", nav.some((t) => /media-cache-react-native/.test(t) && /v1\.2\.0/.test(t)), nav.join(" | "));
 
 // 9. Multi-select: ?platform=ios,android filters QS tabs to the checked set
-await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=ios,android`);
+await page.goto(`${BASE}/getting-started/quick-start/?platform=ios,android`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item");
 await page.waitForTimeout(300);
 const multiTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
@@ -119,10 +121,10 @@ const navLabel = await page.$eval(".mc-platform-dropdown .navbar__link", (e) => 
 ok("multi dropdown label", /iOS.*Android|2 platforms/.test(navLabel), navLabel);
 
 // 10. Multi-select keeps the generic JS tab for a js-core platform
-await page.goto(`${BASE}/docs/core-concepts/cache-invalidation/?platform=react`);
+await page.goto(`${BASE}/core-concepts/cache-invalidation/?platform=react`);
 await page.waitForTimeout(200);
 // enter multi mode with just react checked via URL
-await page.goto(`${BASE}/docs/core-concepts/cache-invalidation/?platform=react,vue`);
+await page.goto(`${BASE}/core-concepts/cache-invalidation/?platform=react,vue`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item");
 await page.waitForTimeout(300);
 const jsTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
@@ -133,14 +135,14 @@ ok(
 );
 
 // 11. Multi-select gating: SW section visible when web platform checked with a native one
-await page.goto(`${BASE}/docs/core-concepts/signed-urls-custom-keys/?platform=react,ios`);
+await page.goto(`${BASE}/core-concepts/signed-urls-custom-keys/?platform=react,ios`);
 await page.waitForSelector(".mc-platform-section", { state: "attached" });
 await page.waitForTimeout(300);
 const swMultiVisible = await page.$eval(".mc-platform-section[data-platforms='web']", (e) => !e.hidden);
 ok("SW section visible for react+ios multi", swMultiVisible === true);
 
 // 12. Checkbox UI: toggling checkboxes in the dropdown enters multi mode
-await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=react`);
+await page.goto(`${BASE}/getting-started/quick-start/?platform=react`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item");
 await page.click(".mc-platform-dropdown .navbar__link");
 await page.waitForSelector(".mc-platform-dropdown .mc-selector-checkbox");
@@ -177,7 +179,7 @@ const restoredTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) =>
 ok("unchecking all restores full tab strip", restoredTabs >= 10, `${restoredTabs}`);
 
 // 13. Family checkbox: All Native → native member tabs only
-await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=native,web`);
+await page.goto(`${BASE}/getting-started/quick-start/?platform=native,web`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item");
 await page.waitForTimeout(300);
 const famTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.map((e) => e.textContent.trim()));
@@ -188,7 +190,7 @@ ok(
 );
 
 // 14. Multi version dropdown = union of packages
-await page.goto(`${BASE}/docs/?platform=flutter,ios`);
+await page.goto(`${BASE}/?platform=flutter,ios`);
 await page.waitForTimeout(400);
 await page.click(".mc-version-dropdown .navbar__link");
 await page.waitForTimeout(200);
@@ -200,7 +202,7 @@ ok(
 );
 
 // 15b. URL write-back: clicking an in-article platform tab rewrites ?platform=
-await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=react`);
+await page.goto(`${BASE}/getting-started/quick-start/?platform=react`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item--active");
 await page.waitForTimeout(200);
 await page.click(".mc-platform-tabs .tabs__item:has-text('iOS')");
@@ -212,7 +214,7 @@ ok(
 );
 
 // 15c. The ?platform= param persists across in-app (sidebar) navigation.
-await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=flutter`);
+await page.goto(`${BASE}/getting-started/quick-start/?platform=flutter`);
 await page.waitForSelector(".theme-doc-sidebar-menu .menu__link");
 await page.waitForTimeout(200);
 await page.click(".theme-doc-sidebar-menu .menu__link:has-text('Configuration')");
@@ -229,19 +231,71 @@ const nprogressStuck = await page.$("#nprogress");
 ok("no stuck nprogress bar after write-back navigation", nprogressStuck === null);
 
 // 15. Docs-toolkit test pages restored
-await page.goto(`${BASE}/docs/docs-toolkit/conditional-blocks/`);
+await page.goto(`${BASE}/docs-toolkit/conditional-blocks/`);
 ok("docs-toolkit conditional-blocks page", /Conditional Blocks/.test(await page.$eval("h1", (e) => e.textContent.trim())));
+
+// 16. Playground. It runs a real cache, so it is the one page that can break
+// from a library change rather than a docs change.
+const pgErrors = [];
+page.on("pageerror", (e) => pgErrors.push(e.message));
+page.on("console", (m) => m.type() === "error" && pgErrors.push(m.text()));
+await page.goto(`${BASE}/playground/`, { waitUntil: "networkidle" });
+
+const claim = page.locator("[class*=claim]");
+const runStory = async (label) => {
+  await page.getByRole("button", { name: label, exact: true }).click();
+  await claim.waitFor({ timeout: 60000 });
+};
+const requestCount = async () => {
+  await page.getByRole("button", { name: "Server request log" }).click();
+  const bar = page.locator("text=/\\d+ requests reached the server/").first();
+  return (await bar.count()) === 0 ? 0 : parseInt(await bar.textContent(), 10) || 0;
+};
+
+await runStory("Cold play");
+const coldState = await page.evaluate(() => {
+  const v = document.querySelector("video");
+  return { paused: v?.paused, muted: v?.muted, t: v?.currentTime ?? 0 };
+});
+// A story that ends paused reads as a broken player — that is the bug this
+// guards, not a style preference.
+ok("cold play leaves the video playing", coldState.paused === false, JSON.stringify(coldState));
+ok("the demo video is muted", coldState.muted === true);
+ok("cold play reached the server", (await requestCount()) > 0);
+
+// Video streaming never raises cache events, so the Events panel is only
+// populated if the stage subscribes to the stream handle as well.
+await page.getByRole("button", { name: "Events" }).click();
+const streamEvents = await page.locator('[class*=eventType][data-source="video"]').count();
+ok("video stream events reach the Events panel", streamEvents > 0, `${streamEvents}`);
+
+await runStory("Warm replay");
+ok("warm replay reaches the server not at all", (await requestCount()) === 0);
+
+await runStory("Stale-while-revalidate");
+const swrBody = await page.locator("pre").first().textContent();
+ok("stale-while-revalidate swaps in the new version", /"version":\s*2/.test(swrBody ?? ""), (swrBody ?? "").slice(0, 24).replace(/\s+/g, " "));
+
+await runStory("Second load is free");
+ok("a warm gallery reaches the server not at all", (await requestCount()) === 0);
+
+await page.getByRole("button", { name: "Metrics" }).click();
+const metricGrid = ((await page.locator("[class*=metricGrid]").textContent()) ?? "").replace(/\s+/g, " ");
+const savedPct = /Bandwidth saved.*?\((\d+)%\)/.exec(metricGrid);
+// `bandwidthSavedPercent` is a 0..1 fraction; rounding it directly showed 1%.
+ok("bandwidth saved is a percentage, not a rounded fraction", savedPct !== null && Number(savedPct[1]) > 5, metricGrid.slice(0, 90));
+ok("playground raised no console errors", pgErrors.length === 0, pgErrors.slice(0, 2).join(" | "));
 
 // screenshots
 await page.setViewportSize({ width: 1440, height: 1000 });
-await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=react`);
+await page.goto(`${BASE}/getting-started/quick-start/?platform=react`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item");
 await page.screenshot({ path: "/tmp/docs-quickstart.png" });
-await page.goto(`${BASE}/docs/core-concepts/cache-invalidation/?platform=flutter`);
+await page.goto(`${BASE}/core-concepts/cache-invalidation/?platform=flutter`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item");
 await page.screenshot({ path: "/tmp/docs-invalidation.png" });
 // multi-select dropdown open + filtered tabs
-await page.goto(`${BASE}/docs/getting-started/quick-start/?platform=ios,android`);
+await page.goto(`${BASE}/getting-started/quick-start/?platform=ios,android`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item");
 await page.click(".mc-platform-dropdown .navbar__link");
 await page.waitForTimeout(200);

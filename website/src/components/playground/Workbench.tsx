@@ -48,7 +48,7 @@ import { VideoStage } from "./stages/VideoStage";
 import { ImagesStage } from "./stages/ImagesStage";
 import { DataStage } from "./stages/DataStage";
 import { Stories } from "./Stories";
-import type { PlaygroundActions, VideoHandle } from "./types";
+import type { PanelEvent, PlaygroundActions, VideoHandle } from "./types";
 import styles from "./playground.module.css";
 
 /** Matches the Configurator, and therefore Docusaurus's sidebar breakpoint. */
@@ -101,7 +101,7 @@ export default function Workbench() {
   const [generation, setGeneration] = useState(0);
   const [request, setRequest] = useState<RequestConfig>(DEFAULT_REQUEST);
   const [stage, setStage] = useState<StageId>("video");
-  const [events, setEvents] = useState<CacheEvent[]>([]);
+  const [events, setEvents] = useState<PanelEvent[]>([]);
   const [narrow, setNarrow] = useState(false);
   // Two "press the button again" counters, held here rather than in the stages
   // so the guided stories can drive the same affordances the reader can.
@@ -129,25 +129,35 @@ export default function Workbench() {
     return () => mq.removeEventListener("change", apply);
   }, []);
 
-  // Every event type, capped, with the two chatty ones throttled at the
+  const pushEvent = useCallback((event: PanelEvent) => {
+    setEvents((prev) =>
+      prev.length < MAX_EVENTS
+        ? [...prev, event]
+        : [...prev.slice(prev.length - MAX_EVENTS + 1), event],
+    );
+  }, []);
+
+  // Every event type, capped, with the chatty one throttled at the
   // subscription rather than filtered after the fact — `downloadProgress` on an
-  // unthrottled fetch can fire faster than React can render.
+  // unthrottled fetch can fire faster than React can render. Video events do
+  // not come through here at all; VideoStage feeds those in via `pushEvent`.
   useEffect(() => {
     setEvents([]);
     const unsubscribes = EVENT_TYPES.map((type) =>
       cache.on(
         type,
         (event: CacheEvent) =>
-          setEvents((prev) =>
-            prev.length < MAX_EVENTS
-              ? [...prev, event]
-              : [...prev.slice(prev.length - MAX_EVENTS + 1), event],
-          ),
+          pushEvent({
+            source: "cache",
+            type: event.type,
+            key: event.key,
+            timestamp: event.timestamp,
+          }),
         type === "downloadProgress" ? { everyMs: 150 } : undefined,
       ),
     );
     return () => unsubscribes.forEach((off) => off());
-  }, [cache]);
+  }, [cache, pushEvent]);
 
   const log = useSyncExternalStore(origin.subscribe, origin.getLog, origin.getLog);
   const knobs = useSyncExternalStore(
@@ -241,7 +251,12 @@ export default function Workbench() {
             */}
             <div className={styles.stage} key={generation}>
               {stage === "video" && (
-                <VideoStage origin={origin} request={request} ref={videoRef} />
+                <VideoStage
+                  origin={origin}
+                  request={request}
+                  ref={videoRef}
+                  onStreamEvent={pushEvent}
+                />
               )}
               {stage === "images" && (
                 <ImagesStage

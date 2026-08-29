@@ -8,17 +8,19 @@
 
 import React, { useMemo, useState } from "react";
 import { useCacheState } from "media-cache/react";
-import type { CacheEvent } from "media-cache";
 
 import type { LogEntry } from "../origin";
 import { formatBytes, formatPercent, type StorageId } from "../state";
 import { STORAGE_LABELS } from "../state";
+import type { PanelEvent } from "../types";
 import styles from "../playground.module.css";
 
 type TabId = "log" | "events" | "metrics" | "storage";
 
 const TABS: { id: TabId; label: string }[] = [
-  { id: "log", label: "Request log" },
+  // "Server" earns its place: every other panel is the client's view, and the
+  // whole point of the page is which of these lines never happen.
+  { id: "log", label: "Server request log" },
   { id: "events", label: "Events" },
   { id: "metrics", label: "Metrics" },
   { id: "storage", label: "Storage" },
@@ -26,7 +28,7 @@ const TABS: { id: TabId; label: string }[] = [
 
 interface Props {
   log: LogEntry[];
-  events: CacheEvent[];
+  events: PanelEvent[];
   onClearLog(): void;
   onClearEvents(): void;
   storageLabel: StorageId;
@@ -74,16 +76,16 @@ function RequestLog({ log, onClear }: { log: LogEntry[]; onClear(): void }) {
   if (log.length === 0) {
     return (
       <Empty>
-        No requests. On a warm cache that is the correct and interesting
-        result — press play or reload the gallery and see whether this stays
-        empty.
+        The server saw nothing. On a warm cache that is the correct and
+        interesting result — press play or reload the gallery and see whether
+        this stays empty.
       </Empty>
     );
   }
 
   return (
     <>
-      <PanelBar count={`${log.length} requests`} onClear={onClear} />
+      <PanelBar count={`${log.length} requests reached the server`} onClear={onClear} />
       <ol className={styles.logList}>
         {log
           .slice()
@@ -109,7 +111,7 @@ function RequestLog({ log, onClear }: { log: LogEntry[]; onClear(): void }) {
   );
 }
 
-function Events({ events, onClear }: { events: CacheEvent[]; onClear(): void }) {
+function Events({ events, onClear }: { events: PanelEvent[]; onClear(): void }) {
   const [filter, setFilter] = useState<string>("all");
 
   const types = useMemo(
@@ -119,7 +121,13 @@ function Events({ events, onClear }: { events: CacheEvent[]; onClear(): void }) 
   const shown = filter === "all" ? events : events.filter((e) => e.type === filter);
 
   if (events.length === 0) {
-    return <Empty>Nothing yet. Every cache event lands here as it fires.</Empty>;
+    return (
+      <Empty>
+        Nothing yet. Cache events land here as they fire, alongside the video
+        stream's own events — which are a separate set, delivered on the stream
+        handle rather than through <code>cache.on()</code>.
+      </Empty>
+    );
   }
 
   return (
@@ -146,9 +154,16 @@ function Events({ events, onClear }: { events: CacheEvent[]; onClear(): void }) 
           .map((event, index) => (
             <li key={`${event.timestamp}-${index}`} className={styles.logRow}>
               <span className={styles.logPath}>
-                <span className={styles.eventType}>{event.type}</span>
+                <span className={styles.eventType} data-source={event.source}>
+                  {event.type}
+                </span>
                 <code className={styles.muted}>{event.key}</code>
               </span>
+              {event.detail && (
+                <span className={styles.logMeta}>
+                  <span>{event.detail}</span>
+                </span>
+              )}
             </li>
           ))}
       </ol>
@@ -166,9 +181,11 @@ function Metrics() {
     ["Served from cache", formatBytes(metrics.totalBytesServedFromCache)],
     [
       "Bandwidth saved",
-      `${formatBytes(metrics.bandwidthSaved)} (${Math.round(
+      // `bandwidthSavedPercent` is a 0..1 fraction like `hitRate`, not a
+      // percentage. Rounding it directly reported a 50% saving as "1%".
+      `${formatBytes(metrics.bandwidthSaved)} (${formatPercent(
         metrics.bandwidthSavedPercent,
-      )}%)`,
+      )})`,
     ],
     ["Avg cache latency", `${Math.round(metrics.avgCacheLatencyMs)} ms`],
     ["Avg network latency", `${Math.round(metrics.avgNetworkLatencyMs)} ms`],
@@ -177,14 +194,23 @@ function Metrics() {
   ];
 
   return (
-    <dl className={styles.metricGrid}>
-      {rows.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className={styles.metricGrid}>
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className={styles.footnote}>
+        These count whole-resource requests — images and JSON here. Video
+        streaming keeps its own books: its bytes move through the range store
+        without raising the cache events these counters are built from, so a
+        video-only session leaves every number at zero. The server request log
+        is the honest total.
+      </p>
+    </>
   );
 }
 
@@ -201,7 +227,12 @@ function Storage({ storageLabel }: { storageLabel: StorageId }) {
         }`}
       />
       {rows.length === 0 ? (
-        <Empty>Nothing stored yet.</Empty>
+        <Empty>
+          Nothing stored yet — or a video is, and this cannot see it. A
+          streaming session does not announce itself to the reactive store, so
+          its entry only appears here after the cache is rebuilt and rehydrates
+          from disk. Press Apply and watch it turn up.
+        </Empty>
       ) : (
         <ol className={styles.logList}>
           {rows.map((entry) => (

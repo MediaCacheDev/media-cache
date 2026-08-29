@@ -11,6 +11,7 @@
 import React, {
   forwardRef,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -26,18 +27,26 @@ import { url as originUrl } from "../origin";
 import { DEMO_VIDEO_MIME, DEMO_VIDEO_PATH, loadDemoVideo } from "../origin/assets";
 import type { RequestConfig } from "../state";
 import { formatBytes } from "../state";
-import type { VideoHandle } from "../types";
+import type { PanelEvent, VideoHandle } from "../types";
 import styles from "../playground.module.css";
 
 const VIDEO_URL = originUrl("/cdn/media/playground-video.mp4");
 
+/**
+ * Streaming reports progress far faster than a log can usefully be read, so
+ * `cacheProgress` gets one row per interval. Every other video event is rare
+ * enough to pass straight through.
+ */
+const PROGRESS_EVERY_MS = 250;
+
 interface Props {
   origin: PlaygroundOrigin;
   request: RequestConfig;
+  onStreamEvent(event: PanelEvent): void;
 }
 
 export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
-  { origin },
+  { origin, onStreamEvent },
   ref,
 ) {
   const assetUrl = useBaseUrl(DEMO_VIDEO_PATH);
@@ -69,6 +78,49 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
       }
     },
   });
+
+  // Feed the Events panel from the stream handle. These never reach
+  // `cache.on()`, so this subscription is the only way the panel sees a video.
+  const emitRef = useRef(onStreamEvent);
+  emitRef.current = onStreamEvent;
+  const handle = stream.handle;
+
+  useEffect(() => {
+    if (!handle) return;
+
+    const emit = (type: string, detail?: string) =>
+      emitRef.current({
+        source: "video",
+        type,
+        key: VIDEO_URL,
+        timestamp: Date.now(),
+        detail,
+      });
+
+    let lastProgressAt = 0;
+    const offs = [
+      handle.on("phaseChange", (e) => emit("phaseChange", `${e.from} → ${e.to}`)),
+      handle.on("seekStart", (e) => emit("seekStart", `${Math.round(e.timeMs)} ms`)),
+      handle.on("seekComplete", (e) =>
+        emit("seekComplete", `${Math.round(e.timeMs)} ms`),
+      ),
+      handle.on("prefetchReady", (e) =>
+        emit("prefetchReady", `${formatBytes(e.cachedBytes)} of ${formatBytes(e.totalSize)}`),
+      ),
+      handle.on("complete", (e) => emit("complete", formatBytes(e.totalSize))),
+      handle.on("error", (e) => emit("error", e.error?.message ?? "unknown")),
+      handle.on("cacheProgress", (e) => {
+        const now = Date.now();
+        if (now - lastProgressAt < PROGRESS_EVERY_MS) return;
+        lastProgressAt = now;
+        emit(
+          "cacheProgress",
+          `${formatBytes(e.cachedBytes)} of ${formatBytes(e.totalSize)}`,
+        );
+      }),
+    ];
+    return () => offs.forEach((off) => off?.());
+  }, [handle]);
 
   /**
    * The element is shared: the hook attaches MSE to it, and we keep our own

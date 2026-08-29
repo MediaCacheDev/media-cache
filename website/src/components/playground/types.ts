@@ -10,6 +10,23 @@
 import type { OriginKnobs } from "./origin";
 import type { BuildConfig, RequestConfig, StageId } from "./state";
 
+/**
+ * One row in the Events panel.
+ *
+ * Two vocabularies land here. Cache events (`cacheHit`, `downloadStarted`, …)
+ * come off `cache.on()`. Video events (`phaseChange`, `seekComplete`, …) come
+ * off the `StreamHandle` instead, because streaming has its own event set and
+ * never touches the cache emitter — subscribe to only the first and the panel
+ * sits empty through an entire video, which is how this was found.
+ */
+export interface PanelEvent {
+  source: "cache" | "video";
+  type: string;
+  key: string;
+  timestamp: number;
+  detail?: string;
+}
+
 /** What a story can do to the `<video>`, which no amount of state can express. */
 export interface VideoHandle {
   load(): Promise<void>;
