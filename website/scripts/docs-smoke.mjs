@@ -93,8 +93,12 @@ const mTabs = await page.$$eval(".mc-platform-tabs .tabs__item", (els) => els.ma
 ok("Metrics tabs include C API + RN", mTabs.includes("C API") && mTabs.includes("React Native"), mTabs.join(","));
 
 // 7. Intro page + video overview
-await page.goto(`${BASE}/`);
+// `/` is the landing page, which leads with the configurator; the intro doc
+// has its own route. Asserting on `/` here read the landing h1 and failed.
+await page.goto(`${BASE}/introduction/`);
 ok("intro page title", (await page.$eval("h1", (e) => e.textContent.trim())) === "Introduction");
+await page.goto(`${BASE}/`);
+ok("landing page is the configurator", (await page.$eval("h1", (e) => e.textContent.trim())) === "Configurator");
 await page.goto(`${BASE}/video/overview/`);
 ok(
   "video overview page",
@@ -105,7 +109,14 @@ ok(
 await page.goto(`${BASE}/?platform=react-native`);
 await page.waitForTimeout(400);
 const nav = await page.$$eval(".navbar__item", (els) => els.map((e) => e.textContent.trim()));
-ok("navbar shows RN version", nav.some((t) => /media-cache-react-native/.test(t) && /v1\.2\.0/.test(t)), nav.join(" | "));
+// Matching a literal version pinned this to whatever was current when it was
+// written, so it broke on the next bump. What matters is that the RN package
+// resolves to *a* version, not to which one.
+ok(
+  "navbar shows RN version",
+  nav.some((t) => /media-cache-react-native/.test(t) && /v?\d+\.\d+\.\d+/.test(t)),
+  nav.join(" | "),
+);
 
 // 9. Multi-select: ?platform=ios,android filters QS tabs to the checked set
 await page.goto(`${BASE}/getting-started/quick-start/?platform=ios,android`);
@@ -195,9 +206,11 @@ await page.waitForTimeout(400);
 await page.click(".mc-version-dropdown .navbar__link");
 await page.waitForTimeout(200);
 const verGroups = await page.$$eval(".mc-version-dropdown .mc-selector-group-name", (els) => els.map((e) => e.textContent.trim()));
+// Groups are named after the packages themselves, and Flutter's are
+// `media_cache` / `media_cache_video_player` — neither contains "flutter".
 ok(
   "multi flutter+ios: version menu unions packages",
-  verGroups.some((t) => /flutter/.test(t)) && verGroups.some((t) => /MediaCacheKit|CMediaCache/.test(t)),
+  verGroups.some((t) => /^media_cache/.test(t)) && verGroups.some((t) => /MediaCacheKit|CMediaCache/.test(t)),
   verGroups.join(","),
 );
 
@@ -263,8 +276,9 @@ ok("cold play leaves the video playing", coldState.paused === false, JSON.string
 ok("the demo video is muted", coldState.muted === true);
 ok("cold play reached the server", (await requestCount()) > 0);
 
-// Video streaming never raises cache events, so the Events panel is only
-// populated if the stage subscribes to the stream handle as well.
+// Playback concerns — phase changes, seeks — are the stream handle's own
+// events, not cache events, so they only reach the panel if the stage
+// subscribes to the handle as well.
 await page.getByRole("button", { name: "Events" }).click();
 const streamEvents = await page.locator('[class*=eventType][data-source="video"]').count();
 ok("video stream events reach the Events panel", streamEvents > 0, `${streamEvents}`);
@@ -293,12 +307,20 @@ await page.reload({ waitUntil: "networkidle" });
 await runStory("Cold play");
 await page.getByRole("button", { name: "Metrics" }).click();
 const videoGrid = ((await page.locator("[class*=metricGrid]").textContent()) ?? "").replace(/\s+/g, " ");
-const downloaded = /Downloaded\s+([\d.]+)\s*(B|KB|MB)/i.exec(videoGrid);
+// Label and value are adjacent nodes with no whitespace between them, so the
+// flattened text reads "Downloaded32.0 KB".
+const downloaded = /Downloaded\s*([\d.]+)\s*(B|KB|MB)/i.exec(videoGrid);
 ok("a streamed video moves the byte counters", downloaded !== null && Number(downloaded[1]) > 0, videoGrid.slice(0, 90));
 
 await page.getByRole("button", { name: "Events" }).click();
-const evText = ((await page.locator("[class*=eventList], ol, ul").first().textContent()) ?? "");
-ok("a streamed video raises cache events", /cacheMiss|downloadCompleted|mediaRequested/.test(evText), evText.slice(0, 90).replace(/\s+/g, " "));
+// Scope to the panel's own event rows. A bare `ul` matches the navbar's
+// platform dropdown first, which is always populated and so always passes.
+const cacheEvents = await page.locator('[class*=eventType][data-source="cache"]').allTextContents();
+ok(
+  "a streamed video raises cache events",
+  cacheEvents.some((t) => /cacheMiss|cacheHit|downloadCompleted|mediaRequested/.test(t)),
+  cacheEvents.slice(0, 8).join(","),
+);
 
 ok("playground raised no console errors", pgErrors.length === 0, pgErrors.slice(0, 2).join(" | "));
 
