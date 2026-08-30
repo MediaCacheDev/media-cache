@@ -1743,7 +1743,12 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   function getEntrySync(key: string): import("./types.js").CacheEntry | null {
-    return metadata.get(key);
+    const entry = metadata.get(key);
+    // A streamed parent keeps its bytes in the packed chunk table rather than
+    // on the row, so the raw row reports a fully cached video as 0 B. Matches
+    // what `list()` reports — the two must not disagree about the same entry.
+    if (entry?.chunks) return metadata.aggregateParent(key) ?? entry;
+    return entry;
   }
 
   const RANGEMAP_SUFFIX = ":rangemap";

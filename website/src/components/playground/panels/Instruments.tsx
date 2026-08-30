@@ -123,9 +123,10 @@ function Events({ events, onClear }: { events: PanelEvent[]; onClear(): void }) 
   if (events.length === 0) {
     return (
       <Empty>
-        Nothing yet. Cache events land here as they fire, alongside the video
-        stream's own events — which are a separate set, delivered on the stream
-        handle rather than through <code>cache.on()</code>.
+        Nothing yet. Cache events land here as they fire — for video too, which
+        raises the same <code>cache.on()</code> events as anything else.
+        Alongside them sit the stream handle's own events (phase changes,
+        seeks), which are playback concerns the cache has no opinion about.
       </Empty>
     );
   }
@@ -204,11 +205,11 @@ function Metrics() {
         ))}
       </dl>
       <p className={styles.footnote}>
-        These count whole-resource requests — images and JSON here. Video
-        streaming keeps its own books: its bytes move through the range store
-        without raising the cache events these counters are built from, so a
-        video-only session leaves every number at zero. The server request log
-        is the honest total.
+        Video counts here too. A streaming session is one request — so the hit
+        rate means the same thing for a video as for an image, rather than one
+        video's dozens of range fetches drowning out everything else — while
+        each range it pulls is counted as its own download, so the byte totals
+        move as playback proceeds.
       </p>
     </>
   );
@@ -228,10 +229,9 @@ function Storage({ storageLabel }: { storageLabel: StorageId }) {
       />
       {rows.length === 0 ? (
         <Empty>
-          Nothing stored yet — or a video is, and this cannot see it. A
-          streaming session does not announce itself to the reactive store, so
-          its entry only appears here after the cache is rebuilt and rehydrates
-          from disk. Press Apply and watch it turn up.
+          Nothing stored yet. Fetch an image, load the JSON, or play the video —
+          a streamed video shows up here too, sized by how much of it is
+          actually on disk, which grows as it buffers.
         </Empty>
       ) : (
         <ol className={styles.logList}>

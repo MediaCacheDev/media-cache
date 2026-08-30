@@ -284,6 +284,22 @@ const metricGrid = ((await page.locator("[class*=metricGrid]").textContent()) ??
 const savedPct = /Bandwidth saved.*?\((\d+)%\)/.exec(metricGrid);
 // `bandwidthSavedPercent` is a 0..1 fraction; rounding it directly showed 1%.
 ok("bandwidth saved is a percentage, not a rounded fraction", savedPct !== null && Number(savedPct[1]) > 5, metricGrid.slice(0, 90));
+
+// Video used to be invisible to the public instruments: cache.stream() handed
+// the session a throwaway emitter, so a whole video played without raising one
+// cache event or moving one counter. Prove a video-only session is now counted.
+await page.getByRole("button", { name: "Reset" }).click().catch(() => {});
+await page.reload({ waitUntil: "networkidle" });
+await runStory("Cold play");
+await page.getByRole("button", { name: "Metrics" }).click();
+const videoGrid = ((await page.locator("[class*=metricGrid]").textContent()) ?? "").replace(/\s+/g, " ");
+const downloaded = /Downloaded\s+([\d.]+)\s*(B|KB|MB)/i.exec(videoGrid);
+ok("a streamed video moves the byte counters", downloaded !== null && Number(downloaded[1]) > 0, videoGrid.slice(0, 90));
+
+await page.getByRole("button", { name: "Events" }).click();
+const evText = ((await page.locator("[class*=eventList], ol, ul").first().textContent()) ?? "");
+ok("a streamed video raises cache events", /cacheMiss|downloadCompleted|mediaRequested/.test(evText), evText.slice(0, 90).replace(/\s+/g, " "));
+
 ok("playground raised no console errors", pgErrors.length === 0, pgErrors.slice(0, 2).join(" | "));
 
 // screenshots
