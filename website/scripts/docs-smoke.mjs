@@ -2,7 +2,11 @@ import { chromium } from "@playwright/test";
 
 // Docs are the site: `routeBasePath` is "/", so guide pages hang off the root.
 // This used to carry a `/docs` prefix throughout, and every navigation 404'd.
-const BASE = "http://localhost:3777";
+//
+// Expects a *served production build*, not the dev server — `make docs-smoke`
+// builds, serves and tears one down. The port is overridable so a run cannot
+// collide with a dev server someone left on 3000.
+const BASE = process.env.DOCS_SMOKE_BASE ?? `http://localhost:${process.env.DOCS_SMOKE_PORT ?? 3777}`;
 const results = [];
 const ok = (name, cond, extra = "") =>
   results.push(`${cond ? "PASS" : "FAIL"} ${name}${extra ? " — " + extra : ""}`);

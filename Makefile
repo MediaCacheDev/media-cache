@@ -64,6 +64,7 @@
 #   make check-api            # fail if a published subpath has no documented entry
 #   make check-web-versions   # fail if the site's version map drifted from versions.env
 #   make docs                 # sync-docs + gen-api + docusaurus build
+#   make docs-smoke           # Playwright over the built site (tabs, gating, playground)
 #
 # Launch demo apps (interactive dev — installs modules, starts the test server,
 # boots the device, then builds/installs/launches the app in the foreground):
@@ -560,6 +561,42 @@ docs: $(JS_CORE_DIST)
 	@cd website && npm run sync
 	@$(MAKE) --no-print-directory gen-api
 	@cd website && npm run build
+
+# ── Docs smoke test (Playwright over a served build) ──────────
+#
+# Covers what unit tests cannot: platform-tab gating, sidebar filtering, the
+# ?platform= round trip, and the playground actually playing a video and moving
+# the cache counters.
+#
+# Runs against a production build rather than the dev server, and not only
+# because it matches what readers get: the dev server compiles routes lazily,
+# so first paint on a cold route is slower than the whole build.
+#
+# Served with python3 rather than `docusaurus serve`, which can hang before it
+# ever binds when its update notifier cannot write to ~/.config — a static
+# directory needs no framework anyway. `--directory` rather than `cd && ...`:
+# backgrounding a compound makes $! the subshell, so the trap killed the wrapper
+# and orphaned the server, leaving the port held for the next run.
+#
+# Assumes a build is present and does NOT make one: the build needs `gen-api`
+# and its toolchains, and quietly rebuilding here would hide which step failed.
+# Run `make docs docs-smoke` on a clean checkout, or in CI.
+DOCS_SMOKE_PORT ?= 3777
+
+docs-smoke: $(WEBSITE_DEPS)
+	@test -f website/build/index.html \
+	  || { echo "✗ no build to test — run 'make docs' first (or 'make docs docs-smoke')"; exit 1; }
+	@cd website && npx playwright install chromium >/dev/null 2>&1 || true
+	@python3 -m http.server $(DOCS_SMOKE_PORT) --directory website/build >/dev/null 2>&1 & \
+	  server_pid=$$!; \
+	  trap 'kill $$server_pid 2>/dev/null; pkill -f "http.server $(DOCS_SMOKE_PORT)" 2>/dev/null; true' EXIT INT TERM; \
+	  for i in $$(seq 1 30); do \
+	    curl -sf -o /dev/null http://localhost:$(DOCS_SMOKE_PORT)/ && break; \
+	    sleep 1; \
+	  done; \
+	  curl -sf -o /dev/null http://localhost:$(DOCS_SMOKE_PORT)/ \
+	    || { echo "✗ static server never bound port $(DOCS_SMOKE_PORT)"; exit 1; }; \
+	  cd website && DOCS_SMOKE_PORT=$(DOCS_SMOKE_PORT) node scripts/docs-smoke.mjs
 
 # ── Copy what both React Native packages need ────────────────
 #

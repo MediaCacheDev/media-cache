@@ -16,8 +16,23 @@ npm start            # dev server on http://localhost:3000
 npm run build        # production build into build/ (fails on broken links)
 npm run serve        # serve the production build locally
 npm run typecheck    # tsc over the theme/component code
-node scripts/docs-smoke.mjs   # Playwright smoke of tabs/gating against a served build
 ```
+
+Smoke tests (tab gating, sidebar filtering, the `?platform=` round trip, and the
+playground actually playing a video) run against a **served production build**,
+not the dev server. From the repo root:
+
+```bash
+make docs-smoke            # builds must exist already — see below
+make docs docs-smoke       # clean checkout: build the site first
+DOCS_SMOKE_PORT=4001 make docs-smoke   # if 3777 is taken
+```
+
+The target serves `build/` and tears the server down on its way out, including
+when an assertion fails. It deliberately does not build for you: the build needs
+`gen-api` and its toolchains, and rebuilding here would hide which step broke.
+To drive the script directly against something already running, point it at a
+base URL: `DOCS_SMOKE_BASE=http://localhost:3000 node scripts/docs-smoke.mjs`.
 
 ## README → docs sync
 
