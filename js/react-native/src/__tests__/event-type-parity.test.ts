@@ -31,10 +31,16 @@ describe("EVENT_TYPE_MAP — C++ canonical-enum parity", () => {
   // `CachedVideo` component `onCacheProgress` prop — the native view subscribes
   // to the SDK's type-17 event directly and re-emits it as a component event.
   // It never crosses the `MediaCache.on()` numeric bridge, so it is not part of
-  // `EventType` / `EVENT_TYPE_MAP` here (matches the documented core deviation
-  // that keeps `cacheProgress` off the JS `cache.on` bus). The Kotlin/Swift/Dart
-  // SDK enums DO include it (their `onCacheProgress` helpers subscribe by value),
-  // so their mirror tests list 18 entries — this one lists 0..16 by design.
+  // `EventType` / `EVENT_TYPE_MAP` here. The Kotlin/Swift/Dart SDK enums DO
+  // include it (their `onCacheProgress` helpers subscribe by value), so their
+  // mirror tests list 18 entries — this one lists 0..16 by design.
+  //
+  // This used to cite a matching deviation in the web core, which no longer
+  // holds: `cacheProgress` was added to the JS core's `CacheEventType`, since
+  // the config and throttling docs had promised `cache.on("cacheProgress")` all
+  // along while it silently matched nothing. RN's omission now rests only on
+  // its own reason — the component prop is the delivery route here — so if that
+  // ever stops being true, this is a gap to close rather than a parity choice.
   const expected: Array<readonly [string, number]> = [
     ["mediaRequested", 0],
     ["downloadStarted", 1],
