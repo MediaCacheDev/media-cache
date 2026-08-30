@@ -27,6 +27,15 @@ import type { CacheEvent, CacheEventListener, CacheEventType } from "./types.js"
  * On this emitter that is `downloadProgress` alone — `cacheProgress` is a
  * StreamHandle event (`StreamEventMap`), retuned in the MSE/stream layer (web)
  * and via the native `cacheProgress` gate (RN), not through `CacheEventEmitter`.
+ *
+ * That is a real constraint, not an oversight, and it has been tried the other
+ * way: `cacheProgress` was briefly added to `CacheEventType` for symmetry with
+ * the native `EventType::CacheProgress`. The cadence gate that throttles it
+ * lives in `video/stream.ts` and is fed by *handle* subscriptions, so a bus-only
+ * subscriber resolved to "emit on every write" — one buffered-range walk per
+ * range write, where a handle subscriber asking for 1 Hz paid none. Native can
+ * carry it on the bus because its gate and coalescing sit in the C++ core.
+ * Before adding a high-frequency type here, give it a gate here.
  */
 const CADENCE_TYPES: ReadonlySet<CacheEventType> = new Set<CacheEventType>([
   "downloadProgress",

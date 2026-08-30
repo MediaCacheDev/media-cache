@@ -76,7 +76,6 @@ function record(cache: MediaCache) {
     "downloadFailed",
     "cacheHit",
     "cacheMiss",
-    "cacheProgress",
   ];
   const offs = types.map((t) => cache.on(t, (e) => seen.push(e)));
   return {
@@ -236,27 +235,78 @@ describe("streamed video is visible to cache events", () => {
     await cache.destroy();
   });
 
-  it("reports cacheProgress on the cache bus, for a listener that never touched the handle", async () => {
+  /**
+   * Progress stays off the bus, and off it *for free*.
+   *
+   * The bus carries the coarse per-item lifecycle; per-write progress belongs
+   * to the handle, which is where the cadence gate lives. Routing it to the bus
+   * as well looked harmless and was not: the gate is fed by handle
+   * subscriptions, so a bus-only subscriber resolved to "emit on every write"
+   * and paid a full buffered-range walk per range — while a handle subscriber
+   * asking for 1 Hz paid none. Hybrid bridges are where that hurts.
+   *
+   * So this asserts the expensive work never happens, not merely that no event
+   * arrives: an ungated emit that nobody hears still costs the walk.
+   */
+  it("keeps streamed progress off the cache bus, and does no work for it", async () => {
     const storage = new MemoryStorageAdapter();
     const cache = createMediaCache({
       storage,
       request: rangeFetcher(makeData(FILE_SIZE)) as never,
     });
 
-    const progress: Array<{ cachedBytes: number; totalBytes: number }> = [];
-    const off = cache.on("cacheProgress", (e) =>
-      progress.push(e as unknown as { cachedBytes: number; totalBytes: number }),
+    let busProgress = 0;
+    // Not in `CacheEventType`, so a TS caller cannot write this at all. Cast to
+    // pin the runtime half: a JS caller doing it must not switch on any work.
+    const off = (cache.on as (t: string, fn: () => void) => () => void)(
+      "cacheProgress",
+      () => busProgress++,
     );
 
-    const handle = cache.stream(TEST_URL, { prefetchBytes: 64 * 1024 });
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 16 * 1024 });
     await handle.prefetched;
-    await handle.session.requestRange(0, FILE_SIZE - 1);
 
-    expect(progress.length).toBeGreaterThan(0);
-    // Cumulative, so the last one is the true total even after coalescing.
-    expect(progress[progress.length - 1].cachedBytes).toBeGreaterThan(0);
+    const session = handle.session as unknown as {
+      getBufferedRanges: () => Promise<unknown>;
+    };
+    const original = session.getBufferedRanges.bind(session);
+    let walks = 0;
+    session.getBufferedRanges = async () => {
+      walks++;
+      return original();
+    };
+
+    for (let i = 0; i < 16; i++) {
+      await handle.session.requestRange(i * 4096, (i + 1) * 4096);
+    }
+
+    expect(busProgress).toBe(0);
+    expect(walks).toBe(0);
 
     off();
+    await cache.destroy();
+  });
+
+  it("still delivers progress to a handle subscriber, at the cadence it asked for", async () => {
+    const storage = new MemoryStorageAdapter();
+    const cache = createMediaCache({
+      storage,
+      request: rangeFetcher(makeData(FILE_SIZE)) as never,
+    });
+
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 16 * 1024 });
+    let ticks = 0;
+    handle.on("cacheProgress", () => ticks++, { everyMs: 1000 });
+    await handle.prefetched;
+
+    for (let i = 0; i < 16; i++) {
+      await handle.session.requestRange(i * 4096, (i + 1) * 4096);
+    }
+
+    // 16 writes inside one 1 s window: coalesced, not one tick each.
+    expect(ticks).toBeGreaterThan(0);
+    expect(ticks).toBeLessThan(16);
+
     await cache.destroy();
   });
 

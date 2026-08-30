@@ -1924,17 +1924,21 @@ export type CacheEventType =
   | "cacheSyncOrphaned"
   | "cacheSyncCompleted"
   | "entryRevalidated"
-  | "error"
-  /**
-   * Streamed bytes grew for a key. Coalesced by `cacheProgressIntervalMs` /
-   * `cacheProgressMinBytes`, which is why the payload is cumulative rather
-   * than a delta — a consumer that misses ticks still reads the right total.
-   *
-   * Parity with the native `EventType::CacheProgress` (17). The config and the
-   * throttling docs for this landed on the JS side long before the event type
-   * did, so `cache.on("cacheProgress")` silently matched nothing.
-   */
-  | "cacheProgress";
+  | "error";
+// Deliberately absent: `cacheProgress`. Streamed progress is a StreamHandle
+// event (`StreamEventMap`), reached via `cache.stream(...).on("cacheProgress")`
+// — not a bus event on web. The bus carries the coarse per-item lifecycle, and
+// a per-write progress tick on it floods every consumer.
+//
+// It was briefly added here for symmetry with the native `EventType::
+// CacheProgress` (17), which backfired: the cadence gate in `video/stream.ts`
+// is fed by handle subscriptions, so a bus-only subscriber got no throttling at
+// all — one buffered-range walk per range write. Native can afford the bus
+// route because its gate and coalescing live in the C++ core; the web core
+// throttles per handle subscription instead, so that is where it belongs.
+//
+// `cacheProgressIntervalMs` / `cacheProgressMinBytes` still apply — they tune
+// the stream session's producer cadence, which is what they always meant.
 
 /** Base event shape. */
 export interface CacheEvent {
@@ -1972,22 +1976,6 @@ export interface CacheMissEvent extends CacheEvent {
    * miss, where nothing was there.
    */
   bytesFromCache?: number;
-}
-
-/**
- * Cache-level streaming progress. The stream-handle event of the same name
- * ({@link StreamCacheProgressEvent}) is per-session and carries the merged
- * range array for drawing a buffer bar; this one is the cache-wide signal, so
- * a listener that never touched the streaming API still sees a video fill.
- */
-export interface CacheProgressEvent extends CacheEvent {
-  type: "cacheProgress";
-  /** Bytes cached so far for this key, across every range. Cumulative. */
-  cachedBytes: number;
-  /** Total resource size, or 0 while it is still unknown. */
-  totalBytes: number;
-  /** `cachedBytes / totalBytes`, or null while the total is unknown. */
-  percent: number | null;
 }
 
 /** Download completed event — carries size + latency for metrics. */

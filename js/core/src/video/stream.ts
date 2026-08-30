@@ -218,14 +218,19 @@ export function createStream(
   let warmLastCacheProgressEmitMs = 0;
   /**
    * Progress is expensive to compute (a walk of the buffered ranges), so it is
-   * produced on demand only. Demand now comes from either surface: a handle
-   * subscriber, or anyone who did `cache.on("cacheProgress")`.
+   * produced on demand only — and demand means a *handle* subscriber.
+   *
+   * `cacheProgress` is deliberately not on the cache bus here (see
+   * `event-emitter.ts`): the bus carries the coarse, per-item lifecycle, and a
+   * per-write progress tick on it would flood every consumer — worst across the
+   * RN/Capacitor/Flutter bridges. It briefly did count bus listeners as demand,
+   * which is how a `cache.on("cacheProgress")` subscriber ended up unthrottled:
+   * the cadence gate below is fed by handle subscriptions, so a bus-only
+   * listener resolved to "emit on every write" and paid a full buffered-range
+   * walk each time — 24 walks where a throttled handle subscriber paid none.
    */
   function wantsProgress(): boolean {
-    return (
-      (listeners.get("cacheProgress")?.size ?? 0) > 0 ||
-      emitter.hasListenersFor("cacheProgress", key)
-    );
+    return (listeners.get("cacheProgress")?.size ?? 0) > 0;
   }
 
   async function emitProgress(): Promise<void> {
@@ -252,24 +257,6 @@ export function createStream(
       totalSize: total,
       percent,
       ranges: payloadRanges,
-    });
-    emitCacheLevelProgress(cachedBytes, total);
-  }
-
-  /**
-   * The same progress, on the cache bus, for a listener that never touched the
-   * streaming API. Cumulative rather than a delta precisely because this is
-   * coalesced — a consumer that misses ticks still reads the right total.
-   */
-  function emitCacheLevelProgress(cachedBytes: number, total: number): void {
-    emitter.emit({
-      type: "cacheProgress",
-      timestamp: Date.now(),
-      key,
-      url: logicalUrl,
-      cachedBytes,
-      totalBytes: total,
-      percent: total > 0 ? cachedBytes / total : null,
     });
   }
 
@@ -378,7 +365,6 @@ export function createStream(
     if (wanted && !vsCacheProgressUnsub) {
       vsCacheProgressUnsub = attachedSession!.on("cacheProgress", (e) => {
         emit("cacheProgress", e);
-        emitCacheLevelProgress(e.cachedBytes, e.totalSize);
       });
     } else if (!wanted && vsCacheProgressUnsub) {
       vsCacheProgressUnsub();
@@ -408,15 +394,7 @@ export function createStream(
         video.removeEventListener(domType, handler as EventListener),
       );
     };
-    wire("timeupdate", () => {
-      emitTime("timeupdate");
-      // The forwarder is demand-driven, and the emitter has no way to announce
-      // a new subscriber. Re-checking on the transport tick the element already
-      // fires (~4 Hz, two map lookups) means a `cache.on("cacheProgress")`
-      // registered after playback started still starts receiving, rather than
-      // silently never working.
-      syncCacheProgressForwarder();
-    });
+    wire("timeupdate", () => emitTime("timeupdate"));
     wire("playing", () => emitTime("playing"));
     wire("pause", () => emitTime("pause"));
     wire("ended", () => emitTime("ended"));

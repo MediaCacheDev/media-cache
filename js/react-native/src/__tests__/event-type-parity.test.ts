@@ -35,12 +35,12 @@ describe("EVENT_TYPE_MAP — C++ canonical-enum parity", () => {
   // include it (their `onCacheProgress` helpers subscribe by value), so their
   // mirror tests list 18 entries — this one lists 0..16 by design.
   //
-  // This used to cite a matching deviation in the web core, which no longer
-  // holds: `cacheProgress` was added to the JS core's `CacheEventType`, since
-  // the config and throttling docs had promised `cache.on("cacheProgress")` all
-  // along while it silently matched nothing. RN's omission now rests only on
-  // its own reason — the component prop is the delivery route here — so if that
-  // ever stops being true, this is a gap to close rather than a parity choice.
+  // The web core deviates the same way and for the same reason: `cacheProgress`
+  // is a StreamHandle event there, not a `CacheEventType`. It was briefly made
+  // one and reverted — the cadence gate lives in the stream layer, so a bus
+  // subscriber got no throttling at all. High-frequency progress belongs on the
+  // surface that can throttle it, which is the handle on web and the component
+  // prop here. Native keeps it on the bus because the C++ core gates it.
   const expected: Array<readonly [string, number]> = [
     ["mediaRequested", 0],
     ["downloadStarted", 1],
