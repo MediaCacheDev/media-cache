@@ -556,7 +556,12 @@ export function createStreamingSession(
 
     const rangeMap = await rangeStore.getRangeMap(key);
     if (!rangeMap.contains(moovStart, moovEnd)) {
-      const moovResult = await fetchRangeResolved(moovStart, moovEnd);
+      // Tracked like every other fetch: this is the moov-last path (a
+      // non-faststart file, or an eager moov fetch that failed during probe),
+      // and the moov can be megabytes. Untracked, those bytes never reached
+      // `totalBytesDownloaded` — so the videos that cost the most to start
+      // were the ones metrics under-reported.
+      const moovResult = await fetchRangeTracked(moovStart, moovEnd);
 
       await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
       onChunkReceived?.(moovBox.offset, moovResult.data);

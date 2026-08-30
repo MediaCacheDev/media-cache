@@ -259,4 +259,32 @@ describe("streamed video is visible to cache events", () => {
     off();
     await cache.destroy();
   });
+
+  /**
+   * Every network fetch in the streaming path must go through
+   * `fetchRangeTracked`, which is what raises `downloadStarted`/`Completed`.
+   *
+   * Behavioural coverage cannot reach all of them: `ensureMoov()` only fetches
+   * for a moov-last file whose eager probe fetch was skipped or failed, which
+   * needs a real MP4 box layout rather than the synthetic bytes here. It was
+   * exactly that call site that was left untracked, so a non-faststart video —
+   * the kind whose moov costs the most to fetch — under-reported its bytes.
+   *
+   * So assert the invariant on the source instead: the only caller of the
+   * untracked `fetchRangeResolved` is the tracked wrapper itself.
+   */
+  it("routes every ranged fetch through the tracked wrapper", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(
+      new URL("../streaming-cache.ts", import.meta.url),
+      "utf8",
+    );
+
+    const callSites = [...src.matchAll(/\bfetchRangeResolved\(/g)].length;
+    const declaration = [...src.matchAll(/async function fetchRangeResolved\(/g)].length;
+    expect(declaration).toBe(1);
+    // One call, inside fetchRangeTracked. Anything else is an untracked fetch:
+    // wrap it, or explain here why its bytes should not be counted.
+    expect(callSites - declaration).toBe(1);
+  });
 });
