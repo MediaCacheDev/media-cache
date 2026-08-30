@@ -10,8 +10,9 @@
  *   • one session = one `mediaRequested` and one `cacheHit` *or* `cacheMiss`,
  *     so `hitRate` still means "of N media items, how many came from cache"
  *     and a video cannot swamp it with fifty range "requests";
- *   • one *range* = one `downloadStarted`/`downloadCompleted` pair, so bytes
- *     and the queue view stay accurate as playback proceeds;
+ *   • one *logical fetch* = one `downloadStarted`/`downloadCompleted` pair —
+ *     the probe, a moov fetch, or a whole window fill however many gaps it
+ *     spans — matching what the C++ core reports for the same playback;
  *   • partial coverage is a miss that still credits the cached bytes.
  */
 
@@ -74,6 +75,7 @@ function record(cache: MediaCache) {
     "downloadStarted",
     "downloadCompleted",
     "downloadFailed",
+    "downloadCancelled",
     "cacheHit",
     "cacheMiss",
   ];
@@ -311,8 +313,9 @@ describe("streamed video is visible to cache events", () => {
   });
 
   /**
-   * Every network fetch in the streaming path must go through
-   * `fetchRangeTracked`, which is what raises `downloadStarted`/`Completed`.
+   * Every network fetch in the streaming path must go through a wrapper that
+   * raises the download lifecycle — `fetchRangeTracked` for a one-shot fetch
+   * (probe, moov), `fetchGapsAggregated` for a window fill.
    *
    * Behavioural coverage cannot reach all of them: `ensureMoov()` only fetches
    * for a moov-last file whose eager probe fetch was skipped or failed, which
@@ -320,21 +323,105 @@ describe("streamed video is visible to cache events", () => {
    * exactly that call site that was left untracked, so a non-faststart video —
    * the kind whose moov costs the most to fetch — under-reported its bytes.
    *
-   * So assert the invariant on the source instead: the only caller of the
-   * untracked `fetchRangeResolved` is the tracked wrapper itself.
+   * So assert the invariant on the source: the untracked `fetchRangeResolved`
+   * is called only by wrappers, and every wrapper actually emits.
    */
-  it("routes every ranged fetch through the tracked wrapper", async () => {
+  /**
+   * How a window is fragmented is an artefact of what was cached before, not
+   * something a consumer should have to see. The C++ core reports a whole fill
+   * as one download (`downloadMissing` fans out internally and calls back
+   * once); JS used to emit a pair per gap, so identical playback produced N
+   * downloads on web and 1 on native.
+   *
+   * The fetcher call count is what makes this a real assertion: it proves the
+   * window genuinely spanned several gaps, so a single pair is aggregation and
+   * not a one-gap window trivially satisfying the count.
+   */
+  it("counts a fragmented window fill as one download, not one per gap", async () => {
+    const storage = new MemoryStorageAdapter();
+    const fetcher = rangeFetcher(makeData(FILE_SIZE));
+    const cache = createMediaCache({ storage, request: fetcher as never });
+
+    const handle = cache.stream(TEST_URL, { prefetchBytes: 4096 });
+    await handle.prefetched;
+
+    // Well past the probe window, which has already cached the head — inside
+    // it there would be nothing missing and so nothing to aggregate.
+    const BASE = 100_000;
+    // Two disjoint stripes, so the window below has holes between them.
+    await handle.session.requestRange(BASE, BASE + 4096);
+    await handle.session.requestRange(BASE + 20_000, BASE + 24_096);
+
+    const events = record(cache);
+    const callsBefore = fetcher.mock.calls.length;
+    await handle.session.requestRange(BASE, BASE + 30_000);
+    const gapFetches = fetcher.mock.calls.length - callsBefore;
+
+    expect(gapFetches).toBeGreaterThan(1);
+    expect(events.of("downloadStarted")).toHaveLength(1);
+    expect(events.of("downloadCompleted")).toHaveLength(1);
+
+    // Bytes are summed across the gaps, so the regrouping is invisible to
+    // `totalBytesDownloaded`.
+    const completed = events.of("downloadCompleted")[0] as unknown as { size: number };
+    expect(completed.size).toBeGreaterThan(4096);
+
+    events.stop();
+    await cache.destroy();
+  });
+
+  it("still terminates the download it announced when the fill is aborted", async () => {
+    const storage = new MemoryStorageAdapter();
+    const abort = new AbortController();
+    const cache = createMediaCache({
+      storage,
+      request: rangeFetcher(makeData(FILE_SIZE)) as never,
+    });
+
+    const handle = cache.stream(TEST_URL, {
+      prefetchBytes: 4096,
+      signal: abort.signal,
+    });
+    await handle.prefetched;
+
+    const events = record(cache);
+    abort.abort();
+    await handle.session.requestRange(8 * 4096, 12 * 4096);
+
+    // One aggregate pair means the abort check sits *inside* the pair, so
+    // without a terminal event the reactive store would show this key as
+    // downloading for good.
+    expect(events.of("downloadStarted")).toHaveLength(1);
+    expect(events.seen.filter((e) => e.type === "downloadCancelled")).toHaveLength(1);
+
+    events.stop();
+    await cache.destroy();
+  });
+
+  it("routes every ranged fetch through a wrapper that emits", async () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync(
       new URL("../streaming-cache.ts", import.meta.url),
       "utf8",
     );
 
-    const callSites = [...src.matchAll(/\bfetchRangeResolved\(/g)].length;
     const declaration = [...src.matchAll(/async function fetchRangeResolved\(/g)].length;
     expect(declaration).toBe(1);
-    // One call, inside fetchRangeTracked. Anything else is an untracked fetch:
-    // wrap it, or explain here why its bytes should not be counted.
-    expect(callSites - declaration).toBe(1);
+
+    const WRAPPERS = ["fetchRangeTracked", "fetchGapsAggregated"] as const;
+    // One call per wrapper, and nothing else. A new call site here is an
+    // untracked fetch: wrap it, or add it with a reason its bytes don't count.
+    const callSites = [...src.matchAll(/\bfetchRangeResolved\(/g)].length - declaration;
+    expect(callSites).toBe(WRAPPERS.length);
+
+    // …and a "wrapper" that doesn't emit would satisfy the count while
+    // tracking nothing.
+    for (const name of WRAPPERS) {
+      const from = src.indexOf(`async function ${name}(`);
+      expect(from).toBeGreaterThan(-1);
+      const next = src.indexOf("\n  async function ", from + 1);
+      const body = src.slice(from, next === -1 ? src.length : next);
+      expect(body).toContain('type: "downloadStarted"');
+    }
   });
 });

@@ -346,9 +346,10 @@ export function createStreamingSession(
    * A streaming session is one request for one media item, so it emits one
    * `mediaRequested` and exactly one `cacheHit` or `cacheMiss` — which keeps
    * `totalRequests` and `hitRate` meaning the same thing they mean for an
-   * image. Per-*range* downloads are counted separately, by
-   * {@link fetchRangeTracked}, so bytes stay accurate without a single video
-   * contributing fifty "requests" and swamping the hit rate.
+   * image. Downloads are counted separately, per logical fetch, by
+   * {@link fetchRangeTracked} and {@link fetchGapsAggregated}, so bytes stay
+   * accurate without a single video contributing fifty "requests" and swamping
+   * the hit rate.
    *
    * Partial coverage is a **miss**: the session still has to reach the
    * network. The bytes already on disk ride along on the event so they are
@@ -398,10 +399,10 @@ export function createStreamingSession(
   }
 
   /**
-   * {@link fetchRangeResolved} plus the cache-level download lifecycle. Every
-   * range a session pulls is a download in its own right, so the byte counters
-   * and the queue view stay accurate as playback proceeds rather than only
-   * settling if and when the whole file happens to finish.
+   * {@link fetchRangeResolved} plus the cache-level download lifecycle, for a
+   * fetch that *is* one logical operation on its own: the probe, or a moov
+   * fetch. A window fill is not one of these — see
+   * {@link fetchGapsAggregated}.
    */
   async function fetchRangeTracked(
     start: number,
@@ -424,6 +425,62 @@ export function createStreamingSession(
       emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
       throw err;
     }
+  }
+
+  /**
+   * One window fill = one download, however many gaps it turns out to span.
+   *
+   * `requestRange` is asked for a window, and how that window happens to be
+   * fragmented is an artefact of what was cached before — not something a
+   * consumer should see. The C++ core already reports it that way:
+   * `downloadMissing` fans out to one sub-request per gap internally, sums the
+   * bytes, and calls back once. Emitting a pair per gap here meant the same
+   * playback produced N downloads on web and 1 on native, so
+   * `completedDownloads` could not be compared across cores — and it matched
+   * neither core's own `get()` path, which emits one pair per call no matter
+   * how many gaps it fills.
+   *
+   * It is also the cheaper shape where it counts. `state-store.ts` subscribes
+   * to these unconditionally (`ALWAYS_ON_EVENTS`), and on RN/Capacitor each one
+   * crosses the bridge, so a fragmented video was paying per gap for both.
+   *
+   * Bytes are summed, so `totalBytesDownloaded` is unchanged by the regrouping.
+   */
+  async function fetchGapsAggregated(
+    gaps: ReadonlyArray<{ start: number; end: number }>,
+    onGap: (result: RangeFetchResult) => Promise<void>,
+  ): Promise<void> {
+    if (gaps.length === 0) return;
+    const startedAt = Date.now();
+    emitter.emit({ type: "downloadStarted", timestamp: startedAt, key, url });
+    let bytes = 0;
+    try {
+      for (const gap of gaps) {
+        if (controller.signal.aborted) {
+          // A `downloadStarted` with no terminal event leaves the reactive
+          // store showing this key as "downloading" for good — it keys status
+          // off exactly these events, and nothing else will arrive to correct
+          // it. Per-gap tracking hid this by completing each pair before the
+          // abort check.
+          emitter.emit({ type: "downloadCancelled", timestamp: Date.now(), key, url });
+          return;
+        }
+        const result = await fetchRangeResolved(gap.start, gap.end);
+        bytes += result.data.byteLength;
+        await onGap(result);
+      }
+    } catch (err) {
+      emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+      throw err;
+    }
+    emitter.emit({
+      type: "downloadCompleted",
+      timestamp: Date.now(),
+      key,
+      url,
+      size: bytes,
+      latencyMs: Date.now() - startedAt,
+    });
   }
 
   async function probe(): Promise<void> {
@@ -714,13 +771,11 @@ export function createStreamingSession(
     // Each gap fetch already retries internally per `retryOptions` (transient
     // HTTP + transport/reconnect). A gap that still fails after its retry
     // budget throws and propagates — the caller decides how to surface it.
-    for (const gap of missing) {
-      if (controller.signal.aborted) return;
-      const result = await fetchRangeTracked(gap.start, gap.end);
+    await fetchGapsAggregated(missing, async (result) => {
       await rangeStore.writeRange(key, result.start, result.data);
       onChunkReceived?.(result.start, result.data);
       onRangeWritten?.(key, result.start, result.start + result.data.byteLength);
-    }
+    });
   }
 
   async function getBufferedRanges(): Promise<ByteRange[]> {
