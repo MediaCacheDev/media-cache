@@ -458,6 +458,10 @@ function writeLandingPage(results) {
     })
     .join("\n");
 
+  // The admonition below puts its title in brackets. MDX v3 parses admonitions
+  // as remark directives, and the Docusaurus v2 form (`:::note Some title`) is
+  // not one it recognises — it renders as literal text, colons and all, which
+  // is how this page shipped its note.
   const page = `---
 title: API reference
 description: Generated API reference for every published media-cache package.
@@ -474,7 +478,7 @@ pages track the latest release — for how things fit together, start with the
 | ------- | -------- | ------- |
 ${body}
 
-:::note Two rendering styles
+:::note[Two rendering styles]
 The TypeScript and C references are rendered as site pages, so they are themed
 and searchable from the box above. The Swift, Kotlin and Dart references are the
 native output of DocC, Dokka and dartdoc — they open in their own look, which is

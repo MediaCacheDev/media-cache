@@ -109,6 +109,22 @@ ok(
   /Video & Streaming Overview/.test(await page.$eval("h1", (e) => e.textContent.trim())),
 );
 
+// 7b. Admonitions on the generated API page actually render.
+//
+// MDX v3 parses admonitions as remark directives, so a title has to go in
+// brackets — `:::note[Title]`. The Docusaurus v2 form, `:::note Title`, is not
+// a directive it recognises and renders as literal text, which is how this page
+// shipped its note as visible colons. Nothing failed the build, so only looking
+// at the page catches it. Asserting the absence of a raw `:::` as well as the
+// presence of the box catches the same mistake in any other directive here.
+await page.goto(`${BASE}/api/`);
+ok(
+  "API page renders its admonition",
+  (await page.$$(".theme-admonition")).length > 0,
+);
+const apiText = await page.$eval("article", (e) => e.textContent);
+ok("API page has no raw ::: markers", !apiText.includes(":::"), apiText.match(/:::.{0,40}/)?.[0] ?? "");
+
 // 8. Version dropdown resolves for a hybrid platform
 await page.goto(`${BASE}/?platform=react-native`);
 await page.waitForTimeout(400);
