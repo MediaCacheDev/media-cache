@@ -89,9 +89,18 @@ void StreamingSession::downloadTracked(int64_t start, int64_t end, DownloadPrior
             done.key = key;
             done.type = res.success ? EventType::DownloadCompleted : EventType::DownloadFailed;
             done.sizeBytes = res.bytesDownloaded;
-            done.latencyMs = std::chrono::duration<double, std::milli>(
-                                 std::chrono::steady_clock::now() - startedAt)
-                                 .count();
+            // Per-request, averaged over the gaps this fill fanned out to.
+            // The wall time of the whole fill is the wrong number for a latency
+            // metric: it grows with how fragmented the file happened to be, and
+            // with queue waiting when the gaps run behind other downloads.
+            // Falls back to the span when no sub-request reported (a fill that
+            // failed before issuing one), so the sample is never silently 0 —
+            // which would count toward the average while contributing nothing.
+            done.latencyMs = res.latencyMs > 0
+                                 ? res.latencyMs
+                                 : std::chrono::duration<double, std::milli>(
+                                       std::chrono::steady_clock::now() - startedAt)
+                                       .count();
             if (!res.success) done.reason = res.errorMessage;
             events->emit(done);
             if (then) then(res);

@@ -786,9 +786,16 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
             }
         };
 
+    // Timed around this one attempt, so a retry's backoff sleep never lands in
+    // a latency figure — the retry loop calls this again and the last attempt
+    // is what `finish` reports.
+    const auto attemptStartedAt = std::chrono::steady_clock::now();
     http_->executeStreaming(httpReq, guarded("chunk-callback", onChunk),
                             guarded("complete-callback", onComplete),
                             guarded("headers-callback", onHeaders));
+    finalResult.latencyMs = std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - attemptStartedAt)
+                                .count();
 
     // A callback that threw did not finish what it was doing, and the likeliest
     // thing it was doing is putting a chunk in the store. Reporting success here
@@ -1028,6 +1035,13 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
     auto lastError = std::make_shared<std::string>();
     auto lastStatus = std::make_shared<std::atomic<int>>(0);
     auto errorMtx = std::make_shared<std::mutex>();
+    // Latency is averaged over the sub-requests rather than measured across the
+    // whole fill. The fill is one download by design, but its gaps are fetched
+    // as separate requests — reporting the span would make `avgNetworkLatencyMs`
+    // grow with how fragmented a video happened to be. Microseconds so the
+    // accumulator can stay a lock-free integer.
+    auto latencyUsSum = std::make_shared<std::atomic<int64_t>>(0);
+    auto latencySamples = std::make_shared<std::atomic<int>>(0);
 
     for (const auto& range : missing) {
         DownloadRequest req;
@@ -1041,6 +1055,10 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
 
         auto subComplete = [=](const DownloadResult& sub) {
             totalBytes->fetch_add(sub.bytesDownloaded);
+            if (sub.latencyMs > 0) {
+                latencyUsSum->fetch_add(static_cast<int64_t>(sub.latencyMs * 1000.0));
+                latencySamples->fetch_add(1);
+            }
             // Surface the resource's full size (parsed from Content-Range on a
             // 206) up to the aggregate result so callers that probe a head can
             // learn the total without a separate HEAD request.
@@ -1062,6 +1080,11 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
                     result.bytesDownloaded = totalBytes->load();
                     result.totalSize = resourceSize->load();
                     result.httpStatus = lastStatus->load();
+                    const int samples = latencySamples->load();
+                    if (samples > 0) {
+                        result.latencyMs =
+                            (static_cast<double>(latencyUsSum->load()) / 1000.0) / samples;
+                    }
                     if (!result.success) {
                         std::lock_guard<std::mutex> lk(*errorMtx);
                         result.errorMessage = *lastError;

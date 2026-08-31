@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <chrono>
+#include <thread>
 
 // `findHeader` / `getHeader` / `hasHeader` live in `platform_http_common.cpp`
 // so they're available even when this mock TU is excluded from the build
@@ -29,6 +31,11 @@ void MockPlatformHttp::setStreamFailure(const std::string& url, size_t bytesBefo
                                         std::string error) {
     std::lock_guard<std::mutex> lock(mockMutex_);
     streamFailures_[url] = StreamFailure{bytesBeforeFailure, std::move(error)};
+}
+
+void MockPlatformHttp::setRequestDelay(const std::string& url, int ms) {
+    std::lock_guard<std::mutex> lock(mockMutex_);
+    requestDelaysMs_[url] = ms;
 }
 
 static bool parseRangeHeader(const std::string& rangeValue,
@@ -63,11 +70,17 @@ static bool parseRangeHeader(const std::string& rangeValue,
 }
 
 HttpResponse MockPlatformHttp::execute(const HttpRequest& request) {
+    int delayMs = 0;
     {
         std::lock_guard<std::mutex> lock(mockMutex_);
         requestCounts_[request.url]++;
         requestHeaders_[request.url].push_back(request.headers);
+        auto it = requestDelaysMs_.find(request.url);
+        if (it != requestDelaysMs_.end()) delayMs = it->second;
     }
+    // Outside the lock: a delay is meant to slow one request down, not to
+    // serialise every request in the mock behind it.
+    if (delayMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
 
     std::function<HttpResponse(const HttpRequest&)> responder;
     {

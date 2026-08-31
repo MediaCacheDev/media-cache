@@ -77,6 +77,20 @@ struct DownloadResult {
     std::string errorMessage;
     std::unordered_map<std::string, std::string> responseHeaders;
 
+    /// Wall time of the HTTP request that produced this outcome, in ms.
+    ///
+    /// One attempt, not the whole retry sequence: each attempt is timed
+    /// separately and this reports the last one, so backoff sleeps do not land
+    /// in a latency figure. For the aggregate result of `downloadMissing` it is
+    /// the *mean* over the sub-requests it fanned out to — a window fill is one
+    /// download, but its latency should still read as a per-request number
+    /// rather than the wall time of the whole fill.
+    ///
+    /// Feeds `CacheEvent::latencyMs` → `avgNetworkLatencyMs`. Before this
+    /// existed, every DownloadCompleted from the `get()` path carried the
+    /// default 0 while still counting, quietly dragging the average to zero.
+    double latencyMs = 0;
+
     /// The response headers were fine (2xx) and the body died partway through.
     /// `httpStatus` still reports the status the server sent, so callers that
     /// key on 304 / 403 keep working, but the download failed and retries

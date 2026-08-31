@@ -12,8 +12,10 @@
 //   - one session = one MediaRequested and one CacheHit *or* CacheMiss, so
 //     hitRate keeps meaning "of N media items, how many came from cache" and a
 //     video cannot swamp it with dozens of range "requests";
-//   - a range fetch = one DownloadStarted/DownloadCompleted pair, so bytes and
-//     activeDownloads stay accurate as playback proceeds;
+//   - one window fill = one DownloadStarted/DownloadCompleted pair however many
+//     gaps it spans, carrying the summed bytes and the *mean* per-request
+//     latency, so bytes and activeDownloads stay accurate as playback proceeds
+//     without latency growing with fragmentation;
 //   - partial coverage is a miss carrying bytesFromCache, so bandwidthSaved
 //     still credits what a half-watched video genuinely saved.
 
@@ -212,6 +214,66 @@ TEST_F(StreamingEventsTest, CachedWindowEmitsNoDownloadAndLeavesActiveBalanced) 
     EXPECT_EQ(rec.of(EventType::DownloadStarted).size(), 0u);
     EXPECT_EQ(rec.of(EventType::DownloadCompleted).size(), 0u);
     EXPECT_EQ(cache->getMetrics().activeDownloads, 0);
+}
+
+// ── avgNetworkLatencyMs has to mean per-request latency ───────────────────
+//
+// Two ways it stopped meaning that:
+//
+//   1. StrategyEngine emitted DownloadCompleted without setting latencyMs at
+//      all, so every ordinary get() contributed the default 0 while still
+//      counting — enough plain traffic and the average reads as zero.
+//   2. A streamed window fill reported the wall time of the whole fill. One
+//      fill is deliberately one download, but its gaps are separate requests,
+//      so the figure grew with how fragmented the file happened to be and with
+//      time spent queued behind other downloads — neither of which is latency.
+
+TEST_F(StreamingEventsTest, PlainGetReportsItsRequestLatency) {
+    mockHttp->setRequestDelay(kUrl, 40);
+    auto cache = makeCache();
+
+    cache->get(kUrl);
+    settle(1200);
+
+    const auto metrics = cache->getMetrics();
+    ASSERT_EQ(metrics.completedDownloads, 1);
+    // The point is that it is reported at all — 0 was the bug.
+    EXPECT_GT(metrics.avgNetworkLatencyMs, 20.0);
+}
+
+TEST_F(StreamingEventsTest, FragmentedFillReportsPerRequestLatencyNotItsSpan) {
+    constexpr int kDelayMs = 30;
+    mockHttp->setRequestDelay(kUrl, kDelayMs);
+    auto cache = makeCache();
+
+    auto session = cache->createStreamingSession(kUrl, kUrl);
+    // Enough stripes that the span and the mean are far apart: the gaps run two
+    // at a time (maxConcurrentDownloads), so ~7 gaps span ~4 × kDelayMs while
+    // the mean stays at ~1 ×. Fewer stripes and both figures satisfy the same
+    // bound, which would make this pass whichever number was reported.
+    const int64_t base = 100 * 1024;
+    const int64_t stripe = 8192;
+    for (int i = 0; i < 7; i++) {
+        session->requestRange(base + i * stripe, base + i * stripe + 1024);
+        settle(400);
+    }
+
+    Recorder rec;
+    rec.watch(*cache, {EventType::DownloadCompleted});
+    const int requestsBefore = mockHttp->getRequestCount(kUrl);
+
+    session->requestRange(base, base + 7 * stripe);
+    settle(3000);
+
+    const int gapRequests = mockHttp->getRequestCount(kUrl) - requestsBefore;
+    ASSERT_GT(gapRequests, 5);
+    // Still one download for the whole fill.
+    ASSERT_EQ(rec.of(EventType::DownloadCompleted).size(), 1u);
+
+    const double reported = rec.of(EventType::DownloadCompleted).front().latencyMs;
+    EXPECT_GT(reported, kDelayMs * 0.5);
+    // A span-based figure would be several times this.
+    EXPECT_LT(reported, kDelayMs * 2.0);
 }
 
 }  // namespace

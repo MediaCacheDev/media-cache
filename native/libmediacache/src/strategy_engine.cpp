@@ -761,7 +761,14 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
     auto storedEntry = index_.get(key);
     req.headers = replayRequestHeaders(storedEntry.has_value() ? &*storedEntry : nullptr, opts);
 
+    // This path bypasses the DownloadManager, so it has to time its own request
+    // — otherwise its DownloadCompleted counts toward `avgNetworkLatencyMs`
+    // carrying the default 0.
+    const auto requestStartedAt = std::chrono::steady_clock::now();
     HttpResponse resp = downloads_.http().execute(req);
+    const double requestLatencyMs = std::chrono::duration<double, std::milli>(
+                                        std::chrono::steady_clock::now() - requestStartedAt)
+                                        .count();
 
     // Any non-2xx is a failure — matches the JS core, which rejects on
     // `!response.ok` (a 404/403 must not report success).
@@ -784,6 +791,7 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
         ev.type = EventType::DownloadCompleted;
         ev.key = key;
         ev.sizeBytes = static_cast<int64_t>(resp.body.size());
+        ev.latencyMs = requestLatencyMs;
         events_->emit(ev);
     }
 
@@ -1129,6 +1137,10 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         ev.type = EventType::DownloadCompleted;
         ev.key = key;
         ev.sizeBytes = dr.bytesDownloaded;
+        // Without this the event carried the default 0 while still counting
+        // toward `avgNetworkLatencyMs`, so ordinary `get()` traffic dragged the
+        // average down to nothing.
+        ev.latencyMs = dr.latencyMs;
         events_->emit(ev);
     }
     MC_DEBUG(log_, MC_LOG_EVENT_CACHE_STORED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
@@ -1426,7 +1438,8 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
 
     if (events_) {
         CacheEvent ev{}; ev.type = EventType::DownloadCompleted; ev.key = key;
-        ev.sizeBytes = dr.bytesDownloaded; events_->emit(ev);
+        ev.sizeBytes = dr.bytesDownloaded; ev.latencyMs = dr.latencyMs;
+        events_->emit(ev);
     }
 
     GetResult result;

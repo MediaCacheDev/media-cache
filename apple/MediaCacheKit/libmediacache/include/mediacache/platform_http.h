@@ -95,6 +95,11 @@ public:
     /// Affects `executeStreaming` only; `execute` still returns the whole body.
     void setStreamFailure(const std::string& url, size_t bytesBeforeFailure,
                           std::string error);
+
+    /// Makes every request for `url` take at least `ms` before answering, so a
+    /// test can tell a per-request latency apart from the span of an operation
+    /// that issued several requests. Default 0 — no sleep, no behaviour change.
+    void setRequestDelay(const std::string& url, int ms);
     HttpResponse execute(const HttpRequest& request) override;
     void executeStreaming(
         const HttpRequest& request,
@@ -116,6 +121,7 @@ private:
         std::string error;
     };
     std::unordered_map<std::string, StreamFailure> streamFailures_;
+    std::unordered_map<std::string, int> requestDelaysMs_;
     std::unordered_map<std::string, int> requestCounts_;
     std::unordered_map<std::string, std::vector<std::unordered_map<std::string, std::string>>> requestHeaders_;
 };
