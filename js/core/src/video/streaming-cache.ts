@@ -454,6 +454,13 @@ export function createStreamingSession(
     const startedAt = Date.now();
     emitter.emit({ type: "downloadStarted", timestamp: startedAt, key, url });
     let bytes = 0;
+    // Latency is the mean over the gaps, not the span of the fill. The fill is
+    // one download by design, but its gaps are separate requests, so the span
+    // would make `avgNetworkLatencyMs` grow with how fragmented the file
+    // happened to be — on native the same mistake read 135 ms for a 30 ms
+    // request. `get()` reports one request's latency, and so should this.
+    let latencySum = 0;
+    let latencySamples = 0;
     try {
       for (const gap of gaps) {
         if (controller.signal.aborted) {
@@ -465,7 +472,10 @@ export function createStreamingSession(
           emitter.emit({ type: "downloadCancelled", timestamp: Date.now(), key, url });
           return;
         }
+        const gapStartedAt = Date.now();
         const result = await fetchRangeResolved(gap.start, gap.end);
+        latencySum += Date.now() - gapStartedAt;
+        latencySamples++;
         bytes += result.data.byteLength;
         await onGap(result);
       }
@@ -479,7 +489,10 @@ export function createStreamingSession(
       key,
       url,
       size: bytes,
-      latencyMs: Date.now() - startedAt,
+      // Falls back to the span only when no gap reported, so the sample is
+      // never a silent 0 that counts toward the average while adding nothing.
+      latencyMs:
+        latencySamples > 0 ? latencySum / latencySamples : Date.now() - startedAt,
     });
   }
 
