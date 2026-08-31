@@ -1256,11 +1256,13 @@ trade-offs and [Service Worker](#service-worker) for the 3-step setup. For
 streaming options (download modes, prefetch, HLS/DASH) see
 [Web — `cache.stream()`](#web--cachestream-mse--service-worker-auto-selected).
 
-**No bundler?** An IIFE build ships in the package and is served by jsDelivr /
-unpkg — everything hangs off a `MediaCache` global:
+**No bundler?** An IIFE build ships in the package — everything hangs off a
+`MediaCache` global. Serve it from your own origin: copy
+`node_modules/media-cache/dist/media-cache.global.min.js` to wherever your
+static assets live, and point a `<script>` at that.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/media-cache/dist/media-cache.global.min.js"></script>
+<script src="/vendor/media-cache.global.min.js"></script>
 <script>
   var cache = MediaCache.createMediaCache({
     storage: new MediaCache.IndexedDBStorageAdapter({ dbName: "my-cache" }),
@@ -1272,8 +1274,9 @@ unpkg — everything hangs off a `MediaCache` global:
 </script>
 ```
 
-Pin a version with `media-cache@1` / `media-cache@1.0.0` in the URL
-(`https://unpkg.com/media-cache/dist/media-cache.global.min.js` works too).
+The unminified `media-cache.global.js` sits beside it, and both are reachable
+through the package exports as `media-cache/global` and `media-cache/global/min`
+if your setup can resolve those.
 
 ### React Native
 

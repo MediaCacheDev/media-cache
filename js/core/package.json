@@ -125,8 +125,6 @@
     "sw-register",
     "global"
   ],
-  "unpkg": "./dist/media-cache.global.min.js",
-  "jsdelivr": "./dist/media-cache.global.min.js",
   "author": {
     "name": "Daniel Kasprowicz",
     "email": "9932671+danielkpl2@users.noreply.github.com"
