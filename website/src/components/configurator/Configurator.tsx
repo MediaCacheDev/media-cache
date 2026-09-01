@@ -7924,7 +7924,10 @@ export function ConfiguratorPage() {
                 <div className="cfg-backend-pickers">
                   {targetPlatforms.includes("ios") && (
                     <div className="cfg-backend-row">
-                      <span className="cfg-backend-label">{"\uD83C\uDF4F"} iOS backend:</span>
+                      <span className="cfg-backend-label">
+                        <PlatformLogo id="ios" size={14} />
+                        iOS backend:
+                      </span>
                       <div className="cfg-pills cfg-pills-compact">
                         <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "native")}>
                           Native (C++)
@@ -7937,7 +7940,10 @@ export function ConfiguratorPage() {
                   )}
                   {targetPlatforms.includes("android") && (
                     <div className="cfg-backend-row">
-                      <span className="cfg-backend-label">{"\uD83E\uDD16"} Android backend:</span>
+                      <span className="cfg-backend-label">
+                        <PlatformLogo id="android" size={14} />
+                        Android backend:
+                      </span>
                       <div className="cfg-pills cfg-pills-compact">
                         <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "native")}>
                           Native (C++)

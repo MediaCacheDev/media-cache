@@ -1949,9 +1949,18 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-backend-label {
+  /* Holds a brand SVG rather than an emoji, so the gap replaces the literal
+     space that used to separate the two and keeps the glyph off the baseline. */
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 0.82rem;
   color: var(--text-secondary);
   min-width: 130px;
+}
+
+.cfg-backend-label svg {
+  flex-shrink: 0;
 }
 
 .cfg-pills-compact {
