@@ -33,8 +33,12 @@ const config: Config = {
     v4: true,
   },
 
-  // TODO: point at the real hosting target before deploying.
-  url: "https://media-cache.dev",
+  // The registered domain. Not cosmetic: every absolute URL is built from it
+  // — `og:image`/`twitter:image`, canonical links, and the sitemap — so a
+  // wrong value here breaks link previews and canonicalisation while the site
+  // itself still looks perfectly fine locally. Was `media-cache.dev`, which
+  // matched `organizationName` below but not the domain.
+  url: "https://mediacache.dev",
   baseUrl: "/",
 
   organizationName: "media-cache",
@@ -159,7 +163,13 @@ const config: Config = {
   ],
 
   themeConfig: {
-    image: "img/docusaurus-social-card.jpg",
+    // Becomes `og:image` + `twitter:image` on every page — the preview card
+    // Slack/Facebook/LinkedIn/iMessage render when someone shares a link.
+    // Resolved against `url` above into an absolute URL, which is what
+    // scrapers require, so `url` being wrong silently breaks every preview.
+    // Generated from the logo; replaces the stock Docusaurus card that used
+    // to brand every shared link as somebody else's project.
+    image: "img/mediacache-social-card.jpg",
     colorMode: {
       respectPrefersColorScheme: true,
     },
