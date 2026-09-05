@@ -70,8 +70,10 @@ const MAP = JSON.parse(fs.readFileSync(path.join(SITE, "docs-map.json"), "utf8")
 const CHECK = process.argv.includes("--check");
 /** Repo-relative README links (examples/rn/, scripts/foo.sh, …) resolve on
  *  GitHub but not on the site — point them at the repo tree instead.
- *  TODO: swap in the real repo URL before deploying. */
-const REPO_TREE_URL = "https://github.com/media-cache/media-cache/tree/main";
+ *  Baked into the generated `website/docs/**`, so a change here needs a
+ *  re-sync to take effect. Keep in step with `organizationName` in
+ *  `docusaurus.config.ts` and `REPO_URL` in `typedoc.base.mjs`. */
+const REPO_TREE_URL = "https://github.com/MediaCacheDev/media-cache/tree/main";
 /** …except where the site has its own copy of the file, in which case sending a
  *  reader to GitHub for a page that is in their sidebar is the wrong answer. */
 const REPO_FILE_ROUTES = {

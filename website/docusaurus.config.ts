@@ -41,7 +41,12 @@ const config: Config = {
   url: "https://mediacache.dev",
   baseUrl: "/",
 
-  organizationName: "media-cache",
+  // The GitHub owner/repo, which is also the `docusaurus deploy` push target
+  // (github.com/<organizationName>/<projectName>) — so a wrong value here fails
+  // the deploy outright rather than producing a subtly wrong site. Kept in step
+  // with `REPO_URL` in `typedoc.base.mjs` and `REPO_TREE_URL` in
+  // `website/scripts/sync-docs.mjs`, which encode the same repo separately.
+  organizationName: "MediaCacheDev",
   projectName: "media-cache",
 
   // Fail the build on any broken internal link — our migration validator.
@@ -200,7 +205,7 @@ const config: Config = {
         { type: "custom-platformDropdown", position: "right" },
         { type: "custom-versionDropdown", position: "right" },
         {
-          href: "https://github.com/media-cache/media-cache",
+          href: "https://github.com/MediaCacheDev/media-cache",
           label: "GitHub",
           position: "right",
         },
@@ -230,7 +235,7 @@ const config: Config = {
         {
           title: "More",
           items: [
-            { label: "GitHub", href: "https://github.com/media-cache/media-cache" },
+            { label: "GitHub", href: "https://github.com/MediaCacheDev/media-cache" },
           ],
         },
       ],

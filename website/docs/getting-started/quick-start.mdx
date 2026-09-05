@@ -573,7 +573,7 @@ cd ios && pod install && cd ..
 
 `media-cache` is an *optional* peer of `media-cache-react-native` and is meant
 literally: nothing reachable from the binding's native entry imports it, and
-[a test in the binding](https://github.com/media-cache/media-cache/tree/main/js/react-native/src/__tests__/native-graph.test.ts)
+[a test in the binding](https://github.com/MediaCacheDev/media-cache/tree/main/js/react-native/src/__tests__/native-graph.test.ts)
 walks the module graph the way Metro does to keep it that way. The web entry is
 the exception, deliberately â€” reaching it means a web bundler already chose the
 `"browser"` field, where the core is present by definition.
@@ -602,7 +602,7 @@ context, so `media-cache/react-native` still works and mixing the two is safe â€
 the subpath only narrows what your bundle has to carry. `usePlayerAdapter` is
 the one hook absent from it, because it takes a `MediaCache` and is therefore
 the JS engine's; import it from `media-cache/react-native`.
-[`make check-entry-graphs`](https://github.com/media-cache/media-cache/tree/main/scripts/check_entry_graphs.mjs) walks the built
+[`make check-entry-graphs`](https://github.com/MediaCacheDev/media-cache/tree/main/scripts/check_entry_graphs.mjs) walks the built
 bundle and fails if anything ever reconnects the two.
 
 Both paths resolve on any Metro version without setting
@@ -611,7 +611,7 @@ resolvers follow, so nothing needs enabling in `metro.config.js`.
 
 Same-named components on both sides means app code moves between engines
 unchanged. The props are asserted mutually assignable by
-[a conformance test](https://github.com/media-cache/media-cache/tree/main/js/react-native/src/__tests__/video-props-conformance.test.ts),
+[a conformance test](https://github.com/MediaCacheDev/media-cache/tree/main/js/react-native/src/__tests__/video-props-conformance.test.ts),
 with two documented exceptions: `options` takes each engine's own request bag,
 and `cache` is web-only.
 

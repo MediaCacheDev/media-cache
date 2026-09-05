@@ -277,7 +277,7 @@ back to plaintext filesystem — important for an encrypted store).
 SQLite is **not bundled** in the cache core — keeping the shipped library slim
 (no ~1 MB/arch amalgamation, no SQLite in your binary unless you ask for it). The
 `"sqlite"` backend is instead provided as a **complete, copy-paste example** at
-[`tester-plugins/sqlite_adapters_example.{h,cpp}`](https://github.com/media-cache/media-cache/tree/main/tester-plugins/sqlite_adapters_example.cpp):
+[`tester-plugins/sqlite_adapters_example.{h,cpp}`](https://github.com/MediaCacheDev/media-cache/tree/main/tester-plugins/sqlite_adapters_example.cpp):
 a single file that implements **both** the storage and index contracts over
 SQLite and self-registers under the name `"sqlite"`. It's the worked reference for
 ["Writing a custom C++ adapter"](#writing-a-custom-c-adapter) below — compile it
@@ -342,7 +342,7 @@ filesystem storage default** (as the Swift snippet above shows) — SQLite where
 indexing pays off, the filesystem where raw byte throughput matters.
 
 > **Don't vendor SQLite — fetch it.** The example `#include`s `sqlite3.h` but the
-> amalgamation isn't committed. Run [`scripts/fetch_sqlite.sh`](https://github.com/media-cache/media-cache/tree/main/scripts/fetch_sqlite.sh)
+> amalgamation isn't committed. Run [`scripts/fetch_sqlite.sh`](https://github.com/MediaCacheDev/media-cache/tree/main/scripts/fetch_sqlite.sh)
 > once to pull a pinned, sha256-verified release into the git-ignored
 > `tester-plugins/third_party/sqlite3/`, then point your app build at it. Bump the
 > `VERSION` + checksums in that script to upgrade.
@@ -367,7 +367,7 @@ Drop a `.cpp` into your **app's own native target** (not inside `libmediacache`)
 implement `IStorageAdapter` and/or `IIndexAdapter`, and self-register a factory at
 library-load — identical to the custom-eviction / plugin pattern. The factory
 receives a `ScalarConfig` (with `basePath` injected); use the
-`configString` / `configInt` / `configBool` helpers. The [SQLite example](https://github.com/media-cache/media-cache/tree/main/tester-plugins/sqlite_adapters_example.cpp)
+`configString` / `configInt` / `configBool` helpers. The [SQLite example](https://github.com/MediaCacheDev/media-cache/tree/main/tester-plugins/sqlite_adapters_example.cpp)
 is a complete, both-surfaces reference; the snippet below is a minimal storage-only one.
 
 ```cpp
@@ -416,7 +416,7 @@ your adapter just moves opaque record strings) and register with
 > it per segment (O(segments²) over a download). These methods are **additive and
 > default to no-ops**, so a tier-0/1 adapter that ignores them keeps working
 > unchanged; the core only calls them when the capability is declared. The
-> [SQLite example](https://github.com/media-cache/media-cache/tree/main/tester-plugins/sqlite_adapters_example.cpp) implements them
+> [SQLite example](https://github.com/MediaCacheDev/media-cache/tree/main/tester-plugins/sqlite_adapters_example.cpp) implements them
 > against a `chunks(parent, id, record)` table.
 
 ```typescript

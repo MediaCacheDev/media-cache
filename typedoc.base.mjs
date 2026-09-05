@@ -16,13 +16,17 @@
  * Where "Defined in:" links point.
  *
  * TypeDoc would otherwise infer this from the `origin` remote, which is a
- * personal fork and 404s for readers. This default matches the repo URL in
- * `website/docusaurus.config.ts`; both are placeholders until the GitHub org is
- * settled (launch checklist §1), so override with `MEDIA_CACHE_REPO_URL` or
- * change both together.
+ * personal account and 404s for readers. The org is now settled as
+ * `MediaCacheDev`; this must stay in step with `organizationName` in
+ * `website/docusaurus.config.ts` and `REPO_TREE_URL` in
+ * `website/scripts/sync-docs.mjs`, which encode the same repo independently.
+ * Override with `MEDIA_CACHE_REPO_URL` to point a local build elsewhere.
+ *
+ * Until the repo actually moves to that org these links 404 — the remote is
+ * still a personal one — so this is correct in advance rather than correct now.
  */
 const REPO_URL =
-  process.env.MEDIA_CACHE_REPO_URL ?? "https://github.com/media-cache/media-cache";
+  process.env.MEDIA_CACHE_REPO_URL ?? "https://github.com/MediaCacheDev/media-cache";
 
 export const base = {
   plugin: ["typedoc-plugin-markdown"],
