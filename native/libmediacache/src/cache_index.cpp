@@ -893,6 +893,15 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
     // its packed chunk table; chunks are reconciled into their own rows below.
     const bool packChunks = !granularChunks_;
 
+    // Entry records serialize compact (`dump()`, not `dump(2)`): nothing reads
+    // them by eye, and indentation is paid on every write and every parse of
+    // every record — worst on a packed chunk table, which is the largest and
+    // most-rewritten payload here. The chunk rows below were already compact,
+    // so this makes the two agree. Whitespace-only, so an index written by an
+    // older build still loads and vice versa; no migration, no format bump.
+    // The meta doc keeps its indentation — one tiny file, and the first thing
+    // worth reading by hand when an index looks wrong.
+
     if (fullSnapshot) {
         // Author the store to exactly mirror entries_ (old whole-blob
         // semantics): write every entry, then prune any record the adapter
@@ -900,7 +909,7 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
         std::unordered_set<std::string> valid;
         valid.reserve(entries_.size());
         for (const auto& [k, v] : entries_) {
-            adapter_->putEntry(k, entryToJson(v, packChunks).dump(2));
+            adapter_->putEntry(k, entryToJson(v, packChunks).dump());
             if (granularChunks_) reconcileChunksLocked(k);
             valid.insert(k);
         }
@@ -939,7 +948,7 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
         for (const auto& k : dirtyKeys_) {
             auto it = entries_.find(k);
             if (it != entries_.end()) {
-                adapter_->putEntry(k, entryToJson(it->second, packChunks).dump(2));
+                adapter_->putEntry(k, entryToJson(it->second, packChunks).dump());
                 if (granularChunks_) reconcileChunksLocked(k);
             }
         }
