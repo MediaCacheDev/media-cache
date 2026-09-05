@@ -1,3 +1,9 @@
+<!-- docs:skip -->
+<p align="center">
+  <img src="website/static/img/mediacache-logo.png" alt="MediaCache" width="220" />
+</p>
+<!-- docs:/skip -->
+
 # MediaCache
 
 **Universal media cache for every platform and framework.**
@@ -13642,12 +13648,10 @@ media-cache/
 │   │   ├── cpp/                    JSI installers (zero-copy body reads)
 │   │   ├── ios/                    TurboModule + AVPlayer view + resource loader
 │   │   └── android/                TurboModule + ExoPlayer view
-│   ├── capacitor/                `media-cache-capacitor` — Capacitor plugin
-│   │   ├── src/                    TS API, web implementation, <media-cache-player>
-│   │   ├── android/                Kotlin plugin over media-cache-android
-│   │   └── ios/                    Swift plugin over MediaCacheKit
-│   ├── demo-site/                Live demo + interactive configurator
-│   └── server-simulator/         Latency / throttle / signed-URL test server
+│   └── capacitor/                `media-cache-capacitor` — Capacitor plugin
+│       ├── src/                    TS API, web implementation, <media-cache-player>
+│       ├── android/                Kotlin plugin over media-cache-android
+│       └── ios/                    Swift plugin over MediaCacheKit
 │
 ├── dart/                       Flutter packages (pub.dev)
 │   ├── media_cache/              MethodChannel on mobile, dart:ffi on desktop

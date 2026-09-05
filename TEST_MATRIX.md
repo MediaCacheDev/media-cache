@@ -856,7 +856,7 @@ Video (MSE/streaming):
 | **Blob URL overhead measurement** | ❌ | No automated test: blob URL creation + revocation cost |
 | **`getMetrics()` latency tracking (JS)** | ❌ stubbed | Types exist (`avgCacheLatencyMs`, `avgNetworkLatencyMs`); JS implementation always emits `latencyMs: 0` and never populates byte totals |
 | **`getMetrics()` latency tracking (C++)** | ✅ | `MetricsCollector` aggregates real `latencyMs` from events |
-| **Server simulator with latency** | ✅ | `packages/server-simulator` supports configurable fixed/random latency via `config.latency` |
+| **Test origin with latency** | ✅ | `test-server` takes `?__delay_ms` and `?__throttle_kbps` per request. (Was credited to `js/server-simulator`, which was deleted unused — its 29 tests never ran, since it had no `vitest.config.ts` for the root project glob to pick up.) |
 | **Playwright perf traces** | ❌ | No performance-focused e2e tests |
 
 ### Proposed performance test plan
@@ -876,7 +876,7 @@ SW mode (no blob URL):                    No-SW mode (blob URL):
 ```
                             ┌──────────────────────┐
                             │   Test Server         │
-                            │   (server-simulator)  │
+                            │   (test-server)       │
                             │   latency: 50ms       │
                             └──────────┬───────────┘
                                        │
@@ -1389,12 +1389,11 @@ While closing C5, the multi-backend init API was reshaped so RN apps can declare
 | **L2 JS core (media-cache)** | 73 | 1,270 | Vitest; comprehensive coverage including RN JS-layer tests that live under `packages/media-cache/src/react-native/__tests__/` (11 files, 153 tests: rn-state-adapters 15, backend-store 41, factory 9, js-backend-integration 22, platform-storage 12, memory-pressure 8, use-cached-entry 7, context 5, rn-hooks 14, factory-integration 12, react-hooks-extended 18, use-cached-media 8). |
 | **L2 JS bench (Vitest bench)** | 1 | 7 benchmarks | MemoryStorage write/read, strategy overhead, metadata ops. |
 | **L2 JS e2e (Playwright)** | 17 | 194 | SW + browser storage focus. Spec files include body-methods, cache-api-sw, hls-dash-integration (13), opfs-storage (17), perf-comparison, solid-e2e (12), sw-auth (10), sw-etag-revalidation, sw-generic-storage, sw-http-headers-ttl (31), sw-multi-instance, sw-range (11), sw-signed-url, sw-strategy-roundtrip, sw-video-stream (11). |
-| **server-simulator** | 1 | 29 | `packages/server-simulator/src/__tests__/simulator.test.ts` — exercises the test harness itself (deterministic retry endpoints, signed-URL endpoints, TTL/Cache-Control matrix, ETag/304 behaviour). |
 | **RN** (native bridge wrapper + Detox device E2E) | 2 files / 67 tests | 9 unit + 58 device E2E | **Bridge mocks (9):** `media-cache-react-native/src/__tests__/MediaCache.test.ts` — `serializeConfig` round-trips (incl. retry config JSON), basic wrapper sanity, plugin shorthand serialisation. **Device E2E (58):** Detox `test-app-rn/e2e/cache-integration.test.ts` — full surface via deep-link dispatch incl. 4 retry cases (cache-level recovers, default no-retry, per-request override, exhaustion), 4 plugin cases, 3 custom-policy cases, 4 state-sync cases (Redux/Zustand/MobX/entries), event-stress consistency, signed-URL re-resolution, full strategy matrix, ETag/SWR. |
 | **Flutter** (MethodChannel mocks + integration_test device E2E) | 1 unit + 3 device | 43 unit + 66 device E2E | **Bridge mocks (43):** `media_cache/test/media_cache_channel_test.dart` — lifecycle, core API, streaming, types, listChunks, setEvictionGranularity, sweeps, retry-config JSON serialisation. **Device E2E (66 across 3 files):** `media_cache_test.dart` (59) + `plugins_test.dart` (4) + `eviction_policy_test.dart` (3). Covers full native channel round-trip on Android + iOS incl. retry, custom plugins, custom eviction policies. |
 | **Capacitor** (web plugin mocks + Maestro device E2E) | 4 unit + 55 Maestro flows | 70 unit + 55 Maestro flows | **Bridge mocks (70):** `index-proxy.test.ts` (25), `web-integration.test.ts` (23), `media-cache-player.test.ts` (19), `plugin-ref.test.ts` (3). **Device E2E (55 numbered flows):** `01-39` core + `43-44` event stress/cold fan-in + `45-48` plugin (4) + `49-51` custom policy (3) + `52-55` retry (4). `flows/setup.yaml` + `flows/confirm-open.yaml` are reusable subroutines (not flows themselves). Note: vitest may also pick up `dist/esm/__tests__/` duplicates without exclusions — already excluded in `vitest.config.ts`. |
 | **L4 Framework bindings** | 11 files | 116 | Hooks/stores binding-level tests at `packages/media-cache/src/{react,vue,angular,svelte,solid,preact}/__tests__/`. React (26: react-hooks-extended 18, use-cached-media 8) + Vue (13: vue-bindings 5, vuex-pinia 8) + Angular (12) + Svelte (4) + Solid (11) + Preact (5). Plus 12 Solid Playwright e2e tests included in §L2 JS e2e row above. |
-| **Total (measured 2026-04-25)** | **~149 files** | **~2,857** | Sum of the rows above (excluding Maestro YAML flow-counts and Vitest bench). All Android + iOS + RN + Flutter + Capacitor E2E suites passing on device on the last full run. Exact reproduction: `make test-all`. |
+| **Total (measured 2026-04-25)** | **~148 files** | **~2,828** | Sum of the rows above (excluding Maestro YAML flow-counts and Vitest bench). All Android + iOS + RN + Flutter + Capacitor E2E suites passing on device on the last full run. Exact reproduction: `make test-all`. Down 1 file / 29 tests from the figure quoted before `js/server-simulator` was deleted — that row was never real: no `vitest.config.ts` meant the root project glob never collected it, so `make test-all` never ran those 29. |
 
 ---
 

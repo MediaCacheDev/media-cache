@@ -27,7 +27,7 @@ const config: Config = {
   title: "MediaCache",
   tagline:
     "Universal media cache for every platform — stream-while-caching video, images, audio, and any file.",
-  favicon: "img/favicon.ico",
+  favicon: "img/favicon.png",
 
   future: {
     v4: true,
@@ -172,7 +172,10 @@ const config: Config = {
       title: "MediaCache",
       logo: {
         alt: "MediaCache",
-        src: "img/logo.svg",
+        // 256px, downscaled from a 500px original: it renders at 40px (see
+        // `.navbar__logo` in custom.css) and the full-size PNG was 284 KB.
+        // Same file the README's header uses, so they cannot drift.
+        src: "img/mediacache-logo.png",
       },
       items: [
         // Not a docSidebar item: that links to the sidebar's first entry,

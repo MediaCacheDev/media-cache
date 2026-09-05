@@ -1,6 +1,8 @@
 /**
  * Interactive eviction playground — an extended port of the Configurator's
- * "Live Eviction Preview" (packages/demo-site/src/pages/Configurator.tsx).
+ * "Live Eviction Preview", which came from the demo site's own Configurator
+ * page. That package (`js/demo-site`) has since been deleted; this and the
+ * docs Playground are what replaced it, so there is no upstream to sync with.
  *
  * Lets readers compare the three built-in eviction strategies (decay / LRU /
  * LFU) on a live, editable set of cache entries:
