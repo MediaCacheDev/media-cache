@@ -37,7 +37,9 @@ function createRangeFetcher(data: ArrayBuffer) {
       const m = rangeHeader.match(/bytes=(\d+)-(\d*)/);
       if (m) {
         const start = parseInt(m[1], 10);
-        const end = m[2] ? parseInt(m[2], 10) : data.byteLength;
+        // Inclusive `Range` end — the client asks for [start, end) as
+        // `bytes=start-(end-1)`.
+        const end = m[2] ? Math.min(parseInt(m[2], 10) + 1, data.byteLength) : data.byteLength;
         calls.push({ start, end });
         const slice = data.slice(start, end);
         return new Response(new Uint8Array(slice) as unknown as BodyInit, {

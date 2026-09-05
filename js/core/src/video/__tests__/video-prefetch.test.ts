@@ -32,7 +32,10 @@ function createRangeFetcher(data: ArrayBuffer) {
       const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
       if (match) {
         const start = parseInt(match[1], 10);
-        const end = match[2] ? parseInt(match[2], 10) : data.byteLength;
+        // `Range` ends are inclusive, and the client asks for [start, end) as
+        // `bytes=start-(end-1)`. Parsing it as exclusive served a byte short of
+        // every request, leaving a one-byte hole per chunk.
+        const end = match[2] ? Math.min(parseInt(match[2], 10) + 1, data.byteLength) : data.byteLength;
         calls.push({ start, end });
         const slice = data.slice(start, end);
         return new Response(new Uint8Array(slice) as unknown as BodyInit, {

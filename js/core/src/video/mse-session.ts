@@ -859,11 +859,45 @@ export function createVideoSession(
       }
     }
 
-    // All fragments fed → end of stream
-    if (fedFragments.size >= fragmentPlans.length) {
+    // Last fragment fed → the element can be told where the media ends, even
+    // with earlier fragments still missing. A forward seek deliberately skips
+    // bytes, so a hole behind the playhead is a normal state, not an
+    // incomplete stream — and while the MediaSource stays "open" the element
+    // assumes more data is coming: it reaches the end of the appended range,
+    // fires 'waiting' and sits there for good rather than firing 'ended'. That
+    // reads as buffering forever a few frames short of the end, and it used to
+    // set the stall detector nudging on a loop against data that was never
+    // going to arrive.
+    //
+    // Safe to call before every fragment is in: appending to an "ended"
+    // MediaSource reopens it (MSE §appendBuffer), which is what lets `doSeek`
+    // fill the hole afterwards — and once reopened, the tail being fed ends it
+    // again. The readyState checks keep it to one call per open period.
+    const tailFed =
+      fragmentPlans.length > 0 && fedFragments.has(fragmentPlans.length - 1);
+    let streamEnded = ms.readyState === "ended";
+    if (tailFed && !streamEnded) {
       try {
-        if (ms.readyState === "open") ms.endOfStream();
-      } catch { /* already ended */ }
+        // `endOfStream` throws InvalidStateError while an append is in flight,
+        // and the append that just fed the tail usually is: the fragment is in
+        // `fedFragments` the moment `appendBuffer` is called, not when it
+        // finishes.
+        await waitForSbIdle();
+        if (mediaSource?.readyState === "open") {
+          ms.endOfStream();
+          streamEnded = true;
+        }
+      } catch { /* retried next tick */ }
+    }
+
+    // Feeding is only *finished* when nothing is outstanding AND the element
+    // has been told where the end is. Stopping before then stranded a failed
+    // `endOfStream` with no later tick to retry it, which left duration at the
+    // appended extent — a video fully cached and fully fed would park a few
+    // frames short of the end, 'ended' never firing, apparently buffering for
+    // good. Holes also keep the loop alive, so seeking back into one can still
+    // be served.
+    if (streamEnded && fedFragments.size >= fragmentPlans.length) {
       stopFeedLoop();
       emit({ type: "complete", totalSize: total });
     }
@@ -1039,7 +1073,25 @@ export function createVideoSession(
             return; // buffer ahead is sufficient — idle
           }
 
-          const fetchStart = Math.max(playheadBytes, cachePosition);
+          // Fetch the first byte in the window we do NOT have, rather than
+          // walking forward from `cachePosition`. A forward seek leaves
+          // `cachePosition` ahead of the bytes it skipped, and
+          // `max(playheadBytes, cachePosition)` then resolves past the gap the
+          // window is still short of, so the loop idles on a window it never
+          // filled. Unlike the full walker below, progressive never wraps back
+          // to earlier holes, so nothing else would have come for them.
+          //
+          // The tail of the file is where that showed: the last fragment can
+          // only be fed once every one of its bytes is cached, and until it is
+          // fed the MediaSource is never ended — so playback hung a few frames
+          // from the end waiting on a chunk no one would ask for again.
+          const ranges = await session.getBufferedRanges();
+          let fetchStart = playheadBytes;
+          for (const r of ranges) {
+            if (r.end <= fetchStart) continue;
+            if (r.start > fetchStart) break; // fetchStart itself is missing
+            fetchStart = r.end; // covered this far — keep looking
+          }
           if (fetchStart >= windowEnd) return;
           const fetchEnd = Math.min(fetchStart + chunkSize, windowEnd);
           await session.requestRange(fetchStart, fetchEnd);

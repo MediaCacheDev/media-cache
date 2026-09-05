@@ -167,6 +167,8 @@ export function createPlaybackController(
   listen("waiting", () => {
     if (destroyed) return;
     if (hasBufferedAhead()) return;
+    // Nothing to fetch past the end, so asking for it just churns the session.
+    if (atEndOfMedia()) return;
     const timeMs = Math.round(video.currentTime * 1000);
     session.onSeek(timeMs);
     scheduleSeekRecovery();
@@ -175,10 +177,48 @@ export function createPlaybackController(
   // ── Playhead-stuck detector (hls.js GapController / dash.js pattern) ──
   const STALL_CHECK_MS = 250;
   const STALL_THRESHOLD_MS = 1000;
+  const MAX_STALL_NUDGES = 5;
+  /**
+   * How close to `duration` counts as "the end". Generous enough to cover a
+   * duration that overshoots the last sample by a frame or two, which is
+   * common: the container rounds up, or MSE derives duration from appended
+   * segment timestamps.
+   */
+  const END_OF_MEDIA_EPSILON_SEC = 0.25;
+  /**
+   * Below this, `duration` is not yet a statement about where the media ends.
+   * On MSE it grows with appends — nothing sets it up front — so a stream a
+   * fragment or two in reads as a fraction of a second long, and the playhead
+   * is by definition close to that. Without the floor, a stall during startup
+   * would look exactly like a stall at the end.
+   */
+  const END_OF_MEDIA_MIN_DURATION_SEC = 1;
   let lastStallCheckPos = -1;
   let stallSince = 0;
   let stallNudgeCount = 0;
+  /**
+   * Set once recovery has been given up on, and cleared only when the playhead
+   * actually moves again (or a seek/pause resets the detector). Without it the
+   * nudge count reset after reporting the error, so an unrecoverable stall —
+   * a missing tail, most often — looped: five nudges, an error, reset, five
+   * more, forever, each one forwarding an `onSeek` for the same timestamp.
+   */
+  let stallGaveUp = false;
   let stallTimer: ReturnType<typeof setInterval> | null = null;
+
+  /**
+   * Whether the playhead sits at the end of the media. There is nothing ahead
+   * to fetch or seek to, so a stall here is playback finishing rather than a
+   * gap to recover from — nudging only fights the element. Normally 'ended'
+   * fires and the check below never gets this far; this covers a duration that
+   * reads slightly past the last frame, where it never will.
+   */
+  function atEndOfMedia(): boolean {
+    const d = video.duration;
+    if (!d || isNaN(d) || !isFinite(d)) return false;
+    if (d < END_OF_MEDIA_MIN_DURATION_SEC) return false;
+    return video.currentTime >= d - END_OF_MEDIA_EPSILON_SEC;
+  }
 
   function startStallDetector(): void {
     if (stallTimer) return;
@@ -197,8 +237,22 @@ export function createPlaybackController(
         const stalledMs = now - stallSince;
 
         if (stalledMs >= STALL_THRESHOLD_MS) {
+          // Already tried and failed at this position. The `else` branch below
+          // clears this the moment the playhead moves, so recovery elsewhere
+          // (a user seek, bytes finally landing) re-arms the detector.
+          if (stallGaveUp) return;
+
           if (hasBufferedAhead()) {
             stallSince = now;
+            return;
+          }
+
+          // Stand down quietly: this is where playback ends, not a fault, and
+          // an error on every video that stops a frame short of its duration
+          // would be worse than the silence.
+          if (atEndOfMedia()) {
+            stallGaveUp = true;
+            stallSince = 0;
             return;
           }
 
@@ -213,18 +267,19 @@ export function createPlaybackController(
           stallNudgeCount++;
           stallSince = now;
 
-          if (stallNudgeCount > 5) {
+          if (stallNudgeCount > MAX_STALL_NUDGES) {
             onError?.(
               new Error("Playback stall — unable to recover after multiple attempts"),
               "playback",
             );
-            stallNudgeCount = 0;
+            stallGaveUp = true;
             stallSince = 0;
           }
         }
       } else {
         stallSince = 0;
         stallNudgeCount = 0;
+        stallGaveUp = false;
       }
 
       lastStallCheckPos = pos;
@@ -239,8 +294,8 @@ export function createPlaybackController(
   }
 
   listen("playing", () => startStallDetector());
-  listen("pause", () => { stallSince = 0; stallNudgeCount = 0; });
-  listen("seeked", () => { stallSince = 0; stallNudgeCount = 0; });
+  listen("pause", () => { stallSince = 0; stallNudgeCount = 0; stallGaveUp = false; });
+  listen("seeked", () => { stallSince = 0; stallNudgeCount = 0; stallGaveUp = false; });
 
   async function play(): Promise<void> {
     if (destroyed) return;

@@ -24,7 +24,9 @@ function createRangeFetcher(data: ArrayBuffer) {
       const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
       if (match) {
         const start = parseInt(match[1], 10);
-        const end = match[2] ? parseInt(match[2], 10) : data.byteLength;
+        // Inclusive `Range` end — the client asks for [start, end) as
+        // `bytes=start-(end-1)`.
+        const end = match[2] ? Math.min(parseInt(match[2], 10) + 1, data.byteLength) : data.byteLength;
         const slice = data.slice(start, end);
         return new Response(new Uint8Array(slice) as unknown as BodyInit, {
           status: 206,
@@ -127,13 +129,22 @@ describe("createVideoSession", () => {
   it("retunes the cacheProgress producer to the subscription cadence gate", async () => {
     stubMediaSource();
 
+    // Needs a file the loop is still working through for the whole window, so
+    // the tick count is what limits emits. The shared 64 KB fixture is smaller
+    // than one probe: the session would cache it whole on the first tick and
+    // then correctly idle, leaving one emit either way and nothing to compare.
+    const bigData = createTestData(1024 * 1024 * 2);
+
     const runFor = async (
       getCacheProgressGateMs: (() => number) | undefined,
     ): Promise<number> => {
       const vs = createVideoSession(TEST_URL, {
-        cache: mockCache(new MemoryStorageAdapter(), createRangeFetcher(data)),
-        fetcher: createRangeFetcher(data),
+        cache: mockCache(new MemoryStorageAdapter(), createRangeFetcher(bigData)),
+        fetcher: createRangeFetcher(bigData),
         mimeType: TEST_MIME,
+        // Full, so the walker keeps fetching rather than idling on a satisfied
+        // buffer window — the gate is what this measures, not the window.
+        downloadMode: "full",
         chunkSize: 8 * 1024,
         cacheInterval: 20,
         getCacheProgressGateMs,
