@@ -342,6 +342,24 @@ ok(
   cacheEvents.slice(0, 8).join(","),
 );
 
+// Being fully cached and fully fed is not enough on its own: the element also
+// has to be told where the media ends. `endOfStream()` throws while an append
+// is in flight and the append that feeds the tail always is, so without a
+// retry duration stayed at the appended extent — playback parked a few frames
+// short, 'ended' never fired, and it read as buffering for good. The stall
+// detector then nudged that position on a loop.
+const reachedEnd = await page
+  .waitForFunction(() => document.querySelector("video")?.ended === true, null, {
+    timeout: 30000,
+  })
+  .then(() => true)
+  .catch(() => false);
+const endState = await page.evaluate(() => {
+  const v = document.querySelector("video");
+  return v && { t: +v.currentTime.toFixed(2), dur: +v.duration.toFixed(2), ended: v.ended };
+});
+ok("a streamed video reaches its end", reachedEnd, JSON.stringify(endState));
+
 ok("playground raised no console errors", pgErrors.length === 0, pgErrors.slice(0, 2).join(" | "));
 
 // screenshots

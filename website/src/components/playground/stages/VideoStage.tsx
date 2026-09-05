@@ -153,7 +153,16 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
       load,
       isLoaded: () => origin.hasVideo(),
       async play() {
-        await videoElRef.current?.play();
+        try {
+          await videoElRef.current?.play();
+        } catch (err) {
+          // The element is shared with the hook's stall recovery, which nudges
+          // a wedged playhead with pause() + play(). Landing while this play()
+          // is still pending rejects it as an AbortError ("interrupted by a
+          // call to pause()") even though the nudge's own play() carries on —
+          // so a story must not treat it as a failed step.
+          if ((err as { name?: string } | undefined)?.name !== "AbortError") throw err;
+        }
       },
       pause() {
         videoElRef.current?.pause();
@@ -163,6 +172,9 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
         if (el && Number.isFinite(el.duration)) {
           el.currentTime = el.duration * fraction;
         }
+      },
+      cached() {
+        return { bytes: cached.bytes, total: cached.total };
       },
       buffered() {
         const el = videoElRef.current;
@@ -174,7 +186,7 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
         };
       },
     }),
-    [load, origin],
+    [load, origin, cached],
   );
 
   return (

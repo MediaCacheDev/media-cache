@@ -48,8 +48,12 @@ const settle = () => wait(350);
 async function waitForFullBuffer(video: VideoHandle | null, timeoutMs = 20000) {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
-    const { end, duration } = video?.buffered() ?? { end: 0, duration: 0 };
-    if (duration > 0 && end >= duration - 0.3) return;
+    // The cache, not the element's decode buffer. The element reports itself
+    // buffered to the end while the last of the file is still outstanding —
+    // the tail is not all media — and a story that goes on to cut the origin
+    // off then strands the bytes it never fetched.
+    const { bytes, total } = video?.cached() ?? { bytes: 0, total: 0 };
+    if (total > 0 && bytes >= total) return;
     await wait(250);
   }
 }
