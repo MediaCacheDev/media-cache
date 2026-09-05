@@ -357,6 +357,35 @@ private:
     void markDirty(const std::string& key);    // caller holds mutex_
     void markRemoved(const std::string& key);  // caller holds mutex_
 
+    // ── Cold-load snapshot (native-index-load-and-sqlite-design.md §A) ──
+    // Opening one file per entry costs a syscall round trip each, so a 10k-entry
+    // index pays 10k of them on the critical path of construction. A full
+    // snapshot flush already serializes every entry, so it additionally writes
+    // them as one consolidated `entries` array inside the meta doc; `load()`
+    // then reads that instead of walking the directory.
+    //
+    // The array is a disposable read accelerator, NOT a second source of truth:
+    // the per-entry records stay authoritative (they are what keeps writes
+    // O(changed)), and losing or distrusting the array only costs the walk. That
+    // is what makes every failure path here degrade to the previous behaviour.
+    //
+    /** Does the meta doc ON DISK currently carry a snapshot marked valid? */
+    bool snapshotValid_ = false;
+    /**
+     * May we write one? False when the records would not round-trip
+     * (`granularChunks_` stores parents chunk-stripped) or when another realm
+     * can mutate them behind us (`shared`/`readThrough`), in which case a
+     * snapshot would mask their writes. Evaluated per flush rather than cached,
+     * since `setCoherenceConfig()` lands after construction. Caller holds mutex_.
+     */
+    bool snapshotEligibleLocked() const;
+    /**
+     * Write the meta doc, optionally carrying the consolidated snapshot, and
+     * update `snapshotValid_`/`metaDirty_` to match what is now on disk.
+     * Caller holds mutex_.
+     */
+    void writeMetaLocked(bool withSnapshot);
+
     // ── Tier-3 pushdown state (guarded by mutex_) ───────────────────────
     // Eligibility cache for hasChunkGranularityParents(): invalidated at the
     // markDirty/markRemoved choke points (every mutation flows through one),

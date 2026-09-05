@@ -301,7 +301,8 @@
       "name": "index.loaded",
       "level": "info",
       "fields": ["entryCount", "durationMs"],
-      "doc": "The metadata index was loaded from disk."
+      "optional": ["mode"],
+      "doc": "The metadata index was loaded from disk. `mode` is `snapshot` when the consolidated copy in the meta doc was usable (one read) or `scan` when every per-entry record had to be opened."
     },
     {
       "name": "index.flushed",

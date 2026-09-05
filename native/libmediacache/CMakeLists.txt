@@ -265,6 +265,7 @@ if(MC_BUILD_TESTS)
         tests/test_logging.cpp
         tests/test_logging_coverage.cpp
         tests/test_index_coherence.cpp
+        tests/test_index_snapshot.cpp
         tests/test_storage_pressure.cpp
         tests/test_query_pushdown.cpp
     )

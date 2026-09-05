@@ -886,12 +886,59 @@ void CacheIndex::reconcileChunksLocked(const std::string& parentKey) {
     shadow = std::move(next);
 }
 
+bool CacheIndex::snapshotEligibleLocked() const {
+    // Tier-2 parents persist chunks-stripped (`entryToJson(v, false)`), so a
+    // snapshot built from those records would silently lose every chunk table.
+    if (granularChunks_) return false;
+    // On a shared index another realm writes the same records; a snapshot we
+    // trust on load would mask their creates, updates and deletes.
+    if (coherence_.shared || coherence_.readThrough) return false;
+    return true;
+}
+
+void CacheIndex::writeMetaLocked(bool withSnapshot) {
+    nlohmann::json meta = {
+        {"lastActiveAt", lastActiveAt_},
+        {"format", "granular-v1"},
+    };
+    if (withSnapshot) {
+        nlohmann::json arr = nlohmann::json::array();
+        // `includeChunks=true` unconditionally: a snapshot has to round-trip on
+        // its own, and snapshotEligibleLocked() has already excluded the
+        // granular-chunk adapters whose records omit the table.
+        for (const auto& [k, v] : entries_) {
+            (void)k;
+            arr.push_back(entryToJson(v, /*includeChunks=*/true));
+        }
+        meta["entries"] = std::move(arr);
+        meta["snapshotValid"] = true;
+        meta["snapshotAt"] = nowMs();
+    }
+    // Indented while it is just the two scalars — one tiny file, and the first
+    // thing worth reading by hand when an index looks wrong. Carrying a
+    // snapshot it is no longer tiny, so it serializes compact like the entry
+    // records do, for the same reason.
+    adapter_->putMeta(withSnapshot ? meta.dump() : meta.dump(2));
+    snapshotValid_ = withSnapshot;
+    metaDirty_ = false;
+}
+
 void CacheIndex::writeToDisk(bool fullSnapshot) {
     std::lock_guard<std::mutex> lock(mutex_);
 
     // On a tier-2 (granularChunks) adapter the parent record is stored WITHOUT
     // its packed chunk table; chunks are reconciled into their own rows below.
     const bool packChunks = !granularChunks_;
+
+    // ORDER MATTERS. A delta is about to write records that contradict any
+    // snapshot on disk, so the snapshot is retracted FIRST. Retracting after
+    // would leave a window where a crash strands `snapshotValid: true` beside a
+    // newer record, and the next load would silently prefer the stale copy —
+    // the one failure mode of this design that is worse than not having it.
+    // Retracting first makes the crash window "retracted, then died", which is
+    // just a directory walk. Dropping `entries` rather than only clearing the
+    // flag also reclaims the space, for the same single write.
+    if (!fullSnapshot && snapshotValid_) writeMetaLocked(/*withSnapshot=*/false);
 
     // Entry records serialize compact (`dump()`, not `dump(2)`): nothing reads
     // them by eye, and indentation is paid on every write and every parse of
@@ -961,13 +1008,12 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
     dirtyKeys_.clear();
     removedKeys_.clear();
 
-    if (fullSnapshot || metaDirty_) {
-        nlohmann::json meta = {
-            {"lastActiveAt", lastActiveAt_},
-            {"format", "granular-v1"},
-        };
-        adapter_->putMeta(meta.dump(2));
-        metaDirty_ = false;
+    // A full snapshot has just authored the store to mirror entries_ exactly,
+    // so this is the one moment the consolidated copy is known to be accurate.
+    if (fullSnapshot) {
+        writeMetaLocked(/*withSnapshot=*/snapshotEligibleLocked());
+    } else if (metaDirty_) {
+        writeMetaLocked(/*withSnapshot=*/false);
     }
 }
 
@@ -1077,29 +1123,43 @@ void CacheIndex::load() {
     lastReadAt_.clear();
     chunkParentsStale_ = true;
 
-    // Meta doc (lastActiveAt). Also tolerate the legacy monolithic format (an
-    // array, or an object carrying an `entries` array) so an index written by an
-    // older build still loads its entries.
+    // Meta doc (lastActiveAt). The `entries` array it may carry is read for two
+    // different reasons that happen to share a format: our own cold-load
+    // snapshot (§A of the design), and the legacy monolithic layout written by
+    // builds predating per-entry records. Only the former sets `snapshotValid`,
+    // and only the former lets us skip the directory walk below — a legacy doc
+    // says nothing about whether per-entry records also exist, so it must be
+    // treated as a partial and overlaid by the walk.
+    bool snapshotOnDisk = false;
     if (auto meta = adapter_->getMeta()) {
         try {
             auto j = nlohmann::json::parse(*meta, nullptr, false);
+            // Staged, then committed only once the whole array has parsed. A
+            // record that throws half way through would otherwise leave the
+            // entries before it in memory: with `snapshotValid` then unusable we
+            // fall through to the walk, which overlays what it finds but cannot
+            // know to *remove* the strays — phantom entries describing bytes no
+            // payload backs, counted against the budget forever.
+            std::vector<CacheEntry> staged;
             if (j.is_array()) {
-                for (const auto& item : j) {
-                    CacheEntry e = jsonToEntry(item);
-                    entries_[e.key] = std::move(e);
-                }
+                for (const auto& item : j) staged.push_back(jsonToEntry(item));
             } else if (j.is_object()) {
                 if (j.contains("lastActiveAt")) {
                     lastActiveAt_ = j["lastActiveAt"].get<int64_t>();
                 }
                 if (j.contains("entries") && j["entries"].is_array()) {
-                    for (const auto& item : j["entries"]) {
-                        CacheEntry e = jsonToEntry(item);
-                        entries_[e.key] = std::move(e);
-                    }
+                    for (const auto& item : j["entries"]) staged.push_back(jsonToEntry(item));
+                    // Tracked even when we are not eligible to trust it, so the
+                    // next delta still retracts the stale array from disk.
+                    snapshotOnDisk = j.value("snapshotValid", false);
                 }
             }
+            for (auto& e : staged) {
+                std::string key = e.key;
+                entries_[std::move(key)] = std::move(e);
+            }
         } catch (const std::exception& e) {
+            snapshotOnDisk = false;
             // Starting fresh here loses `lastActiveAt`, which is what the idle
             // decay sweep reads — so a corrupt meta doc silently changes
             // eviction behaviour on the next run.
@@ -1110,7 +1170,15 @@ void CacheIndex::load() {
 
     // Granular per-entry records. The adapter yields opaque record JSON; the
     // core owns parsing and derives the key from the parsed record.
-    adapter_->iterate([&](std::string_view, std::string_view recordJson) {
+    //
+    // Skipped entirely when the meta doc carried a snapshot we are allowed to
+    // trust: that array was written by a full-snapshot flush, which authors the
+    // store to mirror entries_ exactly and is retracted before any record that
+    // would contradict it, so the walk could only reproduce what we already
+    // have — at one open/read/close per entry.
+    const bool fromSnapshot = snapshotOnDisk && snapshotEligibleLocked();
+    snapshotValid_ = snapshotOnDisk;
+    if (!fromSnapshot) adapter_->iterate([&](std::string_view, std::string_view recordJson) {
         auto j = nlohmann::json::parse(recordJson, nullptr, false);
         if (j.is_discarded()) {
             // Skipping is right — one bad record must not cost the whole index
@@ -1151,8 +1219,12 @@ void CacheIndex::load() {
 
     metaDirty_ = false;
 
+    // `mode` distinguishes the one-read snapshot path from the per-entry walk,
+    // so the thing this optimisation exists for is visible in the field rather
+    // than inferred from a duration.
     MC_INFO(log_, MC_LOG_EVENT_INDEX_LOADED,
             log::i64(MC_LOG_FIELD_ENTRY_COUNT, static_cast<int64_t>(entries_.size())),
+            log::str(MC_LOG_FIELD_MODE, fromSnapshot ? "snapshot" : "scan"),
             log::i64(MC_LOG_FIELD_DURATION_MS,
                      std::chrono::duration_cast<std::chrono::milliseconds>(
                          std::chrono::steady_clock::now() - startedAt)

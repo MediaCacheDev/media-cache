@@ -97,7 +97,7 @@ the situation provides them.
 
 | Event | Level | Meaning | Always | Sometimes |
 |---|---|---|---|---|
-| `index.loaded` | `info` | The metadata index was loaded from disk. | `entryCount`, `durationMs` | — |
+| `index.loaded` | `info` | The metadata index was loaded from disk. `mode` is `snapshot` when the consolidated copy in the meta doc was usable (one read) or `scan` when every per-entry record had to be opened. | `entryCount`, `durationMs` | `mode` |
 | `index.flushed` | `debug` | The metadata index was persisted. | `entryCount`, `durationMs` | — |
 | `index.flush_failed` | `warn` | Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. | `reason` | `error`, `errorCode` |
 | `index.refresh_failed` | `warn` | A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead. | `cacheKey` | `error`, `errorCode` |

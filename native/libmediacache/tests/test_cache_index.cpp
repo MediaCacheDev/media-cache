@@ -438,11 +438,17 @@ TEST_F(CacheIndexTest, GranularWritesOneFilePerEntry) {
     }
     EXPECT_EQ(jsonFiles, 3);
 
-    // The meta file must not carry the entry payloads.
+    // The meta doc DOES carry a copy of the entries, as the cold-load snapshot
+    // (design §A) — but only as a duplicate of the per-entry files, which is
+    // what the file count above pins down. The invariant this test exists for is
+    // that the granular records are the authoritative store, not that the meta
+    // doc is small: a snapshot is disposable, and §A.5 turns distrusting it into
+    // a directory walk.
     std::ifstream in(indexPath_);
     std::string meta((std::istreambuf_iterator<char>(in)),
                      std::istreambuf_iterator<char>());
-    EXPECT_EQ(meta.find("\"entries\""), std::string::npos);
+    EXPECT_NE(meta.find("\"entries\""), std::string::npos);
+    EXPECT_NE(meta.find("\"snapshotValid\":true"), std::string::npos);
     EXPECT_NE(meta.find("lastActiveAt"), std::string::npos);
 }
 

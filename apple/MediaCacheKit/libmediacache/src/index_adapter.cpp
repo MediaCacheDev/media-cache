@@ -107,8 +107,35 @@ std::optional<std::string> FilesystemIndexAdapter::getMeta() {
 void FilesystemIndexAdapter::putMeta(std::string_view json) {
     auto parent = std::filesystem::path(indexFilePath_).parent_path();
     if (!parent.empty()) mkdirs_ia(parent.string());
-    std::ofstream out(indexFilePath_);
-    out << json;
+
+    // Written to a sibling temp and renamed over the target, because `rename(2)`
+    // within a directory is atomic: a reader sees either the whole previous doc
+    // or the whole new one, never a truncated prefix. A plain truncating write
+    // could be interrupted, and `load()` treats an unparseable meta doc as
+    // absent — which silently resets `lastActiveAt` and so changes what the idle
+    // decay sweep evicts on the next run. That window was small while this file
+    // held two scalars; it is not small now that it can carry the consolidated
+    // entry snapshot.
+    const std::string tmpPath = indexFilePath_ + ".tmp";
+    {
+        std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+        if (!out.good()) return;
+        out << json;
+        out.flush();
+        if (!out.good()) {  // no space, or the write failed — leave the old doc
+            out.close();
+            std::error_code ec;
+            std::filesystem::remove(tmpPath, ec);
+            return;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmpPath, indexFilePath_, ec);
+    if (ec) {
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_FLUSH_FAILED, log::reason("meta-rename"),
+                log::str(MC_LOG_FIELD_ERROR, ec.message()));
+        std::filesystem::remove(tmpPath, ec);
+    }
 }
 
 // ─── Custom index-adapter factory registry ──────────────────────────────────
