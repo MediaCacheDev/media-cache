@@ -26,6 +26,17 @@ protected:
         fs::remove_all(testDir_);
     }
 
+    /// Per-entry record files currently on disk. Absent directory counts as 0,
+    /// since a checkpoint reclaims the directory itself.
+    int countEntryFiles() const {
+        int n = 0;
+        std::error_code ec;
+        for (auto it = fs::directory_iterator(testDir_ / "entries", ec);
+             !ec && it != fs::directory_iterator(); it.increment(ec))
+            if (it->path().extension() == ".json") ++n;
+        return n;
+    }
+
     static CacheEntry makeEntry(const std::string& key,
                                 int64_t cachedBytes = 1000,
                                 int64_t lastAccessed = 0,
@@ -423,55 +434,63 @@ TEST_F(CacheIndexTest, PersistAfterScheduleIsConsistent) {
 
 // persist() writes one file per entry under `entries/`, and the index path
 // itself holds only a small meta doc (not a fat `entries` array).
-TEST_F(CacheIndexTest, GranularWritesOneFilePerEntry) {
+TEST_F(CacheIndexTest, GranularWritesOneFilePerChangedEntry) {
     CacheIndex idx(indexPath_);
+    IndexPersistConfig cfg;
+    cfg.mode = IndexPersistMode::Through;  // so the delta below lands without a timer
+    idx.setPersistConfig(cfg);
+
     idx.put(makeEntry("a"));
     idx.put(makeEntry("b"));
     idx.put(makeEntry("c"));
     idx.persist();
 
-    fs::path entriesDir = testDir_ / "entries";
-    ASSERT_TRUE(fs::exists(entriesDir));
-    int jsonFiles = 0;
-    for (const auto& p : fs::directory_iterator(entriesDir)) {
-        if (p.path().extension() == ".json") ++jsonFiles;
-    }
-    EXPECT_EQ(jsonFiles, 3);
-
-    // The meta doc DOES carry a copy of the entries, as the cold-load snapshot
-    // (design §A) — but only as a duplicate of the per-entry files, which is
-    // what the file count above pins down. The invariant this test exists for is
-    // that the granular records are the authoritative store, not that the meta
-    // doc is small: a snapshot is disposable, and §A.5 turns distrusting it into
-    // a directory walk.
+    // `persist()` is a checkpoint (design §A): it consolidates every entry into
+    // the meta doc and then drops the per-entry records that copy supersedes, so
+    // the steady-state footprint is one file rather than one per entry.
+    EXPECT_EQ(countEntryFiles(), 0);
     std::ifstream in(indexPath_);
     std::string meta((std::istreambuf_iterator<char>(in)),
                      std::istreambuf_iterator<char>());
     EXPECT_NE(meta.find("\"entries\""), std::string::npos);
     EXPECT_NE(meta.find("\"snapshotValid\":true"), std::string::npos);
     EXPECT_NE(meta.find("lastActiveAt"), std::string::npos);
+
+    // And the property the granular layout exists for, which the checkpoint does
+    // not cost: changing one of three entries writes one file, not a rewrite of
+    // all three. Those files are the tail of changes since the checkpoint, and
+    // `load()` overlays them on it.
+    idx.put(makeEntry("b", 4242));
+    idx.schedulePersist();
+    EXPECT_EQ(countEntryFiles(), 1);
+
+    CacheIndex reader(indexPath_);
+    reader.load();
+    EXPECT_EQ(reader.getAll().size(), 3u);
+    ASSERT_TRUE(reader.get("b").has_value());
+    EXPECT_EQ(reader.get("b")->cachedBytes, 4242);
 }
 
-// A full-snapshot persist() prunes the file of an entry that was removed.
-TEST_F(CacheIndexTest, GranularPersistPrunesRemovedEntryFile) {
+// A removed entry must leave nothing behind that could bring it back.
+TEST_F(CacheIndexTest, GranularPersistDropsRemovedEntryEverywhere) {
     CacheIndex idx(indexPath_);
+    IndexPersistConfig cfg;
+    cfg.mode = IndexPersistMode::Through;
+    idx.setPersistConfig(cfg);
+
     idx.put(makeEntry("keep"));
     idx.put(makeEntry("drop"));
-    idx.persist();
-
-    fs::path entriesDir = testDir_ / "entries";
-    int before = 0;
-    for (const auto& p : fs::directory_iterator(entriesDir))
-        if (p.path().extension() == ".json") ++before;
-    EXPECT_EQ(before, 2);
+    idx.schedulePersist();
+    EXPECT_EQ(countEntryFiles(), 2);
 
     idx.remove("drop");
-    idx.persist();
+    idx.schedulePersist();
 
-    int after = 0;
-    for (const auto& p : fs::directory_iterator(entriesDir))
-        if (p.path().extension() == ".json") ++after;
-    EXPECT_EQ(after, 1);
+    // A removal cannot be expressed as a delta once the snapshot is the base
+    // store — deleting the record leaves nothing on disk to say "gone" — so this
+    // flush is promoted to a checkpoint, which rewrites the snapshot without the
+    // key and prunes the records it supersedes.
+    EXPECT_EQ(countEntryFiles(), 0);
 
     CacheIndex reader(indexPath_);
     reader.load();

@@ -32,6 +32,7 @@ scripts/.xcframework.stamp
 # C++ / CMake
 native/libmediacache/build/
 native/libmediacache/build-cov/
+native/libmediacache/build-release/
 
 # Swift Package Manager
 apple/MediaCacheKit/.build/

@@ -95,7 +95,7 @@ public object LogEvents {
     public const val INDEX_LOADED: String = "index.loaded"
     /** The metadata index was persisted. */
     public const val INDEX_FLUSHED: String = "index.flushed"
-    /** Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. */
+    /** Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. `reason` says which write failed: `record-write` (one entry, `cacheKey` names it), `meta-write` (the index-wide doc, which after a checkpoint holds every entry), or `record-prune` (reclaiming records a checkpoint superseded — cosmetic, it only costs disk). */
     public const val INDEX_FLUSH_FAILED: String = "index.flush_failed"
     /** A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead. */
     public const val INDEX_REFRESH_FAILED: String = "index.refresh_failed"

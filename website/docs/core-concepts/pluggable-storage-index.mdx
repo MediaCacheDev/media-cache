@@ -55,7 +55,7 @@ Why tiers matter: a 1000-segment video that would rewrite the whole index on eve
 
 ## Native (C++ core) backends
 
-On iOS / Android / desktop both surfaces live in the C++ core and are **swappable by registered type name** — the built-in filesystem storage and granular per-entry JSON index need no configuration, an example **SQLite** backend (single-file storage + tier-3 queryable index) compiles into your app from `tester-plugins/`, and user-authored C++ `IStorageAdapter` / `IIndexAdapter` implementations register the same way. See [Native pluggable backends (C++)](/storage/metadata-index#native-pluggable-backends-c--swappable-storage--index).
+On iOS / Android / desktop both surfaces live in the C++ core and are **swappable by registered type name** — the built-in filesystem storage and granular JSON index need no configuration, an example **SQLite** backend (single-file storage + tier-3 queryable index) compiles into your app from `tester-plugins/`, and user-authored C++ `IStorageAdapter` / `IIndexAdapter` implementations register the same way. See [Native pluggable backends (C++)](/storage/metadata-index#native-pluggable-backends-c--swappable-storage--index).
 
 ## Custom adapters
 

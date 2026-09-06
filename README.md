@@ -3803,7 +3803,7 @@ Why tiers matter: a 1000-segment video that would rewrite the whole index on eve
 
 ### Native (C++ core) backends
 
-On iOS / Android / desktop both surfaces live in the C++ core and are **swappable by registered type name** — the built-in filesystem storage and granular per-entry JSON index need no configuration, an example **SQLite** backend (single-file storage + tier-3 queryable index) compiles into your app from `tester-plugins/`, and user-authored C++ `IStorageAdapter` / `IIndexAdapter` implementations register the same way. See [Native pluggable backends (C++)](#native-pluggable-backends-c--swappable-storage--index).
+On iOS / Android / desktop both surfaces live in the C++ core and are **swappable by registered type name** — the built-in filesystem storage and granular JSON index need no configuration, an example **SQLite** backend (single-file storage + tier-3 queryable index) compiles into your app from `tester-plugins/`, and user-authored C++ `IStorageAdapter` / `IIndexAdapter` implementations register the same way. See [Native pluggable backends (C++)](#native-pluggable-backends-c--swappable-storage--index).
 
 ### Custom adapters
 
@@ -7881,8 +7881,16 @@ const cache = await createMediaCache({
 | `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index — the default. |
 
 > **Native (C++ core).** On iOS / Android / desktop the index is **already a
-> granular per-entry store** (`entries/<hash>.json` + a small meta doc) with the
-> same coalesced write-back — no configuration needed. Both surfaces are also
+> granular per-entry store** with the same coalesced write-back — no
+> configuration needed. On disk it is *checkpoint-plus-delta*: a checkpoint
+> consolidates every entry into one small meta doc and drops the per-entry
+> records it supersedes, and changes after that are written back as
+> `entries/<hash>.json` until the next checkpoint. So writes stay O(changed) —
+> the thing the tiers above are about — while a cold start reads one file instead
+> of one per entry, and a 10k-entry index occupies **~5 MB rather than the 39 MB**
+> that 10k small files allocate in 4 KiB blocks. A `shared` or read-through index
+> keeps every record on disk instead, since another realm reads them directly.
+> Both surfaces are also
 > **host-swappable** by type name (an example **SQLite** backend you compile into
 > your app, plus any user-authored C++ adapters) — see [Native pluggable backends (C++)](#native-pluggable-backends-c--swappable-storage--index) below.
 

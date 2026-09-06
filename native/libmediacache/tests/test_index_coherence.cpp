@@ -84,6 +84,24 @@ CacheEntry makeEntry(const std::string& key, int64_t cachedBytes = 1000) {
     return e;
 }
 
+/**
+ * Configure a realm as the eviction owner of a shared index: `readThrough`
+ * without `shared`, per IndexCoherenceConfig and §5.7 of the persistence doc.
+ *
+ * Every realm sharing an index carries one of the two flags — the owner this
+ * one, the others `shared` (which implies `readThrough`) — and `MediaCache`
+ * always sets one. The writing realm in the tests below needs it because those
+ * same flags tell CacheIndex that another realm reads its per-entry records, and
+ * so that it must not consolidate them into a snapshot and prune them. Left
+ * unconfigured, the writer checkpoints as if it owned the store alone and the
+ * reader finds nothing to read through to.
+ */
+void makeEvictionOwner(CacheIndex& idx) {
+    IndexCoherenceConfig coh;
+    coh.readThrough = true;
+    idx.setCoherenceConfig(coh);
+}
+
 }  // namespace
 
 // ─── IndexPersistMode::Through ───────────────────────────────
@@ -121,7 +139,13 @@ TEST(IndexPersistThrough, CoalescedDefaultDoesNotWriteSynchronously) {
     EXPECT_FALSE(adapter->hasEntry("a"));
 
     idx.persist();  // explicit flush is the durability point
-    EXPECT_TRUE(adapter->hasEntry("a"));
+    // Asserted by reloading rather than by looking for a record, because
+    // `persist()` is a checkpoint: it consolidates the entries into the meta doc
+    // and drops the records that copy supersedes. Durability is the claim here,
+    // not the layout it lands in.
+    CacheIndex reloaded(adapter);
+    reloaded.load();
+    EXPECT_TRUE(reloaded.has("a"));
 }
 
 // ─── Read-through: cross-realm visibility ────────────────────
@@ -130,6 +154,7 @@ TEST(IndexCoherence, ReadThroughSeesCrossRealmCreate) {
     auto adapter = std::make_shared<SharedMemoryIndexAdapter>();
     CacheIndex realmA(adapter);
     CacheIndex realmB(adapter);
+    makeEvictionOwner(realmA);
     IndexCoherenceConfig coh;
     coh.readThrough = true;
     realmB.setCoherenceConfig(coh);
@@ -148,6 +173,7 @@ TEST(IndexCoherence, ReadThroughSeesCrossRealmUpdate) {
     auto adapter = std::make_shared<SharedMemoryIndexAdapter>();
     CacheIndex realmA(adapter);
     CacheIndex realmB(adapter);
+    makeEvictionOwner(realmA);
     IndexCoherenceConfig coh;
     coh.readThrough = true;
     realmB.setCoherenceConfig(coh);
@@ -166,6 +192,7 @@ TEST(IndexCoherence, ReadThroughSeesCrossRealmDeleteAndDropsLocal) {
     auto adapter = std::make_shared<SharedMemoryIndexAdapter>();
     CacheIndex realmA(adapter);
     CacheIndex realmB(adapter);
+    makeEvictionOwner(realmA);
     IndexCoherenceConfig coh;
     coh.readThrough = true;
     realmB.setCoherenceConfig(coh);
@@ -190,6 +217,7 @@ TEST(IndexCoherence, LocallyDirtyKeyWinsOverBackend) {
     auto adapter = std::make_shared<SharedMemoryIndexAdapter>();
     CacheIndex realmA(adapter);
     CacheIndex realmB(adapter);
+    makeEvictionOwner(realmA);
     IndexCoherenceConfig coh;
     coh.readThrough = true;
     realmB.setCoherenceConfig(coh);
@@ -207,6 +235,7 @@ TEST(IndexCoherence, AdoptedParentKeepsLocalPackedChunkTable) {
     auto adapter = std::make_shared<SharedMemoryIndexAdapter>();
     CacheIndex realmA(adapter);
     CacheIndex realmB(adapter);
+    makeEvictionOwner(realmA);
     IndexCoherenceConfig coh;
     coh.readThrough = true;
     realmB.setCoherenceConfig(coh);

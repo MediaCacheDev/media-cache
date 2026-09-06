@@ -82,6 +82,22 @@ struct IIndexAdapter {
     /// Write the index-wide meta doc.
     virtual void putMeta(std::string_view json) = 0;
 
+    /**
+     * Optional fast path for "drop every entry record".
+     *
+     * The core calls this at a checkpoint, once the meta doc carries a snapshot
+     * that supersedes all of them (see `CacheIndex`'s checkpoint-plus-delta
+     * notes). Backends that can truncate wholesale — a directory removal, a
+     * `DELETE FROM` — should, since the alternative costs the core one parse per
+     * record just to recover the keys to remove.
+     *
+     * Return false (the default) if unsupported, and the core removes them one
+     * by one instead. Either way this is pure space reclamation: what is left
+     * behind agrees with the snapshot it would be overlaid on, so failing or
+     * being interrupted costs disk, never correctness.
+     */
+    virtual bool clearEntries() { return false; }
+
     // ── Tier 2 (iff caps().granularChunks) — per-chunk rows keyed [parent,id] ──
     //
     // When a backend advertises `granularChunks`, the core stops packing a
@@ -151,6 +167,7 @@ public:
     void iterate(const std::function<void(std::string_view, std::string_view)>& fn) override;
     std::optional<std::string> getMeta() override;
     void putMeta(std::string_view json) override;
+    bool clearEntries() override;
     void attachLog(const log::Logger& log) override { log_ = log; }
 
 private:

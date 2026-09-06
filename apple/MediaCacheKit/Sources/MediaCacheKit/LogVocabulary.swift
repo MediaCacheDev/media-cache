@@ -84,7 +84,7 @@ public enum LogEvents {
     public static let indexLoaded: String = "index.loaded"
     /// The metadata index was persisted.
     public static let indexFlushed: String = "index.flushed"
-    /// Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata.
+    /// Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. `reason` says which write failed: `record-write` (one entry, `cacheKey` names it), `meta-write` (the index-wide doc, which after a checkpoint holds every entry), or `record-prune` (reclaiming records a checkpoint superseded — cosmetic, it only costs disk).
     public static let indexFlushFailed: String = "index.flush_failed"
     /// A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead.
     public static let indexRefreshFailed: String = "index.refresh_failed"

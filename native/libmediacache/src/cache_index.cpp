@@ -923,22 +923,51 @@ void CacheIndex::writeMetaLocked(bool withSnapshot) {
     metaDirty_ = false;
 }
 
+void CacheIndex::pruneRecordsLocked() {
+    if (adapter_->clearEntries()) return;
+    // No wholesale path: recover each key to remove it. The adapter hands back
+    // opaque record JSON and (for the filesystem layout) an empty key, since the
+    // filename is a hash — so the key comes from the record, as everywhere else.
+    // A record too damaged to name is left behind; `load()` skips it anyway, and
+    // the next checkpoint tries again.
+    std::vector<std::string> keys;
+    adapter_->iterate([&](std::string_view key, std::string_view recordJson) {
+        if (!key.empty()) {
+            keys.emplace_back(key);
+            return;
+        }
+        auto j = nlohmann::json::parse(recordJson, nullptr, false);
+        if (j.is_discarded() || !j.contains("key") || !j["key"].is_string()) return;
+        keys.push_back(j["key"].get<std::string>());
+    });
+    for (const auto& k : keys) adapter_->removeEntry(k);
+}
+
 void CacheIndex::writeToDisk(bool fullSnapshot) {
     std::lock_guard<std::mutex> lock(mutex_);
 
     // On a tier-2 (granularChunks) adapter the parent record is stored WITHOUT
     // its packed chunk table; chunks are reconciled into their own rows below.
     const bool packChunks = !granularChunks_;
+    const bool checkpointing = snapshotEligibleLocked();
 
-    // ORDER MATTERS. A delta is about to write records that contradict any
-    // snapshot on disk, so the snapshot is retracted FIRST. Retracting after
-    // would leave a window where a crash strands `snapshotValid: true` beside a
-    // newer record, and the next load would silently prefer the stale copy —
-    // the one failure mode of this design that is worse than not having it.
-    // Retracting first makes the crash window "retracted, then died", which is
-    // just a directory walk. Dropping `entries` rather than only clearing the
-    // flag also reclaims the space, for the same single write.
-    if (!fullSnapshot && snapshotValid_) writeMetaLocked(/*withSnapshot=*/false);
+    // A removal cannot be expressed as a delta once the snapshot is the base
+    // store: deleting the record leaves nothing on disk to say "gone", so the
+    // key would come back from the snapshot on the next load. Promoting the
+    // flush rewrites the snapshot without it, which is the alternative to
+    // inventing tombstones. Deciding it here rather than at the call sites makes
+    // it impossible to miss one — every removal reaches `removedKeys_` through
+    // `markRemoved`, and every flush passes through this line.
+    if (!fullSnapshot && checkpointing && !removedKeys_.empty()) fullSnapshot = true;
+
+    // Not checkpointing (shared realm, read-through, or a tier-2 adapter) but a
+    // snapshot is on disk from a run that was: retract it. Nothing will maintain
+    // it now, and leaving it would offer a stale base to some later eligible
+    // reader. Dropping `entries` rather than only clearing the flag reclaims the
+    // space too, for the same single write.
+    if (!fullSnapshot && !checkpointing && snapshotValid_) {
+        writeMetaLocked(/*withSnapshot=*/false);
+    }
 
     // Entry records serialize compact (`dump()`, not `dump(2)`): nothing reads
     // them by eye, and indentation is paid on every write and every parse of
@@ -948,6 +977,38 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
     // older build still loads and vice versa; no migration, no format bump.
     // The meta doc keeps its indentation — one tiny file, and the first thing
     // worth reading by hand when an index looks wrong.
+
+    if (fullSnapshot && checkpointing) {
+        // ── Checkpoint ──────────────────────────────────────────────────────
+        // Three steps, in this order for crash-safety.
+        //
+        // 1. Settle the tail. Every record still on disk was written by an
+        //    earlier flush, so it matches entries_ EXCEPT for keys dirtied
+        //    since; writing those makes the whole on-disk set agree with
+        //    memory. Removals go too, so nothing survives that the snapshot
+        //    will not describe. O(changed), not O(all) — after the previous
+        //    checkpoint there is nothing else there.
+        for (const auto& k : dirtyKeys_) {
+            auto it = entries_.find(k);
+            if (it != entries_.end()) adapter_->putEntry(k, entryToJson(it->second, true).dump());
+        }
+        for (const auto& k : removedKeys_) adapter_->removeEntry(k);
+
+        // 2. Publish the snapshot. It is a superset of everything on disk, so
+        //    from here the records are redundant rather than authoritative.
+        writeMetaLocked(/*withSnapshot=*/true);
+
+        // 3. Reclaim. Deliberately last: an interruption here leaves records
+        //    that step 1 made identical to the snapshot they would be overlaid
+        //    on, so the load result is the same either way. That is what makes
+        //    dropping the authoritative copy safe — this step can fail, be
+        //    interrupted, or be skipped entirely and only cost disk.
+        pruneRecordsLocked();
+
+        dirtyKeys_.clear();
+        removedKeys_.clear();
+        return;
+    }
 
     if (fullSnapshot) {
         // Author the store to exactly mirror entries_ (old whole-blob
@@ -1008,13 +1069,9 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
     dirtyKeys_.clear();
     removedKeys_.clear();
 
-    // A full snapshot has just authored the store to mirror entries_ exactly,
-    // so this is the one moment the consolidated copy is known to be accurate.
-    if (fullSnapshot) {
-        writeMetaLocked(/*withSnapshot=*/snapshotEligibleLocked());
-    } else if (metaDirty_) {
-        writeMetaLocked(/*withSnapshot=*/false);
-    }
+    // Reached only when NOT checkpointing (the checkpoint returned above), so
+    // the records are authoritative and no snapshot is written.
+    if (fullSnapshot || metaDirty_) writeMetaLocked(/*withSnapshot=*/false);
 }
 
 void CacheIndex::setPersistConfig(const IndexPersistConfig& cfg) {
@@ -1124,12 +1181,20 @@ void CacheIndex::load() {
     chunkParentsStale_ = true;
 
     // Meta doc (lastActiveAt). The `entries` array it may carry is read for two
-    // different reasons that happen to share a format: our own cold-load
+    // different reasons that happen to share a format: our own checkpoint
     // snapshot (§A of the design), and the legacy monolithic layout written by
-    // builds predating per-entry records. Only the former sets `snapshotValid`,
-    // and only the former lets us skip the directory walk below — a legacy doc
-    // says nothing about whether per-entry records also exist, so it must be
-    // treated as a partial and overlaid by the walk.
+    // builds predating per-entry records. Only the former sets `snapshotValid`.
+    //
+    // Both are a *base* that the per-entry records overlay, so the array is read
+    // first and the walk below writes over it. For a checkpoint that ordering is
+    // the design — the records are the tail of changes since it was written. For
+    // the legacy layout it is simply correct: such a doc says nothing about
+    // whether per-entry records exist alongside it.
+    //
+    // A snapshot is ignored outright when we are not eligible to checkpoint. It
+    // would then be unmaintained, and a key another realm deleted would have no
+    // record to contradict it and so resurrect from the base.
+    const bool eligible = snapshotEligibleLocked();
     bool snapshotOnDisk = false;
     if (auto meta = adapter_->getMeta()) {
         try {
@@ -1148,10 +1213,12 @@ void CacheIndex::load() {
                     lastActiveAt_ = j["lastActiveAt"].get<int64_t>();
                 }
                 if (j.contains("entries") && j["entries"].is_array()) {
-                    for (const auto& item : j["entries"]) staged.push_back(jsonToEntry(item));
-                    // Tracked even when we are not eligible to trust it, so the
-                    // next delta still retracts the stale array from disk.
+                    // Tracked even when unusable, so the next flush still
+                    // retracts the stale array from disk.
                     snapshotOnDisk = j.value("snapshotValid", false);
+                    if (!snapshotOnDisk || eligible) {
+                        for (const auto& item : j["entries"]) staged.push_back(jsonToEntry(item));
+                    }
                 }
             }
             for (auto& e : staged) {
@@ -1168,17 +1235,18 @@ void CacheIndex::load() {
         }
     }
 
-    // Granular per-entry records. The adapter yields opaque record JSON; the
-    // core owns parsing and derives the key from the parsed record.
+    // Per-entry records, overlaid on whatever the meta doc supplied. The adapter
+    // yields opaque record JSON; the core owns parsing and derives the key from
+    // the parsed record.
     //
-    // Skipped entirely when the meta doc carried a snapshot we are allowed to
-    // trust: that array was written by a full-snapshot flush, which authors the
-    // store to mirror entries_ exactly and is retracted before any record that
-    // would contradict it, so the walk could only reproduce what we already
-    // have — at one open/read/close per entry.
-    const bool fromSnapshot = snapshotOnDisk && snapshotEligibleLocked();
+    // After a checkpoint this is the tail of changes since it was written, and
+    // right after one it is empty — so the walk costs a directory listing and no
+    // file opens. Records left behind by an interrupted prune are re-read here
+    // and overlay values identical to the snapshot's, which is why interrupting
+    // it is harmless.
+    const bool fromSnapshot = snapshotOnDisk && eligible;
     snapshotValid_ = snapshotOnDisk;
-    if (!fromSnapshot) adapter_->iterate([&](std::string_view, std::string_view recordJson) {
+    adapter_->iterate([&](std::string_view, std::string_view recordJson) {
         auto j = nlohmann::json::parse(recordJson, nullptr, false);
         if (j.is_discarded()) {
             // Skipping is right — one bad record must not cost the whole index

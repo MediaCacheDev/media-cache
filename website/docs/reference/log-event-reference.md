@@ -102,7 +102,7 @@ the situation provides them.
 |---|---|---|---|---|
 | `index.loaded` | `info` | The metadata index was loaded from disk. `mode` is `snapshot` when the consolidated copy in the meta doc was usable (one read) or `scan` when every per-entry record had to be opened. | `entryCount`, `durationMs` | `mode` |
 | `index.flushed` | `debug` | The metadata index was persisted. | `entryCount`, `durationMs` | — |
-| `index.flush_failed` | `warn` | Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. | `reason` | `error`, `errorCode` |
+| `index.flush_failed` | `warn` | Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. `reason` says which write failed: `record-write` (one entry, `cacheKey` names it), `meta-write` (the index-wide doc, which after a checkpoint holds every entry), or `record-prune` (reclaiming records a checkpoint superseded — cosmetic, it only costs disk). | `reason` | `cacheKey`, `error`, `errorCode` |
 | `index.refresh_failed` | `warn` | A read-through refresh of one record failed; the possibly-stale in-memory copy was used instead. | `cacheKey` | `error`, `errorCode` |
 | `index.record_skipped` | `warn` | An unparseable index record was skipped during load or refresh. Previously silent. | `reason` | `cacheKey` |
 | `index.pushdown_disabled` | `warn` | Query pushdown failed and was suspended, falling back to in-memory eviction scanning. `durationMs` is how long until it is retried. Previously a silent, permanent degradation. | `reason` | `error`, `durationMs` |
