@@ -64,6 +64,11 @@ export interface VideoSessionConfig {
    * Sliding buffer-ahead window in ms during streaming — how far ahead of the
    * playhead to keep cached (internal ms unit). Falls back to
    * `cache.videoPrefetch.fetchAheadSeconds` (seconds × 1000), then 10000 (10s).
+   *
+   * Also sets how far ahead the MSE feeder appends, clamped to
+   * [{@link MIN_FEED_AHEAD_SEC}, {@link MAX_FEED_AHEAD_SEC}] — see
+   * {@link resolveFeedAheadSec}. So this is the one knob for "how far ahead",
+   * on the wire and in the SourceBuffer both.
    */
   bufferAheadMs?: number;
   /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. Falls back to cache config. */
@@ -263,6 +268,59 @@ export function resolveSecondsToBytes(
 export const MIN_FETCH_BYTES = 64 * 1024;
 
 /**
+ * The fraction of the download window the feeder is allowed to reach.
+ *
+ * Under 1 on purpose. The cache has to stay *ahead* of the feeder, and the
+ * gap between them is the cushion that absorbs network variance — the reason
+ * for downloading further ahead than the SourceBuffer holds in the first
+ * place. Level with it, the feeder sits on the cache frontier and is
+ * permanently short of the next fragment: measured on a 20-second window,
+ * that turned 10 range requests into 18, one of them 100 bytes, because every
+ * tick looked urgent enough to skip the refill gate.
+ */
+const FEED_AHEAD_FRACTION = 0.75;
+
+/**
+ * Bounds on how far ahead of the playhead the feeder will append, seconds.
+ *
+ * The floor matters in `full` mode, where the whole file is cached and the
+ * download window no longer limits the feeder: following a 2-second window
+ * there would leave the decoder almost no margin against append latency. Four
+ * seconds matches the tee buffer's default and only binds below a ~5-second
+ * window, so it does not eat the cushion at ordinary settings.
+ *
+ * The ceiling keeps a large download window from becoming a large
+ * SourceBuffer. Bytes cached beyond it are not wasted — they cover seeks and
+ * survive going offline — they just do not need to be decode-ready. With the
+ * 30-second `backBufferSec` default this bounds the SourceBuffer at about a
+ * minute of media either side of the playhead.
+ */
+export const MIN_FEED_AHEAD_SEC = 4;
+export const MAX_FEED_AHEAD_SEC = 30;
+
+/**
+ * How far ahead of the playhead to append, from the configured download
+ * window.
+ *
+ * These are two jobs — the SourceBuffer holds enough coded frames that the
+ * decoder does not under-run, the cache holds enough bytes that the network
+ * does not starve the feeder — but they are coupled in both directions:
+ * nothing can be fed that was not downloaded, and bytes downloaded but never
+ * fed are bytes paid for and not used. A horizon that ignores the window gets
+ * both wrong. It was a hardcoded 15 seconds, which meant a reader who asked
+ * for a 2-second window had a feeder reading 15 seconds ahead of the playhead,
+ * permanently short of fragments the cache was never going to fetch.
+ *
+ * @param bufferAheadMs Configured fetch-ahead window, in ms.
+ */
+export function resolveFeedAheadSec(bufferAheadMs: number): number {
+  const windowSec = bufferAheadMs / 1000;
+  if (!isFinite(windowSec) || windowSec <= 0) return MIN_FEED_AHEAD_SEC;
+  const ahead = windowSec * FEED_AHEAD_FRACTION;
+  return Math.min(Math.max(ahead, MIN_FEED_AHEAD_SEC), MAX_FEED_AHEAD_SEC);
+}
+
+/**
  * How far the progressive window reaches, given where the playhead is and
  * what the feeder is short of.
  *
@@ -272,11 +330,13 @@ export const MIN_FETCH_BYTES = 64 * 1024;
  * is never completed, never fed, and never reached — the playhead stops, and
  * with it the window that is anchored on it. Covering it costs one fragment.
  *
- * Only a fragment that *begins* inside, though. The feeder reads up to 15
- * seconds ahead whatever the window is set to, so honouring whatever it wants
- * would let a 2-second window creep out to 15 one fragment at a time. A
- * fragment straddling the edge extends the window by its own length and no
- * further, because the one after it starts beyond the edge is left alone.
+ * Only a fragment that *begins* inside, though. The feed horizon follows the
+ * window but not below `MIN_FEED_AHEAD_SEC`, so a narrow window still has the
+ * feeder reading past it and asking for fragments outside it. Honouring those
+ * would let the window creep outwards one fragment at a time until it reached
+ * the horizon. A fragment straddling the edge extends the window by its own
+ * length and no further, because the one after it starts beyond the edge and
+ * is left alone.
  *
  * @param playheadBytes Byte-space playhead (or feed frontier, for passthrough).
  * @param windowBytes   Fetch-ahead window in bytes.
@@ -512,8 +572,10 @@ export function createVideoSession(
   // Sentinel is -Infinity so the first seek (even at t≈0) is never suppressed.
   let lastNoopSeekMs = Number.NEGATIVE_INFINITY;
 
-  // Buffer-window config: keep this many seconds of data ahead of playhead
-  const BUFFER_AHEAD_SEC = 15;
+  // How many seconds of data to keep ahead of the playhead in the
+  // SourceBuffer, from the configured download window — see
+  // `resolveFeedAheadSec` for why it follows it rather than standing alone.
+  const feedAheadSec = resolveFeedAheadSec(bufferAheadMs);
 
   /**
    * The byte span of the fragment the feeder is currently short of, if any.
@@ -529,8 +591,9 @@ export function createVideoSession(
    * the playhead and ignores it. This is what progressive reads instead.
    *
    * Honoured only for a fragment that starts within the window — see
-   * `resolveWindowEnd`, which must not let the feeder's 15-second horizon
-   * quietly widen a 2-second window.
+   * `resolveWindowEnd`. The feed horizon follows the window but has a floor,
+   * so for a narrow window the feeder still reads past it, and honouring
+   * whatever it asked for would widen the window the reader chose.
    */
   let feedShortOf: { start: number; end: number } | null = null;
 
@@ -711,7 +774,7 @@ export function createVideoSession(
       return;
     }
 
-    // Forward bound: don't append more than BUFFER_AHEAD_SEC ahead of the
+    // Forward bound: don't append more than `feedAheadSec` ahead of the
     // playhead, so the SourceBuffer doesn't accumulate the whole file ahead
     // of playback. Byte→time is estimated from the element's duration (the
     // only timing signal available for WebM, which has no MP4 sample table).
@@ -719,7 +782,7 @@ export function createVideoSession(
     if (dur && isFinite(dur) && dur > 0) {
       const cur = attachedVideo?.currentTime ?? 0;
       const appendedTimeSec = (appendedUpTo / total) * dur;
-      if (appendedTimeSec > cur + BUFFER_AHEAD_SEC) return; // enough ahead
+      if (appendedTimeSec > cur + feedAheadSec) return; // enough ahead
     }
 
     const wantEnd = Math.min(appendedUpTo + chunkSize, total);
@@ -820,11 +883,11 @@ export function createVideoSession(
 
     // ── Step 2: Buffer-window feed ──
     // Find the current playback position and maintain a buffer of
-    // BUFFER_AHEAD_SEC seconds ahead. This naturally handles playback,
+    // `feedAheadSec` seconds ahead. This naturally handles playback,
     // seeks, and stalls: the loop always feeds what's needed next.
 
     const currentTime = attachedVideo?.currentTime ?? 0;
-    const bufferTarget = currentTime + BUFFER_AHEAD_SEC;
+    const bufferTarget = currentTime + feedAheadSec;
     const currentFrag = findFragmentForTime(Math.round(currentTime * 1000));
 
     // Scan forward from the playhead fragment, feeding anything that's
@@ -1199,9 +1262,9 @@ export function createVideoSession(
           if (fetchStart >= windowEnd) return;
 
           // Only a fragment inside the window is urgent enough to skip the
-          // refill gate. The feeder reads 15 seconds ahead, so it is routinely
-          // short of something well outside a narrow window — treating that as
-          // urgent let the gate be bypassed on most ticks, which put the
+          // refill gate. The feed horizon has a floor, so with a narrow window
+          // the feeder is routinely short of something outside it — treating
+          // that as urgent would bypass the gate on most ticks and put the
           // dribble straight back.
           const feedUrgent = !!feedShortOf && feedShortOf.start <= windowEnd;
           if (!shouldRefillNow(windowEnd - fetchStart, windowBytes, windowEnd, total, feedUrgent)) {

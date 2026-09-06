@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { MIN_FETCH_BYTES, resolveWindowEnd, shouldRefillNow } from "../mse-session.js";
+import {
+  MAX_FEED_AHEAD_SEC,
+  MIN_FEED_AHEAD_SEC,
+  MIN_FETCH_BYTES,
+  resolveFeedAheadSec,
+  resolveWindowEnd,
+  shouldRefillNow,
+} from "../mse-session.js";
 
 /**
  * The two decisions the progressive cache loop makes each tick: how far ahead
@@ -18,6 +25,42 @@ const TOTAL = 736_733;
 const WINDOW_2S = 49_115;
 /** 10s of it — the library default. */
 const WINDOW_10S = 245_577;
+
+describe("resolveFeedAheadSec", () => {
+  it("follows the configured window", () => {
+    expect(resolveFeedAheadSec(10_000)).toBe(7.5);
+    expect(resolveFeedAheadSec(20_000)).toBe(15);
+  });
+
+  it("stays short of the window, so the cache keeps a cushion ahead", () => {
+    // The property that matters, at every setting wide enough for the floor
+    // not to bind: level with the window, the feeder sits on the cache
+    // frontier and every tick looks urgent.
+    for (const seconds of [8, 10, 15, 20, 30]) {
+      expect(resolveFeedAheadSec(seconds * 1000)).toBeLessThan(seconds);
+    }
+  });
+
+  it("keeps a floor of decode margin under a narrow window", () => {
+    // In progressive mode the cache is the binding constraint anyway, so this
+    // only means "feed whatever is cached". In `full` mode the whole file is
+    // cached and the floor is the only thing between the decoder and a
+    // 2-second SourceBuffer.
+    expect(resolveFeedAheadSec(2_000)).toBe(MIN_FEED_AHEAD_SEC);
+    expect(resolveFeedAheadSec(5_000)).toBe(MIN_FEED_AHEAD_SEC);
+  });
+
+  it("does not turn a large window into a large SourceBuffer", () => {
+    expect(resolveFeedAheadSec(120_000)).toBe(MAX_FEED_AHEAD_SEC);
+  });
+
+  it("falls back to the floor for a window that is not a usable number", () => {
+    expect(resolveFeedAheadSec(0)).toBe(MIN_FEED_AHEAD_SEC);
+    expect(resolveFeedAheadSec(-1)).toBe(MIN_FEED_AHEAD_SEC);
+    expect(resolveFeedAheadSec(Number.NaN)).toBe(MIN_FEED_AHEAD_SEC);
+    expect(resolveFeedAheadSec(Number.POSITIVE_INFINITY)).toBe(MIN_FEED_AHEAD_SEC);
+  });
+});
 
 describe("resolveWindowEnd", () => {
   it("reaches one fetch-ahead window past the playhead", () => {
@@ -40,9 +83,10 @@ describe("resolveWindowEnd", () => {
   });
 
   it("ignores a fragment that begins beyond the window", () => {
-    // The feeder reads 15s ahead whatever the window is, so it asks for
-    // fragments well outside it. Honouring those would make a 2s window mean
-    // 15s — which is the setting the reader chose, ignored.
+    // The feed horizon has a floor, so with a narrow window the feeder reads
+    // past it and asks for fragments outside it. Honouring those would make a
+    // 2s window mean whatever the horizon is — the setting the reader chose,
+    // ignored.
     expect(resolveWindowEnd(0, WINDOW_2S, TOTAL, { start: 200_000, end: 225_000 })).toBe(WINDOW_2S);
   });
 
