@@ -53,6 +53,75 @@ TEST(AdapterFactoryTest, UnknownTypeReturnsNull) {
     EXPECT_FALSE(hasStorageAdapterFactory("does-not-exist"));
 }
 
+// The two built-in backends are registered like anything else, which is what
+// gives them a name to be asked for, reported, or replaced by. They used to be
+// constructed directly by `CacheIndex` / `RangeStore`, making them the only
+// backends unreachable through the mechanism every other backend uses.
+TEST(AdapterFactoryTest, BuiltInFilesystemBackendsAreRegisteredByName) {
+    EXPECT_TRUE(hasIndexAdapterFactory("filesystem"));
+    EXPECT_TRUE(hasStorageAdapterFactory("filesystem"));
+    EXPECT_STREQ(FilesystemIndexAdapter::kTypeName, "filesystem");
+    EXPECT_STREQ(FilesystemStorageAdapter::kTypeName, "filesystem");
+}
+
+TEST(AdapterFactoryTest, DefaultBackendsAreSelectableByNameExplicitly) {
+    // Naming the default has to be equivalent to leaving it unset — otherwise
+    // the name is decoration rather than the route the core actually takes.
+    auto tmp = makeTmpDir("explicit_default");
+    MediaCacheConfig config;
+    config.basePath = tmp.string();
+    config.http = std::make_shared<MockPlatformHttp>();
+    config.indexAdapterType = "filesystem";
+    config.storageAdapterType = "filesystem";
+    EXPECT_NO_THROW({ MediaCache c(config); });
+    fs::remove_all(tmp);
+}
+
+TEST(AdapterFactoryTest, FilesystemStorageFactoryTakesDataDirOrBasePath) {
+    auto tmp = makeTmpDir("storage_factory");
+
+    ScalarConfig byDataDir;
+    byDataDir["dataDir"] = (tmp / "bytes").string();
+    auto a = createStorageAdapterFromFactory("filesystem", byDataDir);
+    ASSERT_TRUE(a != nullptr);
+    EXPECT_TRUE(a->caps().mmap);
+
+    ScalarConfig byBase;
+    byBase["basePath"] = tmp.string();
+    EXPECT_TRUE(createStorageAdapterFromFactory("filesystem", byBase) != nullptr);
+
+    fs::remove_all(tmp);
+}
+
+// A factory can only be handed a ScalarConfig, and the layout policy is not
+// expressible as one — resolving a key under `mirror` depends on the filename a
+// download actually landed under, which RangeStore learns at runtime. So the
+// adapter is built without a resolver and given one after, and until then it
+// must degrade rather than crash.
+TEST(AdapterFactoryTest, FilesystemStorageWithoutAResolverDegradesQuietly) {
+    auto tmp = makeTmpDir("no_resolver");
+    ScalarConfig cfg;
+    cfg["dataDir"] = tmp.string();
+    auto adapter = createStorageAdapterFromFactory("filesystem", cfg);
+    ASSERT_TRUE(adapter != nullptr);
+
+    const uint8_t byte = 7;
+    EXPECT_NO_THROW(adapter->writeAt("k", 0, &byte, 1));
+    EXPECT_EQ(adapter->size("k"), -1);
+    EXPECT_FALSE(adapter->filePath("k").has_value());
+    EXPECT_NO_THROW(adapter->remove("k"));
+
+    // And once the policy arrives it is a working store.
+    adapter->attachPathResolver([&](std::string_view physKey) {
+        return std::optional<fs::path>(tmp / (std::string(physKey) + ".bin"));
+    });
+    adapter->writeAt("k", 0, &byte, 1);
+    EXPECT_EQ(adapter->size("k"), 1);
+    ASSERT_TRUE(adapter->filePath("k").has_value());
+
+    fs::remove_all(tmp);
+}
+
 TEST(AdapterFactoryTest, UnknownAdapterTypeThrowsAtConstruction) {
     auto tmp = makeTmpDir("unknown");
     MediaCacheConfig config;

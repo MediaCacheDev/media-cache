@@ -317,16 +317,27 @@ int64_t nowMs() {
 // FilesystemIndexAdapter (index_adapter.cpp). CacheIndex routes ALL persistence
 // through its IIndexAdapter and owns only serialization + the in-memory state.
 
+/**
+ * The default backend, resolved by name through the same registry a host's own
+ * adapter goes through — so the core holds no reference to a particular
+ * implementation and the filesystem is not privileged over anything else. A
+ * host that registers its own `"filesystem"` factory replaces this.
+ */
+std::shared_ptr<IIndexAdapter> defaultIndexAdapter(const std::string& indexFilePath) {
+    ScalarConfig cfg;
+    cfg["indexFilePath"] = indexFilePath;
+    return createIndexAdapterFromFactory(FilesystemIndexAdapter::kTypeName, cfg);
+}
+
 }  // namespace
 
 CacheIndex::CacheIndex(const std::string& indexFilePath)
-    : adapter_(std::make_shared<FilesystemIndexAdapter>(indexFilePath)) {
+    : adapter_(defaultIndexAdapter(indexFilePath)) {
     granularChunks_ = adapter_->caps().granularChunks;
 }
 
 CacheIndex::CacheIndex(std::shared_ptr<IIndexAdapter> adapter)
-    : adapter_(adapter ? std::move(adapter)
-                       : std::make_shared<FilesystemIndexAdapter>("index.json")) {
+    : adapter_(adapter ? std::move(adapter) : defaultIndexAdapter("index.json")) {
     granularChunks_ = adapter_->caps().granularChunks;
 }
 
@@ -886,61 +897,24 @@ void CacheIndex::reconcileChunksLocked(const std::string& parentKey) {
     shadow = std::move(next);
 }
 
-bool CacheIndex::snapshotEligibleLocked() const {
-    // Tier-2 parents persist chunks-stripped (`entryToJson(v, false)`), so a
-    // snapshot built from those records would silently lose every chunk table.
-    if (granularChunks_) return false;
-    // On a shared index another realm writes the same records; a snapshot we
-    // trust on load would mask their creates, updates and deletes.
-    if (coherence_.shared || coherence_.readThrough) return false;
-    return true;
+bool CacheIndex::canClaimWholeSetLocked() const {
+    // On a shared or read-through index another realm writes the same records,
+    // so "these are all of them" is not something this realm can say — and the
+    // backend would be entitled to drop everything it holds that we did not
+    // list, including their entries.
+    return !coherence_.shared && !coherence_.readThrough;
 }
 
-void CacheIndex::writeMetaLocked(bool withSnapshot) {
+void CacheIndex::writeMetaLocked() {
+    // Two scalars, indented: one tiny file, and the first thing worth reading by
+    // hand when an index looks wrong. It describes the index, not its contents —
+    // entries live wherever the adapter chooses to put them.
     nlohmann::json meta = {
         {"lastActiveAt", lastActiveAt_},
         {"format", "granular-v1"},
     };
-    if (withSnapshot) {
-        nlohmann::json arr = nlohmann::json::array();
-        // `includeChunks=true` unconditionally: a snapshot has to round-trip on
-        // its own, and snapshotEligibleLocked() has already excluded the
-        // granular-chunk adapters whose records omit the table.
-        for (const auto& [k, v] : entries_) {
-            (void)k;
-            arr.push_back(entryToJson(v, /*includeChunks=*/true));
-        }
-        meta["entries"] = std::move(arr);
-        meta["snapshotValid"] = true;
-        meta["snapshotAt"] = nowMs();
-    }
-    // Indented while it is just the two scalars — one tiny file, and the first
-    // thing worth reading by hand when an index looks wrong. Carrying a
-    // snapshot it is no longer tiny, so it serializes compact like the entry
-    // records do, for the same reason.
-    adapter_->putMeta(withSnapshot ? meta.dump() : meta.dump(2));
-    snapshotValid_ = withSnapshot;
+    adapter_->putMeta(meta.dump(2));
     metaDirty_ = false;
-}
-
-void CacheIndex::pruneRecordsLocked() {
-    if (adapter_->clearEntries()) return;
-    // No wholesale path: recover each key to remove it. The adapter hands back
-    // opaque record JSON and (for the filesystem layout) an empty key, since the
-    // filename is a hash — so the key comes from the record, as everywhere else.
-    // A record too damaged to name is left behind; `load()` skips it anyway, and
-    // the next checkpoint tries again.
-    std::vector<std::string> keys;
-    adapter_->iterate([&](std::string_view key, std::string_view recordJson) {
-        if (!key.empty()) {
-            keys.emplace_back(key);
-            return;
-        }
-        auto j = nlohmann::json::parse(recordJson, nullptr, false);
-        if (j.is_discarded() || !j.contains("key") || !j["key"].is_string()) return;
-        keys.push_back(j["key"].get<std::string>());
-    });
-    for (const auto& k : keys) adapter_->removeEntry(k);
 }
 
 void CacheIndex::writeToDisk(bool fullSnapshot) {
@@ -949,25 +923,6 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
     // On a tier-2 (granularChunks) adapter the parent record is stored WITHOUT
     // its packed chunk table; chunks are reconciled into their own rows below.
     const bool packChunks = !granularChunks_;
-    const bool checkpointing = snapshotEligibleLocked();
-
-    // A removal cannot be expressed as a delta once the snapshot is the base
-    // store: deleting the record leaves nothing on disk to say "gone", so the
-    // key would come back from the snapshot on the next load. Promoting the
-    // flush rewrites the snapshot without it, which is the alternative to
-    // inventing tombstones. Deciding it here rather than at the call sites makes
-    // it impossible to miss one — every removal reaches `removedKeys_` through
-    // `markRemoved`, and every flush passes through this line.
-    if (!fullSnapshot && checkpointing && !removedKeys_.empty()) fullSnapshot = true;
-
-    // Not checkpointing (shared realm, read-through, or a tier-2 adapter) but a
-    // snapshot is on disk from a run that was: retract it. Nothing will maintain
-    // it now, and leaving it would offer a stale base to some later eligible
-    // reader. Dropping `entries` rather than only clearing the flag reclaims the
-    // space too, for the same single write.
-    if (!fullSnapshot && !checkpointing && snapshotValid_) {
-        writeMetaLocked(/*withSnapshot=*/false);
-    }
 
     // Entry records serialize compact (`dump()`, not `dump(2)`): nothing reads
     // them by eye, and indentation is paid on every write and every parse of
@@ -975,45 +930,32 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
     // most-rewritten payload here. The chunk rows below were already compact,
     // so this makes the two agree. Whitespace-only, so an index written by an
     // older build still loads and vice versa; no migration, no format bump.
-    // The meta doc keeps its indentation — one tiny file, and the first thing
-    // worth reading by hand when an index looks wrong.
 
-    if (fullSnapshot && checkpointing) {
-        // ── Checkpoint ──────────────────────────────────────────────────────
-        // Three steps, in this order for crash-safety.
-        //
-        // 1. Settle the tail. Every record still on disk was written by an
-        //    earlier flush, so it matches entries_ EXCEPT for keys dirtied
-        //    since; writing those makes the whole on-disk set agree with
-        //    memory. Removals go too, so nothing survives that the snapshot
-        //    will not describe. O(changed), not O(all) — after the previous
-        //    checkpoint there is nothing else there.
-        for (const auto& k : dirtyKeys_) {
-            auto it = entries_.find(k);
-            if (it != entries_.end()) adapter_->putEntry(k, entryToJson(it->second, true).dump());
+    if (fullSnapshot && canClaimWholeSetLocked()) {
+        // Hand the backend the whole authoritative set and let it decide how to
+        // land it. That is all the core knows and all it should: consolidating,
+        // reclaiming, staying crash-safe while doing so are properties of a
+        // particular store, and the filesystem's answer is not the same as a
+        // SQL store's or a network KV's.
+        std::vector<std::pair<std::string, std::string>> all;
+        all.reserve(entries_.size());
+        for (const auto& [k, v] : entries_) {
+            all.emplace_back(k, entryToJson(v, packChunks).dump());
+            if (granularChunks_) reconcileChunksLocked(k);
         }
-        for (const auto& k : removedKeys_) adapter_->removeEntry(k);
-
-        // 2. Publish the snapshot. It is a superset of everything on disk, so
-        //    from here the records are redundant rather than authoritative.
-        writeMetaLocked(/*withSnapshot=*/true);
-
-        // 3. Reclaim. Deliberately last: an interruption here leaves records
-        //    that step 1 made identical to the snapshot they would be overlaid
-        //    on, so the load result is the same either way. That is what makes
-        //    dropping the authoritative copy safe — this step can fail, be
-        //    interrupted, or be skipped entirely and only cost disk.
-        pruneRecordsLocked();
-
+        adapter_->replaceAll(all);
+        sweepChunkOrphansLocked();
         dirtyKeys_.clear();
         removedKeys_.clear();
+        if (fullSnapshot || metaDirty_) writeMetaLocked();
         return;
     }
 
     if (fullSnapshot) {
-        // Author the store to exactly mirror entries_ (old whole-blob
-        // semantics): write every entry, then prune any record the adapter
-        // still holds that is no longer present in memory.
+        // Shared or read-through, so `replaceAll` is off the table (see
+        // `canClaimWholeSetLocked`). Mirror entries_ the long way instead: write
+        // every entry, then prune any record still held that is no longer
+        // present in memory.
         std::unordered_set<std::string> valid;
         valid.reserve(entries_.size());
         for (const auto& [k, v] : entries_) {
@@ -1038,19 +980,7 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
             adapter_->removeEntry(k);
             if (granularChunks_) reconcileChunksLocked(k);  // drops orphaned chunk rows
         }
-        // Sweep any stray chunk rows whose parent/member is gone (e.g. left by a
-        // crash before the shadow caught up). O(chunk rows), full-snapshot only.
-        if (granularChunks_) {
-            std::vector<std::pair<std::string, std::string>> chunkOrphans;
-            adapter_->iterateChunks([&](std::string_view p, std::string_view id,
-                                        std::string_view) {
-                auto pit = entries_.find(std::string(p));
-                if (pit == entries_.end() ||
-                    pit->second.chunks.find(std::string(id)) == pit->second.chunks.end())
-                    chunkOrphans.emplace_back(std::string(p), std::string(id));
-            });
-            for (const auto& [p, id] : chunkOrphans) adapter_->removeChunk(p, id);
-        }
+        sweepChunkOrphansLocked();
     } else {
         // Coalesced delta: write only what changed since the last flush.
         for (const auto& k : dirtyKeys_) {
@@ -1069,9 +999,21 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
     dirtyKeys_.clear();
     removedKeys_.clear();
 
-    // Reached only when NOT checkpointing (the checkpoint returned above), so
-    // the records are authoritative and no snapshot is written.
-    if (fullSnapshot || metaDirty_) writeMetaLocked(/*withSnapshot=*/false);
+    if (fullSnapshot || metaDirty_) writeMetaLocked();
+}
+
+void CacheIndex::sweepChunkOrphansLocked() {
+    // Stray chunk rows whose parent/member is gone (e.g. left by a crash before
+    // the shadow caught up). O(chunk rows), full-snapshot only.
+    if (!granularChunks_) return;
+    std::vector<std::pair<std::string, std::string>> chunkOrphans;
+    adapter_->iterateChunks([&](std::string_view p, std::string_view id, std::string_view) {
+        auto pit = entries_.find(std::string(p));
+        if (pit == entries_.end() ||
+            pit->second.chunks.find(std::string(id)) == pit->second.chunks.end())
+            chunkOrphans.emplace_back(std::string(p), std::string(id));
+    });
+    for (const auto& [p, id] : chunkOrphans) adapter_->removeChunk(p, id);
 }
 
 void CacheIndex::setPersistConfig(const IndexPersistConfig& cfg) {
@@ -1180,30 +1122,23 @@ void CacheIndex::load() {
     lastReadAt_.clear();
     chunkParentsStale_ = true;
 
-    // Meta doc (lastActiveAt). The `entries` array it may carry is read for two
-    // different reasons that happen to share a format: our own checkpoint
-    // snapshot (§A of the design), and the legacy monolithic layout written by
-    // builds predating per-entry records. Only the former sets `snapshotValid`.
+    // Meta doc (lastActiveAt). It may also carry an `entries` array, which is
+    // purely a migration path: that is how the monolithic layout written by
+    // builds predating per-entry records stored everything, and how a build
+    // between it and this one stored its consolidated snapshot. Neither is
+    // written any more — how records are laid out on the backing store is the
+    // adapter's business now — but both must still load.
     //
-    // Both are a *base* that the per-entry records overlay, so the array is read
-    // first and the walk below writes over it. For a checkpoint that ordering is
-    // the design — the records are the tail of changes since it was written. For
-    // the legacy layout it is simply correct: such a doc says nothing about
-    // whether per-entry records exist alongside it.
-    //
-    // A snapshot is ignored outright when we are not eligible to checkpoint. It
-    // would then be unmaintained, and a key another realm deleted would have no
-    // record to contradict it and so resurrect from the base.
-    const bool eligible = snapshotEligibleLocked();
-    bool snapshotOnDisk = false;
+    // The array is a *base* the records below overlay, which is correct for
+    // either producer: such a doc says nothing about whether records exist
+    // alongside it, and where they do they are the newer of the two.
     if (auto meta = adapter_->getMeta()) {
         try {
             auto j = nlohmann::json::parse(*meta, nullptr, false);
-            // Staged, then committed only once the whole array has parsed. A
-            // record that throws half way through would otherwise leave the
-            // entries before it in memory: with `snapshotValid` then unusable we
-            // fall through to the walk, which overlays what it finds but cannot
-            // know to *remove* the strays — phantom entries describing bytes no
+            // Staged, then committed only once the whole array has parsed. An
+            // item that throws half way through would otherwise leave the
+            // entries before it in memory, which the walk below overlays but
+            // cannot know to *remove* — phantom entries describing bytes no
             // payload backs, counted against the budget forever.
             std::vector<CacheEntry> staged;
             if (j.is_array()) {
@@ -1213,12 +1148,7 @@ void CacheIndex::load() {
                     lastActiveAt_ = j["lastActiveAt"].get<int64_t>();
                 }
                 if (j.contains("entries") && j["entries"].is_array()) {
-                    // Tracked even when unusable, so the next flush still
-                    // retracts the stale array from disk.
-                    snapshotOnDisk = j.value("snapshotValid", false);
-                    if (!snapshotOnDisk || eligible) {
-                        for (const auto& item : j["entries"]) staged.push_back(jsonToEntry(item));
-                    }
+                    for (const auto& item : j["entries"]) staged.push_back(jsonToEntry(item));
                 }
             }
             for (auto& e : staged) {
@@ -1226,7 +1156,6 @@ void CacheIndex::load() {
                 entries_[std::move(key)] = std::move(e);
             }
         } catch (const std::exception& e) {
-            snapshotOnDisk = false;
             // Starting fresh here loses `lastActiveAt`, which is what the idle
             // decay sweep reads — so a corrupt meta doc silently changes
             // eviction behaviour on the next run.
@@ -1235,17 +1164,13 @@ void CacheIndex::load() {
         }
     }
 
-    // Per-entry records, overlaid on whatever the meta doc supplied. The adapter
-    // yields opaque record JSON; the core owns parsing and derives the key from
-    // the parsed record.
+    // Every entry the adapter holds, overlaid on whatever the meta doc supplied.
+    // The adapter yields opaque record JSON and may or may not name it; the core
+    // owns parsing and falls back to the key inside the record.
     //
-    // After a checkpoint this is the tail of changes since it was written, and
-    // right after one it is empty — so the walk costs a directory listing and no
-    // file opens. Records left behind by an interrupted prune are re-read here
-    // and overlay values identical to the snapshot's, which is why interrupting
-    // it is harmless.
-    const bool fromSnapshot = snapshotOnDisk && eligible;
-    snapshotValid_ = snapshotOnDisk;
+    // Whether that is one file per entry, a packed file plus a tail of changes,
+    // or a table scan is not visible here and must not be: the cost of the walk
+    // is the backend's to manage.
     adapter_->iterate([&](std::string_view, std::string_view recordJson) {
         auto j = nlohmann::json::parse(recordJson, nullptr, false);
         if (j.is_discarded()) {
@@ -1287,12 +1212,8 @@ void CacheIndex::load() {
 
     metaDirty_ = false;
 
-    // `mode` distinguishes the one-read snapshot path from the per-entry walk,
-    // so the thing this optimisation exists for is visible in the field rather
-    // than inferred from a duration.
     MC_INFO(log_, MC_LOG_EVENT_INDEX_LOADED,
             log::i64(MC_LOG_FIELD_ENTRY_COUNT, static_cast<int64_t>(entries_.size())),
-            log::str(MC_LOG_FIELD_MODE, fromSnapshot ? "snapshot" : "scan"),
             log::i64(MC_LOG_FIELD_DURATION_MS,
                      std::chrono::duration_cast<std::chrono::milliseconds>(
                          std::chrono::steady_clock::now() - startedAt)

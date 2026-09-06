@@ -210,12 +210,22 @@ RangeStore::RangeStore(std::filesystem::path baseDir, StorageLayout layout)
     : baseDir_(std::move(baseDir)), layout_(layout) {
     mkdirs(baseDir_.string());
     // Always-on adapter model (mirrors CacheIndex + IIndexAdapter): the default
-    // byte backend is the filesystem, exposed through IStorageAdapter. The
-    // layout/filename policy stays here and is handed to the adapter as a
-    // physical-key → path resolver; a custom backend swaps this out wholesale.
-    storageAdapter_ = std::make_shared<FilesystemStorageAdapter>(
-        [this](std::string_view physKey) { return resolvePhysicalPath(physKey); },
-        baseDir_);
+    // byte backend is the filesystem, resolved by name through the same factory
+    // registry a host's own adapter goes through, so nothing here holds a
+    // reference to a particular implementation.
+    ScalarConfig cfg;
+    cfg["dataDir"] = baseDir_.string();
+    storageAdapter_ = createStorageAdapterFromFactory(FilesystemStorageAdapter::kTypeName, cfg);
+    // The layout/filename policy stays here — it depends on per-key state this
+    // class accumulates at runtime, so it is not expressible as config — and is
+    // offered to the adapter, which takes it or ignores it. A custom backend
+    // swaps the adapter out wholesale and keys blobs directly.
+    attachPathResolverTo(*storageAdapter_);
+}
+
+void RangeStore::attachPathResolverTo(IStorageAdapter& adapter) {
+    adapter.attachPathResolver(
+        [this](std::string_view physKey) { return resolvePhysicalPath(physKey); });
 }
 
 RangeStore::RangeStore(std::filesystem::path baseDir)

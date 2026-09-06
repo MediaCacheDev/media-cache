@@ -357,53 +357,25 @@ private:
     void markDirty(const std::string& key);    // caller holds mutex_
     void markRemoved(const std::string& key);  // caller holds mutex_
 
-    // ── Checkpoint-plus-delta (native-index-load-and-sqlite-design.md §A) ──
-    // One JSON file per entry means a 10k-entry index occupies 10k inodes and
-    // ~39MB of 4KiB blocks to hold ~4.9MB of JSON, and loading it opens every
-    // one. So a *checkpoint* writes all entries as one consolidated `entries`
-    // array in the meta doc and then drops the per-entry records, which the
-    // array supersedes. Subsequent flushes write only changed records back as
-    // files, so the records on disk are the *tail* of changes since the
-    // checkpoint. `load()` takes the array as its base and overlays that tail.
-    //
-    // Writes stay O(changed) — the property the per-entry layout exists for —
-    // while the steady-state footprint is one file plus the tail rather than one
-    // file per entry.
-    //
-    // Two things make this safe. Reclamation happens LAST, after the snapshot is
-    // durable, and by then every surviving record agrees with the snapshot it
-    // would be overlaid on, so an interrupted prune costs disk and never
-    // correctness. And a removal cannot be expressed in the tail at all (no
-    // record is left to say "gone", so the key would resurrect from the
-    // snapshot), so a flush carrying removals is promoted to a checkpoint — the
-    // alternative to inventing tombstones.
-    //
-    /** Does the meta doc ON DISK currently carry a snapshot marked valid? */
-    bool snapshotValid_ = false;
     /**
-     * Is checkpoint-plus-delta available at all? False when the records would
-     * not round-trip (`granularChunks_` stores parents chunk-stripped) or when
-     * another realm can mutate them behind us (`shared`/`readThrough`), where a
-     * snapshot would mask their writes and a pruned record would look like a
-     * cross-realm delete. Those cases keep the original layout exactly: every
-     * record on disk, no snapshot, nothing pruned. Evaluated per flush rather
-     * than cached, since `setCoherenceConfig()` lands after construction.
-     * Caller holds mutex_.
+     * May this realm tell the adapter "this is every entry there is"?
+     *
+     * Only when nothing else writes the same records. On a shared or
+     * read-through index another realm does, so the claim would be false and
+     * `replaceAll` would license the backend to discard their entries. Those
+     * indexes get the long-hand mirror instead (write each entry, prune what is
+     * no longer in memory). Evaluated per flush rather than cached, since
+     * `setCoherenceConfig()` lands after construction. Caller holds mutex_.
+     *
+     * Note what is deliberately NOT considered here: how expensive the write
+     * is, or whether the backend would rather consolidate. Both are the
+     * adapter's to weigh, and the filesystem's answer is not everyone's.
      */
-    bool snapshotEligibleLocked() const;
-    /**
-     * Write the meta doc, optionally carrying the consolidated snapshot, and
-     * update `snapshotValid_`/`metaDirty_` to match what is now on disk.
-     * Caller holds mutex_.
-     */
-    void writeMetaLocked(bool withSnapshot);
-    /**
-     * Drop every per-entry record, the snapshot having superseded them. Prefers
-     * the adapter's wholesale `clearEntries()` and otherwise removes them key by
-     * key, which costs one parse per record to recover the keys. Caller holds
-     * mutex_.
-     */
-    void pruneRecordsLocked();
+    bool canClaimWholeSetLocked() const;
+    /** Write the small index-wide meta doc (lastActiveAt). Caller holds mutex_. */
+    void writeMetaLocked();
+    /** Drop tier-2 chunk rows whose parent or member is gone. Caller holds mutex_. */
+    void sweepChunkOrphansLocked();
 
     // ── Tier-3 pushdown state (guarded by mutex_) ───────────────────────
     // Eligibility cache for hasChunkGranularityParents(): invalidated at the

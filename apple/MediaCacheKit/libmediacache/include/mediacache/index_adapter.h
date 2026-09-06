@@ -6,7 +6,10 @@
 #include <optional>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <utility>
 #include <vector>
+#include <cstdint>
 #include <filesystem>
 
 namespace mediacache {
@@ -83,20 +86,26 @@ struct IIndexAdapter {
     virtual void putMeta(std::string_view json) = 0;
 
     /**
-     * Optional fast path for "drop every entry record".
+     * "This is the entire authoritative set of entries" — replace whatever is
+     * stored with exactly these records.
      *
-     * The core calls this at a checkpoint, once the meta doc carries a snapshot
-     * that supersedes all of them (see `CacheIndex`'s checkpoint-plus-delta
-     * notes). Backends that can truncate wholesale — a directory removal, a
-     * `DELETE FROM` — should, since the alternative costs the core one parse per
-     * record just to recover the keys to remove.
+     * The core calls this on a full-snapshot flush, which is the one moment it
+     * can honestly make that claim: it holds the authoritative in-memory index
+     * and no other realm is writing (it is NOT called when the index is shared
+     * or read-through, where the core does not know the whole set).
      *
-     * Return false (the default) if unsupported, and the core removes them one
-     * by one instead. Either way this is pure space reclamation: what is left
-     * behind agrees with the snapshot it would be overlaid on, so failing or
-     * being interrupted costs disk, never correctness.
+     * This exists because "here is everything" is something only the core knows
+     * and every backend can exploit differently — a filesystem can write one
+     * packed file and drop its delta tail, a SQL store can do it in a single
+     * transaction, a memory store can swap a map. Expressing it as intent keeps
+     * that choice in the backend instead of the core.
+     *
+     * The default implementation is exactly what the core used to do inline:
+     * write every record, then remove any the store still holds that is not in
+     * `records`. Adapters written before this existed keep working unchanged.
      */
-    virtual bool clearEntries() { return false; }
+    virtual void replaceAll(
+        const std::vector<std::pair<std::string, std::string>>& records);
 
     // ── Tier 2 (iff caps().granularChunks) — per-chunk rows keyed [parent,id] ──
     //
@@ -152,10 +161,47 @@ struct IIndexAdapter {
 };
 
 /**
- * Default filesystem index adapter — one JSON file per entry under
- * `<indexDir>/entries/` (filename = FNV-1a hash of the key) plus a small meta
- * doc at the index file path itself. This is today's `CacheIndex` on-disk
- * layout, verbatim, so injecting nothing keeps behaviour identical.
+ * Default filesystem index adapter — the backend you get when nothing is
+ * configured. Registered under the type name `"filesystem"` like any other, so
+ * it is selectable, introspectable and replaceable by name rather than being a
+ * special case inside the core.
+ *
+ * ## On-disk layout (private to this class)
+ *
+ * A record per file is the obvious layout and it is wrong on its own: 10k
+ * ~500-byte records occupy 10k inodes and 39 MB of 4 KiB blocks to hold 5 MB of
+ * JSON, and loading opens every one. So this packs — but packing alone is also
+ * wrong, because rewriting one file per flush is the O(all)-writes problem the
+ * per-record layout exists to avoid. The layout is therefore a **pack plus a
+ * delta tail**, generation-stamped:
+ *
+ * ```
+ *   index.json           the core's meta doc — opaque here, just stored
+ *   entries.current      "7" — which generation is committed
+ *   entries.pack.7       every record as of generation 7
+ *   entries.7/<hash>.json    records changed since that pack
+ *   entries.7/<hash>.del     keys deleted since that pack
+ * ```
+ *
+ * `replaceAll` (the core saying "this is the whole set") writes the next pack
+ * and then flips `entries.current` — and *that* single atomic rename is the
+ * commit point. Crash before it and the previous generation is still intact and
+ * complete; crash after and the new pack is authoritative with an empty tail.
+ * Either way there is no window in which a stale record overlays a newer pack,
+ * so no settling pass is needed and reclamation of the old generation is pure
+ * housekeeping that can fail or be interrupted freely.
+ *
+ * Being able to do that is the point of owning the layout: a generation pointer
+ * cannot be expressed through a key-value contract, so a core that tried to
+ * manage this from outside would have to trade correctness for it.
+ *
+ * ## Compatibility
+ *
+ * No `entries.current` means generation 0, whose tail directory is `entries/`
+ * with no pack — exactly the historical layout. An index written by any older
+ * build therefore loads unchanged, and the first `replaceAll` migrates it to
+ * generation 1. Tail records keep the historical shape (raw record JSON in
+ * `<hash>.json`), so only the pack introduces a new file format.
  */
 class FilesystemIndexAdapter : public IIndexAdapter {
 public:
@@ -167,14 +213,35 @@ public:
     void iterate(const std::function<void(std::string_view, std::string_view)>& fn) override;
     std::optional<std::string> getMeta() override;
     void putMeta(std::string_view json) override;
-    bool clearEntries() override;
+    void replaceAll(const std::vector<std::pair<std::string, std::string>>& records) override;
     void attachLog(const log::Logger& log) override { log_ = log; }
+
+    /// Type name this adapter is registered under, for the factory registry.
+    static constexpr const char* kTypeName = "filesystem";
 
 private:
     log::Logger log_;
     std::string indexFilePath_;
-    std::filesystem::path entriesDir() const;
-    std::filesystem::path entryPath(std::string_view key) const;
+
+    /**
+     * Committed generation, cached after the first read of `entries.current`.
+     *
+     * Safe to cache because a pack only ever exists for a single-realm index:
+     * the core withholds `replaceAll` when the index is shared or read-through
+     * (it cannot claim to know the whole set), so such an index stays at
+     * generation 0 forever and behaves exactly as the historical layout did.
+     * Guarded anyway, since one adapter instance may be shared by two realms.
+     */
+    mutable std::mutex genMutex_;
+    mutable std::optional<uint64_t> gen_;
+
+    std::filesystem::path indexDir() const;
+    uint64_t generation() const;
+    std::filesystem::path tailDir(uint64_t gen) const;
+    std::filesystem::path packPath(uint64_t gen) const;
+    std::filesystem::path generationPointerPath() const;
+    std::filesystem::path tailRecordPath(std::string_view key, uint64_t gen) const;
+    std::filesystem::path tombstonePath(std::string_view key, uint64_t gen) const;
 };
 
 // ─── Custom index-adapter factory registry ──────────────────────────────────

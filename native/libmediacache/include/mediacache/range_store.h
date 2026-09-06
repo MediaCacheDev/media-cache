@@ -344,6 +344,11 @@ public:
         if (!adapter) return;
         storageAdapter_ = std::move(adapter);
         storageAdapter_->attachLog(log_);
+        // Offered to every adapter, not just the built-in one: a host writing a
+        // filesystem-backed backend of its own (an encrypting store, say) should
+        // be able to reuse the layout rather than reimplement it. Anything that
+        // keys blobs directly inherits the no-op and never sees it.
+        attachPathResolverTo(*storageAdapter_);
     }
     bool hasStorageAdapter() const { return static_cast<bool>(storageAdapter_); }
 
@@ -363,6 +368,9 @@ public:
     std::optional<std::filesystem::path> exclusiveKeyDir(const std::string& key) const;
 
 private:
+    /** Hand `adapter` this store's layout/filename policy (no-op for backends
+     *  that key blobs directly). */
+    void attachPathResolverTo(IStorageAdapter& adapter);
 
     log::Logger log_;
     std::filesystem::path baseDir_;

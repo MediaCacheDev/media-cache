@@ -304,20 +304,27 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     events_ = std::make_unique<EventEmitter>();
     events_->setLog(log_);
 
-    // Resolve the host-swappable backends (design §11.5): explicit C++ object >
-    // type-name factory > filesystem default. `basePath` is injected into the
-    // factory scalar config so a factory backend can root its own files.
+    // Resolve the host-swappable backends (design §11.5): an explicit C++ object
+    // wins, otherwise a type name goes to the factory registry — and the default
+    // is a type name like any other, not a branch to a privileged class.
+    // `basePath` is injected into the factory scalar config so a factory backend
+    // can root its own files.
     std::shared_ptr<IIndexAdapter> indexAdapter = config.indexAdapter;
-    if (!indexAdapter && !config.indexAdapterType.empty()) {
+    if (!indexAdapter) {
+        const std::string type = config.indexAdapterType.empty()
+                                     ? FilesystemIndexAdapter::kTypeName
+                                     : config.indexAdapterType;
         ScalarConfig cfg = config.indexAdapterConfig;
         cfg["basePath"] = config.basePath;
-        indexAdapter = createIndexAdapterFromFactory(config.indexAdapterType, cfg);
+        indexAdapter = createIndexAdapterFromFactory(type, cfg);
         if (!indexAdapter) {
-            throw std::runtime_error("mediacache: unknown index adapter type '" +
-                                     config.indexAdapterType + "'");
+            throw std::runtime_error("mediacache: unknown index adapter type '" + type + "'");
         }
     }
 
+    // Storage resolves the same way, except that the default is left for
+    // `RangeStore` to build: it is the only thing that knows the byte root and
+    // owns the layout policy the adapter is handed afterwards.
     std::shared_ptr<IStorageAdapter> storageAdapter = config.storageAdapter;
     if (!storageAdapter && !config.storageAdapterType.empty()) {
         ScalarConfig cfg = config.storageAdapterConfig;
@@ -329,8 +336,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         }
     }
 
-    index_ = indexAdapter ? std::make_unique<CacheIndex>(std::move(indexAdapter))
-                          : std::make_unique<CacheIndex>(config.basePath + "/index.json");
+    index_ = std::make_unique<CacheIndex>(std::move(indexAdapter));
     // Wire the write cadence + cross-realm coherence (design §9.6 /
     // index-persistence doc §5). `shared` implies read-through — every native
     // adapter is granular, so both are O(1) per key.

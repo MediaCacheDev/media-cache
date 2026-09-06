@@ -56,6 +56,9 @@ bool mkParentDirs(const std::filesystem::path& filePath) {
 
 }  // namespace
 
+FilesystemStorageAdapter::FilesystemStorageAdapter(std::filesystem::path baseDir)
+    : baseDir_(std::move(baseDir)) {}
+
 FilesystemStorageAdapter::FilesystemStorageAdapter(PathResolver resolver,
                                                    std::filesystem::path baseDir)
     : resolve_(std::move(resolver)), baseDir_(std::move(baseDir)) {}
@@ -293,8 +296,35 @@ ScalarConfig scalarConfigFromJson(const std::string& json) {
 // ─── Custom storage-adapter factory registry ────────────────────────────────
 // Mirrors the index-adapter / eviction-policy / cache-plugin registries.
 
+/**
+ * The filesystem backend is registered here like any other, rather than being
+ * reached by a special case in `RangeStore`. That is what gives it a name
+ * callers can ask for (`storageAdapterType = "filesystem"`), see reported by
+ * `hasStorageAdapterFactory`, and — the reason it matters — override, since a
+ * host registering its own `"filesystem"` factory now replaces the default
+ * instead of having no way to reach it.
+ *
+ * The layout policy is not passed here; it arrives via `attachPathResolver`
+ * once `RangeStore` has one to give (see the class docs for why it cannot be
+ * configuration).
+ *
+ * Seeded inside the accessor rather than by a static constructor so it cannot
+ * lose a race with a user's registration during static initialisation.
+ */
 static std::unordered_map<std::string, StorageAdapterFactory>& storageFactoryRegistry() {
-    static std::unordered_map<std::string, StorageAdapterFactory> registry;
+    static std::unordered_map<std::string, StorageAdapterFactory> registry = {
+        {FilesystemStorageAdapter::kTypeName,
+         [](const ScalarConfig& config) -> std::shared_ptr<IStorageAdapter> {
+             // `dataDir` names the byte root outright; `basePath` is the cache
+             // root, whose data lives in a `data` subdirectory. Either is enough.
+             std::string dir = configString(config, "dataDir", "");
+             if (dir.empty()) {
+                 const std::string basePath = configString(config, "basePath", "");
+                 dir = basePath.empty() ? "." : basePath + "/data";
+             }
+             return std::make_shared<FilesystemStorageAdapter>(std::filesystem::path(dir));
+         }},
+    };
     return registry;
 }
 

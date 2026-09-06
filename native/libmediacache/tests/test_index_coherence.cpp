@@ -91,10 +91,10 @@ CacheEntry makeEntry(const std::string& key, int64_t cachedBytes = 1000) {
  * Every realm sharing an index carries one of the two flags — the owner this
  * one, the others `shared` (which implies `readThrough`) — and `MediaCache`
  * always sets one. The writing realm in the tests below needs it because those
- * same flags tell CacheIndex that another realm reads its per-entry records, and
- * so that it must not consolidate them into a snapshot and prune them. Left
- * unconfigured, the writer checkpoints as if it owned the store alone and the
- * reader finds nothing to read through to.
+ * same flags are what stop CacheIndex telling the adapter "this is every entry
+ * there is", which on a shared store is false and licenses the backend to
+ * discard the other realm's records. Left unconfigured, the writer claims the
+ * whole set as if it owned the store alone.
  */
 void makeEvictionOwner(CacheIndex& idx) {
     IndexCoherenceConfig coh;

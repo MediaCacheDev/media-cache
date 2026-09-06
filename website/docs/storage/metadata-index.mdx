@@ -110,18 +110,23 @@ const cache = await createMediaCache({
 | `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index — the default. |
 
 > **Native (C++ core).** On iOS / Android / desktop the index is **already a
-> granular per-entry store** with the same coalesced write-back — no
-> configuration needed. On disk it is *checkpoint-plus-delta*: a checkpoint
-> consolidates every entry into one small meta doc and drops the per-entry
-> records it supersedes, and changes after that are written back as
-> `entries/<hash>.json` until the next checkpoint. So writes stay O(changed) —
+> granular per-entry store** with the same coalesced write-back, backed by the
+> `"filesystem"` adapter — the default, and registered by name like any other, so
+> nothing needs configuring and nothing is privileged.
+>
+> How records are laid out is entirely that adapter's business: the core only
+> tells it *"this is every entry there is"* on a full flush, and it answers with a
+> **pack plus a delta tail** — one packed file for the whole set, then
+> `entries.<gen>/<hash>.json` for each change after it. Writes stay O(changed) —
 > the thing the tiers above are about — while a cold start reads one file instead
-> of one per entry, and a 10k-entry index occupies **~5 MB rather than the 39 MB**
-> that 10k small files allocate in 4 KiB blocks. A `shared` or read-through index
-> keeps every record on disk instead, since another realm reads them directly.
-> Both surfaces are also
-> **host-swappable** by type name (an example **SQLite** backend you compile into
-> your app, plus any user-authored C++ adapters) — see [Native pluggable backends (C++)](#native-pluggable-backends-c--swappable-storage--index) below.
+> of one per entry, and a 10k-entry index occupies **~6 MB rather than the 39 MB**
+> that 10k small files allocate in 4 KiB blocks. Publishing a new pack is a single
+> atomic pointer flip, so a crash lands on one whole generation or the other. A
+> `shared` or read-through index keeps one file per record instead, since the core
+> cannot claim to know the whole set when another realm writes it too.
+>
+> Both surfaces are also **host-swappable** by type name (an example **SQLite**
+> backend you compile into your app, plus any user-authored C++ adapters) — see [Native pluggable backends (C++)](#native-pluggable-backends-c--swappable-storage--index) below.
 
 
 </PlatformSection>
@@ -276,9 +281,13 @@ backend (zero config, unchanged behaviour); you opt into another by naming it:
 Only a **string name + a handful of scalar params** ever cross the bridge — never
 cache bytes. The core injects `basePath` into the config automatically, so a
 factory always knows where to put its files. **Precedence:** an explicit adapter
-object (in-process C++) → a registered `*Type` factory → the filesystem default.
-An **unknown type name is a hard error** at construction (it won't silently fall
-back to plaintext filesystem — important for an encrypted store).
+object (in-process C++) → a registered `*Type` factory. Leaving `*Type` unset
+resolves `"filesystem"` through that same registry, so the default is a name
+rather than a special case — which means you can also state it explicitly, ask
+whether it exists (`hasIndexAdapterFactory` / `hasStorageAdapterFactory`), or
+**register your own `"filesystem"` factory to replace it**. An **unknown type
+name is a hard error** at construction (it won't silently fall back to plaintext
+filesystem — important for an encrypted store).
 
 ### Example SQLite backend (`"sqlite"`)
 

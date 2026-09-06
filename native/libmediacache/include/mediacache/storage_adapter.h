@@ -34,6 +34,12 @@ namespace mediacache {
 struct IStorageAdapter {
     virtual ~IStorageAdapter() = default;
 
+    /// Maps a physical object key (`<key>` sparse, `<key>#seg<N>` segmented) to
+    /// an on-disk path. nullopt only when the key is unresolvable — never
+    /// existence-checked, see `filePath`.
+    using PathResolver =
+        std::function<std::optional<std::filesystem::path>(std::string_view physKey)>;
+
     /**
      * Optionally receives the owning cache's logger. Adapters are built by the
      * app and handed to the cache, so they cannot ask for one; the cache offers
@@ -41,6 +47,21 @@ struct IStorageAdapter {
      * — or used standalone — is unaffected and stays silent.
      */
     virtual void attachLog(const log::Logger&) {}
+
+    /**
+     * Optionally receives the layout/filename policy as a physical-key → path
+     * function, offered the same way and for the same reason as the logger.
+     *
+     * Only a filesystem-backed adapter has any use for it, hence the no-op
+     * default: a SQLite or network backend keys blobs directly and never sees a
+     * path. It is offered *after* construction because the policy is not a
+     * function of configuration alone — resolving a key under the `mirror`
+     * layout also depends on the actual filename a download landed under, which
+     * `RangeStore` learns at runtime. That is what keeps the policy there and
+     * lets this adapter be built by a factory from a `ScalarConfig` like any
+     * other.
+     */
+    virtual void attachPathResolver(PathResolver) {}
 
     /// Random-access write of `n` bytes at byte offset `off` within object `key`.
     virtual void writeAt(std::string_view key, int64_t off, const uint8_t* data, size_t n) = 0;
@@ -87,22 +108,25 @@ struct IStorageAdapter {
  * exactly, so injecting nothing keeps behaviour identical.
  *
  * It is a *dumb blob store keyed by a physical key*; the layout / filename /
- * segmentation *policy* stays in `RangeStore`, which supplies a `PathResolver`
- * mapping a physical key (`<key>` sparse, `<key>#seg<N>` segmented) to the
- * on-disk path. This keeps the one place that knows the Mirror/Flat/Hashed
- * layout (and the filename→path rule shared with the index/metadata sidecars)
- * in `RangeStore`, while the byte mechanics live here behind the interface.
+ * segmentation *policy* stays in `RangeStore` and arrives through
+ * {@link attachPathResolver}. That split is not arbitrary: resolving a key under
+ * the Mirror layout depends on the filename a download actually landed under,
+ * which `RangeStore` accumulates at runtime, so the policy cannot be reduced to
+ * configuration and handed over at construction. Keeping it there leaves this
+ * class buildable from a `ScalarConfig` — which is what lets it be registered
+ * under the type name `"filesystem"` and resolved through the same factory
+ * registry as a host's own adapter, rather than being constructed by name-free
+ * special case.
  */
 class FilesystemStorageAdapter : public IStorageAdapter {
 public:
-    /// Maps a physical object key to its on-disk path. Returns nullopt only when
-    /// the key is unresolvable (never existence-checked — see `filePath`).
-    using PathResolver =
-        std::function<std::optional<std::filesystem::path>(std::string_view physKey)>;
-
-    /// @param resolver physical-key → path policy (owned by the caller's closure)
-    /// @param baseDir  storage root, used only for `totalBytes()` accounting
+    /// @param baseDir storage root, used only for `totalBytes()` accounting
+    explicit FilesystemStorageAdapter(std::filesystem::path baseDir);
+    /// Convenience for in-process callers that already hold the policy.
     FilesystemStorageAdapter(PathResolver resolver, std::filesystem::path baseDir);
+
+    /// Type name this adapter is registered under, for the factory registry.
+    static constexpr const char* kTypeName = "filesystem";
 
     void writeAt(std::string_view key, int64_t off, const uint8_t* data, size_t n) override;
     int64_t readAt(std::string_view key, int64_t off, int64_t len, uint8_t* dst) override;
@@ -114,6 +138,7 @@ public:
     int64_t installFile(std::string_view key, const std::filesystem::path& srcPath,
                         bool move) override;
     void attachLog(const log::Logger& log) override { log_ = log; }
+    void attachPathResolver(PathResolver resolver) override { resolve_ = std::move(resolver); }
 
 private:
     std::string relativePath(const std::filesystem::path& path) const;

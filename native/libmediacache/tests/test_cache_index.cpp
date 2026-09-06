@@ -28,11 +28,17 @@ protected:
 
     /// Per-entry record files currently on disk. Absent directory counts as 0,
     /// since a checkpoint reclaims the directory itself.
-    int countEntryFiles() const {
+    int countEntryFiles() const { return countTailFiles(0); }
+
+    /// Record files in the filesystem adapter's tail for `gen`. Generation 0's
+    /// tail is `entries/`, the historical layout; a pack rolls it to `entries.N/`.
+    int countTailFiles(uint64_t gen) const {
+        const fs::path dir =
+            gen == 0 ? testDir_ / "entries" : testDir_ / ("entries." + std::to_string(gen));
         int n = 0;
         std::error_code ec;
-        for (auto it = fs::directory_iterator(testDir_ / "entries", ec);
-             !ec && it != fs::directory_iterator(); it.increment(ec))
+        for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator();
+             it.increment(ec))
             if (it->path().extension() == ".json") ++n;
         return n;
     }
@@ -445,24 +451,22 @@ TEST_F(CacheIndexTest, GranularWritesOneFilePerChangedEntry) {
     idx.put(makeEntry("c"));
     idx.persist();
 
-    // `persist()` is a checkpoint (design §A): it consolidates every entry into
-    // the meta doc and then drops the per-entry records that copy supersedes, so
-    // the steady-state footprint is one file rather than one per entry.
+    // `persist()` hands the adapter the whole set, and the filesystem adapter
+    // answers by packing it — so nothing is left in the generation-0 directory
+    // this counts, and the meta doc describes the index rather than its
+    // contents. Where records actually live is covered in test_index_layout.cpp.
     EXPECT_EQ(countEntryFiles(), 0);
     std::ifstream in(indexPath_);
     std::string meta((std::istreambuf_iterator<char>(in)),
                      std::istreambuf_iterator<char>());
-    EXPECT_NE(meta.find("\"entries\""), std::string::npos);
-    EXPECT_NE(meta.find("\"snapshotValid\":true"), std::string::npos);
+    EXPECT_EQ(meta.find("\"entries\""), std::string::npos);
     EXPECT_NE(meta.find("lastActiveAt"), std::string::npos);
 
-    // And the property the granular layout exists for, which the checkpoint does
-    // not cost: changing one of three entries writes one file, not a rewrite of
-    // all three. Those files are the tail of changes since the checkpoint, and
-    // `load()` overlays them on it.
+    // And the property the granular layout exists for: changing one of three
+    // entries writes one record, not a rewrite of all three.
     idx.put(makeEntry("b", 4242));
     idx.schedulePersist();
-    EXPECT_EQ(countEntryFiles(), 1);
+    EXPECT_EQ(countTailFiles(1), 1);
 
     CacheIndex reader(indexPath_);
     reader.load();
@@ -486,11 +490,9 @@ TEST_F(CacheIndexTest, GranularPersistDropsRemovedEntryEverywhere) {
     idx.remove("drop");
     idx.schedulePersist();
 
-    // A removal cannot be expressed as a delta once the snapshot is the base
-    // store — deleting the record leaves nothing on disk to say "gone" — so this
-    // flush is promoted to a checkpoint, which rewrites the snapshot without the
-    // key and prunes the records it supersedes.
-    EXPECT_EQ(countEntryFiles(), 0);
+    // Nothing here is packed yet (these were delta flushes at generation 0), so
+    // deleting the record is enough to say "gone".
+    EXPECT_EQ(countEntryFiles(), 1);
 
     CacheIndex reader(indexPath_);
     reader.load();
