@@ -37,6 +37,45 @@
   height: 2.5rem;
 }
 
+/* ── Navbar GitHub link ────────────────────────────────────────────────────
+   The mark instead of the word "GitHub". The glyph lives in
+   static/img/github-mark.svg (Simple Icons, CC0) and is applied as a mask
+   rather than an <img> so it paints in `currentColor` — the mark itself is
+   solid black, which would vanish against the dark navbar, and a mask avoids
+   shipping a second asset for dark mode.
+
+   `content` on the pseudo-element is what produces the box; the link itself
+   keeps its padding so the hit target matches the neighbouring items.
+
+   The external-link arrow needs no rule to suppress: Docusaurus renders it
+   beside the label text, so omitting `label` in the navbar config drops it.
+   The footer's GitHub link still has both, which is right — it is a list of
+   words, not icons. */
+.navbar-github-link {
+  display: flex;
+  align-items: center;
+}
+
+.navbar-github-link::before {
+  content: "";
+  width: 1.5rem;
+  height: 1.5rem;
+  background-color: currentColor;
+  --mc-github-mark: url("/img/github-mark.svg");
+  -webkit-mask-image: var(--mc-github-mark);
+  mask-image: var(--mc-github-mark);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.navbar-github-link:hover::before {
+  opacity: 0.75;
+}
+
 /* ── Conditional-content system (platform / version gating) ─────────────── */
 
 /* Visible platform/version blocks get a subtle left rail + badge so readers

@@ -206,7 +206,12 @@ const config: Config = {
         { type: "custom-versionDropdown", position: "right" },
         {
           href: "https://github.com/MediaCacheDev/media-cache",
-          label: "GitHub",
+          // Rendered as the GitHub mark by `.navbar-github-link` in custom.css.
+          // `aria-label` carries the name instead of a visible label, so the
+          // icon is still announced; `label` is omitted rather than emptied,
+          // since an empty string would render an empty text node next to it.
+          "aria-label": "GitHub repository",
+          className: "navbar-github-link",
           position: "right",
         },
       ],
