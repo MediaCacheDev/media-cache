@@ -196,9 +196,16 @@ echo "── docs playground asset ──"
 # The one fixture that is committed rather than generated on demand: the docs
 # playground streams it, and website/static has to work on a machine that has
 # never run `make fixtures` (CI builds the site without ffmpeg). Same pinned
-# encode as above so the codec string is the same constant, but 480x270 at
-# 220 kbps keeps it ~340 KB — small enough to live in git, long enough (10 s)
-# that fetch-ahead and seek have somewhere to go.
+# encode as above so the codec string is the same constant.
+#
+# 30 s, because the fetch-ahead window defaults to 10 s: at the previous 10 s
+# the window covered the whole file, so playing at all fetched everything and
+# a seek could not land anywhere uncached — there was nothing left to
+# demonstrate. At 30 s a seek past the window leaves a real gap.
+#
+# 480x270 at 150 kbps keeps that ~720 KB, small enough to live in git. The
+# source is a synthetic test pattern, so the bitrate buys nothing but blocking
+# artefacts; bytes are what the playground is actually about.
 #
 # Only written when missing: ffmpeg output is not byte-reproducible across
 # versions, and a committed file that rewrites itself on every `make fixtures`
@@ -208,7 +215,7 @@ if [[ -f "$DOCS_ASSET" ]]; then
   echo "playground-video.mp4 present — delete it to regenerate"
 else
   mkdir -p "$(dirname "$DOCS_ASSET")"
-  $FF $(src 10 480x270) $V264 -b:v 220k -c:a aac -b:a 48k -movflags +faststart "$DOCS_ASSET"
+  $FF $(src 30 480x270) $V264 -b:v 150k -c:a aac -b:a 32k -movflags +faststart "$DOCS_ASSET"
   echo "wrote $DOCS_ASSET"
 fi
 

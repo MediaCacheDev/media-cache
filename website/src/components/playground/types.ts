@@ -46,9 +46,9 @@ export interface VideoHandle {
    * Distinct from {@link buffered}, and the distinction matters to any story
    * that then cuts the origin off: the element reports its decode buffer full
    * a little before the last bytes are cached, since the tail of the file is
-   * not all media. Waiting on the element let "Go offline" pull the plug at
-   * 256 KB of 343 KB, and the replay then stopped short of the end with no way
-   * to fetch the rest.
+   * not all media. Waiting on the element let "Go offline" pull the plug with
+   * a slice of the file still outstanding, and the replay then stopped short
+   * of the end with no way to fetch the rest.
    */
   cached(): { bytes: number; total: number };
 }

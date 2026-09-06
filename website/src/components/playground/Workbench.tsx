@@ -30,16 +30,19 @@ import {
 } from "media-cache/web";
 import { CacheProvider } from "media-cache/react";
 
-import { createPlaygroundOrigin } from "./origin";
+import { createPlaygroundOrigin, VIDEO_URL } from "./origin";
 import type { PlaygroundOrigin } from "./origin";
+import { DEMO_VIDEO_MIME, DEMO_VIDEO_SECONDS } from "./origin/assets";
 import {
   DEFAULT_BUILD,
   DEFAULT_REQUEST,
+  DEFAULT_VIDEO,
   EVENT_TYPES,
   type BuildConfig,
   type RequestConfig,
   type StageId,
   type StorageId,
+  type VideoConfig,
 } from "./state";
 import { Hud } from "./panels/Hud";
 import { Instruments } from "./panels/Instruments";
@@ -100,6 +103,10 @@ export default function Workbench() {
   const [draft, setDraft] = useState<BuildConfig>(DEFAULT_BUILD);
   const [generation, setGeneration] = useState(0);
   const [request, setRequest] = useState<RequestConfig>(DEFAULT_REQUEST);
+  const [video, setVideo] = useState<VideoConfig>(DEFAULT_VIDEO);
+  const [prefetching, setPrefetching] = useState(false);
+  /** Reopens the stream session without rebuilding the cache. */
+  const [videoEpoch, setVideoEpoch] = useState(0);
   const [stage, setStage] = useState<StageId>("video");
   const [events, setEvents] = useState<PanelEvent[]>([]);
   const [narrow, setNarrow] = useState(false);
@@ -185,6 +192,36 @@ export default function Workbench() {
     setGeneration((n) => n + 1);
   }, [cache]);
 
+  /**
+   * Warm the whole file with no player involved: `prefetchStream` is
+   * `stream()` without `attach()`, so this is the same verb the stage uses,
+   * minus the video element.
+   *
+   * Asked for in seconds rather than the byte count we happen to know, because
+   * the library clamps a seconds request to the file's real length — so "the
+   * whole thing" cannot overshoot into a 416, and the request reads in the same
+   * units as the controls beside the button.
+   */
+  const prefetchVideo = useCallback(async () => {
+    setPrefetching(true);
+    try {
+      // The simulated origin has nothing to serve until the bytes are in it.
+      await videoRef.current?.load();
+      await cache.prefetchStream(VIDEO_URL, {
+        mimeType: DEMO_VIDEO_MIME,
+        prefetchSeconds: DEMO_VIDEO_SECONDS,
+      });
+      // Then reopen the stage's session, because the bar is drawn from the
+      // session's own `cacheProgress` and this warmed a different one: the
+      // stage would sit showing whatever it last fetched itself while the
+      // whole file was in fact cached. A new session reads the ranges out of
+      // storage, which is exactly what one does on a returning visit.
+      setVideoEpoch((n) => n + 1);
+    } finally {
+      setPrefetching(false);
+    }
+  }, [cache]);
+
   const actions: PlaygroundActions = useMemo(
     () => ({
       setStage,
@@ -251,9 +288,19 @@ export default function Workbench() {
             */}
             <div className={styles.stage} key={generation}>
               {stage === "video" && (
+                /*
+                  Keyed on the streaming options as well as the cache. They are
+                  read once when `cache.stream()` opens a session and the feed
+                  loop closes over them, so a live session cannot be re-steered
+                  — remounting is what makes the controls mean anything. The
+                  bytes already cached are untouched, so the buffer bar refills
+                  from storage immediately, which is its own demonstration.
+                */
                 <VideoStage
+                  key={`${videoEpoch}:${video.prefetchSeconds}:${video.fetchAheadSeconds}:${video.downloadMode}`}
                   origin={origin}
                   request={request}
+                  video={video}
                   ref={videoRef}
                   onStreamEvent={pushEvent}
                 />
@@ -281,9 +328,14 @@ export default function Workbench() {
               applied={applied}
               dirty={dirty}
               request={request}
+              video={video}
+              showVideo={stage === "video"}
+              prefetching={prefetching}
               knobs={knobs}
               onDraft={(next) => setDraft((prev) => ({ ...prev, ...next }))}
               onRequest={(next) => setRequest((prev) => ({ ...prev, ...next }))}
+              onVideo={(next) => setVideo((prev) => ({ ...prev, ...next }))}
+              onPrefetchVideo={() => void prefetchVideo()}
               onKnobs={origin.setKnobs}
               onApply={applyConfig}
               onClear={() => void clearData()}

@@ -306,6 +306,20 @@ ok("video stream events reach the Events panel", streamEvents > 0, `${streamEven
 await runStory("Warm replay");
 ok("warm replay reaches the server not at all", (await requestCount()) === 0);
 
+// The seek story's whole claim is that the fetch followed the playhead instead
+// of filling in everything before it, which is only visible if the jump lands
+// outside the fetch-ahead window. That makes the fixture's length load-bearing
+// — at 10s the default 10s window covered the file end to end, every seek
+// landed in cached bytes, and the story quietly demonstrated nothing.
+await runStory("Seek ahead");
+const cachedRanges = Number(
+  await page
+    .locator("[class*=stageStats] div", { hasText: "Ranges" })
+    .locator("dd")
+    .textContent(),
+);
+ok("a seek past the fetch-ahead window leaves a gap", cachedRanges >= 2, `${cachedRanges} range(s)`);
+
 await runStory("Stale-while-revalidate");
 const swrBody = await page.locator("pre").first().textContent();
 ok("stale-while-revalidate swaps in the new version", /"version":\s*2/.test(swrBody ?? ""), (swrBody ?? "").slice(0, 24).replace(/\s+/g, " "));
@@ -348,6 +362,16 @@ ok(
 // retry duration stayed at the appended extent — playback parked a few frames
 // short, 'ended' never fired, and it read as buffering for good. The stall
 // detector then nudged that position on a loop.
+//
+// Seeking into the last second rather than watching the file out: the fixture
+// is 30s and playback is real time, so waiting for the end would cost the
+// whole 30s. It also aims at the bug more squarely than a play-through did —
+// the tail has to be fetched on demand from the seek, which is the exact
+// shape it was reported in.
+await page.evaluate(() => {
+  const v = document.querySelector("video");
+  if (v && Number.isFinite(v.duration)) v.currentTime = Math.max(0, v.duration - 1.5);
+});
 const reachedEnd = await page
   .waitForFunction(() => document.querySelector("video")?.ended === true, null, {
     timeout: 30000,

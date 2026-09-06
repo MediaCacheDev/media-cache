@@ -60,8 +60,8 @@ async function waitForFullBuffer(video: VideoHandle | null, timeoutMs = 20000) {
 
 /**
  * Slow the origin to a few times the video's own bitrate. Unthrottled, the
- * whole 343 KB arrives within a second of pressing play and there is nothing
- * to watch — the buffer bar is simply full. At 600 kbps against a ~275 kbps
+ * whole 720 KB arrives within a second of pressing play and there is nothing
+ * to watch — the buffer bar is simply full. At 600 kbps against a ~190 kbps
  * encode it fills visibly ahead of the playhead, which is what fetch-ahead
  * actually looks like.
  */

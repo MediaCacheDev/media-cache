@@ -31,6 +31,19 @@ export const ORIGIN = "https://origin.mediacache.test";
 
 export const url = (path: string) => `${ORIGIN}${path}`;
 
+/** Paths this module serves itself, before the shared origin gets a look. */
+const VIDEO_PATH = "/cdn/media/playground-video.mp4";
+const IMAGE_PREFIX = "/cdn/img/";
+const JSON_PREFIX = "/cdn/json/";
+
+/**
+ * The demo video's URL on the simulated origin. Exported rather than composed
+ * at each site because it doubles as the cache key: the video stage streams it
+ * and the Prefetch button warms it, and the two only meet in the cache if they
+ * spell it identically.
+ */
+export const VIDEO_URL = url(VIDEO_PATH);
+
 export interface OriginKnobs {
   /** Every request fails, as if the network were gone. */
   offline: boolean;
@@ -91,11 +104,6 @@ export interface PlaygroundOrigin {
   subscribe(listener: () => void): () => void;
 }
 
-/** Paths this module serves itself, before the shared origin gets a look. */
-const VIDEO_PATH = "/cdn/media/playground-video.mp4";
-const IMAGE_PREFIX = "/cdn/img/";
-const JSON_PREFIX = "/cdn/json/";
-
 const MAX_LOG = 300;
 
 export function createPlaygroundOrigin(): PlaygroundOrigin {
@@ -110,6 +118,14 @@ export function createPlaygroundOrigin(): PlaygroundOrigin {
 
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((l) => l());
+
+  /**
+   * Whether the response carried a body at all — a HEAD never does, and the
+   * no-content statuses do not either, however large their Content-Length
+   * says the resource is.
+   */
+  const hasBody = (method: string, status: number) =>
+    method !== "HEAD" && status !== 204 && status !== 304;
 
   function record(entry: Omit<LogEntry, "id" | "at">) {
     log = [
@@ -178,7 +194,12 @@ export function createPlaygroundOrigin(): PlaygroundOrigin {
       path: shownPath,
       range,
       status: response.status,
-      bytes: declared,
+      // Content-Length is what the equivalent GET would have returned, which
+      // is not what crossed the wire: a HEAD carries none of it, and neither
+      // does a 304. The HUD's headline is "over the wire", so a body-less
+      // response has to count zero — three HEADs while warming this 720 KB
+      // file were reading as 2.2 MB of traffic.
+      bytes: hasBody(method, response.status) ? declared : 0,
       ms: Math.round(performance.now() - startedAt),
     });
     return response;

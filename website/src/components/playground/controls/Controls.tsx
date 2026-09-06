@@ -7,6 +7,8 @@
  *   - **Cache** options are construction-time. Changing one arms Apply, which
  *     builds a new cache over the *same* storage — so your data survives, and
  *     that is the lesson rather than a caveat.
+ *   - **Video** options are session-time: `cache.stream()` reads them when it
+ *     opens, so changing one restarts the stream and keeps the bytes.
  *   - **Origin** options are not cache configuration at all; they are the
  *     server behaving differently.
  *
@@ -17,25 +19,35 @@
 import React, { useState } from "react";
 
 import type { OriginKnobs } from "../origin";
+import { DEMO_VIDEO_SECONDS } from "../origin/assets";
 import {
+  FETCH_AHEAD_CHOICES,
+  PREFETCH_CHOICES,
   STORAGE_LABELS,
   STRATEGIES,
   type BuildConfig,
   type RequestConfig,
   type StorageId,
+  type VideoConfig,
 } from "../state";
 import styles from "../playground.module.css";
 
-type GroupId = "request" | "cache" | "origin";
+type GroupId = "request" | "cache" | "video" | "origin";
 
 interface Props {
   draft: BuildConfig;
   applied: BuildConfig;
   dirty: boolean;
   request: RequestConfig;
+  video: VideoConfig;
+  /** The streaming knobs only do anything while the video stage is up. */
+  showVideo: boolean;
+  prefetching: boolean;
   knobs: OriginKnobs;
   onDraft(next: Partial<BuildConfig>): void;
   onRequest(next: Partial<RequestConfig>): void;
+  onVideo(next: Partial<VideoConfig>): void;
+  onPrefetchVideo(): void;
   onKnobs(next: Partial<OriginKnobs>): void;
   onApply(): void;
   onClear(): void;
@@ -45,15 +57,25 @@ export function Controls({
   draft,
   dirty,
   request,
+  video,
+  showVideo,
+  prefetching,
   knobs,
   onDraft,
   onRequest,
+  onVideo,
+  onPrefetchVideo,
   onKnobs,
   onApply,
   onClear,
 }: Props) {
-  const [open, setOpen] = useState<GroupId | null>("request");
+  // Video first, because the video stage is what the playground opens on and
+  // these are the knobs it exists to show.
+  const [open, setOpen] = useState<GroupId | null>("video");
   const toggle = (id: GroupId) => setOpen((prev) => (prev === id ? null : id));
+  // Leaving `open` alone rather than correcting it on the way out: the reader
+  // gets the group back when they return to the stage it belongs to.
+  const shown = open === "video" && !showVideo ? "request" : open;
 
   return (
     <div className={styles.controls}>
@@ -61,7 +83,7 @@ export function Controls({
         id="request"
         title="Request"
         subtitle="applies to the next click"
-        open={open === "request"}
+        open={shown === "request"}
         onToggle={toggle}
       >
         <Field label="Strategy">
@@ -102,7 +124,7 @@ export function Controls({
         id="cache"
         title="Cache"
         subtitle="needs a rebuild"
-        open={open === "cache"}
+        open={shown === "cache"}
         onToggle={toggle}
       >
         <Field label="Storage">
@@ -185,11 +207,86 @@ export function Controls({
         </p>
       </Group>
 
+      {showVideo && (
+        <Group
+          id="video"
+          title="Video"
+          subtitle="applies to the next stream"
+          open={shown === "video"}
+          onToggle={toggle}
+        >
+          <Field
+            label="Prefetch head"
+            value={video.prefetchSeconds === 0 ? "probe only" : `${video.prefetchSeconds}s`}
+          >
+            <select
+              className={styles.select}
+              value={video.prefetchSeconds}
+              onChange={(e) => onVideo({ prefetchSeconds: Number(e.target.value) })}
+            >
+              {PREFETCH_CHOICES.map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {seconds === 0 ? "off" : `${seconds}s`}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Fetch ahead" value={`${video.fetchAheadSeconds}s`}>
+            <select
+              className={styles.select}
+              value={video.fetchAheadSeconds}
+              onChange={(e) => onVideo({ fetchAheadSeconds: Number(e.target.value) })}
+            >
+              {FETCH_AHEAD_CHOICES.map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {seconds}s{seconds >= DEMO_VIDEO_SECONDS ? " (the whole file)" : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Download mode">
+            <select
+              className={styles.select}
+              value={video.downloadMode}
+              onChange={(e) =>
+                onVideo({ downloadMode: e.target.value as VideoConfig["downloadMode"] })
+              }
+            >
+              <option value="progressive">progressive</option>
+              <option value="full">full</option>
+            </select>
+          </Field>
+
+          <div className={styles.buttonRow}>
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={onPrefetchVideo}
+              disabled={prefetching}
+            >
+              {prefetching ? "Prefetching…" : "Prefetch whole video"}
+            </button>
+          </div>
+
+          <p className={styles.groupNote}>
+            <strong>Fetch ahead</strong> is the window kept in front of the
+            playhead, and it is why a seek past it has to fetch: at 10s on a{" "}
+            {DEMO_VIDEO_SECONDS}s file, jumping to 60% lands in bytes nobody
+            asked for yet. <strong>Full</strong> ignores the window and runs to
+            the end of the file instead. <strong>Prefetch</strong> warms the
+            whole thing with no player at all — the buffer bar fills without
+            anything playing.
+          </p>
+        </Group>
+      )}
+
       <Group
         id="origin"
         title="Origin"
         subtitle="the server, not the cache"
-        open={open === "origin"}
+        open={shown === "origin"}
         onToggle={toggle}
       >
         <label className={styles.toggle}>

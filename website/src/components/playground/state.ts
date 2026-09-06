@@ -11,6 +11,10 @@
  *   - `BuildConfig` is construction-time. Changing it needs a new cache, which
  *     is why the UI makes you press Apply — and why Apply keeps your data,
  *     since the storage adapter underneath is untouched.
+ *   - `VideoConfig` is session-time: `cache.stream()` reads these once when it
+ *     opens a session and the feed loop closes over them, so changing one
+ *     restarts the stream rather than steering one in flight. The cached bytes
+ *     survive that, which is why it is cheap enough to do on a click.
  */
 
 import type { CacheStrategy } from "media-cache";
@@ -32,6 +36,19 @@ export interface RequestConfig {
   ttlSeconds: number | null;
 }
 
+/**
+ * The three streaming knobs, straight off `StreamOptions` — same names, same
+ * units, so what the reader changes here is what they would write.
+ */
+export interface VideoConfig {
+  /** Head warmed before playback starts. 0 means "just probe and go". */
+  prefetchSeconds: number;
+  /** Sliding window kept ahead of the playhead. The library default is 10. */
+  fetchAheadSeconds: number;
+  /** Fetch to the window (`progressive`) or straight to the end (`full`). */
+  downloadMode: "progressive" | "full";
+}
+
 export const DEFAULT_BUILD: BuildConfig = {
   storage: "cacheapi",
   maxSizeMB: 64,
@@ -43,6 +60,24 @@ export const DEFAULT_REQUEST: RequestConfig = {
   strategy: "cache-first",
   ttlSeconds: null,
 };
+
+/**
+ * The library's own defaults, spelled out rather than left blank: the reader
+ * is here to see what the knobs do, and a control that starts at "unset" can
+ * only be moved away from a number it never showed.
+ */
+export const DEFAULT_VIDEO: VideoConfig = {
+  prefetchSeconds: 0,
+  fetchAheadSeconds: 10,
+  downloadMode: "progressive",
+};
+
+/**
+ * Offered values rather than a slider. Each change reopens the session, so a
+ * dragged range input would open and cancel one per pixel.
+ */
+export const PREFETCH_CHOICES = [0, 1, 3, 5, 10];
+export const FETCH_AHEAD_CHOICES = [2, 5, 10, 20, 30];
 
 export const STORAGE_LABELS: Record<StorageId, string> = {
   cacheapi: "Cache API",

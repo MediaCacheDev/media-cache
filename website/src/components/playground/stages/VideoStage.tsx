@@ -23,14 +23,18 @@ import type { TimeRange } from "media-cache/react";
 import { mapBytesToTimeline } from "media-cache/video";
 
 import type { PlaygroundOrigin } from "../origin";
-import { url as originUrl } from "../origin";
-import { DEMO_VIDEO_MIME, DEMO_VIDEO_PATH, loadDemoVideo } from "../origin/assets";
-import type { RequestConfig } from "../state";
+import { VIDEO_URL } from "../origin";
+import {
+  DEMO_VIDEO_BYTES,
+  DEMO_VIDEO_MIME,
+  DEMO_VIDEO_PATH,
+  DEMO_VIDEO_SECONDS,
+  loadDemoVideo,
+} from "../origin/assets";
+import type { RequestConfig, VideoConfig } from "../state";
 import { formatBytes } from "../state";
 import type { PanelEvent, VideoHandle } from "../types";
 import styles from "../playground.module.css";
-
-const VIDEO_URL = originUrl("/cdn/media/playground-video.mp4");
 
 /**
  * Streaming reports progress far faster than a log can usefully be read, so
@@ -42,11 +46,12 @@ const PROGRESS_EVERY_MS = 250;
 interface Props {
   origin: PlaygroundOrigin;
   request: RequestConfig;
+  video: VideoConfig;
   onStreamEvent(event: PanelEvent): void;
 }
 
 export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
-  { origin, onStreamEvent },
+  { origin, video: config, onStreamEvent },
   ref,
 ) {
   const assetUrl = useBaseUrl(DEMO_VIDEO_PATH);
@@ -66,6 +71,12 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
 
   const stream = useVideoStream(hasVideo ? VIDEO_URL : null, {
     mimeType: DEMO_VIDEO_MIME,
+    // The Video controls, verbatim. `prefetchSeconds: 0` is sent as undefined
+    // rather than 0 so the library takes its own path (a cheap head probe)
+    // instead of being asked to warm nothing.
+    prefetchSeconds: config.prefetchSeconds || undefined,
+    fetchAheadSeconds: config.fetchAheadSeconds,
+    downloadMode: config.downloadMode,
     // Opt in to progress, which is what the buffer bar is drawn from. Without
     // this the hook never subscribes, by design — see its comment on cost.
     onCacheProgress: (event) => {
@@ -216,7 +227,9 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
               onClick={() => void load()}
               disabled={loading}
             >
-              {loading ? "Loading…" : "Load demo video (343 KB)"}
+              {loading
+                ? "Loading…"
+                : `Load demo video (${DEMO_VIDEO_SECONDS}s, ${formatBytes(DEMO_VIDEO_BYTES)})`}
             </button>
             <p className={styles.overlayNote}>
               Fetched once from this site, then served to the cache by the
@@ -261,7 +274,9 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
       <p className={styles.stageHint}>
         Press play and watch the request log fill with 206s. Then press{" "}
         <strong>Warm replay</strong> above: the same playback, and the log stays
-        empty.
+        empty. The <strong>Video</strong> controls decide how far ahead of the
+        playhead those 206s run — and how much of this {DEMO_VIDEO_SECONDS}s
+        file a seek finds already cached.
       </p>
     </div>
   );

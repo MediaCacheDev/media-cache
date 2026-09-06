@@ -3,8 +3,8 @@
  * and real image bytes.
  *
  * Both end up as a `Blob`, which is all the Range route needs — `blob.slice()`
- * is a view, not a copy, so serving a hundred ranges out of a 340 KB video
- * costs 340 KB once.
+ * is a view, not a copy, so serving a hundred ranges out of a 720 KB video
+ * costs 720 KB once.
  */
 
 /** Where the committed demo video lives, relative to the site's baseUrl. */
@@ -16,6 +16,19 @@ export const DEMO_VIDEO_PATH = "media/playground-video.mp4";
  * MSE refuses a SourceBuffer without it.
  */
 export const DEMO_VIDEO_MIME = 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"';
+
+/**
+ * The fixture's shape, from the same pinned encode. The file is committed, so
+ * these are facts rather than estimates — kept next to the path so the copy
+ * that quotes a size and the controls that reason in seconds cannot drift
+ * from the bytes on disk.
+ *
+ * The 30 s length is load-bearing: fetch-ahead defaults to 10 s, so a shorter
+ * file is covered end to end by the window and nothing about seeking or
+ * progressive download is observable.
+ */
+export const DEMO_VIDEO_BYTES = 736_733;
+export const DEMO_VIDEO_SECONDS = 30;
 
 /**
  * Fetch the demo video once, for real, from the site's own static files. This
