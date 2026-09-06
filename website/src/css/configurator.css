@@ -114,6 +114,11 @@ html.docs-doc-id-configurator .footer {
      divider's column is two of them, with the line down the middle, which is
      what makes the two sides of it match. */
   --cfg-gutter: 16px;
+
+  /* The page's vertical inset. Named because the divider has to cancel it:
+     the line runs edge to edge, so it bleeds back out through this padding
+     (see `.cfg-resizer::before`) and the two must not drift apart. */
+  --cfg-pad-y: 12px;
 }
 
 [data-theme="dark"] .cfg-page {
@@ -130,7 +135,7 @@ html.docs-doc-id-configurator .footer {
      is cancelled with margins and paid back in height instead. */
   margin: -1rem auto -2rem;
   height: calc(100% + 3rem);
-  padding: 12px var(--cfg-gutter);
+  padding: var(--cfg-pad-y) var(--cfg-gutter);
 }
 
 .cfg-header {
@@ -194,8 +199,13 @@ html.docs-doc-id-configurator .footer {
 .cfg-resizer::before {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
+  /* Out through the page's vertical padding, so the line runs the full height
+     of the pane area instead of stopping a padding short at each end. The
+     panes want that inset; a rule separating them reads as unfinished with
+     it. Bleeding out is safe - it stays inside `.cfg-page`'s padding box, so
+     nothing clips it. */
+  top: calc(-1 * var(--cfg-pad-y));
+  bottom: calc(-1 * var(--cfg-pad-y));
   left: 50%;
   width: 1px;
   transform: translateX(-50%);
@@ -597,6 +607,21 @@ html.docs-doc-id-configurator .footer {
   padding: calc(var(--cfg-sticky-gap) / 2) 0;
 }
 
+/* A heading belongs to what follows it, so it sits closer to that than to the
+   group it comes after: the column's 16px gap (plus the wrapper's 2px) reads
+   as detached under a bar. Pulled to 10px here, while the gap above a heading
+   stays 16px, which is what groups the two.
+
+   A negative margin because `gap` cannot be set per item. It is safe against
+   the sticky stack: margins do not enter `getBoundingClientRect`, so the
+   heights `StickyHeader` publishes to `--cfg-sticky-*-h` are unchanged, and
+   the pinned gap is the wrapper's padding either way. Every one of the four
+   headings is followed by a `.cfg-section`; when a group is collapsed away
+   the next sibling is another wrapper, which this deliberately misses. */
+.cfg-sticky-wrap + .cfg-section {
+  margin-top: -8px;
+}
+
 /* Four-level stack — all four headers are always visible at all
    scroll positions, either at the top or stacked at the bottom.
 
@@ -894,31 +919,6 @@ html.docs-doc-id-configurator .footer {
   color: var(--text-secondary);
   line-height: 1.4;
   margin: 0;
-}
-
-/* ── Divider ─────────────────────────────────────────────────────── */
-.cfg-divider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 8px 0;
-}
-
-.cfg-divider::before,
-.cfg-divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
-
-.cfg-divider span {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: var(--text-secondary);
-  white-space: nowrap;
 }
 
 /* ── Number stepper ──────────────────────────────────────────────── */
@@ -1483,29 +1483,10 @@ html.docs-doc-id-configurator .footer {
 
 /* ── Responsive ──────────────────────────────────────────────────── */
 /* ── Templates ───────────────────────────────────────────────────── */
-.cfg-templates-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  cursor: pointer;
-  user-select: none;
-  margin-bottom: 0;
-}
-
-.cfg-templates:has(.cfg-template-split) .cfg-templates-header {
+/* Overrides `.cfg-section-desc`'s `margin: 2px 0 0`, which leaves the intro
+   sitting on the template list. */
+.cfg-templates-intro {
   margin-bottom: 12px;
-}
-
-.cfg-templates-toggle {
-  margin-left: auto;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: #a855f7;
-  white-space: nowrap;
-  flex-shrink: 0;
-  margin-top: 2px;
 }
 
 /* Split layout: compact template list on the left, detail pane with
@@ -1674,7 +1655,8 @@ html.docs-doc-id-configurator .footer {
   }
 
   .cfg-page {
-    padding: 8px 10px;
+    --cfg-pad-y: 8px;
+    padding: var(--cfg-pad-y) 10px;
   }
 
   .cfg-layout,

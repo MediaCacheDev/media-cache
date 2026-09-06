@@ -7462,10 +7462,11 @@ export function ConfiguratorPage() {
   // template's overrides; manually touching any control afterwards
   // detaches the badge (the settings themselves are kept).
   const [activeTemplate, setActiveTemplate] = useState<string | null>(null);
-  const [templatesOpen, setTemplatesOpen] = useState(true);
   // Which template's pills show in the detail pane: hover/focus preview
   // wins, then the applied one, then the first in the catalog.
   const [previewTemplate, setPreviewTemplate] = useState<string | null>(null);
+  const shownTemplate =
+    TEMPLATES.find((t) => t.id === (previewTemplate ?? activeTemplate)) ?? TEMPLATES[0];
 
   const ctx: ConfigContext = useMemo(
     () => ({ platform, targetPlatforms, singleSelections, multiSelections, toggles, numbers, texts }),
@@ -7802,66 +7803,51 @@ export function ConfiguratorPage() {
           />
 
           <div className="cfg-section cfg-templates">
-            <div
-              className="cfg-templates-header"
-              onClick={() => setTemplatesOpen((o) => !o)}
-            >
-              <p className="cfg-section-desc" style={{ margin: 0 }}>
-                One click applies the template's stack and settings to every picker below - and with it
-                the copy-pasteable code on the right. Everything stays editable afterwards.
-              </p>
-              <span className="cfg-templates-toggle">{templatesOpen ? "hide \u25B4" : "show \u25BE"}</span>
+            <p className="cfg-section-desc cfg-templates-intro">
+              One click applies the template's stack and settings to every picker below - and with it
+              the copy-pasteable code on the right. Everything stays editable afterwards.
+            </p>
+            <div className="cfg-template-split">
+              <div
+                className="cfg-template-list"
+                onMouseLeave={() => setPreviewTemplate(null)}
+              >
+                {TEMPLATES.map((t) => (
+                  <button
+                    key={t.id}
+                    className={`cfg-template-row${activeTemplate === t.id ? " active" : ""}${shownTemplate.id === t.id ? " previewed" : ""}`}
+                    onMouseEnter={() => setPreviewTemplate(t.id)}
+                    onFocus={() => setPreviewTemplate(t.id)}
+                    onClick={() => applyTemplate(t)}
+                  >
+                    <span className="cfg-template-icon">{t.icon}</span>
+                    <span className="cfg-template-label">{t.label}</span>
+                    {activeTemplate === t.id && (
+                      <span className="cfg-template-badge">applied</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+              <div className="cfg-template-detail">
+                <div className="cfg-template-head">
+                  <span className="cfg-template-icon">{shownTemplate.icon}</span>
+                  <span className="cfg-template-label">{shownTemplate.label}</span>
+                  {activeTemplate === shownTemplate.id && (
+                    <span className="cfg-template-badge">applied</span>
+                  )}
+                </div>
+                <p className="cfg-template-tagline">{shownTemplate.tagline}</p>
+                <div className="cfg-template-chips">
+                  {shownTemplate.chips.map((c) => (
+                    <span key={c} className="cfg-template-chip">{c}</span>
+                  ))}
+                </div>
+              </div>
             </div>
-            {templatesOpen && (() => {
-              const shown =
-                TEMPLATES.find((t) => t.id === (previewTemplate ?? activeTemplate)) ??
-                TEMPLATES[0];
-              return (
-                <>
-                  <div className="cfg-template-split">
-                    <div
-                      className="cfg-template-list"
-                      onMouseLeave={() => setPreviewTemplate(null)}
-                    >
-                      {TEMPLATES.map((t) => (
-                        <button
-                          key={t.id}
-                          className={`cfg-template-row${activeTemplate === t.id ? " active" : ""}${shown.id === t.id ? " previewed" : ""}`}
-                          onMouseEnter={() => setPreviewTemplate(t.id)}
-                          onFocus={() => setPreviewTemplate(t.id)}
-                          onClick={() => applyTemplate(t)}
-                        >
-                          <span className="cfg-template-icon">{t.icon}</span>
-                          <span className="cfg-template-label">{t.label}</span>
-                          {activeTemplate === t.id && (
-                            <span className="cfg-template-badge">applied</span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="cfg-template-detail">
-                      <div className="cfg-template-head">
-                        <span className="cfg-template-icon">{shown.icon}</span>
-                        <span className="cfg-template-label">{shown.label}</span>
-                        {activeTemplate === shown.id && (
-                          <span className="cfg-template-badge">applied</span>
-                        )}
-                      </div>
-                      <p className="cfg-template-tagline">{shown.tagline}</p>
-                      <div className="cfg-template-chips">
-                        {shown.chips.map((c) => (
-                          <span key={c} className="cfg-template-chip">{c}</span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                  <p className="cfg-template-footnote">
-                    Applying a template first resets every option to its default, then applies the
-                    template's settings - so templates are repeatable, never additive.
-                  </p>
-                </>
-              );
-            })()}
+            <p className="cfg-template-footnote">
+              Applying a template first resets every option to its default, then applies the
+              template's settings - so templates are repeatable, never additive.
+            </p>
           </div>
 
           <StickyHeader
@@ -8764,8 +8750,6 @@ export function ConfiguratorPage() {
                 </div>
               );
             })}
-
-          <div className="cfg-divider"><span>Advanced Features</span></div>
 
           {/* Toggle features */}
           {TOGGLE_FEATURES.map((opt) => {
