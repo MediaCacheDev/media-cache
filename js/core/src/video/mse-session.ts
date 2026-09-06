@@ -252,6 +252,81 @@ export function resolveSecondsToBytes(
 }
 
 /**
+ * Smallest range request the progressive loop will make, bytes.
+ *
+ * `windowEnd` advances only as fast as the playhead, so refilling on every
+ * tick asks for precisely what was just played — 2.4 KB per request on a
+ * 200 kbps file, twenty requests where two would do. A floor turns that back
+ * into blocks. Half the default `chunkSize`, and the same order as the 32 KiB
+ * blocks Chromium's own buffered data source reads in.
+ */
+export const MIN_FETCH_BYTES = 64 * 1024;
+
+/**
+ * How far the progressive window reaches, given where the playhead is and
+ * what the feeder is short of.
+ *
+ * The window is normally playhead + fetch-ahead. The exception is a fragment
+ * that begins inside the window and ends past it: the feeder can only append a
+ * fragment once every one of its sample ranges is cached, so such a fragment
+ * is never completed, never fed, and never reached — the playhead stops, and
+ * with it the window that is anchored on it. Covering it costs one fragment.
+ *
+ * Only a fragment that *begins* inside, though. The feeder reads up to 15
+ * seconds ahead whatever the window is set to, so honouring whatever it wants
+ * would let a 2-second window creep out to 15 one fragment at a time. A
+ * fragment straddling the edge extends the window by its own length and no
+ * further, because the one after it starts beyond the edge is left alone.
+ *
+ * @param playheadBytes Byte-space playhead (or feed frontier, for passthrough).
+ * @param windowBytes   Fetch-ahead window in bytes.
+ * @param total         Total size of the media file in bytes.
+ * @param feedShortOf   Byte span the feeder is waiting on, if any.
+ */
+export function resolveWindowEnd(
+  playheadBytes: number,
+  windowBytes: number,
+  total: number,
+  feedShortOf: { start: number; end: number } | null,
+): number {
+  const target = Math.min(playheadBytes + windowBytes, total);
+  if (!feedShortOf || feedShortOf.start > target) return target;
+  return Math.min(Math.max(target, feedShortOf.end), total);
+}
+
+/**
+ * Whether a refill is worth a round trip yet.
+ *
+ * Without this the loop tops the window up on every tick, and since the window
+ * only advances as fast as the playhead, each request is one tick's worth of
+ * playback — a few kilobytes on a low-bitrate file. Waiting until enough has
+ * drained turns twenty dribbles into two blocks.
+ *
+ * The gate cannot exceed half the window, or a narrow window would have to
+ * empty completely before refilling and the margin would not survive the
+ * fetch. Two things go through immediately: the tail of the file, where the
+ * deficit is however many bytes are left and the last fragment cannot be fed
+ * until all of them are cached, and a feeder that is already short.
+ *
+ * @param deficit     Bytes missing between the first hole and `windowEnd`.
+ * @param windowBytes Fetch-ahead window in bytes.
+ * @param windowEnd   End of the window, in bytes.
+ * @param total       Total size of the media file in bytes.
+ * @param feedShort   Whether the feeder is waiting on bytes right now.
+ */
+export function shouldRefillNow(
+  deficit: number,
+  windowBytes: number,
+  windowEnd: number,
+  total: number,
+  feedShort: boolean,
+): boolean {
+  if (deficit <= 0) return false;
+  if (windowEnd >= total || feedShort) return true;
+  return deficit >= Math.min(MIN_FETCH_BYTES, Math.floor(windowBytes / 2));
+}
+
+/**
  * High-level video session with integrated MSE (MediaSource Extensions).
  *
  * Encapsulates streaming cache session + MSE SourceBuffer management.
@@ -439,6 +514,25 @@ export function createVideoSession(
 
   // Buffer-window config: keep this many seconds of data ahead of playhead
   const BUFFER_AHEAD_SEC = 15;
+
+  /**
+   * The byte span of the fragment the feeder is currently short of, if any.
+   *
+   * The feeder can only append a fragment once every one of its sample ranges
+   * is cached, and in progressive mode the cache stops at the fetch-ahead
+   * window — so a fragment that begins inside the window and ends past it is
+   * never completed, never fed, and the playhead never reaches it. It then
+   * stops advancing, which freezes the window, which is anchored on it.
+   *
+   * The feeder's existing way of asking for bytes (`cachePosition`) only
+   * steers the `full` walker; the progressive branch derives its position from
+   * the playhead and ignores it. This is what progressive reads instead.
+   *
+   * Honoured only for a fragment that starts within the window — see
+   * `resolveWindowEnd`, which must not let the feeder's 15-second horizon
+   * quietly widen a 2-second window.
+   */
+  let feedShortOf: { start: number; end: number } | null = null;
 
   // Back-buffer eviction: retain this many seconds behind the playhead, then
   // drop older data from the SourceBuffer to bound memory. 0/non-finite = off.
@@ -770,6 +864,13 @@ export function createVideoSession(
           if (cachePosition < fragStart || cachePosition >= fragEnd) {
             cachePosition = fragStart;
           }
+          // The progressive loop cannot see `cachePosition`, so record the
+          // span too. Earliest wins: the scan runs forward from the playhead,
+          // so the first fragment found short is the one playback is waiting
+          // on, and a later one is only speculative read-ahead.
+          if (!feedShortOf || fragStart < feedShortOf.start) {
+            feedShortOf = { start: fragStart, end: fragEnd };
+          }
         }
         continue;
       }
@@ -784,6 +885,9 @@ export function createVideoSession(
         sb.appendBuffer(segment);
         fedFragments.add(fi);
         fed = true;
+        // Whatever the feeder was short of, it is no longer short of this. The
+        // next tick re-records if the following fragment is also incomplete.
+        feedShortOf = null;
 
         const fedCount = fedFragments.size;
         const progress = Math.round((fedCount / fragmentPlans.length) * 100);
@@ -1067,7 +1171,7 @@ export function createVideoSession(
           const playheadBytes =
             isPassthroughContainer || fragmentedMp4 ? appendedUpTo : getPlayheadBytes();
           const windowBytes = getWindowBytes();
-          const windowEnd = Math.min(playheadBytes + windowBytes, total);
+          const windowEnd = resolveWindowEnd(playheadBytes, windowBytes, total, feedShortOf);
 
           if (await session.hasRange(playheadBytes, windowEnd)) {
             return; // buffer ahead is sufficient — idle
@@ -1093,6 +1197,17 @@ export function createVideoSession(
             fetchStart = r.end; // covered this far — keep looking
           }
           if (fetchStart >= windowEnd) return;
+
+          // Only a fragment inside the window is urgent enough to skip the
+          // refill gate. The feeder reads 15 seconds ahead, so it is routinely
+          // short of something well outside a narrow window — treating that as
+          // urgent let the gate be bypassed on most ticks, which put the
+          // dribble straight back.
+          const feedUrgent = !!feedShortOf && feedShortOf.start <= windowEnd;
+          if (!shouldRefillNow(windowEnd - fetchStart, windowBytes, windowEnd, total, feedUrgent)) {
+            return;
+          }
+
           const fetchEnd = Math.min(fetchStart + chunkSize, windowEnd);
           await session.requestRange(fetchStart, fetchEnd);
           cachePosition = fetchEnd;
@@ -1234,6 +1349,7 @@ export function createVideoSession(
     audioTrack = null;
     fragmentPlans = [];
     fedFragments = new Set();
+    feedShortOf = null;
     seekBusy = false;
     if (mseUrl) {
       URL.revokeObjectURL(mseUrl);
@@ -1680,6 +1796,10 @@ export function createVideoSession(
   function doSeek(timeMs: number): void {
     seekBusy = true;
     pendingSeekMs = null;
+    // The fragment the feeder was short of is no longer the one playback
+    // waits on. Left set, it would keep widening the window towards a
+    // position nobody is at any more.
+    feedShortOf = null;
 
     (async () => {
       emit({ type: "seekStart", timeMs, byteOffset: 0 });

@@ -89,9 +89,7 @@ export function createPlaybackController(
 
   /**
    * Whether the element already has `marginSec` of contiguous buffered data
-   * ahead of the playhead. When true, a stall is NOT a missing-data problem
-   * (usually Chrome throttling an offscreen/occluded video) — so we must NOT
-   * hammer onSeek/nudges, which only create noise and fight the browser.
+   * ahead of the playhead.
    */
   function hasBufferedAhead(marginSec = 0.5): boolean {
     try {
@@ -104,6 +102,33 @@ export function createPlaybackController(
       }
     } catch { /* buffered access can throw */ }
     return false;
+  }
+
+  /**
+   * Whether a stalled playhead is the browser's business rather than ours.
+   *
+   * Buffered data ahead of the playhead does not establish that on its own,
+   * which is what this used to assume. Two things break the inference: a
+   * pipeline that has under-run reports `readyState` below HAVE_FUTURE_DATA
+   * while `buffered` still shows seconds of data, and the buffered ranges are
+   * coalesced across holes shorter than about two frame durations — so a hole
+   * the decoder cannot cross does not appear as a hole at all.
+   *
+   * Both held for a stall that sat at 8.9s with 2.06s buffered ahead,
+   * readyState 2 and no error. Vetoing on the margin alone made it permanent:
+   * the playhead never moved, so the margin never shrank, so recovery never
+   * ran, and the fetch window (anchored on the playhead) stopped advancing
+   * too. A single 1 ms nudge cleared it and playback ran to the end.
+   *
+   * The throttling this veto exists for looks different: Chrome stops
+   * advancing an occluded video with readyState at HAVE_ENOUGH_DATA, having
+   * decided it has plenty. That is the case worth leaving alone.
+   */
+  function browserIsHoldingPlayback(marginSec = 0.5): boolean {
+    return (
+      hasBufferedAhead(marginSec) &&
+      video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA
+    );
   }
 
   function clearSeekRecovery(): void {
@@ -166,7 +191,7 @@ export function createPlaybackController(
   // stall with data already buffered ahead).
   listen("waiting", () => {
     if (destroyed) return;
-    if (hasBufferedAhead()) return;
+    if (browserIsHoldingPlayback()) return;
     // Nothing to fetch past the end, so asking for it just churns the session.
     if (atEndOfMedia()) return;
     const timeMs = Math.round(video.currentTime * 1000);
@@ -242,7 +267,7 @@ export function createPlaybackController(
           // (a user seek, bytes finally landing) re-arms the detector.
           if (stallGaveUp) return;
 
-          if (hasBufferedAhead()) {
+          if (browserIsHoldingPlayback()) {
             stallSince = now;
             return;
           }

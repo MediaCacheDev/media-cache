@@ -27,10 +27,16 @@ interface FakeVideoOptions {
    * stall unrecoverable and the nudges pointless.
    */
   seekable?: boolean;
+  /**
+   * Defaults to HAVE_ENOUGH_DATA. Lower it to model a pipeline that has
+   * under-run while `buffered` still reports data ahead — which is what a
+   * hole shorter than the range-coalescing fuzz looks like from the outside.
+   */
+  readyState?: number;
 }
 
 function createFakeVideo(options: FakeVideoOptions) {
-  const { duration, bufferedEnd, seekable = true } = options;
+  const { duration, bufferedEnd, seekable = true, readyState = 4 } = options;
   const listeners = new Map<string, Set<EventListener>>();
   let position = options.position;
 
@@ -39,7 +45,7 @@ function createFakeVideo(options: FakeVideoOptions) {
     paused: false,
     ended: false,
     seeking: false,
-    readyState: 4,
+    readyState,
     error: null,
     get currentTime() {
       return position;
@@ -166,6 +172,61 @@ describe("playback controller — stall recovery", () => {
     vi.advanceTimersByTime(5_000);
 
     expect(session.onSeek).toHaveBeenCalled();
+
+    controller.destroy();
+  });
+
+  it("recovers a wedged playhead that still has data buffered ahead of it", () => {
+    // Observed in the playground with a 2s fetch-ahead window: the playhead
+    // stopped at 8.92s with the element reporting 0–10.98s buffered, one
+    // contiguous range, no error and zero corrupted frames. Recovery was
+    // vetoed on the margin alone — 2.06s ahead, therefore "not a data
+    // problem" — and since a stalled playhead never spends that margin, the
+    // veto held for good. A 1 ms nudge cleared it and playback ran to the end.
+    //
+    // readyState is the discriminator: the pipeline had under-run and said so.
+    const { el, dispatch } = createFakeVideo({
+      duration: 30,
+      position: 8.92,
+      bufferedEnd: 10.98,
+      readyState: 2, // HAVE_CURRENT_DATA
+      seekable: false,
+    });
+    const session = createFakeSession();
+    const controller = createPlaybackController(el, { session });
+
+    dispatch("playing");
+    vi.advanceTimersByTime(3_000);
+
+    expect(session.onSeek).toHaveBeenCalled();
+    // The first attempt is the pause()/play() nudge, which is what actually
+    // cleared it.
+    expect(el.pause).toHaveBeenCalled();
+
+    controller.destroy();
+  });
+
+  it("leaves a video the browser is merely holding back alone", () => {
+    // The case the veto exists for: Chrome stops advancing an occluded or
+    // background video while keeping readyState at HAVE_ENOUGH_DATA. Nudging
+    // there fights the browser and produces nothing but noise.
+    const { el, dispatch } = createFakeVideo({
+      duration: 30,
+      position: 8.92,
+      bufferedEnd: 10.98,
+      readyState: 4, // HAVE_ENOUGH_DATA
+      seekable: false,
+    });
+    const session = createFakeSession();
+    const onError = vi.fn();
+    const controller = createPlaybackController(el, { session, onError });
+
+    dispatch("playing");
+    vi.advanceTimersByTime(30_000);
+
+    expect(session.onSeek).not.toHaveBeenCalled();
+    expect(el.pause).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
 
     controller.destroy();
   });
