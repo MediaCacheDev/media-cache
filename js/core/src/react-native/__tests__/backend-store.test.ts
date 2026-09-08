@@ -736,6 +736,47 @@ describe("createBackendCacheStore", () => {
     );
   });
 
+  it("resolve() forwards every ResolveOptions field to backend.get()", async () => {
+    // `resolve` hand-copies fields rather than spreading (`onProgress` and
+    // friends must not cross), and that allowlist has silently dropped
+    // additions before. Assert the whole set, so the next field added to
+    // ResolveOptions without a matching copy line fails here.
+    vi.mocked(backend.get).mockClear();
+    vi.mocked(backend.get).mockResolvedValueOnce({
+      src: "/cache/authed.jpg",
+      fromCache: false,
+      key: "authed.jpg",
+      sizeBytes: 10,
+    });
+
+    const resolveSignedUrl = vi.fn();
+    const retry = { http: { enabled: true, maxRetries: 4 } };
+    store.resolve("https://cdn.example.com/authed.jpg", {
+      cacheKey: "authed.jpg",
+      strategy: "network-first",
+      priority: "high",
+      ttl: 60,
+      tags: ["authed"],
+      pinned: true,
+      headers: { Authorization: "Bearer t0ken" },
+      retry,
+      resolveSignedUrl,
+    });
+    await flush();
+
+    expect(backend.get).toHaveBeenCalledWith("https://cdn.example.com/authed.jpg", {
+      cacheKey: "authed.jpg",
+      strategy: "network-first",
+      priority: "high",
+      ttl: 60,
+      tags: ["authed"],
+      pinned: true,
+      headers: { Authorization: "Bearer t0ken" },
+      retry,
+      resolveSignedUrl,
+    });
+  });
+
   it("resolve() deduplicates concurrent calls for same key", async () => {
     vi.mocked(backend.get).mockClear();
     vi.mocked(backend.get).mockResolvedValue({

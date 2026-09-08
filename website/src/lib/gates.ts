@@ -14,6 +14,12 @@
  *               packages are RESOLVED through the selected release's pinned
  *               dependency tree (users don't pick sub-dependency versions) —
  *               a package absent from the tree fails the gate.
+ *
+ * `platforms` is used throughout the generated doc set. `since` / `until`
+ * are currently used by NOTHING — the fixture page that exercised them went
+ * with `docs/docs-toolkit/`. Kept on purpose, for the first "new in x.y"
+ * section at the next release; this note exists so it doesn't read as dead
+ * code and get swept.
  */
 import { usePlatform, useSelectedVersionMap } from "./platform-context";
 import {

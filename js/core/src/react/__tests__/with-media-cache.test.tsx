@@ -283,5 +283,102 @@ describe("React HOCs (class-component wrappers)", () => {
 
     expect(seen.some((s) => s?.status === "complete")).toBe(true);
   });
+
+  // ─── Multi-cache registry selection ──────────────────────
+
+  describe("cache selection in a registry", () => {
+    // The context HOCs used to call their hooks with no arguments, so a class
+    // component was pinned to the `"default"` entry while the curried HOCs
+    // beside it could target any of them via `{ cache: "thumbs" }`. These
+    // cover the second argument that closed that gap. No <StoreProvider> is
+    // mounted anywhere here: an explicit store wins over registry lookup, so
+    // it would mask exactly what's under test.
+    let thumbs: MediaCache;
+    let registry: Record<string, MediaCache>;
+
+    beforeEach(() => {
+      thumbs = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: createMockFetcher("thumb-bytes"),
+      });
+      registry = { default: cache, thumbs };
+    });
+
+    it("withMediaCache picks the named entry, and the default without one", () => {
+      const seen: MediaCache[] = [];
+      class Probe extends Component<{ cache: MediaCache }> {
+        render(): ReactNode {
+          seen.push(this.props.cache);
+          return null;
+        }
+      }
+      const Named = withMediaCache(Probe, { cache: "thumbs" });
+      const Unnamed = withMediaCache(Probe);
+
+      render(
+        <CacheProvider value={registry}>
+          <Named />
+          <Unnamed />
+        </CacheProvider>,
+      );
+      expect(seen[0]).toBe(thumbs);
+      expect(seen[1]).toBe(cache);
+    });
+
+    it("withCacheStore reads the named cache's store", () => {
+      const seen: CacheStore[] = [];
+      class Probe extends Component<{ store: CacheStore }> {
+        render(): ReactNode {
+          seen.push(this.props.store);
+          return null;
+        }
+      }
+      const Named = withCacheStore(Probe, { cache: "thumbs" });
+      const Unnamed = withCacheStore(Probe);
+
+      render(
+        <CacheProvider value={registry}>
+          <Named />
+          <Unnamed />
+        </CacheProvider>,
+      );
+      // Stores are lazy per-cache singletons, so "different cache" and
+      // "different store identity" are the same statement.
+      expect(seen[0]).not.toBe(seen[1]);
+    });
+
+    it("withCacheState sees only the named cache's entries", async () => {
+      const snapshots = new Map<string, CacheSnapshot>();
+      function probeFor(label: string) {
+        return class Probe extends Component<{ cacheState: CacheSnapshot }> {
+          render(): ReactNode {
+            snapshots.set(label, this.props.cacheState);
+            return null;
+          }
+        };
+      }
+      const Named = withCacheState(probeFor("thumbs"), { cache: "thumbs" });
+      const Unnamed = withCacheState(probeFor("default"));
+
+      render(
+        <CacheProvider value={registry}>
+          <Named />
+          <Unnamed />
+        </CacheProvider>,
+      );
+
+      await act(async () => {
+        await thumbs.get("https://cdn/thumb.jpg");
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      expect(Object.keys(snapshots.get("thumbs")!.entries)).toContain(
+        "https://cdn/thumb.jpg",
+      );
+      expect(Object.keys(snapshots.get("default")!.entries)).not.toContain(
+        "https://cdn/thumb.jpg",
+      );
+    });
+  });
 });
 

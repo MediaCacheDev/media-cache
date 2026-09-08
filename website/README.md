@@ -151,15 +151,19 @@ sidebar_custom_props:
 | `src/theme/NavbarItem/ComponentTypes.tsx` | registers `custom-platformDropdown` / `custom-versionDropdown` |
 | `src/theme/DocSidebarItem/index.tsx` | sidebar item gating via `sidebar_custom_props` |
 
-## Current content = test scaffold
+## Content
 
-`docs/` currently holds a small hand-written set proving the framework
-(quickstart with platform sections + framework tabs, a conditional-blocks
-test page, a version-gated page, an iOS-gated page). Phase 2 replaces it
-with the full README-derived doc set via a re-runnable
-`scripts/sync-docs.mjs` (single tree, manifest-owned files, platform
-grouping from the README's `(React Native)`-style heading convention,
-`<!-- platform:… -->` / `<!-- since:… -->` comment markers).
+`docs/` is generated from the repository README by
+`scripts/sync-docs.mjs` — a single manifest-owned tree, with platform
+grouping taken from the README's `(React Native)`-style heading
+convention and its `<!-- docs:platforms … -->` comment markers. Run
+`node scripts/sync-docs.mjs --check` to fail on drift; it is wired into
+`make docs`.
+
+The hand-written pages that used to sit under `docs/docs-toolkit/` and
+prove the gating framework in isolation are gone: the real doc set now
+exercises the same vocabulary on every page, and `scripts/docs-smoke.mjs`
+asserts against those rather than against fixtures.
 
 ## API references (later phase — fully scriptable)
 
@@ -170,6 +174,18 @@ content.
 
 ## Deployment
 
-Not wired up yet. `npm run build` emits a fully static site into `build/`;
-point GitHub Pages, Netlify, or Vercel at it and set the real `url` in
-`docusaurus.config.ts` (currently a placeholder).
+The site is served by GitHub Pages at **https://mediacache.dev** from the
+`MediaCacheDev/media-cache` repo. `static/CNAME` carries the custom domain
+(Docusaurus copies `static/` verbatim, so it lands at the root of the
+build where Pages looks for it), and `url` / `baseUrl` in
+`docusaurus.config.ts` match it — `organizationName` and `projectName`
+have to agree with the repo path or the Pages URL comes out wrong.
+
+Publishing is deliberately manual: run `make docs` (sync-docs + gen-api +
+build) locally and push the result. Nothing deploys on a merge.
+
+CI never publishes either. `guards.yml` is `workflow_dispatch`-only and
+its `docs` job exists to *check* rather than ship: `npm run sync:check`
+fails on README drift, and `npm run build` doubles as the repo's only
+broken-link check, since `onBrokenLinks` / `onBrokenMarkdownLinks` are set
+to `throw`. Its `build/` is gitignored and discarded with the runner.

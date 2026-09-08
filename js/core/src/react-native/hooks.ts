@@ -55,13 +55,17 @@ export function useCachedVideo(
       isComplete: false,
     });
 
+    // Spread rather than re-pick field by field. `options` already IS a
+    // BackendGetOptions, and every hand-written allowlist on this path has
+    // ended up silently dropping fields nobody remembered to add to it
+    // (`headers`, `retry`, `pinned`, `resolveSignedUrl`, `range`). Both
+    // backends allowlist on their own side before crossing the bridge, so the
+    // inert `streaming` flag riding along here reaches nothing.
     const getOptions: BackendGetOptions = {
+      ...options,
+      // Video is latency-critical, so an unspecified priority beats the
+      // backend's "normal" default.
       priority: options?.priority ?? "high",
-      strategy: options?.strategy,
-      ttl: options?.ttl,
-      tags: options?.tags,
-      cacheKey: options?.cacheKey,
-      version: options?.version,
       // Lazy: only forward progress when the consumer opted in. Otherwise the
       // backend skips computing/emitting it (no per-tick re-renders).
       onProgress: onProgressRef.current

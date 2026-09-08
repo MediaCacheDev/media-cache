@@ -1,10 +1,11 @@
 /* Eviction playground — theme-aware (uses Infima CSS vars for light/dark). */
 
 .root {
-  --ev-evict: #e05252;
+  /* The palette has a colour for "this one is about to go". */
+  --ev-evict: var(--otoe-danger);
   --ev-keep: var(--ifm-color-primary);
   border: 1px solid var(--ifm-color-emphasis-200);
-  border-radius: 12px;
+  border-radius: var(--otoe-radius);
   padding: 1rem 1.1rem 1.1rem;
   background: var(--ifm-background-surface-color);
   margin: 1.5rem 0;
@@ -25,7 +26,7 @@
   text-align: left;
   padding: 0.55rem 0.7rem;
   border: 1px solid var(--ifm-color-emphasis-300);
-  border-radius: 9px;
+  border-radius: var(--otoe-radius);
   background: var(--ifm-background-color);
   color: var(--ifm-font-color-base);
   cursor: pointer;
@@ -62,7 +63,7 @@
   flex-wrap: wrap;
   gap: 0.6rem 1.2rem;
   padding: 0.7rem 0.8rem;
-  border-radius: 9px;
+  border-radius: var(--otoe-radius);
   background: var(--ifm-color-emphasis-100);
   margin-bottom: 0.9rem;
 }
@@ -96,7 +97,7 @@
   align-items: center;
   justify-content: center;
   border: 1px solid var(--ifm-color-emphasis-300);
-  border-radius: 6px;
+  border-radius: var(--otoe-radius);
   background: var(--ifm-background-color);
   color: var(--ifm-font-color-base);
   font-size: 1rem;
@@ -126,7 +127,7 @@
 /* ── decay explainer + formula ───────────────────────────────────────────── */
 .decayExplainer {
   border: 1px solid var(--ifm-color-emphasis-200);
-  border-radius: 9px;
+  border-radius: var(--otoe-radius);
   background: var(--ifm-color-emphasis-100);
   padding: 0.75rem 0.9rem;
   margin-bottom: 0.9rem;
@@ -185,7 +186,7 @@
   gap: 0.4rem 0.9rem;
   padding: 0.7rem 0.85rem;
   border: 1px solid var(--ifm-color-emphasis-200);
-  border-radius: 9px;
+  border-radius: var(--otoe-radius);
   background: var(--ifm-color-emphasis-100);
   margin-bottom: 0.9rem;
 }
@@ -205,7 +206,7 @@
 .timeBtn {
   padding: 0.3rem 0.7rem;
   border: 1px solid var(--ifm-color-emphasis-300);
-  border-radius: 7px;
+  border-radius: var(--otoe-radius);
   background: var(--ifm-background-surface-color);
   color: var(--ifm-font-color-base);
   font-weight: 600;
@@ -225,12 +226,12 @@
 .timeBtnPlaying:hover:not(:disabled) {
   background: var(--ifm-color-primary);
   border-color: var(--ifm-color-primary);
-  color: #fff;
+  color: var(--otoe-bg);
 }
 .timeBtnGhost {
   padding: 0.3rem 0.65rem;
   border: 1px solid var(--ifm-color-emphasis-300);
-  border-radius: 7px;
+  border-radius: var(--otoe-radius);
   background: transparent;
   color: var(--ifm-color-emphasis-700);
   font-weight: 600;
@@ -279,7 +280,7 @@
   align-items: center;
   gap: 0.3rem;
   padding: 0.35rem 0.35rem;
-  border-radius: 7px;
+  border-radius: var(--otoe-radius);
   min-width: 740px;
 }
 .rowHeader {
@@ -345,7 +346,7 @@
   top: 50%;
   transform: translateY(-50%);
   height: 16px;
-  border-radius: 4px;
+  border-radius: var(--otoe-radius);
   background: color-mix(in srgb, var(--ev-keep) 30%, transparent);
 }
 .rowEvict .scoreBar {
@@ -367,7 +368,7 @@
   width: 24px;
   height: 24px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--otoe-radius);
   background: transparent;
   color: var(--ifm-color-emphasis-500);
   cursor: pointer;
@@ -424,9 +425,9 @@
 .addBtn {
   padding: 0.4rem 0.9rem;
   border: 1px solid var(--ifm-color-primary);
-  border-radius: 8px;
+  border-radius: var(--otoe-radius);
   background: var(--ifm-color-primary);
-  color: #fff;
+  color: var(--otoe-bg);
   font-weight: 600;
   font-size: 0.82rem;
   cursor: pointer;
@@ -438,7 +439,7 @@
 .resetBtn {
   padding: 0.4rem 0.9rem;
   border: 1px solid var(--ifm-color-emphasis-300);
-  border-radius: 8px;
+  border-radius: var(--otoe-radius);
   background: var(--ifm-background-color);
   color: var(--ifm-font-color-base);
   font-weight: 600;

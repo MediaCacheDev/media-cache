@@ -30,7 +30,7 @@ Per-framework names (same primitives, framework-idiomatic naming):
 | Live download | `useCacheDownload(store, key)` | `createCacheDownload(store, () => key)` | `createCacheDownloadStore(store, key)` | `service.download(key)` |
 | Whole snapshot | `useCacheState(store)` | `createCacheState(store)` | `createCacheStateStore(store)` | `service.state()` |
 
-> **Video sits outside this cake — and returns a `handle`.** The five
+> **Video sits outside these layers — and returns a `handle`.** The five
 > primitives above project *cache-index state*. Video playback is a separate
 > tier because each primitive owns a player / MSE feed, so it returns a
 > reactive snapshot for rendering **and** the underlying `handle`
@@ -84,10 +84,15 @@ A few notes:
   These are not divergence — they're idiomatic for each ecosystem and
   shouldn't be unified.
 
-<PlatformSection platforms="web">
+<PlatformSection platforms="react preact react-native">
 
 
 ## Class components — HOC wrappers (`with*`)
+
+Class components, and therefore HOCs, are a React idea: this section
+applies to the React, Preact and React Native entrypoints only. Vue,
+Svelte, Solid and Angular have their own escape hatches from the
+composable/store/service APIs and no `with*` wrappers.
 
 Hooks only run inside function components. For React / Preact / React
 Native codebases that still ship class components (and don't want to
@@ -97,20 +102,78 @@ every one of these hooks has a matching higher-order-component
 
 | Hook | HOC | Injected prop |
 |---|---|---|
-| `useMediaCacheContext()` (web) / `useCacheBackend()` (RN) | `withMediaCache(Comp)` (web) / `withCacheBackend(Comp)` (RN) | `cache: MediaCache` (web) / `cache: MediaCacheBackend` (RN) |
-| `useCacheStoreContext()` | `withCacheStore(Comp)` | `store: CacheStore` |
-| `useCacheState(store)` | `withCacheState(Comp)` | `cacheState: CacheSnapshot` |
+| `useMediaCacheContext()` (web) / `useCacheBackend()` (RN) | `withMediaCache(Comp, opts?)` (web) / `withCacheBackend(Comp, opts?)` (RN) | `cache: MediaCache` (web) / `cache: MediaCacheBackend` (RN) |
+| `useCacheStoreContext()` | `withCacheStore(Comp, opts?)` | `store: CacheStore` |
+| `useCacheState(store)` | `withCacheState(Comp, opts?)` | `cacheState: CacheSnapshot` |
 | `useCachedMedia(url, opts?)` | `withCachedMedia(url, opts?)(Comp)` | `cachedMedia: UseCachedMediaResult` |
 | `useCachedSrc(url, opts?)` | `withCachedSrc(url, opts?)(Comp)` | `cachedSrc: string \| null` |
 | `useCachedEntry(store, key, opts?)` | `withCachedEntry(key, opts?)(Comp)` | `cachedEntry: StoreEntry \| null` |
 | `useCacheDownload(store, key, opts?)` | `withCacheDownload(key, opts?)(Comp)` | `cacheDownload: DownloadState \| null` |
 
-Per-item HOCs are *curried*: the outer call captures URL / key /
-options (static value or `(props) => value` selector), the inner
-call wraps the component. Cache + store are read from context
-(`<CacheProvider>` / `<StoreProvider>` for web React;
-`<CacheProvider>` (already exported) + `<StoreProvider>` for React
-Native) rather than threaded through every call site.
+### Currying, and where the URL goes
+
+Per-item HOCs are *curried*: the outer call captures the URL (or
+cache key) and its options, the inner call wraps the component.
+
+Two calls rather than one, because the wrapper has to know which URL
+to resolve before it can render anything — and that URL is usually
+the wrapped component's own prop, which doesn't exist yet at wrap
+time. So instead of a value you can hand it a selector, and the
+selector runs against the **wrapper's** props on every render:
+
+```tsx
+const CachedPhoto = withCachedMedia((p) => p.url)(Photo);
+
+// `url`, because that is what the selector read:
+<CachedPhoto url="https://cdn/photo.jpg" />
+```
+
+The prop name follows the selector — rename it to `(p) => p.href` and
+the wrapper expects `href`. Every prop is forwarded to the inner
+component untouched, so `Photo` still receives `url` as well as the
+injected `cachedMedia`. Hand it a static string instead and the
+wrapper needs no URL prop at all:
+
+```tsx
+const HeroPhoto = withCachedMedia("https://cdn/hero.jpg")(Photo);
+```
+
+The second argument is the per-item options object — the same one the
+hook takes as *its* second argument, which is to say the same one
+`cache.get(url, options)` takes: `strategy`, `ttl`, `tags`,
+`priority`, `headers`, `retry`, and the rest. It accepts a selector
+too, and because both arguments are re-read on every render, options
+can follow props just as the URL does:
+
+```tsx
+const CachedThumb = withCachedSrc(
+  (p) => p.url,
+  (p) => ({ strategy: p.offline ? "cache-only" : "cache-first" }),
+)(Thumb);
+```
+
+Two exceptions to "same options as the hook". `withCacheDownload`'s
+second argument is *throttle* options (`everyMs`, `deltaPercent`, …),
+not request options — it observes a download rather than starting
+one. And on React Native the per-item set is the subset that survives
+a bridge crossing and means something for a reactive read:
+`strategy`, `priority`, `ttl`, `tags`, `cacheKey`, `pinned`,
+`headers`, `retry`, `resolveSignedUrl`. Fetch-time-only handles
+(`signal`, `body`) are web-only, since the store owns the request
+lifecycle and a hook can't hold the other end of them.
+
+Cache and store are read from context (`<CacheProvider>` /
+`<StoreProvider>` for web React; `<CacheProvider>` (already exported)
++ `<StoreProvider>` for React Native) rather than threaded through
+every call site. The three context HOCs take an optional `{ cache }`
+second argument to pick one entry out of a
+[multi-cache registry](/core-concepts/multi-cache) — the
+same selector the hooks accept, and the same one the per-item HOCs
+take inside their options object:
+
+```tsx
+const ThumbStats = withCacheState(StatsPanel, { cache: "thumbs" });
+```
 
 ```tsx
 import { Component } from "react";

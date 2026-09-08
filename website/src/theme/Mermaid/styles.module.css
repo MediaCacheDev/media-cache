@@ -2,7 +2,7 @@
 .inlineWrap {
   position: relative;
   cursor: zoom-in;
-  border-radius: 8px;
+  border-radius: var(--otoe-radius);
   transition: box-shadow 0.15s ease;
 }
 
@@ -29,7 +29,7 @@
   color: var(--ifm-color-emphasis-700);
   background: var(--ifm-background-surface-color);
   border: 1px solid var(--ifm-color-emphasis-300);
-  border-radius: 6px;
+  border-radius: var(--otoe-radius);
   opacity: 0;
   transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   pointer-events: none;
@@ -74,16 +74,16 @@
   overflow: hidden;
   background: var(--ifm-background-surface-color);
   border: 1px solid var(--ifm-color-emphasis-300);
-  border-radius: 14px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  border-radius: var(--otoe-radius);
+  box-shadow: var(--otoe-shadow);
 }
 
-/* A subtly distinct panel tint so the chart area reads as its own surface. */
-[data-theme="light"] .panel {
-  background: #fbfcfe;
-}
-[data-theme="dark"] .panel {
-  background: #21262d;
+/* A distinct panel tint so the chart area reads as its own surface. Was a
+   near-white and a slate blue, one per variant; the palette's raised surface
+   is the same idea in the theme's own warmth, and needs no variant rules
+   because the token already switches. */
+.panel {
+  background: var(--otoe-surface-raised);
 }
 
 .toolbar {
@@ -106,7 +106,7 @@
   color: var(--ifm-color-emphasis-800);
   background: var(--ifm-background-surface-color);
   border: 1px solid var(--ifm-color-emphasis-300);
-  border-radius: 8px;
+  border-radius: var(--otoe-radius);
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
@@ -149,7 +149,7 @@
   color: var(--ifm-color-emphasis-600);
   background: var(--ifm-background-surface-color);
   border: 1px solid var(--ifm-color-emphasis-200);
-  border-radius: 999px;
+  border-radius: var(--otoe-radius);
   pointer-events: none;
   z-index: 2;
 }

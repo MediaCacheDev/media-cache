@@ -1,32 +1,155 @@
 /**
- * Any CSS included here will be global. The classic template
- * bundles Infima by default. Infima is a CSS framework designed to
- * work well for content-centric websites.
+ * Site-specific layer for the OTOE theme.
+ *
+ * `otoe-theme.css` loads before this and is kept exactly as the style guide
+ * exported it, so a revised export can be dropped in without merging. Every
+ * correction to it, and every adaptation this site needs, belongs here.
+ *
+ * Three kinds of thing live below, in order: Infima variables the theme does
+ * not map, corrections where the theme and its own style guide disagree, and
+ * this site's own components restated in the theme's language.
  */
 
-/* You can override the default Infima variables here. */
-:root {
-  --ifm-color-primary: #2e8555;
-  --ifm-color-primary-dark: #29784c;
-  --ifm-color-primary-darker: #277148;
-  --ifm-color-primary-darkest: #205d3b;
-  --ifm-color-primary-light: #33925d;
-  --ifm-color-primary-lighter: #359962;
-  --ifm-color-primary-lightest: #3cad6e;
-  --ifm-code-font-size: 95%;
-  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
+/* ── Infima scales the theme leaves unmapped ───────────────────────────────
+   The theme maps 39 Infima variables; the site uses 20 more that it does not,
+   and the important ones are the neutral `emphasis` ramp. Infima uses that
+   ramp for borders, secondary text and hover washes, and — more to the point
+   — the configurator builds its entire token layer on it:
+
+     --border:         var(--ifm-color-emphasis-300)
+     --text-secondary: var(--ifm-color-emphasis-700)
+     --bg-soft:        var(--ifm-color-emphasis-100)
+
+   Left unmapped those stay Infima's cool greys, which is survivable on a
+   near-black ground and plainly wrong on parchment. Mapping them here is what
+   makes the configurator and the playground inherit the theme rather than
+   needing to be restyled by hand.
+
+   One block for both variants, like the theme's own mapping: the `--otoe-*`
+   tokens have already switched by the time these are read. */
+[data-theme='dark'],
+[data-theme='light'] {
+  --ifm-color-emphasis-0: var(--otoe-bg);
+  --ifm-color-emphasis-100: var(--otoe-tint);
+  --ifm-color-emphasis-200: var(--otoe-tint-strong);
+  --ifm-color-emphasis-300: var(--otoe-line);
+  --ifm-color-emphasis-400: var(--otoe-ink-4);
+  --ifm-color-emphasis-500: var(--otoe-ink-4);
+  --ifm-color-emphasis-600: var(--otoe-ink-3);
+  --ifm-color-emphasis-700: var(--otoe-ink-3);
+  --ifm-color-emphasis-800: var(--otoe-ink-2);
+  --ifm-color-emphasis-900: var(--otoe-ink);
+  --ifm-color-emphasis-1000: var(--otoe-ink);
+
+  --ifm-card-background-color: var(--otoe-surface);
+
+  --ifm-color-success: var(--otoe-success);
+  --ifm-color-warning: var(--otoe-warning);
+  --ifm-color-danger: var(--otoe-danger);
+  --ifm-color-info: var(--otoe-info);
+  --ifm-color-primary-contrast-background: var(--otoe-tint);
+  --ifm-color-success-contrast-background: color-mix(in srgb, var(--otoe-success) 14%, transparent);
+  --ifm-color-success-contrast-foreground: var(--otoe-success);
+
+  /* "Hairline borders replace elevation" — the guide says so in one of its own
+     admonitions, and its panels carry no visible shadow. These two variables
+     are consumed as `box-shadow` values by the configurator, so rather than
+     hunt down each call site they are redefined as hairline rings. The call
+     sites keep asking for elevation and get a drawn edge instead. */
+  --ifm-global-shadow-lw: 0 0 0 1px var(--otoe-line);
+  --ifm-global-shadow-md: 0 0 0 1px var(--otoe-line-strong);
+
+  /* The edge of anything you can operate. `--otoe-line-strong` reads as
+     2.2:1 on the dark surface and 2.5:1 on the light one, under the 3:1 that
+     WCAG 1.4.11 asks of a control boundary — a field's border is the only
+     thing saying where the field is. An ink hairline clears it in both
+     variants (3.2–4.1:1) without becoming a rule. Decorative card edges keep
+     the fainter gold line, which is exempt and is what the guide shows.
+     Checked by `npm run check:contrast`. */
+  --mc-control-edge: var(--otoe-ink-4);
 }
 
-/* For readability concerns, you should choose a lighter palette in dark mode. */
-[data-theme='dark'] {
-  --ifm-color-primary: #25c2a0;
-  --ifm-color-primary-dark: #21af90;
-  --ifm-color-primary-darker: #1fa588;
-  --ifm-color-primary-darkest: #1a8870;
-  --ifm-color-primary-light: #29d5b0;
-  --ifm-color-primary-lighter: #32d8b4;
-  --ifm-color-primary-lightest: #4fddbf;
-  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
+/* ── Corrections to the theme ──────────────────────────────────────────────
+   Where `otoe-theme.css` and the style guide it came from disagree, or where
+   the guide had nothing to say about a surface this site actually has. */
+
+/* Admonitions, per type. The guide's screenshot shows four colours — blue
+   note, green tip, gold caution, red danger — but the stylesheet forces gold
+   on all of them:
+
+     .theme-admonition { border-left: var(--otoe-rule) solid var(--otoe-gold); }
+
+   The `--otoe-info` / `success` / `warning` / `danger` tokens exist and were
+   simply never wired to the types. One variable does it, defaulting to the
+   theme's gold so an unrecognised type still looks deliberate.
+
+   The heading class is hashed by CSS modules, hence the substring match. */
+.theme-admonition {
+  --mc-admonition: var(--otoe-gold);
+  border-left-color: var(--mc-admonition);
+  background: color-mix(in srgb, var(--mc-admonition) 8%, transparent);
+}
+
+.theme-admonition-note,
+.theme-admonition-info,
+.theme-admonition-secondary {
+  --mc-admonition: var(--otoe-info);
+}
+
+.theme-admonition-tip,
+.theme-admonition-success {
+  --mc-admonition: var(--otoe-success);
+}
+
+.theme-admonition-warning,
+.theme-admonition-caution {
+  --mc-admonition: var(--otoe-warning);
+}
+
+.theme-admonition-danger {
+  --mc-admonition: var(--otoe-danger);
+}
+
+.theme-admonition [class*="admonitionHeading"] {
+  color: var(--mc-admonition);
+  letter-spacing: var(--otoe-tracking-label);
+  font-size: var(--otoe-size-caption);
+}
+
+/* The footer. The theme maps `--ifm-footer-background-color`, but Infima's
+   `.footer--dark` — which `themeConfig.footer.style: "dark"` asks for —
+   redefines it on the footer element itself, so the theme's value never gets
+   a look and the footer stays Infima's slate blue, #303846, under a gold and
+   parchment page. The title and link colours come from the same block and
+   have the same problem: `--ifm-color-white` and `--ifm-color-secondary`.
+
+   Overridden rather than switching the config to `style: "light"`, because
+   the footer being a darker ground than the page is right in both variants —
+   it is the sunk colour the theme provides for exactly this. */
+.footer--dark {
+  --ifm-footer-background-color: var(--otoe-bg-sunk);
+  --ifm-footer-color: var(--otoe-ink-3);
+  --ifm-footer-link-color: var(--otoe-ink-2);
+  --ifm-footer-link-hover-color: var(--otoe-gold);
+  --ifm-footer-title-color: var(--otoe-ink);
+  border-top: var(--otoe-hairline) solid var(--otoe-line);
+}
+
+/* Controls get the ink edge — see `--mc-control-edge`. Bare elements only;
+   the configurator and playground style their own and take the token
+   directly, so this does not need to outrank them. */
+:where(input, select, textarea, .otoe-input) {
+  border-color: var(--mc-control-edge);
+}
+
+/* Square corners are a house rule, and Infima rounds a few things from its
+   own variables rather than `--ifm-global-radius`. */
+.theme-admonition,
+.navbar__search-input,
+.menu__link,
+.dropdown__menu,
+.pagination-nav__link {
+  border-radius: var(--otoe-radius);
 }
 
 /* ── Navbar brand ──────────────────────────────────────────────────────────
@@ -78,46 +201,32 @@
 
 /* ── Conditional-content system (platform / version gating) ─────────────── */
 
-/* Visible platform/version blocks get a subtle left rail + badge so readers
-   can tell "this fragment is selection-specific" apart from shared prose. */
+/* Visible platform/version blocks get a left rail + badge so readers can tell
+   "this fragment is selection-specific" apart from shared prose.
+
+   One accent for both kinds, where this used to run gold against amber. The
+   house rule allows a single accent, and the rail was never what told the two
+   apart anyway — the badge says "iOS" or "v1.0.0" in words. */
 .mc-platform-section,
 .mc-version-block {
-  border-left: 3px solid var(--ifm-color-primary-lightest);
-  border-radius: 2px;
+  border-left: var(--otoe-rule) solid var(--otoe-gold-deep);
   padding: 0.25rem 0 0.25rem 1rem;
-  margin-bottom: 1rem;
+  margin-bottom: var(--otoe-space-4);
 }
 
+/* An eyebrow rather than a pill: letterspaced small caps on a gold wash, no
+   radius, matching `.otoe-eyebrow` in the theme. */
 .mc-gate-badge {
   display: inline-block;
-  font-size: 0.7rem;
-  font-weight: 700;
+  font-family: var(--otoe-font-sans);
+  font-size: var(--otoe-size-eyebrow);
+  letter-spacing: var(--otoe-tracking-label);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--ifm-color-primary-darkest);
-  background: color-mix(in srgb, var(--ifm-color-primary-lightest) 25%, transparent);
-  border-radius: 4px;
-  padding: 0.1rem 0.5rem;
+  color: var(--otoe-gold);
+  background: var(--otoe-tint);
+  border: var(--otoe-hairline) solid var(--otoe-line);
+  padding: 0.15rem 0.5rem;
   margin-bottom: 0.5rem;
-}
-
-[data-theme='dark'] .mc-gate-badge {
-  color: var(--ifm-color-primary-lightest);
-  background: color-mix(in srgb, var(--ifm-color-primary-darkest) 45%, transparent);
-}
-
-.mc-version-block {
-  border-left-color: #e8a33d;
-}
-
-.mc-version-block > .mc-gate-badge--version {
-  color: #8a5a00;
-  background: rgba(232, 163, 61, 0.18);
-}
-
-[data-theme='dark'] .mc-version-block > .mc-gate-badge--version {
-  color: #f5c46e;
-  background: rgba(232, 163, 61, 0.22);
 }
 
 /* ── Navbar selector dropdowns ──────────────────────────────────────────── */
@@ -139,8 +248,9 @@
   padding-top: 0.5rem;
 }
 
-/* Selectable group headers (Platform dropdown families: click = select the
-   whole family). Inherit the header typography from .mc-selector-group. */
+/* Selectable group headers (Platform dropdown families: click = check or
+   uncheck every member). Inherit the header typography from
+   .mc-selector-group. */
 button.mc-selector-group-btn {
   background: none;
   border: 0;
@@ -166,6 +276,11 @@ button.mc-selector-group-btn::after {
   color: var(--ifm-color-emphasis-400);
 }
 
+/* Says what the next click does, so a full family reads as undoable. */
+button.mc-selector-group-btn[data-all-checked="true"]::after {
+  content: "deselect all";
+}
+
 button.mc-selector-group-btn:hover {
   color: var(--ifm-color-primary);
 }
@@ -181,7 +296,8 @@ button.mc-selector-group-btn--active::after {
 
 /* Multi-select rows: the checkbox zone sits beside the row button (a sibling,
    not a child — inputs can't nest inside buttons). Toggling checkboxes
-   composes an exact platform set; clicking the row label stays single-select.
+   composes an exact platform set; clicking a platform row's label stays
+   single-select, while a family row's label checks or unchecks the family.
 
    The checkbox zone and the label button are TWO independent hover targets
    with a small gap between them, so it's always clear which one is under the
@@ -206,7 +322,7 @@ button.mc-selector-group-btn--active::after {
   justify-content: center;
   padding: 0 0.35rem;
   margin: 0.12rem 0;
-  border-radius: var(--ifm-global-radius, 0.4rem);
+  border-radius: var(--otoe-radius);
   cursor: pointer;
 }
 
@@ -238,7 +354,7 @@ button.mc-selector-group-btn--active::after {
   min-width: 0;
   padding: 0.2rem 0.4rem;
   margin: 0.12rem 0;
-  border-radius: var(--ifm-global-radius, 0.4rem);
+  border-radius: var(--otoe-radius);
 }
 
 .mc-selector-row > .mc-selector-item:hover {
@@ -384,12 +500,12 @@ button.mc-selector-item {
    in src/components/PlatformTabs.tsx. */
 .mc-tabscroll {
   position: relative;
-  /* Infima defines --ifm-background-color as `transparent` in light mode, so a
-     gradient built on it is invisible. Pin the real page colours per theme. */
-  --mc-page-bg: #fff;
-}
-[data-theme="dark"] .mc-tabscroll {
-  --mc-page-bg: #1b1b1d;
+  /* Was two pinned literals, because Infima leaves --ifm-background-color
+     `transparent` in light mode and a gradient built on it is invisible. The
+     theme sets a real colour for both variants, so the fade can read the
+     ground again — and has to, since a white fade over parchment would show
+     as a bright smear. */
+  --mc-page-bg: var(--otoe-bg);
 }
 
 /* Override Infima's wrapping tab row → single scrollable line (scoped to the
@@ -454,31 +570,27 @@ button.mc-selector-item {
   align-items: center;
   justify-content: center;
   padding: 0;
-  border-radius: 50%;
-  border: 1px solid var(--ifm-color-emphasis-300);
-  /* A solid surface + real shadow so the button reads as a floating control
-     even on a same-colour page background (light mode is white-on-white). */
+  /* Square and unshadowed: round corners and drop shadows are both against
+     the house rules, and the button no longer needs elevation to read as a
+     control — an ink edge on a solid surface does it, against a ground that
+     is now a real colour rather than white-on-white. */
+  border: var(--otoe-hairline) solid var(--mc-control-edge);
   background: var(--ifm-background-surface-color);
-  color: var(--ifm-color-emphasis-800);
-  box-shadow:
-    0 2px 6px rgba(0, 0, 0, 0.2),
-    0 0 0 1px rgba(0, 0, 0, 0.04);
+  color: var(--otoe-ink-2);
+  font-family: var(--otoe-font-sans);
   font-size: 1.1rem;
-  font-weight: 700;
   line-height: 1;
   cursor: pointer;
   z-index: 2;
-  transition: color 0.15s, border-color 0.15s, background 0.15s, box-shadow 0.15s;
+  transition: color var(--otoe-motion-fast) var(--otoe-ease),
+    border-color var(--otoe-motion-fast) var(--otoe-ease),
+    background var(--otoe-motion-fast) var(--otoe-ease);
 }
 .mc-tabscroll__arrow:hover {
-  color: var(--ifm-color-primary);
-  border-color: var(--ifm-color-primary);
-  /* Tint toward the theme surface (NOT the page bg) so it darkens/pops on
-     hover instead of dissolving into the page. */
-  background: var(--ifm-color-emphasis-100);
-  box-shadow:
-    0 3px 8px rgba(0, 0, 0, 0.26),
-    0 0 0 1px rgba(0, 0, 0, 0.04);
+  color: var(--otoe-bg);
+  border-color: var(--otoe-gold);
+  /* Fills with gold, like `.otoe-button` — the theme's one hover gesture. */
+  background: var(--otoe-gold);
 }
 .mc-tabscroll__arrow--left {
   left: 0.1rem;

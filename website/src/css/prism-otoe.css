@@ -1,0 +1,182 @@
+/**
+ * Syntax highlighting for the OTOE theme.
+ *
+ * There are 428 code blocks across 49 doc pages — code is most of what this
+ * site looks like — and the style guide had one `<pre>` in it, so this is
+ * derived from the palette rather than copied from the guide.
+ *
+ * Done in CSS rather than as a `prism-react-renderer` theme object, which is
+ * the usual way. That way the palette exists once, in `--otoe-*`, instead of
+ * being duplicated into JavaScript as literal hexes; and light/dark switch on
+ * `data-theme` for free, rather than Docusaurus swapping two theme objects and
+ * writing inline styles that a stylesheet then has to outrank. The config
+ * passes an empty theme so nothing is written inline at all — see
+ * `docusaurus.config.ts`.
+ *
+ * Every colour here is checked by `npm run check:contrast` against
+ * `--ifm-pre-background`, which the theme sets to the *sunk* ground. That
+ * matters: on the sunk ground the ordinary `--otoe-gold` is 4.08:1, under the
+ * 4.5:1 the guide sets itself, which is why keywords reach for the deeper gold
+ * in the light variant.
+ *
+ * Roles, and why each is what it is:
+ *
+ *   keyword    the accent. Keywords are the illuminated letters of the page.
+ *   name       brightest ink — the thing being defined, no new hue needed.
+ *   string     sage, the palette's success colour, its only cool-warm green.
+ *   number     copper, an alternate accent, kept for literal values.
+ *   property   slate, the palette's info colour, for keys and attributes.
+ *   comment    dim ink, italic.
+ *   punctuation dim ink, upright — same colour as comments, told apart by the
+ *              italic, which is how a manuscript would do it and saves
+ *              spending a hue on brackets.
+ *   regex      the danger colour, for the two or three things that shout.
+ */
+
+/* One block for both variants: the `--otoe-*` tokens have already switched. */
+[data-theme="dark"],
+[data-theme="light"] {
+  --mc-syn-plain: var(--otoe-ink-2);
+  --mc-syn-dim: var(--otoe-ink-3);
+  --mc-syn-name: var(--otoe-ink);
+  --mc-syn-keyword: var(--otoe-gold);
+  --mc-syn-string: var(--otoe-success);
+  --mc-syn-number: var(--otoe-copper);
+  --mc-syn-property: var(--otoe-info);
+  --mc-syn-regex: var(--otoe-danger);
+}
+
+/* In the light variant `--otoe-gold-bright` is the *deeper* gold — the house
+   rules say hover goes deeper, not lighter — and it is the one that clears
+   4.5:1 on the sunk ground where the ordinary gold does not. The dark variant
+   keeps the plain gold, which is 9.18:1 there. */
+[data-theme="light"] {
+  --mc-syn-keyword: var(--otoe-gold-bright);
+  /* The dark danger is 4.20:1 on the sunk ground; both variants use a value
+     that clears the bar, so this one is only set where it differs. */
+}
+
+[data-theme="dark"] {
+  --mc-syn-regex: #c9634a;
+}
+
+/* The block's own ground.
+ *
+ * These two have to be set here, and this is the one cost of the empty-theme
+ * approach. Docusaurus derives `--prism-background-color` and `--prism-color`
+ * from the theme object's `plain` entry and writes them as an inline style on
+ * the container, whose stylesheet is:
+ *
+ *   .codeBlockContainer { background: var(--prism-background-color); }
+ *
+ * and whose content sets `--ifm-pre-background: var(--prism-background-color)`
+ * on top of the value the theme mapped. With an empty `plain` neither
+ * variable is written at all, so code blocks lose their ground entirely and
+ * sit on the page colour — which is how this was first shipped, and only
+ * visible by reading the computed style back off the page.
+ *
+ * The sunk ground rather than the surface, matching what the theme asked for
+ * with `--ifm-pre-background`, and what `npm run check:contrast` measures
+ * every token against. Confirmed rendered by `npm run theme:probe`.
+ */
+[data-theme="dark"],
+[data-theme="light"] {
+  --prism-background-color: var(--otoe-bg-sunk);
+  --prism-color: var(--mc-syn-plain);
+}
+
+/* `.token` is what prism-react-renderer emits regardless of theme. */
+.prism-code {
+  color: var(--mc-syn-plain);
+}
+
+.token.comment,
+.token.prolog,
+.token.doctype,
+.token.cdata {
+  color: var(--mc-syn-dim);
+  font-style: italic;
+}
+
+.token.punctuation,
+.token.operator,
+.token.entity {
+  color: var(--mc-syn-dim);
+}
+
+.token.keyword,
+.token.atrule,
+.token.selector,
+.token.important,
+.token.tag {
+  color: var(--mc-syn-keyword);
+}
+
+.token.function,
+.token.class-name,
+.token.function-variable,
+.token.maybe-class-name {
+  color: var(--mc-syn-name);
+}
+
+.token.string,
+.token.char,
+.token.attr-value,
+.token.url,
+.token.inserted {
+  color: var(--mc-syn-string);
+}
+
+.token.number,
+.token.boolean,
+.token.constant,
+.token.symbol {
+  color: var(--mc-syn-number);
+}
+
+.token.property,
+.token.attr-name,
+.token.variable,
+.token.builtin {
+  color: var(--mc-syn-property);
+}
+
+.token.regex,
+.token.deleted {
+  color: var(--mc-syn-regex);
+}
+
+/* Bold and italic are the only weight signals the theme allows itself, so
+   they are spent on the two tokens that mean "read this differently". */
+.token.bold {
+  font-weight: 600;
+}
+
+.token.italic {
+  font-style: italic;
+}
+
+/* Docusaurus' own code-block chrome: the title bar, the copy button and the
+   line-number gutter. All of it hairlines and ink, no radius, no shadow. */
+.theme-code-block {
+  border: var(--otoe-hairline) solid var(--otoe-line);
+  box-shadow: none !important;
+}
+
+[class*="codeBlockTitle"] {
+  border-bottom: var(--otoe-hairline) solid var(--otoe-line) !important;
+  font-family: var(--otoe-font-sans);
+  font-size: var(--otoe-size-caption);
+  letter-spacing: 0.06em;
+  color: var(--otoe-ink-3);
+}
+
+/* `!important` because this and the CSS module it is overriding have the same
+   specificity, and which one wins would come down to injection order. */
+[class*="copyButton"] {
+  border-radius: var(--otoe-radius) !important;
+}
+
+.theme-code-block-highlighted-line {
+  border-left: var(--otoe-rule) solid var(--otoe-gold);
+}

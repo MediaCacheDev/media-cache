@@ -1,0 +1,274 @@
+/* ============================================================
+   OTOE — Illuminated Manuscript Style Scheme
+   Design tokens for a Docusaurus theme (dark + light variants)
+   Drop into src/css/custom.css (or @import it there).
+   ============================================================ */
+
+/* ---------- Typography & shared primitives ---------- */
+:root {
+  --otoe-font-serif: 'Cormorant Garamond', 'EB Garamond', Georgia, serif;
+  --otoe-font-sans: 'Inter Tight', 'Helvetica Neue', Arial, sans-serif;
+  --otoe-font-mono: 'IBM Plex Mono', 'SFMono-Regular', Menlo, monospace;
+
+  /* Type scale — serif display, sans/mono for UI + code */
+  --otoe-size-display: 46px;
+  --otoe-size-h1: 38px;
+  --otoe-size-h2: 27px;
+  --otoe-size-h3: 21px;
+  --otoe-size-body: 18px;
+  --otoe-size-small: 15px;
+  --otoe-size-caption: 13px;
+  --otoe-size-eyebrow: 11px;
+
+  --otoe-leading-body: 1.75;
+  --otoe-leading-tight: 1.18;
+  --otoe-tracking-eyebrow: 0.32em;
+  --otoe-tracking-label: 0.24em;
+  --otoe-tracking-button: 0.2em;
+
+  /* Rhythm — no rounded corners anywhere; this is engraved, not soft */
+  --otoe-radius: 0px;
+  --otoe-hairline: 1px;
+  --otoe-rule: 2px;
+  --otoe-space-1: 4px;
+  --otoe-space-2: 8px;
+  --otoe-space-3: 14px;
+  --otoe-space-4: 22px;
+  --otoe-space-5: 34px;
+  --otoe-space-6: 56px;
+  --otoe-space-7: 88px;
+
+  --otoe-motion-fast: 160ms;
+  --otoe-motion: 220ms;
+  --otoe-ease: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ---------- DARK: candlelit vellum, gold leaf ---------- */
+[data-theme='dark'] {
+  --otoe-bg: #0c0906;
+  --otoe-bg-sunk: #070504;
+  --otoe-surface: #14100a;
+  --otoe-surface-raised: #1c160e;
+  --otoe-overlay: rgba(20, 15, 9, 0.86);
+
+  --otoe-ink: #e9dcb0;         /* primary text */
+  --otoe-ink-2: #bfb188;       /* body text */
+  --otoe-ink-3: #8a7a55;       /* labels, eyebrows */
+  --otoe-ink-4: #6f6244;       /* captions, disabled */
+
+  --otoe-gold: #cfa95c;        /* accent / links */
+  --otoe-gold-bright: #f2e4b8; /* hover, highlights */
+  --otoe-gold-deep: #8a6a30;   /* rules, dividers */
+  --otoe-silver: #aeb9c6;
+  --otoe-copper: #c47f47;
+
+  --otoe-line: rgba(207, 169, 92, 0.22);
+  --otoe-line-strong: rgba(207, 169, 92, 0.42);
+  --otoe-tint: rgba(207, 169, 92, 0.08);
+  --otoe-tint-strong: rgba(207, 169, 92, 0.16);
+
+  --otoe-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  --otoe-shadow-inset: inset 0 0 60px rgba(0, 0, 0, 0.6);
+
+  --otoe-success: #8ba05a;
+  --otoe-warning: #cfa95c;
+  --otoe-danger: #b5553f;
+  --otoe-info: #7d97a8;
+}
+
+/* ---------- LIGHT: unlit parchment, burnished gold ---------- */
+[data-theme='light'] {
+  --otoe-bg: #f2e9d8;
+  --otoe-bg-sunk: #e6dac4;
+  --otoe-surface: #fbf5e9;
+  --otoe-surface-raised: #ffffff;
+  --otoe-overlay: rgba(251, 245, 233, 0.9);
+
+  --otoe-ink: #211a10;
+  --otoe-ink-2: #3d3120;
+  --otoe-ink-3: #6b5837;
+  --otoe-ink-4: #8a7550;
+
+  --otoe-gold: #8a5f14;        /* darkened for 4.5:1 on parchment */
+  --otoe-gold-bright: #5e3f0b; /* hover goes deeper, not lighter */
+  --otoe-gold-deep: #b3903f;   /* decorative rules only */
+  --otoe-silver: #5e6b78;
+  --otoe-copper: #8a4a1e;
+
+  --otoe-line: rgba(122, 88, 30, 0.26);
+  --otoe-line-strong: rgba(122, 88, 30, 0.5);
+  --otoe-tint: rgba(138, 95, 20, 0.07);
+  --otoe-tint-strong: rgba(138, 95, 20, 0.14);
+
+  --otoe-shadow: 0 14px 40px rgba(70, 50, 20, 0.14);
+  --otoe-shadow-inset: inset 0 0 50px rgba(120, 95, 55, 0.1);
+
+  --otoe-success: #4d6122;
+  --otoe-warning: #8a5f14;
+  --otoe-danger: #8f321f;
+  --otoe-info: #3f5a6b;
+}
+
+/* ---------- Docusaurus Infima mapping ---------- */
+[data-theme='dark'],
+[data-theme='light'] {
+  --ifm-color-primary: var(--otoe-gold);
+  --ifm-color-primary-dark: var(--otoe-gold-deep);
+  --ifm-color-primary-darker: var(--otoe-gold-deep);
+  --ifm-color-primary-darkest: var(--otoe-gold-deep);
+  --ifm-color-primary-light: var(--otoe-gold-bright);
+  --ifm-color-primary-lighter: var(--otoe-gold-bright);
+  --ifm-color-primary-lightest: var(--otoe-gold-bright);
+
+  --ifm-background-color: var(--otoe-bg);
+  --ifm-background-surface-color: var(--otoe-surface);
+  --ifm-font-color-base: var(--otoe-ink-2);
+  --ifm-heading-color: var(--otoe-ink);
+  --ifm-link-color: var(--otoe-gold);
+  --ifm-link-hover-color: var(--otoe-gold-bright);
+
+  --ifm-font-family-base: var(--otoe-font-serif);
+  --ifm-font-family-monospace: var(--otoe-font-mono);
+  --ifm-heading-font-family: var(--otoe-font-serif);
+  --ifm-font-size-base: var(--otoe-size-body);
+  --ifm-line-height-base: var(--otoe-leading-body);
+  --ifm-h1-font-size: var(--otoe-size-h1);
+  --ifm-h2-font-size: var(--otoe-size-h2);
+  --ifm-h3-font-size: var(--otoe-size-h3);
+
+  --ifm-global-radius: var(--otoe-radius);
+  --ifm-toc-border-color: var(--otoe-line);
+  --ifm-table-border-color: var(--otoe-line);
+  --ifm-hr-border-color: var(--otoe-line);
+  --ifm-blockquote-color: var(--otoe-ink-2);
+  --ifm-blockquote-border-color: var(--otoe-gold-deep);
+  --ifm-navbar-background-color: var(--otoe-overlay);
+  --ifm-navbar-shadow: inset 0 -1px 0 var(--otoe-line);
+  --ifm-footer-background-color: var(--otoe-bg-sunk);
+  --ifm-footer-color: var(--otoe-ink-3);
+  --ifm-menu-color: var(--otoe-ink-2);
+  --ifm-menu-color-active: var(--otoe-gold);
+  --ifm-menu-color-background-active: var(--otoe-tint);
+  --ifm-menu-color-background-hover: var(--otoe-tint);
+  --ifm-code-background: var(--otoe-tint);
+  --ifm-code-font-size: 88%;
+  --ifm-pre-background: var(--otoe-bg-sunk);
+  --ifm-breadcrumb-item-background-active: var(--otoe-tint);
+  --docusaurus-highlighted-code-line-bg: var(--otoe-tint-strong);
+}
+
+/* ---------- Signature treatments ---------- */
+
+/* Eyebrow / overline label */
+.otoe-eyebrow {
+  font-family: var(--otoe-font-serif);
+  font-size: var(--otoe-size-eyebrow);
+  letter-spacing: var(--otoe-tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--otoe-ink-3);
+}
+
+/* Section heading with hairline underscore */
+.otoe-section-title {
+  font-size: var(--otoe-size-small);
+  font-weight: 600;
+  letter-spacing: var(--otoe-tracking-label);
+  text-transform: uppercase;
+  color: var(--otoe-gold);
+  border-bottom: var(--otoe-hairline) solid var(--otoe-line);
+  padding-bottom: var(--otoe-space-2);
+}
+
+/* Diamond-and-rule divider (the logo's ornamental motif, reduced) */
+.otoe-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--otoe-space-3);
+}
+.otoe-divider::before,
+.otoe-divider::after {
+  content: '';
+  height: 1px;
+  width: 84px;
+  background: linear-gradient(90deg, transparent, var(--otoe-gold-deep));
+}
+.otoe-divider::after { transform: rotate(180deg); }
+.otoe-diamond {
+  width: 7px;
+  height: 7px;
+  background: var(--otoe-gold);
+  transform: rotate(45deg);
+}
+
+/* Buttons — hairline box, letterspaced caps, fills with gold on hover */
+.otoe-button {
+  font-family: var(--otoe-font-serif);
+  font-size: var(--otoe-size-caption);
+  letter-spacing: var(--otoe-tracking-button);
+  text-transform: uppercase;
+  color: var(--otoe-gold);
+  background: transparent;
+  border: var(--otoe-hairline) solid var(--otoe-gold);
+  padding: 10px 20px;
+  cursor: pointer;
+  transition: background var(--otoe-motion) var(--otoe-ease), color var(--otoe-motion) var(--otoe-ease);
+}
+.otoe-button:hover { background: var(--otoe-gold); color: var(--otoe-bg); }
+.otoe-button--ghost { border-color: var(--otoe-line); color: var(--otoe-ink-2); }
+.otoe-button--ghost:hover { border-color: var(--otoe-gold); background: var(--otoe-tint); color: var(--otoe-ink); }
+
+/* Inputs */
+.otoe-input {
+  font-family: var(--otoe-font-serif);
+  font-size: 17px;
+  color: var(--otoe-ink);
+  background: var(--otoe-bg-sunk);
+  border: var(--otoe-hairline) solid var(--otoe-line-strong);
+  padding: 9px 12px;
+  outline: none;
+}
+.otoe-input:focus { border-color: var(--otoe-gold); }
+.otoe-input::placeholder { color: var(--otoe-ink-4); }
+
+/* Panel / card */
+.otoe-panel {
+  background: var(--otoe-surface);
+  border: var(--otoe-hairline) solid var(--otoe-line);
+  padding: var(--otoe-space-4);
+  box-shadow: var(--otoe-shadow);
+}
+
+/* Drop cap for the first paragraph of an article */
+.otoe-dropcap::first-letter {
+  float: left;
+  font-size: 4.1em;
+  line-height: 0.78;
+  padding: 8px 10px 0 0;
+  color: var(--otoe-gold);
+  font-weight: 600;
+}
+
+/* Diamond slider thumb */
+.otoe-range { -webkit-appearance: none; appearance: none; height: 2px; background: var(--otoe-line-strong); outline: none; }
+.otoe-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 13px; height: 13px; background: var(--otoe-gold);
+  border: 1px solid var(--otoe-bg); transform: rotate(45deg); cursor: pointer;
+}
+.otoe-range::-moz-range-thumb {
+  width: 13px; height: 13px; background: var(--otoe-gold);
+  border: 1px solid var(--otoe-bg); transform: rotate(45deg); cursor: pointer;
+}
+
+/* Admonitions keep the hairline language, never a tinted rounded blob */
+.theme-admonition {
+  border: var(--otoe-hairline) solid var(--otoe-line);
+  border-left: var(--otoe-rule) solid var(--otoe-gold);
+  background: var(--otoe-tint);
+  border-radius: var(--otoe-radius);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

@@ -2,6 +2,7 @@ import type {
   CacheStrategy,
   Priority,
   PutData,
+  RetryConfig,
   SignedUrlResolver,
   VideoShape,
 } from "../types.js";
@@ -17,6 +18,22 @@ export interface BackendGetOptions {
   onProgress?: (event: BackendProgressEvent) => void;
   /** Resolve a fresh signed URL for the given cache key. Resolution runs on the JS side. */
   resolveSignedUrl?: SignedUrlResolver;
+  /**
+   * Extra request headers for this get only — auth tokens, `Referer`, a CDN
+   * signature. Merged over any headers already persisted on the entry from a
+   * previous fetch, with these winning.
+   *
+   * Headers are part of the request, not the key: two gets that differ only by
+   * header collapse onto the same entry. Pass a distinct {@link cacheKey} to
+   * store per-identity variants side by side.
+   */
+  headers?: Record<string, string>;
+  /**
+   * Retry policy for this get only, overriding the cache-level `retry`.
+   * Executed natively (C++ `DownloadManager`) on the native backend and by
+   * `withRetry()` on the JS backend — the config shape is identical.
+   */
+  retry?: RetryConfig;
   /**
    * Byte range `{ start, end }` (`end` EXCLUSIVE) for a slice get — serves the
    * window from cached coverage, gap-fills the rest over a ranged HTTP request,

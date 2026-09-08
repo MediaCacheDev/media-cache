@@ -72,8 +72,13 @@ interface PlatformContextValue {
   checkedIds: string[];
   /** Single-select: clears any multi-set and selects one id. */
   setPlatformId: (id: string) => void;
-  /** Checkbox toggle: enters/updates multi-select mode. */
+  /**
+   * Checkbox toggle: enters/updates multi-select mode. On a family id this is
+   * select-all / deselect-all over the family's members.
+   */
   toggleCheckedId: (id: string) => void;
+  /** Whether every member of a family is in the checked set. */
+  familyChecked: (familyId: string) => boolean;
 }
 
 const PlatformContext = createContext<PlatformContextValue | null>(null);
@@ -102,13 +107,55 @@ export function PlatformVersionProvider({ children }: { children: ReactNode }): 
     [slot, multiSlot],
   );
 
+  /**
+   * True when a family id is satisfied by the checked set — either listed
+   * outright (which is what a `?platform=[native,web]` deep link writes) or
+   * with every one of its members checked individually.
+   *
+   * Both representations have to count. The UI only ever writes members, so
+   * that checking a family and then unchecking one platform leaves the other
+   * members checked and the family simply no longer full; a stored family id
+   * cannot express that. But deep links predate this and are still honoured,
+   * so a family id in the set means the family is checked.
+   */
+  const familyIsFull = useCallback((familyId: string, checked: string[]) => {
+    if (checked.includes(familyId)) return true;
+    const members = getPlatform(familyId)?.members ?? [];
+    return members.length > 0 && members.every((m) => checked.includes(m));
+  }, []);
+
   const toggleCheckedId = useCallback(
     (id: string) => {
-      if (!getPlatform(id)) return;
+      const selection = getPlatform(id);
+      if (!selection) return;
       const current = parseIds(multiSlot.get());
-      const next = current.includes(id)
-        ? current.filter((c) => c !== id)
-        : [...current, id];
+      const members = selection.kind === "family" ? (selection.members ?? []) : [];
+
+      let next: string[];
+      if (members.length > 0) {
+        // A family row is select-all / deselect-all over its members, not one
+        // more token in the set. Either way the family id itself is dropped,
+        // leaving the set in a single representation — members — whichever of
+        // the two it arrived in.
+        const without = current.filter((c) => c !== id && !members.includes(c));
+        next = familyIsFull(id, current) ? without : [...without, ...members];
+      } else if (current.includes(id)) {
+        // Unchecking one platform must not leave a family id standing that
+        // still claims it — that is what made a stored family id unable to
+        // express "all of native except iOS". Any family this platform
+        // belongs to expands into its remaining members.
+        next = current
+          .filter((c) => c !== id)
+          .flatMap((c) => {
+            const def = getPlatform(c);
+            const siblings = def?.kind === "family" ? (def.members ?? []) : [];
+            return siblings.includes(id) ? siblings.filter((m) => m !== id) : [c];
+          });
+      } else {
+        next = [...current, id];
+      }
+
+      next = [...new Set(next)];
       multiSlot.set(next.join(","));
       // keep the primary slot on a checked platform so <Tabs> auto-selects
       // something relevant (first checked, resolving families to members)
@@ -117,7 +164,7 @@ export function PlatformVersionProvider({ children }: { children: ReactNode }): 
         slot.set(first.members?.[0] ?? first.id);
       }
     },
-    [slot, multiSlot],
+    [slot, multiSlot, familyIsFull],
   );
 
   // Deep links: ?platform=flutter selects Flutter on every navigation that
@@ -213,7 +260,14 @@ export function PlatformVersionProvider({ children }: { children: ReactNode }): 
 
   return (
     <PlatformContext.Provider
-      value={{ platform, multi, checkedIds, setPlatformId, toggleCheckedId }}
+      value={{
+        platform,
+        multi,
+        checkedIds,
+        setPlatformId,
+        toggleCheckedId,
+        familyChecked: (familyId) => familyIsFull(familyId, checkedIds),
+      }}
     >
       {children}
     </PlatformContext.Provider>

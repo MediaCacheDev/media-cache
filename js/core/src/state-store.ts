@@ -13,6 +13,7 @@ import type {
   CachedMedia,
   CacheStrategy,
   Priority,
+  RetryConfig,
 } from "./types.js";
 
 // ─── Types ───────────────────────────────────────────────
@@ -221,7 +222,14 @@ export interface SignedUrlResult {
 /** Resolver function for signed URLs. */
 export type SignedUrlResolver = (key: string) => SignedUrlResult | Promise<SignedUrlResult>;
 
-/** Options for resolve(). */
+/**
+ * Options for resolve().
+ *
+ * A deliberate subset of {@link CacheRequestOptions}: the fields that survive
+ * a bridge crossing and mean something for a *reactive* read. Fetch-time-only
+ * handles (`signal`, `body`, `onProgress`) are excluded — the store owns the
+ * request lifecycle, so a hook can't hold the other end of them.
+ */
 export interface ResolveOptions {
   cacheKey?: string;
   resolveSignedUrl?: SignedUrlResolver;
@@ -230,6 +238,10 @@ export interface ResolveOptions {
   ttl?: number;
   tags?: string[];
   pinned?: boolean;
+  /** Extra request headers for this resolve — auth tokens, CDN signatures. */
+  headers?: Record<string, string>;
+  /** Retry policy for this resolve, overriding the cache-level default. */
+  retry?: RetryConfig;
 }
 
 /**

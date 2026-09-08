@@ -102,6 +102,8 @@ export class JsBackend implements MediaCacheBackend {
       pinned: options?.pinned,
       resolveSignedUrl: options?.resolveSignedUrl,
       version: options?.version,
+      headers: options?.headers,
+      retry: options?.retry,
       // Byte-range slice get. The unified `{start, end}` and the JS-core
       // `{fromByte, toByte}` are both end-EXCLUSIVE, so this maps 1:1.
       range: options?.range
@@ -152,6 +154,8 @@ export class JsBackend implements MediaCacheBackend {
       pinned: options.pinned,
       resolveSignedUrl: options.resolveSignedUrl,
       version: options.version,
+      headers: options.headers,
+      retry: options.retry,
       range: options.range
         ? { fromByte: options.range.start, toByte: options.range.end }
         : undefined,

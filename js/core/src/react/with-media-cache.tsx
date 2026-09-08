@@ -47,6 +47,7 @@ import {
   type RefAttributes,
 } from "react";
 import type { MediaCache } from "../types.js";
+import type { CacheBindingOptions } from "../cache-registry.js";
 import type {
   CacheStore,
   CacheSnapshot,
@@ -108,13 +109,18 @@ function displayNameOf(C: ComponentType<unknown>): string {
  * }
  * export default withMediaCache(Avatar);
  * ```
+ *
+ * `options.cache` picks one entry out of a multi-cache registry, exactly as
+ * it does on the hooks and on the curried HOCs. Omit it for the `"default"`
+ * entry, which is what a single-cache provider always is.
  */
 export function withMediaCache<P extends object>(
   Wrapped: ComponentType<P & { cache: MediaCache }>,
+  options?: CacheBindingOptions,
 ): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<unknown>> {
   const C = forwardRef<unknown, P>((props, ref) => {
     const p = props as P;
-    const cache = useMediaCacheContext();
+    const cache = useMediaCacheContext(options?.cache);
     return <Wrapped {...p} cache={cache} ref={ref} />;
   });
   C.displayName = `withMediaCache(${displayNameOf(Wrapped as ComponentType<unknown>)})`;
@@ -123,13 +129,18 @@ export function withMediaCache<P extends object>(
 
 // ─── withCacheStore ──────────────────────────────────────────
 
-/** Injects `store: CacheStore` from the nearest {@link StoreProvider}. */
+/**
+ * Injects `store: CacheStore` from the nearest {@link StoreProvider}.
+ * `options.cache` selects which cache's store to read in a multi-cache
+ * registry.
+ */
 export function withCacheStore<P extends object>(
   Wrapped: ComponentType<P & { store: CacheStore }>,
+  options?: CacheBindingOptions,
 ): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<unknown>> {
   const C = forwardRef<unknown, P>((props, ref) => {
     const p = props as P;
-    const store = useCacheStoreContext();
+    const store = useCacheStoreContext(options);
     return <Wrapped {...p} store={store} ref={ref} />;
   });
   C.displayName = `withCacheStore(${displayNameOf(Wrapped as ComponentType<unknown>)})`;
@@ -141,14 +152,16 @@ export function withCacheStore<P extends object>(
 /**
  * Injects `cacheState: CacheSnapshot` and re-renders when it
  * changes. Backed by {@link useCacheState} — resolves the store
- * automatically from the ambient {@link CacheProvider}.
+ * automatically from the ambient {@link CacheProvider}, or from
+ * `options.cache` when the provider carries a registry.
  */
 export function withCacheState<P extends object>(
   Wrapped: ComponentType<P & { cacheState: CacheSnapshot }>,
+  options?: CacheBindingOptions,
 ): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<unknown>> {
   const C = forwardRef<unknown, P>((props, ref) => {
     const p = props as P;
-    const cacheState = useCacheState();
+    const cacheState = useCacheState(options);
     return (
       <Wrapped {...p} cacheState={cacheState} ref={ref} />
     );

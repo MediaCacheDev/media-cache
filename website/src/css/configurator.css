@@ -76,13 +76,15 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-page {
-  /* Not `var(--ifm-background-color)`: Infima leaves that `transparent` in
-     light mode, where the page looks white only because the browser's own
-     body colour shows through. Fine for a page, wrong for everything here
-     that has to hide what scrolls underneath it - the sticky panel headings
-     and the code pane when it slides in over the selections on a phone. Only
-     dark mode, which does set a real colour, reads the theme's. */
-  --bg: #ffffff;
+  /* This was a pinned `#ffffff`, because Infima leaves --ifm-background-color
+     `transparent` in light mode - the page looks white only because the
+     browser's own body colour shows through - and everything here that has to
+     hide what scrolls underneath it needs a real colour: the sticky panel
+     headings, and the code pane when it slides in over the selections on a
+     phone. The theme sets a real colour for both variants, so the workaround
+     is no longer needed, and would now be actively wrong: a white panel on
+     parchment reads as a bright patch. */
+  --bg: var(--ifm-background-color);
   --bg-surface: var(--ifm-background-surface-color);
   --bg-elevated: var(--ifm-card-background-color);
   --surface: var(--ifm-background-surface-color);
@@ -94,6 +96,12 @@ html.docs-doc-id-configurator .footer {
   --text-secondary: var(--ifm-color-emphasis-700);
   --border: var(--ifm-color-emphasis-300);
 
+  /* Two border weights, not one. `--border` is the decorative hairline that
+     bounds cards and tables, and carries no information; anything you can
+     click or type into uses `--mc-control-edge` instead (defined in
+     custom.css), because a control's boundary is the only thing saying where
+     the control is and WCAG asks 3:1 of it - which the decorative line, at
+     2.2:1 on the dark surface, does not clear. `npm run check:contrast`. */
   --accent: var(--ifm-color-primary);
   --accent-hover: var(--ifm-color-primary-dark);
   --accent-subtle: var(--ifm-color-primary-contrast-background);
@@ -209,7 +217,7 @@ html.docs-doc-id-configurator .footer {
   left: 50%;
   width: 1px;
   transform: translateX(-50%);
-  border-radius: 2px;
+  border-radius: var(--otoe-radius);
   background: var(--border);
   transition: width 120ms ease, background 120ms ease;
 }
@@ -246,7 +254,7 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-pickers::-webkit-scrollbar-thumb {
   background: var(--border);
-  border-radius: 3px;
+  border-radius: var(--otoe-radius);
 }
 
 .cfg-code-panel {
@@ -266,7 +274,7 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-code-panel::-webkit-scrollbar-thumb {
   background: var(--border);
-  border-radius: 3px;
+  border-radius: var(--otoe-radius);
 }
 
 .cfg-code-sticky {
@@ -299,7 +307,7 @@ html.docs-doc-id-configurator .footer {
   gap: 12px;
   margin: -8px 0 0 0;
   padding: 12px 0 8px;
-  background: var(--bg, #ffffff);
+  background: var(--bg);
 }
 
 .cfg-code-title-row .cfg-code-title {
@@ -308,9 +316,9 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-code-mode {
   display: inline-flex;
-  background: var(--bg-soft, #f3f4f6);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  background: var(--bg-soft);
+  border: var(--otoe-hairline) solid var(--mc-control-edge);
+  border-radius: var(--otoe-radius);
   padding: 2px;
   gap: 2px;
 }
@@ -325,7 +333,7 @@ html.docs-doc-id-configurator .footer {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: var(--otoe-radius);
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
 }
@@ -336,14 +344,14 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-code-mode-btn.active {
   background: var(--accent);
-  color: #fff;
+  color: var(--otoe-bg);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
 /* Opt-in sections (Hooks, State Management) \u2014 a subtle border accent
    so the section reads as gated by the switch above the picker. */
 .cfg-optin-section {
-  border-left: 3px solid var(--accent-soft, #c4b5fd);
+  border-left: 3px solid var(--accent-soft);
 }
 
 /* ---- Code panel flash + scroll feedback --------------------------------
@@ -355,7 +363,7 @@ html.docs-doc-id-configurator .footer {
    keyframe on the same class without a teardown).
 */
 @keyframes cfg-pulse-block {
-  0%   { box-shadow: 0 0 0 2px var(--accent, #8b5cf6); }
+  0%   { box-shadow: 0 0 0 2px var(--accent); }
   100% { box-shadow: 0 0 0 0 transparent; }
 }
 
@@ -373,7 +381,7 @@ html.docs-doc-id-configurator .footer {
   display: block;
   padding: 0 4px;
   margin: 0 -4px;
-  border-radius: 3px;
+  border-radius: var(--otoe-radius);
   white-space: pre;
 }
 
@@ -385,7 +393,7 @@ html.docs-doc-id-configurator .footer {
 .cfg-section {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--otoe-radius);
   padding: 16px 20px;
 }
 
@@ -425,7 +433,7 @@ html.docs-doc-id-configurator .footer {
   color: var(--text-secondary);
   background: var(--bg-surface);
   padding: 2px 8px;
-  border-radius: 10px;
+  border-radius: var(--otoe-radius);
   white-space: nowrap;
   flex-shrink: 0;
   margin-top: 2px;
@@ -443,7 +451,7 @@ html.docs-doc-id-configurator .footer {
   align-items: center;
   gap: 5px;
   padding: 6px 14px;
-  border-radius: 20px;
+  border-radius: var(--otoe-radius);
   border: 1.5px solid var(--border);
   background: var(--bg);
   color: var(--text);
@@ -460,10 +468,23 @@ html.docs-doc-id-configurator .footer {
   background: var(--accent-subtle);
 }
 
+/* The framework marks. Drawn in `currentColor` (see PlatformLogo), so they
+   are dimmer than the label they sit beside - the name is what you read, the
+   mark is what you recognise - and take the pill's own foreground once it is
+   selected, which is the ground colour on a gold fill. */
+.cfg-platform-logo {
+  color: var(--otoe-ink-3);
+  flex: none;
+}
+
+.selected .cfg-platform-logo {
+  color: inherit;
+}
+
 .cfg-pill.selected {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--otoe-bg);
   box-shadow: 0 2px 8px rgba(99, 102, 241, 0.3);
 }
 
@@ -494,15 +515,20 @@ html.docs-doc-id-configurator .footer {
   margin-bottom: 4px;
 }
 
-.cfg-platform-group {
+/* `.cfg-pill-group` is the same thing for any labelled row of pills that
+   isn't the platform picker (the Hooks section splits into hooks vs HOCs). */
+.cfg-platform-group,
+.cfg-pill-group {
   margin-bottom: 10px;
 }
 
-.cfg-platform-group:last-child {
+.cfg-platform-group:last-child,
+.cfg-pill-group:last-child {
   margin-bottom: 0;
 }
 
-.cfg-platform-group-label {
+.cfg-platform-group-label,
+.cfg-pill-group-label {
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
@@ -523,7 +549,7 @@ html.docs-doc-id-configurator .footer {
   align-items: center;
   gap: 8px;
   padding: 10px 16px;
-  border-radius: var(--radius);
+  border-radius: var(--otoe-radius);
   border: 1.5px solid var(--border);
   background: var(--bg-surface);
   font-size: 13px;
@@ -534,36 +560,32 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-engine.active {
   opacity: 1;
-  /* Tint to match the platform sticky header that owns these cards. */
-  border-color: #10b981;
-  background: rgba(16, 185, 129, 0.1);
+  /* Was tinted green to match the platform header, which no longer has a
+     hue. The one accent, and a wash of it, is enough - the pair is only ever
+     read as "this one, not that one". */
+  border-color: var(--otoe-gold);
+  background: var(--otoe-tint);
 }
 
-[data-theme="dark"] .cfg-engine.active {
-  background: rgba(16, 185, 129, 0.18);
-}
+/* A diamond rather than a dot: the theme's ornament, and square corners are a
+   house rule that a circle cannot keep.
 
+   It used to be the language's brand colour - JavaScript yellow, C++ blue -
+   which looked like information but was not: each dot sits beside the words
+   "JS Core" or "C++ Core" and the package name, so the colour told the reader
+   nothing they were not already being told. Now it carries the state instead,
+   which is the thing that actually varies: gold when that core is what your
+   selection compiles to, dim ink when it is not. */
 .cfg-engine-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  width: 7px;
+  height: 7px;
   flex-shrink: 0;
+  transform: rotate(45deg);
+  background: var(--otoe-ink-4);
 }
 
-.cfg-engine-dot.js {
-  background: #f7df1e;
-}
-
-.cfg-engine-dot.cpp {
-  background: #00599c;
-}
-
-.cfg-engine.active .cfg-engine-dot.js {
-  box-shadow: 0 0 8px rgba(247, 223, 30, 0.5);
-}
-
-.cfg-engine.active .cfg-engine-dot.cpp {
-  box-shadow: 0 0 8px rgba(0, 89, 156, 0.5);
+.cfg-engine.active .cfg-engine-dot {
+  background: var(--otoe-gold);
 }
 
 .cfg-engine-detail {
@@ -670,8 +692,8 @@ html.docs-doc-id-configurator .footer {
   gap: 10px;
   padding: 6px 12px;
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: var(--otoe-hairline) solid var(--mc-control-edge);
+  border-radius: var(--otoe-radius);
   box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.18);
   /* Render as <button>: reset native styling, keep clickability. */
   width: 100%;
@@ -689,59 +711,51 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-sticky-bar:focus-visible {
-  outline: 2px solid var(--accent, #6366f1);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-/* Each header's full border tinted to its accent. The thicker left
-   edge stays for emphasis. */
-.cfg-sticky-templates {
-  border-color: #a855f7;
-  border-left: 4px solid #a855f7;
-}
-
-.cfg-sticky-platform {
-  border-color: #10b981;
-  border-left: 4px solid #10b981;
-}
-
-.cfg-sticky-cache {
-  border-color: #6366f1;
-  border-left: 4px solid #6366f1;
-}
-
+/* Every header carries the one accent on its left edge. This used to be four
+   hues — purple, green, indigo, amber — which also tinted the border of every
+   card beneath the header, so a reader could see which section a card belonged
+   to. Both are gone: the sections are numbered instead (see SECTION_NUMERALS
+   in Configurator.tsx), and cards keep the plain hairline. */
+.cfg-sticky-templates,
+.cfg-sticky-platform,
+.cfg-sticky-cache,
 .cfg-sticky-item {
-  border-color: #f59e0b;
-  border-left: 4px solid #f59e0b;
+  border-left: var(--otoe-rule) solid var(--otoe-gold);
 }
 
-/* Tint cards (`.cfg-section`) and the JS / C++ engine indicators
-   (`.cfg-engine`) to match the sticky header they sit under. Same-
-   specificity rules in source order — later wins, so item beats
-   cache beats platform when an element follows multiple headers. */
-.cfg-sticky-wrap-templates ~ .cfg-section,
-.cfg-sticky-wrap-templates ~ .cfg-engines .cfg-engine {
-  border-color: #a855f7;
-}
-
-.cfg-sticky-wrap-platform ~ .cfg-section,
-.cfg-sticky-wrap-platform ~ .cfg-engines .cfg-engine {
-  border-color: #10b981;
-}
-
-.cfg-sticky-wrap-cache ~ .cfg-section,
-.cfg-sticky-wrap-cache ~ .cfg-engines .cfg-engine {
-  border-color: #6366f1;
-}
-
-.cfg-sticky-wrap-item ~ .cfg-section,
-.cfg-sticky-wrap-item ~ .cfg-engines .cfg-engine {
-  border-color: #f59e0b;
-}
-
-.cfg-sticky-icon {
-  font-size: 15px;
+/* The section's number, where the emoji used to be. Serif and letterspaced,
+   the same treatment as the numbered headings in the style guide.
+ 
+   Right-aligned in a fixed box, so the separator dots line up in a column and
+   the numerals go ragged to the left of them — how a numbered list is set, and
+   what keeps "I" and "III" from looking like different indents. `nowrap` is
+   the load-bearing part: the box was 2.1em, which "III" plus a dot overshoots,
+   and the dot wrapped onto a second line under the third numeral. The box is
+   sized off the widest of the four rather than left to fit content, since
+   content-sized boxes would misalign the titles. */
+.cfg-sticky-numeral {
+  flex: none;
+  width: 2.9em;
+  text-align: right;
+  white-space: nowrap;
+  font-family: var(--otoe-font-serif);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--otoe-gold);
   line-height: 1;
+}
+
+/* `letter-spacing` on the parent puts a gap after the dot too, which is why
+   there is no right margin here to match the left one. */
+.cfg-sticky-numeral::after {
+  content: "\00b7";
+  margin-left: 0.35em;
+  color: var(--otoe-ink-4);
 }
 
 /* Single-line header: title + inline description, ellipsized when the
@@ -764,35 +778,19 @@ html.docs-doc-id-configurator .footer {
   color: var(--text-secondary);
 }
 
+/* The API name this section maps to - `MediaCacheConfig`, `GetOptions`. Still
+   mono, because they are identifiers, but a squared hairline chip in the one
+   accent rather than four coloured pills. */
 .cfg-sticky-tag {
   margin-left: auto;
   flex-shrink: 0;
   font-family: var(--font-mono);
   font-size: 10px;
-  font-weight: 600;
   padding: 2px 8px;
-  border-radius: 12px;
+  border: var(--otoe-hairline) solid var(--otoe-line);
+  background: var(--otoe-tint);
+  color: var(--otoe-gold);
   white-space: nowrap;
-}
-
-.cfg-sticky-tag.tag-templates {
-  background: rgba(168, 85, 247, 0.15);
-  color: #a855f7;
-}
-
-.cfg-sticky-tag.tag-platform {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
-}
-
-.cfg-sticky-tag.tag-cache {
-  background: rgba(99, 102, 241, 0.15);
-  color: #6366f1;
-}
-
-.cfg-sticky-tag.tag-item {
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
 }
 
 /* ── Retry & Reconnect (two-lane) ───────────────────────────────── */
@@ -806,7 +804,7 @@ html.docs-doc-id-configurator .footer {
 .cfg-retry-lane {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--otoe-radius);
   padding: 12px 14px;
 }
 
@@ -821,29 +819,19 @@ html.docs-doc-id-configurator .footer {
   margin-bottom: 6px;
 }
 
+/* Which lane a setting belongs to - transport, HTTP, or both. The same three
+   hues as the old section headers, and the same reasoning for dropping them:
+   the chip spells the lane out in words, so the colour was decoration wearing
+   the clothes of a legend. */
 .cfg-retry-lane-tag {
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--otoe-tracking-label);
   text-transform: uppercase;
   padding: 3px 9px;
-  border-radius: 10px;
+  border: var(--otoe-hairline) solid var(--otoe-line);
+  background: var(--otoe-tint);
+  color: var(--otoe-gold);
   font-family: var(--font-mono);
-}
-
-.cfg-retry-lane-tag.tag-transport {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
-}
-
-.cfg-retry-lane-tag.tag-http {
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
-}
-
-.cfg-retry-lane-tag.tag-shared {
-  background: rgba(99, 102, 241, 0.15);
-  color: #6366f1;
 }
 
 .cfg-retry-lane-default {
@@ -898,7 +886,7 @@ html.docs-doc-id-configurator .footer {
   color: var(--text);
   background: var(--bg);
   border: 1.5px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--otoe-radius);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
   resize: vertical;
 }
@@ -968,8 +956,8 @@ html.docs-doc-id-configurator .footer {
 .cfg-stepper-btn {
   width: 28px;
   height: 28px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
+  border-radius: var(--otoe-radius);
+  border: var(--otoe-hairline) solid var(--mc-control-edge);
   background: var(--bg);
   color: var(--text);
   font-size: 16px;
@@ -993,8 +981,8 @@ html.docs-doc-id-configurator .footer {
 .cfg-number-input {
   width: 72px;
   text-align: center;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: var(--otoe-hairline) solid var(--mc-control-edge);
+  border-radius: var(--otoe-radius);
   padding: 4px 6px;
   font-family: var(--font-mono);
   font-size: 13px;
@@ -1020,7 +1008,7 @@ html.docs-doc-id-configurator .footer {
 .cfg-toggle-card {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--otoe-radius);
   overflow: hidden;
   transition: border-color 0.2s;
 }
@@ -1054,7 +1042,7 @@ html.docs-doc-id-configurator .footer {
   line-height: 1.5;
   color: var(--text-secondary);
   padding: 10px 14px;
-  border-radius: 8px;
+  border-radius: var(--otoe-radius);
   background: var(--surface);
   border: 1px solid var(--border);
   transition: border-color 0.2s, background 0.2s;
@@ -1086,9 +1074,9 @@ html.docs-doc-id-configurator .footer {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--otoe-radius);
   background: var(--accent);
-  color: #fff;
+  color: var(--otoe-bg);
   vertical-align: middle;
   margin-left: 4px;
 }
@@ -1114,7 +1102,7 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-sim-table {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--otoe-radius);
   overflow: hidden;
   font-size: 0.8rem;
 }
@@ -1144,12 +1132,12 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-sim-row.evict {
-  background: color-mix(in srgb, #e74c3c 8%, var(--bg));
+  background: color-mix(in srgb, var(--otoe-danger) 8%, var(--bg));
   opacity: 0.7;
 }
 
 .cfg-sim-row.evict .cfg-sim-rank {
-  color: #e74c3c;
+  color: var(--otoe-danger);
 }
 
 .cfg-sim-row.keep {
@@ -1199,13 +1187,13 @@ html.docs-doc-id-configurator .footer {
   overflow: hidden;
   min-width: 0;
   height: 22px;
-  border-radius: 3px;
+  border-radius: var(--otoe-radius);
 }
 
 .cfg-sim-bar {
   position: absolute;
   inset: 0;
-  border-radius: 3px;
+  border-radius: var(--otoe-radius);
   background: var(--accent);
   opacity: 0.2;
   transform-origin: left;
@@ -1213,7 +1201,7 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-sim-row.evict .cfg-sim-bar {
-  background: #e74c3c;
+  background: var(--otoe-danger);
   opacity: 0.3;
 }
 
@@ -1227,7 +1215,7 @@ html.docs-doc-id-configurator .footer {
 .cfg-sim-cutoff-line {
   flex: 1;
   height: 1px;
-  background: #e74c3c;
+  background: var(--otoe-danger);
   opacity: 0.5;
 }
 
@@ -1236,7 +1224,7 @@ html.docs-doc-id-configurator .footer {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #e74c3c;
+  color: var(--otoe-danger);
   white-space: nowrap;
 }
 
@@ -1270,7 +1258,7 @@ html.docs-doc-id-configurator .footer {
 .cfg-decay-config .cfg-section-desc code {
   background: var(--code-bg);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--otoe-radius);
   font-size: 0.85em;
   font-family: var(--font-mono);
 }
@@ -1327,30 +1315,38 @@ html.docs-doc-id-configurator .footer {
   margin-top: 1px;
 }
 
+/* Squared off, like everything else. The track carries a control's boundary,
+   so it gets the ink edge rather than a fill it could be mistaken for. */
 .cfg-switch {
   width: 38px;
   height: 22px;
-  border-radius: 11px;
-  background: var(--border);
+  border: var(--otoe-hairline) solid var(--mc-control-edge);
+  background: transparent;
   position: relative;
   flex-shrink: 0;
-  transition: background 0.2s;
+  transition: background var(--otoe-motion-fast) var(--otoe-ease);
 }
 
 .cfg-switch.on {
   background: var(--accent);
+  border-color: var(--accent);
 }
 
+/* The ground colour, not white: on the dark variant's gold, white is 1.9:1 and
+   the thumb all but disappears. */
 .cfg-switch-thumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #fff;
+  width: 14px;
+  height: 14px;
+  background: var(--mc-control-edge);
   position: absolute;
   top: 3px;
   left: 3px;
-  transition: transform 0.2s;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+  transition: transform var(--otoe-motion-fast) var(--otoe-ease),
+    background var(--otoe-motion-fast) var(--otoe-ease);
+}
+
+.cfg-switch.on .cfg-switch-thumb {
+  background: var(--otoe-bg);
 }
 
 .cfg-switch.on .cfg-switch-thumb {
@@ -1360,7 +1356,6 @@ html.docs-doc-id-configurator .footer {
 .cfg-switch.small {
   width: 32px;
   height: 18px;
-  border-radius: 9px;
 }
 
 .cfg-switch.small .cfg-switch-thumb {
@@ -1370,8 +1365,12 @@ html.docs-doc-id-configurator .footer {
   left: 3px;
 }
 
+/* 12, not the 14 it was: the track gained a 1px border on each side, so the
+   thumb's travel inside it is 2px shorter. The full-size switch happens to
+   come out at the same 16px it always was, because its thumb shrank by 2 at
+   the same time. */
 .cfg-switch.small.on .cfg-switch-thumb {
-  transform: translateX(14px);
+  transform: translateX(12px);
 }
 
 .cfg-toggle-children {
@@ -1400,7 +1399,7 @@ html.docs-doc-id-configurator .footer {
   margin-top: 10px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--otoe-radius);
   overflow: hidden;
 }
 
@@ -1429,7 +1428,7 @@ html.docs-doc-id-configurator .footer {
 .cfg-code-block {
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--otoe-radius);
   overflow: hidden;
 }
 
@@ -1451,8 +1450,8 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-copy-btn {
   padding: 2px 10px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
+  border-radius: var(--otoe-radius);
+  border: var(--otoe-hairline) solid var(--mc-control-edge);
   background: var(--bg);
   color: var(--text-secondary);
   font-size: 11px;
@@ -1516,8 +1515,8 @@ html.docs-doc-id-configurator .footer {
   gap: 8px;
   text-align: left;
   background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: var(--otoe-hairline) solid var(--mc-control-edge);
+  border-radius: var(--otoe-radius);
   padding: 7px 10px;
   cursor: pointer;
   font: inherit;
@@ -1541,7 +1540,7 @@ html.docs-doc-id-configurator .footer {
   gap: 8px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--otoe-radius);
   padding: 12px 14px;
 }
 
@@ -1567,10 +1566,10 @@ html.docs-doc-id-configurator .footer {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: #fff;
+  color: var(--otoe-bg);
   background: var(--accent);
   padding: 2px 7px;
-  border-radius: 10px;
+  border-radius: var(--otoe-radius);
 }
 
 .cfg-template-tagline {
@@ -1594,7 +1593,7 @@ html.docs-doc-id-configurator .footer {
   color: var(--text-secondary);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--otoe-radius);
   padding: 1px 7px;
   white-space: nowrap;
 }
@@ -1729,7 +1728,7 @@ html.docs-doc-id-configurator .footer {
   width: 30px;
   min-height: 96px;
   padding: 12px 2px;
-  border: 1px solid var(--border);
+  border: var(--otoe-hairline) solid var(--mc-control-edge);
   background: var(--bg-elevated);
   color: var(--text-secondary);
   box-shadow: var(--shadow-lg);
@@ -1739,13 +1738,13 @@ html.docs-doc-id-configurator .footer {
 .cfg-pane-tab[data-target="code"] {
   right: 0;
   border-right: none;
-  border-radius: 10px 0 0 10px;
+  border-radius: var(--otoe-radius);
 }
 
 .cfg-pane-tab[data-target="pickers"] {
   left: 0;
   border-left: none;
-  border-radius: 0 10px 10px 0;
+  border-radius: var(--otoe-radius);
 }
 
 .cfg-pane-tab:hover {
@@ -1773,6 +1772,9 @@ html.docs-doc-id-configurator .footer {
   border-color: var(--accent);
 }
 
+/* The "there is something new over here" marker. A diamond, like the theme's
+   own ornament and the engine indicators - it was a dot, and a circle is the
+   one shape the house rules do not allow. */
 .cfg-pane-tab[data-unseen="true"]::after {
   content: "";
   position: absolute;
@@ -1780,7 +1782,7 @@ html.docs-doc-id-configurator .footer {
   right: 7px;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  transform: rotate(45deg);
   background: var(--accent);
 }
 
@@ -1852,7 +1854,7 @@ html.docs-doc-id-configurator .footer {
   font-size: 0.78rem;
   background: var(--surface);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--otoe-radius);
   border: 1px solid var(--border);
 }
 
@@ -1876,7 +1878,7 @@ html.docs-doc-id-configurator .footer {
   margin: 8px 0 0;
   padding: 8px 10px;
   border-left: 3px solid var(--ifm-color-warning);
-  border-radius: 0 4px 4px 0;
+  border-radius: var(--otoe-radius);
   background: color-mix(in srgb, var(--ifm-color-warning) 12%, transparent);
   font-size: 0.78rem;
 }
@@ -1911,7 +1913,7 @@ html.docs-doc-id-configurator .footer {
   font-size: 0.78rem;
   background: var(--surface);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--otoe-radius);
   border: 1px solid var(--border);
 }
 

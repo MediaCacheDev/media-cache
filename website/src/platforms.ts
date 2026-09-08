@@ -218,9 +218,16 @@ export const PLATFORMS: PlatformDef[] = [
   { id: "solid", label: "Solid", family: "web", cores: ["js"], packages: ["media-cache"] },
   { id: "preact", label: "Preact", family: "web", cores: ["js"], packages: ["media-cache"] },
   { id: "vanilla", label: "Vanilla JS", family: "web", cores: ["js"], packages: ["media-cache"] },
-  // Desktop app shell — grouped with the native targets in the picker even
-  // though it runs the JS core (renderer = Chromium, main = Node).
-  { id: "electron", label: "Electron", family: "native", cores: ["js"], packages: ["media-cache"] },
+  // ── Native, and the C++ core leads it ──
+  // NOTE: id is "desktop", NOT "cpp" — "cpp" is the CORE id, and platform ids
+  // must not collide with core/family ids (targeting "cpp" means "everything
+  // running the C++ core", which includes hybrid platforms).
+  //
+  // Declared first among the native targets because this order is what the
+  // navbar's Native group and the platform tab strip both read, and the C++
+  // core is what the rest of the group binds to — iOS, Android and Flutter are
+  // facades over it, so it reads as the baseline followed by its bindings.
+  { id: "desktop", label: "C++ / Desktop", family: "native", cores: ["cpp"], packages: ["libmediacache"] },
   // ── Hybrid (JS core on web, C++ core on native) — ONE top package whose
   //    releases pin the JS core AND the native SDKs it wraps. ──
   { id: "react-native", label: "React Native", family: "hybrid", cores: ["js", "cpp"], packages: ["media-cache-react-native"] },
@@ -235,10 +242,10 @@ export const PLATFORMS: PlatformDef[] = [
     id: "flutter", label: "Flutter", family: "native", cores: ["cpp"],
     packages: ["media_cache", "media_cache_video_player"],
   },
-  // NOTE: id is "desktop", NOT "cpp" — "cpp" is the CORE id, and platform ids
-  // must not collide with core/family ids (targeting "cpp" means "everything
-  // running the C++ core", which includes hybrid platforms).
-  { id: "desktop", label: "C++ / Desktop", family: "native", cores: ["cpp"], packages: ["libmediacache"] },
+  // Desktop app shell — grouped with the native targets in the picker even
+  // though it runs the JS core (renderer = Chromium, main = Node). Last in
+  // the group for that reason: everything above it is a C++-core target.
+  { id: "electron", label: "Electron", family: "native", cores: ["js"], packages: ["media-cache"] },
 ];
 
 export const DEFAULT_PLATFORM_ID = "react";

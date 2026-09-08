@@ -132,7 +132,7 @@ jobs:
       - name: Install website deps
         run: cd website && npm ci
 
-      # The 76 pages under website/docs/ are generated from README.md and
+      # The pages under website/docs/ are generated from README.md and
       # committed. This regenerates them in memory and diffs, catching a README
       # edit that never got synced — which would ship a docs site quietly
       # disagreeing with the README.

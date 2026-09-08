@@ -706,6 +706,8 @@ export function createBackendCacheStore(
       cacheKey: options?.cacheKey,
       pinned: options?.pinned,
       resolveSignedUrl: options?.resolveSignedUrl,
+      headers: options?.headers,
+      retry: options?.retry,
     });
     inFlightResolves.set(key, handle);
 

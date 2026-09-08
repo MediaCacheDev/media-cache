@@ -17,19 +17,20 @@
   --pg-accent: var(--ifm-color-primary);
   --pg-track: var(--ifm-color-emphasis-200);
   /*
-   * Infima's primary flips from a dark green to a light teal between themes,
-   * so a fixed white label on a filled button is unreadable in dark mode.
+   * The label on a gold-filled button. This used to be white with a dark
+   * override for dark mode, because Infima's primary flipped from a dark green
+   * to a light teal between themes and neither label worked for both. The
+   * theme's accent is gold in both variants and its own buttons write the
+   * ground colour on top — 9.0:1 dark, 4.7:1 light, where white on the dark
+   * variant's gold would be 1.9:1 — so one value now covers both and the
+   * override below it is gone.
    */
-  --pg-on-accent: #fff;
+  --pg-on-accent: var(--otoe-bg);
 
   display: flex;
   flex-direction: column;
   gap: var(--pg-gap);
   padding-bottom: 48px;
-}
-
-:global([data-theme="dark"]) .root {
-  --pg-on-accent: #10161a;
 }
 
 .intro {
@@ -49,7 +50,7 @@
 
 .stories {
   border: 1px solid var(--pg-border);
-  border-radius: var(--pg-radius);
+  border-radius: var(--otoe-radius);
   padding: 12px;
   background: var(--pg-surface);
 }
@@ -70,7 +71,7 @@
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--pg-border);
-  border-radius: 999px;
+  border-radius: var(--otoe-radius);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -96,11 +97,14 @@
   font-size: 0.9em;
 }
 
+/* A pulsing diamond, matching the theme's ornament — it was a dot, and the
+   house rules have no round corners in them. */
 .step::before {
   content: "";
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  flex: none;
+  transform: rotate(45deg);
   background: var(--pg-accent);
   animation: pulse 1.1s ease-in-out infinite;
 }
@@ -136,7 +140,7 @@
   padding: 10px 12px;
   border-left: 3px solid var(--pg-accent);
   background: var(--ifm-color-emphasis-100);
-  border-radius: 0 var(--pg-radius) var(--pg-radius) 0;
+  border-radius: var(--otoe-radius);
 }
 
 /* ── workbench ──────────────────────────────────────────────────── */
@@ -190,14 +194,14 @@
 .count {
   margin-left: 6px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--otoe-radius);
   background: var(--ifm-color-emphasis-200);
   font-size: 0.75em;
 }
 
 .stage {
   border: 1px solid var(--pg-border);
-  border-radius: var(--pg-radius);
+  border-radius: var(--otoe-radius);
   background: var(--pg-surface);
   padding: 12px;
 }
@@ -210,11 +214,17 @@
 
 /* ── video ──────────────────────────────────────────────────────── */
 
+/* The two literals in this block are deliberate, and the only ones left in the
+   site outside the palette. Letterbox bars are black because that is what
+   letterbox bars are — a parchment-coloured bar beside a 16:9 video would read
+   as a rendering fault, not a theme. The overlay below sits on top of video
+   frames rather than on any surface of ours, so it is light-on-dark whichever
+   variant is showing. */
 .videoFrame {
   position: relative;
   aspect-ratio: 16 / 9;
   background: #000;
-  border-radius: var(--pg-radius);
+  border-radius: var(--otoe-radius);
   overflow: hidden;
 }
 
@@ -246,7 +256,7 @@
 }
 
 .bufferBar {
-  border-radius: 999px;
+  border-radius: var(--otoe-radius);
   overflow: hidden;
 }
 
@@ -287,7 +297,7 @@
 .tilePlaceholder {
   width: 100%;
   aspect-ratio: 3 / 2;
-  border-radius: var(--pg-radius);
+  border-radius: var(--otoe-radius);
   object-fit: cover;
   display: block;
 }
@@ -311,7 +321,7 @@
 
 .badge {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--otoe-radius);
   background: var(--ifm-color-emphasis-200);
   font-size: 0.78em;
   font-weight: 600;
@@ -352,7 +362,7 @@
   gap: 6px 18px;
   padding: 10px 12px;
   border: 1px solid var(--pg-border);
-  border-radius: var(--pg-radius);
+  border-radius: var(--otoe-radius);
   background: var(--pg-surface);
   font-size: 0.85em;
   font-variant-numeric: tabular-nums;
@@ -383,7 +393,7 @@
 
 .group {
   border: 1px solid var(--pg-border);
-  border-radius: var(--pg-radius);
+  border-radius: var(--otoe-radius);
   background: var(--pg-surface);
   overflow: hidden;
 }
@@ -460,7 +470,7 @@
   min-height: 44px;
   padding: 0 8px;
   border: 1px solid var(--pg-border);
-  border-radius: var(--pg-radius);
+  border-radius: var(--otoe-radius);
   background: var(--ifm-background-color);
   color: inherit;
   font: inherit;
@@ -486,7 +496,7 @@
 .secondaryButton {
   min-height: 44px;
   padding: 0 14px;
-  border-radius: var(--pg-radius);
+  border-radius: var(--otoe-radius);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -547,7 +557,7 @@
 
 .instruments {
   border: 1px solid var(--pg-border);
-  border-radius: var(--pg-radius);
+  border-radius: var(--otoe-radius);
   background: var(--pg-surface);
 }
 

@@ -104,6 +104,8 @@ export class NativeBackend implements MediaCacheBackend {
         pinned: options?.pinned,
         resolveSignedUrl: options?.resolveSignedUrl,
         version: options?.version,
+        headers: options?.headers,
+        retry: options?.retry,
         // Byte-range slice get (end EXCLUSIVE on both surfaces → 1:1 map).
         range: options?.range,
       })
@@ -135,6 +137,8 @@ export class NativeBackend implements MediaCacheBackend {
       pinned: options.pinned,
       resolveSignedUrl: options.resolveSignedUrl,
       version: options.version,
+      headers: options.headers,
+      retry: options.retry,
       range: options.range,
     };
   }

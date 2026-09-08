@@ -6,6 +6,10 @@
     "docusaurus": "docusaurus",
     "sync": "node scripts/sync-docs.mjs",
     "sync:check": "node scripts/sync-docs.mjs --check",
+    "fonts": "node scripts/fetch-fonts.mjs",
+    "check:contrast": "node scripts/check-contrast.mjs",
+    "theme:shots": "node scripts/theme-shots.mjs",
+    "theme:probe": "node scripts/theme-probe.mjs",
     "ensure-api-dir": "node scripts/ensure-api-dir.mjs",
     "prestart": "npm run ensure-api-dir",
     "prebuild": "npm run ensure-api-dir",
@@ -18,7 +22,8 @@
     "write-translations": "docusaurus write-translations",
     "write-heading-ids": "docusaurus write-heading-ids",
     "typecheck": "tsc",
-    "smoke:templates": "tsx scripts/smoke-templates.mts"
+    "smoke:templates": "tsx scripts/smoke-templates.mts",
+    "check:hocs": "tsx scripts/check-hoc-examples.mts"
   },
   "dependencies": {
     "@docusaurus/core": "3.10.2",

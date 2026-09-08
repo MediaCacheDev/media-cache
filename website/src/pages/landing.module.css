@@ -45,7 +45,7 @@
   height: 100%;
   padding: 1.25rem;
   border: 1px solid var(--ifm-color-emphasis-200);
-  border-radius: var(--ifm-card-border-radius);
+  border-radius: var(--otoe-radius);
 }
 
 .platformCard {
@@ -53,7 +53,7 @@
   height: 100%;
   padding: 1.25rem;
   border: 1px solid var(--ifm-color-emphasis-200);
-  border-radius: var(--ifm-card-border-radius);
+  border-radius: var(--otoe-radius);
   color: inherit;
   transition: border-color 0.15s ease, transform 0.15s ease;
 }

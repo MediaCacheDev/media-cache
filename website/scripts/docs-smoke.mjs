@@ -220,6 +220,55 @@ ok(
   famTabs.join(","),
 );
 
+// 13b. Family header = select all / deselect all, and unchecking one member
+//      drops the family with it (the header is checked only while ALL of its
+//      members are). The regression this guards: a family stored as a single
+//      id can't express "all of Native except iOS", so unchecking a member
+//      used to leave the family claiming it.
+// A bare single id clears the checked set left over from test 13 — landing
+// with no param at all would just have the selection re-attached.
+await page.goto(`${BASE}/getting-started/quick-start/?platform=react`);
+await page.waitForSelector(".mc-platform-dropdown");
+await page.click(".mc-platform-dropdown .navbar__link");
+await page.waitForTimeout(200);
+const nativeHeader = ".mc-platform-dropdown .mc-selector-group-btn:has-text('Native')";
+const nativeBox = ".mc-platform-dropdown input[aria-label='Include Native in the platform selection']";
+const iosBox = ".mc-platform-dropdown input[aria-label='Include iOS in the platform selection']";
+await page.click(nativeHeader);
+await page.waitForTimeout(250);
+ok(
+  "family header checks every member",
+  await page.isChecked(iosBox) && await page.isChecked(nativeBox),
+  page.url(),
+);
+await page.uncheck(iosBox);
+await page.waitForTimeout(250);
+const androidStillOn = await page.isChecked(
+  ".mc-platform-dropdown input[aria-label='Include Android in the platform selection']",
+);
+ok(
+  "unchecking one member drops the family, keeps the rest",
+  !(await page.isChecked(nativeBox)) && androidStillOn && !page.url().includes("native"),
+  page.url(),
+);
+await page.click(nativeHeader); // back to full
+await page.waitForTimeout(200);
+await page.click(nativeHeader); // deselect all
+await page.waitForTimeout(250);
+const anyNativeChecked = await page.$$eval(
+  ".mc-platform-dropdown input[type=checkbox]",
+  (els) => els.some((e) => e.checked),
+);
+ok("family header deselects every member", !anyNativeChecked, page.url());
+
+// 13c. C++ leads the Native group in the dropdown.
+const nativeRows = await page.$$eval(".mc-platform-dropdown .mc-selector-row", (rows) => {
+  const labels = rows.map((r) => r.textContent.trim());
+  const start = labels.findIndex((l) => /^Native/.test(l));
+  return labels.slice(start + 1, start + 3);
+});
+ok("C++ is first under Native", /C\+\+/.test(nativeRows[0] ?? ""), nativeRows.join(","));
+
 // 14. Multi version dropdown = union of packages
 await page.goto(`${BASE}/?platform=flutter,ios`);
 await page.waitForTimeout(400);
@@ -234,7 +283,7 @@ ok(
   verGroups.join(","),
 );
 
-// 15b. URL write-back: clicking an in-article platform tab rewrites ?platform=
+// 15. URL write-back: clicking an in-article platform tab rewrites ?platform=
 await page.goto(`${BASE}/getting-started/quick-start/?platform=react`);
 await page.waitForSelector(".mc-platform-tabs .tabs__item--active");
 await page.waitForTimeout(200);
@@ -246,7 +295,7 @@ ok(
   page.url(),
 );
 
-// 15c. The ?platform= param persists across in-app (sidebar) navigation.
+// 15b. The ?platform= param persists across in-app (sidebar) navigation.
 await page.goto(`${BASE}/getting-started/quick-start/?platform=flutter`);
 await page.waitForSelector(".theme-doc-sidebar-menu .menu__link");
 await page.waitForTimeout(200);
@@ -262,10 +311,6 @@ ok(
 // URL via window.history (not the router), so no route-transition bar is shown.
 const nprogressStuck = await page.$("#nprogress");
 ok("no stuck nprogress bar after write-back navigation", nprogressStuck === null);
-
-// 15. Docs-toolkit test pages restored
-await page.goto(`${BASE}/docs-toolkit/conditional-blocks/`);
-ok("docs-toolkit conditional-blocks page", /Conditional Blocks/.test(await page.$eval("h1", (e) => e.textContent.trim())));
 
 // 16. Playground. It runs a real cache, so it is the one page that can break
 // from a library change rather than a docs change.

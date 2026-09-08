@@ -207,30 +207,38 @@ function allowedHybridTargets(platform: string): { id: string; label: string; ic
 
 // ─── Platform Logos ─────────────────────────────────────────────────────────
 //
-// Brand-coloured Simple Icons SVGs from `react-icons/si`. Keyed by platform
-// id. RN reuses the React mark (no official RN-specific Simple Icon).
+// Simple Icons marks from `react-icons/si`. Keyed by platform id. RN reuses
+// the React mark (no official RN-specific Simple Icon).
+//
+// Each entry used to carry the brand's own colour - React's cyan, Angular's
+// red, thirteen in all - which made this row the loudest thing on a page whose
+// palette is one accent. They are drawn in `currentColor` now, so the mark
+// takes the state of the control it sits in: dim ink in a pill you have not
+// chosen, and the pill's own foreground once you have. Which is more than the
+// brand colours conveyed, since every mark sits beside its name in words.
 
-const PLATFORM_LOGOS: Record<string, { Icon: IconType; color: string }> = {
-  react: { Icon: SiReact, color: "#61DAFB" },
-  vue: { Icon: SiVuedotjs, color: "#4FC08D" },
-  angular: { Icon: SiAngular, color: "#DD0031" },
-  svelte: { Icon: SiSvelte, color: "#FF3E00" },
-  solid: { Icon: SiSolid, color: "#2C4F7C" },
-  preact: { Icon: SiPreact, color: "#673AB8" },
-  vanilla: { Icon: SiJavascript, color: "#F7DF1E" },
-  "react-native": { Icon: SiReact, color: "#61DAFB" },
-  flutter: { Icon: SiFlutter, color: "#02569B" },
-  ionic: { Icon: SiIonic, color: "#3880FF" },
-  ios: { Icon: SiApple, color: "#A2AAAD" },
-  android: { Icon: SiAndroid, color: "#3DDC84" },
-  "desktop-cpp": { Icon: SiCplusplus, color: "#00599C" },
+const PLATFORM_LOGOS: Record<string, IconType> = {
+  react: SiReact,
+  vue: SiVuedotjs,
+  angular: SiAngular,
+  svelte: SiSvelte,
+  solid: SiSolid,
+  preact: SiPreact,
+  vanilla: SiJavascript,
+  "react-native": SiReact,
+  flutter: SiFlutter,
+  ionic: SiIonic,
+  ios: SiApple,
+  android: SiAndroid,
+  "desktop-cpp": SiCplusplus,
 };
 
 function PlatformLogo({ id, size = 18 }: { id: string; size?: number }) {
-  const entry = PLATFORM_LOGOS[id];
-  if (!entry) return null;
-  const { Icon, color } = entry;
-  return <Icon size={size} color={color} aria-hidden="true" />;
+  const Icon = PLATFORM_LOGOS[id];
+  if (!Icon) return null;
+  // No `color` prop: react-icons fills with `currentColor` when none is given,
+  // which is what lets the mark follow the pill instead of the brand.
+  return <Icon size={size} className="cfg-platform-logo" aria-hidden="true" />;
 }
 
 // ─── Platform Data ──────────────────────────────────────────────────────────
@@ -244,10 +252,14 @@ const PLATFORMS: { id: string; label: string; icon: string; group: string; descr
   { id: "preact", label: "Preact", icon: "\uD83D\uDC9C", group: "Web", description: "Preact hooks (3KB)" },
   { id: "vanilla", label: "Vanilla JS", icon: "\uD83D\uDFE1", group: "Web", description: "No framework, plain JS/TS" },
   { id: "react-native", label: "React Native", icon: "\uD83D\uDCF1", group: "Hybrid", description: "JS core on web, C++ on native" },
-  { id: "flutter", label: "Flutter", icon: "\uD83E\uDC36", group: "Hybrid", description: "Dart on iOS + Android via FFI/channels (no web target)" },
   { id: "ionic", label: "Ionic / Capacitor", icon: "\u26A1", group: "Hybrid", description: "Web + native bridge" },
   { id: "ios", label: "iOS (Swift)", icon: "\uD83C\uDF4F", group: "Native", description: "MediaCacheKit + AVPlayer" },
   { id: "android", label: "Android (Kotlin)", icon: "\uD83E\uDD16", group: "Native", description: "media-cache-android + ExoPlayer" },
+  // Grouped with the native targets, not the hybrid ones: unlike RN and
+  // Ionic there is no web build to fall back to, so every Flutter target
+  // runs the C++ core. `isHybrid()` still counts it — that predicate is
+  // about per-target backend pickers, not about this display grouping.
+  { id: "flutter", label: "Flutter", icon: "\uD83E\uDC36", group: "Native", description: "Dart on iOS + Android via FFI/channels (no web target)" },
   { id: "desktop-cpp", label: "Desktop C++", icon: "\uD83D\uDDA5\uFE0F", group: "Native", description: "libmediacache C++17" },
 ];
 
@@ -426,7 +438,9 @@ class MyEvictionPolicy implements EvictionPolicy {
       { id: "fetch", label: "fetch (default)", icon: "\uD83C\uDF10", isDefault: true, description: "Built-in Fetch API - zero dependencies" },
       { id: "axios", label: "Axios", icon: "\uD83D\uDCE8", packages: ["axios"], configEntry: "request: axiosFetcher", description: "Axios HTTP client" },
       { id: "ky", label: "ky", icon: "\uD83E\uDD8A", packages: ["ky"], configEntry: "request: kyFetcher", description: "Tiny HTTP client by Sindre Sorhus" },
-      { id: "got", label: "got", icon: "\uD83D\uDE80", packages: ["got"], configEntry: "request: gotFetcher", description: "Node.js HTTP client" },
+      // No `got`: it is built on node:http, so it has no browser or React
+      // Native build, and every stack this picker offers is one or the other.
+      // "Custom" covers a server-side fetcher for anyone on Node.
       { id: "custom-http", label: "Custom", icon: "\uD83D\uDD27", configEntry: "request: myCustomFetcher", description: "Provide your own request function", interfaceCode: `type RequestFunction = (
   url: string,
   init?: { headers?: Record<string, string>; signal?: AbortSignal }
@@ -599,10 +613,214 @@ interface HookDef {
   description: string;
   importLine?: string;
   /**
+   * "hoc" splits the entry into the class-component row of the picker. Only
+   * React, Preact and React Native have one — HOCs wrap class components,
+   * which is a React-family idea; Vue / Svelte / Solid / Angular have their
+   * own non-hook escape hatches instead. Defaults to a plain hook.
+   */
+  kind?: "hoc";
+  /**
    * Builds the Usage snippet body. `verbose=true` adds inline-default
    * annotations to options like `everyMs` / `deltaPercent`.
    */
   render: (verbose: boolean) => string;
+}
+
+/**
+ * Every reactive primitive has a matching `with*` HOC, so this builds all
+ * seven from one table per framework rather than repeating the boilerplate.
+ *
+ * Two shapes, and the difference matters at the call site:
+ *
+ *   Context HOCs (`withMediaCache` / `withCacheBackend`, `withCacheStore`,
+ *   `withCacheState`) take the component directly — `withCacheState(Comp)`.
+ *
+ *   Per-item HOCs (`withCachedMedia`, `withCachedSrc`, `withCachedEntry`,
+ *   `withCacheDownload`) are CURRIED: the outer call captures the URL / key
+ *   (a static value or a `(props) => value` selector) and any options, and
+ *   the inner call wraps the component — `withCachedMedia(url)(Comp)`.
+ *
+ * The examples bind the result to a `const` rather than `export default`, so
+ * that selecting several HOCs at once still yields a snippet that would
+ * compile. Each also imports `Component` from the view library: the HOC
+ * entrypoint re-exports it, but `media-cache/<fw>` does not.
+ */
+function hocDefs(fw: {
+  /** Import specifier for the media-cache entrypoint, e.g. "media-cache/react". */
+  module: string;
+  /** Where `Component` comes from — "react" for both React and React Native. */
+  view: string;
+  /**
+   * Module supplying the non-intrinsic JSX tags the examples render, with the
+   * tag names to look for. React and Preact need nothing here (`<img>` and
+   * `<span>` are intrinsic); React Native's `<Image>` / `<Text>` are real
+   * imports, and leaving them out is what made the old example unrunnable.
+   */
+  viewTags?: { module: string; names: string[] };
+  /** RN renames this one: the injected `cache` is a MediaCacheBackend. */
+  cacheHoc: "withMediaCache" | "withCacheBackend";
+  /** Renders an <img>/<Image> for a resolved src expression. */
+  img: (src: string) => string;
+  /** Renders a line of text for a JSX expression. */
+  text: (body: string) => string;
+}): HookDef[] {
+  const defs: Omit<HookDef, "importLine">[] = [
+    {
+      id: fw.cacheHoc,
+      label: fw.cacheHoc,
+      kind: "hoc",
+      description: `Injects the cache itself as a \`cache\` prop, resolved from the nearest <CacheProvider>. The class equivalent of reading the cache from context. Takes the component directly - not curried - plus an optional { cache } to pick one entry out of a multi-cache registry.`,
+      render: () => `class Preloader extends Component {
+  componentDidMount() {
+    this.props.cache.get(this.props.url); // imperative, no re-render
+  }
+  render() {
+    return null;
+  }
+}
+
+const ConnectedPreloader = ${fw.cacheHoc}(Preloader);
+
+// The wrapper passes every prop straight through, so \`url\` lands on the
+// class as usual - only \`cache\` is added:
+<ConnectedPreloader url="https://cdn.example.com/photo.jpg" />`,
+    },
+    {
+      id: "withCacheStore",
+      label: "withCacheStore",
+      kind: "hoc",
+      description: "Injects `store: CacheStore` from the nearest <StoreProvider>. Takes the component directly - not curried - plus an optional { cache } to pick one entry out of a multi-cache registry.",
+      render: () => `class StoreDebug extends Component {
+  render() {
+    const { store } = this.props;
+    return ${fw.text("{store.getSnapshot().activeCount} active")};
+  }
+}
+
+// The store comes from context, so the wrapper needs no props:
+const ConnectedStoreDebug = withCacheStore(StoreDebug);
+
+<ConnectedStoreDebug />`,
+    },
+    {
+      id: "withCacheState",
+      label: "withCacheState",
+      kind: "hoc",
+      description: "Injects `cacheState: CacheSnapshot` and re-renders on every change - the whole-snapshot subscription, so use sparingly. Takes the component directly - not curried - plus an optional { cache } to pick one entry out of a multi-cache registry.",
+      render: () => `class StatsPanel extends Component {
+  render() {
+    const { cacheState } = this.props;
+    return ${fw.text("{cacheState.metrics.cacheHits} hits")};
+  }
+}
+
+const ConnectedStatsPanel = withCacheState(StatsPanel);
+
+<ConnectedStatsPanel />`,
+    },
+    {
+      id: "withCachedMedia",
+      label: "withCachedMedia",
+      kind: "hoc",
+      description: "Injects `cachedMedia: UseCachedMediaResult` - the same { src, loading, error, ... } the hook returns. Curried: capture the URL first, then wrap the class. A second argument takes the same per-item options as the hook (strategy, ttl, tags, priority, \u2026).",
+      render: () => `class Photo extends Component {
+  render() {
+    const { cachedMedia } = this.props;
+    if (cachedMedia.loading) return ${fw.text("Loading\u2026")};
+    return ${fw.img("cachedMedia.src")};
+  }
+}
+
+// Curried: the outer call captures the URL, the inner one wraps the class.
+// The selector runs against the WRAPPER's props, so this one requires a prop
+// named \`url\` - rename it in the selector and the prop name follows.
+const CachedPhoto = withCachedMedia((p) => p.url)(Photo);
+
+<CachedPhoto url="https://cdn.example.com/photo.jpg" />
+
+// A static URL needs no selector, and then the wrapper takes no props.
+// The second argument carries the same per-item options as the hook's -
+// exactly what you'd hand to cache.get(url, options):
+const HeroPhoto = withCachedMedia("https://cdn.example.com/hero.jpg", {
+  strategy: "stale-while-revalidate",
+  ttl: 3600,
+  tags: ["hero"],
+})(Photo);`,
+    },
+    {
+      id: "withCachedSrc",
+      label: "withCachedSrc",
+      kind: "hoc",
+      description: "Injects just the resolved URL as `cachedSrc: string | null` - fewer re-renders than withCachedMedia. Curried, and takes the same per-item options in its second argument.",
+      render: () => `class Thumb extends Component {
+  render() {
+    const { cachedSrc } = this.props;
+    return cachedSrc ? ${fw.img("cachedSrc")} : null;
+  }
+}
+
+// Options take a selector too, and both are re-read on every render, so
+// they can follow the class's own props:
+const CachedThumb = withCachedSrc(
+  (p) => p.url,
+  (p) => ({ strategy: p.offline ? "cache-only" : "cache-first" }),
+)(Thumb);
+
+<CachedThumb url="https://cdn.example.com/photo.jpg" offline={false} />`,
+    },
+    {
+      id: "withCachedEntry",
+      label: "withCachedEntry",
+      kind: "hoc",
+      description: "Injects `cachedEntry: StoreEntry | null` - the raw index row (size, etag, expiresAt, tags, \u2026). Curried, and takes a URL or a cache key.",
+      render: () => `class EntryMeta extends Component {
+  render() {
+    const { cachedEntry } = this.props;
+    if (!cachedEntry) return null;
+    return ${fw.text("{cachedEntry.size} bytes")};
+  }
+}
+
+// A URL or a cache key - whatever the selector returns is looked up as-is:
+const ConnectedEntryMeta = withCachedEntry((p) => p.url)(EntryMeta);
+
+<ConnectedEntryMeta url="https://cdn.example.com/photo.jpg" />`,
+    },
+    {
+      id: "withCacheDownload",
+      label: "withCacheDownload",
+      kind: "hoc",
+      description: "Injects `cacheDownload: DownloadState | null` - live progress for one key, with the same lazy emission and throttling as the hook. Curried; the second argument takes the throttle options, not request options - this one only observes a download someone else started.",
+      render: (v) => `class DownloadBar extends Component {
+  render() {
+    const { cacheDownload } = this.props;
+    if (cacheDownload?.status !== "downloading") return null;
+    return ${fw.text("{Math.round((cacheDownload.percent ?? 0) * 100)}%")};
+  }
+}
+
+// Options ride along on the outer call, same as the hook's second argument.
+const ConnectedDownloadBar = withCacheDownload(
+  (p) => p.url,
+  { everyMs: 100${v ? " /* default */" : ""} },
+)(DownloadBar);
+
+<ConnectedDownloadBar url="https://cdn.example.com/photo.jpg" />`,
+    },
+  ];
+
+  // Import lines are derived from each example's own output rather than
+  // written out per entry, so a tag can't be rendered without being imported.
+  return defs.map((d) => {
+    const code = d.render(false);
+    const lines = [`import { Component } from "${fw.view}";`];
+    if (fw.viewTags) {
+      const used = fw.viewTags.names.filter((n) => new RegExp(`<${n}\\b`).test(code));
+      if (used.length > 0) lines.push(`import { ${used.join(", ")} } from "${fw.viewTags.module}";`);
+    }
+    lines.push(`import { ${d.id} } from "${fw.module}";`);
+    return { ...d, importLine: lines.join("\n") };
+  });
 }
 
 const REACT_HOOKS: HookDef[] = [
@@ -670,21 +888,13 @@ const REACT_HOOKS: HookDef[] = [
   );
 }`,
   },
-  {
-    id: "withCachedMedia",
-    label: "withCachedMedia (HOC)",
-    description: "Class-component wrapper that injects { cachedMedia } as a prop.",
-    importLine: 'import { withCachedMedia } from "media-cache/react";',
-    render: () => `class Photo extends Component {
-  render() {
-    const { cachedMedia } = this.props;
-    if (cachedMedia.loading) return <Spinner />;
-    return <img src={cachedMedia.src ?? undefined} alt="" />;
-  }
-}
-
-export default withCachedMedia((p) => p.url)(Photo);`,
-  },
+  ...hocDefs({
+    module: "media-cache/react",
+    view: "react",
+    cacheHoc: "withMediaCache",
+    img: (src) => `<img src={${src} ?? undefined} alt="" />`,
+    text: (body) => `<span>${body}</span>`,
+  }),
 ];
 
 // Preact's bare hooks take `cache` explicitly (no React-style
@@ -747,28 +957,28 @@ const PREACT_HOOKS: HookDef[] = [
   return <div>{s.metrics.cacheHits}\u00A0hits</div>;
 }`,
   },
-  {
-    id: "withCachedMedia",
-    label: "withCachedMedia (HOC)",
-    description: "Class-component wrapper that injects { cachedMedia } as a prop.",
-    importLine: 'import { withCachedMedia } from "media-cache/preact";',
-    render: () => `class Photo extends Component {
-  render() {
-    const { cachedMedia } = this.props;
-    return <img src={cachedMedia.src ?? undefined} alt="" />;
-  }
-}
-
-export default withCachedMedia((p) => p.url)(Photo);`,
-  },
+  // Unlike the Preact hooks above, the HOCs take neither `cache` nor the
+  // `preact/hooks` blob: the HOC entrypoint imports preact/hooks itself and
+  // resolves the cache from <MediaCacheProvider>, so the call sites match
+  // React's exactly.
+  ...hocDefs({
+    module: "media-cache/preact",
+    view: "preact",
+    cacheHoc: "withMediaCache",
+    img: (src) => `<img src={${src} ?? undefined} alt="" />`,
+    text: (body) => `<span>${body}</span>`,
+  }),
 ];
 
+// Unlike the web frameworks, the RN examples render real components rather
+// than intrinsic elements, so `Image` / `Text` / `ActivityIndicator` have to
+// be imported alongside the hook for the snippet to run as shown.
 const RN_HOOKS: HookDef[] = [
   {
     id: "useCachedMedia",
     label: "useCachedMedia",
     description: "Render-ready { src, loading, error, status } - resolves the backend from <CacheProvider>.",
-    importLine: 'import { useCachedMedia } from "media-cache/react-native";',
+    importLine: 'import { ActivityIndicator, Image } from "react-native";\nimport { useCachedMedia } from "media-cache/react-native";',
     render: () => `function CachedImage({ url }) {
   const { src, loading } = useCachedMedia(url);
   if (loading) return <ActivityIndicator />;
@@ -779,7 +989,7 @@ const RN_HOOKS: HookDef[] = [
     id: "useCachedSrc",
     label: "useCachedSrc",
     description: "Minimal-rerender variant - returns just the resolved URL string.",
-    importLine: 'import { useCachedSrc } from "media-cache/react-native";',
+    importLine: 'import { Image } from "react-native";\nimport { useCachedSrc } from "media-cache/react-native";',
     render: () => `function CachedImage({ url }) {
   const src = useCachedSrc(url);
   return src ? <Image source={{ uri: src }} /> : null;
@@ -789,7 +999,7 @@ const RN_HOOKS: HookDef[] = [
     id: "useCacheDownload",
     label: "useCacheDownload",
     description: "Live progress - lazy emission + throttling, identical to the web flavour.",
-    importLine: 'import { useCacheDownload } from "media-cache/react-native";',
+    importLine: 'import { Text } from "react-native";\nimport { useCacheDownload } from "media-cache/react-native";',
     render: (v) => `function ProgressBar({ url }) {
   const dl = useCacheDownload(url${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`});
   if (!dl) return null;
@@ -800,7 +1010,7 @@ const RN_HOOKS: HookDef[] = [
     id: "useCachedEntry",
     label: "useCachedEntry",
     description: "Raw StoreEntry - metadata access without firing a render on every download tick.",
-    importLine: 'import { useCachedEntry } from "media-cache/react-native";',
+    importLine: 'import { Text } from "react-native";\nimport { useCachedEntry } from "media-cache/react-native";',
     render: () => `function PhotoMeta({ url }) {
   const entry = useCachedEntry(url);
   return entry ? <Text>{entry.size} bytes</Text> : null;
@@ -810,26 +1020,22 @@ const RN_HOOKS: HookDef[] = [
     id: "useCacheState",
     label: "useCacheState",
     description: "Whole CacheSnapshot - use for stats / debug surfaces.",
-    importLine: 'import { useCacheState } from "media-cache/react-native";',
+    importLine: 'import { Text } from "react-native";\nimport { useCacheState } from "media-cache/react-native";',
     render: () => `function CacheStats() {
   const s = useCacheState();
   return <Text>{s.metrics.cacheHits}\u00A0hits</Text>;
 }`,
   },
-  {
-    id: "withCachedMedia",
-    label: "withCachedMedia (HOC)",
-    description: "Class-component wrapper for legacy RN screens.",
-    importLine: 'import { withCachedMedia, CacheProvider } from "media-cache/react-native";',
-    render: () => `class Photo extends Component {
-  render() {
-    const { cachedMedia } = this.props;
-    return <Image source={{ uri: cachedMedia.src }} />;
-  }
-}
-
-export default withCachedMedia((p) => p.url)(Photo);`,
-  },
+  // RN swaps withMediaCache for withCacheBackend — the injected `cache` prop
+  // is a MediaCacheBackend (the native bridge), not the JS-engine MediaCache.
+  ...hocDefs({
+    module: "media-cache/react-native",
+    view: "react",
+    viewTags: { module: "react-native", names: ["Image", "Text"] },
+    cacheHoc: "withCacheBackend",
+    img: (src) => `<Image source={{ uri: ${src} ?? undefined }} />`,
+    text: (body) => `<Text>${body}</Text>`,
+  }),
 ];
 
 const VUE_HOOKS: HookDef[] = [
@@ -1039,7 +1245,16 @@ export class PhotoMeta {
   },
 ];
 
-function hooksFor(platform: string): HookDef[] {
+/**
+ * Header for a hook's block in the Usage snippet. The picker groups HOCs
+ * under their own "Class components (HOC)" heading, so the pills carry bare
+ * names; the snippet has no such heading, hence the suffix here.
+ */
+function blockLabel(h: HookDef): string {
+  return h.kind === "hoc" ? `${h.label} (HOC)` : h.label;
+}
+
+export function hooksFor(platform: string): HookDef[] {
   switch (platform) {
     case "react":         return REACT_HOOKS;
     case "preact":        return PREACT_HOOKS;
@@ -1247,19 +1462,10 @@ public:
       { id: "network-only", label: "Network Only" },
     ],
   },
-  {
-    id: "native-video",
-    label: "Video Player",
-    icon: "\uD83C\uDFAC",
-    mode: "one",
-    description: "Video player integration on native platforms",
-    choices: [
-      { id: "none", label: "None", isDefault: true },
-      { id: "avplayer", label: "AVPlayer (iOS)", description: "AVAssetResourceLoaderDelegate" },
-      { id: "exoplayer", label: "ExoPlayer (Android)", description: "MediaCacheDataSource integration" },
-      { id: "custom-video", label: "Custom Player", description: "Use StreamingSession API" },
-    ],
-  },
+  // No "Video Player" picker here. The player is not a cache-init choice —
+  // the platform decides it (AVPlayer on iOS, ExoPlayer on Android) and the
+  // integration is the same either way: the player reads ranges through the
+  // cache. The old picker set a selection key nothing ever read.
 ];
 
 // ─── Decay Config Numbers ───────────────────────────────────────────────────
@@ -2098,12 +2304,6 @@ const PER_ITEM_TEXT_OPTIONS: TextOption[] = [
     helper: "Replaces the leaf basename. Useful when the URL has no extension.",
   },
   {
-    id: "perItemVersion", label: "version (re-render stamp)", icon: "\uD83D\uDD22",
-    placeholder: "v3",
-    monospace: true,
-    helper: "A change-detection stamp on the SAME entry, not a version store. Bumping it marks the entry as changed so hooks re-render / re-decode (a #v= fragment is added to src) without changing the URL. It does NOT delete the cached bytes or re-download - it just reloads the current bytes into the UI. A server ETag takes precedence over it, and to store variants side by side use a distinct cacheKey (e.g. photo@v1 / photo@v2).",
-  },
-  {
     id: "perItemTags", label: "tags (comma-separated)", icon: "\uD83C\uDFF7\uFE0F",
     placeholder: "user-content, hero",
     helper: "Free-form tags for cache.invalidateByTag() and analytics.",
@@ -2135,14 +2335,17 @@ const PER_ITEM_BODY_OPTION: TextOption = {
  *   filename) exists; method/body do not.
  * - Swift / Kotlin / RN / Flutter / Capacitor `GetOptions`: neither bucket.
  *
- * `version` is its own bucket: a change-detection re-render stamp valid on
- * `get()` on EVERY binding (web, RN, Flutter, Capacitor, iOS, Android, C ABI).
+ * There was a third bucket for `version`, the change-detection re-render
+ * stamp. It is still on `get()` on every binding — this configurator just no
+ * longer offers it, since it is the one per-item option whose effect is on the
+ * UI rather than on what gets cached, and explaining that took a paragraph in
+ * a picker built for one-line helpers. It has its own section in the docs.
  */
-function perItemCaps(platform: string): { identity: boolean; version: boolean; methodBody: boolean } {
+function perItemCaps(platform: string): { identity: boolean; methodBody: boolean } {
   const webJs = ["react", "vue", "angular", "svelte", "solid", "preact", "vanilla"].includes(platform);
-  if (webJs) return { identity: true, version: true, methodBody: true };
-  if (platform === "desktop-cpp") return { identity: true, version: true, methodBody: false };
-  return { identity: false, version: true, methodBody: false };
+  if (webJs) return { identity: true, methodBody: true };
+  if (platform === "desktop-cpp") return { identity: true, methodBody: false };
+  return { identity: false, methodBody: false };
 }
 
 const PER_ITEM_METHOD: FeatureSection = {
@@ -3644,7 +3847,7 @@ function generateJsUsageCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPT
   const chosen = hooksOn ? selectedHooks(ctx) : [];
 
   const media = chosen.length > 0
-    ? chosen.map((h) => `// \u2500\u2500 ${h.label} \u2500\u2500\n${h.render(opts.verbose)}`).join("\n\n")
+    ? chosen.map((h) => `// \u2500\u2500 ${blockLabel(h)} \u2500\u2500\n${h.render(opts.verbose)}`).join("\n\n")
     : jsImageUsage(ctx, opts.verbose);
 
   // Every stack gets the video streaming block - streaming first is the
@@ -3687,7 +3890,6 @@ function resolvePerItem(ctx: ConfigContext): PerItemValues {
     ttl: resolveItemTtl(ctx),
     cacheKey: getText(ctx, "perItemCacheKey"),
     filename: getText(ctx, "perItemFilename"),
-    version: getText(ctx, "perItemVersion"),
     naming: naming && naming !== "inherit" ? naming : undefined,
     priority: priority && priority !== "default" ? priority : undefined,
     credentials: credentials && credentials !== "default" ? credentials : undefined,
@@ -3973,8 +4175,6 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     else if (verbose) lines.push(cppHint(`opts.naming = "original"; - default NULL - inherits config default_naming`));
     if (v.filename) lines.push(`opts.filename = ${JSON.stringify(v.filename)};`);
     else if (verbose) lines.push(cppHint(`opts.filename = "photo.jpg"; - default NULL - derived from URL basename`));
-    if (v.version) lines.push(`opts.version = ${JSON.stringify(v.version)}; // change-detection stamp on THIS entry: re-render, no delete/re-download (ETag wins) - use a distinct key for coexisting variants`);
-    else if (verbose) lines.push(cppHint(`opts.version = "v1"; - default NULL - change-detection re-render stamp, not a version store`));
     if (v.ignoreHeaders) lines.push(`opts.ignore_server_headers = 1;`);
     else if (verbose) lines.push(cppHint(`opts.ignore_server_headers = 0; - default`));
     if (v.pinned) lines.push(`opts.pinned = 1; // survives eviction & sweeps`);
@@ -4133,7 +4333,6 @@ ${opts.join("\n").replace(/^/gm, "  ")}
     );
   }
   if (caps.identity && v.filename) opts.push(`  filename: ${JSON.stringify(v.filename)},`);
-  if (caps.version && v.version) opts.push(`  version: ${JSON.stringify(v.version)}, // change-detection stamp on THIS entry: re-renders UI, no delete/re-download (ETag wins) - use a distinct cacheKey for coexisting variants`);
   if (caps.identity && v.naming) opts.push(`  naming: "${v.naming}",`);
   if (v.priority) opts.push(`  priority: "${v.priority}",`);
   if (caps.identity && v.credentials) opts.push(`  credentials: "${v.credentials}",`);
@@ -4174,7 +4373,6 @@ ${opts.join("\n").replace(/^/gm, "  ")}
     if (!v.cacheKey && urlSrc !== "resolver") opts.push(jsHint(`cacheKey: "assets/photo.jpg",       // default - the URL is the key`));
     if (!perReqResolver) opts.push(jsHint(`resolveSignedUrl: undefined,        // default - inherits the config-level resolver (if any)`));
     if (caps.identity && !v.filename) opts.push(jsHint(`filename: "photo.jpg",              // default - derived from URL basename`));
-    if (caps.version && !v.version) opts.push(jsHint(`version: "v1",                      // default - change-detection re-render stamp, not a version store`));
     if (caps.identity && !v.naming) opts.push(jsHint(`naming: "original",                 // default - inherits cache.defaultNaming`));
     if (!v.priority) opts.push(jsHint(`priority: "normal",                 // default - scheduler decides`));
     if (caps.identity && !v.credentials) opts.push(jsHint(`credentials: "same-origin",         // default - platform default`));
@@ -5384,17 +5582,24 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`;
       usage: `${(() => {
         // Hook style (default) vs bare backend get() - mirrors the Hooks picker.
         if (ctx.toggles.hooksEnabled === true) {
-          return selectedHooks(ctx)
-            .map((h) => [
-              `// \u2500\u2500 ${h.label} \u2500\u2500`,
-              // The hook definitions name the full entry; retarget them at the
-              // engine-free one when no JS backend is in play.
-              ...(h.importLine
+          const chosen = selectedHooks(ctx);
+          // Imports are hoisted and merged rather than repeated per block:
+          // several selections share `Component` / `Text` / the entrypoint, and
+          // seven HOCs would otherwise stack up 21 near-identical lines.
+          //
+          // The hook definitions name the full entry; retarget them at the
+          // engine-free one when no JS backend is in play.
+          const imports = mergeImportLines(
+            chosen.flatMap((h) =>
+              h.importLine
                 ? [h.importLine.replaceAll('"media-cache/react-native"', `"${coreRN}"`)]
-                : []),
-              h.render(opts.verbose),
-            ].join("\n"))
-            .join("\n\n");
+                : [],
+            ),
+          );
+          const blocks = chosen.map((h) =>
+            [`// \u2500\u2500 ${blockLabel(h)} \u2500\u2500`, h.render(opts.verbose)].join("\n"),
+          );
+          return [...(imports.length > 0 ? [imports.join("\n")] : []), ...blocks].join("\n\n");
         }
         return [
           `// Image / file - imperative backend API (hooks disabled)`,
@@ -6709,16 +6914,36 @@ function IndexTuningSection({
   );
 }
 
+/**
+ * The four sections are an ordered sequence — you pick a template, then a
+ * platform, then cache-wide options, then per-call ones — so they are numbered
+ * rather than coloured.
+ *
+ * They used to be told apart by hue: a purple, a green, an indigo and an amber,
+ * tinting each header's border and every card beneath it. That is four
+ * saturated accents in a theme whose house rules allow one, and the hues were
+ * arbitrary besides — nothing about "cache options" is indigo. A numeral says
+ * something the colour never did, which is where in the sequence you are, and
+ * it replaces the emoji as the header's glyph at the same time.
+ *
+ * The colour was also partly redundant: all four headers are sticky and stack
+ * on screen together, so the section you are in is legible from the bar itself.
+ */
+const SECTION_NUMERALS = {
+  templates: "I",
+  platform: "II",
+  cache: "III",
+  item: "IV",
+} as const;
+
 function StickyHeader({
-  icon,
   title,
   subtitle,
   variant,
 }: {
-  icon: string;
   title: string;
   subtitle?: string;
-  variant: "templates" | "platform" | "cache" | "item";
+  variant: keyof typeof SECTION_NUMERALS;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   // Publish this wrapper's measured height to `--cfg-sticky-<variant>-h`
@@ -6787,12 +7012,14 @@ function StickyHeader({
         className={`cfg-sticky-bar cfg-sticky-${variant}`}
         aria-label={`Scroll to ${title}`}
       >
-        <span className="cfg-sticky-icon">{icon}</span>
+        <span className="cfg-sticky-numeral" aria-hidden="true">
+          {SECTION_NUMERALS[variant]}
+        </span>
         <div className="cfg-sticky-text">
           <span className="cfg-sticky-title">{title}</span>
           {subtitle && <span className="cfg-sticky-subtitle"> - {subtitle}</span>}
         </div>
-        <span className={`cfg-sticky-tag tag-${variant}`}>
+        <span className="cfg-sticky-tag">
           {variant === "templates"
             ? "Presets"
             : variant === "platform"
@@ -7507,6 +7734,7 @@ export function ConfiguratorPage() {
     }
   }, [ctx]);
 
+
   // Tracks the most recently modified configuration value so we can scroll
   // the relevant code block into view + flash the matching line. The
   // CodePanel components subscribe to this and animate when their key
@@ -7536,7 +7764,6 @@ export function ConfiguratorPage() {
           perItemCredentials: "(credentials[: =])",
           perItemCacheKey: "(cacheKey[: =]|cache_key)",
           perItemFilename: "(filename[: =])",
-          perItemVersion: "(version[: =])",
           perItemTags: "(tags[: =])",
           perItemHeaders: "(headers[: =])",
           perItemTtl: "(ttl[: =])",
@@ -7611,7 +7838,7 @@ export function ConfiguratorPage() {
         syncPeriodic: "(periodic|sync_periodic)",
         syncIntervalMin: "(intervalMs|sync_interval_ms)",
         syncRemoveOrphanedFiles: "(removeOrphanedFiles|sync_remove_orphaned_files)",
-        http: "(request[: =]|axios|ky|got)",
+        http: "(request[: =]|axios|ky)",
         logger: "(logLevel|log_level|logger)",
         state: "(createCacheStore|createBackendCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer|createVuexPlugin|createPiniaCacheStore)",
         stateEnabled: "(createCacheStore|createBackendCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer|createVuexPlugin|createPiniaCacheStore)",
@@ -7796,7 +8023,6 @@ export function ConfiguratorPage() {
 
           {/* Templates - preconfigured starting points */}
           <StickyHeader
-            icon={"\u2728"}
             title="Templates"
             subtitle="Preconfigured starting points"
             variant="templates"
@@ -7851,7 +8077,6 @@ export function ConfiguratorPage() {
           </div>
 
           <StickyHeader
-            icon={"\uD83D\uDCE6"}
             title="Platform & Framework"
             subtitle="Choose where your app runs"
             variant="platform"
@@ -7948,19 +8173,18 @@ export function ConfiguratorPage() {
           {/* Core engine indicator */}
           <div className="cfg-engines">
             <div className={`cfg-engine${jsActive ? " active" : ""}`}>
-              <span className="cfg-engine-dot js" />
+              <span className="cfg-engine-dot" />
               <span>JS Core</span>
               <span className="cfg-engine-detail">media-cache (npm)</span>
             </div>
             <div className={`cfg-engine${nativeActive ? " active" : ""}`}>
-              <span className="cfg-engine-dot cpp" />
+              <span className="cfg-engine-dot" />
               <span>C++ Core</span>
               <span className="cfg-engine-detail">libmediacache</span>
             </div>
           </div>
 
           <StickyHeader
-            icon={"\u2699\uFE0F"}
             title="Cache Init Options"
             subtitle="set once, applies to every entry"
             variant="cache"
@@ -8067,19 +8291,35 @@ export function ConfiguratorPage() {
                 </div>
                 {on && (
                   <>
-                    <div className="cfg-pills">
-                      {list.map((h) => (
-                        <button
-                          key={h.id}
-                          className={`cfg-pill${chosen.includes(h.id) ? " selected" : ""}`}
-                          onClick={() => toggleHook(h.id)}
-                          title={h.description}
-                        >
-                          <span className="cfg-pill-icon">{"\u269B\uFE0F"}</span>
-                          <span>{h.label}</span>
-                        </button>
+                    {/* Two rows where the framework ships HOCs (React /
+                        Preact / RN), one everywhere else — the HOC row would
+                        otherwise double the pill count with no divider. */}
+                    {[
+                      { kind: undefined, label: "Hooks" },
+                      { kind: "hoc" as const, label: "Class components (HOC)" },
+                    ]
+                      .map((row) => ({ ...row, items: list.filter((h) => h.kind === row.kind) }))
+                      .filter((row) => row.items.length > 0)
+                      .map((row) => (
+                        <div key={row.label} className="cfg-pill-group">
+                          {list.some((h) => h.kind === "hoc") && (
+                            <div className="cfg-pill-group-label">{row.label}</div>
+                          )}
+                          <div className="cfg-pills">
+                            {row.items.map((h) => (
+                              <button
+                                key={h.id}
+                                className={`cfg-pill${chosen.includes(h.id) ? " selected" : ""}`}
+                                onClick={() => toggleHook(h.id)}
+                                title={h.description}
+                              >
+                                <span className="cfg-pill-icon">{"\u269B\uFE0F"}</span>
+                                <span>{h.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       ))}
-                    </div>
                     <p className="cfg-section-desc" style={{ marginTop: 8 }}>
                       Select any combination - at least one stays selected. Each selected
                       hook renders its own example in the Usage snippet.
@@ -8820,7 +9060,6 @@ export function ConfiguratorPage() {
           />
 
           <StickyHeader
-            icon={"\uD83C\uDFAF"}
             title="Per-Item Options"
             subtitle="override per get() / put() call"
             variant="item"
@@ -8939,7 +9178,7 @@ export function ConfiguratorPage() {
               <span className="cfg-section-icon">{"\uD83D\uDD11"}</span>
               <div>
                 <h3 className="cfg-section-title">Identity Overrides &amp; Headers</h3>
-                <p className="cfg-section-desc">Custom cacheKey, a version re-render stamp{itemCaps.identity ? ", filename" : ""}, tags and request headers - leave blank to skip.</p>
+                <p className="cfg-section-desc">Custom cacheKey{itemCaps.identity ? ", filename" : ""}, tags and request headers - leave blank to skip.</p>
               </div>
             </div>
             <div className="cfg-text-grid">

@@ -29,6 +29,12 @@ export interface SelectorEntry {
    */
   header?: boolean;
   selectable?: boolean;
+  /**
+   * The row's label toggles the whole group (`onToggle`) rather than
+   * single-selecting it (`onSelect`), and the menu stays open so the
+   * selection can be refined. Only meaningful with `selectable`.
+   */
+  selectAll?: boolean;
   id: string;
   label: string;
   active?: boolean;
@@ -117,6 +123,17 @@ export function SelectorDropdown({
   const menuRef = useRef<HTMLUListElement>(null);
   const [show, setShow] = useState(false);
 
+  // A select-all header edits the checked set, so it behaves like the
+  // checkbox beside it — no single-select, and the menu stays open.
+  const clickHeader = (entry: SelectorEntry) => {
+    if (entry.selectAll) {
+      onToggle?.(entry.id);
+      return;
+    }
+    onSelect?.(entry.id);
+    setShow(false);
+  };
+
   useEffect(() => {
     const close = (e: Event) => {
       if (!ref.current || ref.current.contains(e.target as Node)) return;
@@ -183,7 +200,8 @@ export function SelectorDropdown({
                     className={clsx("mc-selector-item", "mc-selector-group-btn", {
                       "mc-selector-group-btn--active": e.active,
                     })}
-                    onClick={() => onSelect?.(e.id)}
+                    data-all-checked={e.selectAll ? String(!!e.checked) : undefined}
+                    onClick={() => clickHeader(e)}
                   >
                     {e.label}
                   </button>
@@ -251,10 +269,8 @@ export function SelectorDropdown({
                   className={clsx("mc-selector-item", "mc-selector-group-btn", {
                     "mc-selector-group-btn--active": e.active,
                   })}
-                  onClick={() => {
-                    onSelect?.(e.id);
-                    setShow(false);
-                  }}
+                  data-all-checked={e.selectAll ? String(!!e.checked) : undefined}
+                  onClick={() => clickHeader(e)}
                 >
                   {e.label}
                 </button>

@@ -17,7 +17,7 @@
  * ```tsx
  * import { Component, h } from "preact";
  * import { withCachedMedia, MediaCacheProvider, StoreProvider }
- *   from "media-cache/preact/with";
+ *   from "media-cache/preact";
  *
  * type Props = { url: string };
  *
@@ -185,12 +185,19 @@ function hInject<P extends object, E extends object>(
 
 // ─── withMediaCache ──────────────────────────────────────────
 
-/** Injects `cache: MediaCache` from the nearest {@link MediaCacheProvider}. */
+/**
+ * Injects `cache: MediaCache` from the nearest {@link MediaCacheProvider}.
+ *
+ * `options.cache` picks one entry out of a multi-cache registry, exactly as
+ * it does on the hooks and on the curried HOCs. Omit it for the `"default"`
+ * entry, which is what a single-cache provider always is.
+ */
 export function withMediaCache<P extends object>(
   Wrapped: ComponentType<P & { cache: MediaCache }>,
+  options?: CacheBindingOptions,
 ): FunctionComponent<P> {
   const C: FunctionComponent<P> = (props) => {
-    const cache = useMediaCacheContext();
+    const cache = useMediaCacheContext(options?.cache);
     return hInject(Wrapped, props, { cache });
   };
   C.displayName = `withMediaCache(${displayNameOf(Wrapped)})`;
@@ -203,13 +210,15 @@ export function withMediaCache<P extends object>(
  * Injects `store: CacheStore` resolved from the ambient cache.
  * Picks up an explicit `<StoreProvider>` override if mounted;
  * otherwise falls back to the lazy default store for the cache
- * provided by `<MediaCacheProvider>`.
+ * provided by `<MediaCacheProvider>`, or for `options.cache` when the
+ * provider carries a registry.
  */
 export function withCacheStore<P extends object>(
   Wrapped: ComponentType<P & { store: CacheStore }>,
+  options?: CacheBindingOptions,
 ): FunctionComponent<P> {
   const C: FunctionComponent<P> = (props) => {
-    const store = useCacheStoreContext();
+    const store = useCacheStoreContext(options);
     return hInject(Wrapped, props, { store });
   };
   C.displayName = `withCacheStore(${displayNameOf(Wrapped)})`;
@@ -218,12 +227,17 @@ export function withCacheStore<P extends object>(
 
 // ─── withCacheState ──────────────────────────────────────────
 
-/** Injects `cacheState: CacheSnapshot` and re-renders on changes. */
+/**
+ * Injects `cacheState: CacheSnapshot` and re-renders on changes.
+ * `options.cache` selects which cache's snapshot to read in a multi-cache
+ * registry.
+ */
 export function withCacheState<P extends object>(
   Wrapped: ComponentType<P & { cacheState: CacheSnapshot }>,
+  options?: CacheBindingOptions,
 ): FunctionComponent<P> {
   const C: FunctionComponent<P> = (props) => {
-    const cache = useMediaCacheContext();
+    const cache = useMediaCacheContext(options?.cache);
     const cacheState = useCacheState(cache, HOOKS);
     return hInject(Wrapped, props, { cacheState });
   };
