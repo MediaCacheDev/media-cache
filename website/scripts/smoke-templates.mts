@@ -597,6 +597,126 @@ for (const [platform, spec] of Object.entries(PROVIDER_EXPECT)) {
   console.log(`✓ multi-hooks react`);
 }
 
+// ─── Negative cache ─────────────────────────────────────────────────────────
+//
+// Different contract from retry, and the difference is the point: an
+// all-defaults retry block is redundant (the defaults are already active), so
+// minimal mode omits it. An all-defaults negative-cache block is the *entire*
+// feature, so once the switch is on it has to be emitted on every platform
+// even though nothing else was touched — otherwise the generated snippet
+// silently leaves the feature off.
+
+const NEGATIVE_ON: Record<string, RegExp[]> = {
+  vanilla: [/negativeCache: \{/, /enabled: true/],
+  "react-native": [/negativeCache: \{/, /enabled: true/],
+  ionic: [/negativeCache: \{/, /enabled: true/],
+  flutter: [/negativeCache: NegativeCacheConfig\(/, /enabled: true/],
+  ios: [/negativeCache: NegativeCacheConfig\(/, /enabled: true/],
+  android: [/negativeCache = NegativeCacheConfig\(/, /enabled = true/],
+  "desktop-cpp": [/negative_cache_json/, /"enabled": true/],
+};
+
+for (const platform of Object.keys(NEGATIVE_ON)) {
+  // Off is off: nothing may leak at defaults, on any platform.
+  const off = generateCode(defaultCtx(platform) as never, { verbose: false });
+  if (/negativeCache|negative_cache_json/.test(off.init)) {
+    console.error(`✗ negative-cache ${platform}: minimal mode leaked a block while disabled`);
+    failures++;
+  }
+
+  const ctx = defaultCtx(platform);
+  ctx.toggles.negativeCacheEnabled = true;
+  const on = generateCode(ctx as never, { verbose: false });
+  const missing = NEGATIVE_ON[platform].filter((re) => !re.test(on.init));
+  if (missing.length > 0) {
+    console.error(
+      `✗ negative-cache ${platform}: enabled but init missing: ${missing.join(", ")}`,
+    );
+    failures++;
+  }
+  // At defaults the block is just the switch — no window fields, because 0
+  // means "keep the recommended per-status policy" and emitting `after: 0`
+  // would mean "suppress before any failure has happened".
+  if (/\bafter\b\s*[:=]\s*0|"after":\s*0/.test(on.init)) {
+    console.error(`✗ negative-cache ${platform}: emitted a zero window override`);
+    failures++;
+  }
+  console.log(`✓ negative-cache ${platform}`);
+}
+
+// Non-default knobs and the example per-status map reach the generated code.
+{
+  const ctx = defaultCtx("vanilla");
+  ctx.toggles.negativeCacheEnabled = true;
+  ctx.toggles.negativeCacheConsult = false;
+  ctx.toggles.negativeCacheTransport = true;
+  ctx.toggles.negativeCachePerStatusExample = true;
+  ctx.numbers.negativeCacheAfter = 2;
+  ctx.numbers.negativeCacheTtlSec = 120;
+  const code = generateCode(ctx as never, { verbose: false });
+  for (const re of [
+    /consult: false/,
+    /transport: true/,
+    /after: 2/,
+    /ttlSeconds: 120/,
+    /\/\/ perStatusCode: \{/,
+    /403: \{ remember: true, ttlSeconds: 60 \}/,
+  ]) {
+    if (!re.test(code.init)) {
+      console.error(`✗ negative-cache knobs: init missing ${re}`);
+      failures++;
+    }
+  }
+  console.log(`✓ negative-cache knobs vanilla`);
+}
+
+// The C ABI takes the policy as a raw JSON string, so the example map is
+// emitted for real rather than commented out — and has to stay valid JSON.
+{
+  const ctx = defaultCtx("desktop-cpp");
+  ctx.toggles.negativeCacheEnabled = true;
+  ctx.toggles.negativeCachePerStatusExample = true;
+  const code = generateCode(ctx as never, { verbose: false });
+  const raw = code.init.match(/negative_cache_json = R"\(([\s\S]*?)\)";/);
+  if (!raw) {
+    console.error(`✗ negative-cache cpp: no negative_cache_json literal`);
+    failures++;
+  } else {
+    try {
+      const parsed = JSON.parse(raw[1]);
+      if (parsed.enabled !== true || !parsed.perStatusCode?.["503"]) {
+        console.error(`✗ negative-cache cpp: JSON parsed but lost fields`);
+        failures++;
+      }
+    } catch (e) {
+      console.error(`✗ negative-cache cpp: emitted invalid JSON — ${(e as Error).message}`);
+      failures++;
+    }
+  }
+  console.log(`✓ negative-cache cpp JSON`);
+}
+
+// Per-item: the only per-request knob is the escape hatch that forces one
+// request through an active suppression window.
+{
+  for (const [platform, re] of [
+    ["vanilla", /negativeCache: \{ consult: false \}/],
+    ["ios", /negativeCache: NegativeCacheConfig\(consult: false\)/],
+    ["android", /negativeCache = NegativeCacheConfig\(consult = false\)/],
+    ["flutter", /negativeCache: NegativeCacheConfig\(consult: false\)/],
+    ["desktop-cpp", /negative_cache_json = R"\(\{ "consult": false \}\)"/],
+  ] as const) {
+    const ctx = perItemCtx(platform);
+    ctx.toggles.perItemNegativeCacheBypass = true;
+    const code = generateCode(ctx as never, { verbose: false });
+    if (!re.test(code.perItem)) {
+      console.error(`✗ negative-cache per-item ${platform}: missing ${re}`);
+      failures++;
+    }
+  }
+  console.log(`✓ negative-cache per-item`);
+}
+
 if (failures > 0) {
   console.error(`\n${failures} failure(s)`);
   process.exit(1);

@@ -22,8 +22,8 @@
     "write-translations": "docusaurus write-translations",
     "write-heading-ids": "docusaurus write-heading-ids",
     "typecheck": "tsc",
-    "smoke:templates": "tsx scripts/smoke-templates.mts",
-    "check:hocs": "tsx scripts/check-hoc-examples.mts"
+    "smoke:templates": "tsx --require ./scripts/stubs/preload.cjs scripts/smoke-templates.mts",
+    "check:hocs": "tsx --require ./scripts/stubs/preload.cjs scripts/check-hoc-examples.mts"
   },
   "dependencies": {
     "@docusaurus/core": "3.10.2",

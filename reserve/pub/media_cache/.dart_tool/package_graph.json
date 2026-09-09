@@ -1,0 +1,14 @@
+{
+  "roots": [
+    "media_cache"
+  ],
+  "packages": [
+    {
+      "name": "media_cache",
+      "version": "0.0.1",
+      "dependencies": [],
+      "devDependencies": []
+    }
+  ],
+  "configVersion": 1
+}

@@ -1,0 +1,14 @@
+{
+  "roots": [
+    "media_cache_video_player_android"
+  ],
+  "packages": [
+    {
+      "name": "media_cache_video_player_android",
+      "version": "0.0.1",
+      "dependencies": [],
+      "devDependencies": []
+    }
+  ],
+  "configVersion": 1
+}

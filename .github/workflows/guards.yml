@@ -139,6 +139,16 @@ jobs:
       - name: README → website drift
         run: cd website && npm run sync:check
 
+      # The configurator generates copy-pasteable init code for a dozen
+      # stacks, and nothing else type-checks what it *emits* — only that the
+      # generator compiles. These two scripts call generateCode directly and
+      # assert on the output. Neither ran in CI until now, which is how both
+      # came to throw on import without anyone noticing.
+      - name: Configurator codegen
+        run: cd website && npm run smoke:templates
+      - name: Configurator HOC examples
+        run: cd website && npm run check:hocs
+
       # Not a publish step: website/build/ is gitignored and thrown away with
       # the runner. We build because onBrokenLinks/onBrokenMarkdownLinks are
       # "throw", making this the repo's only broken-link check, and because it

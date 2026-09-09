@@ -2093,6 +2093,39 @@ const PER_STATUS_EXAMPLE: Array<{ code: number; fields: Array<[string, string | 
   { code: 404, fields: [["retry", false]], comment: "missing is missing - give up immediately" },
 ];
 
+/**
+ * Negative cache canonical defaults (core `DEFAULT_NEGATIVE_CACHE`).
+ *
+ * `after` / `ttlSeconds` / `maxTtlSeconds` are deliberately absent: the core
+ * resolves them **per status**, because a 404 and a 503 mean different things
+ * (a statement about the asset vs a statement about the moment). Setting one
+ * here overrides every status at once, so the UI uses 0 to mean "leave the
+ * recommended per-status policy alone" and emits nothing for it.
+ */
+const NEGATIVE_CACHE_DEFAULTS = {
+  enabled: false,
+  consult: true,
+  remember: true,
+  after: 0,               // 0 = per status
+  ttlSeconds: 0,          // 0 = per status
+  maxTtlSeconds: 0,       // 0 = per status
+  backoff: "exponential" as RetryBackoffKind,
+  honorServerHeaders: true,
+  transport: false,
+  maxEntries: 2048,
+  retainAfterExpirySeconds: 3600,
+} as const;
+
+/**
+ * Example `perStatusCode` map for the negative cache. Different key space use
+ * than the retry map above: that one asks "is this worth re-attempting now",
+ * this one asks "how long is it remembered".
+ */
+const NEGATIVE_PER_STATUS_EXAMPLE: Array<{ code: number; fields: Array<[string, string | number | boolean]>; comment: string }> = [
+  { code: 403, fields: [["remember", true], ["ttlSeconds", 60]], comment: "only if your 403s are about the asset, not the caller" },
+  { code: 503, fields: [["after", 5], ["ttlSeconds", 10]], comment: "a flaky origin you trust to recover" },
+];
+
 // ─── Storage Layout & Naming (cache-level) ──────────────────────────────────
 
 const STORAGE_LAYOUT: FeatureSection = {
@@ -2962,6 +2995,224 @@ function buildRetryEntry(
   return renderRetryEntryFromLanes(http, transport, target, indentSpaces, "config");
 }
 
+// ─── Negative cache ─────────────────────────────────────────────────────────
+
+type NegativeTarget = "js" | "swift" | "kotlin" | "cpp" | "dart";
+
+interface NegativeCacheResolved {
+  enabled: boolean;
+  consult: boolean;
+  remember: boolean;
+  after: number;
+  ttlSeconds: number;
+  maxTtlSeconds: number;
+  backoff: RetryBackoffKind;
+  honorServerHeaders: boolean;
+  transport: boolean;
+  maxEntries: number;
+  retainAfterExpirySeconds: number;
+  perStatusExample: boolean;
+}
+
+function resolveNegativeCache(ctx: ConfigContext): NegativeCacheResolved {
+  const { toggles: t, numbers: n, singleSelections: s } = ctx;
+  const d = NEGATIVE_CACHE_DEFAULTS;
+  return {
+    enabled: t.negativeCacheEnabled ?? d.enabled,
+    consult: t.negativeCacheConsult ?? d.consult,
+    remember: t.negativeCacheRemember ?? d.remember,
+    after: n.negativeCacheAfter ?? d.after,
+    ttlSeconds: n.negativeCacheTtlSec ?? d.ttlSeconds,
+    maxTtlSeconds: n.negativeCacheMaxTtlSec ?? d.maxTtlSeconds,
+    backoff: (s.negativeCacheBackoff ?? d.backoff) as RetryBackoffKind,
+    honorServerHeaders: t.negativeCacheHonorServerHeaders ?? d.honorServerHeaders,
+    transport: t.negativeCacheTransport ?? d.transport,
+    maxEntries: n.negativeCacheMaxEntries ?? d.maxEntries,
+    retainAfterExpirySeconds: n.negativeCacheRetainSec ?? d.retainAfterExpirySeconds,
+    perStatusExample: t.negativeCachePerStatusExample ?? false,
+  };
+}
+
+interface NegativeField {
+  key: string;
+  value: string | number | boolean;
+  comment?: string;
+}
+
+/**
+ * Flatten the resolved policy into an ordered field list, emitting only what
+ * diverges from the canonical defaults (or, verbose, everything with a
+ * `// default` note on the untouched ones).
+ *
+ * `enabled` is always emitted, even when it equals its default: the whole
+ * feature hinges on that one field, and a `negativeCache: {}` block with the
+ * switch missing reads as if it were on.
+ */
+function buildNegativeCacheFields(r: NegativeCacheResolved, verbose: boolean): NegativeField[] {
+  const d = NEGATIVE_CACHE_DEFAULTS;
+  const out: NegativeField[] = [];
+  const push = (key: string, value: string | number | boolean, def: unknown, comment?: string) => {
+    const same = value === def;
+    if (!verbose && same) return;
+    out.push({ key, value, comment: same ? "default" : comment });
+  };
+
+  out.push({
+    key: "enabled",
+    value: r.enabled,
+    comment: r.enabled ? undefined : "nothing happens until this is true",
+  });
+  push("consult", r.consult, d.consult, r.consult ? undefined : "rollout mode - record and log, suppress nothing");
+  push("remember", r.remember, d.remember);
+  // The three per-status overrides. 0 is the UI's "leave the recommended
+  // per-status policy alone", so it is never emitted as a real value —
+  // emitting `after: 0` would mean "suppress before any failure".
+  if (r.after > 0) out.push({ key: "after", value: r.after, comment: "overrides EVERY status" });
+  if (r.ttlSeconds > 0) out.push({ key: "ttlSeconds", value: r.ttlSeconds, comment: "overrides EVERY status" });
+  if (r.maxTtlSeconds > 0) out.push({ key: "maxTtlSeconds", value: r.maxTtlSeconds, comment: "window ceiling as it doubles" });
+  push("backoff", r.backoff, d.backoff);
+  push("honorServerHeaders", r.honorServerHeaders, d.honorServerHeaders,
+    r.honorServerHeaders ? undefined : "ignore Retry-After / Cache-Control on the error");
+  push("transport", r.transport, d.transport,
+    r.transport ? "remember offline/DNS too - a tunnel can poison the cache" : undefined);
+  push("maxEntries", r.maxEntries, d.maxEntries);
+  push("retainAfterExpirySeconds", r.retainAfterExpirySeconds, d.retainAfterExpirySeconds,
+    r.retainAfterExpirySeconds === 0 ? "0 also resets the escalation" : undefined);
+  return out;
+}
+
+/** Language-specific rendering of one example `perStatusCode` map. */
+function renderNegativePerStatus(target: NegativeTarget, indent: string): string[] {
+  const ex = NEGATIVE_PER_STATUS_EXAMPLE;
+  const inner = indent + "  ";
+  switch (target) {
+    case "js":
+      return [
+        `${indent}// perStatusCode: {`,
+        ...ex.map((e) => `${inner}//   ${e.code}: { ${e.fields.map(([k, v]) => `${k}: ${v}`).join(", ")} },  // ${e.comment}`),
+        `${indent}// },`,
+      ];
+    case "swift":
+      return [
+        `${indent}// perStatusCode: [`,
+        ...ex.map((e) => `${inner}//   ${e.code}: StatusNegativeCacheConfig(${e.fields.map(([k, v]) => `${k}: ${v}`).join(", ")}),  // ${e.comment}`),
+        `${indent}// ]`,
+      ];
+    case "kotlin":
+      return [
+        `${indent}// perStatusCode = mapOf(`,
+        ...ex.map((e) => `${inner}//   ${e.code} to StatusNegativeCacheConfig(${e.fields.map(([k, v]) => `${k} = ${v}`).join(", ")}),  // ${e.comment}`),
+        `${indent}// ),`,
+      ];
+    case "dart":
+      return [
+        `${indent}// perStatusCode: const {`,
+        ...ex.map((e) => `${inner}//   ${e.code}: StatusNegativeCacheConfig(${e.fields.map(([k, v]) => `${k}: ${v}`).join(", ")}),  // ${e.comment}`),
+        `${indent}// },`,
+      ];
+    case "cpp":
+      // The C ABI takes the policy as a raw JSON string, so comments are not
+      // an option — the map is emitted for real and has to stay valid JSON.
+      return [
+        `${indent}"perStatusCode": {`,
+        ...ex.map((e, i) =>
+          `${inner}"${e.code}": { ${e.fields.map(([k, v]) => `"${k}": ${v}`).join(", ")} }${i < ex.length - 1 ? "," : ""}`),
+        `${indent}}`,
+      ];
+  }
+}
+
+/**
+ * Render the `negativeCache` config entry for one target, or `null` when the
+ * feature is off and nothing would be shown.
+ *
+ * Emitted even in minimal mode once `enabled` is on, unlike `retry`: an
+ * all-defaults retry block is genuinely redundant (the defaults are already
+ * active), whereas an all-defaults negative cache block is the *entire*
+ * feature — leaving it out would leave the feature off.
+ */
+function buildNegativeCacheEntry(
+  ctx: ConfigContext,
+  target: NegativeTarget,
+  indentSpaces = 2,
+  genOpts: GenOpts = DEFAULT_GEN_OPTS,
+): string | null {
+  const r = resolveNegativeCache(ctx);
+  if (!r.enabled && !genOpts.verbose) return null;
+
+  const fields = buildNegativeCacheFields(r, genOpts.verbose);
+  const indent = " ".repeat(indentSpaces);
+  const inner = indent + "  ";
+
+  const bool = (v: boolean) => (target === "cpp" || target === "js" || target === "dart" ? String(v) : String(v));
+  const val = (f: NegativeField): string => {
+    if (typeof f.value === "boolean") return bool(f.value);
+    if (typeof f.value === "number") return String(f.value);
+    // Only `backoff` is a string, and every target spells the enum differently.
+    switch (target) {
+      case "js": return `'${f.value}'`;
+      case "cpp": return `"${f.value}"`;
+      case "swift": return `.${f.value}`;
+      case "dart": return `RetryBackoff.${f.value}`;
+      case "kotlin": return `RetryBackoff.${String(f.value).toUpperCase()}`;
+    }
+  };
+
+  if (target === "cpp") {
+    const rows = fields.map((f) => `${inner}"${f.key}": ${val(f)},`);
+    if (r.perStatusExample) rows.push(...renderNegativePerStatus("cpp", inner));
+    else if (rows.length) rows[rows.length - 1] = rows[rows.length - 1].replace(/,$/, "");
+    return `${indent}cfg.negative_cache_json = R"({\n${rows.join("\n")}\n${indent}})";`;
+  }
+
+  const sep = target === "swift" ? "" : ",";
+  const assign = target === "kotlin" ? " = " : ": ";
+  const rows = fields.map((f, i) => {
+    const last = i === fields.length - 1;
+    const tail = target === "swift" && last && !r.perStatusExample ? "" : sep;
+    return `${inner}${f.key}${assign}${val(f)}${tail}${f.comment ? `  // ${f.comment}` : ""}`;
+  });
+  if (r.perStatusExample) rows.push(...renderNegativePerStatus(target, inner));
+
+  switch (target) {
+    case "js":
+      return `${indent}negativeCache: {\n${rows.join("\n")}\n${indent}},`;
+    case "swift":
+      return `${indent}negativeCache: NegativeCacheConfig(\n${rows.join("\n")}\n${indent})`;
+    case "kotlin":
+      return `${indent}negativeCache = NegativeCacheConfig(\n${rows.join("\n")}\n${indent}),`;
+    case "dart":
+      return `${indent}negativeCache: NegativeCacheConfig(\n${rows.join("\n")}\n${indent}),`;
+  }
+}
+
+/**
+ * Per-item negative cache override. The only knob worth exposing per request
+ * is the escape hatch: `{ consult: false }` forces one request through an
+ * active suppression window, which is what a "try again" button sends.
+ * Everything else is a cache-level policy decision.
+ */
+function buildPerItemNegativeCacheEntry(
+  ctx: ConfigContext,
+  target: NegativeTarget,
+  indentSpaces = 2,
+): string | null {
+  if (!ctx.toggles.perItemNegativeCacheBypass) return null;
+  const indent = " ".repeat(indentSpaces);
+  switch (target) {
+    case "js":
+      return `${indent}negativeCache: { consult: false }, // force through an active suppression window`;
+    case "swift":
+      return `${indent}negativeCache: NegativeCacheConfig(consult: false)`;
+    case "kotlin":
+      return `${indent}negativeCache = NegativeCacheConfig(consult = false),`;
+    case "dart":
+      return `${indent}negativeCache: NegativeCacheConfig(consult: false),`;
+    case "cpp":
+      return `${indent}opts.negative_cache_json = R"({ "consult": false })";`;
+  }
+}
+
 /**
  * Render a two-lane `retry` config entry from prepared lane field lists.
  * Shared by the cache-level entry (`buildRetryEntry`) and the per-item
@@ -3550,6 +3801,9 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   const retryEntry = buildRetryEntry(ctx, "js", 2, opts);
   if (retryEntry) configLines.push(retryEntry);
 
+  const negEntry = buildNegativeCacheEntry(ctx, "js", 2, opts);
+  if (negEntry) configLines.push(negEntry);
+
   configLines.push(...buildIndexTuningEntry(ctx, "js", 2, opts));
 
   // proactiveSweep / idleCacheDecay are C++-core-only (background
@@ -4039,6 +4293,8 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
       opts.push(`    // Per-request retry - merges per-lane, per-field onto the cache-level policy:`);
       opts.push(swiftRetry + ",");
     }
+    const swiftNeg = buildPerItemNegativeCacheEntry(ctx, "swift", 4);
+    if (swiftNeg) opts.push(swiftNeg + ",");
     if (verbose) {
       // Append commented-out defaults for every field the user didn't set.
       if (!v.strategy) opts.push(hint(`strategy: .cacheFirst,            // default - inherits cache.defaultStrategy`));
@@ -4117,6 +4373,8 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
       opts.push(`    // Per-request retry - merges per-lane, per-field onto the cache-level policy:`);
       opts.push(ktRetry + ",");
     }
+    const ktNeg = buildPerItemNegativeCacheEntry(ctx, "kotlin", 4);
+    if (ktNeg) opts.push(ktNeg);
     if (verbose) {
       if (!v.strategy) opts.push(hint(`strategy = CacheStrategy.CACHE_FIRST,        // default - inherits cache.defaultStrategy`));
       if (v.ttl.kind === "unset") opts.push(hint(`ttl = null,                                  // default - inherit defaultTTL, then headers (0L = expire immediately)`));
@@ -4255,6 +4513,10 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     }
     // C ABI: no verbose flag - the retry JSON doc must stay valid JSON, so
     // untouched fields are described via hints below instead.
+    const cppNeg = buildPerItemNegativeCacheEntry(ctx, "cpp", 0);
+    if (cppNeg) {
+      lines.push(`// Per-request negative-cache override - forces one request through`, `// an active suppression window:`, cppNeg);
+    }
     const cppRetry = buildPerItemRetryEntry(ctx, "cpp", 0);
     if (cppRetry) {
       lines.push(`// Per-request retry override - same JSON schema as the cache-level policy:`, cppRetry);
@@ -4311,6 +4573,8 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
       opts.push(`  // Per-request retry - merges per-lane, per-field onto the cache-level policy:`);
       opts.push(dartRetry + ",");
     }
+    const dartNeg = buildPerItemNegativeCacheEntry(ctx, "dart", 2);
+    if (dartNeg) opts.push(dartNeg);
     if (verbose) {
       const dartHint = (line: string): string => `  // ${line}`;
       if (!v.strategy) opts.push(dartHint(`strategy: CacheStrategy.cacheFirst,        // default - inherits cache.defaultStrategy`));
@@ -4414,6 +4678,8 @@ ${opts.join("\n").replace(/^/gm, "  ")}
     // options nesting) applies to every line, not just the first.
     opts.push(...jsRetry.split("\n"));
   }
+  const jsNeg = buildPerItemNegativeCacheEntry(ctx, "js", 2);
+  if (jsNeg) opts.push(jsNeg);
   if (verbose) {
     const jsHint = (line: string): string => `  // ${line}`;
     if (!v.strategy) opts.push(jsHint(`strategy: "cache-first",            // default - inherits cache.defaultStrategy`));
@@ -4758,6 +5024,8 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     swiftLines.push(...buildIndexTuningEntry(ctx, "swift", 4, opts));
     const retryLine = buildRetryEntry(ctx, "swift", 4, opts);
     if (retryLine) swiftLines.push(retryLine + ",");
+    const negLine = buildNegativeCacheEntry(ctx, "swift", 4, opts);
+    if (negLine) swiftLines.push(negLine + ",");
     // Drop the trailing comma on the final entry for valid Swift (also when
     // the entry carries a `// comment` suffix after the comma).
     if (swiftLines.length > 0) {
@@ -4958,6 +5226,8 @@ player.play()`,
     ktLines.push(...buildIndexTuningEntry(ctx, "kotlin", 4, opts));
     const ktRetry = buildRetryEntry(ctx, "kotlin", 4, opts);
     if (ktRetry) ktLines.push(ktRetry + ",");
+    const ktNeg = buildNegativeCacheEntry(ctx, "kotlin", 4, opts);
+    if (ktNeg) ktLines.push(ktNeg);
     if (ktLines.length > 0) {
       ktLines[ktLines.length - 1] = ktLines[ktLines.length - 1].replace(/,$/, "");
     }
@@ -5119,6 +5389,8 @@ player.play()`,
   cppExtras.push(...buildIndexTuningEntry(ctx, "cpp", 0, opts));
   const cppRetry = buildRetryEntry(ctx, "cpp", 0, opts);
   if (cppRetry) cppExtras.push(cppRetry);
+  const cppNeg = buildNegativeCacheEntry(ctx, "cpp", 0, opts);
+  if (cppNeg) cppExtras.push(cppNeg);
   const cppCore: string[] = [
     `config.base_path = ${JSON.stringify(userBasePath ?? "/tmp/mediacache")};`,
   ];
@@ -5356,6 +5628,8 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       }
       const retryLine = buildRetryEntry(ctx, "js", indent.length, opts);
       if (retryLine) lines.push(retryLine);
+      const negLine = buildNegativeCacheEntry(ctx, "js", indent.length, opts);
+      if (negLine) lines.push(negLine);
       // Same shape on the JS core and the C++ core (native backends).
       lines.push(...buildIndexTuningEntry(ctx, "js", indent.length, opts));
       return lines;
@@ -5878,6 +6152,8 @@ function Player({ url }) {
     flutterLines.push(...buildIndexTuningEntry(ctx, "dart", 4, opts));
     const dartRetry = buildRetryEntry(ctx, "dart", 4, opts);
     if (dartRetry) flutterLines.push(dartRetry + ",");
+    const dartNeg = buildNegativeCacheEntry(ctx, "dart", 4, opts);
+    if (dartNeg) flutterLines.push(dartNeg);
     // path_provider is no longer part of this: naming a location is enough on
     // Android and iOS. Desktop still needs an absolute `basePath`, and that is
     // where the package belongs — in the app, not in this snippet.
@@ -6061,6 +6337,8 @@ await controller.initialize();
     }
     const ionicRetry = buildRetryEntry(ctx, "js", 2, opts);
     if (ionicRetry) ionicLines.push(ionicRetry);
+    const ionicNeg = buildNegativeCacheEntry(ctx, "js", 2, opts);
+    if (ionicNeg) ionicLines.push(ionicNeg);
     if (cacheResolverOn(ctx)) {
       ionicLines.push(
         `  // Signed URLs: requests pass a STABLE CACHE KEY as \`url\` - the resolver`,
@@ -6572,6 +6850,200 @@ function RetrySection({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Negative cache - remembering that a fetch failed, so a broken asset stops
+ * being re-requested. Unlike Retry, the whole section collapses to nothing
+ * until the master switch is on, because that is exactly how the core behaves.
+ */
+function NegativeCacheSection({
+  toggles,
+  numbers,
+  singleSelections,
+  onToggle,
+  onNumberChange,
+  onSelect,
+}: {
+  toggles: Record<string, boolean>;
+  numbers: Record<string, number>;
+  singleSelections: Record<string, string>;
+  onToggle: (id: string) => void;
+  onNumberChange: (id: string, v: number) => void;
+  onSelect: (sectionId: string, choiceId: string) => void;
+}) {
+  const d = NEGATIVE_CACHE_DEFAULTS;
+  const enabled = toggles.negativeCacheEnabled ?? d.enabled;
+  const consult = toggles.negativeCacheConsult ?? d.consult;
+  const remember = toggles.negativeCacheRemember ?? d.remember;
+  const honorHeaders = toggles.negativeCacheHonorServerHeaders ?? d.honorServerHeaders;
+  const transport = toggles.negativeCacheTransport ?? d.transport;
+  const perStatus = toggles.negativeCachePerStatusExample ?? false;
+  const backoff = singleSelections.negativeCacheBackoff ?? d.backoff;
+  const after = numbers.negativeCacheAfter ?? d.after;
+  const ttlSec = numbers.negativeCacheTtlSec ?? d.ttlSeconds;
+  const maxTtlSec = numbers.negativeCacheMaxTtlSec ?? d.maxTtlSeconds;
+
+  return (
+    <div className="cfg-section cfg-negative-cache">
+      <div className="cfg-section-header">
+        <span className="cfg-section-icon">{"\uD83D\uDEAB"}</span>
+        <div>
+          <h3 className="cfg-section-title">Negative Cache</h3>
+          <p className="cfg-section-desc">
+            Remembers that a fetch <em>failed</em>, so a permanently broken asset stops being re-requested on every
+            render. Composes with Retry in series rather than competing with it: retry decides how hard to try
+            <em> within</em> one request, this decides when the asset may be tried <em>again</em>. A suppressed request
+            never reaches the retry machinery, because no request is made.
+          </p>
+        </div>
+      </div>
+
+      <div className="cfg-toggle-inline" onClick={() => onToggle("negativeCacheEnabled")}>
+        <div className={`cfg-switch small${enabled ? " on" : ""}`}>
+          <div className="cfg-switch-thumb" />
+        </div>
+        <div>
+          <span><code>enabled</code> - remember failures</span>
+          <p className="cfg-toggle-desc">
+            Off by default, and deliberately so: suppression swallows errors, and in development you want to see them.
+            Switch it on for production traffic - <code>{"{ enabled: true }"}</code> is the whole opt-in, since every
+            other field already has a recommended default.
+          </p>
+        </div>
+      </div>
+
+      {enabled && (
+        <>
+          <div className="cfg-toggle-inline" onClick={() => onToggle("negativeCacheConsult")}>
+            <div className={`cfg-switch small${consult ? " on" : ""}`}>
+              <div className="cfg-switch-thumb" />
+            </div>
+            <div>
+              <span><code>consult</code> - actually suppress</span>
+              <p className="cfg-toggle-desc">
+                Turn this <strong>off</strong> for rollout mode: records and logs every failure, suppresses nothing. Watch
+                <code> suppressedRequests</code> climb for a day to see what <em>would</em> have been suppressed, then
+                turn it back on.
+              </p>
+            </div>
+          </div>
+
+          <div className="cfg-toggle-inline" onClick={() => onToggle("negativeCacheRemember")}>
+            <div className={`cfg-switch small${remember ? " on" : ""}`}>
+              <div className="cfg-switch-thumb" />
+            </div>
+            <div>
+              <span><code>remember</code> - write new records</span>
+              <p className="cfg-toggle-desc">Off with <code>consult</code> on drains the existing records without adding any.</p>
+            </div>
+          </div>
+
+          <div className="cfg-toggle-inline" onClick={() => onToggle("negativeCacheHonorServerHeaders")}>
+            <div className={`cfg-switch small${honorHeaders ? " on" : ""}`}>
+              <div className="cfg-switch-thumb" />
+            </div>
+            <div>
+              <span><code>honorServerHeaders</code> - the origin gets the last word</span>
+              <p className="cfg-toggle-desc">
+                <code>Retry-After</code> / <code>Cache-Control</code> on the <em>error</em> response beats the policy below.
+                RFC 9111 already makes 404 and 410 cacheable, so an origin with an opinion about its own errors should win.
+                <code> no-store</code> on an error means &ldquo;do not remember this&rdquo;.
+              </p>
+            </div>
+          </div>
+
+          <div className="cfg-toggle-inline" onClick={() => onToggle("negativeCacheTransport")}>
+            <div className={`cfg-switch small${transport ? " on" : ""}`}>
+              <div className="cfg-switch-thumb" />
+            </div>
+            <div>
+              <span><code>transport</code> - remember offline / DNS failures too</span>
+              <p className="cfg-toggle-desc">
+                Off by default, and the default worth keeping: a transport failure describes <em>your network</em>, not the
+                asset, so remembering one lets a train tunnel poison the cache for every asset you touched underground.
+              </p>
+            </div>
+          </div>
+
+          <p className="cfg-text-helper" style={{ marginTop: 12 }}>
+            <strong>Window overrides.</strong> Leave these at <code>0</code> to keep the recommended <em>per-status</em>
+            policy, which is what you want: 410 is remembered for 6 h on the first failure, 404 for 5 min, a 5xx only
+            after three failures and then for 30 s, and 401/403 never (they are about the caller, and re-authenticating
+            would otherwise stay broken). A non-zero value here overrides <strong>every</strong> status at once.
+          </p>
+          <div className="cfg-numbers-grid">
+            <NumberStepper
+              opt={{ id: "negativeCacheAfter", label: "after - failures before suppressing (0 = per status)", icon: "#", value: d.after, min: 0, max: 10, step: 1 }}
+              value={after}
+              onChange={(v) => onNumberChange("negativeCacheAfter", v)}
+            />
+            <NumberStepper
+              opt={{ id: "negativeCacheTtlSec", label: "ttlSeconds - base window (0 = per status)", icon: "\u23F1\uFE0F", value: d.ttlSeconds, min: 0, max: 86_400, step: 30, unit: "s" }}
+              value={ttlSec}
+              onChange={(v) => onNumberChange("negativeCacheTtlSec", v)}
+            />
+            <NumberStepper
+              opt={{ id: "negativeCacheMaxTtlSec", label: "maxTtlSeconds - window ceiling (0 = per status)", icon: "\uD83C\uDF21\uFE0F", value: d.maxTtlSeconds, min: 0, max: 604_800, step: 300, unit: "s" }}
+              value={maxTtlSec}
+              onChange={(v) => onNumberChange("negativeCacheMaxTtlSec", v)}
+            />
+          </div>
+
+          <p className="cfg-text-helper" style={{ marginTop: 8 }}>
+            Windows escalate: each consecutive failure grows the window along this curve, up to the ceiling. A dead URL
+            gets retried at 5 min, 10, 20, 40, then hourly forever - rather than every 5 minutes for eternity.
+          </p>
+          <div className="cfg-pills">
+            {RETRY_BACKOFF_CHOICES.map((c) => (
+              <button
+                key={c.id}
+                className={`cfg-pill${backoff === c.id ? " selected" : ""}`}
+                onClick={() => onSelect("negativeCacheBackoff", c.id)}
+                title={c.description}
+              >
+                {c.icon && <span className="cfg-pill-icon">{c.icon}</span>}
+                <span>{c.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="cfg-numbers-grid" style={{ marginTop: 12 }}>
+            <NumberStepper
+              opt={{ id: "negativeCacheMaxEntries", label: "maxEntries - ceiling on records", icon: "\uD83D\uDCE6", value: d.maxEntries, min: 0, max: 20_000, step: 256 }}
+              value={numbers.negativeCacheMaxEntries ?? d.maxEntries}
+              onChange={(v) => onNumberChange("negativeCacheMaxEntries", v)}
+            />
+            <NumberStepper
+              opt={{ id: "negativeCacheRetainSec", label: "retainAfterExpirySeconds", icon: "\uD83D\uDDC4\uFE0F", value: d.retainAfterExpirySeconds, min: 0, max: 604_800, step: 300, unit: "s" }}
+              value={numbers.negativeCacheRetainSec ?? d.retainAfterExpirySeconds}
+              onChange={(v) => onNumberChange("negativeCacheRetainSec", v)}
+            />
+          </div>
+          <p className="cfg-text-helper">
+            <code>maxEntries</code> bounds an app that walks thousands of dead URLs (2048 records is roughly 400 KB of
+            index, least-recent evicted first). <code>retainAfterExpirySeconds</code> is why a record outlives its own
+            window: dropping it also drops the failure count, which resets the escalation and hands a chronically dead
+            asset its full request budget back.
+          </p>
+
+          <div className="cfg-toggle-inline" onClick={() => onToggle("negativeCachePerStatusExample")}>
+            <div className={`cfg-switch small${perStatus ? " on" : ""}`}>
+              <div className="cfg-switch-thumb" />
+            </div>
+            <div>
+              <span><code>perStatusCode</code> - include an example map</span>
+              <p className="cfg-toggle-desc">
+                Per-status overrides: each code takes <code>{"{ remember?, after?, ttlSeconds?, maxTtlSeconds? }"}</code>.
+                Same key space as the retry map, different question - that one asks &ldquo;is this worth re-attempting
+                now&rdquo;, this one asks &ldquo;how long is it remembered&rdquo;.
+              </p>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -7550,6 +8022,7 @@ export function buildDefaultSingleSelections(): Record<string, string> {
   defaults.storageAndroid = "rnfs";
   defaults.httpBackoff = HTTP_RETRY_DEFAULTS.backoff;
   defaults.transportBackoff = TRANSPORT_RETRY_DEFAULTS.backoff;
+  defaults.negativeCacheBackoff = NEGATIVE_CACHE_DEFAULTS.backoff;
   defaults.indexPersistenceMode = INDEX_TUNING_DEFAULTS.mode;
   defaults.logLevel = DEFAULT_LOG_LEVEL;
   // Video shape sub-options (visible when the toggle is on). Chunk eviction is
@@ -7574,6 +8047,15 @@ export function buildDefaultToggles(): Record<string, boolean> {
   t.perItemHttpPerStatusExample = false;
   t.perItemTransportRetryEnabled = TRANSPORT_RETRY_DEFAULTS.enabled;
   t.perItemTransportWaitForReconnect = TRANSPORT_RETRY_DEFAULTS.waitForReconnect;
+  // Negative cache. Off, like the core - suppression swallows errors, and in
+  // development you want to see them.
+  t.negativeCacheEnabled = NEGATIVE_CACHE_DEFAULTS.enabled;
+  t.negativeCacheConsult = NEGATIVE_CACHE_DEFAULTS.consult;
+  t.negativeCacheRemember = NEGATIVE_CACHE_DEFAULTS.remember;
+  t.negativeCacheHonorServerHeaders = NEGATIVE_CACHE_DEFAULTS.honorServerHeaders;
+  t.negativeCacheTransport = NEGATIVE_CACHE_DEFAULTS.transport;
+  t.negativeCachePerStatusExample = false;
+  t.perItemNegativeCacheBypass = false;
   t.ignoreServerHeaders = false;
   t.includeQueryString = true;
   // TTL: not specified at either tier, which is the runtime default — the
@@ -7659,6 +8141,13 @@ export function buildDefaultNumbers(): Record<string, number> {
   n.transportBackoffDelayMs = TRANSPORT_RETRY_DEFAULTS.backoffDelayMs;
   n.transportMaxBackoffDelayMs = TRANSPORT_RETRY_DEFAULTS.maxBackoffDelayMs;
   n.transportBackoffJitter = TRANSPORT_RETRY_DEFAULTS.backoffJitter;
+  // 0 on the three window fields means "leave the recommended per-status
+  // policy alone" - see NEGATIVE_CACHE_DEFAULTS.
+  n.negativeCacheAfter = NEGATIVE_CACHE_DEFAULTS.after;
+  n.negativeCacheTtlSec = NEGATIVE_CACHE_DEFAULTS.ttlSeconds;
+  n.negativeCacheMaxTtlSec = NEGATIVE_CACHE_DEFAULTS.maxTtlSeconds;
+  n.negativeCacheMaxEntries = NEGATIVE_CACHE_DEFAULTS.maxEntries;
+  n.negativeCacheRetainSec = NEGATIVE_CACHE_DEFAULTS.retainAfterExpirySeconds;
   n.indexDebounceMs = INDEX_TUNING_DEFAULTS.debounceMs;
   n.indexMaxDelayMs = INDEX_TUNING_DEFAULTS.maxDelayMs;
   n.indexMaxBatch = INDEX_TUNING_DEFAULTS.maxBatch;
@@ -7916,6 +8405,7 @@ export function ConfiguratorPage() {
           perItemTtl: "(ttl[: =])",
           perItemTtlUnset: "(ttl[: =])",
           perItemPinned: "(pinned[: =])",
+          perItemNegativeCacheBypass: "(negativeCache|negative_cache_json)",
           perItemPrefetch: "(prefetch|mc_prefetch)",
           perItemIgnoreHeaders: "(ignoreServerHeaders|ignore_server_headers)",
           perItemIncludeQueryString: "(includeQueryString|include_query_string)",
@@ -8040,6 +8530,18 @@ export function ConfiguratorPage() {
         transportBackoffDelayMs: "(backoffDelayMs)",
         transportMaxBackoffDelayMs: "(maxBackoffDelayMs)",
         transportBackoffJitter: "(backoffJitter)",
+        negativeCacheEnabled: "(negativeCache|negative_cache_json)",
+        negativeCacheConsult: "(consult)",
+        negativeCacheRemember: "(remember[: =])",
+        negativeCacheHonorServerHeaders: "(honorServerHeaders)",
+        negativeCacheTransport: "^\\s*\\\"?transport\\\"?[: =]",
+        negativeCacheBackoff: "(backoff[: =\"])",
+        negativeCacheAfter: "^\\s*\\\"?after\\\"?[: =]",
+        negativeCacheTtlSec: "(ttlSeconds)",
+        negativeCacheMaxTtlSec: "(maxTtlSeconds)",
+        negativeCacheMaxEntries: "(maxEntries)",
+        negativeCacheRetainSec: "(retainAfterExpirySeconds)",
+        negativeCachePerStatusExample: "(perStatusCode)",
         serviceWorker: "(registerMediaCacheSW|setupWebServiceWorker|serviceWorker)",
       };
       return { panel: "init", linePattern: initPatterns[fieldId] };
@@ -9200,6 +9702,16 @@ export function ConfiguratorPage() {
             onSelect={handleSingleSelect}
           />
 
+          {/* Negative cache - the other half of the failure story */}
+          <NegativeCacheSection
+            toggles={toggles}
+            numbers={numbers}
+            singleSelections={singleSelections}
+            onToggle={handleToggle}
+            onNumberChange={handleNumberChange}
+            onSelect={handleSingleSelect}
+          />
+
           {/* Index persistence & coherence - same knobs on both cores */}
           <IndexTuningSection
             ctx={ctx}
@@ -9373,6 +9885,18 @@ export function ConfiguratorPage() {
                 <code>ttl: 0</code> overrides an inherited <code>defaultTTL</code> and any <code>Cache-Control</code> - this entry is stale the moment it lands.
               </div>
             )}
+            <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemNegativeCacheBypass")}>
+              <div className={`cfg-switch small${toggles.perItemNegativeCacheBypass ? " on" : ""}`}>
+                <div className="cfg-switch-thumb" />
+              </div>
+              <div>
+                <span>Force through an active suppression window</span>
+                <p className="cfg-toggle-desc">
+                  Emits <code>{"negativeCache: { consult: false }"}</code> - the escape hatch a &ldquo;try again&rdquo;
+                  button sends. Only meaningful with the Negative Cache section switched on above.
+                </p>
+              </div>
+            </div>
             <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemPinned")}>
               <div className={`cfg-switch small${toggles.perItemPinned ? " on" : ""}`}>
                 <div className="cfg-switch-thumb" />
