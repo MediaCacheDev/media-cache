@@ -96,12 +96,13 @@ html.docs-doc-id-configurator .footer {
   --text-secondary: var(--ifm-color-emphasis-700);
   --border: var(--ifm-color-emphasis-300);
 
-  /* Two border weights, not one. `--border` is the decorative hairline that
-     bounds cards and tables, and carries no information; anything you can
-     click or type into uses `--mc-control-edge` instead (defined in
-     custom.css), because a control's boundary is the only thing saying where
-     the control is and WCAG asks 3:1 of it - which the decorative line, at
-     2.2:1 on the dark surface, does not clear. `npm run check:contrast`. */
+  /* `--border` is the faint hairline every surface in this panel rests on -
+     cards, pills, fields and the number stepper alike - and `--accent` is what
+     hover and focus paint over it, the way the navbar search box goes from a
+     quiet tint to a gold ring. Deliberately not `--mc-control-edge` (see
+     custom.css), which is the stronger edge the rest of the site gives its
+     controls to clear the 3:1 of WCAG 1.4.11: here the rest state stays quiet
+     and the gold focus ring does the work of saying which field is live. */
   --accent: var(--ifm-color-primary);
   --accent-hover: var(--ifm-color-primary-dark);
   --accent-subtle: var(--ifm-color-primary-contrast-background);
@@ -891,12 +892,6 @@ html.docs-doc-id-configurator .footer {
   resize: vertical;
 }
 
-.cfg-text-field:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-subtle);
-}
-
 .cfg-text-field.mono {
   font-family: var(--font-mono);
   font-size: 12px;
@@ -954,22 +949,19 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-stepper-btn {
+  position: relative;
   width: 28px;
   height: 28px;
   border-radius: var(--otoe-radius);
-  border: var(--otoe-hairline) solid var(--mc-control-edge);
+  /* The same faint line as the pills and the fields it sits between — the
+     stepper used to be the one control here wearing a darker edge. */
+  border: 1.5px solid var(--border);
   background: var(--bg);
+  /* The drawn bars pick this up via currentColor. */
   color: var(--text);
-  font-size: 16px;
-  font-weight: 600;
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   transition: all 0.15s;
-  font-family: inherit;
   padding: 0;
-  line-height: 1;
 }
 
 .cfg-stepper-btn:hover {
@@ -978,10 +970,48 @@ html.docs-doc-id-configurator .footer {
   background: var(--accent-subtle);
 }
 
+.cfg-stepper-btn:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-subtle);
+}
+
+/* The bars are drawn, not typed. The theme's serif (Cormorant Garamond) draws
+   its hyphen on a calligraphic slant, which reads as a rendering fault in a
+   stepper — and no glyph choice is safe here, since a fallback face would
+   slant it again. Boxes are horizontal in every font, and let minus and plus
+   share one bar length and one optical centre. */
+.cfg-stepper-btn.minus::before,
+.cfg-stepper-btn.plus::before,
+.cfg-stepper-btn.plus::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  background: currentColor;
+  border-radius: 1px;
+}
+
+.cfg-stepper-btn.minus::before,
+.cfg-stepper-btn.plus::before {
+  width: 10px;
+  height: 2px;
+  transform: translate(-50%, -50%);
+}
+
+.cfg-stepper-btn.plus::after {
+  width: 2px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+}
+
 .cfg-number-input {
   width: 72px;
   text-align: center;
-  border: var(--otoe-hairline) solid var(--mc-control-edge);
+  /* Same faint line as .cfg-text-field, so every field in the configurator
+     rests quietly and only the focused one carries the gold. */
+  border: 1.5px solid var(--border);
   border-radius: var(--otoe-radius);
   padding: 4px 6px;
   font-family: var(--font-mono);
@@ -989,12 +1019,23 @@ html.docs-doc-id-configurator .footer {
   background: var(--bg);
   color: var(--text);
   -moz-appearance: textfield;
+  appearance: textfield;
 }
 
 .cfg-number-input::-webkit-inner-spin-button,
 .cfg-number-input::-webkit-outer-spin-button {
   -webkit-appearance: none;
   margin: 0;
+}
+
+/* One ring for every field in the configurator, declared once so the text and
+   number inputs cannot drift apart again. Without it the number input fell
+   back to Infima's blue, the one colour this theme never uses. */
+.cfg-text-field:focus,
+.cfg-number-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-subtle);
 }
 
 .cfg-number-unit {
@@ -1339,18 +1380,20 @@ html.docs-doc-id-configurator .footer {
   height: 14px;
   background: var(--mc-control-edge);
   position: absolute;
-  top: 3px;
+  /* Centred, rather than inset by a hand-computed `top`. A single `top: 3px`
+     fitted the full-size track (16px of room for a 14px thumb) but sat the
+     small one 1px low, since that has 16px of room for a 12px thumb. Centring
+     is exact at any size, leaving only the travel to tune. */
+  top: 50%;
   left: 3px;
+  transform: translateY(-50%);
   transition: transform var(--otoe-motion-fast) var(--otoe-ease),
     background var(--otoe-motion-fast) var(--otoe-ease);
 }
 
 .cfg-switch.on .cfg-switch-thumb {
   background: var(--otoe-bg);
-}
-
-.cfg-switch.on .cfg-switch-thumb {
-  transform: translateX(16px);
+  transform: translate(16px, -50%);
 }
 
 .cfg-switch.small {
@@ -1361,8 +1404,6 @@ html.docs-doc-id-configurator .footer {
 .cfg-switch.small .cfg-switch-thumb {
   width: 12px;
   height: 12px;
-  top: 3px;
-  left: 3px;
 }
 
 /* 12, not the 14 it was: the track gained a 1px border on each side, so the
@@ -1370,7 +1411,7 @@ html.docs-doc-id-configurator .footer {
    come out at the same 16px it always was, because its thumb shrank by 2 at
    the same time. */
 .cfg-switch.small.on .cfg-switch-thumb {
-  transform: translateX(12px);
+  transform: translate(12px, -50%);
 }
 
 .cfg-toggle-children {
@@ -1465,6 +1506,13 @@ html.docs-doc-id-configurator .footer {
   border-color: var(--accent);
 }
 
+/* The sunk ground, which is what `--ifm-pre-background` gives every code block
+   in the docs — and, more to the point, the ground that `npm run check:contrast`
+   measures each syntax colour against. Highlighting these panels with the docs'
+   token colours over the *surface* would put those measurements out of date,
+   dark mode especially, where the surface is the lighter of the two. The header
+   above stays on the surface, so the panel reads as a titled block the same way
+   Docusaurus' own do. */
 .cfg-code-block pre {
   margin: 0;
   padding: 10px 12px;
@@ -1473,6 +1521,8 @@ html.docs-doc-id-configurator .footer {
   line-height: 1.55;
   max-height: 300px;
   overflow-y: auto;
+  background: var(--ifm-pre-background);
+  border-radius: 0;
 }
 
 .cfg-code-block code {

@@ -1,3 +1,5 @@
+import { usePrismTheme } from "@docusaurus/theme-common";
+import { Highlight } from "prism-react-renderer";
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import type { IconType } from "react-icons";
 import {
@@ -29,7 +31,12 @@ interface Choice {
   isDefault?: boolean;
   packages?: string[];
   importLine?: string;
-  configEntry?: string;
+  /**
+   * The line this choice contributes to the config object. A function when the
+   * line has to read another control — the Node adapter's `directory` is the
+   * Base path field, and hardcoding it there would drop what the user typed.
+   */
+  configEntry?: string | ((ctx: ConfigContext) => string);
   interfaceCode?: string;
   setupCode?: string;
   nativeCode?: string;
@@ -139,6 +146,20 @@ function isWebOnly(ctx: ConfigContext): boolean {
   if (p === "flutter") return false;
   if (isHybrid(ctx) && ctx.targetPlatforms.length === 1 && ctx.targetPlatforms[0] === "web") return true;
   return false;
+}
+
+/**
+ * Whether the stack has anywhere to put a cache root. The JS core has no
+ * `basePath` option — it never touches a filesystem itself, so the directory
+ * is the storage adapter's business — which leaves the field meaningless on a
+ * web-only build. The exception is Node, where it becomes the required
+ * `directory` of `FilesystemStorageAdapter`.
+ *
+ * Shared by the input's `showWhen` and by codegen, so a value left behind by a
+ * previous platform can never leak into a snippet that has no field for it.
+ */
+function basePathApplies(ctx: ConfigContext): boolean {
+  return !isWebOnly(ctx) || ctx.singleSelections.storage === "node-fs";
 }
 
 const WEB_FRAMEWORKS = ["react", "vue", "angular", "svelte", "solid", "preact", "vanilla"];
@@ -296,7 +317,20 @@ const JS_FEATURES: FeatureSection[] = [
       { id: "rnfs", label: "RNFS", icon: "\uD83D\uDCC1", showWhen: (ctx) => ctx.platform === "react-native", packages: ["react-native-fs"], importLine: 'import { RNFSStorageAdapter } from "media-cache/react-native";\nimport RNFS from "react-native-fs";', configEntry: "storage: new RNFSStorageAdapter({ fs: RNFS })", description: "react-native-fs - native download-to-storage (downloadFile streams to disk, zero bridge crossing), src is a file:// path" },
       { id: "expo-fs", label: "Expo FS", icon: "\uD83D\uDCC1", showWhen: (ctx) => ctx.platform === "react-native", packages: ["expo-file-system"], importLine: 'import { ExpoStorageAdapter } from "media-cache/react-native";\nimport * as FileSystem from "expo-file-system";', configEntry: "storage: new ExpoStorageAdapter({ fs: FileSystem })", description: "expo-file-system - for Expo apps; native download-to-storage via downloadAsync (zero bridge crossing), file:// src" },
       { id: "blob-util", label: "Blob Util", icon: "\uD83D\uDCC1", showWhen: (ctx) => ctx.platform === "react-native", packages: ["react-native-blob-util"], importLine: 'import { BlobUtilStorageAdapter } from "media-cache/react-native";\nimport ReactNativeBlobUtil from "react-native-blob-util";', configEntry: "storage: new BlobUtilStorageAdapter({ blobUtil: ReactNativeBlobUtil })", description: "react-native-blob-util - native download-to-storage with byte progress + abort (zero bridge crossing), file:// src" },
-      { id: "node-fs", label: "Node FS", icon: "\uD83D\uDCC2", showWhen: (ctx) => ctx.platform === "vanilla", importLine: 'import { FileSystemStorageAdapter } from "media-cache/node";', configEntry: 'storage: new FileSystemStorageAdapter({ directory: "/tmp/cache" })', description: "Node.js filesystem - for SSR / CLI / server-side caching" },
+      {
+        id: "node-fs", label: "Node FS", icon: "\uD83D\uDCC2",
+        showWhen: (ctx) => ctx.platform === "vanilla",
+        importLine: 'import { FilesystemStorageAdapter } from "media-cache/node";',
+        // `directory` is required and has no default — the adapter refuses to
+        // pick one because every candidate is wrong for somebody. So this is
+        // where the Base path field lands on Node: the JS core itself has no
+        // path option at all.
+        configEntry: (ctx) =>
+          `storage: new FilesystemStorageAdapter({ directory: ${JSON.stringify(
+            getText(ctx, "basePath") ?? "/var/cache/mediacache",
+          )} })`,
+        description: "Node.js filesystem - for SSR / CLI / server-side caching",
+      },
       {
         id: "custom-storage", label: "Custom", icon: "\uD83D\uDD27", configEntry: "storage: new MyStorageAdapter()",
         description: "Implement your own StorageAdapter interface",
@@ -2215,17 +2249,26 @@ const SIGNED_KEY_EXAMPLE = "user-avatars/alice";
 
 // ─── Cache-level text inputs ────────────────────────────────────────────────
 
+// `name` and `basePath` are the two halves of "where does this cache live",
+// and they are not interchangeable: `name` is a single directory segment
+// resolved under `location`, `basePath` is an absolute path that replaces the
+// pair. Every native surface takes all three (`location` + `name`, with
+// `basePath` as the escape hatch); the JS core takes neither path field —
+// there, the directory belongs to the filesystem StorageAdapter and `name`
+// only namespaces index keys.
 const CACHE_TEXT_OPTIONS: TextOption[] = [
   {
     id: "name", label: "Cache name", icon: "\uD83C\uDFF7\uFE0F",
-    placeholder: "media",
-    helper: "Namespace for index keys when sharing a storage backend across multiple caches.",
+    placeholder: "mediacache",
+    helper: "Directory name under the storage location on native. On the JS core it namespaces index keys instead; in C++ it names the instance in logs.",
   },
   {
-    id: "basePath", label: "Base path / sub-directory", icon: "\uD83D\uDCC1",
-    placeholder: "mediacache",
+    id: "basePath", label: "Base path (absolute)", icon: "\uD83D\uDCC1",
+    placeholder: "/var/cache/mediacache",
     monospace: true,
-    helper: "Sub-folder under the chosen storage location (or absolute path on desktop / Node).",
+    helper: "Absolute path, overriding location + name. Required on desktop C++; on Node it is the storage adapter's directory.",
+    // Hidden on web-only stacks, where there is no such option to emit.
+    showWhen: basePathApplies,
   },
 ];
 
@@ -3326,8 +3369,12 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
           configLines.push(`  ${buildDecayConfigEntry(ctx)}, // default`);
         }
       } else if (choice.configEntry && !skipForMinimal) {
+        const entry =
+          typeof choice.configEntry === "function"
+            ? choice.configEntry(ctx)
+            : choice.configEntry;
         configLines.push(
-          `  ${choice.configEntry},${opts.verbose && isDefault ? " // default" : ""}`,
+          `  ${entry},${opts.verbose && isDefault ? " // default" : ""}`,
         );
       } else if (!choice.configEntry && opts.verbose) {
         // Surface defaults that have no `configEntry` (e.g. fetch / "off"
@@ -3388,10 +3435,11 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
     // StorageAdapter and need to namespace their keys. Default: omitted.
     configLines.unshift(`  // name: undefined, // default - only required when sharing a StorageAdapter across instances`);
   }
-  const basePath = getText(ctx, "basePath");
-  if (basePath) {
-    configLines.push(`  basePath: ${JSON.stringify(basePath)},`);
-  }
+  // No `basePath` line at all: unlike every native surface, `MediaCacheConfig`
+  // has no path field, because the JS core never touches a filesystem itself —
+  // the directory is the storage adapter's business, so on Node the Base path
+  // field flows into `FilesystemStorageAdapter({ directory })` instead. The
+  // input is hidden (see `basePathApplies`) wherever that has nowhere to go.
 
   const layout = ctx.singleSelections.layout ?? "mirror";
   emitOpt(configLines, opts, layout, "mirror", `  layout: "${layout}",`);
@@ -4561,18 +4609,23 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     // `location` + `name`, not a hand-assembled path: MediaCacheKit resolves
     // the directory and marks the persistent locations excluded from backup,
     // which a caller building a URL themselves would have to remember to do.
-    if (!mobileLocationAtDefault) {
-      swiftLines.push(`    location: .${mobileLocation},`);
-    } else if (opts.verbose) {
-      swiftLines.push(`    location: .cache, // default - Library/Caches, reclaimable by the OS`);
-    }
-    // The sub-directory field, falling back to the cache name: on the native
-    // SDKs `name` *is* the directory, so the two collapse into one argument.
-    const swiftDirName = userBasePath ?? cacheName;
-    if (swiftDirName) {
-      swiftLines.push(`    name: ${JSON.stringify(swiftDirName)},`);
-    } else if (opts.verbose) {
-      swiftLines.push(`    name: "MediaCache", // default - directory name under the location`);
+    //
+    // An absolute `basePath` replaces that pair rather than joining it, so the
+    // two branches are exclusive — emitting `name` beside a `basePath` would
+    // show an argument the initialiser then ignores.
+    if (userBasePath) {
+      swiftLines.push(`    basePath: ${JSON.stringify(userBasePath)}, // absolute - overrides location + name`);
+    } else {
+      if (!mobileLocationAtDefault) {
+        swiftLines.push(`    location: .${mobileLocation},`);
+      } else if (opts.verbose) {
+        swiftLines.push(`    location: .cache, // default - Library/Caches, reclaimable by the OS`);
+      }
+      if (cacheName) {
+        swiftLines.push(`    name: ${JSON.stringify(cacheName)},`);
+      } else if (opts.verbose) {
+        swiftLines.push(`    name: "MediaCache", // default - directory name under the location`);
+      }
     }
     if (customNativeStorage) {
       swiftLines.push(`    storageAdapterType: "my-store", // registered via registerStorageAdapterFactory() in your app's C++`);
@@ -4767,8 +4820,14 @@ player.play()`,
       documents: "CacheLocation.DOCUMENTS",
     };
     const ktLocationExpr = ktLocation[mobileLocation] ?? "CacheLocation.CACHE";
-    const ktDirName = userBasePath ?? cacheName ?? "mediacache";
-    ktLines.push(`    basePath = CacheLocation.resolveBasePath(context, ${ktLocationExpr}, ${JSON.stringify(ktDirName)}),${mobileLocationAtDefault && opts.verbose ? " // default location - context.cacheDir" : ""}`);
+    // `CacheConfig.basePath` is a required absolute path either way. Given one
+    // outright we pass it through; otherwise `resolveBasePath` builds it from
+    // the location and the cache name.
+    if (userBasePath) {
+      ktLines.push(`    basePath = ${JSON.stringify(userBasePath)}, // absolute - resolveBasePath not needed`);
+    } else {
+      ktLines.push(`    basePath = CacheLocation.resolveBasePath(context, ${ktLocationExpr}, ${JSON.stringify(cacheName ?? "mediacache")}),${mobileLocationAtDefault && opts.verbose ? " // default location - context.cacheDir" : ""}`);
+    }
     if (customNativeStorage) {
       ktLines.push(`    storageAdapterType = "my-store", // registered via registerStorageAdapterFactory() in your app's C++`);
     } else if (opts.verbose) {
@@ -5195,12 +5254,24 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     // backend has no native side for trace records to be held back from.
     const sharedExtras = (indent: string, native: boolean): string[] => {
       const lines: string[] = [];
-      if (cacheName) {
+      // `name` means different things either side of the bridge, so it is
+      // emitted differently: on the native backend it is a required field —
+      // both the directory under `location` and the instance's id in native
+      // logs — while the JS core only uses it to namespace index keys, and so
+      // only needs it when several caches share one storage adapter.
+      if (native) {
+        lines.push(`${indent}name: ${JSON.stringify(cacheName ?? "mediacache")},`);
+      } else if (cacheName) {
         lines.push(`${indent}name: ${JSON.stringify(cacheName)},`);
       } else if (opts.verbose) {
         lines.push(`${indent}// name: undefined, // default - only needed when several caches share storage`);
       }
-      if (userBasePath) lines.push(`${indent}basePath: ${JSON.stringify(userBasePath)},`);
+      // Only the native backend has a path: `createJSBackend` takes the JS
+      // core's own config, where the cache root belongs to the storage adapter
+      // and `basePath` is not an option at all.
+      if (userBasePath && native) {
+        lines.push(`${indent}basePath: ${JSON.stringify(userBasePath)}, // absolute - overrides location + name for the directory`);
+      }
       if (layout !== "mirror") {
         lines.push(`${indent}layout: "${layout}",`);
       } else if (opts.verbose) {
@@ -5446,7 +5517,9 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     }
 
     function nativeBackendBlock(platform: string): string {
-      const inner = [`      name: "media",`, ...coreInner("      "), ...nativeOnly("      "), ...sharedExtras("      ", true)];
+      // `name` comes from sharedExtras, which emits it unconditionally for
+      // native backends — hardcoding it here too produced a duplicate key.
+      const inner = [...coreInner("      "), ...nativeOnly("      "), ...sharedExtras("      ", true)];
       return `    ${platform}: () => createNativeBackend({\n${inner.join("\n")}\n    }),`;
     }
 
@@ -5652,18 +5725,23 @@ function Player({ url }) {
     // the same platform SDK React Native and Capacitor use. No path_provider
     // and no hand-built path — which also means the persistent locations get
     // their backup exclusion, which a hand-built path would not.
-    if (!mobileLocationAtDefault) {
-      flutterLines.push(`    location: CacheLocation.${mobileLocation},`);
-    } else if (opts.verbose) {
-      flutterLines.push(`    location: CacheLocation.cache, // default - reclaimable by the OS`);
-    }
-    // The sub-directory field, falling back to the cache name: on the native
-    // SDKs `name` *is* the directory, so the two collapse into one argument.
-    const dartDirName = userBasePath ?? cacheName;
-    if (dartDirName) {
-      flutterLines.push(`    name: ${JSON.stringify(dartDirName)},`);
-    } else if (opts.verbose) {
-      flutterLines.push(`    name: 'mediacache', // default - directory name under the location`);
+    //
+    // As on Swift, an absolute `basePath` replaces the pair rather than
+    // joining it — `CacheConfig` documents `name` as ignored when `basePath`
+    // is set — so the two branches are exclusive.
+    if (userBasePath) {
+      flutterLines.push(`    basePath: ${JSON.stringify(userBasePath)}, // absolute - overrides location + name`);
+    } else {
+      if (!mobileLocationAtDefault) {
+        flutterLines.push(`    location: CacheLocation.${mobileLocation},`);
+      } else if (opts.verbose) {
+        flutterLines.push(`    location: CacheLocation.cache, // default - reclaimable by the OS`);
+      }
+      if (cacheName) {
+        flutterLines.push(`    name: ${JSON.stringify(cacheName)},`);
+      } else if (opts.verbose) {
+        flutterLines.push(`    name: 'mediacache', // default - directory name under the location`);
+      }
     }
     if (customNativeStorage) {
       flutterLines.push(`    storageAdapterType: 'my-store', // registered via registerStorageAdapterFactory() in your app's C++`);
@@ -5844,7 +5922,9 @@ await controller.initialize();
   if (p === "ionic") {
     const ionVnum = resolveVideoNumbers(ctx);
     const cacheName = getText(ctx, "name");
-    const userBasePath = getText(ctx, "basePath");
+    // Web-only Ionic builds hide the input, so honour that here too rather
+    // than emitting a native-only field from a value the user can't see.
+    const userBasePath = basePathApplies(ctx) ? getText(ctx, "basePath") : undefined;
     const layout = ctx.singleSelections.layout ?? "mirror";
     const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
     const cacheTtl = resolveCacheTtl(ctx);
@@ -6174,13 +6254,14 @@ function NumberStepper({
         {opt.label}
       </label>
       <div className="cfg-number-control">
+        {/* The bar and cross are drawn in CSS (see .cfg-stepper-btn), so the
+            label has to come from aria rather than the button's text. */}
         <button
-          className="cfg-stepper-btn"
+          className="cfg-stepper-btn minus"
+          aria-label={`Decrease ${opt.label}`}
           disabled={disabled}
           onClick={() => onChange(Math.max(opt.min, +(value - opt.step).toFixed(2)))}
-        >
-          -
-        </button>
+        />
         <input
           type="number"
           className="cfg-number-input"
@@ -6196,12 +6277,11 @@ function NumberStepper({
         />
         <span className="cfg-number-unit">{opt.unit}</span>
         <button
-          className="cfg-stepper-btn"
+          className="cfg-stepper-btn plus"
+          aria-label={`Increase ${opt.label}`}
           disabled={disabled}
           onClick={() => onChange(Math.min(opt.max, +(value + opt.step).toFixed(2)))}
-        >
-          +
-        </button>
+        />
       </div>
     </div>
   );
@@ -7042,6 +7122,44 @@ function StickyHeader({
  */
 type CodePanelKey = "install" | "init" | "usage" | "perItem" | "sw";
 
+/**
+ * Prism's name for the language of each panel, per platform. Highlighting is
+ * only as good as this: hand Prism the wrong grammar and it quietly returns
+ * one plain token per line, which looks exactly like no highlighting at all.
+ *
+ * `install` is the odd one out, because it is a *different* file on every
+ * platform — a Podfile, a Gradle script, a pubspec, a shell line — while the
+ * other three panels are all the platform's own language. Every grammar named
+ * here has to be in `additionalLanguages` in `docusaurus.config.ts`, which is
+ * what registers it on the shared Prism instance.
+ */
+function panelLanguages(platform: string): Record<CodePanelKey, string> {
+  const { code, install } = ((): { code: string; install: string } => {
+    switch (platform) {
+      case "ios":
+        return { code: "swift", install: "ruby" };
+      case "android":
+        return { code: "kotlin", install: "kotlin" };
+      case "flutter":
+        return { code: "dart", install: "yaml" };
+      case "desktop-cpp":
+        return { code: "cpp", install: "bash" };
+      default:
+        // Every web and hybrid stack generates TypeScript-shaped snippets;
+        // `tsx` covers the JSX in the React and Preact usage blocks too.
+        return { code: "tsx", install: "bash" };
+    }
+  })();
+  return {
+    install,
+    init: code,
+    usage: code,
+    perItem: code,
+    // The service worker is a plain JS file whatever generated it.
+    sw: "js",
+  };
+}
+
 interface CodeChange {
   /** Which panel block to scroll + flash. */
   panel: CodePanelKey;
@@ -7133,14 +7251,27 @@ function diffChangedLines(prev: string[], next: string[]): Set<number> {
 function CodePanel({
   code,
   label,
+  lang,
   panelKey,
   change,
 }: {
   code: string;
   label: string;
+  /** A Prism grammar name — see {@link panelLanguages}. */
+  lang: string;
   panelKey: CodePanelKey;
   change: CodeChange | null;
 }) {
+  /**
+   * The site's configured Prism theme, which is deliberately empty so that
+   * `prism-otoe.css` can colour the `.token.<type>` classes from the same
+   * `--otoe-*` variables as the rest of the page — see the `prism` block in
+   * `docusaurus.config.ts`. Reading it through the hook rather than
+   * highlighting with `prism-react-renderer`'s default theme matters: that
+   * default writes literal hexes inline on every token, which would both
+   * outrank the stylesheet and ignore the colour mode.
+   */
+  const prismTheme = usePrismTheme();
   const [copied, setCopied] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -7236,24 +7367,40 @@ function CodePanel({
           {copied ? "Copied!" : "Copy"}
         </button>
       </div>
-      <pre>
-        <code>
-          {lines.map((line, i) => (
-            <div
-              // Flashed lines are keyed to the flash generation so a rapid
-              // second change on the same line remounts it and the CSS
-              // animation re-runs (toggling the class alone won't).
-              key={flashLines?.has(i) ? `${i}-f${flashCount}` : i}
-              ref={(el) => {
-                lineRefs.current[i] = el;
-              }}
-              className={`cfg-code-line${flashLines?.has(i) ? " cfg-code-line-flash" : ""}`}
-            >
-              {line.length > 0 ? line : "\u200B"}
-            </div>
-          ))}
-        </code>
-      </pre>
+      {/* Tokenised by the same renderer, grammar and (empty) theme as every
+          code block in the docs, so the colours come from `prism-otoe.css`
+          and stay in step with it. The lines are still this component's own
+          elements rather than the renderer's, because each one needs a ref to
+          scroll to and a class to flash. */}
+      <Highlight code={code} language={lang} theme={prismTheme}>
+        {({ className, tokens, getTokenProps }) => (
+          <pre className={className}>
+            <code>
+              {tokens.map((line, i) => (
+                <div
+                  // Flashed lines are keyed to the flash generation so a rapid
+                  // second change on the same line remounts it and the CSS
+                  // animation re-runs (toggling the class alone won't).
+                  key={flashLines?.has(i) ? `${i}-f${flashCount}` : i}
+                  ref={(el) => {
+                    lineRefs.current[i] = el;
+                  }}
+                  className={`cfg-code-line${flashLines?.has(i) ? " cfg-code-line-flash" : ""}`}
+                >
+                  {/* A blank line tokenises to nothing, or to one empty
+                      token, and either way needs a character to keep its
+                      height. */}
+                  {line.every((token) => token.content === "")
+                    ? "\u200B"
+                    : line.map((token, t) => (
+                        <span key={t} {...getTokenProps({ token })} />
+                      ))}
+                </div>
+              ))}
+            </code>
+          </pre>
+        )}
+      </Highlight>
     </div>
   );
 }
@@ -7843,8 +7990,11 @@ export function ConfiguratorPage() {
         state: "(createCacheStore|createBackendCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer|createVuexPlugin|createPiniaCacheStore)",
         stateEnabled: "(createCacheStore|createBackendCacheStore|createReduxBinding|createZustandSlice|createMobxBinding|mediaCacheReducer|createVuexPlugin|createPiniaCacheStore)",
         mobileLocation: "(location[: =]|CacheLocation|resolveBasePath|basePath|base_path)",
-        name: "^\\s*name[: =]",
-        basePath: "(basePath|base_path)",
+        // On Android the cache name is an argument to `resolveBasePath`
+        // rather than a `name:` line of its own, and on Node the base path
+        // is the storage adapter's `directory`.
+        name: "(^\\s*name[: =]|config\\.name|resolveBasePath)",
+        basePath: "(basePath|base_path|directory:)",
         maxSize: "(maxSizeBytes|max_size_bytes)",
         maxConcurrent: "(maxConcurrentDownloads|max_concurrent_downloads)",
         defaultTTL: "(defaultTTL|default_ttl)",
@@ -8010,6 +8160,8 @@ export function ConfiguratorPage() {
   // Per-item fields that only exist on some bindings (identity bucket,
   // method/body) gate their UI on the selected stack.
   const itemCaps = perItemCaps(platform);
+
+  const langs = useMemo(() => panelLanguages(platform), [platform]);
 
   return (
     <div className="cfg-page" data-pane-mode={pane.mode} data-narrow={pane.narrow}>
@@ -8347,7 +8499,7 @@ export function ConfiguratorPage() {
               </div>
             </div>
             <div className="cfg-text-grid">
-              {CACHE_TEXT_OPTIONS.map((opt) => (
+              {CACHE_TEXT_OPTIONS.filter((opt) => !opt.showWhen || opt.showWhen(ctx)).map((opt) => (
                 <TextInput
                   key={opt.id}
                   opt={opt}
@@ -9306,11 +9458,11 @@ export function ConfiguratorPage() {
                 </button>
               </div>
             </div>
-            <CodePanel code={code.install} label="Install" panelKey="install" change={lastChange} />
-            <CodePanel code={code.init} label="Initialize" panelKey="init" change={lastChange} />
-            <CodePanel code={code.perItem} label="Per-Item" panelKey="perItem" change={lastChange} />
-            <CodePanel code={code.usage} label="Usage" panelKey="usage" change={lastChange} />
-            {code.sw && <CodePanel code={code.sw} label="Service Worker (sw.js)" panelKey="sw" change={lastChange} />}
+            <CodePanel code={code.install} label="Install" lang={langs.install} panelKey="install" change={lastChange} />
+            <CodePanel code={code.init} label="Initialize" lang={langs.init} panelKey="init" change={lastChange} />
+            <CodePanel code={code.perItem} label="Per-Item" lang={langs.perItem} panelKey="perItem" change={lastChange} />
+            <CodePanel code={code.usage} label="Usage" lang={langs.usage} panelKey="usage" change={lastChange} />
+            {code.sw && <CodePanel code={code.sw} label="Service Worker (sw.js)" lang={langs.sw} panelKey="sw" change={lastChange} />}
           </div>
         </div>
       </div>
