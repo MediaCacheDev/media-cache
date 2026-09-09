@@ -1496,6 +1496,13 @@ public enum MediaCacheError: Error, Sendable {
     /// nothing servable was cached. `message` carries the real cause reported
     /// by the C++ core.
     case getFailed(message: String)
+    /// `get()` was answered from a remembered failure and **no request was
+    /// made** — see ``NegativeCacheConfig``. Distinct from ``getFailed`` on
+    /// purpose: nothing was attempted, so retrying immediately will be
+    /// suppressed too. ``MediaCache/getFailure(_:)`` has the detail, including
+    /// when the asset will next be probed; ``MediaCache/clearFailure(_:)`` is
+    /// the escape hatch behind a "try again" button.
+    case suppressed(key: String, message: String)
 }
 
 // `LocalizedError` so `error.localizedDescription` surfaces the underlying
@@ -1512,6 +1519,8 @@ extension MediaCacheError: LocalizedError {
             return message.isEmpty ? "cache-only miss for \(key)" : message
         case let .getFailed(message):
             return message.isEmpty ? "get failed" : message
+        case let .suppressed(key, message):
+            return message.isEmpty ? "\(key) is suppressed; no request was made" : message
         }
     }
 }
@@ -1974,6 +1983,12 @@ public final class MediaCache: @unchecked Sendable {
         if let message = r.error, !message.isEmpty {
             if message.hasPrefix("cache-only") {
                 throw MediaCacheError.cacheOnlyMiss(key: r.key, message: message)
+            }
+            // The negative cache is the one failure that carries a stable code
+            // rather than only a message, because "we did not even ask" is a
+            // different thing for a caller to handle than "the request failed".
+            if r.errorCode == "REQUEST_SUPPRESSED" {
+                throw MediaCacheError.suppressed(key: r.key, message: message)
             }
             throw MediaCacheError.getFailed(message: message)
         }

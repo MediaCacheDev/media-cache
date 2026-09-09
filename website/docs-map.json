@@ -36,6 +36,7 @@
         { "h2": "Multi-Cache — One App, Several Caches", "slug": "multi-cache", "title": "Multi-Cache" },
         { "h2": "Event System", "slug": "event-system" },
         { "h2": "Retry & Network Reconnect", "slug": "retry-network-reconnect" },
+      { "h2": "Negative Caching", "slug": "negative-caching" },
         { "h2": "Cache Invalidation", "slug": "cache-invalidation" },
         { "h2": "Logging & Error Handling", "slug": "logging-error-handling" },
         { "h2": "Metrics & Observability", "slug": "metrics-observability" }

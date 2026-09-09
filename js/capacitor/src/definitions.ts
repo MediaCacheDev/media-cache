@@ -114,6 +114,93 @@ export interface RetryConfig {
   http?: HttpRetryConfig;
 }
 
+/** Per-status-code negative-cache behaviour. See [NegativeCacheConfig]. */
+export interface StatusNegativeCacheConfig {
+  /** Whether this status is remembered at all. */
+  remember?: boolean;
+  /** Consecutive terminal failures before suppression starts. */
+  after?: number;
+  /** Base suppression window, in seconds. */
+  ttlSeconds?: number;
+  /** Ceiling on the window as it doubles. */
+  maxTtlSeconds?: number;
+}
+
+/**
+ * Negative caching — remembering that a fetch *failed*, so a permanently broken
+ * asset stops being re-requested on every render.
+ *
+ * Composed with [RetryConfig] in series rather than competing with it: retry
+ * decides how hard to try *within* one request, this decides when the asset may
+ * be tried *again*. A suppressed request never reaches the retry machinery,
+ * because no request is made.
+ *
+ * **Off by default** — `enabled` must be set explicitly, because suppression
+ * swallows errors and in development you want to see them. Every other field
+ * has a recommended default, so `{ enabled: true }` is the whole opt-in.
+ */
+export interface NegativeCacheConfig {
+  /** Master switch. Default `false`. */
+  enabled?: boolean;
+  /**
+   * Read existing records, i.e. actually suppress. Default `true`.
+   *
+   * `{ enabled: true, consult: false }` is the rollout mode: records and logs
+   * every failure, suppresses nothing.
+   */
+  consult?: boolean;
+  /** Write new records. Default `true`. */
+  remember?: boolean;
+  /** Consecutive terminal failures before suppressing. Default: per status. */
+  after?: number;
+  /** Base suppression window in seconds. Default: per status. */
+  ttlSeconds?: number;
+  /** Ceiling on any single window as it doubles. Default: per status. */
+  maxTtlSeconds?: number;
+  /** Growth curve between `ttlSeconds` and `maxTtlSeconds`. Default `'exponential'`. */
+  backoff?: RetryBackoff;
+  /**
+   * Honour `Retry-After` and `Cache-Control` on the *error* response.
+   * Default `true` (unless `ignoreServerHeaders` is set).
+   */
+  honorServerHeaders?: boolean;
+  /** Remember transport failures (offline, DNS, reset) too. Default `false`. */
+  transport?: boolean;
+  /** Per-status overrides. Same key space as [HttpRetryConfig.perStatusCode]. */
+  perStatusCode?: Record<number, StatusNegativeCacheConfig>;
+  /** Ceiling on remembered failures per cache, evicted least-recent-first. Default `2048`. */
+  maxEntries?: number;
+  /** How long a record outlives its own window before being swept, in seconds. Default `3600`. */
+  retainAfterExpirySeconds?: number;
+}
+
+/**
+ * What is known about an asset's failures, or `null` if nothing is.
+ *
+ * Suppression is invisible by construction — no request leaves, no server
+ * answers — so this is how a UI explains itself: `suppressUntil` turns a dead
+ * icon into "unavailable, retrying in 2 min".
+ */
+export interface FailureRecord {
+  /** HTTP status, or `0` for a transport failure. */
+  status: number;
+  /** Stable code from the log vocabulary, e.g. `HTTP_ERROR`. */
+  errorCode: string;
+  /** Short human-facing discriminant, for logs and devtools. */
+  reason: string;
+  firstFailedAt: number;
+  lastFailedAt: number;
+  /** Terminal failures in a row. Reset to 0 by any success. */
+  consecutive: number;
+  /**
+   * Wall-clock ms until which requests are answered from this record.
+   * `0` means the failure is being *counted* but not yet suppressed.
+   */
+  suppressUntil: number;
+  /** How many requests this record has answered. Diagnostics only. */
+  suppressedHits: number;
+}
+
 export type EvictionPolicyType = 'lru' | 'lfu' | 'decay' | (string & {});
 
 export interface SignedUrlResult {
@@ -165,7 +252,10 @@ export type EventType =
   | 'cacheSyncOrphaned'
   | 'cacheSyncCompleted'
   | 'error'
-  | 'entryRevalidated';
+  | 'entryRevalidated'
+  | 'fetchSuppressed'
+  | 'failureRemembered'
+  | 'failureCleared';
 
 /**
  * Video prefetch configuration — cache-level defaults for video sessions.
@@ -358,6 +448,11 @@ export interface CacheConfigBase {
    * transport lane on (`waitForReconnect: true`, `maxRetries: 3`).
    */
   retry?: RetryConfig;
+  /**
+   * Negative caching — remember failures and stop re-requesting a broken
+   * asset. Off unless `enabled: true`; see [NegativeCacheConfig].
+   */
+  negativeCache?: NegativeCacheConfig;
 
   /**
    * Eviction policy — string shorthand, object, or class instance.
@@ -784,6 +879,13 @@ export interface GetOptions {
    * [CacheConfig.retry] — omitted fields inherit the cache default.
    */
   retry?: RetryConfig;
+  /**
+   * Per-request negative-cache override, sparse-merged onto the cache-level
+   * [CacheConfig.negativeCache]. `{ consult: false }` is the escape hatch that
+   * forces one request through an active suppression window — what a "try
+   * again" button should send.
+   */
+  negativeCache?: NegativeCacheConfig;
   /** Resolve a fresh signed URL for the given cache key. Resolution runs in JS; the resolved URL is passed to native. */
   resolveSignedUrl?: SignedUrlResolver;
   /**
@@ -1000,6 +1102,13 @@ export interface CacheMetrics {
   failedDownloads: number;
   activeDownloads: number;
   completedDownloads: number;
+  /**
+   * Requests answered from a [FailureRecord] rather than the network. The
+   * headline number for negative caching: how many origin requests it saved.
+   */
+  suppressedRequests: number;
+  /** Records currently inside their suppression window. */
+  activeFailures: number;
 }
 
 /**
@@ -1281,6 +1390,17 @@ export interface MediaCachePlugin {
 
   // Entry lookup
   getEntry(options: { cacheId: string; key: string }): Promise<CacheEntry | null>;
+
+  // Negative cache
+  /**
+   * What is known about this asset's failures. Resolves `{ record: null }` when
+   * nothing is — a plain `null` cannot cross the Capacitor bridge as a result.
+   */
+  getFailure(options: { cacheId: string; urlOrKey: string }): Promise<{ record: FailureRecord | null }>;
+  /** Forget this asset's failures. `cleared` is `false` when there was no record. */
+  clearFailure(options: { cacheId: string; urlOrKey: string }): Promise<{ cleared: boolean }>;
+  /** Forget every failure record. `count` is how many were dropped. */
+  clearFailures(options: { cacheId: string }): Promise<{ count: number }>;
 
   // Invalidation
   invalidate(options: { cacheId: string; key: string }): Promise<void>;

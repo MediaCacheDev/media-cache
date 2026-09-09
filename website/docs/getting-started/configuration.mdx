@@ -598,6 +598,7 @@ const { cacheId } = await MediaCache.create({
 | `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
 | `ageWeight` | `number` | `0` | All | Age influence on decay scoring |
 | `retry` | `RetryConfig` | see §Retry | All | Two-lane retry policy (`transport` + `http` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](/core-concepts/retry-network-reconnect). |
+| `negativeCache` | `NegativeCacheConfig` | off | All | Remember failures and stop re-requesting a broken asset. Off until `enabled: true`; every other field has a recommended default that varies by status. See [Negative Caching](/core-concepts/negative-caching). |
 | `cookies` | `boolean` | `true` | iOS / Android | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. See [Cookies and sessions](/platform-integration/networking-http-adapters#cookies-and-sessions). |
 | `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
 | `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |

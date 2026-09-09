@@ -46,6 +46,7 @@ import dev.mediacache.MemberKind
 import dev.mediacache.NativeBridge
 import dev.mediacache.NativeCustomCachePlugin
 import dev.mediacache.NativeCustomEvictionPolicy
+import dev.mediacache.NegativeCacheConfig
 import dev.mediacache.ProactiveSweepConfig
 import dev.mediacache.PutOptions
 import dev.mediacache.RetryConfig
@@ -387,6 +388,7 @@ class MediaCachePlugin : Plugin() {
         }
 
         val retryConfig = parseRetryConfig(config.optJSONObject("retry"))
+        val negativeCacheConfig = parseNegativeCacheConfig(config.optJSONObject("negativeCache"))
 
         // Pluggable storage/index backends (design §11): flatten the type name +
         // scalar JSON object into the SDK config. Only scalars cross — no bytes.
@@ -467,6 +469,7 @@ class MediaCachePlugin : Plugin() {
             forwardTrace = config.optBoolean("forwardTrace", false),
             redactUrls = config.optBoolean("redactUrls", true),
             retry = retryConfig,
+            negativeCache = negativeCacheConfig,
             evictionPolicy = evictionPolicy,
             proactiveSweep = proactiveSweep,
             idleCacheDecay = idleCacheDecay,
@@ -566,6 +569,7 @@ class MediaCachePlugin : Plugin() {
                         pinned = opts.optBoolean("pinned", false),
                         includeQueryString = includeQs,
                         retry = parseRetryConfig(opts.optJSONObject("retry")),
+                        negativeCache = parseNegativeCacheConfig(opts.optJSONObject("negativeCache")),
                         priority = mapPriority(opts.optString("priority", "normal")),
                         // Change-detection re-render stamp on the entry (parity with
                         // put()); the C++ core persists it on every resolve.
@@ -1050,6 +1054,53 @@ class MediaCachePlugin : Plugin() {
         }
     }
 
+    // ── Negative cache ────────────────────────────────────────────────
+
+    @PluginMethod
+    fun getFailure(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val urlOrKey = call.getString("urlOrKey") ?: return call.reject("urlOrKey required")
+        val ret = JSObject()
+        // `record` is always present, `null` when nothing is known: a bare null
+        // cannot be a Capacitor result, so the shape has to be a wrapper.
+        val r = cache.getFailure(urlOrKey)
+        if (r == null) {
+            ret.put("record", org.json.JSONObject.NULL)
+        } else {
+            val rec = JSObject()
+            rec.put("status", r.status)
+            rec.put("errorCode", r.errorCode)
+            rec.put("reason", r.reason)
+            rec.put("firstFailedAt", r.firstFailedAt)
+            rec.put("lastFailedAt", r.lastFailedAt)
+            rec.put("consecutive", r.consecutive)
+            rec.put("suppressUntil", r.suppressUntil)
+            rec.put("suppressedHits", r.suppressedHits)
+            ret.put("record", rec)
+        }
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun clearFailure(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val urlOrKey = call.getString("urlOrKey") ?: return call.reject("urlOrKey required")
+        val ret = JSObject()
+        ret.put("cleared", cache.clearFailure(urlOrKey))
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun clearFailures(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val ret = JSObject()
+        ret.put("count", cache.clearFailures())
+        call.resolve(ret)
+    }
+
     // ── Invalidation ──────────────────────────────────────────────────
 
     @PluginMethod
@@ -1135,6 +1186,8 @@ class MediaCachePlugin : Plugin() {
         ret.put("failedDownloads", m.failedDownloads)
         ret.put("activeDownloads", m.activeDownloads)
         ret.put("completedDownloads", m.completedDownloads)
+        ret.put("suppressedRequests", m.suppressedRequests)
+        ret.put("activeFailures", m.activeFailures)
         call.resolve(ret)
     }
 
@@ -2211,6 +2264,11 @@ class MediaCachePlugin : Plugin() {
         return RetryConfig.fromJsonString(obj.toString())
     }
 
+    private fun parseNegativeCacheConfig(obj: org.json.JSONObject?): NegativeCacheConfig? {
+        if (obj == null || obj.length() == 0) return null
+        return NegativeCacheConfig.fromJsonString(obj.toString())
+    }
+
     private fun mapPriority(s: String): DownloadPriority = when (s) {
         "high" -> DownloadPriority.HIGH
         "low" -> DownloadPriority.LOW
@@ -2246,6 +2304,7 @@ class MediaCachePlugin : Plugin() {
             pinned = opts.optBoolean("pinned", false),
             includeQueryString = includeQs,
             retry = parseRetryConfig(opts.optJSONObject("retry")),
+            negativeCache = parseNegativeCacheConfig(opts.optJSONObject("negativeCache")),
             priority = mapPriority(opts.optString("priority", "normal")),
         )
     }
@@ -2288,6 +2347,9 @@ class MediaCachePlugin : Plugin() {
         "cacheSyncCompleted" -> 14
         "error" -> 15
         "entryRevalidated" -> 16
+        "fetchSuppressed" -> 18
+        "failureRemembered" -> 19
+        "failureCleared" -> 20
         else -> 15
     }
 
@@ -2308,6 +2370,9 @@ class MediaCachePlugin : Plugin() {
         13 -> "cacheSyncOrphaned"
         14 -> "cacheSyncCompleted"
         16 -> "entryRevalidated"
+        18 -> "fetchSuppressed"
+        19 -> "failureRemembered"
+        20 -> "failureCleared"
         else -> "error"
     }
 }

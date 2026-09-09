@@ -241,11 +241,12 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 
 @implementation MCGetResult
 - (instancetype)initWithUri:(NSString *)uri fromCache:(BOOL)fromCache
-                  sizeBytes:(int64_t)sizeBytes key:(NSString *)key error:(NSString *)error {
+                  sizeBytes:(int64_t)sizeBytes key:(NSString *)key error:(NSString *)error
+                  errorCode:(NSString *)errorCode {
     self = [super init];
     if (self) {
         _uri = [uri copy]; _fromCache = fromCache; _sizeBytes = sizeBytes;
-        _key = [key copy]; _error = [error copy];
+        _key = [key copy]; _error = [error copy]; _errorCode = [errorCode copy];
     }
     return self;
 }
@@ -1039,7 +1040,8 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
                                   fromCache:r.fromCache
                                   sizeBytes:r.sizeBytes
                                         key:[NSString stringWithUTF8String:r.key.c_str()]
-                                      error:r.error.empty() ? nil : [NSString stringWithUTF8String:r.error.c_str()]];
+                                      error:r.error.empty() ? nil : [NSString stringWithUTF8String:r.error.c_str()]
+                                  errorCode:r.errorCode.empty() ? nil : [NSString stringWithUTF8String:r.errorCode.c_str()]];
 }
 
 - (NSString *)put:(NSString *)url data:(NSData *)data options:(MCGetOptions *)opts {

@@ -15,6 +15,7 @@ import type {
   CacheStats,
   CacheMetrics,
   CacheEntry,
+  FailureRecord,
   RequestDefaults,
   SyncResult,
   StreamingSessionResult,
@@ -357,6 +358,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       logger: options.config.logger,
       redactUrls: resolved.redactUrls,
       retry: resolved.retry,
+      negativeCache: resolved.negativeCache,
       evictionPolicy,
       decayPolicy,
       proactiveSweep: resolved.proactiveSweep
@@ -457,6 +459,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       headers: opts.headers,
       pinned: opts.pinned,
       retry: opts.retry,
+      negativeCache: opts.negativeCache,
       resolveSignedUrl: opts.resolveSignedUrl,
       priority: opts.priority,
       // Change-detection re-render stamp on the entry (parity with the native
@@ -624,6 +627,30 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     return serializeJsEntry(entry);
   }
 
+  async getFailure(options: {
+    cacheId: string;
+    urlOrKey: string;
+  }): Promise<{ record: FailureRecord | null }> {
+    const cache = this.getCache(options.cacheId);
+    // Wrapped rather than returned bare so the web fallback resolves the same
+    // shape the native bridges have to use — a plain null is not a valid
+    // Capacitor result.
+    return { record: cache.getFailure(options.urlOrKey) };
+  }
+
+  async clearFailure(options: {
+    cacheId: string;
+    urlOrKey: string;
+  }): Promise<{ cleared: boolean }> {
+    const cache = this.getCache(options.cacheId);
+    return { cleared: await cache.clearFailure(options.urlOrKey) };
+  }
+
+  async clearFailures(options: { cacheId: string }): Promise<{ count: number }> {
+    const cache = this.getCache(options.cacheId);
+    return { count: await cache.clearFailures() };
+  }
+
   async invalidate(options: { cacheId: string; key: string }): Promise<void> {
     const cache = this.getCache(options.cacheId);
     await cache.invalidate(options.key);
@@ -688,6 +715,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       failedDownloads: m.failedDownloads ?? 0,
       activeDownloads: m.activeDownloads ?? 0,
       completedDownloads: m.completedDownloads ?? 0,
+      suppressedRequests: m.suppressedRequests ?? 0,
+      activeFailures: m.activeFailures ?? 0,
     };
   }
 

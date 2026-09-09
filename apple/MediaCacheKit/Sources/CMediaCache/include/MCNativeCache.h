@@ -8,6 +8,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) int64_t sizeBytes;
 @property (nonatomic, copy, readonly) NSString *key;
 @property (nonatomic, copy, readonly, nullable) NSString *error;
+/**
+ * Stable code for a failure; nil on success and for failures that only have a
+ * message. The one value today is `REQUEST_SUPPRESSED` — the negative cache
+ * answered from a remembered failure and no request was made.
+ */
+@property (nonatomic, copy, readonly, nullable) NSString *errorCode;
 @end
 
 @interface MCCacheStats : NSObject

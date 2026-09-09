@@ -300,6 +300,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
 
         let retry = parseRetryConfig(config["retry"])
+        let negativeCache = parseNegativeCacheConfig(config["negativeCache"])
 
         // Pluggable storage/index backends (design §11): forward a type name +
         // scalar map. MediaCacheKit serialises the map to JSON at the bridge —
@@ -369,6 +370,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             forwardTrace: config["forwardTrace"] as? Bool ?? false,
             redactUrls: config["redactUrls"] as? Bool ?? true,
             retry: retry,
+            negativeCache: negativeCache,
             evictionPolicy: evictionPolicy,
             proactiveSweep: proactiveSweep,
             idleCacheDecay: idleCacheDecay,
@@ -440,6 +442,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let includeQueryString = opts["includeQueryString"] as? Bool
         let retry = parseRetryConfig(opts["retry"])
+        let negativeCache = parseNegativeCacheConfig(opts["negativeCache"])
         let priority = mapPriority(opts["priority"] as? String ?? "normal")
         // Change-detection re-render stamp on the entry (parity with put()); the
         // C++ core writes it via applyRequestDefaultsToEntry on every resolve.
@@ -483,6 +486,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     includeQueryString: includeQueryString,
                     version: version,
                     retry: retry,
+                    negativeCache: negativeCache,
                     priority: priority,
                     range: range,
                     rangeSeconds: rangeSeconds,
@@ -655,6 +659,51 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    // MARK: - Negative cache
+
+    @objc func getFailure(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let urlOrKey = call.getString("urlOrKey") else {
+            call.reject("cacheId and urlOrKey required")
+            return
+        }
+        // `record` is always present, `null` when nothing is known: a bare
+        // `null` cannot be a Capacitor result, so the shape has to be a wrapper.
+        guard let r = cache.getFailure(urlOrKey) else {
+            call.resolve(["record": NSNull()])
+            return
+        }
+        call.resolve(["record": [
+            "status": r.status,
+            "errorCode": r.errorCode,
+            "reason": r.reason,
+            "firstFailedAt": r.firstFailedAt,
+            "lastFailedAt": r.lastFailedAt,
+            "consecutive": r.consecutive,
+            "suppressUntil": r.suppressUntil,
+            "suppressedHits": r.suppressedHits,
+        ]])
+    }
+
+    @objc func clearFailure(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId],
+              let urlOrKey = call.getString("urlOrKey") else {
+            call.reject("cacheId and urlOrKey required")
+            return
+        }
+        call.resolve(["cleared": cache.clearFailure(urlOrKey)])
+    }
+
+    @objc func clearFailures(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId] else {
+            call.reject("cacheId required")
+            return
+        }
+        call.resolve(["count": cache.clearFailures()])
+    }
+
     // MARK: - Invalidation
 
     @objc func invalidate(_ call: CAPPluginCall) {
@@ -754,6 +803,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             "failedDownloads": m.failedDownloads,
             "activeDownloads": m.activeDownloads,
             "completedDownloads": m.completedDownloads,
+            "suppressedRequests": m.suppressedRequests,
+            "activeFailures": m.activeFailures,
         ])
     }
 
@@ -2212,6 +2263,49 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         return RetryConfig(transport: transport, http: http)
     }
 
+    private func parseNegativeCacheConfig(_ raw: Any?) -> MediaCacheKit.NegativeCacheConfig? {
+        guard let obj = raw as? [String: Any] else { return nil }
+
+        let perStatus: [Int: StatusNegativeCacheConfig]? = {
+            guard let raw = obj["perStatusCode"] as? [String: Any] else { return nil }
+            var out: [Int: StatusNegativeCacheConfig] = [:]
+            for (k, v) in raw {
+                guard let code = Int(k), let entry = v as? [String: Any] else { continue }
+                out[code] = StatusNegativeCacheConfig(
+                    remember: entry["remember"] as? Bool,
+                    after: entry["after"] as? Int,
+                    ttlSeconds: (entry["ttlSeconds"] as? NSNumber)?.int64Value,
+                    maxTtlSeconds: (entry["maxTtlSeconds"] as? NSNumber)?.int64Value
+                )
+            }
+            return out.isEmpty ? nil : out
+        }()
+
+        let backoff: MediaCacheKit.RetryBackoff? = {
+            switch obj["backoff"] as? String {
+            case "fixed": return .fixed
+            case "linear": return .linear
+            case "exponential": return .exponential
+            default: return nil
+            }
+        }()
+
+        return NegativeCacheConfig(
+            enabled: obj["enabled"] as? Bool,
+            consult: obj["consult"] as? Bool,
+            remember: obj["remember"] as? Bool,
+            after: obj["after"] as? Int,
+            ttlSeconds: (obj["ttlSeconds"] as? NSNumber)?.int64Value,
+            maxTtlSeconds: (obj["maxTtlSeconds"] as? NSNumber)?.int64Value,
+            backoff: backoff,
+            honorServerHeaders: obj["honorServerHeaders"] as? Bool,
+            transport: obj["transport"] as? Bool,
+            perStatusCode: perStatus,
+            maxEntries: obj["maxEntries"] as? Int,
+            retainAfterExpirySeconds: (obj["retainAfterExpirySeconds"] as? NSNumber)?.int64Value
+        )
+    }
+
     private func mapPriority(_ s: String) -> MediaCacheKit.DownloadPriority {
         switch s {
         case "high": return .high
@@ -2239,6 +2333,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         case "cacheSyncOrphaned": return .cacheSyncOrphaned
         case "cacheSyncCompleted": return .cacheSyncCompleted
         case "entryRevalidated": return .entryRevalidated
+        case "fetchSuppressed": return .fetchSuppressed
+        case "failureRemembered": return .failureRemembered
+        case "failureCleared": return .failureCleared
         default: return .error
         }
     }
@@ -2262,6 +2359,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         case .cacheSyncCompleted: return "cacheSyncCompleted"
         case .error: return "error"
         case .entryRevalidated: return "entryRevalidated"
+        case .fetchSuppressed: return "fetchSuppressed"
+        case .failureRemembered: return "failureRemembered"
+        case .failureCleared: return "failureCleared"
         @unknown default: return "error"
         }
     }

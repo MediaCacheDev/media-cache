@@ -7,7 +7,10 @@ sidebar_position: 3
 
 Options accepted by every `cache.get(...)` call, per platform. Every field
 is optional; item-level `retry` sparse-merges per lane onto the cache-level
-policy ([Retry & Network Reconnect](/core-concepts/retry-network-reconnect)).
+policy ([Retry & Network Reconnect](/core-concepts/retry-network-reconnect)), and
+item-level `negativeCache` sparse-merges onto the cache-level policy
+([Negative Caching](/core-concepts/negative-caching)) — `{ consult: false }` there is what
+forces one request through an active suppression window.
 
 <PlatformTabs>
 <TabItem value="vanilla" label="Vanilla JS / TypeScript">
