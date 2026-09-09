@@ -461,19 +461,157 @@
   font-variant-numeric: tabular-nums;
 }
 
-.field input[type="range"] {
+/* ── Slider ──────────────────────────────────────────────────────────
+   The theme's diamond-handled range, rebuilt here rather than by adding the
+   global `.otoe-range` class in the markup: that rule sets the element's own
+   height to 2px, which would collapse the 32px touch target these fields
+   keep. So the hairline is drawn on the track instead, and the element stays
+   tall enough to grab with a thumb.
+
+   The track is a hard-stop gradient because neither engine offers a portable
+   "filled so far" pseudo-element — `--pg-fill` is the value as a percentage,
+   handed over by the Slider component. */
+.slider {
+  -webkit-appearance: none;
+  appearance: none;
   width: 100%;
   min-height: 32px;
+  background: transparent;
+  cursor: pointer;
 }
 
+.slider::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    var(--pg-accent) 0 var(--pg-fill, 0%),
+    var(--pg-track) 0 100%
+  );
+}
+
+.slider::-moz-range-track {
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    var(--pg-accent) 0 var(--pg-fill, 0%),
+    var(--pg-track) 0 100%
+  );
+}
+
+/* A square turned 45deg, ringed in the ground colour so the track reads as
+   passing behind it. The negative margin centres the 13px handle on the 2px
+   track; Firefox centres its own thumb, so it gets no margin. */
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -6px;
+  background: var(--pg-accent);
+  border: 1px solid var(--otoe-bg);
+  border-radius: 0;
+  transform: rotate(45deg);
+  cursor: pointer;
+}
+
+.slider::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  background: var(--pg-accent);
+  border: 1px solid var(--otoe-bg);
+  border-radius: 0;
+  transform: rotate(45deg);
+  cursor: pointer;
+}
+
+/* The ring goes on the handle, not the full-width input, which would draw a
+   box around the whole row. */
+.slider:focus {
+  outline: none;
+}
+
+.slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--ifm-color-primary-contrast-background);
+}
+
+.slider:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 3px var(--ifm-color-primary-contrast-background);
+}
+
+/* ── Select ──────────────────────────────────────────────────────────
+   `appearance: none` to be rid of the platform chevron, replaced with the
+   theme's own caret so the control matches the serif surfaces around it. The
+   caret is an inline SVG in the ink colour, kept clear of the text by the
+   right-hand padding. */
 .select {
   min-height: 44px;
-  padding: 0 8px;
-  border: 1px solid var(--pg-border);
+  padding: 0 30px 0 8px;
+  border: 1.5px solid var(--pg-border);
   border-radius: var(--otoe-radius);
-  background: var(--ifm-background-color);
+  background-color: var(--ifm-background-color);
+  /* `--otoe-ink-3`, written out: a data URI cannot read a custom property, so
+     this is the one place in this file needing a per-variant override rather
+     than a token. The pair below matches the theme's light/dark ink-3. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%236b5837'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 9px 6px;
   color: inherit;
   font: inherit;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+[data-theme="dark"] .select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%238a7a55'/%3E%3C/svg%3E");
+}
+
+/* The same ring the configurator's fields use, so a focused control looks the
+   same wherever you meet one on this site. */
+.select:focus,
+.checkbox:focus-visible {
+  outline: none;
+  border-color: var(--pg-accent);
+  box-shadow: 0 0 0 3px var(--ifm-color-primary-contrast-background);
+}
+
+/* ── Checkbox ────────────────────────────────────────────────────────
+   Squared off and gold when checked, like the configurator's switch. The tick
+   is drawn from two borders rather than a glyph, since the theme's serif has
+   no checkmark and a fallback face would look pasted in. */
+.checkbox {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1.5px solid var(--pg-border);
+  border-radius: var(--otoe-radius);
+  background: var(--ifm-background-color);
+  cursor: pointer;
+  position: relative;
+  transition: background 0.15s ease, border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.checkbox:checked {
+  background: var(--pg-accent);
+  border-color: var(--pg-accent);
+}
+
+.checkbox:checked::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 4px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--pg-on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 
 .toggle {

@@ -106,16 +106,14 @@ export function Controls({
           label="TTL"
           value={request.ttlSeconds === null ? "from headers" : `${request.ttlSeconds}s`}
         >
-          <input
-            type="range"
+          <Slider
             min={0}
             max={300}
             step={10}
             value={request.ttlSeconds ?? 0}
-            onChange={(e) => {
-              const seconds = Number(e.target.value);
-              onRequest({ ttlSeconds: seconds === 0 ? null : seconds });
-            }}
+            onChange={(seconds) =>
+              onRequest({ ttlSeconds: seconds === 0 ? null : seconds })
+            }
           />
         </Field>
       </Group>
@@ -142,13 +140,12 @@ export function Controls({
         </Field>
 
         <Field label="Max size" value={`${draft.maxSizeMB} MB`}>
-          <input
-            type="range"
+          <Slider
             min={1}
             max={256}
             step={1}
             value={draft.maxSizeMB}
-            onChange={(e) => onDraft({ maxSizeMB: Number(e.target.value) })}
+            onChange={(maxSizeMB) => onDraft({ maxSizeMB })}
           />
         </Field>
 
@@ -169,14 +166,13 @@ export function Controls({
         </Field>
 
         <Field label="Concurrent downloads" value={String(draft.maxConcurrentDownloads)}>
-          <input
-            type="range"
+          <Slider
             min={1}
             max={8}
             step={1}
             value={draft.maxConcurrentDownloads}
-            onChange={(e) =>
-              onDraft({ maxConcurrentDownloads: Number(e.target.value) })
+            onChange={(maxConcurrentDownloads) =>
+              onDraft({ maxConcurrentDownloads })
             }
           />
         </Field>
@@ -292,6 +288,7 @@ export function Controls({
         <label className={styles.toggle}>
           <input
             type="checkbox"
+            className={styles.checkbox}
             checked={knobs.offline}
             onChange={(e) => onKnobs({ offline: e.target.checked })}
           />
@@ -299,13 +296,12 @@ export function Controls({
         </label>
 
         <Field label="Latency" value={`${knobs.latencyMs} ms`}>
-          <input
-            type="range"
+          <Slider
             min={0}
             max={1500}
             step={20}
             value={knobs.latencyMs}
-            onChange={(e) => onKnobs({ latencyMs: Number(e.target.value) })}
+            onChange={(latencyMs) => onKnobs({ latencyMs })}
           />
         </Field>
 
@@ -313,13 +309,12 @@ export function Controls({
           label="Bandwidth"
           value={knobs.throttleKbps === 0 ? "unthrottled" : `${knobs.throttleKbps} kbps`}
         >
-          <input
-            type="range"
+          <Slider
             min={0}
             max={4000}
             step={100}
             value={knobs.throttleKbps}
-            onChange={(e) => onKnobs({ throttleKbps: Number(e.target.value) })}
+            onChange={(throttleKbps) => onKnobs({ throttleKbps })}
           />
         </Field>
 
@@ -345,6 +340,7 @@ export function Controls({
         <label className={styles.toggle}>
           <input
             type="checkbox"
+            className={styles.checkbox}
             checked={knobs.etag}
             onChange={(e) => onKnobs({ etag: e.target.checked })}
           />
@@ -399,6 +395,41 @@ function Group({
       </button>
       {open && <div className={styles.groupBody}>{children}</div>}
     </section>
+  );
+}
+
+/**
+ * The theme's diamond-handled slider. The filled part of the track is a
+ * hard-stop gradient rather than a native progress element, because WebKit has
+ * no counterpart to Firefox's `::-moz-range-progress` — so the stop position
+ * has to be handed to CSS as a percentage, which is what the style guide this
+ * theme came from does too.
+ */
+function Slider({
+  min,
+  max,
+  step,
+  value,
+  onChange,
+}: {
+  min: number;
+  max: number;
+  step?: number;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
+  return (
+    <input
+      type="range"
+      className={styles.slider}
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      style={{ "--pg-fill": `${fill.toFixed(2)}%` } as React.CSSProperties}
+      onChange={(e) => onChange(Number(e.target.value))}
+    />
   );
 }
 

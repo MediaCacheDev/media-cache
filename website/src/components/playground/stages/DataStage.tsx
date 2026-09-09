@@ -109,6 +109,7 @@ export function DataStage({ origin, request, fetchNonce }: Props) {
         <label className={styles.toggle}>
           <input
             type="checkbox"
+            className={styles.checkbox}
             checked={polling}
             onChange={(e) => setPolling(e.target.checked)}
           />
