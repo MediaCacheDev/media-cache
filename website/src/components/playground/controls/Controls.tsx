@@ -21,6 +21,7 @@ import React, { useState } from "react";
 import type { OriginKnobs } from "../origin";
 import { DEMO_VIDEO_SECONDS } from "../origin/assets";
 import {
+  BROKEN_STATUS_CHOICES,
   FETCH_AHEAD_CHOICES,
   PREFETCH_CHOICES,
   STORAGE_LABELS,
@@ -177,6 +178,28 @@ export function Controls({
           />
         </Field>
 
+        <label className={styles.toggle}>
+          <input
+            type="checkbox"
+            className={styles.checkbox}
+            checked={draft.negativeCache}
+            onChange={(e) => onDraft({ negativeCache: e.target.checked })}
+          />
+          Negative cache
+        </label>
+
+        {draft.negativeCache && (
+          <label className={styles.toggle}>
+            <input
+              type="checkbox"
+              className={styles.checkbox}
+              checked={draft.negativeCacheConsult}
+              onChange={(e) => onDraft({ negativeCacheConsult: e.target.checked })}
+            />
+            &hellip; and suppress (<code>consult</code>)
+          </label>
+        )}
+
         <div className={styles.buttonRow}>
           <button
             type="button"
@@ -294,6 +317,23 @@ export function Controls({
           />
           Offline
         </label>
+
+        <Field label="Broken asset answers">
+          <select
+            className={styles.select}
+            value={knobs.brokenStatus}
+            onChange={(e) => onKnobs({ brokenStatus: Number(e.target.value) })}
+          >
+            {BROKEN_STATUS_CHOICES.map((status) => (
+              <option key={status} value={status}>
+                {status}
+                {status === 404 ? " — deterministic" : ""}
+                {status === 503 ? " — transient" : ""}
+                {status === 200 ? " — recovered" : ""}
+              </option>
+            ))}
+          </select>
+        </Field>
 
         <Field label="Latency" value={`${knobs.latencyMs} ms`}>
           <Slider

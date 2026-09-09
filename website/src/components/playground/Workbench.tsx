@@ -88,6 +88,13 @@ function createCache(config: BuildConfig, origin: PlaygroundOrigin): MediaCache 
     maxSizeBytes: config.maxSizeMB * 1024 * 1024,
     evictionPolicy: config.evictionPolicy,
     maxConcurrentDownloads: config.maxConcurrentDownloads,
+    // Object-only, with no boolean shorthand, exactly as the library takes it:
+    // `{ enabled: true }` is the whole opt-in because every other field
+    // already has a recommended per-status default.
+    negativeCache: {
+      enabled: config.negativeCache,
+      consult: config.negativeCacheConsult,
+    },
     // The docs site is not the place to print a cache's internal log to a
     // reader's console.
     logLevel: "error",
@@ -114,6 +121,7 @@ export default function Workbench() {
   // so the guided stories can drive the same affordances the reader can.
   const [galleryPass, setGalleryPass] = useState(0);
   const [fetchNonce, setFetchNonce] = useState(0);
+  const [brokenNonce, setBrokenNonce] = useState(0);
 
   const cache = useMemo(
     () => createCache(applied, origin),
@@ -160,7 +168,12 @@ export default function Workbench() {
             key: event.key,
             timestamp: event.timestamp,
           }),
-        type === "downloadProgress" ? { everyMs: 150 } : undefined,
+        // Both of these fire in exactly the pathology they exist for — a
+        // broken asset re-requested on every render — so they are throttled
+        // at the subscription rather than filtered after the fact.
+        type === "downloadProgress" || type === "fetchSuppressed"
+          ? { everyMs: 150 }
+          : undefined,
       ),
     );
     return () => unsubscribes.forEach((off) => off());
@@ -180,11 +193,24 @@ export default function Workbench() {
     [draft, applied],
   );
 
+  /**
+   * The draft is mirrored in a ref because a story edits it and applies it in
+   * the same tick — `setDraft(...)` then `applyConfig()` — and at that point
+   * no render has happened, so `draft` still holds the old value. Reading the
+   * state there applied the *previous* draft and silently dropped the edit.
+   * Every write goes through `updateDraft` so the two never diverge.
+   */
+  const draftRef = useRef(draft);
+  const updateDraft = useCallback((next: Partial<BuildConfig>) => {
+    draftRef.current = { ...draftRef.current, ...next };
+    setDraft(draftRef.current);
+  }, []);
+
   /** Rebuild over the same storage: new instance, every byte still there. */
   const applyConfig = useCallback(() => {
-    setApplied(draft);
+    setApplied(draftRef.current);
     setGeneration((n) => n + 1);
-  }, [draft]);
+  }, []);
 
   /** Drop the entries but keep the configuration — the other half of §5. */
   const clearData = useCallback(async () => {
@@ -227,7 +253,7 @@ export default function Workbench() {
       setStage,
       setRequest: (next) => setRequest((prev) => ({ ...prev, ...next })),
       setKnobs: origin.setKnobs,
-      setDraft: (next) => setDraft((prev) => ({ ...prev, ...next })),
+      setDraft: updateDraft,
       applyConfig,
       clearData,
       clearLog: origin.clearLog,
@@ -236,8 +262,10 @@ export default function Workbench() {
       video: () => videoRef.current,
       reloadGallery: () => setGalleryPass((n) => n + 1),
       fetchJson: () => setFetchNonce((n) => n + 1),
+      fetchBroken: (times) => setBrokenNonce((n) => n + times),
+      clearFailures: () => cache.clearFailures(),
     }),
-    [applyConfig, clearData, origin],
+    [applyConfig, cache, clearData, origin, updateDraft],
   );
 
   return (
@@ -317,6 +345,8 @@ export default function Workbench() {
                   origin={origin}
                   request={request}
                   fetchNonce={fetchNonce}
+                  brokenNonce={brokenNonce}
+                  negativeCacheOn={applied.negativeCache}
                 />
               )}
             </div>
@@ -332,7 +362,7 @@ export default function Workbench() {
               showVideo={stage === "video"}
               prefetching={prefetching}
               knobs={knobs}
-              onDraft={(next) => setDraft((prev) => ({ ...prev, ...next }))}
+              onDraft={updateDraft}
               onRequest={(next) => setRequest((prev) => ({ ...prev, ...next }))}
               onVideo={(next) => setVideo((prev) => ({ ...prev, ...next }))}
               onPrefetchVideo={() => void prefetchVideo()}

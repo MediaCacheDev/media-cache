@@ -35,6 +35,7 @@ export const url = (path: string) => `${ORIGIN}${path}`;
 const VIDEO_PATH = "/cdn/media/playground-video.mp4";
 const IMAGE_PREFIX = "/cdn/img/";
 const JSON_PREFIX = "/cdn/json/";
+const BROKEN_PATH = "/cdn/broken/asset.json";
 
 /**
  * The demo video's URL on the simulated origin. Exported rather than composed
@@ -43,6 +44,18 @@ const JSON_PREFIX = "/cdn/json/";
  * spell it identically.
  */
 export const VIDEO_URL = url(VIDEO_PATH);
+
+/**
+ * An asset the reader can break on demand, for the negative-cache demo.
+ *
+ * Separate from the `failNext` / `offline` knobs, and it has to be: those
+ * throw a `TypeError`, the way `fetch` does when it cannot reach a host, so
+ * they produce a *transport* failure. The negative cache deliberately does not
+ * remember those — a transport failure describes the reader's network, not the
+ * asset — so demonstrating suppression needs an origin that answers, with a
+ * status.
+ */
+export const BROKEN_URL = url(BROKEN_PATH);
 
 export interface OriginKnobs {
   /** Every request fails, as if the network were gone. */
@@ -57,6 +70,11 @@ export interface OriginKnobs {
   cacheControl: string;
   /** Whether JSON responses carry an ETag, which is what enables 304s. */
   etag: boolean;
+  /**
+   * The status `BROKEN_URL` answers with. 200 means the asset has recovered,
+   * which is how the demo shows a success clearing the remembered failure.
+   */
+  brokenStatus: number;
 }
 
 export const DEFAULT_KNOBS: OriginKnobs = {
@@ -66,6 +84,7 @@ export const DEFAULT_KNOBS: OriginKnobs = {
   failNext: 0,
   cacheControl: "max-age=60",
   etag: true,
+  brokenStatus: 404,
 };
 
 export interface LogEntry {
@@ -176,6 +195,8 @@ export function createPlaygroundOrigin(): PlaygroundOrigin {
       response = serveBlob(await demoImage(index), range, "image/jpeg", {
         "Cache-Control": knobs.cacheControl,
       });
+    } else if (parsed.pathname === BROKEN_PATH) {
+      response = serveBroken(knobs.brokenStatus);
     } else {
       response = await serveSynthetic(parsed, method, headers);
     }
@@ -257,6 +278,33 @@ export function createPlaygroundOrigin(): PlaygroundOrigin {
       return () => listeners.delete(listener);
     },
   };
+}
+
+/**
+ * The breakable asset.
+ *
+ * The error responses must carry no `Cache-Control` at all. `no-store` on an
+ * *error* is the origin saying "do not remember this", and with
+ * `honorServerHeaders` on by default the negative cache obeys it — nothing is
+ * recorded, nothing is suppressed, and every repeat goes back to the origin.
+ * It was here for a while and it silently turned the whole demo off.
+ *
+ * The 200 keeps it: that path is "the asset came back", and it has to be
+ * re-fetched on each press for the recovery to be a recovery rather than a
+ * cache hit. `no-store` on a success has no bearing on the failure record,
+ * which any success clears.
+ */
+function serveBroken(status: number): Response {
+  if (status === 200) {
+    return new Response(JSON.stringify({ ok: true, recovered: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    });
+  }
+  return new Response(JSON.stringify({ error: "broken", status }), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
 }
 
 /** The body behind /cdn/json/*, versioned by the Bump control. */

@@ -315,8 +315,17 @@ ok("no stuck nprogress bar after write-back navigation", nprogressStuck === null
 // 16. Playground. It runs a real cache, so it is the one page that can break
 // from a library change rather than a docs change.
 const pgErrors = [];
+// The negative-caching section breaks an asset on purpose, and a cache that
+// did *not* log a failed download at `error` would be the bug. Excuse that one
+// line by its URL rather than lowering the page's log level, which would blind
+// this guard to every other error the page can raise.
+const isDeliberate = (text) =>
+  /download\.failed/.test(text) && /broken\/asset\.json/.test(text);
 page.on("pageerror", (e) => pgErrors.push(e.message));
-page.on("console", (m) => m.type() === "error" && pgErrors.push(m.text()));
+page.on(
+  "console",
+  (m) => m.type() === "error" && !isDeliberate(m.text()) && pgErrors.push(m.text()),
+);
 await page.goto(`${BASE}/playground/`, { waitUntil: "networkidle" });
 
 const claim = page.locator("[class*=claim]");
@@ -371,6 +380,49 @@ ok("stale-while-revalidate swaps in the new version", /"version":\s*2/.test(swrB
 
 await runStory("Second load is free");
 ok("a warm gallery reaches the server not at all", (await requestCount()) === 0);
+
+// Negative caching. The claim is falsifiable in exactly one place — the
+// request count — because suppression is invisible everywhere else: no
+// request leaves, so no stage state and no origin log line changes. Ten
+// attempts at a 404 must reach the origin once, since a 404 is deterministic
+// and remembered on the first failure.
+await runStory("Broken asset, remembered");
+const brokenRequests = await requestCount();
+ok(
+  "ten requests for a 404 reach the origin once",
+  brokenRequests === 1,
+  `${brokenRequests} request(s)`,
+);
+const suppressedAttempts = await page
+  .locator('[class*=attemptRow][data-outcome="suppressed"]')
+  .count();
+ok("the suppressed attempts are labelled as such", suppressedAttempts >= 8, `${suppressedAttempts}`);
+
+await page.getByRole("button", { name: "Metrics" }).click();
+const negGrid = ((await page.locator("[class*=metricGrid]").textContent()) ?? "").replace(/\s+/g, " ");
+const suppressed = /Suppressed requests\s*(\d+)/.exec(negGrid);
+ok(
+  "suppressedRequests reaches the Metrics panel",
+  suppressed !== null && Number(suppressed[1]) >= 8,
+  negGrid.slice(0, 120),
+);
+const activeFailures = /Active failures\s*(\d+)/.exec(negGrid);
+ok(
+  "activeFailures reaches the Metrics panel",
+  activeFailures !== null && Number(activeFailures[1]) >= 1,
+  negGrid.slice(0, 120),
+);
+
+// The three new event types have to be in EVENT_TYPES to arrive at all —
+// the panel subscribes to that list and nothing else.
+await page.getByRole("button", { name: "Events" }).click();
+const negEvents = await page.locator('[class*=eventType][data-source="cache"]').allTextContents();
+ok(
+  "negative-cache events reach the Events panel",
+  negEvents.some((t) => /fetchSuppressed/.test(t)) &&
+    negEvents.some((t) => /failureRemembered/.test(t)),
+  negEvents.slice(0, 10).join(","),
+);
 
 await page.getByRole("button", { name: "Metrics" }).click();
 const metricGrid = ((await page.locator("[class*=metricGrid]").textContent()) ?? "").replace(/\s+/g, " ");

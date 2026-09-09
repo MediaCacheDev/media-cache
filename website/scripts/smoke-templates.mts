@@ -112,6 +112,7 @@ function perItemCtx(platform: string) {
       ...buildDefaultToggles(),
       perItemHttpRetryEnabled: true,
       perItemTransportRetryEnabled: false,
+      perItemNegativeCacheBypass: false,
     },
     numbers: { ...buildDefaultNumbers(), perItemHttpMaxRetries: 5 },
     texts: { perItemBody: '{"q":1}', perItemFilename: "custom.bin", perItemVersion: "v9" },

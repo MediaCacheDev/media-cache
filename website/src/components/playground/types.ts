@@ -68,4 +68,14 @@ export interface PlaygroundActions {
   reloadGallery(): void;
   /** Re-issue the JSON request. Same URL, so the same cache key. */
   fetchJson(): void;
+  /**
+   * Request the breakable asset `times` more times, in series.
+   *
+   * A count rather than one call per press because the whole point is what
+   * happens on the *repeat*: one request tells you nothing about whether the
+   * next one will reach the origin.
+   */
+  fetchBroken(times: number): void;
+  /** Forget every remembered failure — what a "try again" button does. */
+  clearFailures(): Promise<number>;
 }

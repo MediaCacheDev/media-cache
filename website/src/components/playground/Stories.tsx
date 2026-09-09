@@ -246,6 +246,46 @@ const STORIES: Story[] = [
     },
   },
   {
+    id: "negative",
+    label: "Broken asset, remembered",
+    stage: "data",
+    claim:
+      "Ten requests for a file the origin already said does not exist, and only one of them reached it. The other nine were answered from the failure record — no request left the tab, which is why the server log has nothing to show for them.",
+    async run(actions, say) {
+      actions.setStage("data");
+      actions.setKnobs({
+        offline: false,
+        throttleKbps: 0,
+        brokenStatus: 404,
+        cacheControl: CACHED_LONG,
+      });
+      await settle();
+
+      // Both halves of the story run against a cache with the feature on: the
+      // contrast is not off-vs-on, it is what the *repeat* costs. Turning it
+      // off midway would need a rebuild, and a rebuild in the middle of a
+      // story reads as the page resetting itself.
+      say("Switching negative caching on — it ships off, so this is the opt-in…");
+      actions.setDraft({ negativeCache: true, negativeCacheConsult: true });
+      actions.applyConfig();
+      await settle();
+
+      say("Forgetting anything remembered from an earlier run…");
+      await actions.clearFailures();
+      actions.clearLog();
+      actions.clearEvents();
+      await wait(400);
+
+      say("Requesting a 404 five times. Watch the server request log.");
+      actions.fetchBroken(5);
+      await wait(2500);
+
+      say("And five more, a moment later — the window has not lapsed.");
+      actions.fetchBroken(5);
+      await wait(2500);
+    },
+  },
+  {
     id: "gallery",
     label: "Second load is free",
     stage: "images",

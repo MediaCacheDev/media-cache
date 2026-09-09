@@ -7113,6 +7113,7 @@ read identically on all of them.
 | `avgCacheLatencyMs` / `avgNetworkLatencyMs` | Mean serve latency per source |
 | `totalErrors` / `totalRetries` / `failedDownloads` | Failure + [retry](#retry--network-reconnect) counters |
 | `activeDownloads` / `queuedDownloads` / `completedDownloads` | Live download-queue gauges |
+| `suppressedRequests` / `activeFailures` | Requests answered without touching the network, and keys currently inside a [negative-cache](#negative-caching) window |
 
 <!-- docs:tabs fences -->
 

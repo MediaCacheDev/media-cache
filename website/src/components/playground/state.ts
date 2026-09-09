@@ -28,6 +28,16 @@ export interface BuildConfig {
   maxSizeMB: number;
   evictionPolicy: "decay" | "lru" | "lfu";
   maxConcurrentDownloads: number;
+  /** `negativeCache.enabled` — off, exactly as the library ships it. */
+  negativeCache: boolean;
+  /**
+   * `negativeCache.consult`. Off is the rollout mode: every failure is still
+   * recorded and counted, nothing is suppressed. Worth its own switch here
+   * because the difference between the two is invisible in the stage and
+   * obvious in the instruments — `suppressedRequests` climbs either way, the
+   * request log only goes quiet in one of them.
+   */
+  negativeCacheConsult: boolean;
 }
 
 export interface RequestConfig {
@@ -54,6 +64,8 @@ export const DEFAULT_BUILD: BuildConfig = {
   maxSizeMB: 64,
   evictionPolicy: "decay",
   maxConcurrentDownloads: 4,
+  negativeCache: false,
+  negativeCacheConsult: true,
 };
 
 export const DEFAULT_REQUEST: RequestConfig = {
@@ -77,6 +89,14 @@ export const DEFAULT_VIDEO: VideoConfig = {
  * dragged range input would open and cancel one per pixel.
  */
 export const PREFETCH_CHOICES = [0, 1, 3, 5, 10];
+
+/**
+ * What the breakable asset can answer. Chosen to span the three shapes of the
+ * recommended policy: 404 is deterministic and remembered on the first
+ * failure, 503 is transient and takes three, 200 is the recovery that clears
+ * the record.
+ */
+export const BROKEN_STATUS_CHOICES = [404, 503, 200];
 export const FETCH_AHEAD_CHOICES = [2, 5, 10, 20, 30];
 
 export const STORAGE_LABELS: Record<StorageId, string> = {
@@ -113,6 +133,9 @@ export const EVENT_TYPES = [
   "cacheSyncCompleted",
   "entryRevalidated",
   "error",
+  "fetchSuppressed",
+  "failureRemembered",
+  "failureCleared",
 ] as const;
 
 export function formatBytes(bytes: number): string {

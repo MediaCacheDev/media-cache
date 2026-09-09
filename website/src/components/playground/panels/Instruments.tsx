@@ -191,6 +191,10 @@ function Metrics() {
     ["Avg cache latency", `${Math.round(metrics.avgCacheLatencyMs)} ms`],
     ["Avg network latency", `${Math.round(metrics.avgNetworkLatencyMs)} ms`],
     ["Errors / retries", `${metrics.totalErrors} / ${metrics.totalRetries}`],
+    // The headline pair for negative caching: how many requests never left,
+    // and how many assets are currently inside a suppression window.
+    ["Suppressed requests", String(metrics.suppressedRequests)],
+    ["Active failures", String(metrics.activeFailures)],
     ["Active / queued", `${activeCount} / ${queue.queued}`],
   ];
 

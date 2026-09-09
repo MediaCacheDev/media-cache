@@ -354,6 +354,54 @@
   gap: 6px;
 }
 
+/* ── Breakable asset (negative cache) ───────────────────────────── */
+
+/*
+ * Set off from the JSON demo above it with a rule rather than a card: it is a
+ * second scenario on the same stage, not a nested panel, and boxing it would
+ * make the stage look like two stages.
+ */
+.brokenPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pg-gap);
+  margin-top: 4px;
+  padding-top: var(--pg-gap);
+  border-top: 1px solid var(--pg-border);
+}
+
+.attemptList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.82em;
+}
+
+.attemptRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/*
+ * A suppressed attempt is the interesting one, so it gets the accent — and it
+ * reads as a *success* of the feature rather than an error, which is why it is
+ * not coloured like the failed row.
+ */
+.attemptRow[data-outcome="suppressed"] .badge {
+  background: var(--pg-accent);
+  color: var(--pg-on-accent);
+}
+
+.attemptRow[data-outcome="failed"] .badge {
+  background: var(--ifm-color-danger-contrast-background);
+  color: var(--ifm-color-danger-contrast-foreground);
+}
+
 /* ── HUD ────────────────────────────────────────────────────────── */
 
 .hud {
