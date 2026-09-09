@@ -133,6 +133,11 @@ struct MediaCacheConfig {
     int64_t staleIfError = -1;
     std::shared_ptr<PlatformHttp> http;
     RetryPolicy retryPolicy;
+    /**
+     * Negative caching — stop re-requesting an asset that keeps failing.
+     * Off until `enabled` is set; see {@link NegativeCachePolicy}.
+     */
+    NegativeCachePolicy negativeCache;
     std::shared_ptr<ConnectivityObserver> connectivity;
     /** Pluggable eviction policy. If null, a DecayEvictionPolicy with default params is used. */
     std::shared_ptr<IEvictionPolicy> evictionPolicy;
@@ -412,6 +417,27 @@ public:
                         InvalidationMode mode = InvalidationMode::Hard);
     void clear();
 
+    // Negative cache (docs/negative-caching-design.md)
+
+    /**
+     * What is known about this key's failures, or `nullopt` if nothing is.
+     *
+     * Suppression is invisible by construction — no request leaves, no server
+     * answers — so this is how a UI explains itself: `suppressUntil` turns a
+     * dead icon into "unavailable, retrying in 2 min".
+     */
+    std::optional<FailureRecord> getFailure(const std::string& urlOrKey) const;
+
+    /**
+     * Forget this key's failures, so the next request goes to the network
+     * whatever the window said — the "try again" button. Returns false when
+     * there was nothing to forget.
+     */
+    bool clearFailure(const std::string& urlOrKey);
+
+    /** Forget every failure record. Returns how many were dropped. */
+    int clearFailures();
+
     // Streaming
     std::shared_ptr<StreamingSession> createStreamingSession(
         const std::string& key, const std::string& url,
@@ -681,6 +707,7 @@ public:
     TeeBuffer& teeBuffer();
     const VideoPrefetchDefaults& videoPrefetchDefaults() const { return config_.videoPrefetch; }
     const RetryPolicy& retryPolicy() const { return config_.retryPolicy; }
+    const NegativeCachePolicy& negativeCachePolicy() const { return config_.negativeCache; }
 
     /**
      * Subscription-driven producer-cadence override (design §10). `kind`

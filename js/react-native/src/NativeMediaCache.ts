@@ -103,6 +103,13 @@ export interface Spec extends TurboModule {
   resetMetrics(instanceId: number): Promise<void>;
   listAll(instanceId: number): Promise<Object[]>;
   getEntry(instanceId: number, key: string): Promise<Object | null>;
+  /**
+   * Negative cache introspection. `getFailure` resolves `null` when nothing is
+   * known; `clearFailure` resolves `false` when there was no record to drop.
+   */
+  getFailure(instanceId: number, urlOrKey: string): Promise<Object | null>;
+  clearFailure(instanceId: number, urlOrKey: string): Promise<boolean>;
+  clearFailures(instanceId: number): Promise<number>;
   listChunks(instanceId: number, key: string): Promise<Object[]>;
   /**
    * Change what unit an existing video evicts by. Resolves `false` when the

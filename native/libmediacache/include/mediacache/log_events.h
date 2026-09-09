@@ -88,6 +88,12 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_DOWNLOAD_FAILED "download.failed"
 /* A retry was scheduled. Recovered-and-reported per the design doc's bucket B. */
 #define MC_LOG_EVENT_DOWNLOAD_RETRY "download.retry"
+/* A request was answered from a remembered failure instead of the network — negative caching stopped it. No request was made, so this record is the only remaining evidence that anything happened; `delayMs` is how long until the asset is probed again. At debug because in the pathology it exists for (a broken asset re-requested on every render) it fires as often as the render loop. */
+#define MC_LOG_EVENT_NEGATIVE_SUPPRESSED "negative.suppressed"
+/* A terminal failure was recorded against an asset, or an existing record's window was extended after another failure. `delayMs` is the suppression window; zero means the failure is being counted but not yet suppressed, because the status has an `after` threshold this failure has not reached. */
+#define MC_LOG_EVENT_NEGATIVE_REMEMBERED "negative.remembered"
+/* An asset that had been failing answered, so its failure record is gone. `count` is how many requests the record had suppressed before the recovery — i.e. the traffic it saved. */
+#define MC_LOG_EVENT_NEGATIVE_CLEARED "negative.cleared"
 /* The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it. */
 #define MC_LOG_EVENT_DOWNLOAD_OFFLINE "download.offline"
 /* A caller cancelled, and the download carried on because other callers are still waiting for the same bytes. Their `get()` calls were deduplicated onto one transfer, so aborting it would abandon requests that nobody cancelled. The cancelling caller's own handle is cancelled either way; this record is the answer to "why is this still downloading after I cancelled it?", and the transfer stops as soon as the last interested caller lets go. */
@@ -227,6 +233,7 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_FIELD_DELAY_MS "delayMs"
 #define MC_LOG_FIELD_HTTP_STATUS "httpStatus"
 #define MC_LOG_FIELD_ATTEMPT "attempt"
+#define MC_LOG_FIELD_CONSECUTIVE "consecutive"
 #define MC_LOG_FIELD_MAX_ATTEMPTS "maxAttempts"
 #define MC_LOG_FIELD_STRATEGY "strategy"
 #define MC_LOG_FIELD_REASON "reason"

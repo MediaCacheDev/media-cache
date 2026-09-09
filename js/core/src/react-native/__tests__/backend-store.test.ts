@@ -39,6 +39,8 @@ function createMockBackend(overrides?: Partial<{
     activeDownloads: 0,
     queuedDownloads: 0,
     completedDownloads: 0,
+    suppressedRequests: 0,
+    activeFailures: 0,
   };
 
   const defaultStats: BackendCacheStats = {
@@ -75,6 +77,9 @@ function createMockBackend(overrides?: Partial<{
     getEntry: vi.fn(async (key: string) => {
       return mockEntries.find(e => e.key === key) ?? null;
     }),
+    getFailure: vi.fn(async () => null),
+    clearFailure: vi.fn(async () => false),
+    clearFailures: vi.fn(async () => 0),
     on: vi.fn((event: BackendEventType, cb: (e: BackendCacheEvent) => void) => {
       if (!listeners.has(event)) listeners.set(event, new Set());
       listeners.get(event)!.add(cb);
@@ -633,9 +638,9 @@ describe("createBackendCacheStore", () => {
     expect(store.getSnapshot().lastEvent!.type).toBe("cacheHit");
   });
 
-  // ─── Full 16-field metrics parity ─────────────────────
+  // ─── Full 18-field metrics parity ─────────────────────
 
-  it("maps all 16 BackendCacheMetrics fields to CacheMetrics", async () => {
+  it("maps all 18 BackendCacheMetrics fields to CacheMetrics", async () => {
     const full: BackendCacheMetrics = {
       totalRequests: 100,
       cacheHits: 70,
@@ -653,6 +658,8 @@ describe("createBackendCacheStore", () => {
       activeDownloads: 1,
       queuedDownloads: 4,
       completedDownloads: 60,
+      suppressedRequests: 8,
+      activeFailures: 2,
     };
 
     backend._setMetrics(full);
@@ -676,6 +683,8 @@ describe("createBackendCacheStore", () => {
     expect(m.activeDownloads).toBe(1);
     expect(m.queuedDownloads).toBe(4);
     expect(m.completedDownloads).toBe(60);
+    expect(m.suppressedRequests).toBe(8);
+    expect(m.activeFailures).toBe(2);
   });
 
   // ─── Entry mapping ────────────────────────────────────
@@ -1100,6 +1109,7 @@ describe("createBackendCacheStore — JSI index fast path", () => {
       avgCacheLatencyMs: 5, avgNetworkLatencyMs: 6,
       totalErrors: 0, totalRetries: 0, failedDownloads: 0,
       activeDownloads: 2, queuedDownloads: 5, completedDownloads: 7,
+      suppressedRequests: 0, activeFailures: 0,
     };
     restore = installMockIndex(new Map([[id, [makeEntry("a.jpg")]]]), { stats, metrics });
 
@@ -1132,6 +1142,7 @@ describe("createBackendCacheStore — JSI index fast path", () => {
       avgCacheLatencyMs: 0, avgNetworkLatencyMs: 0,
       totalErrors: 0, totalRetries: 0, failedDownloads: 0,
       activeDownloads: 0, queuedDownloads: 0, completedDownloads: 0,
+      suppressedRequests: 0, activeFailures: 0,
     };
     restore = installMockIndex(new Map([[id, []]]), { stats, metrics });
 

@@ -29,7 +29,7 @@ level means the same thing in every SDK.
 
 ## Events
 
-80 events across 15 subsystems. **Always** lists the fields
+83 events across 16 subsystems. **Always** lists the fields
 every record of that event carries; **Sometimes** lists those that appear when
 the situation provides them.
 
@@ -77,6 +77,14 @@ the situation provides them.
 | `download.callback_threw` | `error` | A callback invoked while streaming a download threw, and the exception was contained instead of being allowed to unwind. It has to be: the platform HTTP layer invokes these from a C frame (libcurl's write callback) or a delegate thread, where an escaping exception is undefined behaviour and in practice a crash. `reason` names which callback. The attempt is then reported as failed, because whatever the callback was meant to do with those bytes may not have happened. | `reason` | `cacheKey`, `bytes`, `error` |
 | `download.deduped` | `debug` | A concurrent request joined an in-flight download instead of starting its own. | `cacheKey`, `subscribers` | — |
 | `download.cancelled` | `debug` | A download was cancelled by the caller. Deliberately distinct from download.failed. | `cacheKey` | `reason` |
+
+### `negative`
+
+| Event | Level | Meaning | Always | Sometimes |
+|---|---|---|---|---|
+| `negative.suppressed` | `debug` | A request was answered from a remembered failure instead of the network — negative caching stopped it. No request was made, so this record is the only remaining evidence that anything happened; `delayMs` is how long until the asset is probed again. At debug because in the pathology it exists for (a broken asset re-requested on every render) it fires as often as the render loop. | `cacheKey`, `consecutive` | `url`, `httpStatus`, `errorCode`, `reason`, `delayMs` |
+| `negative.remembered` | `info` | A terminal failure was recorded against an asset, or an existing record's window was extended after another failure. `delayMs` is the suppression window; zero means the failure is being counted but not yet suppressed, because the status has an `after` threshold this failure has not reached. | `cacheKey`, `consecutive` | `url`, `httpStatus`, `errorCode`, `reason`, `delayMs` |
+| `negative.cleared` | `info` | An asset that had been failing answered, so its failure record is gone. `count` is how many requests the record had suppressed before the recovery — i.e. the traffic it saved. | `cacheKey` | `url`, `httpStatus`, `consecutive`, `count` |
 
 ### `revalidate`
 
@@ -212,6 +220,7 @@ reach a sink unless `redactUrls` is off.
 | `delayMs` | int | Scheduled delay before the next attempt. |
 | `httpStatus` | int | HTTP response status. |
 | `attempt` | int | Zero-based retry attempt index. |
+| `consecutive` | int | Terminal failures in a row against one asset. Distinct from `attempt`, which counts retries inside a single request: this counts requests that gave up, and resets on any success. |
 | `maxAttempts` | int | Configured attempt ceiling for the active retry lane. |
 | `strategy` | string | Cache strategy in effect (cache-first, network-first, swr, ...). |
 | `reason` | string | Short machine-ish discriminant explaining an outcome. |

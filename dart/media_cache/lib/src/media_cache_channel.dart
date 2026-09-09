@@ -110,6 +110,9 @@ class MediaCacheChannel {
       if (forwardLogs) 'logStreamId': _logStreamId,
       'retryConfigJson':
           config.retry == null ? null : jsonEncode(config.retry!.toJson()),
+      'negativeCacheJson': config.negativeCache == null
+          ? null
+          : jsonEncode(config.negativeCache!.toJson()),
       'evictionPolicy': config.evictionPolicy is EvictionPolicyWithConfig
           ? {'type': (config.evictionPolicy as EvictionPolicyWithConfig).type, ...(config.evictionPolicy as EvictionPolicyWithConfig).config}
           : config.evictionPolicy,
@@ -265,6 +268,13 @@ class MediaCacheChannel {
         // so `cacheProgressStream` skips a per-event round-trip. Absent on
         // other event types / older native plugins.
         ranges: _decodeFlatRanges(raw['ranges']),
+        // Negative cache (types 18-20). Absent on every other event type and
+        // on older native plugins.
+        reason: raw['reason'] as String?,
+        httpStatus: (raw['httpStatus'] as num?)?.toInt() ?? 0,
+        consecutiveFailures:
+            (raw['consecutiveFailures'] as num?)?.toInt() ?? 0,
+        suppressUntil: (raw['suppressUntil'] as num?)?.toInt() ?? 0,
       ));
     });
 
@@ -395,6 +405,8 @@ class MediaCacheChannel {
       'priority': opts.priority.value,
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
+      if (opts.negativeCache != null)
+        'negativeCacheJson': jsonEncode(opts.negativeCache!.toJson()),
       // Byte-range slice get() — half-open [start, end). The platform plugin's
       // handleGet maps these to mc_get_options_t.range_start/range_end.
       if (opts.range != null) 'rangeStart': opts.range!.start,
@@ -716,12 +728,43 @@ class MediaCacheChannel {
       failedDownloads: (m['failedDownloads'] as num?)?.toInt() ?? 0,
       activeDownloads: (m['activeDownloads'] as num?)?.toInt() ?? 0,
       completedDownloads: (m['completedDownloads'] as num?)?.toInt() ?? 0,
+      suppressedRequests: (m['suppressedRequests'] as num?)?.toInt() ?? 0,
+      activeFailures: (m['activeFailures'] as num?)?.toInt() ?? 0,
     );
   }
 
   Future<void> resetMetrics() async {
     _checkDisposed();
     await _channel.invokeMethod('resetMetrics', {'cachePtr': _cachePtr});
+  }
+
+  Future<FailureRecord?> getFailure(String urlOrKey) async {
+    _checkDisposed();
+    final json = await _channel.invokeMethod<String>('getFailure', {
+      'cachePtr': _cachePtr,
+      'urlOrKey': urlOrKey,
+    });
+    if (json == null || json.isEmpty) return null;
+    return FailureRecord.fromJson(
+      jsonDecode(json) as Map<String, dynamic>,
+    );
+  }
+
+  Future<bool> clearFailure(String urlOrKey) async {
+    _checkDisposed();
+    final cleared = await _channel.invokeMethod<bool>('clearFailure', {
+      'cachePtr': _cachePtr,
+      'urlOrKey': urlOrKey,
+    });
+    return cleared ?? false;
+  }
+
+  Future<int> clearFailures() async {
+    _checkDisposed();
+    final count = await _channel.invokeMethod<int>('clearFailures', {
+      'cachePtr': _cachePtr,
+    });
+    return count ?? 0;
   }
 
   Future<List<CacheEntry>> listAll() async {

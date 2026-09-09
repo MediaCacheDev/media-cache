@@ -138,6 +138,15 @@ public:
 
     PlatformHttp& http() { return *http_; }
 
+    /**
+     * The connectivity observer this manager retries against, or null when the
+     * host wired none. Exposed so the strategy layer can ask the same source of
+     * truth: the negative cache must not remember a transport failure that
+     * happened while the device was known to be offline, or one tunnel poisons
+     * every asset requested during it.
+     */
+    ConnectivityObserver* connectivity() const { return connectivity_; }
+
     struct QueueState {
         int active = 0;
         int queued = 0;

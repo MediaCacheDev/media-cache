@@ -40,6 +40,7 @@ function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore &
       avgCacheLatencyMs: 0, avgNetworkLatencyMs: 0,
       totalErrors: 0, totalRetries: 0, failedDownloads: 0,
       activeDownloads: 0, queuedDownloads: 0, completedDownloads: 0,
+      suppressedRequests: 0, activeFailures: 0,
     },
     queue: { active: 0, queued: 0, byPriority: { high: 0, normal: 0, low: 0, background: 0 } },
     downloads: Object.fromEntries(downloadsByKey),

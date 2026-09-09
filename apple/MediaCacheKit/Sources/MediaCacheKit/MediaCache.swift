@@ -207,6 +207,185 @@ public struct RetryConfig: Sendable, Codable, Equatable {
     }
 }
 
+/// Per–status-code negative-cache behaviour. See ``NegativeCacheConfig``.
+public struct StatusNegativeCacheConfig: Sendable, Codable, Equatable {
+    /// Whether this status is remembered at all.
+    public var remember: Bool?
+    /// Consecutive terminal failures before suppression starts.
+    public var after: Int?
+    /// Base suppression window, in seconds.
+    public var ttlSeconds: Int64?
+    /// Ceiling on the window as it doubles.
+    public var maxTtlSeconds: Int64?
+
+    public init(
+        remember: Bool? = nil,
+        after: Int? = nil,
+        ttlSeconds: Int64? = nil,
+        maxTtlSeconds: Int64? = nil
+    ) {
+        self.remember = remember
+        self.after = after
+        self.ttlSeconds = ttlSeconds
+        self.maxTtlSeconds = maxTtlSeconds
+    }
+}
+
+/// Negative caching — remembering that a fetch *failed*, so a permanently
+/// broken asset stops being re-requested on every view update.
+///
+/// Distinct from ``RetryConfig``, and composed with it in series rather than
+/// competing: retry decides how hard to try *within* one request (in memory,
+/// with timers), while this decides when the asset may be tried *again*
+/// (persisted on the entry, compared against the clock at read time). A
+/// suppressed request never reaches the retry machinery, because no request is
+/// made.
+///
+/// **Off by default** — ``enabled`` must be set explicitly. Suppression
+/// swallows errors, and in development you want to see them; this is a
+/// damage-control feature for production traffic. Everything else has a
+/// recommended default, so `NegativeCacheConfig(enabled: true)` is the whole
+/// opt-in.
+///
+/// The recommended policy is deliberately conservative — it remembers failures
+/// that are statements about the *asset* (404, 410, and the other deterministic
+/// 4xx) on the first failure, gives transient failures (429, 5xx) three chances
+/// and a short window, and never remembers 401/403 or transport failures at
+/// all. The last of those matters most: a transport failure describes the
+/// device's network, not the asset, so remembering one would let a tunnel
+/// poison the whole cache.
+public struct NegativeCacheConfig: Sendable, Codable, Equatable {
+    /// Master switch. Default `false`.
+    public var enabled: Bool?
+    /// Read existing records, i.e. actually suppress. Default `true`.
+    ///
+    /// `NegativeCacheConfig(enabled: true, consult: false)` is the rollout
+    /// mode: records and logs every failure, suppresses nothing, so you can see
+    /// what *would* have been suppressed before letting it.
+    public var consult: Bool?
+    /// Write new records. Default `true`.
+    public var remember: Bool?
+    /// Consecutive terminal failures before suppressing. Default: per status.
+    public var after: Int?
+    /// Base suppression window in seconds. Default: per status.
+    public var ttlSeconds: Int64?
+    /// Ceiling on any single window as it doubles. Default: per status.
+    public var maxTtlSeconds: Int64?
+    /// Growth curve between ``ttlSeconds`` and ``maxTtlSeconds``.
+    /// Default `.exponential`.
+    public var backoff: RetryBackoff?
+    /// Honour `Retry-After` and `Cache-Control` on the *error* response.
+    /// Default `true` (unless `ignoreServerHeaders` is set). RFC 9111 already
+    /// makes 404 and 410 cacheable, so an origin with an opinion about its own
+    /// errors should win over any default here. `no-store` on an error means
+    /// "do not remember this".
+    public var honorServerHeaders: Bool?
+    /// Remember transport failures (offline, DNS, connection reset) too.
+    /// Default `false` — see the note on this type.
+    public var transport: Bool?
+    /// Per-status overrides. Same key space as
+    /// ``HttpRetryConfig/perStatusCode``, different question: that map asks "is
+    /// this worth re-attempting now", this one asks "how long is it remembered".
+    public var perStatusCode: [Int: StatusNegativeCacheConfig]?
+    /// Ceiling on remembered failures per cache, evicted least-recent-first.
+    /// Default 2048 (~400 KB of index).
+    public var maxEntries: Int?
+    /// How long a record outlives its own window before being swept, in
+    /// seconds. Default 3600. Non-zero because dropping the record also drops
+    /// `consecutive`, which resets the escalation and hands a chronically dead
+    /// asset its full request budget back.
+    public var retainAfterExpirySeconds: Int64?
+
+    public init(
+        enabled: Bool? = nil,
+        consult: Bool? = nil,
+        remember: Bool? = nil,
+        after: Int? = nil,
+        ttlSeconds: Int64? = nil,
+        maxTtlSeconds: Int64? = nil,
+        backoff: RetryBackoff? = nil,
+        honorServerHeaders: Bool? = nil,
+        transport: Bool? = nil,
+        perStatusCode: [Int: StatusNegativeCacheConfig]? = nil,
+        maxEntries: Int? = nil,
+        retainAfterExpirySeconds: Int64? = nil
+    ) {
+        self.enabled = enabled
+        self.consult = consult
+        self.remember = remember
+        self.after = after
+        self.ttlSeconds = ttlSeconds
+        self.maxTtlSeconds = maxTtlSeconds
+        self.backoff = backoff
+        self.honorServerHeaders = honorServerHeaders
+        self.transport = transport
+        self.perStatusCode = perStatusCode
+        self.maxEntries = maxEntries
+        self.retainAfterExpirySeconds = retainAfterExpirySeconds
+    }
+
+    /// Serialises to the JSON shape the C core parses. Keys with `nil` values
+    /// are omitted so the C side can sparse-merge over the cache policy.
+    internal func toJsonString() -> String? {
+        var obj: [String: Any] = [:]
+        if let v = enabled { obj["enabled"] = v }
+        if let v = consult { obj["consult"] = v }
+        if let v = remember { obj["remember"] = v }
+        if let v = after { obj["after"] = v }
+        if let v = ttlSeconds { obj["ttlSeconds"] = v }
+        if let v = maxTtlSeconds { obj["maxTtlSeconds"] = v }
+        if let v = backoff { obj["backoff"] = v.rawValue }
+        if let v = honorServerHeaders { obj["honorServerHeaders"] = v }
+        if let v = transport { obj["transport"] = v }
+        if let perStatus = perStatusCode, !perStatus.isEmpty {
+            var dict: [String: [String: Any]] = [:]
+            for (code, cfg) in perStatus {
+                var entry: [String: Any] = [:]
+                if let v = cfg.remember { entry["remember"] = v }
+                if let v = cfg.after { entry["after"] = v }
+                if let v = cfg.ttlSeconds { entry["ttlSeconds"] = v }
+                if let v = cfg.maxTtlSeconds { entry["maxTtlSeconds"] = v }
+                dict[String(code)] = entry
+            }
+            obj["perStatusCode"] = dict
+        }
+        if let v = maxEntries { obj["maxEntries"] = v }
+        if let v = retainAfterExpirySeconds { obj["retainAfterExpirySeconds"] = v }
+
+        guard !obj.isEmpty else { return nil }
+        guard let data = try? JSONSerialization.data(withJSONObject: obj, options: []) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
+/// What is known about an asset's failures — the record ``MediaCache/getFailure(_:)``
+/// returns. An annotation on the entry rather than an entry of its own, so an
+/// asset can have *both* bytes and a failure: a cached image whose revalidation
+/// now 500s keeps serving under `staleIfError` while the origin is still spared.
+public struct FailureRecord: Sendable, Codable, Equatable {
+    /// HTTP status, or `0` for a transport failure.
+    public var status: Int
+    /// Stable code from the log vocabulary, e.g. `HTTP_ERROR`.
+    public var errorCode: String
+    /// Short human-facing discriminant, for logs and devtools.
+    public var reason: String
+    public var firstFailedAt: Int64
+    public var lastFailedAt: Int64
+    /// Terminal failures in a row. Reset to 0 by any success.
+    public var consecutive: Int
+    /// Wall-clock ms until which requests are answered from this record. `0`
+    /// means the failure is being *counted* but not yet suppressed — the status
+    /// has an `after` threshold that has not been reached.
+    public var suppressUntil: Int64
+    /// How many requests this record has answered. Diagnostics only.
+    public var suppressedHits: Int64
+
+    /// True while requests for this key are being answered from the record.
+    public func isSuppressed(at now: Date = Date()) -> Bool {
+        suppressUntil > Int64(now.timeIntervalSince1970 * 1000)
+    }
+}
+
 public enum EventType: Int32, Sendable {
     case mediaRequested = 0
     case downloadStarted = 1
@@ -229,6 +408,16 @@ public enum EventType: Int32, Sendable {
     /// a listener and coalesced per key by `progressIntervalMs`/`progressMinBytes`
     /// (no polling). Payload: `bytesReceived` = cachedBytes, `totalBytes` = totalSize.
     case cacheProgress = 17
+    /// 18 — a request was answered from a remembered failure and **no request
+    /// was made**. Payload: `reason` = the failure's discriminant, plus
+    /// `httpStatus` and `suppressUntil`.
+    case fetchSuppressed = 18
+    /// 19 — a terminal failure was recorded. `suppressUntil` is 0 while the
+    /// failure is still only being counted toward its `after` threshold.
+    case failureRemembered = 19
+    /// 20 — a failure record was dropped, by a success, a revalidation, an
+    /// explicit clear, or the retention sweep.
+    case failureCleared = 20
 }
 
 // MARK: - Configuration
@@ -470,6 +659,9 @@ public struct CacheConfig: @unchecked Sendable {
     /// `nil` means "use native defaults": HTTP lane off, transport lane on
     /// (`waitForReconnect: true`, `maxRetries: 3`).
     public let retry: RetryConfig?
+    /// Negative caching — stop re-requesting an asset that keeps failing.
+    /// Off until `NegativeCacheConfig(enabled: true)`; see ``NegativeCacheConfig``.
+    public let negativeCache: NegativeCacheConfig?
     public let evictionPolicy: EvictionPolicyProtocol
     public let proactiveSweep: ProactiveSweepConfig
     public let idleCacheDecay: IdleCacheDecayConfig
@@ -601,6 +793,7 @@ public struct CacheConfig: @unchecked Sendable {
         forwardTrace: Bool = false,
         redactUrls: Bool = true,
         retry: RetryConfig? = nil,
+        negativeCache: NegativeCacheConfig? = nil,
         evictionPolicy: EvictionPolicyProtocol = DecayEvictionPolicy(),
         proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
         idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
@@ -643,6 +836,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.forwardTrace = forwardTrace
         self.redactUrls = redactUrls
         self.retry = retry
+        self.negativeCache = negativeCache
         self.evictionPolicy = evictionPolicy
         self.proactiveSweep = proactiveSweep
         self.idleCacheDecay = idleCacheDecay
@@ -923,6 +1117,11 @@ public struct GetOptions: Sendable {
     /// cache-level ``CacheConfig/retry`` (per-lane sparse merge performed in
     /// the native layer).
     public let retry: RetryConfig?
+    /// Per-request negative cache override, sparse-merged over the cache
+    /// policy. `NegativeCacheConfig(consult: false)` is the escape hatch behind
+    /// a user-facing "try again": it bypasses an active suppression window for
+    /// this one request without erasing the history that justified it.
+    public let negativeCache: NegativeCacheConfig?
     /// Download priority for this request. Mirrors the cross-platform
     /// `DownloadPriority` enum used by every other binding's `GetOptions`
     /// (web `CacheRequestOptions.priority`, RN `BackendGetOptions.priority`,
@@ -971,6 +1170,7 @@ public struct GetOptions: Sendable {
         includeQueryString: Bool? = nil,
         version: String? = nil,
         retry: RetryConfig? = nil,
+        negativeCache: NegativeCacheConfig? = nil,
         priority: DownloadPriority = .normal,
         range: Range<Int64>? = nil,
         rangeSeconds: Range<Double>? = nil,
@@ -987,6 +1187,7 @@ public struct GetOptions: Sendable {
         self.includeQueryString = includeQueryString
         self.version = version
         self.retry = retry
+        self.negativeCache = negativeCache
         self.priority = priority
         self.range = range
         self.rangeSeconds = rangeSeconds
@@ -1228,6 +1429,11 @@ public struct CacheMetrics: Sendable {
     public let failedDownloads: Int64
     public let activeDownloads: Int
     public let completedDownloads: Int
+    /// Requests the negative cache answered from a remembered failure — the
+    /// origin round-trips it saved. 0 while negative caching is disabled.
+    public let suppressedRequests: Int64
+    /// Failure records currently held. A gauge, not a running total.
+    public let activeFailures: Int64
 }
 
 public struct SyncResult: Sendable {
@@ -1539,7 +1745,8 @@ public final class MediaCache: @unchecked Sendable {
             storageAdapterConfigJson: adapterConfigJson("storageAdapterConfig", config.storageAdapterConfig),
             indexAdapterType: (config.indexAdapterType?.isEmpty == false) ? config.indexAdapterType : nil,
             indexAdapterConfigJson: adapterConfigJson("indexAdapterConfig", config.indexAdapterConfig),
-            indexTuningJson: indexTuningJson
+            indexTuningJson: indexTuningJson,
+            negativeCacheJson: config.negativeCache?.toJsonString()
         )
         defaultStrategy = config.defaultStrategy
         progressCadence = MediaCache.makeProgressCadence(native: native)
@@ -1734,6 +1941,7 @@ public final class MediaCache: @unchecked Sendable {
             mcOpts.includeQueryString = iq ? 1 : 0
         }
         mcOpts.retryConfigJson = options.retry?.toJsonString()
+        mcOpts.negativeCacheJson = options.negativeCache?.toJsonString()
         mcOpts.priority = Int32(options.priority.rawValue)
         // Change-detection re-render stamp — the C++ core writes it onto the
         // entry via `applyRequestDefaultsToEntry` on every resolve (hit or
@@ -1950,12 +2158,40 @@ public final class MediaCache: @unchecked Sendable {
             totalRetries: m.totalRetries,
             failedDownloads: m.failedDownloads,
             activeDownloads: Int(m.activeDownloads),
-            completedDownloads: Int(m.completedDownloads)
+            completedDownloads: Int(m.completedDownloads),
+            suppressedRequests: m.suppressedRequests,
+            activeFailures: m.activeFailures
         )
     }
 
     public func resetMetrics() {
         native.resetMetrics()
+    }
+
+    // MARK: Negative cache
+
+    /// The negative cache's record for a URL or key, or `nil` if none is held.
+    /// See ``NegativeCacheConfig``.
+    public func getFailure(_ urlOrKey: String) -> FailureRecord? {
+        guard let json = native.failureJSON(for: urlOrKey),
+              let data = json.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(FailureRecord.self, from: data)
+    }
+
+    /// Forget the failure record for one URL or key, so the next request goes
+    /// to the origin. Returns true if a record was held. This is what a "try
+    /// again" button calls; a single request that should ignore the window
+    /// without erasing the history wants `GetOptions(negativeCache:)` with
+    /// `consult: false` instead.
+    @discardableResult
+    public func clearFailure(_ urlOrKey: String) -> Bool {
+        native.clearFailure(urlOrKey)
+    }
+
+    /// Forget every failure record. Returns how many were dropped.
+    @discardableResult
+    public func clearFailures() -> Int {
+        Int(native.clearFailures())
     }
 
     // MARK: Entries
@@ -2625,6 +2861,7 @@ public final class MediaCache: @unchecked Sendable {
             mcOpts.includeQueryString = iq ? 1 : 0
         }
         mcOpts.retryConfigJson = options.retry?.toJsonString()
+        mcOpts.negativeCacheJson = options.negativeCache?.toJsonString()
         mcOpts.priority = Int32(options.priority.rawValue)
         // Change-detection re-render stamp (parity with `performBlockingGet`);
         // carried through the streaming path too so a streamed entry re-stamps.

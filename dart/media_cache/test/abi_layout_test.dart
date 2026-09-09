@@ -1,0 +1,29 @@
+import 'dart:ffi';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:media_cache/src/bindings.dart';
+
+/// The structs in `bindings.dart` are hand-written mirrors of the C ones in
+/// `native/libmediacache/include/mediacache/mediacache.h`, and nothing in the
+/// build compares them: a field added to the C header is a silent layout shift
+/// on this side, and the compiler has nothing to complain about.
+///
+/// Two of these are passed or returned **by value**, so the mirror is not only
+/// how Dart reads the struct, it is how much room the callee is given to write
+/// into. A short `McMetrics` means `mc_get_metrics` writes past the end of the
+/// buffer Dart allocated for its return.
+///
+/// Regenerate the expected sizes with:
+/// ```
+/// printf '#include <stdio.h>\n#include "mediacache/mediacache.h"\nint main(void){printf("%%zu\\n", sizeof(mc_metrics_t));}\n' \
+///   | cc -I native/libmediacache/include -x c - -o /tmp/sz && /tmp/sz
+/// ```
+void main() {
+  group('C struct mirrors', () {
+    test('mc_config_t', () => expect(sizeOf<McConfig>(), 456));
+    test('mc_get_options_t', () => expect(sizeOf<McGetOptions>(), 248));
+    test('mc_get_result_t', () => expect(sizeOf<McGetResult>(), 48));
+    test('mc_metrics_t', () => expect(sizeOf<McMetrics>(), 136));
+    test('mc_event_t', () => expect(sizeOf<McEvent>(), 96));
+  });
+}

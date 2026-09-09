@@ -4,6 +4,7 @@ import type {
   CacheEventType,
   CacheEvent,
   CacheEntry,
+  FailureRecord,
   PutData,
   CompositeOptions,
   CacheRequestOptions,
@@ -50,6 +51,9 @@ const EVENT_MAP: Record<BackendEventType, CacheEventType> = {
   cacheSyncCompleted: "cacheSyncCompleted",
   entryRevalidated: "entryRevalidated",
   error: "error",
+  fetchSuppressed: "fetchSuppressed",
+  failureRemembered: "failureRemembered",
+  failureCleared: "failureCleared",
 };
 
 function metadataToEntry(m: CacheEntry): BackendCacheEntry {
@@ -104,6 +108,7 @@ export class JsBackend implements MediaCacheBackend {
       version: options?.version,
       headers: options?.headers,
       retry: options?.retry,
+      negativeCache: options?.negativeCache,
       // Byte-range slice get. The unified `{start, end}` and the JS-core
       // `{fromByte, toByte}` are both end-EXCLUSIVE, so this maps 1:1.
       range: options?.range
@@ -156,6 +161,7 @@ export class JsBackend implements MediaCacheBackend {
       version: options.version,
       headers: options.headers,
       retry: options.retry,
+      negativeCache: options.negativeCache,
       range: options.range
         ? { fromByte: options.range.start, toByte: options.range.end }
         : undefined,
@@ -247,6 +253,8 @@ export class JsBackend implements MediaCacheBackend {
       activeDownloads: m.activeDownloads,
       queuedDownloads: m.queuedDownloads,
       completedDownloads: m.completedDownloads,
+      suppressedRequests: m.suppressedRequests ?? 0,
+      activeFailures: m.activeFailures ?? 0,
     };
   }
 
@@ -258,6 +266,20 @@ export class JsBackend implements MediaCacheBackend {
   async getEntry(key: string): Promise<BackendCacheEntry | null> {
     const m = this._cache.getEntrySync(key);
     return m ? metadataToEntry(m) : null;
+  }
+
+  // The core's `getFailure` is synchronous; the contract is async because the
+  // native backend has a bridge in the way. Wrapping is free.
+  async getFailure(urlOrKey: string): Promise<FailureRecord | null> {
+    return this._cache.getFailure(urlOrKey);
+  }
+
+  async clearFailure(urlOrKey: string): Promise<boolean> {
+    return this._cache.clearFailure(urlOrKey);
+  }
+
+  async clearFailures(): Promise<number> {
+    return this._cache.clearFailures();
   }
 
   on(event: BackendEventType, cb: (e: BackendCacheEvent) => void): () => void {

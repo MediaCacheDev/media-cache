@@ -2,6 +2,7 @@ import type {
   CacheEntry,
   CacheStrategy,
   ChunkMeta,
+  FailureRecord,
   StorageAdapter,
   IndexPersistenceConfig,
   IndexCoherenceConfig,
@@ -11,6 +12,11 @@ import type { IndexAdapter } from "./index-storage.js";
 import type { EvictionPolicy } from "./eviction-policy.js";
 import { StorageBackedIndexAdapter } from "./index-storage.js";
 import { asError } from "./errors.js";
+import {
+  isFailureOnlyEntry,
+  isSweepable,
+  type NegativeCacheOptions,
+} from "./negative-cache.js";
 import { silentLog, type Log } from "./logging/index.js";
 import { ttlIsSet } from "./ttl.js";
 
@@ -596,6 +602,104 @@ export class MetadataStore {
     }
   }
 
+  /**
+   * Record a failure against a key, creating a bytes-less row when the asset
+   * has never succeeded.
+   *
+   * The row deliberately carries the `url` — that is what stops it being read
+   * as a provisional stub (an interrupted download, which has no URL to refetch
+   * from) — and `complete: false`, which is what stops it ever being served.
+   * Both are load-bearing, not incidental.
+   *
+   * `maxEntries` is enforced here rather than by the eviction manager, because
+   * these rows free no bytes: they are invisible to a byte budget, so nothing
+   * else would ever bound them.
+   */
+  setFailure(
+    key: string,
+    url: string,
+    record: FailureRecord,
+    opts: NegativeCacheOptions
+  ): void {
+    const existing = this.cache.get(key);
+    if (existing) {
+      existing.failure = record;
+      this.markDirty(key);
+    } else {
+      const entry = this.createEntry(key, url, key, { size: 0 });
+      entry.complete = false;
+      entry.failure = record;
+      this.cache.set(key, entry);
+      this.markDirty(key);
+    }
+    this.pruneFailureRows(opts);
+  }
+
+  /**
+   * Drop a key's failure record. Returns what was dropped, or `null`.
+   *
+   * A row that held nothing but the failure goes with it — leaving a
+   * zero-byte incomplete row behind would be an index that claims an asset it
+   * does not have.
+   */
+  clearFailure(key: string): FailureRecord | null {
+    const entry = this.cache.get(key);
+    const record = entry?.failure;
+    if (!entry || !record) return null;
+    if (isFailureOnlyEntry(entry)) {
+      this.delete(key);
+    } else {
+      delete entry.failure;
+      this.markDirty(key);
+    }
+    return record;
+  }
+
+  /** Every row currently holding a failure record. */
+  getFailures(): CacheEntry[] {
+    const out: CacheEntry[] = [];
+    for (const entry of this.cache.values()) {
+      if (entry.failure) out.push(entry);
+    }
+    return out;
+  }
+
+  /**
+   * Drop failure rows that are past their retention, then the
+   * least-recently-failed ones if there are still more than `maxEntries`.
+   *
+   * Runs on write rather than on a timer — the set only grows when something
+   * fails, so that is the only moment it can need pruning, and it saves the
+   * feature owning a timer it otherwise has none of.
+   *
+   * Only failure-*only* rows are candidates. A row with real bytes is a cache
+   * entry that happens to have failed a revalidation, and dropping it would
+   * throw away the stale copy `staleIfError` exists to serve; its record goes
+   * when the entry does.
+   */
+  private pruneFailureRows(opts: NegativeCacheOptions): void {
+    const rows = this.getFailures().filter(
+      (entry) => isFailureOnlyEntry(entry) && !entry.pinned
+    );
+
+    const survivors: CacheEntry[] = [];
+    for (const entry of rows) {
+      if (entry.failure && isSweepable(entry.failure, opts)) {
+        this.delete(entry.key);
+      } else {
+        survivors.push(entry);
+      }
+    }
+
+    if (opts.maxEntries <= 0) return;
+    const excess = survivors.length - opts.maxEntries;
+    if (excess <= 0) return;
+    survivors
+      .sort((a, b) => (a.failure?.lastFailedAt ?? 0) - (b.failure?.lastFailedAt ?? 0))
+      .slice(0, excess)
+      .forEach((entry) => this.delete(entry.key));
+  }
+
   updateLastAccess(key: string): void {
     const entry = this.cache.get(key);
     if (entry) {
@@ -911,6 +1015,7 @@ export class MetadataStore {
       if (entry.parentKey) continue; // backend must only rank top-level rows
       if (entry.pinned) continue; // raced pin
       if (isProtected?.(entry.key)) continue; // in-flight, not pushable
+      if (isFailureOnlyEntry(entry)) continue; // frees nothing — see below
       usable.push(entry);
       if (usable.length >= count) break;
     }
@@ -938,6 +1043,12 @@ export class MetadataStore {
       // In-flight protection: never evict a resource (or a chunk of one)
       // whose bytes are actively being written.
       if (isProtected?.(e.key)) continue;
+      // A failure-only row holds no bytes, so evicting it frees nothing while
+      // still costing an eviction event and a `cacheEvicted` log line — and
+      // worse, dropping the record hands the dead asset its full request budget
+      // back, so a byte-pressure sweep would silently undo the suppression.
+      // `NegativeCacheConfig.maxEntries` is what bounds these instead.
+      if (isFailureOnlyEntry(e)) continue;
 
       if (e.videoEvictionMode === "chunk") {
         // Chunk mode: the parent is never a candidate — its cached chunks are,

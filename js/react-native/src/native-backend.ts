@@ -22,6 +22,7 @@ import type {
   CacheEvent,
   GetOptions,
   PrefetchItem,
+  FailureRecord,
 } from "./types";
 
 const BACKEND_TO_NATIVE_EVENT: Record<BackendEventType, EventType> = {
@@ -42,6 +43,9 @@ const BACKEND_TO_NATIVE_EVENT: Record<BackendEventType, EventType> = {
   cacheSyncCompleted: "cacheSyncCompleted",
   entryRevalidated: "entryRevalidated",
   error: "error",
+  fetchSuppressed: "fetchSuppressed",
+  failureRemembered: "failureRemembered",
+  failureCleared: "failureCleared",
 };
 
 function nativeEventToBackend(
@@ -106,6 +110,7 @@ export class NativeBackend implements MediaCacheBackend {
         version: options?.version,
         headers: options?.headers,
         retry: options?.retry,
+        negativeCache: options?.negativeCache,
         // Byte-range slice get (end EXCLUSIVE on both surfaces → 1:1 map).
         range: options?.range,
       })
@@ -139,6 +144,7 @@ export class NativeBackend implements MediaCacheBackend {
       version: options.version,
       headers: options.headers,
       retry: options.retry,
+      negativeCache: options.negativeCache,
       range: options.range,
     };
   }
@@ -223,6 +229,8 @@ export class NativeBackend implements MediaCacheBackend {
       activeDownloads: m.activeDownloads,
       queuedDownloads: m.queuedDownloads,
       completedDownloads: m.completedDownloads,
+      suppressedRequests: m.suppressedRequests ?? 0,
+      activeFailures: m.activeFailures ?? 0,
     };
   }
 
@@ -235,6 +243,18 @@ export class NativeBackend implements MediaCacheBackend {
     const entry = await this._cache.getEntry(key);
     if (!entry) return null;
     return { ...entry, pinned: entry.pinned ?? false };
+  }
+
+  async getFailure(urlOrKey: string): Promise<FailureRecord | null> {
+    return this._cache.getFailure(urlOrKey);
+  }
+
+  async clearFailure(urlOrKey: string): Promise<boolean> {
+    return this._cache.clearFailure(urlOrKey);
+  }
+
+  async clearFailures(): Promise<number> {
+    return this._cache.clearFailures();
   }
 
   on(

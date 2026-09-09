@@ -56,6 +56,8 @@ function createMockBackend() {
     activeDownloads: 0,
     queuedDownloads: 0,
     completedDownloads: 0,
+    suppressedRequests: 0,
+    activeFailures: 0,
   };
 
   const stats: BackendCacheStats = {
@@ -87,6 +89,9 @@ function createMockBackend() {
     metrics: vi.fn(async () => ({ ...metrics })),
     list: vi.fn(async () => Array.from(entries.values())),
     getEntry: vi.fn(async (key: string) => entries.get(key) ?? null),
+    getFailure: vi.fn(async () => null),
+    clearFailure: vi.fn(async () => false),
+    clearFailures: vi.fn(async () => 0),
     on: vi.fn((event: BackendEventType, cb: EventCb) => {
       if (!listeners.has(event)) listeners.set(event, new Set());
       listeners.get(event)!.add(cb);
@@ -253,6 +258,7 @@ describe("RN state-adapters — Redux/Zustand/MobX with createBackendCacheStore"
           avgCacheLatencyMs: 0, avgNetworkLatencyMs: 0,
           totalErrors: 0, totalRetries: 0, failedDownloads: 0,
           activeDownloads: 0, queuedDownloads: 0, completedDownloads: 0,
+      suppressedRequests: 0, activeFailures: 0,
         } as CacheSnapshot["metrics"],
         queue: { active: 2, queued: 0, byPriority: { high: 0, normal: 2, low: 0, background: 0 } },
         downloads: {},

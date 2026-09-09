@@ -51,6 +51,7 @@ import { ttlIsSet } from "./ttl.js";
 import { resolveCacheKey } from "./cache-key.js";
 import { attachLog, createLog, logBusEvents, LOG_LEVELS, type Log, type LogLevel } from "./logging/index.js";
 import { asError, ConfigError, createAbortError } from "./errors.js";
+import { isFailureOnlyEntry } from "./negative-cache.js";
 import { MemoryReadCache, createMemoryReadCacheAdapter } from "./memory-read-cache.js";
 import { blobSrcForWindow } from "./src-resolution.js";
 import {
@@ -467,9 +468,20 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       _networkLatencyCount++;
     }
   });
-  emitter.on("downloadFailed", () => {
+  emitter.on("downloadFailed", (event) => {
+    // The bus event is per-attempt by design (see `CacheDownloadFailedEvent`),
+    // so counting every one of them counted retries as failures. Only the
+    // terminal emission is a request that actually gave up.
+    const e = event as import("./types.js").CacheDownloadFailedEvent;
+    if (!e.terminal) return;
     metrics.failedDownloads++;
     metrics.totalErrors++;
+  });
+  emitter.on("fetchSuppressed", () => {
+    // Not a `totalError`: nothing went wrong here, a known failure was replayed.
+    // Counted separately because it is the number that says what the feature is
+    // worth — origin requests that did not happen.
+    metrics.suppressedRequests++;
   });
 
   // Lifecycle records come off the bus rather than from each producer, so they
@@ -1508,6 +1520,12 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
     if (mode === "soft") {
       metadata.markStale(key);
+      // Forget any remembered failure too. A soft invalidation says "check this
+      // again next time", and an active suppression window would answer that
+      // request from the record instead — the caller would have asked for a
+      // refresh and got silence. (A hard invalidation drops the whole row, so
+      // the record goes with it.)
+      metadata.clearFailure(key);
       await metadata.persist();
     } else {
       await eviction.evict(key, "manual");
@@ -1598,6 +1616,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       avgNetworkLatencyMs: _networkLatencyCount > 0 ? _networkLatencySum / _networkLatencyCount : 0,
       activeDownloads: queue.activeCount,
       queuedDownloads: queue.pendingCount,
+      // Derived rather than counted: records come and go by several routes
+      // (recovery, sweep, the `maxEntries` bound, `invalidate`), and a counter
+      // maintained at each of them would drift. The index is the truth.
+      activeFailures: metadata.getFailures().length,
     };
   }
 
@@ -1614,10 +1636,16 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     // which is why the raw lookup comes first rather than second.
     //
     // Coherent read (§9.6): reflects a cross-realm create/delete.
-    if ((await metadata.getCoherent(urlOrKey)) !== null) return true;
+    //
+    // A row holding nothing but a failure record is a note about an asset, not
+    // the asset — answering `true` here would make a permanently broken URL
+    // read as cached.
+    const present = (entry: import("./types.js").CacheEntry | null): boolean =>
+      entry !== null && !isFailureOnlyEntry(entry);
+    if (present(await metadata.getCoherent(urlOrKey))) return true;
     const key = resolveCacheKey(urlOrKey, {}, config);
     if (key === urlOrKey) return false;
-    return (await metadata.getCoherent(key)) !== null;
+    return present(await metadata.getCoherent(key));
   }
 
   async function pin(key: string): Promise<void> {
@@ -1749,6 +1777,48 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     // what `list()` reports — the two must not disagree about the same entry.
     if (entry?.chunks) return metadata.aggregateParent(key) ?? entry;
     return entry;
+  }
+
+  function getFailure(url: string): import("./types.js").FailureRecord | null {
+    // Either form, like `has()`: the raw argument is tried as a key first so a
+    // custom `cacheKey` works, then as a URL to normalize.
+    return (
+      metadata.get(url)?.failure ??
+      metadata.get(resolveCacheKey(url, {}, config))?.failure ??
+      null
+    );
+  }
+
+  async function clearFailure(url: string): Promise<boolean> {
+    await ensureInitialized();
+    const key = metadata.get(url)?.failure
+      ? url
+      : resolveCacheKey(url, {}, config);
+    const record = metadata.clearFailure(key);
+    if (!record) return false;
+    emitter.emit({
+      type: "failureCleared",
+      timestamp: Date.now(),
+      key,
+      suppressedHits: record.suppressedHits,
+    } as import("./types.js").CacheFailureClearedEvent);
+    log.info("negative.cleared", {
+      cacheKey: key,
+      httpStatus: record.status,
+      consecutive: record.consecutive,
+      count: record.suppressedHits,
+      reason: "manual",
+    });
+    await metadata.persist();
+    return true;
+  }
+
+  async function clearFailures(): Promise<number> {
+    await ensureInitialized();
+    const keys = metadata.getFailures().map((entry) => entry.key);
+    for (const key of keys) metadata.clearFailure(key);
+    if (keys.length > 0) await metadata.persist();
+    return keys.length;
   }
 
   const RANGEMAP_SUFFIX = ":rangemap";
@@ -2020,6 +2090,9 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     destroy: destroyWithSync,
     getMetadataSync,
     getEntrySync,
+    getFailure,
+    clearFailure,
+    clearFailures,
     // Wrapped rather than passed through, so the internal `automatic` flag stays
     // internal — a caller reaching it would be asking sync to skip their own
     // session's records without any way to know that is what they did.
@@ -2338,5 +2411,7 @@ function createMetricsCounter(): CacheMetrics {
     activeDownloads: 0,
     queuedDownloads: 0,
     completedDownloads: 0,
+    suppressedRequests: 0,
+    activeFailures: 0,
   };
 }

@@ -6,6 +6,7 @@
 #include <CMediaCache/mediacache/cache_plugin.h>
 #include <CMediaCache/mediacache/connectivity_observer.h>
 #include <CMediaCache/mediacache/retry_policy_json.h>
+#include <CMediaCache/mediacache/negative_cache_json.h>
 #include <CMediaCache/URLSessionPlatformHttp.h>
 // MediaCacheKit's @objc facade (MCKitCache). The SDK owns each native cache; the
 // module stores the facade and borrows its `cppHandle` for the JSI fast path,
@@ -147,6 +148,8 @@ static NSDictionary* metricsToDict(const mediacache::CacheMetrics& m) {
         @"activeDownloads": @(m.activeDownloads),
         @"queuedDownloads": @(m.queuedDownloads),
         @"completedDownloads": @(m.completedDownloads),
+        @"suppressedRequests": @(m.suppressedRequests),
+        @"activeFailures": @(m.activeFailures),
     };
 }
 
@@ -366,6 +369,19 @@ static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::Me
                     std::string_view([retryJson UTF8String], retryJson.length),
                     merged)) {
                 opts.retry = merged;
+            }
+        }
+    }
+
+    {
+        NSString *negJson = options[@"negativeCacheJson"];
+        if ([negJson isKindOfClass:[NSString class]] && negJson.length > 0) {
+            mediacache::NegativeCachePolicy merged =
+                cache ? cache->negativeCachePolicy() : mediacache::NegativeCachePolicy{};
+            if (mediacache::parseNegativeCachePolicyJson(
+                    std::string_view([negJson UTF8String], negJson.length),
+                    merged)) {
+                opts.negativeCache = merged;
             }
         }
     }
@@ -1906,6 +1922,65 @@ RCT_EXPORT_METHOD(resolveSignedUrlReplyError:(double)instanceId
         pending->done = true;
     }
     pending->cv.notify_all();
+}
+
+RCT_EXPORT_METHOD(getFailure:(double)instanceId
+                  urlOrKey:(NSString *)urlOrKey
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                resolve([NSNull null]);
+                return;
+            }
+            auto rec = cache->getFailure(std::string(urlOrKey.UTF8String));
+            if (!rec.has_value()) {
+                resolve([NSNull null]);
+                return;
+            }
+            resolve(@{
+                @"status": @(rec->status),
+                @"errorCode": @(rec->errorCode.c_str()),
+                @"reason": @(rec->reason.c_str()),
+                @"firstFailedAt": @(rec->firstFailedAt),
+                @"lastFailedAt": @(rec->lastFailedAt),
+                @"consecutive": @(rec->consecutive),
+                @"suppressUntil": @(rec->suppressUntil),
+                @"suppressedHits": @(rec->suppressedHits),
+            });
+        } @catch (NSException *exception) {
+            reject(@"GET_FAILURE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(clearFailure:(double)instanceId
+                  urlOrKey:(NSString *)urlOrKey
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            resolve(@(cache ? cache->clearFailure(std::string(urlOrKey.UTF8String)) : NO));
+        } @catch (NSException *exception) {
+            reject(@"CLEAR_FAILURE_ERROR", exception.reason, nil);
+        }
+    });
+}
+
+RCT_EXPORT_METHOD(clearFailures:(double)instanceId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            resolve(@(cache ? cache->clearFailures() : 0));
+        } @catch (NSException *exception) {
+            reject(@"CLEAR_FAILURES_ERROR", exception.reason, nil);
+        }
+    });
 }
 
 RCT_EXPORT_METHOD(getEntry:(double)instanceId

@@ -246,6 +246,215 @@ class RetryConfig {
   }
 }
 
+/// Per-status-code negative-cache behaviour. See [NegativeCacheConfig].
+class StatusNegativeCacheConfig {
+  /// Whether this status is remembered at all.
+  final bool? remember;
+
+  /// Consecutive terminal failures before suppression starts.
+  final int? after;
+
+  /// Base suppression window, in seconds.
+  final int? ttlSeconds;
+
+  /// Ceiling on the window as it doubles.
+  final int? maxTtlSeconds;
+
+  const StatusNegativeCacheConfig({
+    this.remember,
+    this.after,
+    this.ttlSeconds,
+    this.maxTtlSeconds,
+  });
+
+  Map<String, dynamic> toJson() {
+    final m = <String, dynamic>{};
+    if (remember != null) m['remember'] = remember;
+    if (after != null) m['after'] = after;
+    if (ttlSeconds != null) m['ttlSeconds'] = ttlSeconds;
+    if (maxTtlSeconds != null) m['maxTtlSeconds'] = maxTtlSeconds;
+    return m;
+  }
+}
+
+/// Negative caching — remembering that a fetch *failed*, so a permanently
+/// broken asset stops being re-requested on every rebuild.
+///
+/// Distinct from [RetryConfig], and composed with it in series rather than
+/// competing: retry decides how hard to try *within* one request (in memory,
+/// with timers), while this decides when the asset may be tried *again*
+/// (persisted on the entry, compared against the clock at read time). A
+/// suppressed request never reaches the retry machinery, because no request is
+/// made.
+///
+/// **Off by default** — [enabled] must be set explicitly. Suppression swallows
+/// errors, and in development you want to see them; this is a damage-control
+/// feature for production traffic. Everything else has a recommended default,
+/// so `NegativeCacheConfig(enabled: true)` is the whole opt-in:
+///
+/// ```dart
+/// CacheConfig(
+///   negativeCache: NegativeCacheConfig(enabled: kReleaseMode),
+/// )
+/// ```
+///
+/// The recommended policy is deliberately conservative — it remembers failures
+/// that are statements about the *asset* (404, 410, and the other deterministic
+/// 4xx) on the first failure, gives transient failures (429, 5xx) three chances
+/// and a short window, and never remembers 401/403 or transport failures at
+/// all. The last of those matters most: a transport failure describes the
+/// device's network, not the asset, so remembering one would let a tunnel
+/// poison the whole cache.
+class NegativeCacheConfig {
+  /// Master switch. Default `false`.
+  final bool? enabled;
+
+  /// Read existing records, i.e. actually suppress. Default `true`.
+  ///
+  /// `NegativeCacheConfig(enabled: true, consult: false)` is the rollout mode:
+  /// records and logs every failure, suppresses nothing, so you can see what
+  /// *would* have been suppressed before letting it.
+  final bool? consult;
+
+  /// Write new records. Default `true`.
+  final bool? remember;
+
+  /// Consecutive terminal failures before suppressing. Default: per status.
+  final int? after;
+
+  /// Base suppression window in seconds. Default: per status.
+  final int? ttlSeconds;
+
+  /// Ceiling on any single window as it doubles. Default: per status.
+  final int? maxTtlSeconds;
+
+  /// Growth curve between [ttlSeconds] and [maxTtlSeconds].
+  /// Default [RetryBackoff.exponential].
+  final RetryBackoff? backoff;
+
+  /// Honour `Retry-After` and `Cache-Control` on the *error* response.
+  /// Default `true` (unless `ignoreServerHeaders` is set). RFC 9111 already
+  /// makes 404 and 410 cacheable, so an origin with an opinion about its own
+  /// errors should win over any default here. `no-store` on an error means
+  /// "do not remember this".
+  final bool? honorServerHeaders;
+
+  /// Remember transport failures (offline, DNS, connection reset) too.
+  /// Default `false` — see the note on this class.
+  final bool? transport;
+
+  /// Per-status overrides, keyed by status code. Same key space as
+  /// [HttpRetryConfig.perStatusCode], different question: that map asks "is
+  /// this worth re-attempting now", this one asks "how long is it remembered".
+  final Map<int, StatusNegativeCacheConfig>? perStatusCode;
+
+  /// Ceiling on remembered failures per cache, evicted least-recent-first.
+  /// Default 2048 (~400 KB of index). Bounds an app that walks thousands of
+  /// dead URLs.
+  final int? maxEntries;
+
+  /// How long a record outlives its own window before being swept, in seconds.
+  /// Default 3600. Non-zero because dropping the record also drops
+  /// `consecutive`, which resets the escalation and hands a chronically dead
+  /// asset its full request budget back.
+  final int? retainAfterExpirySeconds;
+
+  const NegativeCacheConfig({
+    this.enabled,
+    this.consult,
+    this.remember,
+    this.after,
+    this.ttlSeconds,
+    this.maxTtlSeconds,
+    this.backoff,
+    this.honorServerHeaders,
+    this.transport,
+    this.perStatusCode,
+    this.maxEntries,
+    this.retainAfterExpirySeconds,
+  });
+
+  Map<String, dynamic> toJson() {
+    final m = <String, dynamic>{};
+    if (enabled != null) m['enabled'] = enabled;
+    if (consult != null) m['consult'] = consult;
+    if (remember != null) m['remember'] = remember;
+    if (after != null) m['after'] = after;
+    if (ttlSeconds != null) m['ttlSeconds'] = ttlSeconds;
+    if (maxTtlSeconds != null) m['maxTtlSeconds'] = maxTtlSeconds;
+    if (backoff != null) m['backoff'] = backoff!.jsonValue;
+    if (honorServerHeaders != null) {
+      m['honorServerHeaders'] = honorServerHeaders;
+    }
+    if (transport != null) m['transport'] = transport;
+    if (perStatusCode != null && perStatusCode!.isNotEmpty) {
+      m['perStatusCode'] = perStatusCode!.map(
+        (code, cfg) => MapEntry(code.toString(), cfg.toJson()),
+      );
+    }
+    if (maxEntries != null) m['maxEntries'] = maxEntries;
+    if (retainAfterExpirySeconds != null) {
+      m['retainAfterExpirySeconds'] = retainAfterExpirySeconds;
+    }
+    return m;
+  }
+}
+
+/// What is known about an asset's failures — the record [MediaCache.getFailure]
+/// returns. An annotation on the entry rather than an entry of its own, so an
+/// asset can have *both* bytes and a failure: a cached image whose revalidation
+/// now 500s keeps serving under `staleIfError` while the origin is still spared.
+class FailureRecord {
+  /// HTTP status, or `0` for a transport failure.
+  final int status;
+
+  /// Stable code from the log vocabulary, e.g. `HTTP_ERROR`, `NETWORK_TIMEOUT`.
+  final String errorCode;
+
+  /// Short human-facing discriminant, for logs and devtools.
+  final String reason;
+
+  final int firstFailedAt;
+  final int lastFailedAt;
+
+  /// Terminal failures in a row. Reset to 0 by any success.
+  final int consecutive;
+
+  /// Wall-clock ms until which requests are answered from this record. `0`
+  /// means the failure is being *counted* but not yet suppressed — the status
+  /// has an `after` threshold that has not been reached.
+  final int suppressUntil;
+
+  /// How many requests this record has answered. Diagnostics only.
+  final int suppressedHits;
+
+  const FailureRecord({
+    required this.status,
+    required this.errorCode,
+    required this.reason,
+    required this.firstFailedAt,
+    required this.lastFailedAt,
+    required this.consecutive,
+    required this.suppressUntil,
+    required this.suppressedHits,
+  });
+
+  /// True while requests for this key are being answered from the record.
+  bool isSuppressedAt(DateTime now) =>
+      suppressUntil > now.millisecondsSinceEpoch;
+
+  factory FailureRecord.fromJson(Map<String, dynamic> json) => FailureRecord(
+        status: (json['status'] as num?)?.toInt() ?? 0,
+        errorCode: json['errorCode'] as String? ?? '',
+        reason: json['reason'] as String? ?? '',
+        firstFailedAt: (json['firstFailedAt'] as num?)?.toInt() ?? 0,
+        lastFailedAt: (json['lastFailedAt'] as num?)?.toInt() ?? 0,
+        consecutive: (json['consecutive'] as num?)?.toInt() ?? 0,
+        suppressUntil: (json['suppressUntil'] as num?)?.toInt() ?? 0,
+        suppressedHits: (json['suppressedHits'] as num?)?.toInt() ?? 0,
+      );
+}
+
 enum EvictionPolicyType {
   lru('lru'),
   lfu('lfu'),
@@ -324,7 +533,20 @@ enum EventType {
   /// 17 — streamed bytes/ranges grew for a key. Emitted by the core, gated on a
   /// listener and coalesced per key by `progressIntervalMs`/`progressMinBytes`
   /// (no polling). Payload: `bytesReceived` = cachedBytes, `totalBytes` = totalSize.
-  cacheProgress(17);
+  cacheProgress(17),
+
+  /// 18 — a request was answered from a remembered failure and **no request
+  /// was made**. Payload: `reason` = the failure's discriminant, `httpStatus`,
+  /// `suppressUntil`.
+  fetchSuppressed(18),
+
+  /// 19 — a terminal failure was recorded. `suppressUntil` is 0 while the
+  /// failure is still only being counted toward its `after` threshold.
+  failureRemembered(19),
+
+  /// 20 — a failure record was dropped, by a success, a revalidation, an
+  /// explicit clear, or the retention sweep.
+  failureCleared(20);
 
   final int value;
   const EventType(this.value);
@@ -558,6 +780,9 @@ class CacheConfig {
   final bool redactUrls;
   /// Unified retry policy. `null` uses the native defaults (see [RetryConfig]).
   final RetryConfig? retry;
+  /// Negative caching — stop re-requesting an asset that keeps failing.
+  /// Off until `NegativeCacheConfig(enabled: true)`; see [NegativeCacheConfig].
+  final NegativeCacheConfig? negativeCache;
   /// Built-in: `EvictionPolicyType.lru`, `.lfu`, `.decay`.
   /// Custom C++ factory: pass the registered type name as a string,
   /// or use [EvictionPolicyWithConfig] for parameters:
@@ -759,6 +984,7 @@ class CacheConfig {
     this.forwardTrace = false,
     this.redactUrls = true,
     this.retry,
+    this.negativeCache,
     this.evictionPolicy = 'decay',
     this.decayHalfLifeMs = 604800000,
     this.sizeWeight = 0.0,
@@ -1092,6 +1318,11 @@ class GetOptions {
   /// Per-request retry override. Shallow-merged into the cache-level
   /// [CacheConfig.retry] by the native core.
   final RetryConfig? retry;
+  /// Per-request negative cache override, sparse-merged over the cache policy.
+  /// `NegativeCacheConfig(consult: false)` is the escape hatch behind a
+  /// user-facing "try again": it bypasses an active suppression window for this
+  /// one request without erasing the history that justified it.
+  final NegativeCacheConfig? negativeCache;
   /// When `true`, the entry is pinned on fetch — it survives eviction until
   /// explicitly unpinned via [MediaCache.unpin]. Mirrors `pinned` on every
   /// other binding's `GetOptions` (web, RN, Capacitor, Swift, Kotlin) and
@@ -1145,6 +1376,7 @@ class GetOptions {
     this.includeQueryString,
     this.resolveSignedUrl,
     this.retry,
+    this.negativeCache,
     this.pinned = false,
     this.priority = DownloadPriority.normal,
     this.range,
@@ -1339,6 +1571,13 @@ class CacheMetrics {
   final int activeDownloads;
   final int completedDownloads;
 
+  /// Requests the negative cache answered from a remembered failure — the
+  /// origin round-trips it saved. 0 while negative caching is disabled.
+  final int suppressedRequests;
+
+  /// Failure records currently held. A gauge, not a running total.
+  final int activeFailures;
+
   const CacheMetrics({
     required this.totalRequests,
     required this.cacheHits,
@@ -1354,6 +1593,8 @@ class CacheMetrics {
     required this.failedDownloads,
     required this.activeDownloads,
     required this.completedDownloads,
+    this.suppressedRequests = 0,
+    this.activeFailures = 0,
   });
 }
 
@@ -1400,6 +1641,22 @@ class CacheEvent {
   /// still pulls ranges lazily). Mirrors the web `cacheProgress` payload.
   final List<ByteRange>? ranges;
 
+  /// Short discriminant for the event. Carried on the negative-cache events —
+  /// the failure's reason on 18/19, why the record was dropped on 20.
+  final String? reason;
+
+  /// HTTP status behind a negative-cache event; `0` for a transport failure
+  /// and on every other event type.
+  final int httpStatus;
+
+  /// Terminal failures in a row, on `failureRemembered` / `fetchSuppressed`.
+  final int consecutiveFailures;
+
+  /// Wall-clock ms until which requests for this key are answered from the
+  /// record. `0` on a `failureRemembered` that is still only counting toward
+  /// its `after` threshold, and on every other event type.
+  final int suppressUntil;
+
   const CacheEvent({
     required this.type,
     required this.key,
@@ -1408,6 +1665,10 @@ class CacheEvent {
     this.bytesReceived = 0,
     this.totalBytes = 0,
     this.ranges,
+    this.reason,
+    this.httpStatus = 0,
+    this.consecutiveFailures = 0,
+    this.suppressUntil = 0,
   });
 }
 
@@ -1644,8 +1905,21 @@ class VideoMemberStoreConfig {
 class MediaCacheException implements Exception {
   final String message;
   final String code;
-  MediaCacheException(this.message)
-      : code = message.startsWith('cache-only') ? 'CACHE_ONLY_MISS' : 'GET_FAILED';
+
+  /// [code] comes from the core when it has one to give; without it the code is
+  /// inferred from the message, which is all the native result used to carry.
+  MediaCacheException(this.message, [String? code])
+      : code = code ??
+            (message.startsWith('cache-only')
+                ? 'CACHE_ONLY_MISS'
+                : 'GET_FAILED');
+
+  /// The negative cache answered from a remembered failure and **no request
+  /// was made** — distinct from a request that was made and failed.
+  /// [MediaCache.getFailure] has the detail, including when the asset will
+  /// next be probed.
+  bool get isSuppressed => code == 'REQUEST_SUPPRESSED';
+
   @override
   String toString() => 'MediaCacheException($code): $message';
 }

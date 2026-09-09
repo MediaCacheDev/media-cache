@@ -18,6 +18,9 @@ function createMockBackend(): MediaCacheBackend {
     metrics: vi.fn().mockResolvedValue({} as any),
     list: vi.fn().mockResolvedValue([]),
     getEntry: vi.fn().mockResolvedValue(null),
+    getFailure: vi.fn(async () => null),
+    clearFailure: vi.fn(async () => false),
+    clearFailures: vi.fn(async () => 0),
     on: vi.fn().mockReturnValue(() => {}),
     destroy: vi.fn(),
   } as unknown as MediaCacheBackend;

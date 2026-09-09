@@ -136,6 +136,7 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
                     auto e = index_.get(key);
                     if (!e.has_value() || e->pinned) continue;
                     if (!e->parentKey.empty()) continue;  // top-level rows only
+                    if (isFailureOnlyEntry(*e)) continue;  // frees no bytes
                     if (keyProtected_ && keyProtected_(key)) continue;
                     keys.push_back(std::move(key));
                     if (static_cast<int>(keys.size()) >= kEvictionBatch) break;
@@ -150,6 +151,12 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
 
             for (const auto& [k, v] : index_.entries()) {
                 if (v.pinned) continue;
+                // A negative-cache row holds a failure record and no bytes, so
+                // evicting it under byte pressure frees nothing while dropping
+                // the record that was sparing the origin. Its own bound is
+                // `negativeCache.maxEntries`, enforced where the records are
+                // written (design §9).
+                if (isFailureOnlyEntry(v)) continue;
                 // In-flight protection: never evict a resource that is currently
                 // being downloaded (deleting its bytes mid-write corrupts the
                 // stream). Applies to the parent key and, transitively, its chunks.

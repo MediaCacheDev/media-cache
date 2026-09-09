@@ -44,6 +44,9 @@ const BACKEND_TO_CACHE_EVENT: Record<BackendEventType, CacheEventType> = {
   cacheSyncCompleted: "cacheSyncCompleted",
   entryRevalidated: "entryRevalidated",
   error: "error",
+  fetchSuppressed: "fetchSuppressed",
+  failureRemembered: "failureRemembered",
+  failureCleared: "failureCleared",
 };
 
 /**
@@ -90,6 +93,8 @@ function backendMetricsToCacheMetrics(m: BackendCacheMetrics): CacheMetrics {
     activeDownloads: m.activeDownloads,
     queuedDownloads: m.queuedDownloads,
     completedDownloads: m.completedDownloads,
+    suppressedRequests: m.suppressedRequests,
+    activeFailures: m.activeFailures,
   };
 }
 
@@ -276,6 +281,7 @@ const EMPTY_METRICS: CacheMetrics = {
   avgCacheLatencyMs: 0, avgNetworkLatencyMs: 0,
   totalErrors: 0, totalRetries: 0, failedDownloads: 0,
   activeDownloads: 0, queuedDownloads: 0, completedDownloads: 0,
+  suppressedRequests: 0, activeFailures: 0,
 };
 
 // ─── Public API ───────────────────────────────────────────

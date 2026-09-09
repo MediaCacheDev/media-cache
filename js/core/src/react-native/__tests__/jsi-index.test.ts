@@ -14,6 +14,7 @@ function makeMetrics(): BackendCacheMetrics {
     avgCacheLatencyMs: 1.2, avgNetworkLatencyMs: 42,
     totalErrors: 0, totalRetries: 1, failedDownloads: 0,
     activeDownloads: 1, queuedDownloads: 3, completedDownloads: 5,
+    suppressedRequests: 0, activeFailures: 0,
   };
 }
 

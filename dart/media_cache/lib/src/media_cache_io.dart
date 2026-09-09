@@ -183,6 +183,13 @@ class MediaCache {
     }
     configPtr.ref.retryConfigJson = retryJsonPtr;
 
+    Pointer<Utf8> negativeCacheJsonPtr = nullptr;
+    if (config.negativeCache != null) {
+      negativeCacheJsonPtr =
+          jsonEncode(config.negativeCache!.toJson()).toNativeUtf8();
+    }
+    configPtr.ref.negativeCacheJson = negativeCacheJsonPtr;
+
     // Wire a ConnectivityObserver when the transport lane may wait for
     // reconnect (both default to true). The native core wakes it on destroy.
     if (config.retry != null &&
@@ -281,6 +288,7 @@ class MediaCache {
 
     calloc.free(pathPtr);
     if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
+    if (negativeCacheJsonPtr != nullptr) calloc.free(negativeCacheJsonPtr);
     calloc.free(defaultNamingPtr);
     if (storageAdapterTypePtr != nullptr) calloc.free(storageAdapterTypePtr);
     if (storageAdapterConfigPtr != nullptr) calloc.free(storageAdapterConfigPtr);
@@ -754,6 +762,10 @@ class MediaCache {
         retryJsonPtr = jsonEncode(opts.retry!.toJson()).toNativeUtf8();
       }
       optsPtr.ref.retryConfigJson = retryJsonPtr;
+      if (opts.negativeCache != null) {
+        optsPtr.ref.negativeCacheJson =
+            jsonEncode(opts.negativeCache!.toJson()).toNativeUtf8();
+      }
       optsPtr.ref.priority = opts.priority.value;
       // Byte-range slice get(): -1/-1 = whole resource (calloc zero-inits the
       // trailing fields, but be explicit). `mc_get` routes into the composite
@@ -782,7 +794,12 @@ class MediaCache {
       if (result.error != nullptr) {
         final message = result.error.toDartString();
         if (message.isNotEmpty) {
-          throw MediaCacheException(message);
+          throw MediaCacheException(
+            message,
+            result.errorCode == nullptr
+                ? null
+                : result.errorCode.toDartString(),
+          );
         }
       }
 
@@ -813,6 +830,9 @@ class MediaCache {
       if (hvArray != null) calloc.free(hvArray);
       if (optsPtr.ref.retryConfigJson != nullptr) {
         calloc.free(optsPtr.ref.retryConfigJson);
+      }
+      if (optsPtr.ref.negativeCacheJson != nullptr) {
+        calloc.free(optsPtr.ref.negativeCacheJson);
       }
       calloc.free(optsPtr);
     }
@@ -1278,7 +1298,53 @@ class MediaCache {
       failedDownloads: m.failedDownloads,
       activeDownloads: m.activeDownloads,
       completedDownloads: m.completedDownloads,
+      suppressedRequests: m.suppressedRequests,
+      activeFailures: m.activeFailures,
     );
+  }
+
+  /// The negative cache's record for a URL or key, or `null` if none is held.
+  /// See [NegativeCacheConfig].
+  Future<FailureRecord?> getFailure(String urlOrKey) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.getFailure(urlOrKey);
+    final keyPtr = urlOrKey.toNativeUtf8();
+    Pointer<Utf8> json = nullptr;
+    try {
+      json = _bindings!.getFailureJson(_native, keyPtr);
+      if (json == nullptr) return null;
+      return FailureRecord.fromJson(
+        jsonDecode(json.toDartString()) as Map<String, dynamic>,
+      );
+    } finally {
+      calloc.free(keyPtr);
+      // The core malloc'd it; only the core knows which allocator to give it
+      // back to.
+      if (json != nullptr) _bindings!.freeString(json);
+    }
+  }
+
+  /// Forget the failure record for one URL or key, so the next request goes to
+  /// the origin. Returns true if a record was held. This is what a "try again"
+  /// button calls; a single request that should ignore the window without
+  /// erasing the history wants `GetOptions(negativeCache: ...consult: false)`
+  /// instead.
+  Future<bool> clearFailure(String urlOrKey) async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.clearFailure(urlOrKey);
+    final keyPtr = urlOrKey.toNativeUtf8();
+    try {
+      return _bindings!.clearFailure(_native, keyPtr) != 0;
+    } finally {
+      calloc.free(keyPtr);
+    }
+  }
+
+  /// Forget every failure record. Returns how many were dropped.
+  Future<int> clearFailures() async {
+    _checkDisposed();
+    if (_useChannel) return _channel!.clearFailures();
+    return _bindings!.clearFailures(_native);
   }
 
   Future<void> resetMetrics() async {
@@ -2481,6 +2547,10 @@ class MediaCache {
             percent: e.percent,
             bytesReceived: e.bytesReceived,
             totalBytes: e.totalBytes,
+            reason: e.reason == nullptr ? null : e.reason.toDartString(),
+            httpStatus: e.httpStatus,
+            consecutiveFailures: e.consecutiveFailures,
+            suppressUntil: e.suppressUntil,
           ));
         }
       } finally {

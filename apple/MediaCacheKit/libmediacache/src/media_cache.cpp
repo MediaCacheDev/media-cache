@@ -441,6 +441,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     strategy_->setIncludeQueryString(config.includeQueryString);
     strategy_->setDefaultNaming(config.defaultNaming);
     strategy_->setRetryPolicy(config.retryPolicy);
+    strategy_->setNegativeCachePolicy(config.negativeCache);
     if (config.resolveSignedUrl) {
         strategy_->setResolveSignedUrl(config.resolveSignedUrl);
     }
@@ -893,6 +894,24 @@ void MediaCache::clear() {
     invalidation_->clearAll();
 }
 
+// --- Negative cache ---
+//
+// All three take a URL or a cache key, resolved the same way `get()` resolves
+// it, so a caller can pass the URL it asked for without knowing how keys are
+// derived.
+
+std::optional<FailureRecord> MediaCache::getFailure(const std::string& urlOrKey) const {
+    return strategy_->getFailure(strategy_->resolveCacheKey(urlOrKey, {}));
+}
+
+bool MediaCache::clearFailure(const std::string& urlOrKey) {
+    return strategy_->clearFailure(strategy_->resolveCacheKey(urlOrKey, {}));
+}
+
+int MediaCache::clearFailures() {
+    return strategy_->clearFailures();
+}
+
 // --- Streaming ---
 
 std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
@@ -1185,7 +1204,17 @@ std::vector<ByteRange> MediaCache::getBufferedRanges(const std::string& key) con
 }
 
 CacheMetrics MediaCache::getMetrics() const {
-    return metrics_->getMetrics();
+    CacheMetrics m = metrics_->getMetrics();
+    // Derived rather than counted: records come and go by several routes
+    // (recovery, sweep, the `maxEntries` bound, `invalidate`), and a counter
+    // maintained at each of them would drift. The index is the truth.
+    int64_t active = 0;
+    for (const auto& [key, entry] : index_->entries()) {
+        (void)key;
+        if (entry.failure.has_value()) ++active;
+    }
+    m.activeFailures = active;
+    return m;
 }
 
 void MediaCache::resetMetrics() {

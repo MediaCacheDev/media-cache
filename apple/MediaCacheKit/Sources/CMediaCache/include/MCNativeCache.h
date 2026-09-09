@@ -36,6 +36,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) int activeDownloads;
 @property (nonatomic, readonly) int queuedDownloads;
 @property (nonatomic, readonly) int completedDownloads;
+/// Requests the negative cache answered from a remembered failure — the origin
+/// round-trips it saved. 0 while negative caching is disabled.
+@property (nonatomic, readonly) int64_t suppressedRequests;
+/// Failure records currently held. A gauge, not a running total.
+@property (nonatomic, readonly) int64_t activeFailures;
 @end
 
 @interface MCCacheEntryObj : NSObject
@@ -135,6 +140,10 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// JSON-encoded RetryPolicy override. See CMediaCache.h for schema.
 /// Nil = use cache-level policy. Partial objects shallow-merge over the cache policy.
 @property (nonatomic, copy, nullable) NSString *retryConfigJson;
+/// JSON-encoded NegativeCacheConfig override, sparse-merged over the cache
+/// policy. Nil = use the cache policy. `{"consult":false}` bypasses an active
+/// suppression window for this one request without erasing the history.
+@property (nonatomic, copy, nullable) NSString *negativeCacheJson;
 /// DownloadPriority for this request. Mirrors `mediacache::DownloadPriority`:
 /// 0=High, 1=Normal, 2=Low, 3=Background. Default: 1 (Normal). Any out-of-range
 /// value is interpreted by the C++ engine as "use default" (Normal).
@@ -359,7 +368,8 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
         storageAdapterConfigJson:(nullable NSString *)storageAdapterConfigJson
                 indexAdapterType:(nullable NSString *)indexAdapterType
           indexAdapterConfigJson:(nullable NSString *)indexAdapterConfigJson
-                 indexTuningJson:(nullable NSString *)indexTuningJson;
+                 indexTuningJson:(nullable NSString *)indexTuningJson
+               negativeCacheJson:(nullable NSString *)negativeCacheJson;
 
 /// Create **and own** a native cache from a single JSON config document (the
 /// canonical JS/RN config shape — see `mediacache::parseMediaCacheConfigJson`).
@@ -474,6 +484,14 @@ NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 /// override isn't supplied (iOS maps it to `preferredForwardBufferDuration`).
 - (int64_t)fetchAheadMs;
 - (void)resetMetrics;
+
+// ── Negative cache (docs/negative-caching-design.md) ─────────────────────
+/// The failure record for a URL or key as JSON; nil when none is held.
+- (nullable NSString *)failureJSONFor:(NSString *)urlOrKey;
+/// Forget the record for one URL or key. YES if one was held.
+- (BOOL)clearFailure:(NSString *)urlOrKey;
+/// Forget every record. Returns how many were dropped.
+- (int)clearFailures;
 
 - (NSArray<MCCacheEntryObj *> *)listAll;
 - (nullable MCCacheEntryObj *)getEntry:(NSString *)key;

@@ -28,6 +28,19 @@ struct CacheMetrics {
     int activeDownloads = 0;
     int queuedDownloads = 0;
     int completedDownloads = 0;
+    /**
+     * Requests the negative cache answered from a remembered failure — the
+     * origin round-trips this feature saved. Stays 0 while `negativeCache` is
+     * disabled.
+     */
+    int64_t suppressedRequests = 0;
+    /**
+     * Failure records currently held. Derived from the index by
+     * `MediaCache::getMetrics`, not counted: records come and go by several
+     * routes (recovery, sweep, the `maxEntries` bound, `invalidate`), and a
+     * counter maintained at each of them would drift.
+     */
+    int64_t activeFailures = 0;
 };
 
 class MetricsCollector {

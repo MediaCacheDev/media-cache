@@ -1,5 +1,6 @@
 #pragma once
 #include "retry_policy.h"
+#include "negative_cache.h"
 #include "logging.h"
 #include "index_adapter.h"
 #include <string>
@@ -166,7 +167,28 @@ struct CacheEntry {
     // they are written by the index-backed IMetadataStore and preserved across
     // ordinary metadata put()s (see CacheIndex::put).
     std::unordered_map<std::string, std::string> sidecars;
+
+    // ── Negative cache (docs/negative-caching-design.md) ───────────────
+    // What is known about this asset's *failures*. Absent until something
+    // fails with the policy enabled. An annotation rather than an entry of its
+    // own, which is what lets a row carry bytes AND a failure — a cached image
+    // whose revalidation now 500s keeps serving under stale-if-error while the
+    // origin is spared.
+    std::optional<FailureRecord> failure;
 };
+
+/**
+ * True when a row holds a failure and nothing else — no bytes, never completed.
+ *
+ * Two invariants hang off this. Such a row must never be *served*: a zero-byte
+ * incomplete entry returned as a hit is how a broken asset becomes a permanent
+ * hit serving an empty URI. And it must never be judged by the rules that apply
+ * to real entries — it is invisible to byte-pressure eviction (it frees
+ * nothing) and to completeness repair.
+ */
+inline bool isFailureOnlyEntry(const CacheEntry& e) {
+    return e.failure.has_value() && !e.complete && e.cachedBytes == 0;
+}
 
 /**
  * True for a composite parent or member — HLS/DASH/byte-range. Partial coverage

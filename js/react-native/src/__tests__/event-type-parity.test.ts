@@ -33,7 +33,7 @@ describe("EVENT_TYPE_MAP — C++ canonical-enum parity", () => {
   // It never crosses the `MediaCache.on()` numeric bridge, so it is not part of
   // `EventType` / `EVENT_TYPE_MAP` here. The Kotlin/Swift/Dart SDK enums DO
   // include it (their `onCacheProgress` helpers subscribe by value), so their
-  // mirror tests list 18 entries — this one lists 0..16 by design.
+  // mirror tests list 21 entries — this one skips 17 by design.
   //
   // The web core deviates the same way and for the same reason: `cacheProgress`
   // is a StreamHandle event there, not a `CacheEventType`. It was briefly made
@@ -41,6 +41,14 @@ describe("EVENT_TYPE_MAP — C++ canonical-enum parity", () => {
   // subscriber got no throttling at all. High-frequency progress belongs on the
   // surface that can throttle it, which is the handle on web and the component
   // prop here. Native keeps it on the bus because the C++ core gates it.
+  //
+  // The negative-cache events (18-20) ARE here. They read like the same
+  // exclusion — `fetchSuppressed` fires once per render in the pathology it
+  // exists for — but the reason to exclude 17 was that it already had a better
+  // surface, the component prop. These have none, and suppression is invisible
+  // by construction: no request, no failure, nothing in the network tab. The
+  // event is the only evidence, so it has to reach `MediaCache.on()`, which
+  // has its own `everyMs` throttle for anyone who needs one.
   const expected: Array<readonly [string, number]> = [
     ["mediaRequested", 0],
     ["downloadStarted", 1],
@@ -59,9 +67,13 @@ describe("EVENT_TYPE_MAP — C++ canonical-enum parity", () => {
     ["cacheSyncCompleted", 14],
     ["error", 15],
     ["entryRevalidated", 16],
+    // 17 = cacheProgress, deliberately absent — see above.
+    ["fetchSuppressed", 18],
+    ["failureRemembered", 19],
+    ["failureCleared", 20],
   ] as const;
 
-  it("has exactly the canonical set of 17 keys", () => {
+  it("has exactly the canonical set of 20 keys", () => {
     expect(Object.keys(EVENT_TYPE_MAP).sort()).toEqual(
       expected.map(([name]) => name).sort(),
     );
@@ -71,18 +83,23 @@ describe("EVENT_TYPE_MAP — C++ canonical-enum parity", () => {
     expect(EVENT_TYPE_MAP[name as keyof typeof EVENT_TYPE_MAP]).toBe(value);
   });
 
-  it("has dense, contiguous integer values starting at 0", () => {
+  it("is contiguous apart from the one documented hole at 17", () => {
     const values = expected.map(([, v]) => v);
     expect(values[0]).toBe(0);
     for (let i = 0; i < values.length - 1; i++) {
-      expect(values[i + 1] - values[i]).toBe(1);
+      const step = values[i + 1] - values[i];
+      // The only permitted gap is the cacheProgress slot. Any other jump means
+      // the C++ enum was renumbered, or an event was added on one side only.
+      expect(step === 1 || (values[i] === 16 && values[i + 1] === 18)).toBe(true);
     }
   });
 
-  it("the actual EVENT_TYPE_MAP integer values are dense and unique", () => {
+  it("the actual EVENT_TYPE_MAP integer values are unique and in range", () => {
     const ints = Object.values(EVENT_TYPE_MAP).sort((a, b) => a - b);
     expect(new Set(ints).size).toBe(ints.length); // unique
     expect(ints[0]).toBe(0);
-    expect(ints[ints.length - 1]).toBe(ints.length - 1); // dense from 0
+    // One slot short of the count, because 17 is skipped.
+    expect(ints[ints.length - 1]).toBe(ints.length);
+    expect(ints).not.toContain(17);
   });
 });

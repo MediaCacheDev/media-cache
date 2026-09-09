@@ -234,6 +234,12 @@ object NativeBridge {
     external fun getMetricsJSON(ptr: Long): String
     external fun resetMetrics(ptr: Long)
 
+    // Negative cache (docs/negative-caching-design.md)
+    /** The failure record for a URL or key as JSON; `null` when none is held. */
+    external fun getFailureJSON(ptr: Long, urlOrKey: String): String?
+    external fun clearFailure(ptr: Long, urlOrKey: String): Boolean
+    external fun clearFailures(ptr: Long): Int
+
     // Main API
     external fun get(
         ptr: Long, url: String,
@@ -254,7 +260,12 @@ object NativeBridge {
          * Opaque per-call identity for subscriber-aware cancellation; `0` = none.
          * See `MediaCache.get` and [cancelDownloadRequest].
          */
-        requestId: Long
+        requestId: Long,
+        /**
+         * Per-request negative cache override (JSON), sparse-merged over the
+         * cache policy. `null` = use the cache policy.
+         */
+        negativeCacheJson: String?
     ): String
     external fun has(ptr: Long, key: String): Boolean
 

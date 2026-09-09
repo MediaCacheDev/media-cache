@@ -7,6 +7,7 @@
 #include <mediacache/event_emitter.h>
 #include <mediacache/retry_policy.h>
 #include <mediacache/retry_policy_json.h>
+#include <mediacache/negative_cache_json.h>
 #include <mediacache/config_json.h>
 #include "platform_http_okhttp.h"
 #include "jni_throwable.h"
@@ -966,6 +967,8 @@ Java_dev_mediacache_NativeBridge_getMetricsJSON(JNIEnv* env, jobject, jlong ptr)
     obj["activeDownloads"] = m.activeDownloads;
     obj["queuedDownloads"] = m.queuedDownloads;
     obj["completedDownloads"] = m.completedDownloads;
+    obj["suppressedRequests"] = m.suppressedRequests;
+    obj["activeFailures"] = m.activeFailures;
     std::string str = obj.dump();
     return env->NewStringUTF(str.c_str());
 }
@@ -973,6 +976,39 @@ Java_dev_mediacache_NativeBridge_getMetricsJSON(JNIEnv* env, jobject, jlong ptr)
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_resetMetrics(JNIEnv*, jobject, jlong ptr) {
     toCache(ptr)->resetMetrics();
+}
+
+// ── Negative cache (docs/negative-caching-design.md) ─────────────────────
+JNIEXPORT jstring JNICALL
+Java_dev_mediacache_NativeBridge_getFailureJSON(JNIEnv* env, jobject, jlong ptr,
+                                                jstring urlOrKey) {
+    auto* cache = toCache(ptr);
+    auto record = cache->getFailure(jstringToString(env, urlOrKey));
+    if (!record) return nullptr;
+    json obj;
+    obj["status"] = record->status;
+    obj["errorCode"] = record->errorCode;
+    obj["reason"] = record->reason;
+    obj["firstFailedAt"] = record->firstFailedAt;
+    obj["lastFailedAt"] = record->lastFailedAt;
+    obj["consecutive"] = record->consecutive;
+    obj["suppressUntil"] = record->suppressUntil;
+    obj["suppressedHits"] = record->suppressedHits;
+    std::string str = obj.dump();
+    return env->NewStringUTF(str.c_str());
+}
+
+JNIEXPORT jboolean JNICALL
+Java_dev_mediacache_NativeBridge_clearFailure(JNIEnv* env, jobject, jlong ptr,
+                                              jstring urlOrKey) {
+    return toCache(ptr)->clearFailure(jstringToString(env, urlOrKey))
+               ? JNI_TRUE
+               : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_dev_mediacache_NativeBridge_clearFailures(JNIEnv*, jobject, jlong ptr) {
+    return static_cast<jint>(toCache(ptr)->clearFailures());
 }
 
 static jstring resultToJson(JNIEnv* env, const mediacache::GetResult& result) {
@@ -986,6 +1022,9 @@ static jstring resultToJson(JNIEnv* env, const mediacache::GetResult& result) {
     obj["key"] = result.key;
     if (!result.error.empty()) {
         obj["error"] = result.error;
+    }
+    if (!result.errorCode.empty()) {
+        obj["errorCode"] = result.errorCode;
     }
     std::string str = obj.dump();
     return env->NewStringUTF(str.c_str());
@@ -1046,7 +1085,7 @@ Java_dev_mediacache_NativeBridge_get(
         jstring retryConfigJson, jint priority,
         jlong rangeStart, jlong rangeEnd,
         jdouble rangeFromSec, jdouble rangeToSec,
-        jstring version, jlong requestId) {
+        jstring version, jlong requestId, jstring negativeCacheJson) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -1096,6 +1135,15 @@ Java_dev_mediacache_NativeBridge_get(
             mediacache::RetryPolicy merged = cache->retryPolicy();
             if (mediacache::parseRetryPolicyJson(std::string_view(js), merged)) {
                 opts.retry = merged;
+            }
+        }
+    }
+    if (negativeCacheJson) {
+        auto js = jstringToString(env, negativeCacheJson);
+        if (!js.empty()) {
+            mediacache::NegativeCachePolicy merged = cache->negativeCachePolicy();
+            if (mediacache::parseNegativeCachePolicyJson(std::string_view(js), merged)) {
+                opts.negativeCache = merged;
             }
         }
     }

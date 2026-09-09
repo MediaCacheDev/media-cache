@@ -41,6 +41,7 @@ import type {
   StreamingSessionOptions,
   SignedUrlResolver,
   VideoShape,
+  FailureRecord,
 } from './types';
 import { isPutFilePath } from './types';
 import { Handle, createHandle, makeThrottled } from './Handle';
@@ -224,6 +225,12 @@ export const EVENT_TYPE_MAP: Record<EventType, number> = {
   cacheSyncCompleted: 14,
   error: 15,
   entryRevalidated: 16,
+  // 17 (`cacheProgress`) is deliberately absent — see the note on the parity
+  // test. These three are not: they are low-frequency by design and have no
+  // component surface to be delivered on instead.
+  fetchSuppressed: 18,
+  failureRemembered: 19,
+  failureCleared: 20,
 };
 
 /**
@@ -372,6 +379,9 @@ export function serializeRequestOptions(opts?: PutOptions): Record<string, unkno
   if (opts.pinned) nativeOpts.pinned = true;
   if (opts.includeQueryString !== undefined) nativeOpts.includeQueryString = opts.includeQueryString;
   if (opts.retry) nativeOpts.retryConfigJson = JSON.stringify(opts.retry);
+  if (opts.negativeCache) {
+    nativeOpts.negativeCacheJson = JSON.stringify(opts.negativeCache);
+  }
   if (opts.priority) nativeOpts.priority = PRIORITY_MAP[opts.priority];
   // Slice get → native sentinels (`-1` = unset, matching the Android/iOS
   // `GetOptions.range`/`rangeSeconds` mapping). A byte `{start, end}` maps to
@@ -597,6 +607,9 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
     forwardLogs: config.logger !== undefined && config.logLevel !== 'silent',
     forwardTrace: config.forwardTrace ?? false,
     retryConfigJson: config.retry ? JSON.stringify(config.retry) : null,
+    negativeCacheJson: config.negativeCache
+      ? JSON.stringify(config.negativeCache)
+      : null,
     evictionPolicy: config.evictionPolicy ?? 'decay',
     decayHalfLifeMs: config.decayHalfLifeMs ?? 604_800_000,
     sizeWeight: config.sizeWeight ?? 0,
@@ -1558,6 +1571,38 @@ export class MediaCache {
   async getEntry(key: string): Promise<CacheEntry | null> {
     this.ensureAlive();
     return this._nm.getEntry(this._instanceId, key);
+  }
+
+  /**
+   * What is known about this asset's failures, or `null` if nothing is.
+   *
+   * Suppression is invisible by construction — no request leaves, no server
+   * answers — so this is how a UI explains itself. `suppressUntil` turns a dead
+   * icon into "unavailable, retrying in 2 min". Accepts a URL or a cache key.
+   */
+  async getFailure(urlOrKey: string): Promise<FailureRecord | null> {
+    this.ensureAlive();
+    return (await this._nm.getFailure(
+      this._instanceId,
+      urlOrKey,
+    )) as FailureRecord | null;
+  }
+
+  /**
+   * Forget this asset's failures, so the next request goes to the network
+   * whatever the window said. The escape hatch behind a "try again" button.
+   *
+   * Resolves `false` when there was no record.
+   */
+  async clearFailure(urlOrKey: string): Promise<boolean> {
+    this.ensureAlive();
+    return this._nm.clearFailure(this._instanceId, urlOrKey);
+  }
+
+  /** Forget every failure record. Resolves the number dropped. */
+  async clearFailures(): Promise<number> {
+    this.ensureAlive();
+    return this._nm.clearFailures(this._instanceId);
   }
 
   async listChunks(key: string): Promise<CacheEntry[]> {

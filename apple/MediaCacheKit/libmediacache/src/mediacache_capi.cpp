@@ -7,6 +7,7 @@
 #include <mediacache/connectivity_observer.h>
 #include <mediacache/retry_policy.h>
 #include <mediacache/retry_policy_json.h>
+#include <mediacache/negative_cache_json.h>
 #include <mediacache/config_json.h>
 #include <mediacache/logging.h>
 #include <mediacache/boundary.h>
@@ -113,6 +114,9 @@ void invokeCallback(mc_event_callback_t callback, void* user_data,
     out.total_bytes = ev.totalBytes;
     out.range_start = ev.rangeStart;
     out.range_length = ev.rangeLength;
+    out.http_status = ev.httpStatus;
+    out.consecutive_failures = ev.consecutiveFailures;
+    out.suppress_until = ev.suppressUntil;
     callback(&out, user_data);
 }
 
@@ -144,6 +148,9 @@ void invokeCallbackOwned(mc_event_callback_t callback, void* user_data,
     out->total_bytes = ev.totalBytes;
     out->range_start = ev.rangeStart;
     out->range_length = ev.rangeLength;
+    out->http_status = ev.httpStatus;
+    out->consecutive_failures = ev.consecutiveFailures;
+    out->suppress_until = ev.suppressUntil;
     callback(out, user_data);
 }
 
@@ -371,6 +378,9 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     }
     if (c->retry_config_json) {
         parseRetryPolicyJsonC(c->retry_config_json, cfg.retryPolicy);
+    }
+    if (c->negative_cache_json && *c->negative_cache_json) {
+        parseNegativeCachePolicyJson(std::string_view(c->negative_cache_json), cfg.negativeCache);
     }
     if (c->connectivity) {
         auto* obs = static_cast<ConnectivityObserver*>(c->connectivity);
@@ -601,10 +611,12 @@ static mc_get_result_t getResultFromCpp(const GetResult& r) {
     thread_local std::string storedUri;
     thread_local std::string storedKey;
     thread_local std::string storedError;
+    thread_local std::string storedErrorCode;
 
     storedUri = r.uri;
     storedKey = r.key;
     storedError = r.error;
+    storedErrorCode = r.errorCode;
 
     mc_get_result_t out;
     out.uri = storedUri.c_str();
@@ -612,6 +624,7 @@ static mc_get_result_t getResultFromCpp(const GetResult& r) {
     out.size_bytes = r.sizeBytes;
     out.key = storedKey.c_str();
     out.error = storedError.empty() ? nullptr : storedError.c_str();
+    out.error_code = storedErrorCode.empty() ? nullptr : storedErrorCode.c_str();
     return out;
 }
 
@@ -702,6 +715,14 @@ mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t
             RetryPolicy merged = cast(cache)->retryPolicy();
             if (parseRetryPolicyJsonC(c->retry_config_json, merged)) {
                 opts.retry = merged;
+            }
+        }
+        // Same shallow-merge for the negative cache, so a host can pass
+        // `{"consult":false}` alone and inherit the rest.
+        if (c->negative_cache_json && *c->negative_cache_json) {
+            NegativeCachePolicy merged = cast(cache)->negativeCachePolicy();
+            if (parseNegativeCachePolicyJson(std::string_view(c->negative_cache_json), merged)) {
+                opts.negativeCache = merged;
             }
         }
     }
@@ -1062,8 +1083,54 @@ mc_metrics_t mc_get_metrics(mc_cache_t cache) {
     out.completed_downloads = m.completedDownloads;
     out.total_retries = m.totalRetries;
     out.queued_downloads = cast(cache)->stats().queuedDownloads;
+    out.suppressed_requests = m.suppressedRequests;
+    out.active_failures = m.activeFailures;
     return out;
     MC_CAPI_EXIT("mc_get_metrics", mc_metrics_t{});
+}
+
+char* mc_get_failure_json(mc_cache_t cache, const char* url_or_key) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_get_failure_json", "null-handle", nullptr);
+    MC_CAPI_REQUIRE(url_or_key != nullptr, "mc_get_failure_json", "null-url", nullptr);
+    auto record = cast(cache)->getFailure(url_or_key);
+    // NULL rather than an empty object: "nothing is remembered" and "a record
+    // with default fields" are different answers, and a caller deciding whether
+    // to show a retry countdown needs to tell them apart.
+    if (!record.has_value()) return nullptr;
+    nlohmann::json j{
+        {"status", record->status},
+        {"errorCode", record->errorCode},
+        {"reason", record->reason},
+        {"firstFailedAt", record->firstFailedAt},
+        {"lastFailedAt", record->lastFailedAt},
+        {"consecutive", record->consecutive},
+        {"suppressUntil", record->suppressUntil},
+        {"suppressedHits", record->suppressedHits},
+    };
+    return dupOrNull(j.dump(), /*nullWhenEmpty=*/false);
+    MC_CAPI_EXIT("mc_get_failure_json", nullptr);
+}
+
+void mc_free_string(char* s) {
+    // malloc'd by `dupOrNull`, so free() is the correct pair — same contract as
+    // `mc_event_free`'s members.
+    std::free(s);
+}
+
+int mc_clear_failure(mc_cache_t cache, const char* url_or_key) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_clear_failure", "null-handle", 0);
+    MC_CAPI_REQUIRE(url_or_key != nullptr, "mc_clear_failure", "null-url", 0);
+    return cast(cache)->clearFailure(url_or_key) ? 1 : 0;
+    MC_CAPI_EXIT("mc_clear_failure", 0);
+}
+
+int mc_clear_failures(mc_cache_t cache) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_clear_failures", "null-handle", 0);
+    return cast(cache)->clearFailures();
+    MC_CAPI_EXIT("mc_clear_failures", 0);
 }
 
 void mc_reset_metrics(mc_cache_t cache) {

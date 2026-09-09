@@ -5,6 +5,7 @@
 #include "mediacache/cache_plugin.h"
 #include "mediacache/storage_adapter.h"
 #include "mediacache/retry_policy_json.h"
+#include "mediacache/negative_cache_json.h"
 #include "mediacache/logging.h"
 
 #include <nlohmann/json.hpp>
@@ -227,6 +228,18 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
         std::string retryJson = jStr(j, "retryConfigJson", "");
         if (!retryJson.empty())
             parseRetryPolicyJson(std::string_view(retryJson), out.retryPolicy);
+    }
+
+    // Negative cache. Accepted both as a nested object (the natural shape for a
+    // host writing config JSON) and as a pre-serialised string (the shape a
+    // host that already has the sub-object as JSON hands over), matching how
+    // `retryConfigJson` arrives.
+    if (auto it = j.find("negativeCache"); it != j.end() && it->is_object()) {
+        parseNegativeCachePolicyJson(std::string_view(it->dump()), out.negativeCache);
+    } else {
+        std::string negJson = jStr(j, "negativeCacheJson", "");
+        if (!negJson.empty())
+            parseNegativeCachePolicyJson(std::string_view(negJson), out.negativeCache);
     }
 
     // ── Eviction policy ─────────────────────────────────────────────────────

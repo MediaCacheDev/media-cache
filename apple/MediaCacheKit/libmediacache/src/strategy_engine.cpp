@@ -508,6 +508,22 @@ GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::s
         return result;
     }
 
+    // Consulted here rather than left to `fetchAndStore` purely for the
+    // accounting: a request that never left is not a cache miss, and counting
+    // it as one would let a broken asset re-requested on every render drag the
+    // hit rate to nothing. It is still checked *after* the fresh-hit path
+    // above, so a good cached copy is always served whatever the last
+    // revalidation did.
+    if (auto suppressed = consultNegativeCache(key, opts)) {
+        // Suppression stops the *request*, not the serve. The entry skipped
+        // above may still hold bytes that stale-if-error can hand over, and
+        // that composition is the whole reason the record is an annotation on
+        // the entry rather than an entry of its own: the caller gets pixels and
+        // the origin is still spared.
+        if (auto stale = tryServeStaleOnError(key, url, opts)) return *stale;
+        return suppressedResult(key, *suppressed);
+    }
+
     reportMiss(key);
 
     GetResult net = fetchAndStore(key, url, opts);
@@ -743,6 +759,15 @@ GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::st
 
 GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::string& url,
                                              const GetOptions& opts) {
+    // Suppressed too, despite this strategy meaning "always go to the network".
+    // The clash is only apparent: network-only is a statement about not reading
+    // *bytes* from the cache, and this feature is not about bytes. Exempting it
+    // would leave the one strategy that hits the origin hardest with no
+    // protection at all.
+    if (auto suppressed = consultNegativeCache(key, opts)) {
+        return suppressedResult(key, *suppressed);
+    }
+
     if (events_) {
         CacheEvent ev{};
         ev.type = EventType::DownloadStarted;
@@ -778,8 +803,12 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
             ev.type = EventType::DownloadFailed;
             ev.key = key;
             ev.reason = resp.error.empty() ? "HTTP " + std::to_string(resp.statusCode) : resp.error;
+            ev.httpStatus = resp.statusCode;
             events_->emit(ev);
         }
+        // Terminal by construction on this path: it bypasses the
+        // DownloadManager, so there was only ever one attempt.
+        rememberFailure(key, url, opts, resp.statusCode, resp.error, resp.headers);
         GetResult result;
         result.key = key;
         result.error = resp.error.empty() ? "HTTP " + std::to_string(resp.statusCode) : resp.error;
@@ -847,6 +876,15 @@ void StrategyEngine::withdrawAllCallers(const std::string& key) {
 
 GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::string& url,
                                         const GetOptions& opts) {
+    // Negative cache: answered before the caller registry and the leader gate,
+    // so a suppressed request consumes no download slot and never joins a
+    // coalescing group. The point of the feature is that a broken asset costs
+    // nothing, and a suppression that still parked a caller behind a queue
+    // would not be that.
+    if (auto suppressed = consultNegativeCache(key, opts)) {
+        return suppressedResult(key, *suppressed);
+    }
+
     // Registered before the leader gate and released on every way out, so the
     // window in which a cancel can see this caller covers the whole time it is
     // waiting for the bytes — including the follower's parked wait below.
@@ -1085,8 +1123,19 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
             ev.type = EventType::DownloadFailed;
             ev.key = key;
             ev.reason = dr.errorMessage;
+            ev.httpStatus = dr.httpStatus;
             events_->emit(ev);
         }
+        // Terminal, and reached exactly once per request: DownloadManager has
+        // already exhausted both retry lanes by the time it reports `!success`,
+        // and it emits nothing failure-shaped of its own per attempt. So this
+        // is the one place a failure gets written down — the retry count and
+        // the escalation curve both stay honest without any deduplication.
+        //
+        // Note the ordering against the partial discard above: the bytes and
+        // the row go first, then the record is written onto whatever is left.
+        // Reversing them would have the discard delete the record it just made.
+        rememberFailure(key, url, opts, dr.httpStatus, dr.errorMessage, dr.responseHeaders);
         // Carry the failure on the result (parity with the range path) so the
         // C ABI / SDK handles can surface the cause instead of an empty result.
         GetResult failed;
@@ -1117,6 +1166,10 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         applyRequestDefaultsToEntry(updated, opts);
         index_.put(updated);
 
+        // The origin answered, so whatever this asset was failing at is over.
+        // Reached when stale-if-error has been serving an entry whose
+        // revalidation kept 500ing and the origin has now recovered.
+        clearFailureFor(key);
         eviction_.touch(key);
         GetResult result;
         result.key = key;
@@ -1201,6 +1254,11 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     // Persist call-time options as request defaults for replay on later refetches.
     applyRequestDefaultsToEntry(entry, opts);
 
+    // Any success voids the failure history — a single one, not a run of them,
+    // because the alternative is an asset that recovered still being suppressed.
+    // Before the put rather than after: `entry` is built fresh and carries no
+    // `failure`, so the put would drop the record silently, with nobody told.
+    clearFailureFor(key);
     index_.put(entry);
 
     if (events_) {
@@ -1763,6 +1821,275 @@ void StrategyEngine::setResolveSignedUrl(SignedUrlResolver resolver) {
 
 void StrategyEngine::setRetryPolicy(const RetryPolicy& policy) {
     retryPolicy_ = policy;
+}
+
+// ── Negative cache ────────────────────────────────────────────────────
+// docs/negative-caching-design.md. Three touch points on the network-going
+// paths — consult, remember, clear — and no timers anywhere: a suppression
+// window is a stored timestamp compared against the clock by whoever asks next.
+
+// Wall clock, not steady: a suppression window has to survive a restart, and
+// the entry it is stored on is compared against `Date.now()`-shaped timestamps
+// everywhere else in the index.
+static int64_t wallClockMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+void StrategyEngine::setNegativeCachePolicy(const NegativeCachePolicy& policy) {
+    negativeCache_ = policy;
+}
+
+const NegativeCachePolicy& StrategyEngine::negativeCacheFor(const GetOptions& opts) const {
+    return opts.negativeCache.has_value() ? *opts.negativeCache : negativeCache_;
+}
+
+std::optional<FailureRecord> StrategyEngine::consultNegativeCache(const std::string& key,
+                                                                  const GetOptions& opts) {
+    const NegativeCachePolicy& policy = negativeCacheFor(opts);
+    if (!policy.enabled || !policy.consult) return std::nullopt;
+
+    auto entry = index_.get(key);
+    if (!entry.has_value() || !entry->failure.has_value()) return std::nullopt;
+
+    const int64_t now = wallClockMs();
+    if (!isSuppressed(*entry->failure, now)) return std::nullopt;
+
+    // Diagnostics only, so it is folded into the row we are already holding
+    // rather than costing a second read.
+    entry->failure->suppressedHits++;
+    index_.put(*entry);
+
+    MC_DEBUG(log_, MC_LOG_EVENT_NEGATIVE_SUPPRESSED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+             log::i64(MC_LOG_FIELD_CONSECUTIVE, entry->failure->consecutive),
+             log::i64(MC_LOG_FIELD_HTTP_STATUS, entry->failure->status),
+             log::i64(MC_LOG_FIELD_DELAY_MS, entry->failure->suppressUntil - now),
+             log::code(entry->failure->errorCode.c_str()),
+             log::reason(entry->failure->reason.c_str()));
+
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::FetchSuppressed;
+        ev.key = key;
+        ev.reason = entry->failure->reason;
+        ev.httpStatus = entry->failure->status;
+        ev.consecutiveFailures = entry->failure->consecutive;
+        ev.suppressUntil = entry->failure->suppressUntil;
+        events_->emit(ev);
+    }
+
+    return entry->failure;
+}
+
+GetResult StrategyEngine::suppressedResult(const std::string& key, const FailureRecord& record) {
+    GetResult out;
+    out.key = key;
+    out.errorCode = "REQUEST_SUPPRESSED";
+    out.error = "Request suppressed by the negative cache after " +
+                std::to_string(record.consecutive) + " failure(s): " + record.reason;
+    return out;
+}
+
+void StrategyEngine::rememberFailure(
+    const std::string& key, const std::string& url, const GetOptions& opts, int httpStatus,
+    const std::string& errorMessage,
+    const std::unordered_map<std::string, std::string>& responseHeaders) {
+    const NegativeCachePolicy& policy = negativeCacheFor(opts);
+    if (!policy.enabled || !policy.remember) return;
+
+    auto outcome = classifyFailure(httpStatus, errorMessage);
+    if (!outcome.has_value()) return;  // a cancellation says nothing about the asset
+
+    // A transport failure while the device is known to be offline describes the
+    // network, not the asset. Recording it is how one train tunnel poisons
+    // every asset requested during it, so the policy's `transport` switch is
+    // not enough on its own.
+    if (outcome->status == 0) {
+        ConnectivityObserver* connectivity = downloads_.connectivity();
+        if (connectivity != nullptr && !connectivity->isOnline()) return;
+    }
+
+    const int64_t now = wallClockMs();
+    ServerFailureHint hint;
+    if (policy.honorServerHeaders) hint = parseServerFailureHint(responseHeaders, now);
+
+    auto entry = index_.get(key);
+    const FailureRecord* existing =
+        entry.has_value() && entry->failure.has_value() ? &*entry->failure : nullptr;
+    auto record = recordFailure(existing, *outcome, policy, now, hint);
+    // Not remembered — and any existing record is left alone, since a 403
+    // arriving after two 404s says nothing about the 404s.
+    if (!record.has_value()) return;
+
+    if (!entry.has_value()) {
+        // Nothing was ever cached under this key, so the record needs a row to
+        // live on. Zero bytes and never complete, which is exactly what
+        // `isFailureOnlyEntry` recognises: invisible to the read paths and to
+        // byte-pressure eviction.
+        CacheEntry created;
+        created.key = key;
+        created.url = url;
+        created.createdAt = now;
+        created.lastAccessedAt = now;
+        entry = created;
+    }
+    entry->failure = record;
+    index_.put(*entry);
+    pruneFailureRows(policy, now, /*justWritten=*/key);
+
+    MC_INFO(log_, MC_LOG_EVENT_NEGATIVE_REMEMBERED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+            log::i64(MC_LOG_FIELD_CONSECUTIVE, record->consecutive),
+            log::i64(MC_LOG_FIELD_HTTP_STATUS, record->status),
+            // Zero when the failure is being counted but not yet suppressed.
+            log::i64(MC_LOG_FIELD_DELAY_MS,
+                     record->suppressUntil > 0 ? record->suppressUntil - now : 0),
+            log::code(record->errorCode.c_str()), log::reason(record->reason.c_str()));
+
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::FailureRemembered;
+        ev.key = key;
+        ev.reason = record->reason;
+        ev.httpStatus = record->status;
+        ev.consecutiveFailures = record->consecutive;
+        ev.suppressUntil = record->suppressUntil;
+        events_->emit(ev);
+    }
+}
+
+void StrategyEngine::clearFailureFor(const std::string& key) {
+    // Unconditional on the policy: a record written while the feature was on
+    // must still be cleared by a success after it was turned off, or disabling
+    // the feature would freeze whatever it last believed.
+    auto entry = index_.get(key);
+    if (!entry.has_value() || !entry->failure.has_value()) return;
+
+    const int consecutive = entry->failure->consecutive;
+    const int64_t suppressedHits = entry->failure->suppressedHits;
+    const int status = entry->failure->status;
+    // A row that existed only to carry the record goes with it, rather than
+    // lingering as a zero-byte entry that the read paths would then have to
+    // keep declining to serve.
+    const bool failureOnly = isFailureOnlyEntry(*entry);
+    entry->failure.reset();
+    if (failureOnly) {
+        index_.remove(key);
+    } else {
+        index_.put(*entry);
+    }
+
+    MC_INFO(log_, MC_LOG_EVENT_NEGATIVE_CLEARED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+            log::i64(MC_LOG_FIELD_CONSECUTIVE, consecutive),
+            log::i64(MC_LOG_FIELD_HTTP_STATUS, status),
+            // The traffic the record saved before the asset came back.
+            log::i64(MC_LOG_FIELD_COUNT, suppressedHits), log::reason("recovered"));
+
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::FailureCleared;
+        ev.key = key;
+        ev.reason = "recovered";
+        ev.httpStatus = status;
+        ev.consecutiveFailures = consecutive;
+        events_->emit(ev);
+    }
+}
+
+std::optional<FailureRecord> StrategyEngine::getFailure(const std::string& key) const {
+    auto entry = index_.get(key);
+    if (!entry.has_value()) return std::nullopt;
+    return entry->failure;
+}
+
+bool StrategyEngine::clearFailure(const std::string& key) {
+    auto entry = index_.get(key);
+    if (!entry.has_value() || !entry->failure.has_value()) return false;
+    const int consecutive = entry->failure->consecutive;
+    const int64_t suppressedHits = entry->failure->suppressedHits;
+    const bool failureOnly = isFailureOnlyEntry(*entry);
+    entry->failure.reset();
+    if (failureOnly) {
+        index_.remove(key);
+    } else {
+        index_.put(*entry);
+    }
+    MC_INFO(log_, MC_LOG_EVENT_NEGATIVE_CLEARED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+            log::i64(MC_LOG_FIELD_CONSECUTIVE, consecutive),
+            log::i64(MC_LOG_FIELD_COUNT, suppressedHits), log::reason("cleared"));
+    if (events_) {
+        CacheEvent ev{};
+        ev.type = EventType::FailureCleared;
+        ev.key = key;
+        ev.reason = "cleared";
+        ev.consecutiveFailures = consecutive;
+        events_->emit(ev);
+    }
+    return true;
+}
+
+int StrategyEngine::clearFailures() {
+    std::vector<std::string> keys;
+    for (const auto& [key, entry] : index_.entries()) {
+        if (entry.failure.has_value()) keys.push_back(key);
+    }
+    int cleared = 0;
+    for (const std::string& key : keys) {
+        if (clearFailure(key)) ++cleared;
+    }
+    return cleared;
+}
+
+void StrategyEngine::pruneFailureRows(const NegativeCachePolicy& policy, int64_t now,
+                                      const std::string& justWritten) {
+    // Runs on write rather than on a timer, which is the point: this cache has
+    // no clock of its own, and a record nobody asks about costs nothing but the
+    // bytes it sits in. The two bounds are separate — a record can be over the
+    // retention grace without the cache being anywhere near `maxEntries`.
+    std::vector<std::pair<std::string, int64_t>> failureOnly;  // key, lastFailedAt
+    std::vector<std::string> sweep;
+    for (const auto& [key, entry] : index_.entries()) {
+        if (!entry.failure.has_value()) continue;
+        // The record this pass was triggered by is current by definition, so it
+        // is never *stale*. Without this, a policy whose window and retention
+        // are both zero would sweep the record on the same write that created
+        // it, and suppress nothing ever. It still counts toward the bound
+        // below — that is about how many records exist, not how old they are.
+        if (key != justWritten && isSweepable(*entry.failure, policy, now)) {
+            sweep.push_back(key);
+            continue;
+        }
+        // Only failure-*only* rows are bounded. A row with bytes is already
+        // accounted for by the byte budget, and dropping it to enforce a
+        // failure bound would evict a perfectly good asset.
+        if (isFailureOnlyEntry(entry)) failureOnly.emplace_back(key, entry.failure->lastFailedAt);
+    }
+
+    if (policy.maxEntries > 0 && static_cast<int>(failureOnly.size()) > policy.maxEntries) {
+        std::sort(failureOnly.begin(), failureOnly.end(),
+                  [](const auto& a, const auto& b) { return a.second < b.second; });
+        size_t remaining = failureOnly.size() - static_cast<size_t>(policy.maxEntries);
+        for (const auto& [key, lastFailedAt] : failureOnly) {
+            if (remaining == 0) break;
+            (void)lastFailedAt;
+            // Never the record just written: evicting it would make the write
+            // that triggered this pass a no-op.
+            if (key == justWritten) continue;
+            sweep.push_back(key);
+            --remaining;
+        }
+    }
+
+    for (const std::string& key : sweep) {
+        auto entry = index_.get(key);
+        if (!entry.has_value()) continue;
+        if (isFailureOnlyEntry(*entry)) {
+            index_.remove(key);
+        } else {
+            entry->failure.reset();
+            index_.put(*entry);
+        }
+    }
 }
 
 void StrategyEngine::setPluginRegistry(CachePluginRegistry* plugins) {

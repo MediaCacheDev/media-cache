@@ -14,7 +14,7 @@ import type { CacheEventEmitter } from "./event-emitter.js";
 import type { DownloadQueue } from "./queue.js";
 import { resolveCacheKey, resolveFilename } from "./cache-key.js";
 import type { PluginRunner } from "./plugin-runner.js";
-import { resolveRetryOptions, withRetry, type RetryOptions } from "./retry.js";
+import { isOnline, resolveRetryOptions, withRetry, type RetryOptions } from "./retry.js";
 import { createRetryLog, type Log } from "./logging/index.js";
 import { normalizeResolverResult, isSignedUrlExpired } from "./signed-url.js";
 import {
@@ -22,9 +22,19 @@ import {
   ContentLengthMismatchError,
   MediaCacheError,
   CacheOnlyMissError,
+  SuppressedRequestError,
   asError,
   isAbortError,
 } from "./errors.js";
+import {
+  classifyFailure,
+  isFailureOnlyEntry,
+  isSuppressed,
+  parseServerHint,
+  recordFailure,
+  resolveNegativeCacheOptions,
+  type NegativeCacheOptions,
+} from "./negative-cache.js";
 import { ttlIsSet } from "./ttl.js";
 import { objectUrlFor, resolveWholeEntrySrc } from "./src-resolution.js";
 
@@ -318,7 +328,7 @@ async function cacheFirst(
   ctx: StrategyContext
 ): Promise<CachedMedia> {
   const key = await resolveKey(url, options, ctx);
-  const entry = ctx.metadata.get(key);
+  const entry = servable(ctx.metadata.get(key));
 
   if (entry && !entry.stale && !isExpired(entry)) {
     const t0 = performance.now();
@@ -390,7 +400,7 @@ async function staleWhileRevalidate(
   ctx: StrategyContext
 ): Promise<StrategyOutcome> {
   const key = await resolveKey(url, options, ctx);
-  const entry = ctx.metadata.get(key);
+  const entry = servable(ctx.metadata.get(key));
 
   if (entry) {
     const t0 = performance.now();
@@ -471,7 +481,7 @@ async function cacheOnly(
   ctx: StrategyContext
 ): Promise<CachedMedia> {
   const key = await resolveKey(url, options, ctx);
-  const entry = ctx.metadata.get(key);
+  const entry = servable(ctx.metadata.get(key));
 
   if (entry && !isExpired(entry)) {
     const t0 = performance.now();
@@ -505,6 +515,13 @@ async function networkOnly(
   const fctx = resolveFetchContext(options, entry ?? null, ctx.config);
   const headers = fctx.headers;
   const method = options.method ?? ctx.config.method ?? "GET";
+
+  // `network-only` is suppressed like any other strategy. Its contract is "do
+  // not read the cache", and a suppression window is a cache read — but a
+  // network-only render loop against a dead asset is precisely the pathology
+  // this exists for, so the traffic wins. `{ negativeCache: { consult: false } }`
+  // is the per-request way out.
+  guardSuppressed(url, key, options, ctx);
 
   ctx.emitter.emit({ type: "downloadStarted", timestamp: Date.now(), key, url });
 
@@ -566,7 +583,13 @@ async function networkOnly(
     }
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
-    ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+    ctx.emitter.emit({
+      type: "downloadFailed",
+      timestamp: Date.now(),
+      key,
+      url,
+      terminal: true,
+    } as import("./types.js").CacheDownloadFailedEvent);
     // Surfaced to the caller, so it is reported once at `error` — except for a
     // cancellation, which is what the caller asked for, not a fault.
     if (isAbortError(err)) {
@@ -579,14 +602,27 @@ async function networkOnly(
         ...(retryLog.attempts() > 0 ? { attempt: retryLog.attempts() } : {}),
       });
     }
+    rememberFailure(url, key, options, ctx, err);
     throw err;
   }
 
   if (!response.ok) {
-    ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+    const err = new HttpError(response.status, url);
+    ctx.emitter.emit({
+      type: "downloadFailed",
+      timestamp: Date.now(),
+      key,
+      url,
+      terminal: true,
+      status: response.status,
+    } as import("./types.js").CacheDownloadFailedEvent);
     ctx.log.error("download.failed", { cacheKey: key, url, httpStatus: response.status });
-    throw new HttpError(response.status, url);
+    rememberFailure(url, key, options, ctx, err, response);
+    throw err;
   }
+
+  // The origin answered, so anything remembered about this asset is void.
+  clearFailure(url, key, options, ctx);
 
   const size = parseInt(response.headers.get("Content-Length") ?? "0", 10) || 0;
   const fetchLatency = performance.now() - fetchStart;
@@ -659,6 +695,13 @@ async function fetchAndStore(
   options: CacheRequestOptions,
   ctx: StrategyContext
 ): Promise<CachedMedia> {
+  // Before anything else, and before the queue: a suppressed request must not
+  // even take a queue slot. Sits here rather than in each strategy so all three
+  // network-going strategies are covered at one choke point — and note it is
+  // *after* the fresh-hit checks in those strategies, so a good cached copy is
+  // always served whatever the last revalidation did.
+  guardSuppressed(url, key, options, ctx);
+
   // §P1.5g: `cacheMiss` is per-caller observability — emit before the
   // queue gate so subscribers who piggyback on an existing in-flight fetch
   // still record their miss.
@@ -884,7 +927,8 @@ async function doFetchAndStoreLeader(
       timestamp: Date.now(),
       key,
       url,
-    });
+      terminal: true,
+    } as import("./types.js").CacheDownloadFailedEvent);
     if (isAbortError(err)) {
       ctx.log.debug("download.cancelled", { cacheKey: key, url });
     } else {
@@ -895,6 +939,9 @@ async function doFetchAndStoreLeader(
         ...(retryLog.attempts() > 0 ? { attempt: retryLog.attempts() } : {}),
       });
     }
+    // No response to read server guidance from: the request never completed,
+    // or its error body was already discarded above.
+    rememberFailure(url, key, options, ctx, err);
     throw err;
   }
 
@@ -912,6 +959,8 @@ async function doFetchAndStoreLeader(
     existingEntry.lastAccessedAt = Date.now();
     applyRequestDefaultsToEntry(existingEntry, options);
     ctx.metadata.set(key, existingEntry);
+    // A 304 is the origin answering, so a failing revalidation has recovered.
+    clearFailure(url, key, options, ctx);
     await ctx.metadata.persist();
 
     // Parity with the C++ core: surface a successful conditional revalidation
@@ -929,8 +978,13 @@ async function doFetchAndStoreLeader(
       timestamp: Date.now(),
       key,
       url,
-    });
+      terminal: true,
+      status: response.status,
+    } as import("./types.js").CacheDownloadFailedEvent);
     ctx.log.error("download.failed", { cacheKey: key, url, httpStatus: response.status, error: err });
+    // The error response is in hand, so `Retry-After` / `Cache-Control` on it
+    // can set the window instead of our defaults.
+    rememberFailure(url, key, options, ctx, err, response);
     throw err;
   }
 
@@ -1018,6 +1072,11 @@ async function doFetchAndStoreLeader(
   }
 
   applyRequestDefaultsToEntry(entry, options);
+
+  // Bytes are committed, so the asset has genuinely recovered. Before the
+  // replacement below, which would drop the record silently — the row needs to
+  // go through `clearFailure` for the event and the counter to stay honest.
+  clearFailure(url, key, options, ctx);
 
   ctx.metadata.set(key, entry);
   await ctx.metadata.persist();
@@ -1161,6 +1220,187 @@ async function tryServeStaleOnError(
   emitHit(ctx, key, url, data.byteLength, cacheLatency);
   const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
   return await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out);
+}
+
+// ─── Negative cache (docs/negative-caching-design.md) ────────────────────
+//
+// Three touch points, all on the network-going paths: consult before a fetch,
+// fold a terminal failure in after one, and clear the record when the asset
+// comes back. Nothing here schedules anything — a suppression window is a
+// stored timestamp, noticed only when someone asks.
+//
+// The policy ladder is two-tier (cache config → per-request), deliberately
+// unlike `retry`'s three. Persisting it on the entry would turn the
+// `{ consult: false }` escape hatch — a one-shot "try again" bypass — into a
+// permanent per-asset opt-out, which is the opposite of what it is for.
+
+function negativeCacheFor(
+  options: CacheRequestOptions,
+  ctx: StrategyContext,
+): NegativeCacheOptions | null {
+  return resolveNegativeCacheOptions(options.negativeCache, ctx.config.negativeCache);
+}
+
+/**
+ * An entry as a *read* path should see it: `null` for a row that holds only a
+ * failure record.
+ *
+ * Such a row is not a cache entry, it is a note about one, and every read path
+ * has to be told so explicitly — a zero-byte incomplete row is otherwise
+ * indistinguishable from a fresh entry whose blob has vanished, which
+ * `cacheFirst` self-heals by deleting the row (design §9.7). That would drop
+ * the failure record on the very next request and undo the suppression.
+ */
+function servable(entry: CacheEntry | null): CacheEntry | null {
+  return entry && isFailureOnlyEntry(entry) ? null : entry;
+}
+
+/**
+ * Answer from a remembered failure instead of the network, if there is one in
+ * force.
+ *
+ * Throws {@link SuppressedRequestError} having made no request. The callers
+ * that can serve stale bytes run `tryServeStaleOnError` on the way out, which
+ * is how suppression composes with `staleIfError`: the origin is spared and the
+ * user still sees the last good copy.
+ */
+function guardSuppressed(
+  url: string,
+  key: string,
+  options: CacheRequestOptions,
+  ctx: StrategyContext,
+): void {
+  const opts = negativeCacheFor(options, ctx);
+  if (!opts?.consult) return;
+
+  const record = ctx.metadata.get(key)?.failure;
+  if (!isSuppressed(record) || !record) return;
+
+  // Mutated in place, without marking the key dirty. The whole point of this
+  // path is to do less work than a request would, and an index write per
+  // suppressed get in a render loop is exactly the cost we are removing; the
+  // count rides along with whatever writes next.
+  record.suppressedHits++;
+
+  ctx.emitter.emit({
+    type: "fetchSuppressed",
+    timestamp: Date.now(),
+    key,
+    url,
+    status: record.status,
+    retryAt: record.suppressUntil,
+    consecutive: record.consecutive,
+  } as import("./types.js").CacheFetchSuppressedEvent);
+
+  // Every suppressed request is recorded, because the traffic is gone and this
+  // is the only remaining evidence that anything happened. At `debug` because
+  // in the pathology it exists for, it fires as often as the render loop.
+  ctx.log.debug("negative.suppressed", {
+    cacheKey: key,
+    url,
+    httpStatus: record.status,
+    errorCode: record.errorCode,
+    reason: record.reason,
+    consecutive: record.consecutive,
+    delayMs: Math.max(0, record.suppressUntil - Date.now()),
+  });
+
+  throw new SuppressedRequestError(key, record);
+}
+
+/**
+ * Fold a *terminal* failure into the record for this key — one call per
+ * request that gave up, never per retry attempt.
+ *
+ * `response` is the error response where there was one, so the origin's own
+ * `Retry-After` / `Cache-Control` can override our defaults.
+ */
+function rememberFailure(
+  url: string,
+  key: string,
+  options: CacheRequestOptions,
+  ctx: StrategyContext,
+  error: unknown,
+  response?: Response,
+): void {
+  const opts = negativeCacheFor(options, ctx);
+  if (!opts?.remember) return;
+
+  // Never our own suppression coming back around: it is not a new failure, and
+  // counting it would let a record extend its own window forever.
+  if (error instanceof SuppressedRequestError) return;
+
+  const outcome = classifyFailure(error);
+  if (!outcome) return;
+
+  // A failure accrued while the device is offline describes the network, not
+  // the asset. Remembering it would let a tunnel poison every asset requested
+  // during it — the worst failure mode this feature has.
+  if (outcome.status === 0 && !isOnline()) return;
+
+  const ignoreServerHeaders =
+    options.ignoreServerHeaders ?? ctx.config.ignoreServerHeaders ?? false;
+  const serverHint =
+    opts.honorServerHeaders && !ignoreServerHeaders
+      ? parseServerHint(response?.headers)
+      : undefined;
+
+  const existing = ctx.metadata.get(key)?.failure;
+  const record = recordFailure(existing, outcome, opts, { serverHint });
+  if (!record) return;
+
+  ctx.metadata.setFailure(key, url, record, opts);
+
+  ctx.emitter.emit({
+    type: "failureRemembered",
+    timestamp: Date.now(),
+    key,
+    url,
+    status: record.status,
+    suppressUntil: record.suppressUntil,
+    consecutive: record.consecutive,
+  } as import("./types.js").CacheFailureRememberedEvent);
+
+  ctx.log.info("negative.remembered", {
+    cacheKey: key,
+    url,
+    httpStatus: record.status,
+    errorCode: record.errorCode,
+    reason: record.reason,
+    consecutive: record.consecutive,
+    delayMs: Math.max(0, record.suppressUntil - Date.now()),
+  });
+}
+
+/** Forget this key's failures — the asset answered, so the history is void. */
+function clearFailure(
+  url: string,
+  key: string,
+  options: CacheRequestOptions,
+  ctx: StrategyContext,
+): void {
+  // Read the record before consulting the policy: a success must clear whatever
+  // is there even if the feature was switched off since it was written, or a
+  // record outlives the config that created it and suppresses forever.
+  if (!ctx.metadata.get(key)?.failure) return;
+  const record = ctx.metadata.clearFailure(key);
+  if (!record) return;
+
+  ctx.emitter.emit({
+    type: "failureCleared",
+    timestamp: Date.now(),
+    key,
+    url,
+    suppressedHits: record.suppressedHits,
+  } as import("./types.js").CacheFailureClearedEvent);
+
+  ctx.log.info("negative.cleared", {
+    cacheKey: key,
+    url,
+    httpStatus: record.status,
+    consecutive: record.consecutive,
+    count: record.suppressedHits,
+  });
 }
 
 /**

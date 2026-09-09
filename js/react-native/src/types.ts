@@ -121,6 +121,124 @@ export interface RetryConfig {
   http?: HttpRetryConfig;
 }
 
+/** Per-status-code negative-cache behaviour. See {@link NegativeCacheConfig}. */
+export interface StatusNegativeCacheConfig {
+  /** Whether this status is remembered at all. */
+  remember?: boolean;
+  /** Consecutive terminal failures before suppression starts. */
+  after?: number;
+  /** Base suppression window, in seconds. */
+  ttlSeconds?: number;
+  /** Ceiling on the window as it doubles. */
+  maxTtlSeconds?: number;
+}
+
+/**
+ * Negative caching — remembering that a fetch *failed*, so a permanently broken
+ * asset stops being re-requested on every render.
+ *
+ * Distinct from {@link RetryConfig}, and composed with it in series rather than
+ * competing: retry decides how hard to try *within* one request (in memory,
+ * with timers), while this decides when the asset may be tried *again*
+ * (persisted on the entry, compared against the clock at read time). A
+ * suppressed request never reaches the retry machinery, because no request is
+ * made.
+ *
+ * **Off by default** — `enabled` must be set explicitly. Suppression swallows
+ * errors, and in development you want to see them; this is a damage-control
+ * feature for production traffic. Everything else has a recommended default, so
+ * `{ enabled: true }` is the whole opt-in.
+ *
+ * The recommended policy is deliberately conservative — it remembers failures
+ * that are statements about the *asset* (404, 410, and the other deterministic
+ * 4xx) on the first failure, gives transient failures (429, 5xx) three chances
+ * and a short window, and never remembers `401`/`403` or transport failures at
+ * all. The last of those matters most: a transport failure describes the
+ * device's network, not the asset, so remembering one would let a tunnel poison
+ * the whole cache.
+ */
+export interface NegativeCacheConfig {
+  /** Master switch. Default `false`. */
+  enabled?: boolean;
+  /**
+   * Read existing records, i.e. actually suppress. Default `true`.
+   *
+   * `{ enabled: true, consult: false }` is the rollout mode: records and logs
+   * every failure, suppresses nothing, so you can see what *would* have been
+   * suppressed before letting it.
+   */
+  consult?: boolean;
+  /** Write new records. Default `true`. */
+  remember?: boolean;
+  /** Consecutive terminal failures before suppressing. Default: per status. */
+  after?: number;
+  /** Base suppression window in seconds. Default: per status. */
+  ttlSeconds?: number;
+  /** Ceiling on any single window as it doubles. Default: per status. */
+  maxTtlSeconds?: number;
+  /** Growth curve between `ttlSeconds` and `maxTtlSeconds`. Default exponential. */
+  backoff?: RetryBackoff;
+  /**
+   * Honour `Retry-After` and `Cache-Control` on the *error* response. Default
+   * `true` (unless `ignoreServerHeaders` is set). RFC 9111 already makes 404
+   * and 410 cacheable, so an origin with an opinion about its own errors should
+   * win over any default here. `no-store` on an error means "do not remember".
+   */
+  honorServerHeaders?: boolean;
+  /**
+   * Remember transport failures (offline, DNS, connection reset) too.
+   * Default `false` — see the note on this interface.
+   */
+  transport?: boolean;
+  /**
+   * Per-status overrides, keyed by stringified status code. Same key space as
+   * {@link HttpRetryConfig.perStatusCode}, different question: that map asks
+   * "is this worth re-attempting now", this one asks "how long is it
+   * remembered".
+   */
+  perStatusCode?: Record<string, StatusNegativeCacheConfig>;
+  /**
+   * Ceiling on remembered failures per cache, evicted least-recent-first.
+   * Default 2048 (~400 KB of index).
+   */
+  maxEntries?: number;
+  /**
+   * How long a record outlives its own window before being swept, in seconds.
+   * Default 3600. Non-zero because dropping the record also drops
+   * `consecutive`, which resets the escalation and hands a chronically dead
+   * asset its full request budget back.
+   */
+  retainAfterExpirySeconds?: number;
+}
+
+/**
+ * What is known about an asset's failures, once {@link NegativeCacheConfig} is
+ * enabled and something has failed.
+ *
+ * Suppression is invisible by construction — no request leaves, no server
+ * answers — so this is how a UI explains itself. `suppressUntil` turns a dead
+ * icon into "unavailable, retrying in 2 min".
+ */
+export interface FailureRecord {
+  /** HTTP status, or `0` for a transport failure. */
+  status: number;
+  /** Stable code from the log vocabulary, e.g. `HTTP_ERROR`, `NETWORK_TIMEOUT`. */
+  errorCode: string;
+  /** Short human-facing discriminant, for logs and devtools. */
+  reason: string;
+  firstFailedAt: number;
+  lastFailedAt: number;
+  /** Terminal failures in a row. Reset to 0 by any success. */
+  consecutive: number;
+  /**
+   * Wall-clock ms until which requests are answered from this record.
+   * `0` means the failure is being *counted* but not yet suppressed.
+   */
+  suppressUntil: number;
+  /** How many requests this record has answered. Diagnostics only. */
+  suppressedHits: number;
+}
+
 export type EventType =
   | 'mediaRequested'
   | 'downloadStarted'
@@ -138,7 +256,13 @@ export type EventType =
   | 'cacheSyncOrphaned'
   | 'cacheSyncCompleted'
   | 'error'
-  | 'entryRevalidated';
+  | 'entryRevalidated'
+  /** A request was answered from a remembered failure; no request was made. */
+  | 'fetchSuppressed'
+  /** A terminal failure was recorded against an asset. */
+  | 'failureRemembered'
+  /** An asset's failure record was dropped. */
+  | 'failureCleared';
 
 /**
  * Options accepted by {@link MediaCache.put}. Strict superset of
@@ -232,6 +356,13 @@ export interface GetOptions {
    * `MediaCacheConfig.retry` by the native core.
    */
   retry?: RetryConfig;
+  /**
+   * Per-request negative cache override, sparse-merged over the cache-level
+   * `MediaCacheConfig.negativeCache`. `{ consult: false }` is the escape hatch
+   * behind a user-facing "try again": it bypasses an active suppression window
+   * for this one request without erasing the history that justified it.
+   */
+  negativeCache?: NegativeCacheConfig;
   /**
    * Optional BYTE range for a slice `get()`, `{start, end}` with `end`
    * EXCLUSIVE (matching {@link ByteRange}). Mirrors the cross-platform
@@ -450,6 +581,13 @@ export interface CacheMetrics {
   activeDownloads: number;
   queuedDownloads: number;
   completedDownloads: number;
+  /**
+   * Requests the negative cache answered from a remembered failure — the origin
+   * round-trips it saved. 0 while negative caching is disabled.
+   */
+  suppressedRequests: number;
+  /** Failure records currently held. A gauge, not a running total. */
+  activeFailures: number;
 }
 
 export interface ByteRange {
@@ -846,6 +984,11 @@ export interface MediaCacheConfig {
    */
   retry?: RetryConfig;
   /**
+   * Negative caching — stop re-requesting an asset that keeps failing.
+   * Off until `{ enabled: true }`; see {@link NegativeCacheConfig}.
+   */
+  negativeCache?: NegativeCacheConfig;
+  /**
    * Eviction policy — string shorthand, object, or class instance.
    *
    * String: `'lru'`, `'lfu'`, `'decay'` (default), or a custom C++ factory name.
@@ -1222,6 +1365,11 @@ export interface NativeCreateConfig {
    * Keeps the bridge payload small and lets the native core own the parse step.
    */
   retryConfigJson: string | null;
+  /**
+   * JSON-serialised {@link NegativeCacheConfig}. `null` / undefined = disabled,
+   * which is the default. Same convention as {@link retryConfigJson}.
+   */
+  negativeCacheJson: string | null;
   evictionPolicy: string | { type: string; [param: string]: number | string | boolean };
   decayHalfLifeMs: number;
   sizeWeight: number;
@@ -1381,6 +1529,9 @@ export interface NativeMediaCache {
   resetMetrics(instanceId: number): Promise<void>;
   listAll(instanceId: number): Promise<CacheEntry[]>;
   getEntry(instanceId: number, key: string): Promise<CacheEntry | null>;
+  getFailure(instanceId: number, urlOrKey: string): Promise<FailureRecord | null>;
+  clearFailure(instanceId: number, urlOrKey: string): Promise<boolean>;
+  clearFailures(instanceId: number): Promise<number>;
   listChunks(instanceId: number, key: string): Promise<CacheEntry[]>;
   setVideoEvictionMode(instanceId: number, key: string, mode: string): Promise<boolean>;
   /**

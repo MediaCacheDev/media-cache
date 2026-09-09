@@ -86,6 +86,8 @@ set(MC_SOURCES
     src/media_cache.cpp
     src/mediacache_capi.cpp
     src/retry_policy_json.cpp
+    src/negative_cache.cpp
+    src/negative_cache_json.cpp
     src/config_json.cpp
 )
 
@@ -239,6 +241,7 @@ if(MC_BUILD_TESTS)
         tests/test_etag_revalidation.cpp
         tests/test_cache_sync_events.cpp
         tests/test_retry.cpp
+        tests/test_negative_cache.cpp
         tests/test_metrics_collector.cpp
         tests/test_eviction_factory.cpp
         tests/test_cache_plugins.cpp

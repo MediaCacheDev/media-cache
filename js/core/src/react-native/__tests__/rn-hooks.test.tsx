@@ -52,9 +52,13 @@ function createMockBackend(
       avgCacheLatencyMs: 0, avgNetworkLatencyMs: 0,
       totalErrors: 0, totalRetries: 0, failedDownloads: 0,
       activeDownloads: 0, queuedDownloads: 0, completedDownloads: 0,
+      suppressedRequests: 0, activeFailures: 0,
     })),
     list: vi.fn(async () => []),
     getEntry: vi.fn(async () => null),
+    getFailure: vi.fn(async () => null),
+    clearFailure: vi.fn(async () => false),
+    clearFailures: vi.fn(async () => 0),
     on: vi.fn((event: BackendEventType, cb: EventCb) => {
       let set = listeners.get(event);
       if (!set) { set = new Set(); listeners.set(event, set); }

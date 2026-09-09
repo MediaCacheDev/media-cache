@@ -151,6 +151,27 @@ final class McConfig extends Struct {
   external int cacheProgressIntervalMs;
   @Int64()
   external int cacheProgressMinBytes;
+
+  // ── Index sync ─────────────────────────────────────────────────────────
+  // Desktop FFI doesn't expose these yet, but they must occupy their slots:
+  // `mc_create` reads the full C struct, so a short mirror hands it whatever
+  // follows the allocation. `sync_remove_orphaned_files` *deletes files*, and
+  // reading it out of uninitialised memory is not a risk worth carrying.
+  /// 0 = default (reconcile on startup), 1 = skip.
+  @Int32()
+  external int syncSkipOnStartup;
+  @Int32()
+  external int syncPeriodic;
+  @Int64()
+  external int syncIntervalMs;
+  @Int32()
+  external int syncRemoveOrphanedFiles;
+
+  /// Negative cache policy as JSON; NULL = disabled, which is the default.
+  /// Schema on `negative_cache_json.h`. Appended rather than filed next to
+  /// [retryConfigJson] because a mid-struct insert here silently shifts every
+  /// later field — see the note on the C `mc_config_t`'s last member.
+  external Pointer<Utf8> negativeCacheJson;
 }
 
 typedef McCreateNative = Pointer<Void> Function(Pointer<McConfig> config);
@@ -178,6 +199,10 @@ final class McGetResult extends Struct {
   external int sizeBytes;
   external Pointer<Utf8> key;
   external Pointer<Utf8> error;
+  /// Stable failure code; NULL on success and for failures that only carry a
+  /// message. `"REQUEST_SUPPRESSED"` means the negative cache answered from a
+  /// remembered failure and no request was made.
+  external Pointer<Utf8> errorCode;
 }
 
 // ── mc_get_options_t ─────────────────────────────────────────────────────
@@ -283,6 +308,12 @@ final class McGetOptions extends Struct {
   /// `mc_get_options_t.request_id` trailing field.
   @Uint64()
   external int requestId;
+  /// Per-request negative cache override (JSON), sparse-merged over the cache
+  /// policy. `{"consult":false}` bypasses an active suppression window for this
+  /// one request without erasing the history behind it — the shape a
+  /// user-facing "try again" wants. NULL = use the cache policy. Trailing
+  /// field; keep it last.
+  external Pointer<Utf8> negativeCacheJson;
 }
 
 // ── mc_put ────────────────────────────────────────────────────────────────
@@ -392,6 +423,17 @@ final class McMetrics extends Struct {
   external int activeDownloads;
   @Int32()
   external int completedDownloads;
+  // `mc_get_metrics` returns the struct BY VALUE, so this mirror also decides
+  // how much room the callee is given to write into. It has to run to the end
+  // of the C struct, not just as far as the fields Dart happens to read.
+  @Int64()
+  external int totalRetries;
+  @Int32()
+  external int queuedDownloads;
+  @Int64()
+  external int suppressedRequests;
+  @Int64()
+  external int activeFailures;
 }
 
 typedef McGetMetricsNative = McMetrics Function(Pointer<Void> cache);
@@ -399,6 +441,25 @@ typedef McGetMetricsDart = McMetrics Function(Pointer<Void> cache);
 
 typedef McResetMetricsNative = Void Function(Pointer<Void> cache);
 typedef McResetMetricsDart = void Function(Pointer<Void> cache);
+
+// ── Negative cache ───────────────────────────────────────────────────────
+// `mc_get_failure_json` returns a malloc'd string the caller owns; free it
+// with `mcFreeString`. NULL = no record held for that key.
+typedef McGetFailureJsonNative = Pointer<Utf8> Function(
+    Pointer<Void> cache, Pointer<Utf8> urlOrKey);
+typedef McGetFailureJsonDart = Pointer<Utf8> Function(
+    Pointer<Void> cache, Pointer<Utf8> urlOrKey);
+
+typedef McClearFailureNative = Int32 Function(
+    Pointer<Void> cache, Pointer<Utf8> urlOrKey);
+typedef McClearFailureDart = int Function(
+    Pointer<Void> cache, Pointer<Utf8> urlOrKey);
+
+typedef McClearFailuresNative = Int32 Function(Pointer<Void> cache);
+typedef McClearFailuresDart = int Function(Pointer<Void> cache);
+
+typedef McFreeStringNative = Void Function(Pointer<Utf8> s);
+typedef McFreeStringDart = void Function(Pointer<Utf8> s);
 
 // ── mc_entry_t ───────────────────────────────────────────────────────────
 // NOTE: Field order/sizes MUST mirror `mc_entry_t` in
@@ -619,6 +680,16 @@ final class McEvent extends Struct {
   external int rangeStart;
   @Int64()
   external int rangeLength;
+  /// Negative cache (eventType 18 fetchSuppressed / 19 failureRemembered /
+  /// 20 failureCleared). `reason` carries the failure's discriminant and
+  /// [httpStatus] is 0 for a transport failure. [suppressUntil] is 0 on a
+  /// failureRemembered that is still only counting toward its threshold.
+  @Int32()
+  external int httpStatus;
+  @Int32()
+  external int consecutiveFailures;
+  @Int64()
+  external int suppressUntil;
 }
 
 typedef McEventCallbackNative = Void Function(
@@ -958,6 +1029,10 @@ class MediaCacheBindings {
   late final McGetStatsDart getStats;
   late final McGetMetricsDart getMetrics;
   late final McResetMetricsDart resetMetrics;
+  late final McGetFailureJsonDart getFailureJson;
+  late final McClearFailureDart clearFailure;
+  late final McClearFailuresDart clearFailures;
+  late final McFreeStringDart freeString;
   late final McPinDart pin;
   late final McPinDart unpin;
   late final McEntryCountDart entryCount;
@@ -1078,6 +1153,17 @@ class MediaCacheBindings {
     resetMetrics =
         _lib.lookupFunction<McResetMetricsNative, McResetMetricsDart>(
             'mc_reset_metrics');
+    getFailureJson =
+        _lib.lookupFunction<McGetFailureJsonNative, McGetFailureJsonDart>(
+            'mc_get_failure_json');
+    clearFailure =
+        _lib.lookupFunction<McClearFailureNative, McClearFailureDart>(
+            'mc_clear_failure');
+    clearFailures =
+        _lib.lookupFunction<McClearFailuresNative, McClearFailuresDart>(
+            'mc_clear_failures');
+    freeString = _lib
+        .lookupFunction<McFreeStringNative, McFreeStringDart>('mc_free_string');
     pin = _lib.lookupFunction<McPinNative, McPinDart>('mc_pin');
     unpin = _lib.lookupFunction<McPinNative, McPinDart>('mc_unpin');
     entryCount = _lib

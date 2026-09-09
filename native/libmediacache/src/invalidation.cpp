@@ -65,7 +65,19 @@ void InvalidationEngine::doInvalidate(const std::string& key, InvalidationMode m
         if (entry.has_value()) {
             CacheEntry updated = *entry;
             updated.expiresAt = 0;
-            index_.put(updated);
+            // A soft invalidation says "check this again", which is the same
+            // instruction an active suppression window is currently refusing.
+            // Leaving the record would make `invalidate(key, Soft)` a no-op on
+            // exactly the assets a caller reaches for it about.
+            const bool hadFailure = updated.failure.has_value();
+            updated.failure.reset();
+            if (hadFailure && isFailureOnlyEntry(*entry)) {
+                // The row existed only to carry the record, so it goes too
+                // rather than lingering as a zero-byte entry.
+                index_.remove(key);
+            } else {
+                index_.put(updated);
+            }
         }
     }
 

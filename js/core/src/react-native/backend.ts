@@ -1,5 +1,7 @@
 import type {
   CacheStrategy,
+  FailureRecord,
+  NegativeCacheConfig,
   Priority,
   PutData,
   RetryConfig,
@@ -34,6 +36,13 @@ export interface BackendGetOptions {
    * `withRetry()` on the JS backend — the config shape is identical.
    */
   retry?: RetryConfig;
+  /**
+   * Negative cache override for this get only, sparse-merged over the
+   * cache-level `negativeCache`. `{ consult: false }` is the escape hatch
+   * behind a user-facing "try again": it bypasses an active suppression window
+   * for this one request without erasing the history that justified it.
+   */
+  negativeCache?: NegativeCacheConfig;
   /**
    * Byte range `{ start, end }` (`end` EXCLUSIVE) for a slice get — serves the
    * window from cached coverage, gap-fills the rest over a ranged HTTP request,
@@ -134,6 +143,13 @@ export interface BackendCacheMetrics {
   activeDownloads: number;
   queuedDownloads: number;
   completedDownloads: number;
+  /**
+   * Requests the negative cache answered from a remembered failure — the origin
+   * round-trips it saved. 0 while negative caching is disabled.
+   */
+  suppressedRequests: number;
+  /** Failure records currently held. A gauge, not a running total. */
+  activeFailures: number;
 }
 
 /** Cache entry metadata. */
@@ -167,7 +183,13 @@ export type BackendEventType =
   | "cacheSyncOrphaned"
   | "cacheSyncCompleted"
   | "entryRevalidated"
-  | "error";
+  | "error"
+  /** A request was answered from a remembered failure; no request was made. */
+  | "fetchSuppressed"
+  /** A terminal failure was recorded against an asset. */
+  | "failureRemembered"
+  /** An asset's failure record was dropped. */
+  | "failureCleared";
 
 /**
  * Event payload from the backend.
@@ -336,6 +358,20 @@ export interface MediaCacheBackend {
 
   /** Get a single cache entry by key. Returns null if not found. */
   getEntry(key: string): Promise<BackendCacheEntry | null>;
+
+  /**
+   * What is known about this asset's failures, or `null` if nothing is.
+   *
+   * Async on both backends, unlike the JS core's synchronous `getFailure` —
+   * the native backend has to cross the bridge for it.
+   */
+  getFailure(urlOrKey: string): Promise<FailureRecord | null>;
+
+  /** Forget this asset's failures. Resolves `false` when there was no record. */
+  clearFailure(urlOrKey: string): Promise<boolean>;
+
+  /** Forget every failure record. Resolves the number dropped. */
+  clearFailures(): Promise<number>;
 
   /** Subscribe to cache events. Returns an unsubscribe function. */
   on(event: BackendEventType, cb: (e: BackendCacheEvent) => void): () => void;

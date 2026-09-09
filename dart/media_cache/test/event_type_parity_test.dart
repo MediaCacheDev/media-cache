@@ -42,6 +42,9 @@ void main() {
       const MapEntry('error', 15),
       const MapEntry('entryRevalidated', 16),
       const MapEntry('cacheProgress', 17),
+      const MapEntry('fetchSuppressed', 18),
+      const MapEntry('failureRemembered', 19),
+      const MapEntry('failureCleared', 20),
     ];
 
     test('integer values match the C++ canonical enum byte-for-byte', () {
@@ -64,6 +67,9 @@ void main() {
         MapEntry('error', EventType.error.value),
         MapEntry('entryRevalidated', EventType.entryRevalidated.value),
         MapEntry('cacheProgress', EventType.cacheProgress.value),
+        MapEntry('fetchSuppressed', EventType.fetchSuppressed.value),
+        MapEntry('failureRemembered', EventType.failureRemembered.value),
+        MapEntry('failureCleared', EventType.failureCleared.value),
       ];
 
       expect(
@@ -94,8 +100,8 @@ void main() {
       }
     });
 
-    test('EventType.values has exactly 18 entries (matches C++ enum count)', () {
-      expect(EventType.values.length, 18);
+    test('EventType.values has exactly 21 entries (matches C++ enum count)', () {
+      expect(EventType.values.length, 21);
     });
   });
 }

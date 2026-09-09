@@ -64,6 +64,14 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
         // skips legacy progressive child entries.
         if (!entry.parentKey.empty()) continue;
 
+        // A negative-cache row is a record with no bytes behind it by design, so
+        // it looks exactly like the orphan this pass exists to reclaim — and
+        // reclaiming it would delete the failure history that is suppressing the
+        // requests, handing a permanently dead asset its full request budget
+        // back on the next sync. It has no disk footprint to reclaim either, so
+        // there is nothing here for the pass to do (design §12).
+        if (isFailureOnlyEntry(entry)) continue;
+
         if (liveKeys.count(entry.key) != 0) continue;
 
         // Hydrate the per-key coverage manifest from disk before judging.

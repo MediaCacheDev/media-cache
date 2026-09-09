@@ -35,9 +35,11 @@ const SOURCES = [
       "The binding implements this contract and deliberately does not import\n" +
       "// it, so that a native-only app can install media-cache-react-native\n" +
       "// without the JS core. See docs/react-native-core-peer-dependency.md §10.",
-    // The binding defines all six itself, one under a different name.
+    // The binding defines all eight itself, one under a different name.
     names: {
       CacheStrategy: "CacheStrategy",
+      FailureRecord: "FailureRecord",
+      NegativeCacheConfig: "NegativeCacheConfig",
       Priority: "DownloadPriority as Priority",
       PutData: "PutData",
       RetryConfig: "RetryConfig",

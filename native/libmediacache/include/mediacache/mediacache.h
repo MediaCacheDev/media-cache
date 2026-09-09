@@ -242,6 +242,21 @@ typedef struct {
     // not tied to the startup pass — reconciling records is safe, deleting a
     // downgraded host's cache is not (sync-redesign.md §4.2).
     int sync_remove_orphaned_files; // boolean, default 0 (off)
+
+    // ── Negative cache (docs/negative-caching-design.md) ────────────────
+    // Stops re-requesting an asset that keeps failing: the terminal failure is
+    // remembered on the entry and compared against the clock on the next
+    // request, so a permanently broken image costs one request rather than one
+    // per render. NULL = disabled, which is also the default —
+    // `{"enabled":true}` is the whole opt-in. Same convention as
+    // retry_config_json; the schema is on `negative_cache_json.h`.
+    //
+    // Appended rather than filed next to retry_config_json on purpose: this
+    // struct is mirrored field-by-field by the Dart FFI bindings
+    // (`dart/media_cache/lib/src/bindings.dart`), so inserting mid-struct
+    // silently shifts every field after it in any mirror that has not caught
+    // up. Additions go here.
+    const char* negative_cache_json;
 } mc_config_t;
 
 /*
@@ -379,6 +394,13 @@ typedef struct {
     int64_t size_bytes;
     const char* key;
     const char* error;    // NULL when no error; set on CacheOnly miss etc.
+    // Stable code for a failure; NULL on success and for failures that only
+    // have a message. Currently the one value is "REQUEST_SUPPRESSED" — the
+    // negative cache answered from a remembered failure and NO REQUEST WAS
+    // MADE. Bindings map it to their typed error so a caller can tell "this
+    // failed" from "we did not even ask"; mc_get_failure_json has the detail,
+    // including when the asset will next be probed.
+    const char* error_code;
 } mc_get_result_t;
 
 // Get options — start from mc_get_options_init (declared after the struct), or
@@ -483,6 +505,13 @@ typedef struct {
     // holds the download up for as long as it runs, it simply cannot be named in
     // a cancel, which is the right shape for a prefetch.
     uint64_t request_id;
+    // Per-request NegativeCacheConfig override (JSON), sparse-merged over the
+    // cache-level policy. `{"consult":false}` is the escape hatch behind a
+    // user-facing "try again": it bypasses an active suppression window for
+    // this one request without erasing the history that justified it. NULL =
+    // use the cache policy. Appended, for the reason on mc_config_t's last
+    // field.
+    const char* negative_cache_json;
 } mc_get_options_t;
 
 /* Zeroes the struct and sets ttl to MC_TTL_UNSET. See mc_config_init. */
@@ -683,10 +712,35 @@ typedef struct {
     int completed_downloads;
     int64_t total_retries;
     int queued_downloads;
+    /* Requests the negative cache answered from a remembered failure — the
+       origin round-trips it saved. 0 while negative caching is disabled. */
+    int64_t suppressed_requests;
+    /* Failure records currently held. */
+    int64_t active_failures;
 } mc_metrics_t;
 
 mc_metrics_t mc_get_metrics(mc_cache_t cache);
 void mc_reset_metrics(mc_cache_t cache);
+
+/* Negative cache (docs/negative-caching-design.md).
+
+   `mc_get_failure_json` returns the FailureRecord for `url_or_key` as JSON, or
+   NULL when nothing is remembered about it. Suppression is invisible by
+   construction — no request leaves and no server answers — so this is how a UI
+   explains itself: `suppressUntil` turns a dead icon into "unavailable,
+   retrying in 2 min". The result is owned by the caller — release it with
+   `mc_free_string`.
+
+   `mc_clear_failure` forgets one key's failures so the next request goes to the
+   network whatever the window said (the "try again" button); returns 1 if there
+   was something to forget. `mc_clear_failures` forgets them all and returns how
+   many were dropped. Both accept a URL or a cache key. */
+char* mc_get_failure_json(mc_cache_t cache, const char* url_or_key);
+int mc_clear_failure(mc_cache_t cache, const char* url_or_key);
+int mc_clear_failures(mc_cache_t cache);
+
+/* Release a string this library allocated and handed over. NULL-safe. */
+void mc_free_string(char* s);
 
 // Audit
 typedef struct {
@@ -1080,6 +1134,15 @@ typedef struct {
     int64_t total_bytes;     // 0 = unknown
     int64_t range_start;
     int64_t range_length;
+    // Negative cache (event_type 18 FetchSuppressed / 19 FailureRemembered /
+    // 20 FailureCleared). `reason` carries the failure's discriminant and
+    // `http_status` is 0 for a transport failure. `suppress_until` is 0 on a
+    // FailureRemembered that is still only *counting* — the status has an
+    // `after` threshold this failure has not reached, so nothing is suppressed
+    // yet. Appended, for the reason on `mc_config_t`'s last field.
+    int http_status;
+    int consecutive_failures;
+    int64_t suppress_until;
 } mc_event_t;
 
 typedef void (*mc_event_callback_t)(const mc_event_t* ev, void* user_data);

@@ -39,6 +39,9 @@ export type LogEventName =
   | "download.complete"
   | "download.failed"
   | "download.retry"
+  | "negative.suppressed"
+  | "negative.remembered"
+  | "negative.cleared"
   | "download.offline"
   | "download.cancel_withheld"
   | "download.callback_threw"
@@ -141,6 +144,12 @@ export const LogEvent = {
   downloadFailed: "download.failed",
   /** A retry was scheduled. Recovered-and-reported per the design doc's bucket B. */
   downloadRetry: "download.retry",
+  /** A request was answered from a remembered failure instead of the network — negative caching stopped it. No request was made, so this record is the only remaining evidence that anything happened; `delayMs` is how long until the asset is probed again. At debug because in the pathology it exists for (a broken asset re-requested on every render) it fires as often as the render loop. */
+  negativeSuppressed: "negative.suppressed",
+  /** A terminal failure was recorded against an asset, or an existing record's window was extended after another failure. `delayMs` is the suppression window; zero means the failure is being counted but not yet suppressed, because the status has an `after` threshold this failure has not reached. */
+  negativeRemembered: "negative.remembered",
+  /** An asset that had been failing answered, so its failure record is gone. `count` is how many requests the record had suppressed before the recovery — i.e. the traffic it saved. */
+  negativeCleared: "negative.cleared",
   /** The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it. */
   downloadOffline: "download.offline",
   /** A caller cancelled, and the download carried on because other callers are still waiting for the same bytes. Their `get()` calls were deduplicated onto one transfer, so aborting it would abandon requests that nobody cancelled. The cancelling caller's own handle is cancelled either way; this record is the answer to "why is this still downloading after I cancelled it?", and the transfer stops as soon as the last interested caller lets go. */
@@ -285,6 +294,9 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "download.complete": "debug",
   "download.failed": "error",
   "download.retry": "warn",
+  "negative.suppressed": "debug",
+  "negative.remembered": "info",
+  "negative.cleared": "info",
   "download.offline": "warn",
   "download.cancel_withheld": "debug",
   "download.callback_threw": "error",
@@ -365,6 +377,7 @@ export type LogFieldName =
   | "delayMs"
   | "httpStatus"
   | "attempt"
+  | "consecutive"
   | "maxAttempts"
   | "strategy"
   | "reason"
@@ -413,6 +426,7 @@ export const LOG_FIELD_NAMES: readonly LogFieldName[] = Object.freeze([
   "delayMs",
   "httpStatus",
   "attempt",
+  "consecutive",
   "maxAttempts",
   "strategy",
   "reason",
@@ -483,6 +497,8 @@ export interface LogContextFields {
   httpStatus?: number;
   /** Zero-based retry attempt index. */
   attempt?: number;
+  /** Terminal failures in a row against one asset. Distinct from `attempt`, which counts retries inside a single request: this counts requests that gave up, and resets on any success. */
+  consecutive?: number;
   /** Configured attempt ceiling for the active retry lane. */
   maxAttempts?: number;
   /** Cache strategy in effect (cache-first, network-first, swr, ...). */

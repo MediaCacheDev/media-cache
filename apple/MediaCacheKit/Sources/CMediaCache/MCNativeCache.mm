@@ -8,6 +8,7 @@
 #include <mediacache/connectivity_observer.h>
 #include <mediacache/retry_policy.h>
 #include <mediacache/retry_policy_json.h>
+#include <mediacache/negative_cache_json.h>
 #include <mediacache/config_json.h>
 #include <string_view>
 #include <mediacache/tee_buffer.h>
@@ -31,6 +32,11 @@ static std::optional<mediacache::VideoShape> MCVideoShapeFromABI(int v) {
 static bool parseRetryPolicyJsonNS(NSString *json, mediacache::RetryPolicy& out) {
     if (!json || json.length == 0) return false;
     return mediacache::parseRetryPolicyJson(std::string_view(json.UTF8String), out);
+}
+
+static bool parseNegativeCacheJsonNS(NSString *json, mediacache::NegativeCachePolicy& out) {
+    if (!json || json.length == 0) return false;
+    return mediacache::parseNegativeCachePolicyJson(std::string_view(json.UTF8String), out);
 }
 
 /// Whether a JSON config asks for the app's cookie store. Anything other than
@@ -270,6 +276,7 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
         _totalErrors = m.totalErrors; _totalRetries = m.totalRetries;
         _failedDownloads = m.failedDownloads; _activeDownloads = m.activeDownloads;
         _queuedDownloads = m.queuedDownloads; _completedDownloads = m.completedDownloads;
+        _suppressedRequests = m.suppressedRequests; _activeFailures = m.activeFailures;
     }
     return self;
 }
@@ -695,7 +702,8 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t start,
         storageAdapterConfigJson:(nullable NSString *)storageAdapterConfigJson
                 indexAdapterType:(nullable NSString *)indexAdapterType
           indexAdapterConfigJson:(nullable NSString *)indexAdapterConfigJson
-                 indexTuningJson:(nullable NSString *)indexTuningJson {
+                 indexTuningJson:(nullable NSString *)indexTuningJson
+               negativeCacheJson:(nullable NSString *)negativeCacheJson {
     self = [super init];
     if (!self) return nil;
 
@@ -736,6 +744,9 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t start,
     bool retryJsonRejected = false;
     if (retryConfigJson && retryConfigJson.length > 0) {
         retryJsonRejected = !parseRetryPolicyJsonNS(retryConfigJson, cfg.retryPolicy);
+    }
+    if (negativeCacheJson && negativeCacheJson.length > 0) {
+        parseNegativeCacheJsonNS(negativeCacheJson, cfg.negativeCache);
     }
 
     // The C++ engine treats the transport lane as "on" by default, so always
@@ -994,6 +1005,16 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
                     mediacache::log::str(MC_LOG_FIELD_REASON, "unparseable_json"));
         }
     }
+    if (opts.negativeCacheJson && opts.negativeCacheJson.length > 0) {
+        mediacache::NegativeCachePolicy merged = cache->negativeCachePolicy();
+        if (parseNegativeCacheJsonNS(opts.negativeCacheJson, merged)) {
+            cOpts.negativeCache = merged;
+        } else {
+            MC_WARN(cache->logger(), MC_LOG_EVENT_CONFIG_OPTION_DOWNGRADED,
+                    mediacache::log::str(MC_LOG_FIELD_FIELD, "negativeCache"),
+                    mediacache::log::str(MC_LOG_FIELD_REASON, "unparseable_json"));
+        }
+    }
     if (opts.credentials) cOpts.credentials = opts.credentials.UTF8String;
     if (opts.naming) cOpts.naming = opts.naming.UTF8String;
     if (opts.filename) cOpts.filename = opts.filename.UTF8String;
@@ -1104,6 +1125,33 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
 
 - (void)resetMetrics {
     _cache->resetMetrics();
+}
+
+// ── Negative cache (docs/negative-caching-design.md) ─────────────────────
+- (nullable NSString *)failureJSONFor:(NSString *)urlOrKey {
+    auto record = _cache->getFailure(std::string(urlOrKey.UTF8String));
+    if (!record) return nil;
+    NSDictionary *obj = @{
+        @"status": @(record->status),
+        @"errorCode": [NSString stringWithUTF8String:record->errorCode.c_str()],
+        @"reason": [NSString stringWithUTF8String:record->reason.c_str()],
+        @"firstFailedAt": @(record->firstFailedAt),
+        @"lastFailedAt": @(record->lastFailedAt),
+        @"consecutive": @(record->consecutive),
+        @"suppressUntil": @(record->suppressUntil),
+        @"suppressedHits": @(record->suppressedHits),
+    };
+    NSData *data = [NSJSONSerialization dataWithJSONObject:obj options:0 error:nil];
+    if (!data) return nil;
+    return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+}
+
+- (BOOL)clearFailure:(NSString *)urlOrKey {
+    return _cache->clearFailure(std::string(urlOrKey.UTF8String)) ? YES : NO;
+}
+
+- (int)clearFailures {
+    return _cache->clearFailures();
 }
 
 - (NSArray<MCCacheEntryObj *> *)listAll {

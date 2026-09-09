@@ -92,6 +92,15 @@ struct GetOptions {
      *  before populating this field, so the engine sees a fully-resolved
      *  policy (all defaults filled in). */
     std::optional<RetryPolicy> retry;
+    /** Optional per-request negative-cache override. Resolved by host SDKs the
+     *  same way `retry` is, so the engine sees a fully-populated policy.
+     *
+     *  `{ consult = false }` is the escape hatch behind a user-facing "try
+     *  again" button: it bypasses an active suppression window for one request
+     *  without erasing the history that justified it. That is also why the
+     *  policy is never persisted on the entry — doing so would turn a one-shot
+     *  bypass into a permanent per-asset opt-out. */
+    std::optional<NegativeCachePolicy> negativeCache;
     /** Credentials mode ("include" | "omit" | "same-origin"). Empty = unset. */
     std::string credentials;
     /** Naming strategy ("original" | "uuid" | "custom"). Empty = unset. */
@@ -161,6 +170,15 @@ struct GetResult {
     int64_t sizeBytes = 0;
     std::string key;
     std::string error;
+    /**
+     * Stable code for a failure; empty on success and for failures that only
+     * have a message. Currently the one value is `"REQUEST_SUPPRESSED"` — the
+     * negative cache answered from a remembered failure and **no request was
+     * made**. Host SDKs map it to their typed error so a caller can tell "this
+     * failed" from "we did not even ask"; `getFailure(key)` has the detail,
+     * including when the asset will next be probed.
+     */
+    std::string errorCode;
 };
 
 /**
@@ -286,6 +304,25 @@ public:
      * budget on the dead signature. Per-request / per-entry overrides still win.
      */
     void setRetryPolicy(const RetryPolicy& policy);
+    void setNegativeCachePolicy(const NegativeCachePolicy& policy);
+
+    /**
+     * What is known about this key's failures, or `nullopt` if nothing is.
+     *
+     * Suppression is invisible by construction — no request leaves, no server
+     * answers — so this is how a UI explains itself: `suppressUntil` turns a
+     * dead icon into "unavailable, retrying in 2 min".
+     */
+    std::optional<FailureRecord> getFailure(const std::string& key) const;
+
+    /**
+     * Forget this key's failures, so the next request goes to the network
+     * whatever the window said. Returns false when there was nothing to forget.
+     */
+    bool clearFailure(const std::string& key);
+
+    /** Forget every failure record. Returns how many were dropped. */
+    int clearFailures();
     /**
      * Cache-level default {@link NamingStrategy} as a string —
      * `"original"` (URL basename, default), `"uuid"`, or `"custom"`.
@@ -321,6 +358,51 @@ private:
     std::string defaultNaming_ = "original";
     SignedUrlResolver resolveSignedUrl_;
     RetryPolicy retryPolicy_;
+    NegativeCachePolicy negativeCache_;
+
+    // ── Negative cache (docs/negative-caching-design.md) ───────────────
+    // Three touch points, all on the network-going paths: consult before a
+    // fetch, fold a terminal failure in after one, clear the record when the
+    // asset comes back. Nothing here schedules anything — a suppression window
+    // is a stored timestamp, noticed only when someone asks.
+
+    /** The policy in force for a request: its override, else the cache's. */
+    const NegativeCachePolicy& negativeCacheFor(const GetOptions& opts) const;
+
+    /**
+     * A remembered failure still in force, or `nullopt`. Emits the event and
+     * bumps the hit counter as a side effect, so calling it *is* the
+     * suppression — callers turn the result into their own failed `GetResult`.
+     */
+    std::optional<FailureRecord> consultNegativeCache(const std::string& key,
+                                                      const GetOptions& opts);
+
+    /** The failed `GetResult` a suppressed request resolves to. */
+    static GetResult suppressedResult(const std::string& key, const FailureRecord& record);
+
+    /**
+     * Fold a *terminal* failure into the record for this key — one call per
+     * request that gave up, never per retry attempt. `responseHeaders` lets the
+     * origin's own `Retry-After` / `Cache-Control` set the window.
+     */
+    void rememberFailure(const std::string& key, const std::string& url, const GetOptions& opts,
+                         int httpStatus, const std::string& errorMessage,
+                         const std::unordered_map<std::string, std::string>& responseHeaders);
+
+    /** Forget this key's failures — the asset answered, so the history is void. */
+    void clearFailureFor(const std::string& key);
+
+    /**
+     * Enforce `maxEntries` and the retention sweep. Called after a record is
+     * written, which is the only cadence this needs: these rows free no bytes,
+     * so they are invisible to the byte budget that bounds everything else, and
+     * a record nobody asks about costs nothing but the bytes it sits in.
+     *
+     * `justWritten` is exempt from the sweep — it is the record that triggered
+     * the pass, and is current by definition.
+     */
+    void pruneFailureRows(const NegativeCachePolicy& policy, int64_t now,
+                          const std::string& justWritten = {});
 
     /**
      * Derive the on-disk filename for a fetched entry. Mirrors

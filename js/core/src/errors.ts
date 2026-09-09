@@ -109,6 +109,49 @@ export class CacheOnlyMissError extends MediaCacheError {
 }
 
 /**
+ * The request was answered from a remembered failure instead of the network —
+ * negative caching suppressed it. **No request was made.**
+ *
+ * Rejects rather than resolving a failure-shaped value, so existing error
+ * handling needs no new branch: this looks like the failure it stands in for.
+ * The fields are what distinguishes it, and `retryAt` is the interesting one for
+ * UI — it turns a dead icon into "unavailable, retrying in 2 min".
+ */
+export class SuppressedRequestError extends MediaCacheError {
+  readonly key: string;
+  /** The remembered HTTP status, or `0` if the failure was a transport one. */
+  readonly status: number;
+  /** Terminal failures recorded in a row. */
+  readonly consecutive: number;
+  /** Wall-clock ms at which the asset will next be probed. */
+  readonly retryAt: number;
+  readonly firstFailedAt: number;
+
+  constructor(
+    key: string,
+    record: {
+      status: number;
+      consecutive: number;
+      suppressUntil: number;
+      firstFailedAt: number;
+      reason: string;
+    }
+  ) {
+    super(
+      "REQUEST_SUPPRESSED",
+      `"${key}" is suppressed after ${record.consecutive} failure(s) ` +
+        `(${record.reason}); no request was made`
+    );
+    this.name = "SuppressedRequestError";
+    this.key = key;
+    this.status = record.status;
+    this.consecutive = record.consecutive;
+    this.retryAt = record.suppressUntil;
+    this.firstFailedAt = record.firstFailedAt;
+  }
+}
+
+/**
  * Operation was aborted (via AbortController or similar).
  */
 export class AbortedError extends MediaCacheError {

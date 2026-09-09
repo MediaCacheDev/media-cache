@@ -25,6 +25,7 @@ import dev.mediacache.EventCallback
 import dev.mediacache.GetOptions
 import dev.mediacache.IdleCacheDecayConfig
 import dev.mediacache.MediaCacheException
+import dev.mediacache.NegativeCacheConfig
 import dev.mediacache.KeyedEventCallback
 import dev.mediacache.LFUEvictionPolicy
 import dev.mediacache.LRUEvictionPolicy
@@ -452,6 +453,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val retryConfig = if (config.hasKey("retryConfigJson") && !config.isNull("retryConfigJson"))
                     RetryConfig.fromJsonString(config.getString("retryConfigJson")) else null
 
+                val negativeCacheConfig =
+                    if (config.hasKey("negativeCacheJson") && !config.isNull("negativeCacheJson"))
+                        NegativeCacheConfig.fromJsonString(config.getString("negativeCacheJson")) else null
+
                 // Pluggable storage/index backends (design §11). The JS layer
                 // sends a type name + a scalar JSON object string; flatten it to
                 // a Map for CacheConfig. Only scalars cross — never bytes.
@@ -543,6 +548,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     ignoreServerHeaders = ignoreServerHeaders,
                     cookies = cookies,
                     retry = retryConfig,
+                    negativeCache = negativeCacheConfig,
                     evictionPolicy = evictionPolicy,
                     proactiveSweep = ProactiveSweepConfig(pSweepEnabled, pSweepTarget, pSweepInterval),
                     idleCacheDecay = IdleCacheDecayConfig(idEnabled, idHalfLife, idMinBudget, idSweepInterval),
@@ -728,6 +734,9 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     includeQueryString = if (options.hasKey("includeQueryString")) options.getBoolean("includeQueryString") else null,
                     retry = if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
                         RetryConfig.fromJsonString(options.getString("retryConfigJson")) else null,
+                    negativeCache =
+                        if (options.hasKey("negativeCacheJson") && !options.isNull("negativeCacheJson"))
+                            NegativeCacheConfig.fromJsonString(options.getString("negativeCacheJson")) else null,
                     // Per-request download priority (Bucket B5 — closes the gap
                     // where the JS layer was sending an int but the bridge
                     // wasn't reading it). JS maps 'high'/'normal'/'low'/'background'
@@ -1522,6 +1531,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 map.putDouble("activeDownloads", m.activeDownloads.toDouble())
                 map.putDouble("queuedDownloads", m.queuedDownloads.toDouble())
                 map.putDouble("completedDownloads", m.completedDownloads.toDouble())
+                map.putDouble("suppressedRequests", m.suppressedRequests.toDouble())
+                map.putDouble("activeFailures", m.activeFailures.toDouble())
                 promise.resolve(map)
             } catch (e: Exception) {
                 promise.reject("METRICS_ERROR", e.message, e)
@@ -1705,6 +1716,53 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 promise.resolve(entry?.let { entryToMap(it) })
             } catch (e: Exception) {
                 promise.reject("GET_ENTRY_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun getFailure(instanceId: Double, urlOrKey: String, promise: Promise) {
+        executor.execute {
+            try {
+                val record = getInstance(instanceId.toInt()).getFailure(urlOrKey)
+                if (record == null) {
+                    promise.resolve(null)
+                } else {
+                    val map = Arguments.createMap()
+                    map.putInt("status", record.status)
+                    map.putString("errorCode", record.errorCode)
+                    map.putString("reason", record.reason)
+                    map.putDouble("firstFailedAt", record.firstFailedAt.toDouble())
+                    map.putDouble("lastFailedAt", record.lastFailedAt.toDouble())
+                    map.putInt("consecutive", record.consecutive)
+                    map.putDouble("suppressUntil", record.suppressUntil.toDouble())
+                    map.putDouble("suppressedHits", record.suppressedHits.toDouble())
+                    promise.resolve(map)
+                }
+            } catch (e: Exception) {
+                promise.reject("GET_FAILURE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun clearFailure(instanceId: Double, urlOrKey: String, promise: Promise) {
+        executor.execute {
+            try {
+                promise.resolve(getInstance(instanceId.toInt()).clearFailure(urlOrKey))
+            } catch (e: Exception) {
+                promise.reject("CLEAR_FAILURE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun clearFailures(instanceId: Double, promise: Promise) {
+        executor.execute {
+            try {
+                promise.resolve(getInstance(instanceId.toInt()).clearFailures())
+            } catch (e: Exception) {
+                promise.reject("CLEAR_FAILURES_ERROR", e.message, e)
             }
         }
     }

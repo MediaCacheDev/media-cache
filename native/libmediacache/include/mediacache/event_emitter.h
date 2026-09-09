@@ -29,7 +29,13 @@ enum class EventType {
     CacheSyncCompleted, // 14
     Error,              // 15
     EntryRevalidated,   // 16
-    CacheProgress       // 17 — streamed bytes/ranges grew for a key (gated + coalesced)
+    CacheProgress,      // 17 — streamed bytes/ranges grew for a key (gated + coalesced)
+    // Negative cache (docs/negative-caching-design.md). Suppression is silent
+    // by construction — no request leaves and no server answers — so these
+    // three are the only way an operator can see it working.
+    FetchSuppressed,    // 18 — a request was answered from a remembered failure
+    FailureRemembered,  // 19 — a terminal failure opened or extended a window
+    FailureCleared      // 20 — the asset answered, or the record was cleared
 };
 
 /** Event names as they appear in the `event` field of a log record. */
@@ -53,6 +59,9 @@ inline const char* eventTypeName(EventType type) {
         case EventType::Error: return "error";
         case EventType::EntryRevalidated: return "entryRevalidated";
         case EventType::CacheProgress: return "cacheProgress";
+        case EventType::FetchSuppressed: return "fetchSuppressed";
+        case EventType::FailureRemembered: return "failureRemembered";
+        case EventType::FailureCleared: return "failureCleared";
     }
     return "unknown";
 }
@@ -85,6 +94,14 @@ struct CacheEvent {
     // for ranges (`onForKey(..., wantsRanges=true)` → `keyWantsRanges(key)`), so
     // stats-only subscribers never pay the build/marshal cost. Empty otherwise.
     std::vector<ByteRange> ranges;
+    // Negative-cache payload (FetchSuppressed / FailureRemembered /
+    // FailureCleared). `reason` carries the failure's discriminant; the status
+    // is 0 for a transport failure. `suppressUntil` is 0 on a FailureRemembered
+    // that is still only *counting* — the status has an `after` threshold that
+    // has not been reached, so nothing is suppressed yet.
+    int httpStatus = 0;
+    int consecutiveFailures = 0;
+    int64_t suppressUntil = 0;
 };
 
 using EventListener = std::function<void(const CacheEvent&)>;

@@ -371,6 +371,13 @@ export interface CacheEntry {
    * round-tripped through `MetadataStore` persist/load.
    */
   retry?: RetryConfig;
+  /**
+   * What is known about this asset's failures — see {@link FailureRecord}.
+   * Written by the negative cache; absent until something fails. An entry can
+   * carry this *and* bytes, which is what lets `staleIfError` keep serving a
+   * stale copy while the origin is spared.
+   */
+  failure?: FailureRecord;
   /** Persisted ignoreServerHeaders for refetch response parsing. */
   ignoreServerHeaders?: boolean;
   /** Persisted includeQueryString — affects cacheKey re-derivation on refetch. */
@@ -693,6 +700,11 @@ export interface MediaCacheConfig {
   cacheProgressIntervalMs?: number;
   cacheProgressMinBytes?: number;
   retry?: RetryConfig;
+  /**
+   * Negative caching — stop re-requesting an asset that keeps failing.
+   * Off until `{ enabled: true }`; see {@link NegativeCacheConfig}.
+   */
+  negativeCache?: NegativeCacheConfig;
   plugins?: MediaCachePlugin[];
   /**
    * Minimum severity to emit. Default `"warn"` — real problems surface, normal
@@ -880,6 +892,132 @@ export interface RetryConfig {
   transport?: TransportRetryConfig;
   /** HTTP lane — retryable error statuses. Default: disabled. */
   http?: HttpRetryConfig;
+}
+
+// ─── Negative caching (remembering a failure) ────────────────────────────
+
+/** Per-status-code negative-cache behaviour. See {@link NegativeCacheConfig}. */
+export interface StatusNegativeCacheConfig {
+  /** Whether this status is remembered at all. */
+  remember?: boolean;
+  /** Consecutive terminal failures before suppression starts. */
+  after?: number;
+  /** Base suppression window, in seconds. */
+  ttlSeconds?: number;
+  /** Ceiling on the window as it doubles. */
+  maxTtlSeconds?: number;
+}
+
+/**
+ * Negative caching — remembering that a fetch *failed*, so a permanently broken
+ * asset stops being re-requested on every render.
+ *
+ * Distinct from {@link RetryConfig}, and composed with it in series rather than
+ * competing: retry decides how hard to try *within* one request (in memory, with
+ * timers), while this decides when the asset may be tried *again* (persisted on
+ * the entry, compared against the clock at read time). A suppressed request never
+ * reaches the retry machinery, because no request is made.
+ *
+ * **Off by default** — `enabled` must be set explicitly. Suppression swallows
+ * errors, and in development you want to see them; this is a damage-control
+ * feature for production traffic. Everything else has a recommended default, so
+ * `{ enabled: true }` is the whole opt-in:
+ *
+ * ```ts
+ * createMediaCache({
+ *   negativeCache: { enabled: process.env.NODE_ENV === "production" },
+ * })
+ * ```
+ *
+ * The recommended policy is deliberately conservative — it remembers failures
+ * that are statements about the *asset* (404, 410, and the other deterministic
+ * 4xx) on the first failure, gives transient failures (429, 5xx) three chances
+ * and a short window, and never remembers `401`/`403` or transport failures at
+ * all. The last of those matters most: a transport failure describes the
+ * client's network, not the asset, so remembering one would let a train tunnel
+ * poison the whole cache.
+ */
+export interface NegativeCacheConfig {
+  /** Master switch. Default: `false`. */
+  enabled?: boolean;
+  /**
+   * Read existing records, i.e. actually suppress. Default: `true`.
+   *
+   * `{ enabled: true, consult: false }` is the rollout mode: records and logs
+   * every failure, suppresses nothing, so you can see what *would* have been
+   * suppressed before letting it.
+   */
+  consult?: boolean;
+  /** Write new records. Default: `true`. */
+  remember?: boolean;
+  /** Consecutive terminal failures before suppressing. Default: per status. */
+  after?: number;
+  /** Base suppression window in seconds. Default: per status. */
+  ttlSeconds?: number;
+  /** Ceiling on any single window as it doubles. Default: per status. */
+  maxTtlSeconds?: number;
+  /** Growth curve between `ttlSeconds` and `maxTtlSeconds`. Default: exponential. */
+  backoff?: "fixed" | "exponential" | "linear";
+  /**
+   * Honour `Retry-After` and `Cache-Control` on the *error* response. Default:
+   * `true` (unless `ignoreServerHeaders` is set). RFC 9111 already makes 404 and
+   * 410 cacheable, so an origin with an opinion about its own errors should win
+   * over any default here. `no-store` on an error means "do not remember this".
+   */
+  honorServerHeaders?: boolean;
+  /**
+   * Remember transport failures (offline, DNS, connection reset) too.
+   * Default: `false` — see the note on this interface.
+   */
+  transport?: boolean;
+  /**
+   * Per-status overrides. Same key space as
+   * {@link HttpRetryConfig.perStatusCode}, different question: that map asks
+   * "is this worth re-attempting now", this one asks "how long is it remembered".
+   */
+  perStatusCode?: Record<number, StatusNegativeCacheConfig>;
+  /**
+   * Ceiling on remembered failures per cache, evicted least-recent-first.
+   * Default: 2048 (~400 KB of index). Bounds an app that walks thousands of
+   * dead URLs.
+   */
+  maxEntries?: number;
+  /**
+   * How long a record outlives its own window before being swept, in seconds.
+   * Default: 3600. Non-zero because dropping the record also drops
+   * `consecutive`, which resets the escalation and hands a chronically dead
+   * asset its full request budget back.
+   */
+  retainAfterExpirySeconds?: number;
+}
+
+/**
+ * What is known about an asset's failures. Present on {@link CacheEntry.failure}
+ * once {@link NegativeCacheConfig} is enabled and something has failed.
+ *
+ * An annotation on the entry rather than an entry of its own, so that an asset
+ * can have *both* bytes and a failure — a cached image whose revalidation now
+ * 500s keeps serving under `staleIfError` while the origin is still spared.
+ */
+export interface FailureRecord {
+  /** HTTP status, or `0` for a transport failure. */
+  status: number;
+  /** Stable code from the log vocabulary, e.g. `HTTP_ERROR`, `NETWORK_TIMEOUT`. */
+  errorCode: string;
+  /** Short human-facing discriminant, for logs and devtools. */
+  reason: string;
+  firstFailedAt: number;
+  lastFailedAt: number;
+  /** Terminal failures in a row. Reset to 0 by any success. */
+  consecutive: number;
+  /**
+   * Wall-clock ms until which requests are answered from this record.
+   * `0` means the failure is being *counted* but not yet suppressed — the
+   * status has an `after` threshold that has not been reached.
+   */
+  suppressUntil: number;
+  /** How many requests this record has answered. Diagnostics only. */
+  suppressedHits: number;
 }
 
 // ─── Range + composite request types (byte-range get, HLS/DASH) ──────────
@@ -1080,6 +1218,16 @@ export interface CacheRequestOptions {
    */
   staleIfError?: boolean | number;
   retry?: RetryConfig;
+  /**
+   * Negative-cache override for this request — see
+   * {@link MediaCacheConfig.negativeCache}. Fields sparse-merge onto the
+   * cache-level policy.
+   *
+   * `{ consult: false }` is the escape hatch behind a user-facing "try again"
+   * button: it bypasses an active suppression window without erasing the
+   * history that justified it.
+   */
+  negativeCache?: NegativeCacheConfig;
   resolveSignedUrl?: SignedUrlResolver;
   /** Include query-string parameters in the cache key for this request. Overrides global config. */
   includeQueryString?: boolean;
@@ -1924,6 +2072,13 @@ export type CacheEventType =
   | "cacheSyncOrphaned"
   | "cacheSyncCompleted"
   | "entryRevalidated"
+  // Negative cache (off by default, so these are silent unless it is enabled).
+  // `fetchSuppressed` is the chatty one — it fires once per request answered
+  // from a failure record, which in the pathology it exists for is as often as
+  // the render loop.
+  | "fetchSuppressed"
+  | "failureRemembered"
+  | "failureCleared"
   | "error";
 // Deliberately absent: `cacheProgress`. Streamed progress is a StreamHandle
 // event (`StreamEventMap`), reached via `cache.stream(...).on("cacheProgress")`
@@ -1985,6 +2140,50 @@ export interface CacheDownloadCompletedEvent extends CacheEvent {
   latencyMs: number;
 }
 
+/**
+ * Download failed event.
+ *
+ * Emitted **per attempt** by design — a subscriber counting these is counting
+ * attempts, which is what the retry lanes want to expose. `terminal` marks the
+ * one emission per request that means "this has given up", and is what metrics
+ * and the negative cache count instead.
+ */
+export interface CacheDownloadFailedEvent extends CacheEvent {
+  type: "downloadFailed";
+  /** Set only on the final emission for a request. Absent on retry attempts. */
+  terminal?: boolean;
+  /** HTTP status where there was one; `0`/absent for a transport failure. */
+  status?: number;
+}
+
+/**
+ * A request was answered from a {@link FailureRecord} instead of the network.
+ * The `reason` is the remembered failure's, not a new one — no request was made.
+ */
+export interface CacheFetchSuppressedEvent extends CacheEvent {
+  type: "fetchSuppressed";
+  status: number;
+  /** Wall-clock ms at which the asset will next be probed. */
+  retryAt: number;
+  consecutive: number;
+}
+
+/** A failure record was created, or its window extended after another failure. */
+export interface CacheFailureRememberedEvent extends CacheEvent {
+  type: "failureRemembered";
+  status: number;
+  /** Wall-clock ms until which requests will be suppressed. */
+  suppressUntil: number;
+  consecutive: number;
+}
+
+/** A probe succeeded and the failure record is gone. */
+export interface CacheFailureClearedEvent extends CacheEvent {
+  type: "failureCleared";
+  /** How many requests the record answered before the asset recovered. */
+  suppressedHits: number;
+}
+
 /** Cache eviction event. */
 export interface CacheEvictedEvent extends CacheEvent {
   type: "cacheEvicted";
@@ -2034,10 +2233,23 @@ export interface CacheMetrics {
   avgNetworkLatencyMs: number;
   totalErrors: number;
   totalRetries: number;
+  /**
+   * Requests that gave up. Counts *terminal* failures only — a request that
+   * failed twice and succeeded on the third retry counts zero, though it
+   * emitted two `downloadFailed` events on the way.
+   */
   failedDownloads: number;
   activeDownloads: number;
   queuedDownloads: number;
   completedDownloads: number;
+  /**
+   * Requests answered from a {@link FailureRecord} rather than the network —
+   * i.e. origin requests the negative cache prevented. Always 0 while
+   * `negativeCache` is disabled.
+   */
+  suppressedRequests: number;
+  /** Failure records currently held. */
+  activeFailures: number;
 }
 
 /**
@@ -2295,6 +2507,27 @@ export interface MediaCache {
    */
   getMetadataSync(url: string): CacheEntry | null;
   getEntrySync(key: string): CacheEntry | null;
+
+  /**
+   * What is known about this asset's failures, or `null` if nothing is.
+   *
+   * Suppression is invisible by construction — no request leaves, no server
+   * answers — so this is how a UI explains itself. `retryAt` from the record
+   * turns a dead icon into "unavailable, retrying in 2 min".
+   */
+  getFailure(url: string): FailureRecord | null;
+
+  /**
+   * Forget this asset's failures, so the next request goes to the network
+   * whatever the window said. The escape hatch behind a "try again" button.
+   *
+   * Resolves `false` when there was no record. `invalidate()` and `clear()`
+   * also drop records, since forgetting an entry means forgetting all of it.
+   */
+  clearFailure(url: string): Promise<boolean>;
+
+  /** Forget every failure record. Resolves the number dropped. */
+  clearFailures(): Promise<number>;
 
   /**
    * Reconcile the index against storage: repair entries whose byte accounting

@@ -278,6 +278,233 @@ data class RetryConfig(
     }
 }
 
+/** Per–status-code negative-cache behaviour. See [NegativeCacheConfig]. */
+data class StatusNegativeCacheConfig(
+    /** Whether this status is remembered at all. */
+    val remember: Boolean? = null,
+    /** Consecutive terminal failures before suppression starts. */
+    val after: Int? = null,
+    /** Base suppression window, in seconds. */
+    val ttlSeconds: Long? = null,
+    /** Ceiling on the window as it doubles. */
+    val maxTtlSeconds: Long? = null,
+)
+
+/**
+ * Negative caching — remembering that a fetch *failed*, so a permanently broken
+ * asset stops being re-requested on every recomposition.
+ *
+ * Distinct from [RetryConfig], and composed with it in series rather than
+ * competing: retry decides how hard to try *within* one request (in memory,
+ * with timers), while this decides when the asset may be tried *again*
+ * (persisted on the entry, compared against the clock at read time). A
+ * suppressed request never reaches the retry machinery, because no request is
+ * made.
+ *
+ * **Off by default** — [enabled] must be set explicitly. Suppression swallows
+ * errors, and in development you want to see them; this is a damage-control
+ * feature for production traffic. Everything else has a recommended default, so
+ * `NegativeCacheConfig(enabled = true)` is the whole opt-in.
+ *
+ * The recommended policy is deliberately conservative — it remembers failures
+ * that are statements about the *asset* (404, 410, and the other deterministic
+ * 4xx) on the first failure, gives transient failures (429, 5xx) three chances
+ * and a short window, and never remembers 401/403 or transport failures at all.
+ * The last of those matters most: a transport failure describes the device's
+ * network, not the asset, so remembering one would let a tunnel poison the
+ * whole cache.
+ */
+data class NegativeCacheConfig(
+    /** Master switch. Default `false`. */
+    val enabled: Boolean? = null,
+    /**
+     * Read existing records, i.e. actually suppress. Default `true`.
+     *
+     * `NegativeCacheConfig(enabled = true, consult = false)` is the rollout
+     * mode: records and logs every failure, suppresses nothing, so you can see
+     * what *would* have been suppressed before letting it.
+     */
+    val consult: Boolean? = null,
+    /** Write new records. Default `true`. */
+    val remember: Boolean? = null,
+    /** Consecutive terminal failures before suppressing. Default: per status. */
+    val after: Int? = null,
+    /** Base suppression window in seconds. Default: per status. */
+    val ttlSeconds: Long? = null,
+    /** Ceiling on any single window as it doubles. Default: per status. */
+    val maxTtlSeconds: Long? = null,
+    /** Growth curve between [ttlSeconds] and [maxTtlSeconds]. Default exponential. */
+    val backoff: RetryBackoff? = null,
+    /**
+     * Honour `Retry-After` and `Cache-Control` on the *error* response. Default
+     * `true` (unless `ignoreServerHeaders` is set). RFC 9111 already makes 404
+     * and 410 cacheable, so an origin with an opinion about its own errors
+     * should win over any default here. `no-store` on an error means "do not
+     * remember this".
+     */
+    val honorServerHeaders: Boolean? = null,
+    /**
+     * Remember transport failures (offline, DNS, connection reset) too.
+     * Default `false` — see the note on this class.
+     */
+    val transport: Boolean? = null,
+    /**
+     * Per-status overrides. Same key space as [HttpRetryConfig.perStatusCode],
+     * different question: that map asks "is this worth re-attempting now", this
+     * one asks "how long is it remembered".
+     */
+    val perStatusCode: Map<Int, StatusNegativeCacheConfig>? = null,
+    /**
+     * Ceiling on remembered failures per cache, evicted least-recent-first.
+     * Default 2048 (~400 KB of index).
+     */
+    val maxEntries: Int? = null,
+    /**
+     * How long a record outlives its own window before being swept, in seconds.
+     * Default 3600. Non-zero because dropping the record also drops
+     * `consecutive`, which resets the escalation and hands a chronically dead
+     * asset its full request budget back.
+     */
+    val retainAfterExpirySeconds: Long? = null,
+) {
+    /**
+     * Serialises to the JSON shape the native layer parses. Returns `null` when
+     * every field is `null` (= "inherit everything").
+     */
+    internal fun toJsonString(): String? {
+        val obj = JSONObject()
+        enabled?.let { obj.put("enabled", it) }
+        consult?.let { obj.put("consult", it) }
+        remember?.let { obj.put("remember", it) }
+        after?.let { obj.put("after", it) }
+        ttlSeconds?.let { obj.put("ttlSeconds", it) }
+        maxTtlSeconds?.let { obj.put("maxTtlSeconds", it) }
+        backoff?.let { obj.put("backoff", it.jsonValue) }
+        honorServerHeaders?.let { obj.put("honorServerHeaders", it) }
+        transport?.let { obj.put("transport", it) }
+        perStatusCode?.takeIf { it.isNotEmpty() }?.let { map ->
+            val nested = JSONObject()
+            for ((code, cfg) in map) {
+                val entry = JSONObject()
+                cfg.remember?.let { entry.put("remember", it) }
+                cfg.after?.let { entry.put("after", it) }
+                cfg.ttlSeconds?.let { entry.put("ttlSeconds", it) }
+                cfg.maxTtlSeconds?.let { entry.put("maxTtlSeconds", it) }
+                nested.put(code.toString(), entry)
+            }
+            obj.put("perStatusCode", nested)
+        }
+        maxEntries?.let { obj.put("maxEntries", it) }
+        retainAfterExpirySeconds?.let { obj.put("retainAfterExpirySeconds", it) }
+        return if (obj.length() == 0) null else obj.toString()
+    }
+
+    companion object {
+        /**
+         * Parse a negative-cache JSON string into a [NegativeCacheConfig].
+         * Unknown fields are ignored. Returns `null` for empty / blank input.
+         */
+        fun fromJsonString(json: String?): NegativeCacheConfig? {
+            if (json.isNullOrBlank()) return null
+            val obj = try { JSONObject(json) } catch (_: Exception) { return null }
+
+            fun JSONObject.boolOrNull(key: String): Boolean? =
+                if (has(key) && !isNull(key)) getBoolean(key) else null
+            fun JSONObject.intOrNull(key: String): Int? =
+                if (has(key) && !isNull(key)) getInt(key) else null
+            fun JSONObject.longOrNull(key: String): Long? =
+                if (has(key) && !isNull(key)) getLong(key) else null
+
+            val perStatus: Map<Int, StatusNegativeCacheConfig>? =
+                if (obj.has("perStatusCode") && !obj.isNull("perStatusCode")) {
+                    val nested = obj.getJSONObject("perStatusCode")
+                    val out = mutableMapOf<Int, StatusNegativeCacheConfig>()
+                    val keys = nested.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val code = k.toIntOrNull() ?: continue
+                        val entry = nested.getJSONObject(k)
+                        out[code] = StatusNegativeCacheConfig(
+                            remember = entry.boolOrNull("remember"),
+                            after = entry.intOrNull("after"),
+                            ttlSeconds = entry.longOrNull("ttlSeconds"),
+                            maxTtlSeconds = entry.longOrNull("maxTtlSeconds"),
+                        )
+                    }
+                    out.takeIf { it.isNotEmpty() }
+                } else null
+
+            val backoff = if (obj.has("backoff") && !obj.isNull("backoff")) {
+                val s = obj.optString("backoff")
+                RetryBackoff.values().firstOrNull { it.jsonValue == s }
+            } else null
+
+            return NegativeCacheConfig(
+                enabled = obj.boolOrNull("enabled"),
+                consult = obj.boolOrNull("consult"),
+                remember = obj.boolOrNull("remember"),
+                after = obj.intOrNull("after"),
+                ttlSeconds = obj.longOrNull("ttlSeconds"),
+                maxTtlSeconds = obj.longOrNull("maxTtlSeconds"),
+                backoff = backoff,
+                honorServerHeaders = obj.boolOrNull("honorServerHeaders"),
+                transport = obj.boolOrNull("transport"),
+                perStatusCode = perStatus,
+                maxEntries = obj.intOrNull("maxEntries"),
+                retainAfterExpirySeconds = obj.longOrNull("retainAfterExpirySeconds"),
+            )
+        }
+    }
+}
+
+/**
+ * What is known about an asset's failures — the record [MediaCache.getFailure]
+ * returns. An annotation on the entry rather than an entry of its own, so an
+ * asset can have *both* bytes and a failure: a cached image whose revalidation
+ * now 500s keeps serving under `staleIfError` while the origin is still spared.
+ */
+data class FailureRecord(
+    /** HTTP status, or `0` for a transport failure. */
+    val status: Int,
+    /** Stable code from the log vocabulary, e.g. `HTTP_ERROR`. */
+    val errorCode: String,
+    /** Short human-facing discriminant, for logs and devtools. */
+    val reason: String,
+    val firstFailedAt: Long,
+    val lastFailedAt: Long,
+    /** Terminal failures in a row. Reset to 0 by any success. */
+    val consecutive: Int,
+    /**
+     * Wall-clock ms until which requests are answered from this record. `0`
+     * means the failure is being *counted* but not yet suppressed — the status
+     * has an `after` threshold that has not been reached.
+     */
+    val suppressUntil: Long,
+    /** How many requests this record has answered. Diagnostics only. */
+    val suppressedHits: Long,
+) {
+    /** True while requests for this key are being answered from the record. */
+    fun isSuppressedAt(nowMs: Long = System.currentTimeMillis()): Boolean =
+        suppressUntil > nowMs
+
+    companion object {
+        internal fun fromJsonString(json: String?): FailureRecord? {
+            if (json.isNullOrBlank()) return null
+            val o = try { JSONObject(json) } catch (_: Exception) { return null }
+            return FailureRecord(
+                status = o.optInt("status", 0),
+                errorCode = o.optString("errorCode", ""),
+                reason = o.optString("reason", ""),
+                firstFailedAt = o.optLong("firstFailedAt", 0L),
+                lastFailedAt = o.optLong("lastFailedAt", 0L),
+                consecutive = o.optInt("consecutive", 0),
+                suppressUntil = o.optLong("suppressUntil", 0L),
+                suppressedHits = o.optLong("suppressedHits", 0L),
+            )
+        }
+    }
+}
+
 enum class VideoDownloadMode {
     /** Download the entire file from byte 0 while playing — caches for offline. */
     FULL,
@@ -630,6 +857,11 @@ data class CacheConfig(
      * `maxRetries: 3`).
      */
     val retry: RetryConfig? = null,
+    /**
+     * Negative caching — stop re-requesting an asset that keeps failing.
+     * Off until `NegativeCacheConfig(enabled = true)`; see [NegativeCacheConfig].
+     */
+    val negativeCache: NegativeCacheConfig? = null,
     val evictionPolicy: EvictionPolicy = DecayEvictionPolicy(),
     val proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
     val idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
@@ -853,6 +1085,13 @@ data class GetOptions(
      * [CacheConfig.retry] via shallow-merge in the native layer.
      */
     val retry: RetryConfig? = null,
+    /**
+     * Per-request negative cache override, sparse-merged over the cache policy.
+     * `NegativeCacheConfig(consult = false)` is the escape hatch behind a
+     * user-facing "try again": it bypasses an active suppression window for
+     * this one request without erasing the history that justified it.
+     */
+    val negativeCache: NegativeCacheConfig? = null,
     /**
      * Optional BYTE range for a slice get(), `[start, end)` with `end`
      * EXCLUSIVE (matching [ByteRange]), mirroring the cross-platform top-level
@@ -1101,7 +1340,14 @@ data class CacheMetrics(
     val failedDownloads: Long,
     val activeDownloads: Int,
     val queuedDownloads: Int,
-    val completedDownloads: Int
+    val completedDownloads: Int,
+    /**
+     * Requests the negative cache answered from a remembered failure — the
+     * origin round-trips it saved. 0 while negative caching is disabled.
+     */
+    val suppressedRequests: Long = 0L,
+    /** Failure records currently held. A gauge, not a running total. */
+    val activeFailures: Long = 0L
 )
 
 data class ByteRange(val start: Long, val end: Long)
@@ -1342,7 +1588,8 @@ class MediaCache private constructor(nativePtr: Long) {
             // Change-detection re-render stamp (parity with put()); the C++ core
             // writes it onto the entry on every resolve (hit or download).
             options.version,
-            options.requestId
+            options.requestId,
+            options.negativeCache?.toJsonString()
         ))
     }
 
@@ -1690,13 +1937,44 @@ class MediaCache private constructor(nativePtr: Long) {
             failedDownloads = json.optLong("failedDownloads", 0),
             activeDownloads = json.optInt("activeDownloads", 0),
             queuedDownloads = json.optInt("queuedDownloads", 0),
-            completedDownloads = json.optInt("completedDownloads", 0)
+            completedDownloads = json.optInt("completedDownloads", 0),
+            suppressedRequests = json.optLong("suppressedRequests", 0),
+            activeFailures = json.optLong("activeFailures", 0)
         )
     }
 
     fun resetMetrics() {
         checkNotDestroyed()
         NativeBridge.resetMetrics(nativePtr)
+    }
+
+    /**
+     * The negative cache's record for a URL or key, or `null` if none is held.
+     * See [NegativeCacheConfig].
+     */
+    fun getFailure(urlOrKey: String): FailureRecord? {
+        checkNotDestroyed()
+        return FailureRecord.fromJsonString(
+            NativeBridge.getFailureJSON(nativePtr, urlOrKey)
+        )
+    }
+
+    /**
+     * Forget the failure record for one URL or key, so the next request goes to
+     * the origin. Returns true if a record was held. This is what a "try again"
+     * button calls; a single request that should ignore the window without
+     * erasing the history wants `GetOptions(negativeCache = ...consult = false)`
+     * instead.
+     */
+    fun clearFailure(urlOrKey: String): Boolean {
+        checkNotDestroyed()
+        return NativeBridge.clearFailure(nativePtr, urlOrKey)
+    }
+
+    /** Forget every failure record. Returns how many were dropped. */
+    fun clearFailures(): Int {
+        checkNotDestroyed()
+        return NativeBridge.clearFailures(nativePtr)
     }
 
     fun listAll(): List<CacheEntry> {
@@ -2106,6 +2384,25 @@ class MediaCache private constructor(nativePtr: Long) {
         const val ERROR = 15
         const val ENTRY_REVALIDATED = 16
         const val CACHE_PROGRESS = 17
+
+        /**
+         * A request was answered from a remembered failure and NO REQUEST WAS
+         * MADE. Payload: `reason` = the failure's discriminant, plus
+         * `httpStatus` and `suppressUntil`.
+         */
+        const val FETCH_SUPPRESSED = 18
+
+        /**
+         * A terminal failure was recorded. `suppressUntil` is 0 while the
+         * failure is still only being counted toward its `after` threshold.
+         */
+        const val FAILURE_REMEMBERED = 19
+
+        /**
+         * A failure record was dropped — by a success, a revalidation, an
+         * explicit clear, or the retention sweep.
+         */
+        const val FAILURE_CLEARED = 20
     }
 
     fun on(eventType: Int, callback: EventCallback): Int {
@@ -2645,7 +2942,9 @@ class MediaCache private constructor(nativePtr: Long) {
         // core's rejection contract ("response or throw").
         val error = json.optString("error", "")
         if (error.isNotEmpty()) {
-            throw MediaCacheException(error)
+            val code = json.optString("errorCode", "")
+            throw if (code.isEmpty()) MediaCacheException(error)
+                  else MediaCacheException(error, code)
         }
         val src = json.optString("src", "")
         val fromCache = json.optBoolean("fromCache", false)
@@ -2821,6 +3120,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 put("layout", config.layout.lowercase())
                 put("defaultNaming", config.defaultNaming)
                 config.retry?.toJsonString()?.let { put("retryConfigJson", it) }
+                config.negativeCache?.toJsonString()?.let { put("negativeCacheJson", it) }
                 if (builtIn != null) {
                     put("evictionPolicy", builtIn.type)
                     put("decayHalfLifeMs", builtIn.decayHalfLifeMs)
@@ -3130,8 +3430,17 @@ class VideoMemberException(message: String) : RuntimeException(message)
  */
 class MediaCacheException(
     message: String,
+    /** From the core when it has one to give; otherwise inferred from [message]. */
     val code: String = if (message.startsWith("cache-only")) "CACHE_ONLY_MISS" else "GET_FAILED",
-) : RuntimeException(message)
+) : RuntimeException(message) {
+    /**
+     * The negative cache answered from a remembered failure and NO REQUEST WAS
+     * MADE — distinct from a request that was made and failed.
+     * [MediaCache.getFailure] has the detail, including when the asset will
+     * next be probed.
+     */
+    val isSuppressed: Boolean get() = code == "REQUEST_SUPPRESSED"
+}
 
 /**
  * Stateful per-video member store (mirror of C++ `VideoMemberStore`). One per

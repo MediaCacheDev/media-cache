@@ -118,6 +118,36 @@ static RetryPolicy retryFromJson(const nlohmann::json& j) {
     return r;
 }
 
+// Negative-cache failure record. Every field is written: unlike the request
+// defaults above, none of these has a "same as the default" meaning that would
+// make omitting it lossless — a record with `consecutive` missing is a record
+// that has lost the count its escalation depends on.
+static nlohmann::json failureToJson(const FailureRecord& f) {
+    return nlohmann::json{
+        {"status", f.status},
+        {"errorCode", f.errorCode},
+        {"reason", f.reason},
+        {"firstFailedAt", f.firstFailedAt},
+        {"lastFailedAt", f.lastFailedAt},
+        {"consecutive", f.consecutive},
+        {"suppressUntil", f.suppressUntil},
+        {"suppressedHits", f.suppressedHits},
+    };
+}
+
+static FailureRecord failureFromJson(const nlohmann::json& j) {
+    FailureRecord f;
+    if (j.contains("status") && j["status"].is_number_integer()) f.status = j["status"].get<int>();
+    if (j.contains("errorCode") && j["errorCode"].is_string()) f.errorCode = j["errorCode"].get<std::string>();
+    if (j.contains("reason") && j["reason"].is_string()) f.reason = j["reason"].get<std::string>();
+    if (j.contains("firstFailedAt") && j["firstFailedAt"].is_number()) f.firstFailedAt = j["firstFailedAt"].get<int64_t>();
+    if (j.contains("lastFailedAt") && j["lastFailedAt"].is_number()) f.lastFailedAt = j["lastFailedAt"].get<int64_t>();
+    if (j.contains("consecutive") && j["consecutive"].is_number_integer()) f.consecutive = j["consecutive"].get<int>();
+    if (j.contains("suppressUntil") && j["suppressUntil"].is_number()) f.suppressUntil = j["suppressUntil"].get<int64_t>();
+    if (j.contains("suppressedHits") && j["suppressedHits"].is_number()) f.suppressedHits = j["suppressedHits"].get<int64_t>();
+    return f;
+}
+
 // Compact per-chunk encoding (design §6). Shared by the packed-in-record path
 // (entryToJson/jsonToEntry) and the tier-2 per-chunk-row path (writeToDisk/load)
 // so both on-disk shapes stay byte-identical for a given ChunkMeta.
@@ -206,6 +236,7 @@ nlohmann::json entryToJson(const CacheEntry& e, bool includeChunks = true) {
     if (!e.naming.empty()) j["naming"] = e.naming;
     if (!e.version.empty()) j["version"] = e.version;
     if (e.retry.has_value()) j["retry"] = retryToJson(*e.retry);
+    if (e.failure.has_value()) j["failure"] = failureToJson(*e.failure);
     if (!e.requestHeaders.empty()) j["requestHeaders"] = e.requestHeaders;
     // Packed chunk table (design §6). Compact keys; omit defaults to stay lean
     // and forward/backward compatible with readers that don't know "chunks".
@@ -279,6 +310,7 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     if (j.contains("naming") && j["naming"].is_string()) e.naming = j["naming"].get<std::string>();
     if (j.contains("version") && j["version"].is_string()) e.version = j["version"].get<std::string>();
     if (j.contains("retry") && j["retry"].is_object()) e.retry = retryFromJson(j["retry"]);
+    if (j.contains("failure") && j["failure"].is_object()) e.failure = failureFromJson(j["failure"]);
     if (j.contains("requestHeaders") && j["requestHeaders"].is_object()) {
         e.requestHeaders = j["requestHeaders"].get<std::unordered_map<std::string, std::string>>();
     }

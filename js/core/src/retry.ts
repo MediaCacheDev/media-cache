@@ -352,7 +352,7 @@ function classify(error: unknown): { lane: Lane; status?: number } {
  * In Node/unknown runtimes we return `true` (assume online) so we don't
  * stall tests that don't simulate `navigator.onLine`.
  */
-function isOnline(): boolean {
+export function isOnline(): boolean {
   if (typeof navigator !== "undefined" && "onLine" in navigator) {
     return navigator.onLine;
   }

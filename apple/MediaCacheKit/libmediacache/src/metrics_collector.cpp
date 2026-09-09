@@ -57,6 +57,14 @@ void MetricsCollector::subscribe() {
         metrics_.activeDownloads--;
     }));
 
+    unsubscribers_.push_back(events_.on(EventType::FetchSuppressed, [this](const CacheEvent&) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        // Deliberately not an error and not a request: nothing was attempted
+        // and nothing was served, so the hit/miss ratio and the error count
+        // both stay out of it. This counter is the whole record.
+        metrics_.suppressedRequests++;
+    }));
+
     unsubscribers_.push_back(events_.on(EventType::Error, [this](const CacheEvent&) {
         std::lock_guard<std::mutex> lock(mutex_);
         metrics_.totalErrors++;

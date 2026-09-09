@@ -69,6 +69,12 @@ class LogEvents {
   static const String downloadFailed = 'download.failed';
   /// A retry was scheduled. Recovered-and-reported per the design doc's bucket B.
   static const String downloadRetry = 'download.retry';
+  /// A request was answered from a remembered failure instead of the network — negative caching stopped it. No request was made, so this record is the only remaining evidence that anything happened; `delayMs` is how long until the asset is probed again. At debug because in the pathology it exists for (a broken asset re-requested on every render) it fires as often as the render loop.
+  static const String negativeSuppressed = 'negative.suppressed';
+  /// A terminal failure was recorded against an asset, or an existing record's window was extended after another failure. `delayMs` is the suppression window; zero means the failure is being counted but not yet suppressed, because the status has an `after` threshold this failure has not reached.
+  static const String negativeRemembered = 'negative.remembered';
+  /// An asset that had been failing answered, so its failure record is gone. `count` is how many requests the record had suppressed before the recovery — i.e. the traffic it saved.
+  static const String negativeCleared = 'negative.cleared';
   /// The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it.
   static const String downloadOffline = 'download.offline';
   /// A caller cancelled, and the download carried on because other callers are still waiting for the same bytes. Their `get()` calls were deduplicated onto one transfer, so aborting it would abandon requests that nobody cancelled. The cancelling caller's own handle is cancelled either way; this record is the answer to "why is this still downloading after I cancelled it?", and the transfer stops as soon as the last interested caller lets go.
@@ -211,6 +217,7 @@ class LogFields {
   static const String delayMs = 'delayMs';
   static const String httpStatus = 'httpStatus';
   static const String attempt = 'attempt';
+  static const String consecutive = 'consecutive';
   static const String maxAttempts = 'maxAttempts';
   static const String strategy = 'strategy';
   static const String reason = 'reason';
