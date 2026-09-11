@@ -33,6 +33,37 @@ const TEST_URL_C = `${TEST_SERVER}/image/c`;
 
 type Result = { ok: boolean; data?: unknown; error?: string };
 
+/**
+ * Decode a src through the platform's own image loader and report what it
+ * made of it. Rejects rather than hanging, so a src the loader cannot open
+ * fails the op instead of timing the runner out.
+ */
+function imageSize(src: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const timer = setTimeout(() => reject(new Error(`image load timed out: ${src}`)), 10_000);
+    img.onload = () => {
+      clearTimeout(timer);
+      resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error(`image failed to load: ${src}`));
+    };
+    img.src = src;
+  });
+}
+
+/**
+ * A src with no scheme is a *relative* URL to a WebView, so it resolves
+ * against the app origin and 404s (or worse, returns index.html) instead of
+ * reaching the file. Checked separately from the load because it is the
+ * specific shape the native bridge used to hand over.
+ */
+function hasScheme(src: string): boolean {
+  return /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(src);
+}
+
 // ── Video fixtures + control-plane ──────────────────────────────────────────
 // Mirrors the RN app's video-source-catalog + TestRunnerScreen video harness so
 // the same §V1/V2/V7 cases run through the Capacitor bridge → native ExoPlayer /
@@ -2681,6 +2712,178 @@ const TestRunnerPage: React.FC = () => {
               rd?.refetchable === true,
             data: rd,
           };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    // ── CachedMedia body readers + src usability ───────────────────────
+    //
+    // `get()` hands back a src and three body readers, and until now nothing
+    // in this app consumed either — every op asserted on metadata and threw
+    // the src away. That is what let the native src go unnoticed: the core
+    // reports a bare filesystem path, which a WebView resolves as a
+    // *relative* URL, so `fetch()` and `<img src>` quietly got the app's own
+    // index.html instead of the file.
+    {
+      id: 'body-data',
+      label: 'CachedMedia.data(): returns binary bytes',
+      fn: async (): Promise<Result> => {
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `body_data_${Date.now()}` },
+        });
+        try {
+          const r = await MediaCache.get({ cacheId: sId, url: TEST_URL_A });
+          if (!r) return { ok: false, error: 'get returned null' };
+          const buf = await r.data();
+          // /image/a is 20 KB of 0xAA bytes (deterministic test fixture).
+          const view = new Uint8Array(buf);
+          const allAA = view.length > 0 && view.every((b) => b === 0xaa);
+          return {
+            ok: buf instanceof ArrayBuffer && view.length === 20 * 1024 && allAA,
+            data: { byteLength: view.length, firstByte: view[0], allAA, src: r.src },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'body-text',
+      label: 'CachedMedia.text(): decodes UTF-8 incl. multibyte',
+      fn: async (): Promise<Result> => {
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `body_text_${Date.now()}` },
+        });
+        try {
+          const r = await MediaCache.get({
+            cacheId: sId,
+            url: `${TEST_SERVER}/text/sample`,
+          });
+          if (!r) return { ok: false, error: 'get returned null' };
+          const txt = await r.text();
+          const expected = 'hello, 世界 — résumé';
+          return {
+            ok: txt === expected,
+            data: { length: txt.length, expectedLength: expected.length, sample: txt.slice(0, 32) },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'body-json',
+      label: 'CachedMedia.json<T>(): parses JSON payload',
+      fn: async (): Promise<Result> => {
+        type Sample = { ok: boolean; n: number; msg: string; items: string[] };
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `body_json_${Date.now()}` },
+        });
+        try {
+          const r = await MediaCache.get({
+            cacheId: sId,
+            url: `${TEST_SERVER}/json/sample`,
+          });
+          if (!r) return { ok: false, error: 'get returned null' };
+          const parsed = await r.json<Sample>();
+          return {
+            ok:
+              parsed.ok === true &&
+              parsed.n === 42 &&
+              parsed.msg === 'hello, 世界' &&
+              Array.isArray(parsed.items) &&
+              parsed.items.length === 3 &&
+              parsed.items[0] === 'a',
+            data: parsed,
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'body-cache-hit-bytes-match',
+      label: 'CachedMedia: same bytes across miss + hit',
+      fn: async (): Promise<Result> => {
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `body_consistency_${Date.now()}` },
+        });
+        try {
+          const r1 = await MediaCache.get({ cacheId: sId, url: TEST_URL_B });
+          if (!r1) return { ok: false, error: 'first get returned null' };
+          const b1 = new Uint8Array(await r1.data());
+
+          const r2 = await MediaCache.get({ cacheId: sId, url: TEST_URL_B });
+          if (!r2) return { ok: false, error: 'second get returned null' };
+          const b2 = new Uint8Array(await r2.data());
+
+          // Sampled rather than compared whole, to keep the result payload
+          // small enough for the runner to extract.
+          const mid = (b1.length / 2) | 0;
+          const same =
+            b1.length === b2.length &&
+            b1[0] === b2[0] &&
+            b1[mid] === b2[mid] &&
+            b1[b1.length - 1] === b2[b2.length - 1];
+          return {
+            ok: b1.length > 0 && same && r2.fromCache === true,
+            data: { len1: b1.length, len2: b2.length, secondFromCache: r2.fromCache },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      // The question here is not "did the bytes arrive" — four ops above cover
+      // that — but "can the platform's image loader open what the cache handed
+      // back". The scheme is the platform's own (`blob:` on web, Capacitor's
+      // bridge server on device), so asserting a particular one is what kept
+      // RN's equivalent off web; what both owe the caller is a src that loads.
+      id: 'image-src-loads',
+      label: 'image: src loads through <img>',
+      fn: async (): Promise<Result> => {
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `image_src_${Date.now()}` },
+        });
+        try {
+          const r = await MediaCache.get({
+            cacheId: sId,
+            url: `${TEST_SERVER}/image/png`,
+          });
+          if (!r) return { ok: false, error: 'get returned null' };
+          const { width, height } = await imageSize(r.src);
+          return {
+            ok: hasScheme(r.src) && width === 8 && height === 8,
+            data: { src: r.src, width, height },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      // `watchMedia` stamps `#v=<version>` onto the src so the loader
+      // re-decodes after a revalidation instead of serving its own bitmap.
+      // That only works if the fragment survives the trip to the file: the
+      // bridge server reads the path component and drops the fragment, which
+      // also means a `#` inside a cache key has to arrive percent-encoded.
+      id: 'image-src-loads-with-version-fragment',
+      label: 'image: src#v= loads through <img>',
+      fn: async (): Promise<Result> => {
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `image_stamp_${Date.now()}` },
+        });
+        try {
+          const r = await MediaCache.get({
+            cacheId: sId,
+            url: `${TEST_SERVER}/image/png`,
+          });
+          if (!r) return { ok: false, error: 'get returned null' };
+          const stamped = `${r.src}#v=${encodeURIComponent(`${Date.now()}:1`)}`;
+          const { width, height } = await imageSize(stamped);
+          return { ok: width === 8 && height === 8, data: { stamped, width, height } };
         } finally {
           await MediaCache.destroy({ cacheId: sId });
         }

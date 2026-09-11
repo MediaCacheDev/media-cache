@@ -361,9 +361,24 @@ const PORTABLE_OPS: ReadonlyArray<{
   },
   {
     // These pass on web because the shim derives request defaults back off the
-    // stored entry. The RN binding has no equivalent and excludes them.
+    // stored entry. RN reached the same place once both bindings started
+    // sharing one entry mapper in the core.
     group: 'put',
     ids: ['put-with-url', 'put-without-url', 'put-persists-defaults'],
+  },
+  {
+    // The body readers, and the src they read from. Nothing here asserts a
+    // scheme: web hands out an object URL and device hands out Capacitor's
+    // bridge server, and what both owe the caller is a src that loads.
+    group: 'body + src',
+    ids: [
+      'body-data',
+      'body-text',
+      'body-json',
+      'body-cache-hit-bytes-match',
+      'image-src-loads',
+      'image-src-loads-with-version-fragment',
+    ],
   },
   {
     group: 'events',

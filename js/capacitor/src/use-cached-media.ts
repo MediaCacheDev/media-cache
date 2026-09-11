@@ -237,7 +237,11 @@ export function watchMedia(
       }
 
       observedKey = result.key;
-      observedUri = result.src;
+      // Every src the hook emits comes off the wrapped entry, so the value the
+      // caller binds is the value the body readers fetch. Reading `result.src`
+      // straight off the wire skipped the native-path conversion.
+      const media = attachBodyMethods(result);
+      observedUri = media.src;
 
       let entry: CacheEntry | null = null;
       try {
@@ -248,7 +252,7 @@ export function watchMedia(
       if (destroyed) return;
 
       const version = deriveVersion(entry, result);
-      const src = version ? stampUri(result.src, version) : result.src;
+      const src = version ? stampUri(media.src, version) : media.src;
       lastVersion = version;
 
       emit({
@@ -257,12 +261,12 @@ export function watchMedia(
         loading: false,
         status: 'cached',
         error: null,
-        // Wrap the wire result so consumers can call `.data()` / `.text()`
-        // / `.json()` directly off `state.entry`. We deliberately surface
-        // the *raw* `result.sizeBytes` here — `entry.cachedBytes` from the
-        // metadata read may already include in-flight bytes from a
-        // simultaneous SWR revalidation.
-        entry: attachBodyMethods(result),
+        // Wrapped so consumers can call `.data()` / `.text()` / `.json()`
+        // directly off `state.entry`. We deliberately surface the *raw*
+        // `result.sizeBytes` here — `entry.cachedBytes` from the metadata read
+        // may already include in-flight bytes from a simultaneous SWR
+        // revalidation.
+        entry: media,
       });
     } finally {
       emitting = false;

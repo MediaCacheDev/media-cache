@@ -216,6 +216,15 @@ lands fresh bytes on the same URL. The fragment never reaches the server (HTTP
 strips fragments before the request goes out, and the Service Worker normalises
 it off before cache lookup), so it is safe alongside `<video>` range requests.
 
+Capacitor takes one step more than React Native. A WebView refuses a `file://`
+load from an app-origin page, so the plugin routes the path through the local
+bridge server Capacitor already runs (`Capacitor.convertFileSrc`) and
+percent-encodes each segment on the way — a literal `#` in a cache key would
+otherwise truncate the path, with a `#v=` stamp about to be appended to it. So
+`src` is a `blob:` URL on web, a bridge-server URL on iOS/Android, and a bare
+filesystem path only in the Kotlin and Swift SDKs, whose image loaders want
+one. What each platform owes you is a src its own loader can open.
+
 **To store variants side by side** — keep `v1` on disk while `v2` downloads and
 evict each independently — give them **different cache keys** instead, e.g.
 `cache.get(url, { cacheKey: "hero@v1" })` vs `{ cacheKey: "hero@v2" }`.

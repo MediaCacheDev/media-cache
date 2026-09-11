@@ -610,7 +610,25 @@ const overrides = {
  * Native plugin authors only ever see the base64 string; consumers get
  * the same ergonomic surface as Swift/Kotlin/Flutter/RN's `MediaCache.put`.
  */
-export type MediaCacheClient = Omit<MediaCachePlugin, 'put'> & {
+export type MediaCacheClient = Omit<MediaCachePlugin, 'put' | 'get'> & {
+  /**
+   * Resolve a cached src, plus the `data()` / `text()` / `json()` body
+   * readers.
+   *
+   * [MediaCachePlugin] declares the slim {@link CachedMediaWire} the native
+   * side puts on the bridge. The proxy wraps that in a {@link CachedMedia}
+   * before any caller sees it, and this override is what says so — inheriting
+   * the wire shape left the body readers unreachable without a cast, so no
+   * consumer called them and nothing noticed they were fetching a path the
+   * WebView could not load.
+   */
+  get(options: {
+    cacheId: string;
+    url: string;
+    options?: GetOptions;
+    requestId?: number;
+  }): Promise<CachedMedia | null>;
+
   put(options: {
     cacheId: string;
     url: string | null;
