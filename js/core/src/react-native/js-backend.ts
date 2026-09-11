@@ -410,6 +410,14 @@ export class JsBackend implements MediaCacheBackend {
     return m ? metadataToEntry(m) : null;
   }
 
+  // Declared optional on the contract, and left unimplemented here for a while
+  // because the JS core only answered this through a live `StreamHandle` —
+  // which is no use to a caller asking about a video it is not playing. The
+  // core reads it off the range manifest now, so web can answer too.
+  async getBufferedRanges(key: string): Promise<Array<{ start: number; end: number }>> {
+    return this._cache.getBufferedRanges(key);
+  }
+
   // The core's `getFailure` is synchronous; the contract is async because the
   // native backend has a bridge in the way. Wrapping is free.
   async getFailure(urlOrKey: string): Promise<FailureRecord | null> {

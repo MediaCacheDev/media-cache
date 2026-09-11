@@ -686,3 +686,4 @@ export {
   type CachedMediaState,
   type MediaWatcher,
 } from './use-cached-media';
+export { setAdaptiveLibs, type AdaptiveLibs } from './adaptive-libs';

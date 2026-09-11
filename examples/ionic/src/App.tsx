@@ -21,7 +21,7 @@ import {
 } from 'ionicons/icons';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp, type URLOpenListenerEvent } from '@capacitor/app';
-import { MediaCache } from 'media-cache-capacitor';
+import { MediaCache, setAdaptiveLibs } from 'media-cache-capacitor';
 import type { CacheConfig } from 'media-cache-capacitor';
 import { DecayEvictionPolicy } from 'media-cache';
 
@@ -94,6 +94,16 @@ export default function App() {
 
   useEffect(() => {
     let id: string | null = null;
+    // hls.js / dash.js are not bundled by the plugin and cannot be loaded on
+    // its behalf, so the app supplies them. Web only: on Capacitor iOS /
+    // Android `createPlayer` routes to AVPlayer / ExoPlayer, which parse these
+    // formats themselves, and the guard keeps ~1.4 MB of player code out of the
+    // native WebView bundle. Dynamic so the guard actually elides it.
+    if (Capacitor.getPlatform() === 'web') {
+      void Promise.all([import('hls.js'), import('dashjs')]).then(
+        ([hls, dashjs]) => setAdaptiveLibs({ hls: hls.default, dash: dashjs }),
+      );
+    }
     MediaCache.create({ config: cacheConfig })
       .then((result) => {
         id = result.cacheId;

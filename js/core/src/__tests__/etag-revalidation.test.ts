@@ -289,6 +289,42 @@ describe("ETag Revalidation — 304 Handling", () => {
     cache.destroy();
   });
 
+  it("SWR emits entryRevalidated for a changed-bytes 200, not just a 304", async () => {
+    // The C++ core emits EntryRevalidated from both arms of its SWR background
+    // path. This one — new bytes replaced the old ones — is the arm consumers
+    // actually need, and it used to be the silent one.
+    let hit = 0;
+    const fetcher = vi.fn(async () => {
+      hit += 1;
+      const body = new TextEncoder().encode(`swr-body-v${hit}`);
+      return new Response(body, {
+        status: 200,
+        headers: {
+          "Content-Length": String(body.byteLength),
+          "Content-Type": "application/octet-stream",
+          // Permanently stale-but-in-window, so every get revalidates and no
+          // response is ever a 304.
+          "Cache-Control": "max-age=0, stale-while-revalidate=3600",
+        },
+      });
+    });
+    const cache = createMediaCache({ storage, request: fetcher });
+
+    const revalidated: string[] = [];
+    cache.on("entryRevalidated", (e) => revalidated.push(e.key));
+
+    await cache.get(URL_A, { strategy: "stale-while-revalidate" });
+    // A first download revalidates nothing.
+    expect(revalidated).toEqual([]);
+
+    const served = await cache.get(URL_A, { strategy: "stale-while-revalidate" });
+    expect(served.fromCache).toBe(true);
+
+    await vi.waitFor(() => expect(revalidated).toEqual([URL_A]));
+    expect(fetcher.mock.calls.length).toBeGreaterThanOrEqual(2);
+    cache.destroy();
+  });
+
   it("304 refreshes TTL when defaultTTL is set", async () => {
     const fetcher = conditionalFetcher('"v1"');
     const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0.01 });

@@ -11171,7 +11171,7 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
 |---|---|---|---|
 | **Native HLS** | ✅ `CachedVideoView` (ExoPlayer / AVPlayer) | ✅ `CachedVideoPlayer` | ✅ `<media-cache-player>` |
 | **Native DASH** | ✅ Android only | ✅ Android only | ✅ Android only |
-| **Web HLS/DASH** | ✅ RN-web `<StreamingVideo>` — supply hls.js / dash.js (below) | N/A (no Flutter Web) | ✅ Capacitor web player |
+| **Web HLS/DASH** | ✅ RN-web `<StreamingVideo>` — supply hls.js / dash.js (below) | N/A (no Flutter Web) | ✅ Capacitor web player — supply hls.js / dash.js (below) |
 
 - **Format auto-detection.** The components sniff the URL extension
   (`.m3u8`/`.m3u` → HLS, `.mpd` → DASH) and route the stream tier through
@@ -11234,6 +11234,32 @@ adaptive playback throws with a message saying so.
 
 `<CachedVideo>` is download-then-play and refuses a manifest URL by design —
 adaptive sources belong to `<StreamingVideo>`.
+
+#### Capacitor / Ionic web — supplying hls.js / dash.js
+
+Same reasoning, one function instead of a provider. Install the libraries in
+your app (`npm i hls.js dashjs`) and register them once at startup:
+
+```ts
+import { Capacitor } from '@capacitor/core';
+import { setAdaptiveLibs } from 'media-cache-capacitor';
+
+if (Capacitor.getPlatform() === 'web') {
+  void Promise.all([import('hls.js'), import('dashjs')]).then(
+    ([hls, dashjs]) => setAdaptiveLibs({ hls: hls.default, dash: dashjs }),
+  );
+}
+```
+
+The platform check matters more here than it does in React Native: the same JS
+bundle runs inside the native WebView, so without it an iOS or Android build
+ships both libraries and never calls them — AVPlayer and ExoPlayer handle these
+formats natively. A dynamic `import()` behind the check keeps them out of the
+initial chunk either way.
+
+Once registered, `createPlayer()` plays HLS and DASH sources through the same
+path as progressive media; the format is detected from the URL. Without them,
+an adaptive source fails with a message saying which library is missing.
 
 <!-- docs:/platforms -->
 

@@ -2470,6 +2470,30 @@ export interface MediaCache {
    */
   getEntry(key: string): Promise<CacheEntry | null>;
   /**
+   * Which byte ranges of a streamed entry are cached, in order.
+   *
+   * A **one-shot** query, read from the entry's range manifest, so it answers
+   * for an entry nobody is playing: after a `prefetchStream()`, before
+   * playback starts, or on a later page load. The native SDKs expose the same
+   * thing by key (`bufferedRanges(key)`), and their `StreamHandle` accessor is
+   * built on it.
+   *
+   * **Not the way to drive a buffer bar.** Do not poll this. The
+   * `cacheProgress` event already carries the merged `ranges` as bytes land —
+   * per-key, coalesced (~100ms, tunable with `everyMs`), and gated so the
+   * array is not even built unless a subscriber asked for it via
+   * `includeRanges`. Subscribe instead:
+   * `handle.on("cacheProgress", cb, { includeRanges: true })`, or
+   * `<StreamingVideo onCacheProgress>`, and feed `e.ranges` to
+   * `mapBytesToTimeline()`. That path costs nothing per frame and needs no
+   * round-trip.
+   *
+   * `[]` for a key with no coverage, which covers both "never streamed" and
+   * "stored whole" — a single-blob entry records no ranges. Pair it with
+   * {@link MediaCache.getEntry} if you need to tell those apart.
+   */
+  getBufferedRanges(key: string): Promise<ByteRange[]>;
+  /**
    * Subscribe to a cache-level event. Pass `opts` to throttle high-frequency
    * streams (`downloadProgress` / `cacheProgress`) at the cache level — same
    * {@link HandleSubscribeOptions} semantics as `handle.on(...)`.

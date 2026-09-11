@@ -346,12 +346,14 @@ describe("MediaCacheWeb — real integration", () => {
       globalFetchSpy.mockClear();
       // `cache-only` is the strict no-network strategy — if the bridge
       // failed to wire `put` through to the JS engine we'd see either
-      // a null result or an unexpected fetch. Only guarantee here is
-      // "no network" and "non-null cache hit"; the on-disk size of a
-      // put() entry is exercised in the JS-core put.test.ts suite and
-      // isn't reliably surfaced through the wire shape's `sizeBytes`
-      // field on web (the JS engine's `CachedMedia.sizeBytes` reflects
-      // the in-flight transfer rather than the stored body length).
+      // a null result or an unexpected fetch.
+      //
+      // `sizeBytes` used to be excluded here, on the stated grounds that it
+      // "reflects the in-flight transfer rather than the stored body length".
+      // It did not reflect anything: the shim read `result.sizeBytes` and
+      // `result.metadata.cachedBytes`, and a JS-core result has neither, so the
+      // field was always the `?? 0` at the end of the chain. It maps off the
+      // entry now, so the stored length is assertable.
       const r = await plugin.get({
         cacheId,
         url: "put-then-get",
@@ -360,6 +362,7 @@ describe("MediaCacheWeb — real integration", () => {
       expect(r).not.toBeNull();
       expect(r!.fromCache).toBe(true);
       expect(r!.key).toBe(key);
+      expect(r!.sizeBytes).toBe(bytes.length);
       expect(globalFetchSpy).not.toHaveBeenCalled();
     });
 

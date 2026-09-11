@@ -1787,6 +1787,27 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     return getEntrySync(key);
   }
 
+  // Coverage for a streamed/composite entry, read straight off the range
+  // manifest — the same source `measureCoverage` totals for `sync()` and the
+  // stream handle's own `getBufferedRanges()` reports. Having it here as well
+  // is what lets a caller ask about a video it is not currently playing:
+  // after `prefetchStream()`, or on the next page load, there is no handle to
+  // ask, and the bindings' `getBufferedRanges(key)` had nothing to delegate to.
+  // On native the by-key form is the primitive and the handle accessor wraps
+  // it, so this also closes that shape difference.
+  //
+  // Deliberately a one-shot read and not the buffer-bar mechanism: ranges ride
+  // the coalesced `cacheProgress` event, behind the `includeRanges` gate. See
+  // the interface docs before reaching for this in a render loop.
+  //
+  // A key with no manifest reads as `[]` rather than throwing, which is the
+  // honest answer — nothing of it is cached.
+  async function getBufferedRanges(key: string): Promise<ByteRange[]> {
+    await ensureInitialized();
+    const map = await evictionRangeStore.getRangeMap(key);
+    return map.getAll();
+  }
+
   function getFailure(url: string): import("./types.js").FailureRecord | null {
     // Either form, like `has()`: the raw argument is tried as a key first so a
     // custom `cacheKey` works, then as a URL to normalize.
@@ -2099,6 +2120,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     getMetadataSync,
     getEntry,
     getEntrySync,
+    getBufferedRanges,
     getFailure,
     clearFailure,
     clearFailures,

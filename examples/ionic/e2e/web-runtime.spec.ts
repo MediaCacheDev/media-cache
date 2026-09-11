@@ -276,6 +276,275 @@ test.describe('Capacitor Web — index persistence & coherence', () => {
   });
 });
 
+/**
+ * The rest of the registry, asserted at `ok === true`.
+ *
+ * The describes above make claims about specific fields, which is worth the
+ * verbosity for the handful of ops whose interesting part is *what* they
+ * returned. For everything else the op already encodes its own assertions and
+ * reports `ok`, so restating them here would only duplicate them — the value
+ * of this table is breadth: it is what makes "web runs the same ops as iOS and
+ * Android" a checked statement rather than an intention.
+ */
+const PORTABLE_OPS: ReadonlyArray<{
+  group: string;
+  slow?: boolean;
+  ids: readonly string[];
+}> = [
+  {
+    group: 'strategies',
+    ids: [
+      'network-only',
+      'network-first',
+      'cache-only',
+      'default-strategy',
+      'streaming',
+    ],
+  },
+  {
+    group: 'freshness (TTL)',
+    ids: [
+      'ttl-expire',
+      'ttl-max-age',
+      'ttl-no-store',
+      'ttl-immutable',
+      'ttl-override',
+    ],
+  },
+  {
+    group: 'validators and SWR',
+    ids: [
+      'etag-stored',
+      'etag-304',
+      'etag-update',
+      'swr',
+      'swr-fresh-no-network',
+      'swr-stale-revalidate-304',
+      'swr-stale-revalidate-200',
+      'swr-too-stale',
+      // Reactive re-emit on a background revalidation that returned new bytes.
+      // The JS core used to announce only the 304 — the no-change case — so
+      // this stayed still through the one update it exists to catch.
+      'watchmedia-revalidation',
+    ],
+  },
+  {
+    group: 'keys, tags, pinning, eviction, sync',
+    ids: [
+      'cache-key',
+      'get-entry',
+      'invalidate-by-tag',
+      'pin-unpin',
+      'eviction',
+      'sync',
+    ],
+  },
+  {
+    group: 'signed URLs',
+    ids: [
+      'signed-url-resolve',
+      'signed-url-cache-hit',
+      'signed-url-403-retry',
+      'signed-url-config',
+      'signed-url-config-override',
+      'signed-url-config-403',
+    ],
+  },
+  {
+    group: 'retries',
+    ids: [
+      'retry-http-recovers',
+      'retry-default-no-retry',
+      'retry-per-request-override',
+      'retry-exhausted',
+    ],
+  },
+  {
+    // These pass on web because the shim derives request defaults back off the
+    // stored entry. The RN binding has no equivalent and excludes them.
+    group: 'put',
+    ids: ['put-with-url', 'put-without-url', 'put-persists-defaults'],
+  },
+  {
+    group: 'events',
+    ids: [
+      'event-types',
+      'sync-events',
+      'event-cold-fanin',
+      // Every `on()` re-broadcasts onto one Capacitor channel, so subscriptions
+      // share a refcounted core subscription. Without that, subscriber counts
+      // multiply by however many other listeners exist.
+      'event-stress-consistency',
+    ],
+  },
+  {
+    group: 'queue lanes',
+    slow: true,
+    ids: [
+      'lane-over-ceiling-concurrency',
+      'lane-cancel-leaves-survivor',
+      'lane-split-keeps-cheap-calls-live',
+    ],
+  },
+  {
+    group: 'video — progressive',
+    slow: true,
+    ids: [
+      'video-stream-cold',
+      'video-stream-warm',
+      'video-stream-offline',
+      'video-stream-slowstart',
+      'video-stream-webm',
+      'video-cache-progress-parity',
+      'video-download-then-play',
+      'video-prefetch-bytes',
+      'video-prefetch-seconds',
+      'video-prefetch-config-default',
+      'video-prefetch-then-play',
+    ],
+  },
+  {
+    // Routed through `cache.stream()` like every other format, with hls.js and
+    // dash.js handed in by the app via `setAdaptiveLibs()` — the libraries are
+    // the app's dependency, not the plugin's, so a native-only build does not
+    // pay for them.
+    group: 'video — adaptive (HLS/DASH)',
+    slow: true,
+    ids: [
+      'video-hls-cold-members',
+      'video-hls-warm-replay',
+      'video-hls-custom-cachekey',
+      'video-hls-custom-cachekey-shared',
+      'video-dash-cold-warm',
+      'video-hls-bitrate-lowest',
+      'video-hls-bitrate-numeric',
+      'video-dash-bitrate-lowest',
+      'video-dash-bitrate-numeric',
+    ],
+  },
+];
+
+for (const { group, slow, ids } of PORTABLE_OPS) {
+  test.describe(`Capacitor Web — ${group}`, () => {
+    test.beforeEach(async ({ page }) => {
+      if (slow) test.slow();
+      await gotoApp(page);
+    });
+
+    for (const id of ids) {
+      test(id, async ({ page }) => {
+        const r = await run(page, id);
+        expect(r.ok, r.error ?? JSON.stringify(r.data)).toBe(true);
+      });
+    }
+  });
+}
+
+/**
+ * Registered ops that deliberately do NOT run on web, with the reason.
+ *
+ * Written down rather than re-derived: without this, the only way to find out
+ * why an op is missing from the tables above is to run it and read the
+ * failure. The test below keeps the list honest by asserting each id still
+ * exists — a rename in the registry fails here instead of quietly shrinking
+ * web coverage.
+ *
+ * Every entry is a platform limit. There are no open defects in this list.
+ */
+const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
+  // The C++ plugin registry has no web counterpart by design: `config.plugins`
+  // is documented as ignored on web, where JS plugins are passed to
+  // `createMediaCache` directly instead. These ops assert through the demo
+  // app's DemoPluginCounters native module, which only exists on iOS/Android.
+  ['plugins-loaded', 'asserts on the DemoPluginCounters native module'],
+  ['plugins-xor-roundtrip', 'asserts on the DemoPluginCounters native module'],
+  ['plugins-key-prefix', 'asserts on the DemoPluginCounters native module'],
+  ['plugins-evict-veto', 'asserts on the DemoPluginCounters native module'],
+  ['policy-loaded', 'asserts on the DemoPluginCounters native module'],
+  ['policy-priority-prefix', 'asserts on the DemoPluginCounters native module'],
+  ['policy-evict-none', 'asserts on the DemoPluginCounters native module'],
+  ['sqlite-loaded', 'native SQLite index/storage plugin; no web counterpart'],
+  ['sqlite-index', 'native SQLite index/storage plugin; no web counterpart'],
+  ['sqlite-storage', 'native SQLite index/storage plugin; no web counterpart'],
+  ['sqlite-both', 'native SQLite index/storage plugin; no web counterpart'],
+  // `putFromPath` rejects on web with an error that says to pass the bytes
+  // instead — browsers have no on-disk path to rename or copy from.
+  ['put-from-file-copy', 'no real-FS path on web; putFromPath throws'],
+  ['put-from-file-move', 'no real-FS path on web; putFromPath throws'],
+  // Shared with RN web (docs/rn-web-e2e-findings.md §9): the browser will not
+  // carry the session cookie to the cross-origin test server, so the protected
+  // fixture answers 401 regardless of what the cache does.
+  ['cookie-session-shared', '401: cross-origin cookie propagation in a browser'],
+  ['cookie-session-off', 'depends on the session cookie-session-shared sets up'],
+  [
+    'cookie-session-explicit-header',
+    '401: cross-origin cookie propagation in a browser',
+  ],
+];
+
+/** Ops asserted in detail by the hand-written describes above. */
+const COVERED_ELSEWHERE: readonly string[] = [
+  'get-miss',
+  'get-hit',
+  'has-true',
+  'has-false',
+  'invalidate',
+  'clear',
+  'prefetch-batch',
+  'prefetch-idempotent',
+  'prefetch-item-cachekey',
+  'stats',
+  'metrics',
+  'list',
+  'events',
+  'handle-await',
+  'handle-on-progress',
+  'handle-once-completed',
+  'handle-cancel-flips-state',
+  'handle-set-priority',
+  'handle-throttle-every',
+  'handle-cadence-retune',
+  'handle-onchange-fires',
+  'getoptions-pinned-survives-eviction',
+  'getoptions-priority-ordering',
+  'index-flush-through',
+  'index-coherence-readthrough',
+];
+
+test.describe('Capacitor Web — unsupported-op inventory', () => {
+  test('every op excluded from web is still registered', async ({ page }) => {
+    await gotoApp(page);
+    const registered = new Set(
+      await page.evaluate(() => window.__mctest.list()),
+    );
+    const missing = WEB_UNSUPPORTED_OPS.filter(
+      ([id]) => !registered.has(id),
+    ).map(([id]) => id);
+    expect(
+      missing,
+      'ops listed as web-unsupported no longer exist in the registry — ' +
+        'they were renamed or removed, so this exclusion list is stale',
+    ).toEqual([]);
+  });
+
+  test('every registered op is either covered or explicitly excluded', async ({
+    page,
+  }) => {
+    await gotoApp(page);
+    const registered = await page.evaluate(() => window.__mctest.list());
+    const accounted = new Set<string>([
+      ...COVERED_ELSEWHERE,
+      ...PORTABLE_OPS.flatMap((g) => g.ids),
+      ...WEB_UNSUPPORTED_OPS.map(([id]) => id),
+    ]);
+    expect(
+      registered.filter((id) => !accounted.has(id)),
+      'new ops were added to the registry without deciding whether they run ' +
+        'on web — add them to a PORTABLE_OPS group or to WEB_UNSUPPORTED_OPS',
+    ).toEqual([]);
+  });
+});
+
 test.describe('Capacitor Web — registry sanity', () => {
   test('exposes a non-empty op list', async ({ page }) => {
     await gotoApp(page);

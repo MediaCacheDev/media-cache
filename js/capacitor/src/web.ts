@@ -2,6 +2,7 @@ import { WebPlugin } from '@capacitor/core';
 
 import { asError, createLog, silentLog, type Log } from './logging';
 import { LogEvent } from './log-vocabulary';
+import { getAdaptiveLibs } from './adaptive-libs';
 import type {
   MediaCachePlugin,
   CacheConfig,
@@ -102,23 +103,6 @@ interface DownloadHandleLike {
 }
 
 /**
- * Minimal shape of the core's adaptive (HLS/DASH) stream handle we drive from
- * the web player path. Declared locally (not imported) because `media-cache`
- * is a peerDependency — the plugin builds standalone without binding to a
- * specific core version's `video` subpath. Mirrors `AdaptiveStreamHandle` in
- * `media-cache/video`; player play/pause/seek/destroy map onto it exactly like
- * the progressive `cache.stream()` handle.
- */
-interface AdaptivePlayerHandle {
-  on(type: string, listener: (event: any) => void): () => void;
-  attach(video: HTMLVideoElement): Promise<void>;
-  play(): Promise<void>;
-  pause(): void;
-  seek(timeMs: number): void;
-  cancel(): void;
-}
-
-/**
  * Map a Capacitor priority int (0=high … 3=background — the same
  * ordering used by every cross-platform binding) to the JS core's
  * named priority literal. Out-of-range values fall back to `normal`,
@@ -179,7 +163,20 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   /** JS-core VideoMemberStore instances, by storeId (web ↔ native parity). */
   private videoStores = new Map<string, { cacheId: string; store: any }>();
   private players = new Map<string, PlayerState>();
-  private eventCancellers = new Map<string, () => void>();
+  /**
+   * One core subscription per `(cacheId, eventType)`, refcounted — the same
+   * shape the iOS and Android plugins keep.
+   *
+   * It matters because every subscription re-broadcasts onto a *single*
+   * Capacitor channel (`notifyListeners('MediaCacheEvent')`). Subscribing to
+   * one event type twice therefore does not give two independent streams, it
+   * gives every consumer of that channel two copies of each event. Two
+   * components each calling `on('downloadCompleted')` was enough to double
+   * every listener's counts.
+   */
+  private sharedSubs = new Map<string, Map<string, { cancel: () => void; refCount: number }>>();
+  /** listenerId → the `(cacheId, eventType)` pair whose refcount it holds. */
+  private listenerTypes = new Map<string, { cacheId: string; eventType: string }>();
   private listenerCaches = new Map<string, string>();
   /**
    * In-flight `cache.get(...)` handles, indexed by `(cacheId, key)`.
@@ -507,10 +504,19 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // normalise so the wire format stays stable.
       src: wireSrc,
       fromCache: result.fromCache ?? false,
-      sizeBytes:
-        (result as { sizeBytes?: number }).sizeBytes ??
-        (result as { metadata?: { cachedBytes?: number } }).metadata?.cachedBytes ??
-        0,
+      // Natively this is `GetResult.sizeBytes`, which the C++ engine fills from
+      // `entry->cachedBytes`. The JS core's entry spells the same quantity
+      // `bytesReceived`, falling back to `size` for an entry that was stored in
+      // one piece and so never counted progress — the mapping `JsBackend` uses
+      // for React Native.
+      //
+      // Both arms of the chain this replaced looked for fields nothing here
+      // has: `CachedMedia` has no `sizeBytes`, and `cachedBytes` is an *event*
+      // payload field, not an entry one. So it always reached the `0`, and
+      // every op asserting on a size got a confident zero. Some passed anyway
+      // — `swr-stale-revalidate-304` compares two sizes for equality and
+      // `0 === 0` holds — which is why this survived so long.
+      sizeBytes: entrySizeBytes((result as { metadata?: JsEntryLike }).metadata),
       key: wireKey,
     };
   }
@@ -687,13 +693,22 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   async getStats(options: { cacheId: string }): Promise<CacheStats> {
     const cache = this.getCache(options.cacheId);
     const s = await cache.stats();
+    // Native reports one struct; the JS core splits it. `stats()` is the
+    // on-disk totals only — the in-flight queue counts live on `getMetrics()`,
+    // and `usagePercent` is not computed at all. Reading them off `stats()`
+    // (as this did) silently pinned all three to the `?? 0` tail, so a web
+    // caller polling for a busy queue waited forever on zeros.
+    const m = cache.getMetrics ? cache.getMetrics() : undefined;
+    const totalSizeBytes = s.totalSizeBytes ?? 0;
+    const maxSizeBytes = s.maxSizeBytes ?? 0;
     return {
-      totalSizeBytes: s.totalSizeBytes ?? 0,
-      maxSizeBytes: s.maxSizeBytes ?? 0,
+      totalSizeBytes,
+      maxSizeBytes,
       entryCount: s.entryCount ?? s.totalFiles ?? 0,
-      usagePercent: s.usagePercent ?? 0,
-      activeDownloads: s.activeDownloads ?? 0,
-      queuedDownloads: s.queuedDownloads ?? 0,
+      // Matches EvictionManager::usagePercent() — a 0-100 scale, not 0-1.
+      usagePercent: maxSizeBytes > 0 ? (totalSizeBytes / maxSizeBytes) * 100 : 0,
+      activeDownloads: m?.activeDownloads ?? 0,
+      queuedDownloads: m?.queuedDownloads ?? 0,
     };
   }
 
@@ -961,22 +976,41 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const listenerId = this.genId('listener');
 
     if (cache.on) {
-      const cancel = cache.on(options.eventType, (event: any) => {
-        this.notifyListeners('MediaCacheEvent', {
-          cacheId: options.cacheId,
-          type: options.eventType,
-          key: event.key ?? '',
-          sizeBytes: event.sizeBytes ?? event.size ?? 0,
-          percent: event.percent ?? 0,
-          // Propagate progress fields so the JS-side `Handle`'s
-          // throttler can byte-delta gate without round-tripping
-          // through native. Mirrors the iOS/Android Capacitor plugin
-          // event payloads (which now include the same fields).
-          bytesReceived: event.bytesReceived ?? 0,
-          totalBytes: event.totalBytes ?? 0,
+      let byType = this.sharedSubs.get(options.cacheId);
+      if (!byType) {
+        byType = new Map();
+        this.sharedSubs.set(options.cacheId, byType);
+      }
+
+      // Already broadcasting this type for this cache: take a reference and
+      // subscribe nothing. No race to lose — unlike the native plugins, this
+      // all happens on one thread.
+      const existing = byType.get(options.eventType);
+      if (existing) {
+        existing.refCount += 1;
+      } else {
+        const cancel = cache.on(options.eventType, (event: any) => {
+          this.notifyListeners('MediaCacheEvent', {
+            cacheId: options.cacheId,
+            type: options.eventType,
+            key: event.key ?? '',
+            sizeBytes: event.sizeBytes ?? event.size ?? 0,
+            percent: event.percent ?? 0,
+            // Propagate progress fields so the JS-side `Handle`'s
+            // throttler can byte-delta gate without round-tripping
+            // through native. Mirrors the iOS/Android Capacitor plugin
+            // event payloads (which now include the same fields).
+            bytesReceived: event.bytesReceived ?? 0,
+            totalBytes: event.totalBytes ?? 0,
+          });
         });
+        byType.set(options.eventType, { cancel, refCount: 1 });
+      }
+
+      this.listenerTypes.set(listenerId, {
+        cacheId: options.cacheId,
+        eventType: options.eventType,
       });
-      this.eventCancellers.set(listenerId, cancel);
       this.listenerCaches.set(listenerId, options.cacheId);
     }
 
@@ -987,10 +1021,29 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     listenerId: string;
   }): Promise<void> {
-    const cancel = this.eventCancellers.get(options.listenerId);
-    if (cancel) cancel();
-    this.eventCancellers.delete(options.listenerId);
-    this.listenerCaches.delete(options.listenerId);
+    this.releaseListener(options.listenerId);
+  }
+
+  /**
+   * Drop one reference to a shared subscription, cancelling the underlying
+   * `cache.on(...)` only once nothing else holds it.
+   */
+  private releaseListener(listenerId: string): void {
+    const owned = this.listenerTypes.get(listenerId);
+    this.listenerTypes.delete(listenerId);
+    this.listenerCaches.delete(listenerId);
+    if (!owned) return;
+
+    const byType = this.sharedSubs.get(owned.cacheId);
+    const sub = byType?.get(owned.eventType);
+    if (!sub) return;
+
+    sub.refCount -= 1;
+    if (sub.refCount > 0) return;
+
+    sub.cancel();
+    byType!.delete(owned.eventType);
+    if (byType!.size === 0) this.sharedSubs.delete(owned.cacheId);
   }
 
   /**
@@ -1146,19 +1199,22 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     key: string;
   }): Promise<{ ranges: ByteRange[] }> {
-    // Check active stream handles first — they have accurate ranges
+    // A live handle first: it is driving the fetches, so its view is the
+    // freshest. Only when it reports nothing do we fall back — a handle that
+    // has just been attached has no coverage yet, while the manifest may.
     for (const [, state] of this.players) {
       if (state.cacheKey === options.key && state.handle) {
         const ranges = await state.handle.getBufferedRanges();
         if (ranges && ranges.length > 0) return { ranges };
       }
     }
+    // The cache reads coverage off the range manifest, which is what answers
+    // for a key with no player attached — after `prefetchStream()`, or on a
+    // fresh page load. This used to be guarded by `if (cache.getBufferedRanges)`
+    // against a method the JS core did not have, so it always fell through to
+    // the empty array below and every prefetch op read "no ranges cached".
     const cache = this.getCache(options.cacheId);
-    if (cache.getBufferedRanges) {
-      const ranges = await cache.getBufferedRanges(options.key);
-      return { ranges: ranges ?? [] };
-    }
-    return { ranges: [] };
+    return { ranges: (await cache.getBufferedRanges(options.key)) ?? [] };
   }
 
   // ── Inline player API ────────────────────────────────────────────
@@ -1253,7 +1309,6 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // same way the cache instance is handled throughout this file). Older cores
     // that predate `createAdaptiveStream` simply skip the adaptive branch.
     const videoMod = (await import('media-cache/video')) as unknown as {
-      createAdaptiveStream?: (cfg: Record<string, unknown>) => AdaptivePlayerHandle;
       detectAdaptiveFormat?: (url: string) => 'hls' | 'dash' | null;
     };
     const adaptiveFormat =
@@ -1261,51 +1316,25 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       videoMod.detectAdaptiveFormat?.(options.url) ??
       undefined;
 
-    if (adaptiveFormat && videoMod.createAdaptiveStream) {
-      const emitPlayback = () => {
-        this.notifyListeners('videoPlaybackEvent', {
-          playerId,
-          currentTime: video.currentTime || 0,
-          duration: isFinite(video.duration) ? video.duration : 0,
-          isPlaying: !video.paused && !video.ended,
-          cacheKey,
-        });
-      };
-      const adaptiveHandle = videoMod.createAdaptiveStream({
-        cache: cacheInstance,
-        url: options.url,
-        // Pass only an EXPLICIT key so the member store keeps deriving the parent
-        // from the manifest URL by default (legacy); a custom key groups distinct
-        // manifest URLs under one composite entry.
-        cacheKey: explicitCacheKey,
-        format: adaptiveFormat,
-        strategy: mapStrategy(options.options?.strategy),
-        bitrate: options.options?.bitrate,
-        cacheOptions: options.options ?? {},
-      });
-      adaptiveHandle.on('timeupdate', emitPlayback);
-      adaptiveHandle.on('playing', emitPlayback);
-      adaptiveHandle.on('pause', emitPlayback);
-      adaptiveHandle.on('ended', emitPlayback);
-      adaptiveHandle.on('error', (evt: { error?: { message?: string } }) => {
-        this.notifyListeners('videoPlaybackEvent', {
-          playerId,
-          error: evt.error?.message ?? 'Unknown error',
-          cacheKey,
-        });
-      });
-
-      await adaptiveHandle.attach(video);
-
-      this.players.set(playerId, { video, handle: adaptiveHandle, cacheKey });
-
-      const adaptiveEl =
-        document.querySelector(`media-cache-player[cache-id="${options.cacheId}"]`) ??
-        document.querySelector('media-cache-player');
-      if (adaptiveEl) adaptiveEl.appendChild(video);
-
-      return { playerId, cacheKey };
-    }
+    // The format is still worth knowing, for one reason: the two lanes key
+    // their cache entries differently. An adaptive source is a *composite* —
+    // manifest plus renditions plus segments — and passing no key leaves the
+    // member store deriving the parent from the manifest URL, which is the
+    // established grouping. An explicit key overrides that to group several
+    // manifest URLs under one entry. Progressive video has no members, so it
+    // keys on the URL when the caller named nothing.
+    //
+    // What the format is NOT used for any more is choosing a player.
+    // `cache.stream()` does that itself, off exactly this sniff plus the
+    // explicit `format` option, and returns a `StreamHandle` either way. This
+    // method used to make the choice here and call `createAdaptiveStream()`
+    // directly, which cost the adaptive lane three things: whatever only
+    // `stream()` does with the option bundle (`prefetchSeconds` warming,
+    // config-aware key resolution), any way to pass the player library through
+    // — so HLS and DASH could not play on web at all — and a `cacheProgress`
+    // subscription, so adaptive playback reported no cache progress whatsoever
+    // while the native players reported it fine.
+    const streamCacheKey = adaptiveFormat ? explicitCacheKey : cacheKey;
 
     // Spread the full streaming option bundle (ttl/tags/headers/priority/
     // retry/pinned/strategy/downloadMode/prefetchBytes/prefetchSeconds/
@@ -1313,10 +1342,16 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // entry is a first-class cache entry; the explicit fields below take
     // precedence. The web core's `stream()` honours the full surface with the
     // same field names/units.
+    const adaptiveLibs = getAdaptiveLibs();
     const handle = cacheInstance.stream(options.url, {
       ...(options.options ?? {}),
-      cacheKey,
+      cacheKey: streamCacheKey,
       mimeType: options.mimeType,
+      ...(adaptiveFormat ? { format: adaptiveFormat } : {}),
+      // Ignored on the progressive path, so they cost nothing when the source
+      // turns out not to be a manifest.
+      ...(adaptiveLibs.hls ? { hlsLib: adaptiveLibs.hls } : {}),
+      ...(adaptiveLibs.dash ? { dashLib: adaptiveLibs.dash } : {}),
     });
 
     // Bridge stream-handle events → Capacitor event bus.
@@ -1773,15 +1808,36 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }
 
   private cleanupListenersForCache(cacheId: string): void {
-    for (const [lid, cid] of this.listenerCaches.entries()) {
-      if (cid === cacheId) {
-        const cancel = this.eventCancellers.get(lid);
-        if (cancel) cancel();
-        this.eventCancellers.delete(lid);
-        this.listenerCaches.delete(lid);
-      }
+    // Snapshot first: `releaseListener` mutates the map being walked.
+    const owned = [...this.listenerCaches.entries()]
+      .filter(([, cid]) => cid === cacheId)
+      .map(([lid]) => lid);
+    for (const lid of owned) this.releaseListener(lid);
+    // Belt and braces for a cache being torn down: anything still subscribed
+    // here is a reference nobody returned, and the cache is going away.
+    const byType = this.sharedSubs.get(cacheId);
+    if (byType) {
+      for (const sub of byType.values()) sub.cancel();
+      this.sharedSubs.delete(cacheId);
     }
   }
+}
+
+/** The fields this shim reads off a JS-core `CacheEntry`. */
+interface JsEntryLike {
+  bytesReceived?: number | null;
+  size?: number | null;
+}
+
+/**
+ * Bytes actually cached for an entry, as the native `sizeBytes` reports it.
+ *
+ * `bytesReceived` is the progress counter, so it is the right answer whenever
+ * one was kept. An entry stored in a single write never counted progress and
+ * carries only `size`. Anything else is genuinely nothing cached.
+ */
+function entrySizeBytes(e: JsEntryLike | undefined | null): number {
+  return e?.bytesReceived ?? e?.size ?? 0;
 }
 
 function serializeJsEntry(e: any): CacheEntry {
@@ -1789,7 +1845,10 @@ function serializeJsEntry(e: any): CacheEntry {
     key: e.key ?? '',
     url: e.url ?? '',
     totalSize: e.totalBytes ?? e.size ?? 0,
-    cachedBytes: e.bytesReceived ?? e.cachedBytes ?? 0,
+    // Same fallback as `entrySizeBytes` — an entry written in one piece has a
+    // `size` and no progress counter, and reporting 0 for it makes a fully
+    // cached entry look empty.
+    cachedBytes: entrySizeBytes(e),
     complete: e.complete ?? false,
     createdAt: e.createdAt ?? 0,
     lastAccessedAt: e.lastAccessedAt ?? 0,

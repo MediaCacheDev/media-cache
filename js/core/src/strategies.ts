@@ -435,15 +435,38 @@ async function staleWhileRevalidate(
         ctx.metadata.set(key, entry);
         emitHit(ctx, key, url, data.byteLength, cacheLatency);
 
-        const revalidationPromise = fetchAndStore(url, key, options, ctx).catch((err) => {
-          // Recovered, but not invisible: the caller got stale-but-valid bytes while
-          // the refresh behind them failed, and only a log can say so.
-          ctx.log.warn("revalidate.failed", {
-            cacheKey: key,
-            error: err instanceof Error ? err : new Error(String(err)),
+        const revalidationPromise = fetchAndStore(url, key, options, ctx)
+          .then((fresh) => {
+            // The C++ core emits EntryRevalidated from its SWR background path
+            // for both outcomes — the 304 and the 200 that replaced the bytes
+            // (strategy_engine.cpp). Here only the 304 announced itself, from
+            // inside `fetchAndStore`, which is backwards: the 304 is the case
+            // where nothing a consumer can see changed, and the 200 is the one
+            // that swapped the bytes under them. Anything reacting to this
+            // event — `watchMedia`, and the reactive `src` it drives — sat
+            // still through exactly the update it exists to catch.
+            //
+            // Emitted here rather than in `fetchAndStore` because that is also
+            // the plain first-download path, where nothing was revalidated.
+            if (fresh.status !== "revalidated") {
+              ctx.emitter.emit({
+                type: "entryRevalidated",
+                timestamp: Date.now(),
+                key,
+                url,
+              });
+            }
+            return fresh;
+          })
+          .catch((err) => {
+            // Recovered, but not invisible: the caller got stale-but-valid bytes while
+            // the refresh behind them failed, and only a log can say so.
+            ctx.log.warn("revalidate.failed", {
+              cacheKey: key,
+              error: err instanceof Error ? err : new Error(String(err)),
+            });
+            return null;
           });
-          return null;
-        });
 
         const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
         return {
