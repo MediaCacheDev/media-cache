@@ -2,6 +2,7 @@
 #include <functional>
 #include <cstdint>
 #include <mediacache/cache_key.h>
+#include <mediacache/retry_policy_json.h>
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <algorithm>
@@ -34,51 +35,19 @@ bool isKnownIncomplete(const CacheEntry& entry, int64_t cachedBytes) {
 
 namespace {
 
-static const char* backoffToString(BackoffStrategy b) {
-    switch (b) {
-        case BackoffStrategy::Fixed: return "fixed";
-        case BackoffStrategy::Linear: return "linear";
-        case BackoffStrategy::Exponential: return "exponential";
-    }
-    return "exponential";
-}
-
 static BackoffStrategy backoffFromString(const std::string& s) {
     if (s == "fixed") return BackoffStrategy::Fixed;
     if (s == "linear") return BackoffStrategy::Linear;
     return BackoffStrategy::Exponential;
 }
 
+// The one serializer, in retry_policy_json.cpp — this used to be a third
+// copy of it. Parsed back into a subobject because the shared function keeps
+// nlohmann out of the public header that external plugins include; index
+// persistence is debounced write-back, and only entries carrying an explicit
+// policy reach here at all.
 static nlohmann::json retryToJson(const RetryPolicy& r) {
-    nlohmann::json psc = nlohmann::json::object();
-    for (const auto& [code, sp] : r.http.perStatusCode) {
-        psc[std::to_string(code)] = {
-            {"retry", sp.retry},
-            {"backoffMs", sp.backoffMs},
-            {"maxRetries", sp.maxRetries},
-        };
-    }
-    return {
-        {"http", {
-            {"enabled", r.http.enabled},
-            {"maxRetries", r.http.maxRetries},
-            {"backoff", backoffToString(r.http.backoff)},
-            {"backoffDelayMs", r.http.backoffDelayMs},
-            {"maxBackoffDelayMs", r.http.maxBackoffDelayMs},
-            {"backoffJitter", r.http.backoffJitter},
-            {"perStatusCode", psc},
-        }},
-        {"transport", {
-            {"enabled", r.transport.enabled},
-            {"maxRetries", r.transport.maxRetries},
-            {"waitForReconnect", r.transport.waitForReconnect},
-            {"reconnectWaitMs", r.transport.reconnectWaitMs},
-            {"backoff", backoffToString(r.transport.backoff)},
-            {"backoffDelayMs", r.transport.backoffDelayMs},
-            {"maxBackoffDelayMs", r.transport.maxBackoffDelayMs},
-            {"backoffJitter", r.transport.backoffJitter},
-        }},
-    };
+    return nlohmann::json::parse(retryPolicyToJsonString(r));
 }
 
 static RetryPolicy retryFromJson(const nlohmann::json& j) {

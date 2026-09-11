@@ -844,9 +844,16 @@ export function TestRunnerScreen() {
       fn: async () => {
         const r = await backend.get(TEST_URL_PNG);
         const { width, height } = await imageSize(r.src);
+        // The scheme is the platform's, not the library's: file-backed storage
+        // hands back `file://`, the web hands back a `blob:` URL for the same
+        // reason (`docs/node-src-contract.md`). Asserting `file://` outright is
+        // what kept this op off web even after the awaited `src` started
+        // resolving correctly there. What both platforms owe the caller is a
+        // src an Image can actually load, which the dimensions below check.
+        const scheme = Platform.OS === 'web' ? 'blob:' : 'file://';
         return {
-          ok: r.src.startsWith('file://') && width === 8 && height === 8,
-          data: { src: r.src, width, height },
+          ok: r.src.startsWith(scheme) && width === 8 && height === 8,
+          data: { src: r.src, width, height, expectedScheme: scheme },
         };
       },
     },

@@ -361,15 +361,33 @@ const PORTABLE_OPS: ReadonlyArray<{
   },
   {
     group: 'signed URLs',
-    ids: ['signed-url-resolve', 'signed-url-cache-hit'],
+    ids: [
+      'signed-url-resolve',
+      'signed-url-cache-hit',
+    ],
   },
   {
     group: 'put',
-    ids: ['put-with-url', 'put-missing-cache-key-rejects', 'put-then-get-cache-only'],
+    ids: [
+      'put-with-url',
+      'put-missing-cache-key-rejects',
+      'put-then-get-cache-only',
+      // These two assert on `entry.requestDefaults`, which the JS core has
+      // persisted all along — flat on the entry rather than under that key.
+      // The RN backend's own hand-written entry mapping was dropping it (and
+      // five other declared fields); it uses the core's shared mapper now.
+      'put-without-url',
+      'put-persists-defaults',
+    ],
   },
   {
     group: 'images',
-    ids: ['image-src-loads-with-version-fragment'],
+    ids: [
+      'image-src-loads-with-version-fragment',
+      // Excluded while `await cache.get()` resolved a cache key instead of a
+      // blob URL on web (§3). That is fixed, so this should load now.
+      'image-src-loads',
+    ],
   },
   {
     group: 'video prefetch and sessions',
@@ -445,15 +463,12 @@ const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
   ],
   // The rest are open gaps, not platform limits. See
   // docs/rn-web-e2e-findings.md for the diagnosis of each.
-  ['image-src-loads', 'awaited CachedMedia.src is the cache key on web (§3)'],
-  [
-    'put-without-url',
-    'JS core never persists put() options; requestDefaults is native-only (§9)',
-  ],
-  [
-    'put-persists-defaults',
-    'JS core never persists put() options; requestDefaults is native-only (§9)',
-  ],
+  //
+  // Re-tried after the entry-mapping fix because Capacitor web passes its
+  // equivalent op against the same core, and it still fails here. So the
+  // difference is not the facade — §9's reading stands, and it wants the
+  // request/response pair traced in the browser rather than a relaxed
+  // assertion.
   ['signed-url-403-retry', '403 re-resolve semantics differ from native (§9)'],
   [
     'cookie-session-shared',

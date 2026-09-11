@@ -538,10 +538,21 @@ export interface RequestDefaults {
   includeQueryString?: boolean;
   credentials?: 'include' | 'omit' | 'same-origin';
   naming?: 'original' | 'uuid' | 'custom';
+  /**
+   * Content version stamp; omitted = unset. Every other binding has surfaced
+   * this — including RN's own Android module, which has always put it on the
+   * wire — and only this type left it out.
+   */
+  version?: string;
   headers?: Record<string, string>;
   retry?: RetryConfig;
-  /** True iff the entry stores a non-empty refetch URL. */
-  refetchable?: boolean;
+  /**
+   * True iff the entry stores a non-empty refetch URL.
+   *
+   * Not optional: every backend sends it, and Swift, Kotlin, Dart and the
+   * Capacitor facade all declare it required. This was the one that didn't.
+   */
+  refetchable: boolean;
 }
 
 export interface CacheEntry {
@@ -560,6 +571,15 @@ export interface CacheEntry {
   /** What eviction reclaims for this video — set on parent entries only. */
   videoEvictionMode?: VideoShape;
   filename?: string;
+  /**
+   * Tags this entry carries, as set by `put()` / `get()` and matched by
+   * `invalidateByTag()`.
+   *
+   * A property of the entry rather than a request default: an item carries
+   * tags regardless of what request shape created it. Empty array when
+   * untagged.
+   */
+  tags?: string[];
   /** Persisted request defaults populated by `put()`/`get()`. */
   requestDefaults?: RequestDefaults;
 }

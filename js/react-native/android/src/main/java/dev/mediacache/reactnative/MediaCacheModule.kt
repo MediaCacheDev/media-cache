@@ -5,6 +5,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.ReadableType
 import com.facebook.react.modules.core.DeviceEventManagerModule
@@ -1599,6 +1600,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         obj.putInt("cachedChunkCount", entry.cachedChunkCount)
         entry.videoEvictionMode?.let { obj.putString("videoEvictionMode", it.wireValue) }
         entry.filename?.let { obj.putString("filename", it) }
+        // Top-level rather than in the envelope below: an item carries tags
+        // regardless of what request shape created it, which is how both cores
+        // store them and how the Kotlin facade already exposes them.
+        obj.putArray(
+            "tags",
+            Arguments.createArray().apply { entry.tags.forEach { pushString(it) } },
+        )
         // Surface persisted request defaults so JS callers can introspect
         // `entry.requestDefaults.{strategy, priority, headers, ...}` —
         // mirrors the Swift / Kotlin / web `RequestDefaults` shape.
@@ -1616,9 +1624,55 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             for ((k, v) in hMap) w.putString(k, v)
             rdMap.putMap("headers", w)
         }
+        // Sent as an object, not the JSON string the SDK keeps it as, so JS
+        // receives the same `RetryConfig` shape it passes in and can hand it
+        // straight back to a later `get()` / `put()`.
+        rd.retry?.toJsonString()?.let { js ->
+            runCatching { jsonToWritableMap(org.json.JSONObject(js)) }
+                .getOrNull()
+                ?.let { rdMap.putMap("retry", it) }
+        }
         rdMap.putBoolean("refetchable", rd.refetchable)
         obj.putMap("requestDefaults", rdMap)
         return obj
+    }
+
+    /**
+     * `org.json` → bridge map, recursively. The retry policy is the only
+     * nested object on the entry wire, and the bridge cannot carry a
+     * `JSONObject` directly.
+     */
+    private fun jsonToWritableMap(obj: org.json.JSONObject): WritableMap {
+        val out = Arguments.createMap()
+        obj.keys().forEach { k ->
+            when (val v = obj.opt(k)) {
+                is org.json.JSONObject -> out.putMap(k, jsonToWritableMap(v))
+                is org.json.JSONArray -> out.putArray(k, jsonToWritableArray(v))
+                is Boolean -> out.putBoolean(k, v)
+                is Int -> out.putInt(k, v)
+                is Long -> out.putDouble(k, v.toDouble())
+                is Number -> out.putDouble(k, v.toDouble())
+                is String -> out.putString(k, v)
+                else -> out.putNull(k)
+            }
+        }
+        return out
+    }
+
+    private fun jsonToWritableArray(arr: org.json.JSONArray): WritableArray {
+        val out = Arguments.createArray()
+        for (i in 0 until arr.length()) {
+            when (val v = arr.opt(i)) {
+                is org.json.JSONObject -> out.pushMap(jsonToWritableMap(v))
+                is org.json.JSONArray -> out.pushArray(jsonToWritableArray(v))
+                is Boolean -> out.pushBoolean(v)
+                is Int -> out.pushInt(v)
+                is Number -> out.pushDouble(v.toDouble())
+                is String -> out.pushString(v)
+                else -> out.pushNull()
+            }
+        }
+        return out
     }
 
     private fun strategyToString(s: CacheStrategy): String = when (s) {

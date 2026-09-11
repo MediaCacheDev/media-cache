@@ -213,8 +213,25 @@ static NSDictionary* requestDefaultsDict(const mediacache::CacheEntry& e) {
         }
         rd[@"headers"] = [headers copy];
     }
+    // Sent as an object, not the JSON string the C ABI keeps it as, so JS
+    // receives the same `RetryConfig` shape it passes in. Uses the one shared
+    // serializer in retry_policy_json.cpp.
+    if (e.retry.has_value()) {
+        std::string js = mediacache::retryPolicyToJsonString(*e.retry);
+        NSData *data = [NSData dataWithBytes:js.data() length:js.size()];
+        id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if ([parsed isKindOfClass:[NSDictionary class]]) rd[@"retry"] = parsed;
+    }
     rd[@"refetchable"] = @(!e.url.empty());
     return [rd copy];
+}
+
+// Tags live on the entry, not in the requestDefaults envelope: an item carries
+// them regardless of what request shape created it.
+static NSArray<NSString *>* tagsArray(const mediacache::CacheEntry& e) {
+    NSMutableArray<NSString *> *tags = [NSMutableArray arrayWithCapacity:e.tags.size()];
+    for (const auto& t : e.tags) [tags addObject:[NSString stringWithUTF8String:t.c_str()]];
+    return [tags copy];
 }
 
 static NSDictionary* entryToDict(const mediacache::CacheEntry& e) {
@@ -234,6 +251,7 @@ static NSDictionary* entryToDict(const mediacache::CacheEntry& e) {
         dict[@"videoEvictionMode"] = [NSString stringWithUTF8String:e.evictionGranularity.c_str()];
     }
     if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
+    dict[@"tags"] = tagsArray(e);
     dict[@"requestDefaults"] = requestDefaultsDict(e);
     return [dict copy];
 }
@@ -268,6 +286,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         dict[@"cachedChunkCount"] = @(0);
     }
     if (!e.filename.empty()) dict[@"filename"] = [NSString stringWithUTF8String:e.filename.c_str()];
+    dict[@"tags"] = tagsArray(e);
     dict[@"requestDefaults"] = requestDefaultsDict(e);
     return [dict copy];
 }

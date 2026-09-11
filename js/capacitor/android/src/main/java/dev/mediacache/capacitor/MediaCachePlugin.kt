@@ -2191,6 +2191,10 @@ class MediaCachePlugin : Plugin() {
         obj.put("cachedChunkCount", e.cachedChunkCount)
         e.videoEvictionMode?.let { obj.put("videoEvictionMode", it.wireValue) }
         if (e.filename != null) obj.put("filename", e.filename)
+        // Top-level rather than in the envelope below: an item carries tags
+        // regardless of what request shape created it, which is how both cores
+        // store them and how the Kotlin facade already exposes them.
+        obj.put("tags", JSArray().apply { e.tags.forEach { put(it) } })
         // ── requestDefaults envelope ──────────────────────────────────
         // Mirrors the wire shape emitted by the React Native bridge
         // (`MediaCacheModule.kt` → `entryToMap`) and the Flutter plugin.
@@ -2210,6 +2214,9 @@ class MediaCachePlugin : Plugin() {
             for ((k, v) in headers) h.put(k, v)
             rd.put("headers", h)
         }
+        // Re-serialised to the same JSON shape `retry` takes on the way in, so
+        // a consumer can hand it straight back to `get()` / `put()`.
+        rdSrc.retry?.toJsonString()?.let { rd.put("retry", JSObject(it)) }
         rd.put("refetchable", rdSrc.refetchable)
         obj.put("requestDefaults", rd)
         return obj

@@ -17,6 +17,7 @@
 # React Native packaging:
 #   make gen-rn-shared             # copy what both RN packages need
 #   make check-rn-shared           # fail if a generated copy drifted
+#   make check-entry-parity        # fail if a facade drops an entry field
 #   make verify-rn-standalone      # typecheck the binding from an app without media-cache
 #   make check-entry-graphs        # assert media-cache/react-native/hooks stays engine-free
 #   make gen-rn-oldarch-spec       # regenerate the old-arch Android base class
@@ -193,7 +194,8 @@ QUIET := scripts/quiet-build.sh
         start-test-server stop-test-server start-metro stop-metro fixtures \
         sync-cpp verify-tester-plugins fetch-sqlite \
         gen-log-vocabulary check-log-vocabulary check-log-sinks \
-        gen-rn-shared check-rn-shared verify-rn-standalone check-entry-graphs \
+        gen-rn-shared check-rn-shared check-entry-parity \
+        verify-rn-standalone check-entry-graphs \
         gen-rn-oldarch-spec check-rn-oldarch-spec \
         gen-subpath-stubs check-subpath-stubs \
         gen-api gen-api-list check-api docs \
@@ -609,6 +611,9 @@ gen-rn-shared:
 
 check-rn-shared:
 	@node scripts/gen-rn-shared.mjs --check
+
+check-entry-parity:
+	@node scripts/check-entry-field-parity.mjs
 
 # New arch gets its abstract base from codegen; old arch gets nothing, so the
 # same surface is generated from the same TurboModule spec. Hand-mirroring it

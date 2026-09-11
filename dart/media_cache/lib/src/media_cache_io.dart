@@ -1468,8 +1468,27 @@ class MediaCache {
             ? null
             : VideoShape.fromWire(e.videoEvictionMode.toDartString()),
         filename: e.filename == nullptr ? null : e.filename.toDartString(),
+        tags: _tagsFromStruct(e),
         requestDefaults: _requestDefaultsFromStruct(e),
       );
+
+  /// Decode the entry's tags from `mc_entry_t.tags_json`, which the C ABI has
+  /// populated for every platform all along. Same tolerance as the headers
+  /// decode below: a tag list that no longer parses costs the caller its tags,
+  /// not the entry.
+  List<String> _tagsFromStruct(McEntry e) {
+    if (e.tagsJson == nullptr) return const [];
+    try {
+      final raw = jsonDecode(e.tagsJson.toDartString());
+      if (raw is List) return raw.whereType<String>().toList(growable: false);
+    } catch (err) {
+      _log.debug(LogEvents.storageCorrupt, () => {
+            LogFields.field: 'tags',
+            LogFields.error: err,
+          });
+    }
+    return const [];
+  }
 
   /// Build a [RequestDefaults] from the persisted-defaults tail of the
   /// `mc_entry_t` struct returned by the FFI binding. Defensive about
@@ -1516,8 +1535,25 @@ class MediaCache {
       naming: e.naming == nullptr ? null : e.naming.toDartString(),
       version: e.version == nullptr ? null : e.version.toDartString(),
       headers: headers,
+      retry: _retryFromJsonPtr(e.retryConfigJson),
       refetchable: e.refetchable != 0,
     );
+  }
+
+  /// Decode `mc_entry_t.retry_config_json`. Declared on [RequestDefaults] all
+  /// along and never filled, because there was no decoder to fill it with.
+  RetryConfig? _retryFromJsonPtr(Pointer<Utf8> ptr) {
+    if (ptr == nullptr) return null;
+    try {
+      final raw = jsonDecode(ptr.toDartString());
+      if (raw is Map) return RetryConfig.fromJson(Map<String, dynamic>.from(raw));
+    } catch (err) {
+      _log.debug(LogEvents.storageCorrupt, () => {
+            LogFields.field: 'retry',
+            LogFields.error: err,
+          });
+    }
+    return null;
   }
 
   Future<CacheEntry?> getEntry(String key) async {

@@ -163,8 +163,13 @@ data class RetryConfig(
     /**
      * Serialises this config to the JSON shape expected by the native layer.
      * Returns `null` when every field is `null` (= "inherit everything").
+     *
+     * Public because [fromJsonString] is, and because the plugins built on
+     * this SDK — the Capacitor and React Native bridges, in their own Gradle
+     * modules — have to put a policy read back off an entry onto their wire.
+     * Only the parse half was reachable before, so they could not.
      */
-    internal fun toJsonString(): String? {
+    fun toJsonString(): String? {
         val obj = JSONObject()
         transport?.let { t ->
             val lane = JSONObject()
@@ -1299,6 +1304,14 @@ data class RequestDefaults(
     /** Content version stamp (web `version`); null = unset. */
     val version: String? = null,
     val headers: Map<String, String>? = null,
+    /**
+     * Persisted retry policy; null = unset (falls through to cache config).
+     *
+     * The native index has stored this all along and the C ABI hands it to
+     * every platform as `retry_config_json`. Swift was the only binding that
+     * surfaced it; Dart declared the field and never filled it.
+     */
+    val retry: RetryConfig? = null,
     /** True iff the entry stores a non-empty refetch URL. */
     val refetchable: Boolean = false,
 )
@@ -2961,75 +2974,83 @@ class MediaCache private constructor(nativePtr: Long) {
         )
     }
 
-    private fun parseCacheEntry(obj: JSONObject): CacheEntry {
-        val tagsArr = obj.optJSONArray("tags")
-        val tags = if (tagsArr != null) {
-            (0 until tagsArr.length()).map { tagsArr.getString(it) }
-        } else {
-            emptyList()
-        }
-        return CacheEntry(
-            key = obj.optString("key", ""),
-            url = obj.optString("url", ""),
-            totalSize = obj.optLong("totalSize", -1),
-            cachedBytes = obj.optLong("cachedBytes", 0),
-            cachedPercent = obj.optDouble("cachedPercent", 0.0),
-            complete = obj.optBoolean("complete", false),
-            createdAt = obj.optLong("createdAt", 0),
-            lastAccessedAt = obj.optLong("lastAccessedAt", 0),
-            expiresAt = obj.optLong("expiresAt", 0),
-            tags = tags,
-            pinned = obj.optBoolean("pinned", false),
-            chunkIndex = obj.optLong("chunkIndex", -1),
-            chunkCount = obj.optInt("chunkCount", 0),
-            cachedChunkCount = obj.optInt("cachedChunkCount", 0),
-            videoEvictionMode = VideoShape.fromWire(obj.optString("videoEvictionMode", "")),
-            filename = obj.optString("filename", "").let { if (it.isEmpty()) null else it },
-            requestDefaults = parseRequestDefaults(obj)
-        )
-    }
-
-    private fun parseRequestDefaults(obj: JSONObject): RequestDefaults {
-        val strategy: CacheStrategy? = if (obj.has("strategy") && !obj.isNull("strategy")) {
-            val v = obj.optInt("strategy", -1)
-            CacheStrategy.entries.firstOrNull { it.value == v }
-        } else null
-        val priority: DownloadPriority? = if (obj.has("priority") && !obj.isNull("priority")) {
-            val v = obj.optInt("priority", -1)
-            DownloadPriority.entries.firstOrNull { it.value == v }
-        } else null
-        val ignoreServerHeaders: Boolean? =
-            if (obj.has("ignoreServerHeaders") && !obj.isNull("ignoreServerHeaders"))
-                obj.optBoolean("ignoreServerHeaders") else null
-        val includeQueryString: Boolean? =
-            if (obj.has("includeQueryString") && !obj.isNull("includeQueryString"))
-                obj.optBoolean("includeQueryString") else null
-        val credentials = obj.optString("credentials", "").let { if (it.isEmpty()) null else it }
-        val naming = obj.optString("naming", "").let { if (it.isEmpty()) null else it }
-        val version = obj.optString("version", "").let { if (it.isEmpty()) null else it }
-        val headers: Map<String, String>? = obj.optJSONObject("requestHeaders")?.let { hObj ->
-            val out = mutableMapOf<String, String>()
-            val keys = hObj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                out[k] = hObj.optString(k, "")
-            }
-            out.takeIf { it.isNotEmpty() }
-        }
-        return RequestDefaults(
-            strategy = strategy,
-            priority = priority,
-            ignoreServerHeaders = ignoreServerHeaders,
-            includeQueryString = includeQueryString,
-            credentials = credentials,
-            naming = naming,
-            version = version,
-            headers = headers,
-            refetchable = obj.optBoolean("refetchable", false),
-        )
-    }
-
     companion object {
+        // Pure JSON → data, so they live here rather than on the instance:
+        // the unit tests kept a hand-copied mirror of both because they could
+        // not reach the originals, and the mirror had already drifted (it
+        // never learned about `version`). Now they test the real thing.
+        internal fun parseCacheEntry(obj: JSONObject): CacheEntry {
+            val tagsArr = obj.optJSONArray("tags")
+            val tags = if (tagsArr != null) {
+                (0 until tagsArr.length()).map { tagsArr.getString(it) }
+            } else {
+                emptyList()
+            }
+            return CacheEntry(
+                key = obj.optString("key", ""),
+                url = obj.optString("url", ""),
+                totalSize = obj.optLong("totalSize", -1),
+                cachedBytes = obj.optLong("cachedBytes", 0),
+                cachedPercent = obj.optDouble("cachedPercent", 0.0),
+                complete = obj.optBoolean("complete", false),
+                createdAt = obj.optLong("createdAt", 0),
+                lastAccessedAt = obj.optLong("lastAccessedAt", 0),
+                expiresAt = obj.optLong("expiresAt", 0),
+                tags = tags,
+                pinned = obj.optBoolean("pinned", false),
+                chunkIndex = obj.optLong("chunkIndex", -1),
+                chunkCount = obj.optInt("chunkCount", 0),
+                cachedChunkCount = obj.optInt("cachedChunkCount", 0),
+                videoEvictionMode = VideoShape.fromWire(obj.optString("videoEvictionMode", "")),
+                filename = obj.optString("filename", "").let { if (it.isEmpty()) null else it },
+                requestDefaults = parseRequestDefaults(obj)
+            )
+        }
+
+        internal fun parseRequestDefaults(obj: JSONObject): RequestDefaults {
+            val strategy: CacheStrategy? = if (obj.has("strategy") && !obj.isNull("strategy")) {
+                val v = obj.optInt("strategy", -1)
+                CacheStrategy.entries.firstOrNull { it.value == v }
+            } else null
+            val priority: DownloadPriority? = if (obj.has("priority") && !obj.isNull("priority")) {
+                val v = obj.optInt("priority", -1)
+                DownloadPriority.entries.firstOrNull { it.value == v }
+            } else null
+            val ignoreServerHeaders: Boolean? =
+                if (obj.has("ignoreServerHeaders") && !obj.isNull("ignoreServerHeaders"))
+                    obj.optBoolean("ignoreServerHeaders") else null
+            val includeQueryString: Boolean? =
+                if (obj.has("includeQueryString") && !obj.isNull("includeQueryString"))
+                    obj.optBoolean("includeQueryString") else null
+            val credentials = obj.optString("credentials", "").let { if (it.isEmpty()) null else it }
+            val naming = obj.optString("naming", "").let { if (it.isEmpty()) null else it }
+            val version = obj.optString("version", "").let { if (it.isEmpty()) null else it }
+            val headers: Map<String, String>? = obj.optJSONObject("requestHeaders")?.let { hObj ->
+                val out = mutableMapOf<String, String>()
+                val keys = hObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    out[k] = hObj.optString(k, "")
+                }
+                out.takeIf { it.isNotEmpty() }
+            }
+            val retry = obj.optJSONObject("retry")?.let {
+                RetryConfig.fromJsonString(it.toString())
+            }
+            return RequestDefaults(
+                strategy = strategy,
+                priority = priority,
+                ignoreServerHeaders = ignoreServerHeaders,
+                includeQueryString = includeQueryString,
+                credentials = credentials,
+                naming = naming,
+                version = version,
+                headers = headers,
+                retry = retry,
+                refetchable = obj.optBoolean("refetchable", false),
+            )
+        }
+
         private val pendingData = java.util.concurrent.ConcurrentHashMap<Long, InitData>()
 
         /**

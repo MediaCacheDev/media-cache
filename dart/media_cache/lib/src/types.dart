@@ -56,6 +56,16 @@ enum RetryBackoff {
   const RetryBackoff(this.jsonValue);
 }
 
+/// `null` for an absent or unrecognised curve, so a policy written by a newer
+/// core still decodes its other fields.
+RetryBackoff? _backoffFromJson(Object? raw) {
+  if (raw is! String) return null;
+  for (final b in RetryBackoff.values) {
+    if (b.jsonValue == raw) return b;
+  }
+  return null;
+}
+
 /// Per-HTTP-status-code retry override (HTTP lane only). Used via
 /// [HttpRetryConfig.perStatusCode].
 ///
@@ -97,6 +107,13 @@ class StatusCodeRetryConfig {
     if (maxRetries != null) m['maxRetries'] = maxRetries;
     return m;
   }
+
+  factory StatusCodeRetryConfig.fromJson(Map<String, dynamic> m) =>
+      StatusCodeRetryConfig(
+        retry: m['retry'] as bool?,
+        backoffMs: (m['backoffMs'] as num?)?.toInt(),
+        maxRetries: (m['maxRetries'] as num?)?.toInt(),
+      );
 }
 
 /// HTTP-lane retry policy — retries for requests that **completed** but
@@ -153,6 +170,31 @@ class HttpRetryConfig {
       );
     }
     return m;
+  }
+
+  factory HttpRetryConfig.fromJson(Map<String, dynamic> m) {
+    Map<int, StatusCodeRetryConfig>? perStatus;
+    final raw = m['perStatusCode'];
+    if (raw is Map) {
+      final parsed = <int, StatusCodeRetryConfig>{};
+      raw.forEach((k, v) {
+        final code = int.tryParse('$k');
+        if (code != null && v is Map) {
+          parsed[code] =
+              StatusCodeRetryConfig.fromJson(Map<String, dynamic>.from(v));
+        }
+      });
+      if (parsed.isNotEmpty) perStatus = parsed;
+    }
+    return HttpRetryConfig(
+      enabled: m['enabled'] as bool?,
+      maxRetries: (m['maxRetries'] as num?)?.toInt(),
+      backoff: _backoffFromJson(m['backoff']),
+      backoffDelayMs: (m['backoffDelayMs'] as num?)?.toInt(),
+      maxBackoffDelayMs: (m['maxBackoffDelayMs'] as num?)?.toInt(),
+      backoffJitter: (m['backoffJitter'] as num?)?.toDouble(),
+      perStatusCode: perStatus,
+    );
   }
 }
 
@@ -215,6 +257,18 @@ class TransportRetryConfig {
     if (backoffJitter != null) m['backoffJitter'] = backoffJitter;
     return m;
   }
+
+  factory TransportRetryConfig.fromJson(Map<String, dynamic> m) =>
+      TransportRetryConfig(
+        enabled: m['enabled'] as bool?,
+        maxRetries: (m['maxRetries'] as num?)?.toInt(),
+        waitForReconnect: m['waitForReconnect'] as bool?,
+        reconnectWaitMs: (m['reconnectWaitMs'] as num?)?.toInt(),
+        backoff: _backoffFromJson(m['backoff']),
+        backoffDelayMs: (m['backoffDelayMs'] as num?)?.toInt(),
+        maxBackoffDelayMs: (m['maxBackoffDelayMs'] as num?)?.toInt(),
+        backoffJitter: (m['backoffJitter'] as num?)?.toDouble(),
+      );
 }
 
 /// Two-lane retry policy.
@@ -243,6 +297,24 @@ class RetryConfig {
     final h = http?.toJson();
     if (h != null && h.isNotEmpty) m['http'] = h;
     return m;
+  }
+
+  /// Inverse of [toJson], for a policy read back off a [CacheEntry].
+  ///
+  /// The native index has persisted this all along and the C ABI hands it to
+  /// every platform as `retry_config_json`; there was no way to decode it, so
+  /// `RequestDefaults.retry` was declared and always null.
+  factory RetryConfig.fromJson(Map<String, dynamic> m) {
+    final t = m['transport'];
+    final h = m['http'];
+    return RetryConfig(
+      transport: t is Map
+          ? TransportRetryConfig.fromJson(Map<String, dynamic>.from(t))
+          : null,
+      http: h is Map
+          ? HttpRetryConfig.fromJson(Map<String, dynamic>.from(h))
+          : null,
+    );
   }
 }
 
@@ -1258,6 +1330,9 @@ class RequestDefaults {
       naming: m['naming'] as String?,
       version: m['version'] as String?,
       headers: headers,
+      retry: m['retry'] is Map
+          ? RetryConfig.fromJson(Map<String, dynamic>.from(m['retry'] as Map))
+          : null,
       refetchable: m['refetchable'] as bool? ?? false,
     );
   }
@@ -1527,6 +1602,15 @@ class CacheEntry {
   final VideoShape? videoEvictionMode;
   final String? filename;
 
+  /// Tags on this entry, as set by `put()` / `get()` and matched by
+  /// `invalidateByTag()`. Empty when untagged.
+  ///
+  /// A property of the entry rather than a request default: an item carries
+  /// tags regardless of what request shape created it. The native index and
+  /// the C ABI (`tags_json`) have both carried this all along; only this class
+  /// left it out.
+  final List<String> tags;
+
   /// Persisted request defaults populated by `put()` / `get()` and replayed
   /// on later refetches via the 3-tier resolver. Mirrors the cross-platform
   /// `RequestDefaults` shape. Defaults to an empty bucket so existing code
@@ -1548,6 +1632,7 @@ class CacheEntry {
     this.cachedChunkCount = 0,
     this.videoEvictionMode,
     this.filename,
+    this.tags = const [],
     this.requestDefaults = const RequestDefaults(),
   });
 

@@ -243,49 +243,6 @@ DownloadPriority intToPriority(int p) {
     }
 }
 
-// Local mirror of cache_index.cpp's `retryToJson` — that one is `static` so
-// we can't pull it across translation units. Kept tiny on purpose: the C API
-// only needs to *emit* the JSON for read-back via `mc_entry_t`, not parse it.
-nlohmann::json retryToJsonLocal(const RetryPolicy& r) {
-    auto backoffStr = [](BackoffStrategy b) -> const char* {
-        switch (b) {
-            case BackoffStrategy::Fixed:       return "fixed";
-            case BackoffStrategy::Linear:      return "linear";
-            case BackoffStrategy::Exponential: return "exponential";
-        }
-        return "exponential";
-    };
-    nlohmann::json psc = nlohmann::json::object();
-    for (const auto& [code, sp] : r.http.perStatusCode) {
-        psc[std::to_string(code)] = {
-            {"retry", sp.retry},
-            {"backoffMs", sp.backoffMs},
-            {"maxRetries", sp.maxRetries},
-        };
-    }
-    return {
-        {"http", {
-            {"enabled", r.http.enabled},
-            {"maxRetries", r.http.maxRetries},
-            {"backoff", backoffStr(r.http.backoff)},
-            {"backoffDelayMs", r.http.backoffDelayMs},
-            {"maxBackoffDelayMs", r.http.maxBackoffDelayMs},
-            {"backoffJitter", r.http.backoffJitter},
-            {"perStatusCode", psc},
-        }},
-        {"transport", {
-            {"enabled", r.transport.enabled},
-            {"maxRetries", r.transport.maxRetries},
-            {"waitForReconnect", r.transport.waitForReconnect},
-            {"reconnectWaitMs", r.transport.reconnectWaitMs},
-            {"backoff", backoffStr(r.transport.backoff)},
-            {"backoffDelayMs", r.transport.backoffDelayMs},
-            {"maxBackoffDelayMs", r.transport.maxBackoffDelayMs},
-            {"backoffJitter", r.transport.backoffJitter},
-        }},
-    };
-}
-
 // Populate the persistable subset of mc_entry_t from a CacheEntry. The
 // thread-local string buffers backing the const char* fields are owned by
 // the caller (see `mc_list_all` / `mc_get_entry`).
@@ -313,7 +270,7 @@ void fillEntryRequestDefaults(mc_entry_t& out, const CacheEntry& e, EntryStrBuf&
     out.version = buf.version.empty() ? nullptr : buf.version.c_str();
 
     if (e.retry.has_value()) {
-        buf.retryJson = retryToJsonLocal(*e.retry).dump();
+        buf.retryJson = retryPolicyToJsonString(*e.retry);
         out.retry_config_json = buf.retryJson.c_str();
     } else {
         buf.retryJson.clear();

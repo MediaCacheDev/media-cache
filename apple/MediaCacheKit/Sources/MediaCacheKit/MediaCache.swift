@@ -1298,6 +1298,14 @@ public struct CacheEntry: Sendable, Identifiable {
     /// What unit this entry evicts by, once resolved. `nil` for non-video entries.
     public let videoEvictionMode: VideoShape?
     public let filename: String?
+    /// Tags on this entry, as set by `put()` / `get()` and matched by
+    /// ``MediaCache/invalidate(tag:)``. Empty when untagged.
+    ///
+    /// A property of the entry rather than a request default: an item carries
+    /// tags regardless of what request shape created it. The native index and
+    /// the ObjC++ shim have both carried this all along; only this struct
+    /// left it out.
+    public let tags: [String]
     public let createdAt: Date
     public let lastAccessedAt: Date
     public let expiresAt: Date?
@@ -3555,6 +3563,7 @@ private func _entryFromObj(_ e: MCCacheEntryObj) -> CacheEntry {
         cachedChunkCount: Int(e.cachedChunkCount),
         videoEvictionMode: e.videoEvictionMode.flatMap(VideoShape.init(rawValue:)),
         filename: e.filename,
+        tags: e.tags,
         createdAt: Date(timeIntervalSince1970: Double(e.createdAt) / 1000.0),
         lastAccessedAt: Date(timeIntervalSince1970: Double(e.lastAccessedAt) / 1000.0),
         expiresAt: e.expiresAt > 0 ? Date(timeIntervalSince1970: Double(e.expiresAt) / 1000.0) : nil,

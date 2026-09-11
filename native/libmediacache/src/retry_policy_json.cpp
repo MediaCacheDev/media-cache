@@ -63,7 +63,52 @@ void parseTransportLane(const nlohmann::json& j, TransportRetryPolicy& out) {
         out.backoffJitter = j["backoffJitter"].get<double>();
 }
 
+const char* backoffToString(BackoffStrategy b) {
+    switch (b) {
+        case BackoffStrategy::Fixed:       return "fixed";
+        case BackoffStrategy::Linear:      return "linear";
+        case BackoffStrategy::Exponential: return "exponential";
+    }
+    return "exponential";
+}
+
+nlohmann::json retryToJson(const RetryPolicy& r) {
+    nlohmann::json psc = nlohmann::json::object();
+    for (const auto& [code, sp] : r.http.perStatusCode) {
+        psc[std::to_string(code)] = {
+            {"retry", sp.retry},
+            {"backoffMs", sp.backoffMs},
+            {"maxRetries", sp.maxRetries},
+        };
+    }
+    return {
+        {"http", {
+            {"enabled", r.http.enabled},
+            {"maxRetries", r.http.maxRetries},
+            {"backoff", backoffToString(r.http.backoff)},
+            {"backoffDelayMs", r.http.backoffDelayMs},
+            {"maxBackoffDelayMs", r.http.maxBackoffDelayMs},
+            {"backoffJitter", r.http.backoffJitter},
+            {"perStatusCode", psc},
+        }},
+        {"transport", {
+            {"enabled", r.transport.enabled},
+            {"maxRetries", r.transport.maxRetries},
+            {"waitForReconnect", r.transport.waitForReconnect},
+            {"reconnectWaitMs", r.transport.reconnectWaitMs},
+            {"backoff", backoffToString(r.transport.backoff)},
+            {"backoffDelayMs", r.transport.backoffDelayMs},
+            {"maxBackoffDelayMs", r.transport.maxBackoffDelayMs},
+            {"backoffJitter", r.transport.backoffJitter},
+        }},
+    };
+}
+
 }  // namespace
+
+std::string retryPolicyToJsonString(const RetryPolicy& in) {
+    return retryToJson(in).dump();
+}
 
 bool parseRetryPolicyJson(std::string_view json, RetryPolicy& out) {
     if (json.empty()) return false;

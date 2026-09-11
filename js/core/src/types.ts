@@ -398,6 +398,35 @@ export interface CacheEntry {
 }
 
 /**
+ * The persisted request defaults of a {@link CacheEntry}, grouped the way every
+ * binding's facade exposes them.
+ *
+ * This core keeps the fields flat on the entry (see the
+ * `── Persisted request defaults ──` block above) while the native cores keep a
+ * nested `CacheEntry.requestDefaults` and every SDK surfaces the nested form.
+ * That mismatch is the whole reason for this type: it names the grouping once,
+ * here, so the bindings stop each inventing it. `toRequestDefaults` in
+ * `facade-entry.ts` does the regrouping.
+ *
+ * Absent a field means unset, which is distinct from `false` for the booleans:
+ * unset falls through to cache-level config at resolve time.
+ */
+export interface RequestDefaults {
+  strategy?: CacheStrategy;
+  priority?: Priority;
+  ignoreServerHeaders?: boolean;
+  includeQueryString?: boolean;
+  credentials?: RequestCredentials;
+  naming?: NamingStrategy;
+  /** Content version stamp; omitted = unset. */
+  version?: string;
+  headers?: Record<string, string>;
+  retry?: RetryConfig;
+  /** True iff the entry stores a non-empty refetch URL. */
+  refetchable: boolean;
+}
+
+/**
  * One chunk/member's metadata inside a parent's packed chunk table (design §6).
  * Mirrors the native `ChunkMeta` struct so both cores rank chunks with the same
  * policy inputs. Persisted compactly in the index (see metadata-store).

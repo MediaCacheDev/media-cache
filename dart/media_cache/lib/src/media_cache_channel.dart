@@ -612,6 +612,8 @@ class MediaCacheChannel {
       cachedChunkCount: (m['cachedChunkCount'] as num?)?.toInt() ?? 0,
       videoEvictionMode: VideoShape.fromWire(m['videoEvictionMode'] as String?),
       filename: m['filename'] as String?,
+      tags: (m['tags'] as List?)?.whereType<String>().toList(growable: false) ??
+          const [],
       requestDefaults: defaults,
     );
   }

@@ -71,6 +71,8 @@ jobs:
         run: make check-api
       - name: React Native shared sources
         run: make check-rn-shared
+      - name: Entry field parity across the facades
+        run: make check-entry-parity
       - name: React Native old-arch spec
         run: make check-rn-oldarch-spec
       - name: Subpath stubs

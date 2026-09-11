@@ -42,10 +42,24 @@
 // pass it through this function to sparse-merge an item-level override.
 
 #include "retry_policy.h"
+#include <string>
 #include <string_view>
 
 namespace mediacache {
 
 bool parseRetryPolicyJson(std::string_view json, RetryPolicy& out);
+
+/**
+ * Emit the schema above — the inverse of `parseRetryPolicyJson`, and dense
+ * rather than sparse: every field is written, since a read-back is describing
+ * a policy that is already fully resolved.
+ *
+ * This existed three times before it lived here: once `static` in
+ * `cache_index.cpp` for index persistence, once copied into
+ * `mediacache_capi.cpp` as `retryToJsonLocal` because the first was
+ * unreachable across translation units, and it was about to be copied a third
+ * time into the Android JNI bridge. All three now call this.
+ */
+std::string retryPolicyToJsonString(const RetryPolicy& in);
 
 }  // namespace mediacache

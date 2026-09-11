@@ -14,6 +14,7 @@ import type {
 } from "../types.js";
 import { logOf, type Log } from "../logging/index.js";
 import { createMediaCache } from "../media-cache.js";
+import { toFacadeEntry } from "../facade-entry.js";
 import { VideoMemberStore as CoreVideoMemberStore } from "../video/video-member-store.js";
 import type {
   MediaCacheBackend,
@@ -202,18 +203,16 @@ function attachHandleControls(
   ) as BackendHandle;
 }
 
+/**
+ * One line, because the translation belongs to the core rather than to a
+ * binding — see `facade-entry.ts`. This used to be a hand-written copy that
+ * filled 9 of the 15 fields the RN facade's `CacheEntry` declares, so
+ * `requestDefaults`, `tags`, `filename`, `chunkIndex`, `cachedChunkCount` and
+ * `videoEvictionMode` were absent on web while the Capacitor shim's own copy
+ * of the same mapping filled most of them.
+ */
 function metadataToEntry(m: CacheEntry): BackendCacheEntry {
-  return {
-    key: m.key,
-    url: m.url,
-    totalSize: m.totalBytes ?? m.size,
-    cachedBytes: m.bytesReceived ?? m.size,
-    complete: m.complete,
-    createdAt: m.createdAt,
-    lastAccessedAt: m.lastAccessedAt,
-    expiresAt: m.expiresAt ?? 0,
-    pinned: m.pinned,
-  };
+  return toFacadeEntry(m);
 }
 
 /**

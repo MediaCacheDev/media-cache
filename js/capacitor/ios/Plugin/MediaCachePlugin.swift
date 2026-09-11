@@ -1750,6 +1750,10 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         ]
         if let m = e.videoEvictionMode { obj["videoEvictionMode"] = m.rawValue }
         if let f = e.filename { obj["filename"] = f }
+        // Top-level rather than in the envelope below: an item carries tags
+        // regardless of what request shape created it, which is how both cores
+        // store them.
+        obj["tags"] = e.tags
         // ── requestDefaults envelope ──────────────────────────────────
         // Mirrors the wire shape emitted by the Android plugin and the
         // RN/Flutter bridges. Surfaces persistable [PutOptions] /
@@ -1768,6 +1772,14 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         if let s = e.requestDefaults.naming { rd["naming"] = s }
         if let s = e.requestDefaults.version { rd["version"] = s }
         if let h = e.requestDefaults.headers, !h.isEmpty { rd["headers"] = h }
+        // MediaCacheKit keeps this as the JSON string the C ABI handed it;
+        // decoded here so the JS side receives the same object shape it passes
+        // in, rather than a string it would have to parse itself.
+        if let js = e.requestDefaults.retryConfigJson,
+           let data = js.data(using: .utf8),
+           let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            rd["retry"] = parsed
+        }
         obj["requestDefaults"] = rd
         return obj
     }

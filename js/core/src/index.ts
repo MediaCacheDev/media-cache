@@ -118,6 +118,13 @@ export {
   isSignedUrlExpired,
   normalizeResolverResult,
 } from "./signed-url.js";
+// The core → facade entry translation, shared by the React Native and
+// Capacitor bindings so the two cannot drift apart again. Exported for the
+// bindings rather than for apps; an app consuming the core directly gets the
+// core's own `CacheEntry`. See docs/js-facade-entry-mapping.md.
+export { toFacadeEntry, toRequestDefaults, entryCachedBytes } from "./facade-entry.js";
+export type { FacadeCacheEntry } from "./facade-entry.js";
+export type { RequestDefaults } from "./types.js";
 export { RangeMap } from "./range-map.js";
 export { RangeStore } from "./range-store.js";
 export { TeeBuffer, computeTeeCapacity } from "./tee-buffer.js";

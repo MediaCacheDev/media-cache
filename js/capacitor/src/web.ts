@@ -1,5 +1,12 @@
 import { WebPlugin } from '@capacitor/core';
 
+// The core → facade entry translation, shared with the React Native binding so
+// the two cannot disagree about what an entry looks like. Statically imported
+// where the engine itself is loaded lazily below: this module is only reached
+// on web (index.ts loads the whole shim behind `web: () => import('./web')`),
+// and it carries no runtime dependencies of its own.
+import { toFacadeEntry, entryCachedBytes } from 'media-cache';
+
 import { asError, createLog, silentLog, type Log } from './logging';
 import { LogEvent } from './log-vocabulary';
 import { getAdaptiveLibs } from './adaptive-libs';
@@ -17,7 +24,6 @@ import type {
   CacheMetrics,
   CacheEntry,
   FailureRecord,
-  RequestDefaults,
   SyncResult,
   StreamingSessionResult,
   StreamingSessionOptions,
@@ -516,7 +522,9 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // every op asserting on a size got a confident zero. Some passed anyway
       // — `swr-stale-revalidate-304` compares two sizes for equality and
       // `0 === 0` holds — which is why this survived so long.
-      sizeBytes: entrySizeBytes((result as { metadata?: JsEntryLike }).metadata),
+      sizeBytes: entryCachedBytes(
+        (result as { metadata?: { bytesReceived?: number; size?: number } }).metadata,
+      ),
       key: wireKey,
     };
   }
@@ -630,7 +638,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const cache = this.getCache(options.cacheId);
     const entry = await cache.getEntry(options.key);
     if (!entry) return null;
-    return serializeJsEntry(entry);
+    return toFacadeEntry(entry);
   }
 
   async getFailure(options: {
@@ -745,7 +753,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   async listAll(options: { cacheId: string }): Promise<{ entries: CacheEntry[] }> {
     const cache = this.getCache(options.cacheId);
     const list = await cache.list();
-    const entries: CacheEntry[] = (list ?? []).map((e: any) => serializeJsEntry(e));
+    const entries: CacheEntry[] = (list ?? []).map((e: any) => toFacadeEntry(e));
     return { entries };
   }
 
@@ -756,7 +764,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const cache = this.getCache(options.cacheId);
     if (cache.listChunks) {
       const chunks = await cache.listChunks(options.key);
-      return { entries: (chunks ?? []).map((e: any) => serializeJsEntry(e)) };
+      return { entries: (chunks ?? []).map((e: any) => toFacadeEntry(e)) };
     }
     return { entries: [] };
   }
@@ -1821,73 +1829,6 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       this.sharedSubs.delete(cacheId);
     }
   }
-}
-
-/** The fields this shim reads off a JS-core `CacheEntry`. */
-interface JsEntryLike {
-  bytesReceived?: number | null;
-  size?: number | null;
-}
-
-/**
- * Bytes actually cached for an entry, as the native `sizeBytes` reports it.
- *
- * `bytesReceived` is the progress counter, so it is the right answer whenever
- * one was kept. An entry stored in a single write never counted progress and
- * carries only `size`. Anything else is genuinely nothing cached.
- */
-function entrySizeBytes(e: JsEntryLike | undefined | null): number {
-  return e?.bytesReceived ?? e?.size ?? 0;
-}
-
-function serializeJsEntry(e: any): CacheEntry {
-  return {
-    key: e.key ?? '',
-    url: e.url ?? '',
-    totalSize: e.totalBytes ?? e.size ?? 0,
-    // Same fallback as `entrySizeBytes` — an entry written in one piece has a
-    // `size` and no progress counter, and reporting 0 for it makes a fully
-    // cached entry look empty.
-    cachedBytes: entrySizeBytes(e),
-    complete: e.complete ?? false,
-    createdAt: e.createdAt ?? 0,
-    lastAccessedAt: e.lastAccessedAt ?? 0,
-    expiresAt: e.expiresAt ?? 0,
-    pinned: e.pinned ?? false,
-    chunkIndex: e.chunkIndex,
-    chunkCount: e.chunkCount,
-    cachedChunkCount: e.cachedChunkCount,
-    videoEvictionMode: e.videoEvictionMode,
-    filename: e.filename,
-    requestDefaults: extractRequestDefaults(e),
-  };
-}
-
-/**
- * Build the [RequestDefaults] envelope from a `media-cache` JS engine
- * entry. The engine stores persistable defaults inline on the entry
- * (last-write-wins by every successful `put()` and `get()`); we just
- * re-shape them into the cross-SDK wire format that the React /
- * Capacitor consumers know how to interpret. `refetchable` is derived
- * from a non-empty stored URL, matching the JS / Swift / Kotlin /
- * Flutter / RN SDK behaviour for URL-less puts.
- */
-function extractRequestDefaults(e: any): RequestDefaults {
-  // Cast at the boundary — the JS engine's entry shape is declared as
-  // `any` here on purpose (we don't import its internal types) but the
-  // values it surfaces line up 1:1 with the `RequestDefaults` interface.
-  const rd: RequestDefaults = { refetchable: !!e.url };
-  if (e.strategy) rd.strategy = e.strategy as CacheStrategy;
-  if (e.priority) rd.priority = e.priority as DownloadPriority;
-  if (typeof e.ignoreServerHeaders === 'boolean')
-    rd.ignoreServerHeaders = e.ignoreServerHeaders;
-  if (typeof e.includeQueryString === 'boolean')
-    rd.includeQueryString = e.includeQueryString;
-  if (e.credentials) rd.credentials = e.credentials;
-  if (e.naming) rd.naming = e.naming;
-  if (e.version) rd.version = e.version;
-  if (e.headers && typeof e.headers === 'object') rd.headers = { ...e.headers };
-  return rd;
 }
 
 /**

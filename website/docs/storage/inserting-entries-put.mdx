@@ -89,6 +89,8 @@ So a `put()` with `headers: { Authorization: "Bearer xyz" }` keeps that auth hea
 
 All bindings enforce the same `cacheKey-required-when-url-is-null` rule and surface the persisted defaults via `entry.requestDefaults` (or `RequestDefaults` on Swift/Kotlin/Flutter). File-path puts that name a source inside the cache's storage tree are rejected to avoid corrupting the index.
 
+The envelope carries `strategy`, `priority`, `ignoreServerHeaders`, `includeQueryString`, `credentials`, `naming`, `version`, `headers`, `retry`, and `refetchable` — the last derived from the entry holding a non-empty URL, so a key-only `put()` reads back as `refetchable: false`. Swift exposes `retry` as the raw `retryConfigJson` string; every other binding decodes it. `tags` sits on the entry itself rather than in this envelope, since an item carries tags whatever request shape created it. `make check-entry-parity` fails if a binding stops surfacing one of them.
+
 <PlatformSection platforms="react-native">
 
 

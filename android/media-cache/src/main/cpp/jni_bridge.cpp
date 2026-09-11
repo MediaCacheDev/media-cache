@@ -745,6 +745,12 @@ static void appendRequestDefaultsJson(json& obj, const mediacache::CacheEntry& e
         for (const auto& [k, v] : e.requestHeaders) h[k] = v;
         obj["requestHeaders"] = h;
     }
+    // The C ABI has carried this on every entry all along; Swift was the only
+    // binding that surfaced it. Emitted through the shared serializer rather
+    // than a fourth hand-rolled copy.
+    if (e.retry.has_value()) {
+        obj["retry"] = json::parse(mediacache::retryPolicyToJsonString(*e.retry));
+    }
     obj["refetchable"] = !e.url.empty();
 }
 

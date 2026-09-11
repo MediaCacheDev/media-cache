@@ -1033,6 +1033,12 @@ export interface RequestDefaults {
   /** Content version stamp (web `version`); omitted = unset. */
   version?: string;
   headers?: Record<string, string>;
+  /**
+   * Retry policy persisted for a later refetch. The C ABI has carried this on
+   * every entry all along (`retry_config_json`), and for a long time Swift was
+   * the only binding that surfaced it.
+   */
+  retry?: RetryConfig;
   /** True iff the entry stores a non-empty refetch URL. */
   refetchable: boolean;
 }
@@ -1134,6 +1140,15 @@ export interface CacheEntry {
   /** What eviction reclaims for this video. Absent for non-video entries. */
   videoEvictionMode?: VideoShape;
   filename?: string;
+  /**
+   * Tags this entry carries, as set by `put()` / `get()` and matched by
+   * `invalidateByTag()`.
+   *
+   * A property of the entry rather than a request default: an item carries
+   * tags regardless of what request shape created it. Empty array when
+   * untagged.
+   */
+  tags?: string[];
   /**
    * Request defaults persisted on this entry — the last `put()` or
    * `get()` call's persistable [PutOptions] / [GetOptions] subset.

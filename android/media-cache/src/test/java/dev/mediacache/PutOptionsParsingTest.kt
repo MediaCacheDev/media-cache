@@ -125,73 +125,74 @@ class PutOptionsParsingTest {
         assertFalse(rd.refetchable)
     }
 
-    /**
-     * Inline mirror of `MediaCache.parseCacheEntry` (the production method
-     * is private; we can't `unsafe.allocateInstance` here on Android JVM).
-     * Keep this in sync with `MediaCache.kt` — the
-     * [parseRequestDefaultsRoundTrips] test below pins the wire shape.
-     */
-    private fun invokeParseCacheEntry(obj: JSONObject): CacheEntry {
-        val tagsArr = obj.optJSONArray("tags")
-        val tags = if (tagsArr != null) {
-            (0 until tagsArr.length()).map { tagsArr.getString(it) }
-        } else emptyList()
-        return CacheEntry(
-            key = obj.optString("key", ""),
-            url = obj.optString("url", ""),
-            totalSize = obj.optLong("totalSize", -1),
-            cachedBytes = obj.optLong("cachedBytes", 0),
-            cachedPercent = obj.optDouble("cachedPercent", 0.0),
-            complete = obj.optBoolean("complete", false),
-            createdAt = obj.optLong("createdAt", 0),
-            lastAccessedAt = obj.optLong("lastAccessedAt", 0),
-            expiresAt = obj.optLong("expiresAt", 0),
-            tags = tags,
-            pinned = obj.optBoolean("pinned", false),
-            chunkIndex = obj.optLong("chunkIndex", -1),
-            chunkCount = obj.optInt("chunkCount", 0),
-            cachedChunkCount = obj.optInt("cachedChunkCount", 0),
-            videoEvictionMode = VideoShape.fromWire(obj.optString("videoEvictionMode", "")),
-            filename = obj.optString("filename", "").let { if (it.isEmpty()) null else it },
-            requestDefaults = parseRequestDefaultsLocal(obj),
-        )
+    @Test
+    fun `parseCacheEntry surfaces version, tags and retry`() {
+        // These three are what the C ABI has carried on every entry all along
+        // and each binding dropped a different subset of. See
+        // docs/js-facade-entry-mapping.md.
+        val json = JSONObject().apply {
+            put("key", "k3")
+            put("url", "https://e.test/y")
+            put("version", "v9")
+            put("tags", org.json.JSONArray(listOf("hero", "above-fold")))
+            put("retry", JSONObject().apply {
+                put("transport", JSONObject().apply {
+                    put("enabled", true)
+                    put("maxRetries", 5)
+                    put("backoff", "linear")
+                })
+                put("http", JSONObject().apply {
+                    put("enabled", true)
+                    put("maxRetries", 2)
+                })
+            })
+            put("refetchable", true)
+        }
+
+        val entry = invokeParseCacheEntry(json)
+        assertEquals(listOf("hero", "above-fold"), entry.tags)
+        assertEquals("v9", entry.requestDefaults.version)
+        val retry = entry.requestDefaults.retry
+        assertNotNull(retry)
+        assertEquals(5, retry!!.transport?.maxRetries)
+        assertEquals(RetryBackoff.LINEAR, retry.transport?.backoff)
+        assertEquals(2, retry.http?.maxRetries)
     }
 
-    private fun parseRequestDefaultsLocal(obj: JSONObject): RequestDefaults {
-        val strategy: CacheStrategy? = if (obj.has("strategy") && !obj.isNull("strategy")) {
-            val v = obj.optInt("strategy", -1)
-            CacheStrategy.entries.firstOrNull { it.value == v }
-        } else null
-        val priority: DownloadPriority? = if (obj.has("priority") && !obj.isNull("priority")) {
-            val v = obj.optInt("priority", -1)
-            DownloadPriority.entries.firstOrNull { it.value == v }
-        } else null
-        val ignoreServerHeaders: Boolean? =
-            if (obj.has("ignoreServerHeaders") && !obj.isNull("ignoreServerHeaders"))
-                obj.optBoolean("ignoreServerHeaders") else null
-        val includeQueryString: Boolean? =
-            if (obj.has("includeQueryString") && !obj.isNull("includeQueryString"))
-                obj.optBoolean("includeQueryString") else null
-        val credentials = obj.optString("credentials", "").let { if (it.isEmpty()) null else it }
-        val naming = obj.optString("naming", "").let { if (it.isEmpty()) null else it }
-        val headers: Map<String, String>? = obj.optJSONObject("requestHeaders")?.let { hObj ->
-            val out = mutableMapOf<String, String>()
-            val keys = hObj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                out[k] = hObj.optString(k, "")
-            }
-            out.takeIf { it.isNotEmpty() }
+    @Test
+    fun `parseCacheEntry leaves retry null when the bridge sent none`() {
+        val json = JSONObject().apply {
+            put("key", "k4")
+            put("url", "https://e.test/z")
         }
-        return RequestDefaults(
-            strategy = strategy,
-            priority = priority,
-            ignoreServerHeaders = ignoreServerHeaders,
-            includeQueryString = includeQueryString,
-            credentials = credentials,
-            naming = naming,
-            headers = headers,
-            refetchable = obj.optBoolean("refetchable", false),
-        )
+        val entry = invokeParseCacheEntry(json)
+        // Unset, not an empty policy: the resolver has to fall through to
+        // cache config, and a default-constructed RetryConfig would override it.
+        assertNull(entry.requestDefaults.retry)
+        assertTrue(entry.tags.isEmpty())
     }
+
+    @Test
+    fun `RetryConfig survives the serialize-parse round trip the entry wire uses`() {
+        val original = RetryConfig(
+            transport = TransportRetryConfig(maxRetries = 4, backoff = RetryBackoff.FIXED),
+            http = HttpRetryConfig(enabled = true, maxRetries = 1),
+        )
+        val decoded = RetryConfig.fromJsonString(original.toJsonString())
+        assertNotNull(decoded)
+        assertEquals(4, decoded!!.transport?.maxRetries)
+        assertEquals(RetryBackoff.FIXED, decoded.transport?.backoff)
+        assertEquals(true, decoded.http?.enabled)
+        assertEquals(1, decoded.http?.maxRetries)
+    }
+
+    /**
+     * The production parser, not a copy of it. This was an inline mirror for
+     * as long as `parseCacheEntry` was a private instance method — and the
+     * mirror drifted, never learning about `version`, so these tests passed
+     * while asserting on a shape the bridge had stopped emitting. The real
+     * ones are `internal` on the companion now.
+     */
+    private fun invokeParseCacheEntry(obj: JSONObject): CacheEntry =
+        MediaCache.parseCacheEntry(obj)
 }

@@ -9,7 +9,7 @@
 // without the JS core. See docs/react-native-core-peer-dependency.md §10.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import type { CacheStrategy, FailureRecord, NegativeCacheConfig, DownloadPriority as Priority, PutData, RetryConfig, SignedUrlResolver, VideoShape } from "./types";
+import type { CacheStrategy, FailureRecord, NegativeCacheConfig, DownloadPriority as Priority, PutData, RequestDefaults, RetryConfig, SignedUrlResolver, VideoShape } from "./types";
 
 /** Options for a backend get() call. */
 export interface BackendGetOptions {
@@ -154,7 +154,16 @@ export interface BackendCacheMetrics {
   activeFailures: number;
 }
 
-/** Cache entry metadata. */
+/**
+ * Cache entry metadata.
+ *
+ * This declared 9 fields for a long time while the RN facade's public
+ * `CacheEntry` declared 15 and `getEntry()` returned a backend entry straight
+ * through. The native backend passed the richer object up and it worked; the
+ * JS backend built the 9 by hand and the other six were quietly missing on
+ * web, with no type to notice. Widened so the contract says what the facade
+ * promises — a future omission is now a type error rather than an `undefined`.
+ */
 export interface BackendCacheEntry {
   key: string;
   url: string;
@@ -165,6 +174,17 @@ export interface BackendCacheEntry {
   lastAccessedAt: number;
   expiresAt: number;
   pinned: boolean;
+  /**
+   * Tags on the entry, matched by `invalidateByTag()`. Optional because an
+   * older native build may not send it.
+   */
+  tags?: string[];
+  chunkIndex?: number;
+  chunkCount?: number;
+  cachedChunkCount?: number;
+  videoEvictionMode?: VideoShape;
+  filename?: string;
+  requestDefaults?: RequestDefaults;
 }
 
 /** Event types emitted by the backend. */
