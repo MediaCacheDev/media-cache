@@ -270,13 +270,12 @@ test.describe('RN Web — video playback', () => {
     expect((r.data as { decoded: boolean }).decoded).toBe(true);
   });
 
-  // Known-broken on web, deliberately not fixed yet: this op passes a custom
-  // `cacheKey` ("v-dl") and plays the awaited `CachedMedia.src`, which on web
-  // is the cache key rather than a blob URL, so the element never decodes
-  // (`maxTime: 0`). Ops that omit `cacheKey` hide it, because there the key
-  // *is* the URL and the asset silently loads uncached from the network.
-  // Diagnosis and the options for fixing it: docs/rn-web-e2e-findings.md §3.
-  test.fixme(
+  // Was `test.fixme` while the awaited `CachedMedia.src` was the cache key on
+  // web: this op passes a custom `cacheKey` ("v-dl"), so the element got "v-dl"
+  // as its source and never decoded. Ops that omit `cacheKey` hid it, the key
+  // being the URL there. The handle now hands its resolved blob URL to the
+  // awaiter too — docs/rn-web-e2e-findings.md §3.
+  test(
     'V2.1 download-then-play: full entry, 0 reqs during play',
     async ({ page }) => {
       const r = await run(page, 'video-download-then-play');

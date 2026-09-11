@@ -295,6 +295,18 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
           const contentType = result.metadata.contentType ?? "application/octet-stream";
           const blob = new Blob([data], { type: contentType });
           resolvedSrc = URL.createObjectURL(blob);
+        } else {
+          // Same outcome as the `catch` below — `src` stays the cache key — but
+          // it arrived without an exception, so nothing said so. An entry the
+          // index believes is cached whose bytes the storage will not return is
+          // worth hearing about either way.
+          log.warn("storage.read_failed", {
+            reason: "blob-src",
+            cacheKey: result.metadata.key,
+            message:
+              "storage returned no bytes for a cached entry; falling back to " +
+              "the cache key as `src`, which may not be loadable",
+          });
         }
       } catch (err) {
         // `src` falls back to the cache key, which most players cannot load —
@@ -318,6 +330,40 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
   function adoptIfBlob(src: string): string {
     if (isBlobUrl(src)) adoptBlobUrl(src);
     return src;
+  }
+
+  /**
+   * The `CachedMedia` to hand back, carrying the `src` this handle resolved.
+   *
+   * `buildResult` fills `src` with the cache key on web, deliberately: minting
+   * a blob there would read every entry on every `get()`, so `resolveSrc()`
+   * upgrades it lazily instead. That upgrade used to land only in `state.src`,
+   * so `await cache.get(url)` resolved an object whose `src` was a cache key —
+   * loadable by accident whenever the key happened to equal the URL, and a
+   * player that renders nothing whenever it did not.
+   *
+   * A copy rather than a write onto `result`, because K concurrent callers on
+   * one key share a single `CachedMedia` (the download queue coalesces them
+   * onto one `doFetchAndStoreLeader` promise) while each handle mints and owns
+   * its *own* blob URL. Assigning would leave them fighting over one field,
+   * and the first `release()` would revoke a URL the others are still showing.
+   *
+   * An upgrade only, never a downgrade. `resolveSrc` answers `""` when it has
+   * nothing better to offer — off the web with memory storage, per the rule in
+   * docs/node-src-contract.md — and `""` is the right *live* value there
+   * (`objectUrl()` is the way to get bytes) but it is strictly worse than what
+   * the result may already carry. Two cases where it is: a `network-only`
+   * result, never stored, whose own `src` is the origin URL and the only thing
+   * anyone could load; and a plugin-supplied `CachedMedia`, which authored its
+   * `src` itself and did not ask us to have an opinion.
+   *
+   * Skipped when nothing changed — the file-backed and Service-Worker paths
+   * already resolve to `result.src` — so identity is preserved everywhere the
+   * placeholder was never in play.
+   */
+  function withResolvedSrc(result: CachedMedia, src: string): CachedMedia {
+    if (!src || src === result.src) return result;
+    return { ...result, src };
   }
 
   async function monitorRevalidation(revalPromise: Promise<CachedMedia | null>): Promise<void> {
@@ -373,7 +419,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         status: "revalidated",
         loading: false,
         error: null,
-        entry: freshResult,
+        entry: withResolvedSrc(freshResult, newSrc),
       });
     } catch (err) {
       // Continuing to show stale data is the point of the strategy, so this is
@@ -418,6 +464,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
 
       const resolvedSrc = await resolveSrc(result);
       const version = deriveVersion(result.metadata);
+      const resolved = withResolvedSrc(result, resolvedSrc);
 
       updateState({
         // Stamp the consumer-visible `src` with `#v=<version>` so `<img>`
@@ -430,7 +477,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         status: "cached",
         loading: false,
         error: null,
-        entry: result,
+        entry: resolved,
       });
 
       // SWR: monitor background revalidation and push updates to subscribers.
@@ -445,7 +492,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         disposeEventSubscriptions();
       }
 
-      return result;
+      return resolved;
     },
     (err: unknown) => {
       finished = true;

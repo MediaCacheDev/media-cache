@@ -1459,6 +1459,10 @@ export interface CachedMedia {
    *   no honest URL for bytes that live only in a heap `Map` — the cache key
    *   would be the origin URL, so binding it would re-download what you just
    *   cached. Use {@link CachedMedia.data} instead.
+   *
+   * The list describes *cached* bytes. A result that was never stored — a
+   * `network-only` get, or one a plugin supplied — keeps whatever `src` it
+   * arrived with, since the origin URL is the only loadable thing there is.
    */
   src: string;
   status: "cached" | "downloaded" | "revalidated" | "passthrough";

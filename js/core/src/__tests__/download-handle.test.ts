@@ -547,6 +547,71 @@ describe("createDownloadHandle", () => {
     vi.unstubAllGlobals();
   });
 
+  // ─── The awaited value carries the resolved src, not the placeholder ──
+  //
+  // `buildResult` sets `src` to the cache key on web as a placeholder, and the
+  // handle upgrades it. That upgrade used to reach `state.src` only, so
+  // `await cache.get(url)` resolved an object whose `src` was a cache key —
+  // loadable by accident when the key equalled the URL, and a dead `<video>`
+  // when it did not.
+
+  it("resolves the awaited media with the blob URL, not the cache-key placeholder", async () => {
+    const mockStorage: Pick<StorageAdapter, "read"> = {
+      read: vi.fn().mockResolvedValue(new ArrayBuffer(8)),
+    };
+    const blobUrl = "blob:http://localhost/awaited-uuid";
+    vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn().mockReturnValue(blobUrl) });
+    vi.stubGlobal("Blob", globalThis.Blob);
+
+    // A custom cache key, which is when the placeholder stops being loadable.
+    const result = makeCacheEntry({ src: "v-dl" });
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(result),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateSrc: null,
+      storage: mockStorage as StorageAdapter,
+    });
+
+    const settled = await handle;
+
+    expect(settled.src).toBe(blobUrl);
+    // Un-stamped on the media object, stamped on the live state.
+    expect(handle.src).toMatch(/^blob:http:\/\/localhost\/awaited-uuid#v=/);
+    expect(handle.entry!.src).toBe(blobUrl);
+    // The shared original is untouched: K coalesced callers await one
+    // `CachedMedia` while each handle owns a different blob URL.
+    expect(result.src).toBe("v-dl");
+    // Still the same body — a copy of the object, not a different entry.
+    expect(settled.metadata).toBe(result.metadata);
+    expect(settled.data).toBe(result.data);
+
+    vi.unstubAllGlobals();
+  });
+
+  it("leaves the awaited src alone when nothing better resolved", async () => {
+    // `resolveSrc` answers "" off the web with memory storage. That is right
+    // for the live state and strictly worse than what the result already
+    // carries — a network-only result's origin URL, or a plugin-authored src.
+    const mockStorage: Pick<StorageAdapter, "read"> = {
+      read: vi.fn().mockResolvedValue(null),
+    };
+
+    const result = makeCacheEntry({ src: "https://cdn.example.com/network-only.bin" });
+    const handle = createDownloadHandle({
+      promise: Promise.resolve(result),
+      cancel: vi.fn(),
+      setPriority: vi.fn(),
+      immediateSrc: null,
+      storage: mockStorage as StorageAdapter,
+    });
+
+    const settled = await handle;
+
+    expect(settled).toBe(result);
+    expect(settled.src).toBe("https://cdn.example.com/network-only.bin");
+  });
+
   it("falls back to result.src when storage read fails", async () => {
     const mockStorage: Pick<StorageAdapter, "read"> = {
       read: vi.fn().mockRejectedValue(new Error("read failed")),
