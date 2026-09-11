@@ -432,6 +432,9 @@ void CacheIndex::put(const CacheEntry& entry) {
 void CacheIndex::setCoherenceConfig(const IndexCoherenceConfig& cfg) {
     std::lock_guard<std::mutex> lock(mutex_);
     coherence_ = cfg;
+    // Either flag means this realm expects company on the store, which is the
+    // adapter's cue to stop trusting anything it cached about the layout.
+    if (adapter_) adapter_->setFollowsExternalWrites(cfg.shared || cfg.readThrough);
 }
 
 void CacheIndex::refreshFromBackendLocked(const std::string& key) const {

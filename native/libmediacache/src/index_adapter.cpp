@@ -203,9 +203,17 @@ std::filesystem::path FilesystemIndexAdapter::tombstonePath(std::string_view key
     return tailDir(gen) / tombstoneFileName(key);
 }
 
+void FilesystemIndexAdapter::setFollowsExternalWrites(bool follows) {
+    std::lock_guard<std::mutex> lk(genMutex_);
+    followsExternalWrites_ = follows;
+    // Whatever we concluded before being told this was concluded under the
+    // assumption we were alone.
+    if (follows) gen_.reset();
+}
+
 uint64_t FilesystemIndexAdapter::generation() const {
     std::lock_guard<std::mutex> lk(genMutex_);
-    if (gen_) return *gen_;
+    if (gen_ && !followsExternalWrites_) return *gen_;
     uint64_t g = 0;
     std::ifstream in(generationPointerPath());
     if (in.good()) {

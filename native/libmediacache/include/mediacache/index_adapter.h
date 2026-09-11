@@ -107,6 +107,25 @@ struct IIndexAdapter {
     virtual void replaceAll(
         const std::vector<std::pair<std::string, std::string>>& records);
 
+    /**
+     * Tell the adapter that another realm may write this same store, so
+     * anything it has concluded about the store's *layout* can be invalidated
+     * underneath it between calls.
+     *
+     * Defaults to a no-op, because a backend that consults its own state on
+     * every call — a SQL store, an in-memory map — has nothing to reconsider.
+     * It matters for one that caches layout metadata: the filesystem adapter
+     * memoises which generation is current, and a compaction in another realm
+     * moves that pointer.
+     *
+     * Set from `CacheIndex::setCoherenceConfig` whenever `shared` or
+     * `readThrough` is on. Note this says *may*: it is deliberately driven by
+     * this realm's own configuration, since a realm cannot see how its
+     * neighbours are configured, and a neighbour that wrongly believes it owns
+     * the store alone is exactly the case worth surviving.
+     */
+    virtual void setFollowsExternalWrites(bool follows) { (void)follows; }
+
     // ── Tier 2 (iff caps().granularChunks) — per-chunk rows keyed [parent,id] ──
     //
     // When a backend advertises `granularChunks`, the core stops packing a
@@ -214,6 +233,7 @@ public:
     std::optional<std::string> getMeta() override;
     void putMeta(std::string_view json) override;
     void replaceAll(const std::vector<std::pair<std::string, std::string>>& records) override;
+    void setFollowsExternalWrites(bool follows) override;
     void attachLog(const log::Logger& log) override { log_ = log; }
 
     /// Type name this adapter is registered under, for the factory registry.
@@ -226,14 +246,26 @@ private:
     /**
      * Committed generation, cached after the first read of `entries.current`.
      *
-     * Safe to cache because a pack only ever exists for a single-realm index:
-     * the core withholds `replaceAll` when the index is shared or read-through
-     * (it cannot claim to know the whole set), so such an index stays at
-     * generation 0 forever and behaves exactly as the historical layout did.
-     * Guarded anyway, since one adapter instance may be shared by two realms.
+     * Cacheable only while this realm is the store's sole writer: a pack is
+     * produced by `replaceAll`, which the core withholds from an index that is
+     * shared or read-through (it cannot claim to know the whole set), so such
+     * an index stays at generation 0 and behaves as the historical layout did.
+     *
+     * That argument holds for *this* realm's own writes and says nothing about
+     * a neighbour's. A realm sharing the directory while believing it owns the
+     * store alone will compact and move the pointer, and a memoised generation
+     * then reads a tail directory nobody writes to any more — every lookup
+     * misses, and to read-through a miss is indistinguishable from another
+     * realm having deleted the record. So when the core tells us other writers
+     * exist (`setFollowsExternalWrites`), drop the memo and re-read the
+     * pointer per lookup. That is one small read on a path the core only
+     * reaches for a read-through refresh, never in a hot loop.
+     *
+     * Guarded regardless, since one adapter instance may be shared by two realms.
      */
     mutable std::mutex genMutex_;
     mutable std::optional<uint64_t> gen_;
+    bool followsExternalWrites_ = false;
 
     std::filesystem::path indexDir() const;
     uint64_t generation() const;

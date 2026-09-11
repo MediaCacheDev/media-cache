@@ -18,6 +18,9 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <filesystem>
+#include <nlohmann/json.hpp>
+#include <mediacache/index_adapter.h>
 
 using namespace mediacache;
 
@@ -340,4 +343,104 @@ TEST(IndexCoherenceConfigJson, ParsesSyncRemoveOrphanedFiles) {
 
     EXPECT_TRUE(cfg.sync.onStartup);
     EXPECT_FALSE(cfg.sync.removeOrphanedFiles);
+}
+
+
+// ─── Read-through across two adapter *instances* on one directory ────────────
+//
+// The tests above hand both realms the same `shared_ptr` adapter, which is the
+// in-process case. Every SDK does the opposite: two `MediaCache.create()` calls
+// with the same name build two `FilesystemIndexAdapter` objects over one
+// directory, sharing bytes on disk and nothing in memory. That is the shape
+// that broke — `examples/rn`'s `index-coherence-readthrough` op — so it gets a
+// test at this level rather than only in a device suite.
+
+namespace {
+
+std::string entryRecordJson(const std::string& key) {
+    return nlohmann::json{{"key", key},
+                          {"url", "https://example.com/" + key},
+                          {"size", 1},
+                          {"complete", true}}
+        .dump();
+}
+
+}  // namespace
+
+TEST(IndexCoherenceFilesystem, ReaderFollowsWriterCompactionAcrossInstances) {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "mc_index_coherence_twoinstance";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+
+    const std::string indexPath = (dir / "index.json").string();
+    auto writer = std::make_shared<FilesystemIndexAdapter>(indexPath);
+    auto reader = std::make_shared<FilesystemIndexAdapter>(indexPath);
+
+    // The reader is read-through, so it must be told other writers exist.
+    reader->setFollowsExternalWrites(true);
+
+    // Reader looks first and finds nothing. Before the fix this is the call
+    // that froze its idea of the current generation at 0.
+    EXPECT_FALSE(reader->getEntry("song").has_value());
+
+    // The writer compacts — a realm that believes it owns the store alone does
+    // exactly this on a full-snapshot flush. Generation moves 0 -> 1.
+    writer->replaceAll({{"song", entryRecordJson("song")}});
+
+    auto found = reader->getEntry("song");
+    ASSERT_TRUE(found.has_value())
+        << "reader is stranded on the generation it first observed";
+    EXPECT_NE(found->find("https://example.com/song"), std::string::npos);
+
+    // And a second compaction is followed too, not just the first.
+    writer->replaceAll({{"song", entryRecordJson("song")},
+                        {"other", entryRecordJson("other")}});
+    EXPECT_TRUE(reader->getEntry("other").has_value());
+
+    // A key genuinely absent still reads as absent, which is what read-through
+    // turns into a cross-realm delete — the fix must not make everything visible.
+    EXPECT_FALSE(reader->getEntry("never-written").has_value());
+
+    fs::remove_all(dir);
+}
+
+TEST(IndexCoherenceFilesystem, ReadThroughSurvivesAnUnconfiguredWriterAcrossInstances) {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "mc_index_coherence_unconfigured_writer";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+
+    const std::string indexPath = (dir / "index.json").string();
+    CacheIndex writer(std::make_shared<FilesystemIndexAdapter>(indexPath));
+    CacheIndex reader(std::make_shared<FilesystemIndexAdapter>(indexPath));
+
+    // The writer is deliberately left unconfigured, so it believes it owns the
+    // store alone and its flush claims the whole set — which compacts into a
+    // new generation. Every realm sharing an index is supposed to declare a
+    // coherence flag; this is the test for what happens when one does not.
+    IndexCoherenceConfig coh;
+    coh.readThrough = true;
+    reader.setCoherenceConfig(coh);
+    writer.load();
+    reader.load();
+
+    EXPECT_FALSE(reader.has("song"));
+
+    writer.put(makeEntry("song"));
+    writer.persist();
+
+    EXPECT_TRUE(reader.has("song"))
+        << "reader is stranded on the generation it observed before the compaction";
+    auto got = reader.get("song");
+    ASSERT_TRUE(got.has_value());
+    EXPECT_EQ(got->url, "https://example.com/song");
+
+    // A cross-realm delete must still read as one, rather than every miss now
+    // being explained away as a stale generation.
+    writer.remove("song");
+    writer.persist();
+    EXPECT_FALSE(reader.has("song"));
+
+    fs::remove_all(dir);
 }
