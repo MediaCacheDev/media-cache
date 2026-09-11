@@ -484,11 +484,14 @@ type PrefetchCache = {
 /**
  * Poll an entry's `cachedBytes` until it reaches `min`.
  *
- * Takes anything exposing `getEntry(key)` so callers can read through the
- * facade (which both backends implement) rather than a raw platform cache —
- * the JS core has no `getEntry`, only `getEntrySync`, and an optional call
- * against it returns `undefined`, which reads as "0 bytes cached" instead of
- * "not supported here".
+ * Takes anything exposing `getEntry(key)` so callers read through the facade,
+ * which both backends implement, rather than a raw platform cache. The two
+ * cores used to disagree on the name — `getEntry` natively, `getEntrySync` on
+ * the JS side — and `mc.getEntry?.(…)` against the JS one returned
+ * `undefined`, which reads as "0 bytes cached" rather than "not supported
+ * here", so the op spent its whole timeout waiting for a number that was never
+ * coming. The JS core now has `getEntry` too, but the facade is still the
+ * right thing to measure through: it is the contract these ops are testing.
  */
 async function waitCachedBytes(
   mc: {
@@ -1681,9 +1684,8 @@ export function TestRunnerScreen() {
           const exists = await backend.has(key);
           if (!exists) return { ok: false, error: 'entry not found after get' };
           await mc.pin(key);
-          // Read back through the facade, not `mc`: the raw caches disagree on
-          // the name (`getEntry` natively, `getEntrySync` on the JS core), and
-          // `getEntry(key)` is exactly the shape the facade unifies.
+          // Read back through the facade, not `mc`: `getEntry(key)` is the
+          // shape the facade unifies, and it is what this op is testing.
           const entryPinned = await backend.getEntry(key);
           await mc.unpin(key);
           const entryUnpinned = await backend.getEntry(key);
@@ -5698,9 +5700,8 @@ export function TestRunnerScreen() {
         const TARGET = 256 * 1024;
         await mc.prefetchStream(url, { cacheKey: key, prefetchBytes: TARGET });
         // Measure through the facade, not `mc`. `getEntry(key)` exists on both
-        // backends (the JS one wraps `getEntrySync`); the raw JS core has no
-        // such method, so `mc.getEntry?.(…)` silently yielded `undefined` and
-        // the op reported `cached: 0` rather than "unsupported".
+        // backends; `mc.getEntry?.(…)` used to yield `undefined` on the JS core
+        // and the op reported `cached: 0` rather than "unsupported".
         const cached = await waitCachedBytes(backend, key, TARGET);
         const settled = await assertRequestsSettled(mediaPath(id));
         // `getBufferedRanges` is optional on the backend contract and the JS

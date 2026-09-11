@@ -406,7 +406,7 @@ export class JsBackend implements MediaCacheBackend {
   }
 
   async getEntry(key: string): Promise<BackendCacheEntry | null> {
-    const m = this._cache.getEntrySync(key);
+    const m = await this._cache.getEntry(key);
     return m ? metadataToEntry(m) : null;
   }
 

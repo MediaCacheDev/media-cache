@@ -896,6 +896,24 @@ describe("createMediaCache", () => {
       await cache.has("https://cdn.example.com/x.jpg");
       expect(cache.getEntrySync("nonexistent")).toBeNull();
     });
+
+    it("getEntry is the same lookup, and initializes on its own", async () => {
+      // No preceding async call to warm initialization: that requirement is
+      // the whole reason the async name exists alongside the sync one.
+      const fresh = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: createMockFetcher(),
+        name: "__getentry__",
+        sync: { onStartup: false },
+      });
+      expect(await fresh.getEntry("nonexistent")).toBeNull();
+
+      await fresh.get("https://cdn.example.com/async-entry.jpg");
+      const entry = await fresh.getEntry("https://cdn.example.com/async-entry.jpg");
+      expect(entry).not.toBeNull();
+      expect(entry!.url).toBe("https://cdn.example.com/async-entry.jpg");
+      expect(entry).toEqual(fresh.getEntrySync("https://cdn.example.com/async-entry.jpg"));
+    });
   });
 
   // ─── Sync ───────────────────────────────────────────────

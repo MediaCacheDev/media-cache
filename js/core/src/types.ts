@@ -2457,6 +2457,19 @@ export interface MediaCache {
    */
   has(urlOrKey: string): Promise<boolean>;
   /**
+   * The entry for a cache key, or `null`.
+   *
+   * Async purely so it can initialize the cache for you — the lookup itself is
+   * an in-memory map read, and {@link MediaCache.getEntrySync} is the same
+   * answer without the `await` if you already know initialization has
+   * happened. This is the name the framework bindings expose, so prefer it
+   * unless you are somewhere synchronous.
+   *
+   * Takes a key, not a URL — {@link MediaCache.getMetadataSync} is the
+   * URL-shaped question, and {@link MediaCache.has} accepts either.
+   */
+  getEntry(key: string): Promise<CacheEntry | null>;
+  /**
    * Subscribe to a cache-level event. Pass `opts` to throttle high-frequency
    * streams (`downloadProgress` / `cacheProgress`) at the cache level — same
    * {@link HandleSubscribeOptions} semantics as `handle.on(...)`.
@@ -2508,6 +2521,13 @@ export interface MediaCache {
    * There is deliberately no sync `has`: either of these answers existence
    * with `!== null` and tells you the size and expiry too, which is what a
    * "have I got this?" question usually turns out to need.
+   *
+   * These exist for callers that cannot `await` — most of all
+   * `useSyncExternalStore`, which requires a snapshot readable in the same
+   * tick as the event that changed it, so `state-store.ts` reads
+   * `getEntrySync` from inside a synchronous event handler. If you can
+   * `await`, {@link MediaCache.getEntry} is the same lookup and initializes
+   * the cache first.
    */
   getMetadataSync(url: string): CacheEntry | null;
   getEntrySync(key: string): CacheEntry | null;

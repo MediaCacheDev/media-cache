@@ -1779,6 +1779,14 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     return entry;
   }
 
+  // The async name is the one the framework bindings expose, so it is the one
+  // most code should reach for; `getEntrySync` stays for callers that cannot
+  // await. The `await` buys initialization — the lookup itself is a map read.
+  async function getEntry(key: string): Promise<import("./types.js").CacheEntry | null> {
+    await ensureInitialized();
+    return getEntrySync(key);
+  }
+
   function getFailure(url: string): import("./types.js").FailureRecord | null {
     // Either form, like `has()`: the raw argument is tried as a key first so a
     // custom `cacheKey` works, then as a URL to normalize.
@@ -2089,6 +2097,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     once,
     destroy: destroyWithSync,
     getMetadataSync,
+    getEntry,
     getEntrySync,
     getFailure,
     clearFailure,

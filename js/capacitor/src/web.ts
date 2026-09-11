@@ -622,7 +622,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
   async getEntry(options: { cacheId: string; key: string }): Promise<any> {
     const cache = this.getCache(options.cacheId);
-    const entry = cache.getEntrySync ? cache.getEntrySync(options.key) : null;
+    const entry = await cache.getEntry(options.key);
     if (!entry) return null;
     return serializeJsEntry(entry);
   }
@@ -768,9 +768,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       }
     }
     const cache = this.getCache(options.cacheId);
-    const entry = cache.getEntrySync
-      ? cache.getEntrySync(options.key)
-      : null;
+    const entry = await cache.getEntry(options.key);
     return { size: entry?.totalBytes ?? entry?.size ?? 0 };
   }
 
