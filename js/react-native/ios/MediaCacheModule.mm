@@ -434,10 +434,19 @@ struct SharedEventSub {
 };
 static std::mutex g_listenerMutex;
 static int g_nextListenerId = 1;
-// instanceId -> (eventType -> shared sub)
-static std::unordered_map<int, std::unordered_map<int, SharedEventSub>> g_sharedSubs;
-// listenerId -> (instanceId, eventType) so removeListener can find its shared sub
-static std::unordered_map<int, std::pair<int, int>> g_listenerToSub;
+// instanceId -> (subKey -> shared sub), where subKey names an event type for a
+// cache-wide subscription and an (event type, cache key) pair for a per-key
+// one. Both kinds refcount and tear down through the same code.
+static std::unordered_map<int, std::unordered_map<std::string, SharedEventSub>> g_sharedSubs;
+// listenerId -> (instanceId, subKey) so removeListener can find its shared sub
+static std::unordered_map<int, std::pair<int, std::string>> g_listenerToSub;
+
+// `key == nil` means "every key". The separator is a unit separator so it
+// cannot collide with a cache key's own characters.
+static std::string subKeyFor(int eventType, NSString *key) {
+    if (key == nil) return std::to_string(eventType);
+    return std::to_string(eventType) + "\x1f" + std::string(key.UTF8String);
+}
 
 // ── Per-video member stores (stateful native handles) ──
 // One owning map across the module; each handle borrows a cache and MUST be
@@ -2177,6 +2186,44 @@ RCT_EXPORT_METHOD(on:(double)instanceId
                   eventType:(double)eventType
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
+    [self subscribeInstance:(int)instanceId
+                  eventType:(int)eventType
+                        key:nil
+                    resolve:resolve
+                     reject:reject];
+}
+
+// Per-key sibling of `on`. Registers against the C++ core's per-key listener
+// index (`EventEmitter::onForKey`) instead of the cache-wide one, which is
+// what Swift and Kotlin have always done.
+//
+// The gain is in the core, not on the wire: `hasListenersFor(type, key)`
+// decides whether an event is computed at all, and a cache-wide registration
+// answers yes for *every* key. One `downloadProgress` subscriber therefore made
+// every concurrent download produce and ship progress, all of it discarded by
+// the key filter in JS. Scoped to a key, the others do no work.
+RCT_EXPORT_METHOD(onForKey:(double)instanceId
+                  eventType:(double)eventType
+                  key:(NSString *)key
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    if (key == nil) {
+        reject(@"ON_ERROR", @"onForKey requires a key", nil);
+        return;
+    }
+    [self subscribeInstance:(int)instanceId
+                  eventType:(int)eventType
+                        key:key
+                    resolve:resolve
+                     reject:reject];
+}
+
+// Shared body of `on` / `onForKey`. `key == nil` subscribes cache-wide.
+- (void)subscribeInstance:(int)instanceId
+                eventType:(int)eventType
+                      key:(NSString *)key
+                  resolve:(RCTPromiseResolveBlock)resolve
+                   reject:(RCTPromiseRejectBlock)reject {
     // IMPORTANT: listener registration runs SYNCHRONOUSLY on the RN method
     // queue (no `dispatch_async`). If we punted this to `MCBackgroundQueue`
     // it would race with `get()` calls on `MCGetLane` (they're separate
@@ -2197,32 +2244,33 @@ RCT_EXPORT_METHOD(on:(double)instanceId
         }
 
         // Decide under the lock whether we're the first subscriber for
-        // this (instance, type) pair. Only the first subscriber installs
-        // a C++-level callback; subsequent subscribers bump the refcount
-        // and share it. This keeps every real C++ event to a single
+        // this (instance, type[, key]) tuple. Only the first subscriber
+        // installs a C++-level callback; subsequent subscribers bump the
+        // refcount and share it. This keeps every real C++ event to a single
         // `sendEventWithName:@"MediaCacheEvent"` regardless of how many
         // JS listeners are attached — the JS-side `NativeEventEmitter`
         // filter fans back out to each subscriber exactly once.
+        const std::string subKey = subKeyFor(typeInt, key);
         int listenerId;
         bool needsRegister = false;
         {
             std::lock_guard<std::mutex> lock(g_listenerMutex);
             listenerId = g_nextListenerId++;
             auto& typeMap = g_sharedSubs[instId];
-            auto it = typeMap.find(typeInt);
+            auto it = typeMap.find(subKey);
             if (it != typeMap.end()) {
                 it->second.refCount++;
             } else {
                 needsRegister = true;
             }
-            g_listenerToSub[listenerId] = std::make_pair(instId, typeInt);
+            g_listenerToSub[listenerId] = std::make_pair(instId, subKey);
         }
 
         if (needsRegister) {
             __weak MediaCacheModule *weakSelf = self;
             int capturedInstanceId = instId;
 
-            auto unsub = cache->on(static_cast<mediacache::EventType>(typeInt),
+            auto listener =
                 [weakSelf, capturedInstanceId, cache](const mediacache::CacheEvent& event) {
                     MediaCacheModule *strongSelf = weakSelf;
                     if (!strongSelf || !strongSelf->_hasListeners) return;
@@ -2259,15 +2307,21 @@ RCT_EXPORT_METHOD(on:(double)instanceId
                         body[@"ranges"] = arr;
                     }
                     [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
-                });
+                };
+
+            auto unsub = (key == nil)
+                ? cache->on(static_cast<mediacache::EventType>(typeInt), listener)
+                : cache->eventEmitter().onForKey(
+                      static_cast<mediacache::EventType>(typeInt),
+                      std::string(key.UTF8String), listener);
 
             std::function<void()> losingRaceUnsub;
             {
                 std::lock_guard<std::mutex> lock(g_listenerMutex);
                 auto& typeMap = g_sharedSubs[instId];
-                auto it = typeMap.find(typeInt);
+                auto it = typeMap.find(subKey);
                 if (it == typeMap.end()) {
-                    typeMap[typeInt] = SharedEventSub{std::move(unsub), 1};
+                    typeMap[subKey] = SharedEventSub{std::move(unsub), 1};
                 } else {
                     // Another thread beat us — bump the existing
                     // refcount instead and discard our fresh sub.
@@ -2297,17 +2351,19 @@ RCT_EXPORT_METHOD(removeListener:(double)instanceId id:(double)listenerId) {
         auto lit = g_listenerToSub.find(lid);
         if (lit != g_listenerToSub.end()) {
             int instId = lit->second.first;
-            int typeInt = lit->second.second;
+            const std::string subKey = lit->second.second;
             g_listenerToSub.erase(lit);
 
+            // One path for both kinds — the subKey already distinguishes a
+            // cache-wide subscription from a per-key one.
             auto instIt = g_sharedSubs.find(instId);
             if (instIt != g_sharedSubs.end()) {
-                auto typeIt = instIt->second.find(typeInt);
-                if (typeIt != instIt->second.end()) {
-                    typeIt->second.refCount--;
-                    if (typeIt->second.refCount <= 0) {
-                        unsubToCall = std::move(typeIt->second.unsub);
-                        instIt->second.erase(typeIt);
+                auto subIt = instIt->second.find(subKey);
+                if (subIt != instIt->second.end()) {
+                    subIt->second.refCount--;
+                    if (subIt->second.refCount <= 0) {
+                        unsubToCall = std::move(subIt->second.unsub);
+                        instIt->second.erase(subIt);
                     }
                 }
             }

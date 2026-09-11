@@ -40,8 +40,8 @@ type Bitrate = 'auto' | 'lowest' | '500k';
 type Prefetch = 'none' | 'bytes' | 'seconds';
 
 const EMPTY_STATS: BackendCacheStats = {
-  totalSize: 0,
-  maxSize: 0,
+  totalSizeBytes: 0,
+  maxSizeBytes: 0,
   entryCount: 0,
   activeDownloads: 0,
   queuedDownloads: 0,

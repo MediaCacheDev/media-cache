@@ -158,3 +158,83 @@ describe("cache.stream() façade routes adaptive URLs", () => {
     expect(instance).toBeInstanceOf(FakeHls);
   });
 });
+
+/**
+ * Minimal dash.js stand-in. dash.js takes its rendition preference through
+ * `updateSettings` rather than a property, so the fake just records every
+ * settings object it is handed and the assertions read the merged result.
+ */
+class FakeDashPlayer {
+  settings: Array<Record<string, any>> = [];
+  initializedWith: string | null = null;
+
+  updateSettings(s: Record<string, any>): void {
+    this.settings.push(s);
+  }
+  on(): void {}
+  off(): void {}
+  addRequestInterceptor(): void {}
+  addResponseInterceptor(): void {}
+  removeRequestInterceptor(): void {}
+  removeResponseInterceptor(): void {}
+  initialize(_el: unknown, url: string): void {
+    this.initializedWith = url;
+  }
+  destroy(): void {}
+  reset(): void {}
+
+  /** Merged `streaming.abr` across every `updateSettings` call. */
+  abr(): Record<string, any> {
+    return this.settings.reduce(
+      (acc, s) => ({ ...acc, ...(s?.streaming?.abr ?? {}) }),
+      {} as Record<string, any>,
+    );
+  }
+}
+
+const FakeDashLib = {
+  MediaPlayer: () => ({ create: () => new FakeDashPlayer() }),
+};
+
+describe("adaptive bitrate cap (dash.js settings)", () => {
+  let cache: MediaCache;
+  let video: HTMLVideoElement;
+
+  beforeEach(() => {
+    cache = createMediaCache();
+    video = document.createElement("video");
+  });
+
+  async function attach(bitrate?: string): Promise<FakeDashPlayer> {
+    const handle = createAdaptiveStream({
+      cache,
+      url: "https://x/manifest.mpd",
+      format: "dash",
+      ...(bitrate ? { bitrate } : {}),
+      dashLib: FakeDashLib,
+    });
+    await handle.attach(video);
+    return handle.player as FakeDashPlayer;
+  }
+
+  it("leaves ABR untouched for highest/default", async () => {
+    expect((await attach()).abr()).toEqual({});
+  });
+
+  it("caps at a numeric bitrate in kbps", async () => {
+    expect((await attach("2500k")).abr()).toEqual({
+      maxBitrate: { video: 2500 },
+    });
+  });
+
+  it("asks for the lowest rendition as a target, not as a cap", async () => {
+    // Regression: this was `maxBitrate: 1`, which excludes every rendition.
+    // dash.js discards a cap nothing satisfies and falls back to its default —
+    // the highest — so `lowest` played the top rendition. `initialBitrate`
+    // resolves "nothing qualifies" downwards instead.
+    const abr = (await attach("lowest")).abr();
+    expect(abr.initialBitrate).toEqual({ video: 1 });
+    expect(abr.autoSwitchBitrate).toEqual({ video: false });
+    expect(abr.maxBitrate).toBeUndefined();
+  });
+});

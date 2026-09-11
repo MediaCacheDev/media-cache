@@ -8,7 +8,9 @@ import type {
   BackendCacheEvent,
   BackendCachedMedia,
   BackendEventType,
+  BackendHandle,
 } from "../backend.js";
+import { fakeHandle } from "./handle-test-utils.js";
 
 type EventCb = (e: BackendCacheEvent) => void;
 
@@ -26,13 +28,13 @@ function createMockBackend(
     ...getResult,
   };
 
-  let getFn: Promise<BackendCachedMedia> & { cancel?: () => void };
+  let getFn: BackendHandle;
   if (getError) {
-    const p = Promise.reject(getError) as any;
+    const p = Promise.reject(getError) as Promise<BackendCachedMedia>;
     p.catch(() => {}); // prevent unhandled rejection in test harness
-    getFn = Object.assign(p, { cancel: vi.fn() });
+    getFn = fakeHandle(p, { cancel: vi.fn() });
   } else {
-    getFn = Object.assign(Promise.resolve(result), { cancel: vi.fn() });
+    getFn = fakeHandle(Promise.resolve(result), { cancel: vi.fn() });
   }
 
   const backend: MediaCacheBackend = {

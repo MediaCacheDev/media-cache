@@ -23,8 +23,14 @@ import { attachDashCacheInterceptor } from "../dash/dash-cache-interceptor.js";
 import { parseBitrate, type BitratePreference } from "./manifest-plan.js";
 import { asError } from "../errors.js";
 import { logOf } from "../logging/index.js";
+import { detectAdaptiveFormat, type AdaptiveFormat } from "./adaptive-format.js";
 
-export type AdaptiveFormat = "hls" | "dash";
+// Re-exported from here for compatibility: this was their home before the
+// sniffer was split out so non-playback callers could ask without pulling in
+// hls.js/dash.js wiring.
+export { detectAdaptiveFormat, type AdaptiveFormat };
+
+
 
 export interface AdaptiveStreamConfig {
   /** MediaCache instance whose storage + fetcher back the stream. */
@@ -112,15 +118,7 @@ export interface AdaptiveStreamHandle {
   cancel(): void;
 }
 
-const HLS_RE = /\.m3u8(\?|#|$)/i;
-const DASH_RE = /\.mpd(\?|#|$)/i;
 
-/** Sniff `"hls"` / `"dash"` from a URL extension, else `null`. */
-export function detectAdaptiveFormat(url: string): AdaptiveFormat | null {
-  if (HLS_RE.test(url)) return "hls";
-  if (DASH_RE.test(url)) return "dash";
-  return null;
-}
 
 /** Index of the lowest-bitrate level (fallback so playback never stalls). */
 function lowestLevelIndex(levels: Array<{ bitrate?: number }>): number {
@@ -159,14 +157,40 @@ function applyHlsCap(instance: any, pref: BitratePreference): void {
 
 /**
  * Apply a {@link BitratePreference} to a dash.js MediaPlayer via
- * `settings.streaming.abr.maxBitrate.video` (in **kbps**). `lowest` clamps to the
- * minimum; `highest` is a no-op.
+ * `settings.streaming.abr.maxBitrate.video` (in **kbps**). `highest` is a
+ * no-op.
  */
 function applyDashCap(player: any, pref: BitratePreference): void {
   if (pref.kind === "highest") return;
-  const kbps = pref.kind === "cap" ? Math.max(1, Math.floor(pref.bps / 1000)) : 1;
+
+  // A numeric cap is an absolute kbps figure, so it can be set before the
+  // manifest is even fetched.
+  if (pref.kind === "cap") {
+    player.updateSettings({
+      streaming: {
+        abr: { maxBitrate: { video: Math.max(1, Math.floor(pref.bps / 1000)) } },
+      },
+    });
+    return;
+  }
+
+  // `lowest` cannot, because which bitrate is lowest is a property of the
+  // manifest, which has not been fetched yet.
+  //
+  // Not expressible as `maxBitrate: 1` either: a cap is a filter, and dash.js
+  // answers a filter that excludes every representation by disregarding it and
+  // choosing its default — the *highest* rendition, the exact opposite of what
+  // was asked for. `initialBitrate` is a target rather than a filter, and its
+  // "nothing qualifies" case resolves downwards to the lowest representation,
+  // which is the behaviour wanted. Turning off `autoSwitchBitrate` then keeps
+  // ABR from climbing off it on the next estimate.
   player.updateSettings({
-    streaming: { abr: { maxBitrate: { video: kbps } } },
+    streaming: {
+      abr: {
+        initialBitrate: { video: 1 },
+        autoSwitchBitrate: { video: false },
+      },
+    },
   });
 }
 
@@ -327,7 +351,10 @@ export function createAdaptiveStream(
     }
 
     throw new Error(
-      "HLS playback requires hls.js. Install it (`npm i hls.js`) or pass `hlsLib`.",
+      "HLS playback requires hls.js. Pass it as `hlsLib` (React Native: " +
+            "`<AdaptiveLibsProvider>`). Installing it is not enough in a " +
+            "browser bundle — the fallback import uses a bare specifier, " +
+            "which nothing resolves at runtime.",
     );
   }
 
@@ -339,7 +366,10 @@ export function createAdaptiveStream(
         dashjs = (mod as { default?: unknown }).default ?? mod;
       } catch {
         throw new Error(
-          "DASH playback requires dashjs. Install it (`npm i dashjs`) or pass `dashLib`.",
+          "DASH playback requires dashjs. Pass it as `dashLib` (React Native: " +
+            "`<AdaptiveLibsProvider>`). Installing it is not enough in a " +
+            "browser bundle — the fallback import uses a bare specifier, " +
+            "which nothing resolves at runtime.",
         );
       }
     }

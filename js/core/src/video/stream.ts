@@ -35,8 +35,17 @@ import { resolveCacheKey } from "../cache-key.js";
 import { buildStreamSrc } from "../stream-tags.js";
 import { createStreamingSession } from "./streaming-cache.js";
 import { makeCacheProgressThrottle } from "./cache-progress-cadence.js";
-import type { VideoSession } from "./mse-session.js";
-import type { PlaybackController } from "./playback-controller.js";
+// Imported statically, not via `await import()` inside `attach()`.
+// Metro's production web bundler (Expo) splits a dynamic `import()` of an
+// internal module into its own chunk, and its runtime registry then fails to
+// resolve it — `attach()` threw `Requiring unknown module "583"` and
+// StreamingVideo silently fell back to uncached, event-less playback. Same
+// bundler defect `App.tsx` and `platform-tag.ts` already document.
+import { createVideoSession, type VideoSession } from "./mse-session.js";
+import {
+  createPlaybackController,
+  type PlaybackController,
+} from "./playback-controller.js";
 import { detectAdaptiveFormat } from "./adaptive-player.js";
 import { createAdaptiveStreamHandle } from "./adaptive-stream-handle.js";
 import { asError } from "../errors.js";
@@ -410,8 +419,6 @@ export function createStream(
     for (const c of playbackCleanups) c();
     playbackCleanups.length = 0;
 
-    const { createPlaybackController } = await import("./playback-controller.js");
-
     attachedVideo = video;
     wirePlaybackEvents(video);
 
@@ -426,7 +433,6 @@ export function createStream(
     }
 
     attached = true;
-    const { createVideoSession } = await import("./mse-session.js");
     const vs = createVideoSession(logicalUrl, {
       cache,
       fetcher: options.fetcher,

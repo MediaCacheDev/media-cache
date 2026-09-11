@@ -2905,7 +2905,6 @@ class DownloadHandle {
   );
   final StreamController<HandleState> _controller =
       StreamController<HandleState>.broadcast();
-  StreamSubscription<CacheEvent>? _lifecycleSub;
   bool _cancelled = false;
   bool _disposed = false;
 
@@ -2925,25 +2924,15 @@ class DownloadHandle {
         _future = future {
     _emit(_state);
 
-    // Mirror download-progress events into `_state.bytesReceived /
-    // totalBytes`. We attach the lifecycle subscription before
-    // awaiting the future so a fast cache-hit (which never fires
-    // `downloadProgress`) is still observed correctly via the
-    // future's `.then` callback below.
-    _lifecycleSub = _cache.eventStream().listen((event) {
-      if (event.key != key) return;
-      if (event.type == EventType.downloadProgress) {
-        _setState(_state.copyWith(
-          bytesReceived: event.bytesReceived,
-          totalBytes: event.totalBytes,
-          status: HandleStatus.downloading,
-        ));
-      }
-    });
-
+    // No event subscription here. The initial state already reports
+    // `downloading`, and every later transition comes off `_future` settling,
+    // so a handle costs nothing to hold. This used to listen to the *whole*
+    // cache event stream — every type, every key — purely to keep
+    // `bytesReceived` on the state fresh, which satisfied the core's
+    // subscriber gate for `downloadProgress` on every handle ever created.
+    // The byte counts are gone from `HandleState` (as on the JS core and
+    // Swift); progress is an explicit `on()` subscription now.
     _future.then((result) {
-      _lifecycleSub?.cancel();
-      _lifecycleSub = null;
       if (_cancelled) return;
       if (result == null) {
         // `null` is a SOFT miss only (e.g. an unresolvable seconds-range
@@ -2963,8 +2952,6 @@ class DownloadHandle {
         ));
       }
     }, onError: (Object err) {
-      _lifecycleSub?.cancel();
-      _lifecycleSub = null;
       if (_cancelled) return;
       _setState(_state.copyWith(
         status: HandleStatus.error,
@@ -3079,8 +3066,6 @@ class DownloadHandle {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _lifecycleSub?.cancel();
-    _lifecycleSub = null;
     _controller.close();
   }
 

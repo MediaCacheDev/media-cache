@@ -34,10 +34,17 @@ const EVENT_TO_ACTION: Partial<Record<CacheEventType, string>> = {
   cacheCleared: REDUX_ACTION_TYPES.CACHE_CLEARED,
 };
 
-export interface ReduxAction {
+/**
+ * Declared as a type alias rather than an `interface` on purpose: TypeScript
+ * only gives *type aliases* an implicit index signature, so this is assignable
+ * to Redux Toolkit's `UnknownAction` (`{ type: string; [k: string]: unknown }`).
+ * As an interface it is not, and `store.dispatch(action)` fails to typecheck
+ * inside `syncToRedux` without a cast at every call site.
+ */
+export type ReduxAction = {
   type: string;
   payload: CacheSnapshot;
-}
+};
 
 /**
  * What the reducer actually receives: real Redux stores also dispatch
@@ -45,10 +52,10 @@ export interface ReduxAction {
  * that carry no CacheSnapshot payload — the reducer must accept them to
  * satisfy Redux's `Reducer` contract.
  */
-export interface ReduxActionLike {
+export type ReduxActionLike = {
   type: string;
   payload?: CacheSnapshot;
-}
+};
 
 /**
  * Redux binding — dispatches granular actions per cache event type.

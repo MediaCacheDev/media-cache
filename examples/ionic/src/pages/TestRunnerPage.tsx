@@ -350,7 +350,7 @@ type HandleLike = PromiseLike<{
     eventType: string,
     options?: { timeoutMs?: number; signal?: AbortSignal },
   ): Promise<{ type: string; key: string; sizeBytes: number; percent: number; bytesReceived?: number; totalBytes?: number }>;
-  onChange(listener: (state: { status: string; bytesReceived: number; totalBytes: number; src: string | null; error: Error | null }) => void): () => void;
+  onChange(listener: (state: { status: string; src: string | null; error: Error | null }) => void): () => void;
   cancel(): void;
   setPriority(p: 'high' | 'normal' | 'low' | 'background'): void;
 };

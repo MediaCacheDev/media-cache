@@ -2088,6 +2088,11 @@ HandleStatus parseHandleStatus(String s) {
   }
 }
 
+/// Byte counts are deliberately absent, matching the JS core and the Swift
+/// SDK. `downloadProgress` is subscriber-gated in the C++ core, so carrying
+/// `bytesReceived` here meant every handle subscribed to the event stream just
+/// to keep the field warm — work the caller never asked for. Ask for progress
+/// explicitly with [DownloadHandle.on], which throttles per subscription.
 class HandleState {
   /// Local file path (or web blob/object URL) — what you'd hand to
   /// `Image.file` / `VideoPlayerController.file`. Matches [CachedMedia.src]
@@ -2102,16 +2107,6 @@ class HandleState {
   /// (web React/Vue/Solid/Svelte/Angular, React Native, Capacitor).
   final CachedMedia? entry;
 
-  /// Bytes received so far during the active download. Populated from
-  /// `downloadProgress` events. Zero on the initial state and after a
-  /// successful cache-hit (no download fires).
-  final int bytesReceived;
-
-  /// Total bytes expected for the download (from `Content-Length`).
-  /// Zero when the server didn't advertise a size — UI consumers
-  /// should branch on `totalBytes > 0` before computing a ratio.
-  final int totalBytes;
-
   /// Monotonic counter incremented on every observable transition.
   /// Lets `onChange` consumers (e.g. a `StatefulWidget`) skip stale
   /// snapshots without comparing field-by-field. Mirrors the
@@ -2124,8 +2119,6 @@ class HandleState {
     this.loading = false,
     this.error,
     this.entry,
-    this.bytesReceived = 0,
-    this.totalBytes = 0,
     this.version = 0,
   });
 
@@ -2135,8 +2128,6 @@ class HandleState {
     bool? loading,
     String? error,
     CachedMedia? entry,
-    int? bytesReceived,
-    int? totalBytes,
     int? version,
   }) {
     return HandleState(
@@ -2145,8 +2136,6 @@ class HandleState {
       loading: loading ?? this.loading,
       error: error ?? this.error,
       entry: entry ?? this.entry,
-      bytesReceived: bytesReceived ?? this.bytesReceived,
-      totalBytes: totalBytes ?? this.totalBytes,
       version: version ?? this.version,
     );
   }

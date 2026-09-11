@@ -45,6 +45,7 @@ const mockNm: Record<string, any> = {
   cancelAllDownloads: vi.fn(),
   createVideoSource: vi.fn().mockResolvedValue({ uri: "file:///cached/v.mp4" }),
   on: vi.fn().mockResolvedValue(1),
+  onForKey: vi.fn().mockResolvedValue(1),
   removeListener: vi.fn(),
   createStreamingSession: vi.fn().mockResolvedValue(99),
   createStreamingSessionWithOptions: vi.fn().mockResolvedValue(99),

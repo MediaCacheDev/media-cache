@@ -38,10 +38,6 @@ export interface HandleState {
   entry: CachedMedia | null;
   /** Convenience alias for `entry?.src`. */
   src: string | null;
-  /** Bytes received so far during the active download. */
-  bytesReceived: number;
-  /** Total bytes expected; zero means "unknown". */
-  totalBytes: number;
   /** Last error if the request failed; cleared on success / retry. */
   error: Error | null;
   /**
@@ -151,10 +147,14 @@ interface HandleInit {
     instanceId: number;
     nm: NativeMediaCache;
     /**
-     * Subscribe to a cache-level event stream. The callback is invoked
-     * for *every* event of the given type — the Handle filters by key.
-     * Returns an unsubscribe function. Implemented by `MediaCache.on`
-     * so we don't reach into the native module directly from here.
+     * Subscribe to one event type on this handle's key. Returns an
+     * unsubscribe function. Implemented by `MediaCache.onForKey` so we don't
+     * reach into the native module directly from here — and so the fallback
+     * for native binaries without a keyed bridge method lives in one place.
+     *
+     * The callback still only ever sees this key's events: `MediaCacheEvent`
+     * is one shared emitter, so `MediaCache` filters the payload regardless of
+     * how narrowly the native subscription registered.
      */
     subscribe: (
       type: EventType,
@@ -190,11 +190,11 @@ interface HandleInit {
  * can `await cache.get(url)` directly; richer consumers use `.on(...)`,
  * `.onChange(...)`, `.cancel()`, `.setPriority(...)`, `.state` etc.
  *
- * Filtering is JS-side for now: handle-scoped listeners attach to a
- * cache-level subscription and reject events whose `key !== this.key`.
- * Once the C++ engine's per-key index is wired through the RN bridge
- * (parity with `eventEmitter().onForKey` on Swift/Kotlin), this can
- * upgrade to an O(1) native dispatch without changing the JS API.
+ * Handle-scoped listeners register against the C++ core's per-key listener
+ * index via `MediaCache.onForKey`, so the core's `hasListenersFor(type, key)`
+ * gate stays precise: subscribing here does not make sibling downloads
+ * produce events. Payloads are still key-filtered on this side because
+ * `MediaCacheEvent` is a single shared emitter.
  */
 export class Handle implements PromiseLike<CachedMedia | null> {
   readonly url: string;
@@ -225,8 +225,6 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     status: 'idle',
     entry: null,
     src: null,
-    bytesReceived: 0,
-    totalBytes: 0,
     error: null,
     version: 0,
   };
@@ -257,21 +255,8 @@ export class Handle implements PromiseLike<CachedMedia | null> {
 
     this._setState({ status: 'loading' });
 
-    // Internal cache-level subscription that mirrors download lifecycle
-    // events into the handle's `state` (so `onChange` / `loading` /
-    // `error` / `entry` work without the caller registering anything).
-    // Filters on `key` because the cache subscription is wide.
-    const unsubLifecycle = this._cache.subscribe('downloadProgress', (e) => {
-      if (e.key !== this.key) return;
-      this._setState({
-        bytesReceived: e.bytesReceived ?? this._state.bytesReceived,
-        totalBytes: e.totalBytes ?? this._state.totalBytes,
-      });
-    });
-
     void init.promise.then(
       (entry) => {
-        unsubLifecycle();
         if (this._cancelled) return;
         if (entry) {
           this._setState({
@@ -289,7 +274,6 @@ export class Handle implements PromiseLike<CachedMedia | null> {
         }
       },
       (err: Error) => {
-        unsubLifecycle();
         if (this._cancelled) return;
         this._setState({ status: 'failed', error: err });
       },

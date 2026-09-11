@@ -81,6 +81,12 @@ export {
 } from "media-cache/react-native";
 export type { WebServiceWorkerOptions } from "media-cache/react-native";
 
+// hls.js / dashjs injection for `<StreamingVideo>`. The real provider here;
+// `./index.ts` exports an inert one of the same name, so an app mounts it once
+// at the root and both builds resolve.
+export { AdaptiveLibsProvider, useAdaptiveLibs } from "media-cache/react-native";
+export type { AdaptiveLibs } from "media-cache/react-native";
+
 // The provider, kept in step with `./index.ts`. Local rather than forwarded:
 // both packages create it through the same global, so this *is* the core's
 // provider — see ./backend-context.ts.

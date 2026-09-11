@@ -181,8 +181,6 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     status: 'idle',
     entry: null,
     src: null,
-    bytesReceived: 0,
-    totalBytes: 0,
     error: null,
     version: 0,
   };
@@ -192,7 +190,6 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   private _requestId: number;
   /** Silent under a partial test double that supplied no logger. */
   private _log: Log = silentLog;
-  private _lifecycleHandlePromise: Promise<PluginListenerHandle> | null = null;
 
   constructor(init: HandleInit) {
     this._plugin = init.plugin;
@@ -216,22 +213,16 @@ export class Handle implements PromiseLike<CachedMedia | null> {
 
     this._setState({ status: 'loading' });
 
-    // Mirror download-progress events into the handle's `state` so
-    // `onChange` / `loading` / `bytesReceived` / `totalBytes` work
-    // without the caller registering anything explicitly. The Capacitor
-    // event channel is async; we kick off the subscription immediately
-    // and use the returned handle for cleanup post-resolution.
-    this._lifecycleHandlePromise = this._subscribe('downloadProgress', (e) => {
-      if (e.key !== this.key) return;
-      this._setState({
-        bytesReceived: e.bytesReceived ?? this._state.bytesReceived,
-        totalBytes: e.totalBytes ?? this._state.totalBytes,
-      });
-    });
-
+    // No event subscription here. `status` is already `loading` and every
+    // later transition comes off `init.promise` settling, so holding a handle
+    // costs nothing on the event channel. This used to subscribe to
+    // `downloadProgress` for every handle purely to keep `bytesReceived` on
+    // the state fresh, which satisfied the core's subscriber gate for a
+    // high-frequency event the caller had not asked for. The byte counts are
+    // gone from `HandleState` (as on the JS core and Swift); progress is an
+    // explicit `on()` subscription now.
     void init.promise.then(
       (entry) => {
-        this._teardownLifecycle();
         if (this._cancelled) return;
         if (entry) {
           this._setState({
@@ -249,7 +240,6 @@ export class Handle implements PromiseLike<CachedMedia | null> {
         }
       },
       (err: Error) => {
-        this._teardownLifecycle();
         if (this._cancelled) return;
         this._setState({ status: 'failed', error: err });
       },
@@ -481,14 +471,6 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   }
 
   // ─── Internal ───────────────────────────────────────────────────────────
-
-  private _teardownLifecycle(): void {
-    const p = this._lifecycleHandlePromise;
-    this._lifecycleHandlePromise = null;
-    if (p) {
-      void p.then((h) => h.remove()).catch(() => {});
-    }
-  }
 
   private _setState(patch: Partial<HandleState>): void {
     this._state = {

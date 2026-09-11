@@ -57,6 +57,8 @@ const EMPTY_METRICS: BackendCacheMetrics = {
   activeDownloads: 0,
   queuedDownloads: 0,
   completedDownloads: 0,
+  suppressedRequests: 0,
+  activeFailures: 0,
 };
 
 export function DownloadsScreen() {

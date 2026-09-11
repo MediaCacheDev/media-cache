@@ -288,6 +288,92 @@ export interface BackendVideoMemberStore {
   close(): Promise<void>;
 }
 
+/**
+ * Where a {@link BackendHandle}'s request has got to.
+ *
+ * This is the native `Handle`'s vocabulary, so the native backend passes it
+ * straight through. The JS core draws finer distinctions — it separates a first
+ * download from a revalidation — and the JS backend folds those in: both
+ * `downloading` and `revalidating` read as `loading`, both `cached` and
+ * `revalidated` as `cached`, and `error` as `failed`.
+ */
+export type BackendHandleStatus =
+  | "idle"
+  | "loading"
+  | "cached"
+  | "failed"
+  | "cancelled";
+
+/**
+ * The controls a {@link BackendHandle} carries on top of being a promise.
+ *
+ * Split out from the handle itself so the two backends can assert they
+ * implement the same surface, and so a caller can accept "the controls" without
+ * taking on the promise.
+ */
+export interface BackendHandleControls {
+  /** The resolved cache key. Available synchronously, before the fetch settles. */
+  readonly key: string;
+  /** The URL this request was issued for. */
+  readonly url: string;
+  /** Live status. Reads through to the underlying handle rather than a snapshot. */
+  readonly status: BackendHandleStatus;
+
+  /**
+   * Subscribe to this request's events — scoped to this key, not the whole
+   * cache. `everyMs` throttles a high-frequency stream (`downloadProgress`)
+   * to at most one delivery per interval.
+   */
+  on(
+    event: BackendEventType,
+    cb: (e: BackendCacheEvent) => void,
+    options?: { everyMs?: number },
+  ): () => void;
+
+  /** Resolves with this request's next event of the given type. */
+  once(
+    event: BackendEventType,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<BackendCacheEvent>;
+
+  /**
+   * Subscribe to coarse state transitions (status, bytes, error) rather than
+   * to individual events. Fires immediately with the current state.
+   */
+  onChange(cb: (state: BackendHandleState) => void): () => void;
+
+  /** Withdraw the request. A no-op once it has settled. */
+  cancel(): void;
+
+  /** Re-prioritise a request that is still queued. */
+  setPriority(priority: Priority): void;
+}
+
+/**
+ * The state a {@link BackendHandleControls.onChange} listener receives.
+ *
+ * Deliberately coarse. Byte counts are not here: `downloadProgress` is a
+ * subscriber-gated, throttled event on both cores, and folding it into state
+ * would mean every handle subscribed to it whether or not anyone was watching
+ * — which is the one thing the event design forbids. Ask for progress
+ * explicitly with `handle.on("downloadProgress", cb, { everyMs })`.
+ */
+export interface BackendHandleState {
+  status: BackendHandleStatus;
+  key: string;
+  src: string | null;
+  error: Error | null;
+}
+
+/**
+ * What `backend.get()` hands back.
+ *
+ * A real `Promise`, not merely a `PromiseLike`, so `await`, `.catch()` and
+ * `.finally()` all behave as callers expect — the controls are added to the
+ * promise rather than replacing it.
+ */
+export type BackendHandle = Promise<BackendCachedMedia> & BackendHandleControls;
+
 /** Video source descriptor for native player integration. */
 export interface BackendVideoSource {
   uri: string;
@@ -303,8 +389,15 @@ export interface BackendVideoSource {
  * making them backend-agnostic.
  */
 export interface MediaCacheBackend {
-  /** Fetch a resource — from cache or network based on strategy. */
-  get(url: string, options?: BackendGetOptions): Promise<BackendCachedMedia> & { cancel?: () => void };
+  /**
+   * Fetch a resource — from cache or network based on strategy.
+   *
+   * Returns a {@link BackendHandle}: awaitable like a plain promise, and also
+   * observable and controllable while the request is still in flight. Both
+   * backends return the same surface, so a `handle.on("downloadProgress", …)`
+   * written once runs unchanged on iOS, Android and the web.
+   */
+  get(url: string, options?: BackendGetOptions): BackendHandle;
 
   /**
    * Warm one or more entries into the cache ahead of first use. Fire-and-forget:

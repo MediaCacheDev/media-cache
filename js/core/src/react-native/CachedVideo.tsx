@@ -26,6 +26,7 @@ import {
   type VideoCacheProgressEvent,
 } from './video-playback.js';
 import { CacheBackendContext } from './context.js';
+import { detectAdaptiveFormat } from '../video/adaptive-format.js';
 
 export interface CachedVideoSource {
   key: string;
@@ -165,8 +166,26 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
 
     let destroyed = false;
     let cancelGet: (() => void) | null = null;
+    let offProgress: (() => void) | null = null;
 
     (async () => {
+      // An adaptive manifest is not a file, and this tier only knows how to
+      // download files. Left to run, `get()` would happily cache the manifest
+      // text and hand its blob URL to `<video>`, which cannot play it (no
+      // browser plays HLS natively bar Safari, and the segment URLs inside are
+      // relative to the *origin* URL, not to a blob:). The result is a black
+      // element and no error — so raise one.
+      const adaptive = detectAdaptiveFormat(sourceRef.current.url);
+      if (adaptive) {
+        console.error(
+          `[MediaCache] CachedVideo: "${sourceRef.current.url}" is ${adaptive.toUpperCase()}. ` +
+            'This component downloads a whole file and then plays it, so it cannot ' +
+            'play a manifest. Use <StreamingVideo> instead — it routes HLS/DASH ' +
+            'through hls.js / dash.js with the same caching.',
+        );
+        return;
+      }
+
       // Resolve the cache/backend: explicit prop > context backend.
       const resolved: any = cacheProp ?? backend ?? null;
       if (!resolved || typeof resolved.get !== 'function') {
@@ -189,14 +208,23 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
           cancelGet = handle.cancel;
         }
         // Forward download progress as cache progress (single contiguous range).
-        if (onCacheProgressRef.current && handle && typeof handle.onChange === 'function') {
-          handle.onChange((st: any) => {
-            const totalSize = st?.totalBytes ?? 0;
-            const cachedBytes = st?.bytesReceived ?? 0;
+        //
+        // Read off the `downloadProgress` event rather than `onChange`:
+        // `HandleState` no longer carries `bytesReceived` / `totalBytes` (they
+        // were the reason every handle held a subscription to a high-frequency
+        // event just to keep them warm), so `onChange` reported 0 for the whole
+        // download. Still gated on a consumer actually wanting progress, which
+        // is what keeps the underlying event ungated-work-free otherwise.
+        if (onCacheProgressRef.current && handle && typeof handle.on === 'function') {
+          offProgress = handle.on('downloadProgress', (e: any) => {
+            const totalSize = e?.totalBytes ?? 0;
+            const cachedBytes = e?.bytesReceived ?? 0;
             onCacheProgressRef.current?.({
               cachedBytes,
               totalSize,
-              percent: totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0,
+              percent:
+                e?.percent ??
+                (totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0),
               ranges: cachedBytes > 0 ? [{ start: 0, end: cachedBytes }] : [],
             });
           });
@@ -252,6 +280,8 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
 
     return () => {
       destroyed = true;
+      offProgress?.();
+      offProgress = null;
       cancelGet?.();
       cancelGet = null;
       videoRef.current = null;

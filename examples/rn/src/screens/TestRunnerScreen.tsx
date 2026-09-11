@@ -20,6 +20,7 @@ import { NativeModules } from 'react-native';
 import { testRegistry } from '../testRegistry';
 import {
   useCacheBackend,
+  createReactNativeCache,
   createBackendCacheStore,
   createReduxBinding,
   createZustandSlice,
@@ -30,6 +31,7 @@ import {
   type ReduxAction,
   type CacheSnapshot,
   type StoreEntry,
+  type MediaCacheBackend,
 } from 'media-cache/react-native';
 // Real state libraries (not fakes) — the state-sync ops below must exercise
 // the same store implementations users wire up, so contract drift between
@@ -68,38 +70,43 @@ import type {
   DownloadToStorageInit,
   DownloadToStorageResult,
   MediaCachePlugin,
+  CacheStrategy,
 } from 'media-cache';
 
-// Platform-aware factory used by the GetOptions ops below. On native we
-// exercise the real bridge through `MediaCache.create()`; on web there is no
-// native bridge available so we fall through to `createJSBackend()` with an
-// ephemeral in-memory storage adapter. Both surfaces expose the same
-// `get / has / getEntry / destroy` methods these ops touch.
-type TestCache = {
-  get: (url: string, opts?: unknown) => Promise<unknown>;
-  has: (key: string) => Promise<boolean>;
-  getEntry: (key: string) => Promise<{ pinned?: boolean } | null>;
-  stats: () => Promise<{
-    activeDownloads?: number;
-    queuedDownloads?: number;
-  } | null>;
-  destroy: () => Promise<void>;
-};
+// Ad-hoc cache factory for ops that need their own instance (a small
+// `maxSizeBytes` to force eviction, a non-default `defaultStrategy`, …)
+// rather than the app-wide `backend` from the provider.
+//
+// This goes through `createReactNativeCache` — the same facade App.tsx
+// uses — so an op written once runs on ios / android / web unchanged.
+// That is the property the facade exists to provide, and routing the
+// test caches through it means the e2e suite exercises the resolution
+// path users actually get instead of hand-picking a backend per
+// platform. Storage differs by necessity (native keeps its own store;
+// web gets an ephemeral in-memory adapter so ad-hoc instances can't
+// collide with the app cache's Cache API store) but nothing above the
+// storage adapter is platform-aware.
+type TestCache = MediaCacheBackend;
 
 async function createTestCache(config: {
   name: string;
   maxSizeBytes?: number;
   maxConcurrentDownloads?: number;
+  defaultStrategy?: CacheStrategy;
 }): Promise<TestCache> {
-  if (Platform.OS === 'web') {
-    return createJSBackend({
-      name: config.name,
-      storage: new MemoryStorageAdapter(),
-      maxSizeBytes: config.maxSizeBytes,
-      maxConcurrentDownloads: config.maxConcurrentDownloads,
-    }) as unknown as TestCache;
-  }
-  return (await MediaCache.create(config)) as unknown as TestCache;
+  const native = () =>
+    createNativeBackend({ location: 'cache', ...config });
+  return createReactNativeCache({
+    backends: {
+      ios: native,
+      android: native,
+      web: () =>
+        createJSBackend({
+          ...config,
+          storage: new MemoryStorageAdapter(),
+        }),
+    },
+  });
 }
 
 /**
@@ -474,8 +481,21 @@ type PrefetchCache = {
 };
 
 /** Poll `getEntry(key).cachedBytes` until it reaches `min` (or times out). */
+/**
+ * Poll an entry's `cachedBytes` until it reaches `min`.
+ *
+ * Takes anything exposing `getEntry(key)` so callers can read through the
+ * facade (which both backends implement) rather than a raw platform cache —
+ * the JS core has no `getEntry`, only `getEntrySync`, and an optional call
+ * against it returns `undefined`, which reads as "0 bytes cached" instead of
+ * "not supported here".
+ */
 async function waitCachedBytes(
-  mc: PrefetchCache,
+  mc: {
+    getEntry?: (
+      key: string,
+    ) => Promise<{ cachedBytes?: number } | null>;
+  },
   key: string,
   min: number,
   timeoutMs = 30000,
@@ -564,7 +584,7 @@ type HandleLike = PromiseLike<{
     eventType: string,
     options?: { timeoutMs?: number; signal?: AbortSignal },
   ): Promise<{ type: string; key: string; sizeBytes: number; percent: number; bytesReceived?: number; totalBytes?: number }>;
-  onChange(listener: (state: { status: string; bytesReceived: number; totalBytes: number; src: string | null; error: Error | null }) => void): () => void;
+  onChange(listener: (state: { status: string; src: string | null; error: Error | null }) => void): () => void;
   cancel(): void;
   setPriority(p: 'high' | 'normal' | 'low' | 'background'): void;
 };
@@ -1495,7 +1515,7 @@ export function TestRunnerScreen() {
       id: 'eviction',
       label: 'eviction',
       fn: async () => {
-        const smallCache = await createNativeBackend({
+        const smallCache = await createTestCache({
           name: 'eviction_test',
           maxSizeBytes: 50 * 1024,
         });
@@ -1556,7 +1576,10 @@ export function TestRunnerScreen() {
           await mc.get(TEST_URL_B, { tags: ['group-a'] });
           await mc.get(TEST_URL_C, { tags: ['group-b'] });
           const removed = await mc.invalidateByTag('group-a');
-          const list = await mc.listAll();
+          // `invalidateByTag` has no facade equivalent so it stays on `mc`,
+          // but the read-back doesn't need one — the raw caches name this
+          // `listAll` natively and `list` on the JS core.
+          const list = await backend.list();
           return { ok: list.length === 1, data: { removed, remaining: list.length } };
         }
         return { ok: false, error: 'invalidateByTag not available' };
@@ -1658,9 +1681,12 @@ export function TestRunnerScreen() {
           const exists = await backend.has(key);
           if (!exists) return { ok: false, error: 'entry not found after get' };
           await mc.pin(key);
-          const entryPinned = await mc.getEntry(key);
+          // Read back through the facade, not `mc`: the raw caches disagree on
+          // the name (`getEntry` natively, `getEntrySync` on the JS core), and
+          // `getEntry(key)` is exactly the shape the facade unifies.
+          const entryPinned = await backend.getEntry(key);
           await mc.unpin(key);
-          const entryUnpinned = await mc.getEntry(key);
+          const entryUnpinned = await backend.getEntry(key);
           const pinOk = entryPinned?.pinned === true;
           const unpinOk = entryUnpinned?.pinned === false;
           return {
@@ -1706,7 +1732,7 @@ export function TestRunnerScreen() {
       fn: async () => {
         // A cache created with defaultStrategy 'network-first' should hit
         // the network on every bare get(), even when an entry is cached.
-        const nfCache = await createNativeBackend({
+        const nfCache = await createTestCache({
           name: 'default_strategy_test',
           defaultStrategy: 'network-first',
         });
@@ -3237,7 +3263,7 @@ export function TestRunnerScreen() {
           const deadline = Date.now() + timeoutMs;
           while (Date.now() < deadline) {
             const e = store.getSnapshot().entries[key];
-            if (e?.src && e.resolveStatus === 'cached') return e;
+            if (e?.src && !e.error) return e;
             await new Promise((r) => setTimeout(r, 50));
           }
           return store.getSnapshot().entries[key] ?? null;
@@ -3488,6 +3514,15 @@ export function TestRunnerScreen() {
           const writes = await DemoPluginCounters.getCounter('cacheWillWrite');
           const reads = await DemoPluginCounters.getCounter('cacheWillRead');
           const requests = await DemoPluginCounters.getCounter('requestWillStart');
+          // Native `get()` resolves null on a cancel / soft miss; both calls
+          // here are expected to produce an entry, so a null is a failure
+          // rather than something to assert `fromCache` against.
+          if (!r1 || !r2) {
+            return {
+              ok: false,
+              error: `get() resolved null (r1=${r1 === null}, r2=${r2 === null})`,
+            };
+          }
           return {
             ok: r1.fromCache === false && r2.fromCache === true && writes === 1 && reads === 1 && requests >= 2,
             data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache, writes, reads, requests },
@@ -3812,7 +3847,17 @@ export function TestRunnerScreen() {
         const name = `idx_coh_${Date.now()}`;
         const url = `${TEST_SERVER}/image/a?idx-coh=${Date.now()}`;
         // Realm A: writer (default coalesced persistence).
-        const mcA = await MediaCache.create({ name } as any);
+        //
+        // `readThrough` without `shared` marks A as the eviction owner, and
+        // every realm sharing an index must declare one flag or the other.
+        // Left bare, A believes it owns the store alone: its flush claims the
+        // whole set, which compacts the index into a new generation and moves
+        // the pointer under B. Mirrors makeEvictionOwner() in the C++ test
+        // (native/libmediacache/tests/test_index_coherence.cpp).
+        const mcA = await MediaCache.create({
+          name,
+          indexCoherence: { readThrough: true },
+        } as any);
         // Realm B: reader with read-through — loaded BEFORE A's write, so it
         // can only see the entry by consulting the shared backend per read.
         const mcB = await MediaCache.create({
@@ -5652,11 +5697,20 @@ export function TestRunnerScreen() {
         const fileBytes = await assetBytes(id);
         const TARGET = 256 * 1024;
         await mc.prefetchStream(url, { cacheKey: key, prefetchBytes: TARGET });
-        const cached = await waitCachedBytes(mc, key, TARGET);
-        const ranges = (await mc.getBufferedRanges?.(key)) ?? [];
+        // Measure through the facade, not `mc`. `getEntry(key)` exists on both
+        // backends (the JS one wraps `getEntrySync`); the raw JS core has no
+        // such method, so `mc.getEntry?.(…)` silently yielded `undefined` and
+        // the op reported `cached: 0` rather than "unsupported".
+        const cached = await waitCachedBytes(backend, key, TARGET);
         const settled = await assertRequestsSettled(mediaPath(id));
+        // `getBufferedRanges` is optional on the backend contract and the JS
+        // backend does not implement it, so the range shape can only be
+        // asserted where the capability exists. Absent it, the byte bound is
+        // the whole verdict.
+        const ranges = (await backend.getBufferedRanges?.(key)) ?? null;
+        const rangesOk = ranges === null || ranges[0]?.start === 0;
         const ok =
-          ranges[0]?.start === 0 &&
+          rangesOk &&
           cached >= TARGET &&
           cached < TARGET + 2 * 1024 * 1024 && // bounded (native slack)
           cached < fileBytes &&
@@ -5666,8 +5720,8 @@ export function TestRunnerScreen() {
           data: {
             cached,
             target: TARGET,
-            firstStart: ranges[0]?.start ?? -1,
-            rangeCount: ranges.length,
+            firstStart: ranges?.[0]?.start ?? -1,
+            rangeCount: ranges?.length ?? null,
             fileBytes,
             settled,
           },
@@ -5698,11 +5752,14 @@ export function TestRunnerScreen() {
         // Lower bound: a quarter of the naive proportional estimate (native formula).
         const minExpected = Math.floor((fileBytes * SECONDS) / durationSec / 4);
         await mc.prefetchStream(url, { cacheKey: key, prefetchSeconds: SECONDS });
-        const cached = await waitCachedBytes(mc, key, minExpected);
-        const ranges = (await mc.getBufferedRanges?.(key)) ?? [];
+        // See V5.1 above for why measurement goes through the facade and why
+        // the range assertion is conditional on the capability.
+        const cached = await waitCachedBytes(backend, key, minExpected);
         const settled = await assertRequestsSettled(mediaPath(id));
+        const ranges = (await backend.getBufferedRanges?.(key)) ?? null;
+        const rangesOk = ranges === null || ranges[0]?.start === 0;
         const ok =
-          ranges[0]?.start === 0 &&
+          rangesOk &&
           cached >= minExpected &&
           cached < fileBytes * 0.75 &&
           settled;
@@ -5711,7 +5768,7 @@ export function TestRunnerScreen() {
           data: {
             cached,
             minExpected,
-            firstStart: ranges[0]?.start ?? -1,
+            firstStart: ranges?.[0]?.start ?? -1,
             fileBytes,
             settled,
           },
@@ -5847,12 +5904,6 @@ export function TestRunnerScreen() {
       id: 'video-hls-cold-members',
       label: 'video: HLS cold members (V3.1)',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') {
-          return {
-            ok: true,
-            data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' },
-          };
-        }
         await backend.clear();
         await ctlReset();
         const id: VideoAssetId = 'hls';
@@ -5891,12 +5942,6 @@ export function TestRunnerScreen() {
       id: 'video-hls-warm-replay',
       label: 'video: HLS warm replay 0 seg (V3.2)',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') {
-          return {
-            ok: true,
-            data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' },
-          };
-        }
         await backend.clear();
         await ctlReset();
         const id: VideoAssetId = 'hls';
@@ -5946,12 +5991,6 @@ export function TestRunnerScreen() {
       id: 'video-hls-custom-cachekey',
       label: 'video: HLS custom cacheKey members (V3.11)',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') {
-          return {
-            ok: true,
-            data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' },
-          };
-        }
         await backend.clear();
         await ctlReset();
         const url = assetUrl('hls');
@@ -5988,12 +6027,6 @@ export function TestRunnerScreen() {
       id: 'video-hls-custom-cachekey-shared',
       label: 'video: HLS custom cacheKey shares URLs, warm 0 seg (V3.12)',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') {
-          return {
-            ok: true,
-            data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' },
-          };
-        }
         await backend.clear();
         await ctlReset();
         const url = assetUrl('hls');
@@ -6054,12 +6087,6 @@ export function TestRunnerScreen() {
       id: 'video-dash-cold-warm',
       label: 'video: DASH cold members + warm 0 (V4.1/4.2)',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') {
-          return {
-            ok: true,
-            data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' },
-          };
-        }
         // DASH is Android + web only (test-plan matrix V4). iOS AVPlayer has no
         // DASH demuxer — the RN view deliberately routes `format:'dash'` to the
         // progressive fallback (which can't decode an .mpd), so there is nothing
@@ -6149,9 +6176,6 @@ export function TestRunnerScreen() {
       id: 'video-hls-bitrate-lowest',
       label: 'video: HLS bitrate lowest pins low rendition (V3.13)',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') {
-          return { ok: true, data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' } };
-        }
         return bitratePinsLowRendition({
           url: assetUrl('hls'),
           format: 'hls',
@@ -6170,9 +6194,6 @@ export function TestRunnerScreen() {
       id: 'video-hls-bitrate-numeric',
       label: 'video: HLS numeric bitrate cap pins low rendition (V3.14)',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') {
-          return { ok: true, data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' } };
-        }
         return bitratePinsLowRendition({
           url: assetUrl('hls'),
           format: 'hls',
@@ -6191,9 +6212,6 @@ export function TestRunnerScreen() {
       id: 'video-dash-bitrate-lowest',
       label: 'video: DASH bitrate lowest pins low rendition (V4.3)',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') {
-          return { ok: true, data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' } };
-        }
         if (Platform.OS === 'ios') {
           return { ok: true, data: { _skipped: 'ios (AVPlayer has no DASH demuxer — Android/web only)' } };
         }
@@ -6214,9 +6232,6 @@ export function TestRunnerScreen() {
       id: 'video-dash-bitrate-numeric',
       label: 'video: DASH numeric bitrate cap pins low rendition (V4.4)',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') {
-          return { ok: true, data: { _skipped: 'web (covered by adaptive-playback.spec.ts)' } };
-        }
         if (Platform.OS === 'ios') {
           return { ok: true, data: { _skipped: 'ios (AVPlayer has no DASH demuxer — Android/web only)' } };
         }

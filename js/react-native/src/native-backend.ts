@@ -14,8 +14,11 @@ import type {
   BackendCompositeMemberInfo,
   BackendVideoMemberStore,
   BackendVideoMemberStoreConfig,
+  BackendHandle,
+  BackendHandleControls,
 } from "./backend-contract";
 import { MediaCache } from "./MediaCache";
+import type { Handle } from "./Handle";
 import type {
   MediaCacheConfig,
   EventType,
@@ -68,6 +71,67 @@ function nativeEventToBackend(
 }
 
 /**
+ * Dress the mapped promise as a {@link BackendHandle}.
+ *
+ * Mirrors the JS backend's helper of the same name. The controls are defined
+ * *on* the promise rather than wrapping it, so the result stays a real
+ * `Promise` — `await`, `.catch()` and `.finally()` behave — while every control
+ * reads through to the live native handle rather than to a snapshot.
+ *
+ * The native `HandleStatus` and {@link BackendHandleStatus} are the same five
+ * words, so status passes straight through; it is the JS core that has to fold
+ * its finer set down.
+ */
+function attachHandleControls(
+  promise: Promise<BackendCachedMedia>,
+  url: string,
+  handle: Handle,
+): BackendHandle {
+  const controls: BackendHandleControls = {
+    get key() {
+      return handle.key;
+    },
+    get url() {
+      return url;
+    },
+    get status() {
+      return handle.status;
+    },
+    on(event, cb, options) {
+      const nativeEvent = BACKEND_TO_NATIVE_EVENT[event];
+      if (!nativeEvent) return () => {};
+      return handle.on(nativeEvent, (e) => cb(nativeEventToBackend(event, e)), options);
+    },
+    async once(event, options) {
+      const nativeEvent = BACKEND_TO_NATIVE_EVENT[event];
+      if (!nativeEvent) throw new Error(`once(): unsupported event "${event}"`);
+      return nativeEventToBackend(event, await handle.once(nativeEvent, options));
+    },
+    onChange(cb) {
+      return handle.onChange((state) =>
+        cb({
+          status: state.status,
+          key: handle.key,
+          src: state.src,
+          error: state.error,
+        }),
+      );
+    },
+    cancel() {
+      handle.cancel();
+    },
+    setPriority(priority) {
+      handle.setPriority(priority);
+    },
+  };
+
+  return Object.defineProperties(
+    promise,
+    Object.getOwnPropertyDescriptors(controls),
+  ) as BackendHandle;
+}
+
+/**
  * NativeBackend wraps the C++ native module (`MediaCache`) to satisfy
  * the unified `MediaCacheBackend` interface.
  *
@@ -94,11 +158,8 @@ export class NativeBackend implements MediaCacheBackend {
     return this._cache.instanceId;
   }
 
-  get(
-    url: string,
-    options?: BackendGetOptions,
-  ): Promise<BackendCachedMedia> & { cancel?: () => void } {
-    const promise = this._cache
+  get(url: string, options?: BackendGetOptions): BackendHandle {
+    const handle = this._cache
       .get(url, {
         strategy: options?.strategy,
         priority: options?.priority,
@@ -113,17 +174,47 @@ export class NativeBackend implements MediaCacheBackend {
         negativeCache: options?.negativeCache,
         // Byte-range slice get (end EXCLUSIVE on both surfaces → 1:1 map).
         range: options?.range,
-      })
-      .then(
-        (r): BackendCachedMedia => ({
-          src: r!.src,
-          fromCache: r!.fromCache,
-          key: r!.key,
-          sizeBytes: r!.sizeBytes,
-        }),
-      ) as Promise<BackendCachedMedia> & { cancel?: () => void };
+      });
 
-    return promise;
+    // The handle is only `PromiseLike`, and `.then()` on it yields something
+    // plainer still — which is how the whole Handle surface used to be lost at
+    // this seam: awaiting worked and nothing else did. `Promise.resolve` adopts
+    // it into a real promise (so `.catch` / `.finally` work, as they do on the
+    // JS backend), then the controls go back on.
+    const promise = Promise.resolve(handle).then((r): BackendCachedMedia => {
+      // The native handle resolves `null` on a cancel or a soft miss, where
+      // the JS core's is non-nullable and rejects — a real divergence between
+      // the two cores. The unified contract is non-nullable, so the seam
+      // settles it by rejecting, which is what a `await backend.get(...)`
+      // caller can actually branch on. `cache.get()` used directly keeps its
+      // native shape: resolves `null`, with the reason in `handle.status`.
+      if (!r) {
+        throw new Error(
+          handle.status === 'cancelled'
+            ? `get("${url}") was cancelled`
+            : `get("${url}") did not resolve to an entry`,
+        );
+      }
+      return {
+        src: r.src,
+        fromCache: r.fromCache,
+        key: r.key,
+        sizeBytes: r.sizeBytes,
+      };
+    });
+
+    if (options?.onProgress) {
+      const cb = options.onProgress;
+      handle.on('downloadProgress', (e) =>
+        cb({
+          bytesReceived: e.bytesReceived ?? 0,
+          totalBytes: e.totalBytes ?? null,
+          percent: e.percent ?? 0,
+        }),
+      );
+    }
+
+    return attachHandleControls(promise, url, handle);
   }
 
   /**

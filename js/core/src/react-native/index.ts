@@ -32,8 +32,11 @@ export {
   getOrCreateDefaultBackendStore,
   CacheBackendContext,
   CacheStoreContext,
+  AdaptiveLibsProvider,
+  AdaptiveLibsContext,
+  useAdaptiveLibs,
 } from "./context.js";
-export type { CacheBackendProviderValue } from "./context.js";
+export type { CacheBackendProviderValue, AdaptiveLibs } from "./context.js";
 
 // Storage adapters (BlobUtil is recommended — uses binary I/O, no base64)
 export { BlobUtilStorageAdapter } from "./storage/blob-util-storage.js";

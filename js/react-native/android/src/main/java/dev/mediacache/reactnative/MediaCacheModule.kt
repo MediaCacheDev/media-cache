@@ -97,17 +97,29 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     private val instances = mutableMapOf<Int, MediaCache>()
     private var nextInstanceId = 1
 
-    // One native `EventCallback` is registered per (instanceId, eventType) and
-    // reference-counted across all JS-side subscribers. Without refcounting,
-    // each `on()` call would install its own native callback, and every C++
-    // event would be emitted K times to the RN bridge (K = JS subscribers to
-    // that type) — every JS handler would then fire K times per real event.
+    // One native `EventCallback` is registered per (instanceId, eventType[,
+    // key]) and reference-counted across all JS-side subscribers. Without
+    // refcounting, each `on()` call would install its own native callback, and
+    // every C++ event would be emitted K times to the RN bridge (K = JS
+    // subscribers to that type) — every JS handler would then fire K times per
+    // real event.
+    //
+    // The inner key is a `subKey` (see [subKeyFor]) rather than a bare event
+    // type, so a cache-wide subscription and a per-key one refcount
+    // separately and tear down through the same code.
     private data class SharedEventSub(val nativeId: Int, var refCount: Int)
-    private val sharedSubs = mutableMapOf<Int, MutableMap<Int, SharedEventSub>>()
-    private val listenerTypeMap = mutableMapOf<Int, MutableMap<Int, Int>>()
+    private val sharedSubs = mutableMapOf<Int, MutableMap<String, SharedEventSub>>()
+    private val listenerTypeMap = mutableMapOf<Int, MutableMap<Int, String>>()
     private val instanceSessions = mutableMapOf<Int, MutableMap<Int, Long>>()
     private var nextListenerId = 1
     private var nextSessionId = 1
+
+    /**
+     * Names a shared native subscription. A null [key] means "every key"; the
+     * separator is a unit separator so it cannot collide with a cache key.
+     */
+    private fun subKeyFor(eventType: Int, key: String?): String =
+        if (key == null) eventType.toString() else "$eventType\u001f$key"
 
     // ── Per-video member stores (stateful handles) + signed-URL round-trip ──
     private val videoStores = java.util.concurrent.ConcurrentHashMap<Int, dev.mediacache.VideoMemberStore>()
@@ -2172,6 +2184,39 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     @ReactMethod
     override fun on(instanceId: Double, eventType: Double, promise: Promise) {
+        subscribe(instanceId, eventType, null, promise)
+    }
+
+    /**
+     * Per-key sibling of [on]. Registers against the C++ core's per-key
+     * listener index (`EventEmitter::onForKey`, reached here through
+     * `NativeBridge.onEventForKey`) instead of the cache-wide one — which is
+     * what the standalone Kotlin and Swift SDKs have always done.
+     *
+     * The gain is in the core, not on the wire. `hasListenersFor(type, key)`
+     * decides whether an event is computed at all, and a cache-wide
+     * registration answers yes for *every* key: one `downloadProgress`
+     * subscriber made every concurrent download produce and ship progress, all
+     * of it discarded by the key filter in JS. Scoped to a key, the others do
+     * no work.
+     */
+    @ReactMethod
+    override fun onForKey(
+        instanceId: Double,
+        eventType: Double,
+        key: String,
+        promise: Promise,
+    ) {
+        subscribe(instanceId, eventType, key, promise)
+    }
+
+    /** Shared body of [on] / [onForKey]. A null [key] subscribes cache-wide. */
+    private fun subscribe(
+        instanceId: Double,
+        eventType: Double,
+        key: String?,
+        promise: Promise,
+    ) {
         // CRITICAL: listener registration runs synchronously on the React
         // Native modules queue thread (no `executor.execute`). If we punted
         // this work to the executor, it would race with subsequent
@@ -2188,34 +2233,37 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             val ptr = getInstance(instId).getNativePtr()
 
             // Decide under the lock whether we're the first subscriber
-            // for this (instance, type) pair. Only the first subscriber
-            // registers a native callback; subsequent subscribers just
-            // bump the refcount and share the existing one. This keeps
+            // for this (instance, type[, key]) tuple. Only the first
+            // subscriber registers a native callback; subsequent subscribers
+            // just bump the refcount and share the existing one. This keeps
             // every real C++ event to a single `emit("MediaCacheEvent")`
             // regardless of how many JS listeners are attached — the
             // JS-side `NativeEventEmitter` filter fans back out to each
             // subscriber exactly once.
+            val subKey = subKeyFor(typeInt, key)
             var needsNativeRegistration = false
             val listenerId: Int
             synchronized(this) {
                 val typeMap = sharedSubs.getOrPut(instId) { mutableMapOf() }
-                val existing = typeMap[typeInt]
+                val existing = typeMap[subKey]
                 if (existing != null) {
                     existing.refCount++
                 } else {
                     needsNativeRegistration = true
                 }
                 listenerId = nextListenerId++
-                listenerTypeMap.getOrPut(instId) { mutableMapOf() }[listenerId] = typeInt
+                listenerTypeMap.getOrPut(instId) { mutableMapOf() }[listenerId] = subKey
             }
 
             if (needsNativeRegistration) {
-                // Use the keyed callback shape on every subscription — even
-                // cache-level ones — so the JS Handle gets `bytesReceived` and
-                // `totalBytes` for free without a second cache-level path.
-                // Same JNI cost as the legacy `EventCallback`; the C++ side
-                // populates the extra fields zero-cost.
-                val nativeId = NativeBridge.onEventKeyed(ptr, typeInt, object : KeyedEventCallback {
+                // `KeyedEventCallback` is the *payload* shape (it carries
+                // `bytesReceived` / `totalBytes`), not the subscription scope —
+                // both routes below use it so there is one callback body. Mind
+                // the two similar JNI names: `onEventKeyed` subscribes
+                // cache-wide with this rich payload, while `onEventForKey`
+                // subscribes to a single key. Same JNI cost either way; the C++
+                // side populates the extra fields zero-cost.
+                val callback = object : KeyedEventCallback {
                     override fun onEvent(
                         type: Int,
                         key: String,
@@ -2267,15 +2315,21 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                             }
                         }
                     }
-                })
+                }
+                val nativeId =
+                    if (key == null) {
+                        NativeBridge.onEventKeyed(ptr, typeInt, callback)
+                    } else {
+                        NativeBridge.onEventForKey(ptr, key, typeInt, callback)
+                    }
                 synchronized(this) {
                     // Another thread may have raced us (e.g. via a parallel
                     // @ReactMethod dispatch if an app overrides the module
                     // queue). Fall back to the existing sub.
                     val typeMap = sharedSubs.getOrPut(instId) { mutableMapOf() }
-                    val winner = typeMap[typeInt]
+                    val winner = typeMap[subKey]
                     if (winner == null) {
-                        typeMap[typeInt] = SharedEventSub(nativeId, 1)
+                        typeMap[subKey] = SharedEventSub(nativeId, 1)
                     } else {
                         winner.refCount++
                         NativeBridge.removeEvent(ptr, nativeId)
@@ -2296,13 +2350,15 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         val ptr = getInstance(instId).getNativePtr()
         var nativeIdToRemove: Int? = null
         synchronized(this) {
-            val typeInt = listenerTypeMap[instId]?.remove(lid) ?: return
+            // One path for both kinds — the subKey already distinguishes a
+            // cache-wide subscription from a per-key one.
+            val subKey = listenerTypeMap[instId]?.remove(lid) ?: return
             val typeMap = sharedSubs[instId] ?: return
-            val sub = typeMap[typeInt] ?: return
+            val sub = typeMap[subKey] ?: return
             sub.refCount--
             if (sub.refCount <= 0) {
                 nativeIdToRemove = sub.nativeId
-                typeMap.remove(typeInt)
+                typeMap.remove(subKey)
             }
         }
         nativeIdToRemove?.let { NativeBridge.removeEvent(ptr, it) }

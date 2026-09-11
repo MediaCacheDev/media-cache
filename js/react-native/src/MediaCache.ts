@@ -971,7 +971,9 @@ export class MediaCache {
       cache: {
         instanceId: this._instanceId,
         nm: this._nm,
-        subscribe: (type, cb) => this.on(type, cb),
+        // Per-key native registration, so this handle's subscriptions don't
+        // open the core's progress gate for every other in-flight download.
+        subscribe: (type, cb) => this.onForKey(type, key, cb),
         // Per-key producer-cadence retuning for `handle.on(type, …, {everyMs})`
         // — bound to this handle's key (design §10).
         registerCadence: (type, everyMs) => this.registerCadence(type, key, everyMs),
@@ -1828,6 +1830,43 @@ export class MediaCache {
     callback: (event: CacheEvent) => void,
     options?: SubscribeOptions,
   ): () => void {
+    return this._subscribe(eventType, null, callback, options);
+  }
+
+  /**
+   * Subscribe to one event type on one cache `key`.
+   *
+   * Parity with `eventEmitter().onForKey` on Swift and Kotlin, and the reason
+   * it matters is the producer gate rather than the delivery: the C++ core
+   * checks `hasListenersFor(type, key)` before it computes an event at all, so
+   * a cache-wide subscription satisfies that check for *every* key. One
+   * `downloadProgress` subscriber used to make every concurrent download
+   * produce and ship progress, all of it thrown away by the key filter on this
+   * side. Scoped to a key, the other downloads do no work and cross no bridge.
+   *
+   * Falls back to a cache-wide native subscription plus the same JS-side key
+   * filter when the native binary predates `onForKey` — identical behaviour,
+   * without the gate precision.
+   */
+  onForKey(
+    eventType: EventType,
+    key: string,
+    callback: (event: CacheEvent) => void,
+    options?: SubscribeOptions,
+  ): () => void {
+    return this._subscribe(eventType, key, callback, options);
+  }
+
+  /**
+   * Shared implementation of {@link on} and {@link onForKey}. `key === null`
+   * means "every key".
+   */
+  private _subscribe(
+    eventType: EventType,
+    key: string | null,
+    callback: (event: CacheEvent) => void,
+    options?: SubscribeOptions,
+  ): () => void {
     this.ensureAlive();
     const typeNum = EVENT_TYPE_MAP[eventType];
 
@@ -1839,7 +1878,13 @@ export class MediaCache {
     let listenerId: number | undefined;
     const emitter = new NativeEventEmitter(this._nm as any);
     const sub = emitter.addListener('MediaCacheEvent', (data: any) => {
-      if (data.instanceId === this._instanceId && data.type === typeNum) {
+      // `MediaCacheEvent` is a single shared emitter, so this listener sees
+      // every subscription's traffic no matter how narrowly it registered
+      // natively. The key check is therefore required for correctness, not
+      // just as a fallback for binaries without `onForKey`.
+      if (data.instanceId === this._instanceId &&
+          data.type === typeNum &&
+          (key === null || data.key === key)) {
         gated({
           type: eventType,
           key: data.key,
@@ -1859,16 +1904,31 @@ export class MediaCache {
       }
     });
 
-    this._nm.on(this._instanceId, typeNum).then((id) => {
+    // The native id only arrives a tick later, so a subscription that is
+    // withdrawn before then has nothing to remove yet. Remember that it went
+    // away and remove it on arrival, or the native listener outlives its
+    // subscription — which for a gated event like `downloadProgress` means the
+    // producer keeps emitting to nobody. Synchronous subscribe/unsubscribe
+    // pairs are ordinary in React effects, so this is not a corner case.
+    let unsubscribed = false;
+    const registered =
+      key !== null && this._nm.onForKey
+        ? this._nm.onForKey(this._instanceId, typeNum, key)
+        : this._nm.on(this._instanceId, typeNum);
+    registered.then((id) => {
       listenerId = id;
+      if (unsubscribed && !this._destroyed) {
+        this._nm.removeListener(this._instanceId, id);
+      }
     });
 
     // A keyless cache-level progress subscriber contributes a *global* cadence
-    // floor across every key (design §10.8-A). No-op for non-progress types or
-    // when no `everyMs` was requested.
-    const offCadence = this.registerCadence(eventType, null, options?.everyMs);
+    // floor across every key (design §10.8-A); a keyed one retunes only its own
+    // key. No-op for non-progress types or when no `everyMs` was requested.
+    const offCadence = this.registerCadence(eventType, key, options?.everyMs);
 
     return () => {
+      unsubscribed = true;
       if (!this._destroyed && listenerId !== undefined) {
         this._nm.removeListener(this._instanceId, listenerId);
       }

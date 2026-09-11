@@ -1284,9 +1284,6 @@ export interface HandleState {
   entry: CachedMediaWire | null;
   /** Convenience alias for `entry?.src`. */
   src: string | null;
-  bytesReceived: number;
-  /** Total bytes expected; zero means "unknown". */
-  totalBytes: number;
   /** Last error if the request failed; cleared on retry. */
   error: Error | null;
   /**

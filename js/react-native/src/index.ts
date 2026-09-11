@@ -57,6 +57,10 @@ export {
 export type { TimeRange, KeyframeEntry } from './buffer-timeline';
 export { setupWebServiceWorker, isWebServiceWorkerActive } from './web-helpers';
 export type { WebServiceWorkerOptions } from './web-helpers';
+// Inert on a device; `./index.web.ts` exports the core's real one under these
+// same names so an app mounts the provider unconditionally.
+export { AdaptiveLibsProvider, useAdaptiveLibs } from './adaptive-libs.native';
+export type { AdaptiveLibs } from './adaptive-libs.native';
 
 // `createJSBackend` is NOT re-exported here. This package is the C++ core's
 // package; the JS engine lives in `media-cache/react-native` and an app that

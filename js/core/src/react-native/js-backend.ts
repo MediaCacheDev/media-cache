@@ -9,6 +9,8 @@ import type {
   CompositeOptions,
   CacheRequestOptions,
   PrefetchItem,
+  DownloadHandle,
+  HandleStatus,
 } from "../types.js";
 import { logOf, type Log } from "../logging/index.js";
 import { createMediaCache } from "../media-cache.js";
@@ -31,6 +33,9 @@ import type {
   BackendMemberKind,
   BackendVideoMemberStore,
   BackendVideoMemberStoreConfig,
+  BackendHandle,
+  BackendHandleControls,
+  BackendHandleStatus,
 } from "./backend.js";
 
 const EVENT_MAP: Record<BackendEventType, CacheEventType> = {
@@ -55,6 +60,147 @@ const EVENT_MAP: Record<BackendEventType, CacheEventType> = {
   failureRemembered: "failureRemembered",
   failureCleared: "failureCleared",
 };
+
+/**
+ * Narrow a core `CacheEvent` to the backend's flatter event shape.
+ *
+ * Shared by the cache-level `on()` and by a handle's per-key `on()`, so the two
+ * cannot drift into reporting the same event differently.
+ */
+function toBackendEvent(
+  type: BackendEventType,
+  e: CacheEvent,
+): BackendCacheEvent {
+  // `bytesReceived` is the canonical field on `downloadProgress` events from
+  // the JS engine; older events use `size` / `freedBytes` (e.g. `cacheStored` /
+  // `cacheEvicted`). Keep both fallbacks so non-progress events still populate
+  // `sizeBytes` for backend consumers.
+  const evAny = e as unknown as Record<string, unknown>;
+  const sizeBytes =
+    (typeof evAny.bytesReceived === "number" ? evAny.bytesReceived : undefined) ??
+    (typeof evAny.size === "number" ? evAny.size : undefined) ??
+    (typeof evAny.freedBytes === "number" ? evAny.freedBytes : undefined);
+  const totalBytes =
+    typeof evAny.totalBytes === "number" || evAny.totalBytes === null
+      ? (evAny.totalBytes as number | null)
+      : undefined;
+  const percent = typeof evAny.percent === "number" ? evAny.percent : undefined;
+  const errorMsg =
+    ((evAny.error as { message?: unknown })?.message as string | undefined) ??
+    (typeof evAny.reason === "string" ? evAny.reason : undefined);
+
+  return {
+    type,
+    key: e.key,
+    sizeBytes,
+    totalBytes,
+    percent,
+    error: errorMsg,
+  };
+}
+
+/**
+ * The JS core's status vocabulary is finer than the backend contract's: it
+ * tells a first download apart from a revalidation of something already held.
+ * The contract keeps the native `Handle`'s five, so those collapse.
+ */
+const HANDLE_STATUS_MAP: Record<HandleStatus, BackendHandleStatus> = {
+  idle: "idle",
+  downloading: "loading",
+  revalidating: "loading",
+  cached: "cached",
+  revalidated: "cached",
+  error: "failed",
+  cancelled: "cancelled",
+};
+
+/**
+ * Dress the mapped promise as a {@link BackendHandle}.
+ *
+ * The controls are defined *on* the promise rather than wrapping it, so the
+ * result is still a real `Promise` — `await`, `.catch()` and `.finally()` keep
+ * working — and every control reads through to the live core handle rather
+ * than to a snapshot taken here.
+ */
+function attachHandleControls(
+  promise: Promise<BackendCachedMedia>,
+  url: string,
+  handle: DownloadHandle,
+): BackendHandle {
+  const controls: BackendHandleControls = {
+    get key() {
+      return handle.key;
+    },
+    get url() {
+      return url;
+    },
+    get status() {
+      return HANDLE_STATUS_MAP[handle.status];
+    },
+    on(event, cb, options) {
+      const coreEvent = EVENT_MAP[event];
+      if (!coreEvent) return () => {};
+      return handle.on(coreEvent, (e) => cb(toBackendEvent(event, e)), options);
+    },
+    once(event, options) {
+      const coreEvent = EVENT_MAP[event];
+      return new Promise<BackendCacheEvent>((resolve, reject) => {
+        if (!coreEvent) {
+          reject(new Error(`Unknown event type: ${event}`));
+          return;
+        }
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let unsub: (() => void) | null = null;
+
+        const cleanup = () => {
+          if (timer !== undefined) clearTimeout(timer);
+          options?.signal?.removeEventListener("abort", onAbort);
+          unsub?.();
+        };
+        const onAbort = () => {
+          cleanup();
+          reject(new Error("once() aborted"));
+        };
+        if (options?.signal?.aborted) {
+          reject(new Error("once() aborted"));
+          return;
+        }
+        options?.signal?.addEventListener("abort", onAbort);
+        if (options?.timeoutMs !== undefined) {
+          timer = setTimeout(() => {
+            cleanup();
+            reject(new Error(`once("${event}") timed out after ${options.timeoutMs}ms`));
+          }, options.timeoutMs);
+        }
+        unsub = handle.on(coreEvent, (e) => {
+          cleanup();
+          resolve(toBackendEvent(event, e));
+        });
+      });
+    },
+    onChange(cb) {
+      return handle.onChange((state) =>
+        cb({
+          status: HANDLE_STATUS_MAP[state.status],
+          key: handle.key,
+          src: state.src,
+          error: state.error,
+        }),
+      );
+    },
+    cancel() {
+      handle.cancel();
+    },
+    setPriority(priority) {
+      handle.setPriority(priority);
+    },
+  };
+
+  return Object.defineProperties(
+    promise,
+    Object.getOwnPropertyDescriptors(controls),
+  ) as BackendHandle;
+}
 
 function metadataToEntry(m: CacheEntry): BackendCacheEntry {
   return {
@@ -93,10 +239,7 @@ export class JsBackend implements MediaCacheBackend {
     return logOf(this._cache);
   }
 
-  get(
-    url: string,
-    options?: BackendGetOptions,
-  ): Promise<BackendCachedMedia> & { cancel?: () => void } {
+  get(url: string, options?: BackendGetOptions): BackendHandle {
     const handle = this._cache.get(url, {
       strategy: options?.strategy,
       priority: options?.priority,
@@ -134,10 +277,9 @@ export class JsBackend implements MediaCacheBackend {
         key: result.metadata.key,
         sizeBytes: result.metadata.size,
       }),
-    ) as Promise<BackendCachedMedia> & { cancel?: () => void };
+    );
 
-    promise.cancel = () => handle.cancel();
-    return promise;
+    return attachHandleControls(promise, url, handle);
   }
 
   /**
@@ -287,33 +429,7 @@ export class JsBackend implements MediaCacheBackend {
     if (!cacheEventType) return () => {};
 
     return this._cache.on(cacheEventType, (e: CacheEvent) => {
-      // `bytesReceived` is the canonical field on `downloadProgress`
-      // events from the JS engine; older events use `size` /
-      // `freedBytes` (e.g. `cacheStored` / `cacheEvicted`). Keep
-      // both fallbacks so non-progress events still populate
-      // `sizeBytes` for backend consumers.
-      const evAny = e as unknown as Record<string, unknown>;
-      const sizeBytes =
-        (typeof evAny.bytesReceived === "number" ? evAny.bytesReceived : undefined) ??
-        (typeof evAny.size === "number" ? evAny.size : undefined) ??
-        (typeof evAny.freedBytes === "number" ? evAny.freedBytes : undefined);
-      const totalBytes =
-        typeof evAny.totalBytes === "number" || evAny.totalBytes === null
-          ? (evAny.totalBytes as number | null)
-          : undefined;
-      const percent = typeof evAny.percent === "number" ? evAny.percent : undefined;
-      const errorMsg =
-        ((evAny.error as { message?: unknown })?.message as string | undefined) ??
-        (typeof evAny.reason === "string" ? evAny.reason : undefined);
-
-      cb({
-        type: event,
-        key: e.key,
-        sizeBytes,
-        totalBytes,
-        percent,
-        error: errorMsg,
-      });
+      cb(toBackendEvent(event, e));
     });
   }
 

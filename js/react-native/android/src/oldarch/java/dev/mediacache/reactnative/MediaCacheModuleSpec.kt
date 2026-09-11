@@ -50,6 +50,7 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun resolveCacheKey(instanceId: Double, url: String, options: ReadableMap, promise: Promise)
     abstract fun createVideoSource(instanceId: Double, key: String, url: String, promise: Promise)
     abstract fun on(instanceId: Double, eventType: Double, promise: Promise)
+    abstract fun onForKey(instanceId: Double, eventType: Double, key: String, promise: Promise)
     abstract fun removeListener(instanceId: Double, id: Double)
     abstract fun setProgressCadence(instanceId: Double, kind: Double, key: String, intervalMs: Double, minBytes: Double)
     abstract fun clearProgressCadence(instanceId: Double, kind: Double, key: String)

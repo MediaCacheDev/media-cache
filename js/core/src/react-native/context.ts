@@ -108,4 +108,52 @@ export function useCacheStoreContext(
   }, [explicit, provider, options?.cache]);
 }
 
-export { CacheBackendContext, CacheStoreContext };
+// ─── Adaptive (HLS/DASH) player libraries ────────────────────
+
+/**
+ * The `hls.js` / `dashjs` modules an app has bundled, for
+ * {@link AdaptiveLibsProvider}.
+ *
+ * Typed as `unknown` for the same reason `AdaptiveStreamConfig` does: neither
+ * library is a dependency of this package, so naming their types here would
+ * make them one.
+ */
+export interface AdaptiveLibs {
+  /** The `hls.js` default export (the `Hls` constructor). */
+  hls?: unknown;
+  /** The `dashjs` module namespace. */
+  dash?: unknown;
+}
+
+const AdaptiveLibsContext = createContext<AdaptiveLibs | null>(null);
+
+/**
+ * Supply `hls.js` / `dashjs` to every `<StreamingVideo>` below it, so an app
+ * wires them once rather than at each call site. A `hlsLib` / `dashLib` prop on
+ * an individual video still wins.
+ *
+ * Needed because the fallback — `import("hls.js")` at runtime — cannot work in
+ * a browser: the specifier is bare, and nothing resolves bare specifiers
+ * without an import map. Bundling the libraries unconditionally instead would
+ * cost every app that plays only progressive MP4 several hundred KB, so the
+ * app passes in what it already has:
+ *
+ * ```tsx
+ * import Hls from 'hls.js';
+ * import * as dashjs from 'dashjs';
+ *
+ * <AdaptiveLibsProvider value={{ hls: Hls, dash: dashjs }}>
+ *   <App />
+ * </AdaptiveLibsProvider>
+ * ```
+ *
+ * Only relevant on web. Native resolves HLS/DASH in the platform player.
+ */
+export const AdaptiveLibsProvider = AdaptiveLibsContext.Provider;
+
+/** The nearest {@link AdaptiveLibsProvider}'s libraries, or none. */
+export function useAdaptiveLibs(): AdaptiveLibs | null {
+  return useContext(AdaptiveLibsContext);
+}
+
+export { CacheBackendContext, CacheStoreContext, AdaptiveLibsContext };

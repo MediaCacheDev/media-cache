@@ -25,8 +25,7 @@ import {
   type VideoPlaybackProps,
   type VideoCacheProgressEvent,
 } from './video-playback.js';
-import { CacheBackendContext } from './context.js';
-import { createAdaptiveStream, detectAdaptiveFormat } from '../video/adaptive-player.js';
+import { CacheBackendContext, useAdaptiveLibs } from './context.js';
 
 export interface StreamingVideoSource {
   key: string;
@@ -52,7 +51,9 @@ export interface StreamingVideoSource {
   videoEvictionMode?: VideoShape;
   /**
    * Adaptive streaming format. On **web**, `'hls'` / `'dash'` routes playback
-   * through hls.js / dash.js with cache interception (install the peer lib).
+   * through hls.js / dash.js with cache interception — supply the library via
+   * `<AdaptiveLibsProvider>` or the `hlsLib` / `dashLib` prop, as installing
+   * it is not on its own enough (see {@link StreamingVideoProps.hlsLib}).
    * When omitted, the format is sniffed from the URL extension
    * (`.m3u8`/`.mpd`) — set this for signed / extensionless manifest URLs.
    * Ignored on native, which detects HLS/DASH from the URL/streamOptions.
@@ -103,6 +104,17 @@ export interface StreamingVideoProps extends VideoPlaybackProps {
   onCacheProgress?: (data: VideoCacheProgressEvent) => void;
   onEnd?: () => void;
   onPlaybackStateChanged?: (data: { isPlaying: boolean }) => void;
+  /**
+   * The `hls.js` constructor, for an HLS source on web. Overrides any
+   * `<AdaptiveLibsProvider>` above, which is the usual way to supply it.
+   *
+   * One of the two must provide it: the library is not a dependency of this
+   * package, and the runtime fallback (`import("hls.js")`) cannot resolve a
+   * bare specifier in a browser. **Web only.**
+   */
+  hlsLib?: unknown;
+  /** The `dashjs` module, for a DASH source on web. See {@link hlsLib}. */
+  dashLib?: unknown;
 }
 
 const RESIZE_MODE_TO_OBJECT_FIT: Record<string, string> = {
@@ -137,10 +149,18 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
   playsInline,
   preload,
   videoProps,
+  hlsLib,
+  dashLib,
 }, ref) {
   const backend: any = useContext(BackendContext);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<any>(null);
+
+  // Prop wins over the provider, so one app-wide wiring can still be overridden
+  // for a single video (a specific hls.js build, say).
+  const providedLibs = useAdaptiveLibs();
+  const libsRef = useRef({ hls: hlsLib ?? providedLibs?.hls, dash: dashLib ?? providedLibs?.dash });
+  libsRef.current = { hls: hlsLib ?? providedLibs?.hls, dash: dashLib ?? providedLibs?.dash };
 
   // Latest playback props, read by the setup effect without forcing a rebuild.
   const playback: VideoPlaybackProps = { muted, loop, volume, rate, poster, playsInline, preload, videoProps };
@@ -233,42 +253,36 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
 
         const opts = sourceRef.current.options ?? {};
 
-        // Adaptive (HLS/DASH) routes through hls.js / dash.js with cache
-        // interception; progressive MP4 uses cache.stream() (MSE / SW). Both
-        // return a handle with the same event/control surface, so the wiring
-        // below is shared and only creation + attach differ.
-        const adaptiveFormat =
-          sourceRef.current.format ??
-          detectAdaptiveFormat(sourceRef.current.url) ??
-          undefined;
-
-        const handle = adaptiveFormat
-          ? createAdaptiveStream({
-              cache: resolvedCache,
-              url: sourceRef.current.url,
-              cacheKey: sourceRef.current.key,
-              format: adaptiveFormat,
-              strategy: sourceRef.current.cacheStrategy,
-              bitrate: sourceRef.current.options?.bitrate,
-              // Playback is driven by the shared post-attach `play()` below.
-              autoplay: false,
-              cacheOptions: opts as Record<string, unknown>,
-            })
-          : resolvedCache.stream(sourceRef.current.url, {
-              ...opts,
-              cacheKey: sourceRef.current.key,
-              mimeType,
-              // Convenience fields win over the bundle when set (mirrors native).
-              ...(sourceRef.current.downloadMode
-                ? { downloadMode: sourceRef.current.downloadMode }
-                : {}),
-              ...(sourceRef.current.cacheStrategy
-                ? { strategy: sourceRef.current.cacheStrategy }
-                : {}),
-              ...(sourceRef.current.videoEvictionMode
-                ? { videoEvictionMode: sourceRef.current.videoEvictionMode }
-                : {}),
-            });
+        // One call for both lanes: `cache.stream()` sniffs `.m3u8` / `.mpd`
+        // (or an explicit `format`) and returns an adaptive handle backed by
+        // hls.js / dash.js, otherwise a progressive MSE/SW one. Either way it
+        // is a `StreamHandle`, so everything below is shared.
+        //
+        // This component used to make that choice itself and call
+        // `createAdaptiveStream()` directly, which quietly cost the adaptive
+        // path what only `stream()` does with the options: `prefetchSeconds`
+        // warming of the chosen rendition, config-aware cache-key resolution,
+        // and any way at all to pass the player library through.
+        const handle = resolvedCache.stream(sourceRef.current.url, {
+          ...opts,
+          cacheKey: sourceRef.current.key,
+          mimeType,
+          // Convenience fields win over the bundle when set (mirrors native).
+          ...(sourceRef.current.format ? { format: sourceRef.current.format } : {}),
+          ...(sourceRef.current.downloadMode
+            ? { downloadMode: sourceRef.current.downloadMode }
+            : {}),
+          ...(sourceRef.current.cacheStrategy
+            ? { strategy: sourceRef.current.cacheStrategy }
+            : {}),
+          ...(sourceRef.current.videoEvictionMode
+            ? { videoEvictionMode: sourceRef.current.videoEvictionMode }
+            : {}),
+          // Ignored outright on the progressive path, so they cost nothing when
+          // the source turns out not to be a manifest.
+          ...(libsRef.current.hls ? { hlsLib: libsRef.current.hls } : {}),
+          ...(libsRef.current.dash ? { dashLib: libsRef.current.dash } : {}),
+        });
 
         playerRef.current = { handle, video };
 
@@ -319,8 +333,21 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
         if (!paused) {
           handle.play().catch(() => {});
         }
-      } catch {
+      } catch (err) {
+        // The fallback below is an *uncached* element with none of the
+        // `onLoad` / `onProgress` / `onCacheProgress` wiring, so a silent
+        // catch here degrades playback to "plays from the network, reports
+        // nothing" — indistinguishable from a stalled player. Say so.
+        console.error(
+          '[MediaCache] StreamingVideo (web): cache-backed playback failed, ' +
+            'falling back to direct network playback (no caching, no events).',
+          err,
+        );
         if (!destroyed && containerRef.current) {
+          // Drop the half-attached element first — otherwise the container
+          // ends up with two <video>s, the dead one still holding the
+          // `loadedmetadata` listener that will now never fire.
+          containerRef.current.innerHTML = '';
           const fallback = document.createElement('video');
           fallback.src = sourceRef.current.url;
           fallback.controls = controls;

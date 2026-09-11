@@ -31,6 +31,7 @@ import type {
   BackendCacheEntry,
 } from "../backend.js";
 import type { CacheStore, CacheSnapshot } from "../../state-store.js";
+import { fakeHandle } from "./handle-test-utils.js";
 
 // ─── Mock native backend ──────────────────────────────────
 
@@ -75,12 +76,17 @@ function createMockBackend() {
     _setEntry(entry: BackendCacheEntry): void;
     _updateMetrics(patch: Partial<BackendCacheMetrics>): void;
   } = {
-    get: vi.fn(async (url: string) => ({
-      src: `/cache/${url}`,
-      fromCache: false,
-      key: url,
-      sizeBytes: 100,
-    } as BackendCachedMedia)),
+    get: vi.fn((url: string) =>
+      fakeHandle(
+        Promise.resolve({
+          src: `/cache/${url}`,
+          fromCache: false,
+          key: url,
+          sizeBytes: 100,
+        } as BackendCachedMedia),
+        { key: url, url },
+      ),
+    ),
     put: vi.fn(async (_url, _data, options) => options?.cacheKey ?? "key"),
     has: vi.fn(async () => false),
     invalidate: vi.fn(async () => {}),

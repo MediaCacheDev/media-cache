@@ -145,6 +145,27 @@ export interface Spec extends TurboModule {
   resolveCacheKey(instanceId: number, url: string, options: Object): Promise<string>;
   createVideoSource(instanceId: number, key: string, url: string): Promise<Object>;
   on(instanceId: number, eventType: number): Promise<number>;
+  /**
+   * As {@link on}, but scoped to one cache `key` — the C++ core's per-key
+   * listener index (`EventEmitter::onForKey`), which Swift and Kotlin have
+   * always used and this bridge did not.
+   *
+   * The point is the producer gate, not the delivery. `hasListenersFor(type,
+   * key)` decides whether the core computes an event at all, so a cache-wide
+   * subscription satisfies it for *every* key: one `downloadProgress`
+   * subscriber made every concurrent download produce and ship progress, all
+   * of it discarded by the key filter on this side. Scoped to a key, the other
+   * downloads do no work and cross no bridge.
+   *
+   * JS still filters the delivered payload by `(instanceId, type, key)` —
+   * `MediaCacheEvent` is one shared emitter, so a listener sees every
+   * subscription's traffic regardless of how narrowly it registered.
+   *
+   * Required of the native module (both platforms implement it); the runtime
+   * `NativeMediaCache` interface in `types.ts` declares it optional so JS on an
+   * older native binary falls back to {@link on} with a JS-side key filter.
+   */
+  onForKey(instanceId: number, eventType: number, key: string): Promise<number>;
   removeListener(instanceId: number, id: number): void;
 
   /**

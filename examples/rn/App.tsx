@@ -8,7 +8,8 @@ import {
   createJSBackend,
   type MediaCacheBackend,
 } from 'media-cache/react-native';
-import { createNativeBackend } from 'media-cache-react-native';
+import { createNativeBackend, AdaptiveLibsProvider } from 'media-cache-react-native';
+import { adaptiveLibs } from './src/adaptive-libs';
 import { BasicCacheScreen } from './src/screens/BasicCacheScreen';
 import { StrategiesScreen } from './src/screens/StrategiesScreen';
 import { DownloadsScreen } from './src/screens/DownloadsScreen';
@@ -124,6 +125,10 @@ export default function App() {
   }
 
   return (
+    // hls.js / dash.js for <StreamingVideo> on web. Inert on a device, where
+    // the platform player handles HLS and DASH, so it is mounted
+    // unconditionally rather than behind a Platform.OS check.
+    <AdaptiveLibsProvider value={adaptiveLibs}>
     <CacheProvider value={cache}>
       <NavigationContainer>
         <Tab.Navigator
@@ -154,6 +159,7 @@ export default function App() {
         </Tab.Navigator>
       </NavigationContainer>
     </CacheProvider>
+    </AdaptiveLibsProvider>
   );
 }
 

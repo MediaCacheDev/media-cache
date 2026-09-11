@@ -1565,6 +1565,22 @@ export interface NativeMediaCache {
   resolveCacheKey?(instanceId: number, url: string, options: Record<string, unknown>): Promise<string>;
   createVideoSource(instanceId: number, key: string, url: string): Promise<VideoSource>;
   on(instanceId: number, eventType: number): Promise<number>;
+  /**
+   * As {@link on}, but scoped to one cache `key` — the C++ core's per-key
+   * listener index (`EventEmitter::onForKey`), which Swift and Kotlin have
+   * always used and this bridge did not.
+   *
+   * What this buys is producer gating, not cheaper delivery. The core checks
+   * `hasListenersFor(type, key)` before computing an event, so a cache-wide
+   * subscription satisfies it for *every* key: one `downloadProgress`
+   * subscriber made every concurrent download produce and ship progress, all
+   * discarded by the key filter on this side. Scoped to a key, the rest do no
+   * work and cross no bridge.
+   *
+   * Optional — older native binaries lack it, and `MediaCache` falls back to
+   * {@link on} with the same JS-side key filter.
+   */
+  onForKey?(instanceId: number, eventType: number, key: string): Promise<number>;
   removeListener(instanceId: number, id: number): void;
 
   /**

@@ -112,7 +112,7 @@ const handle = createAdaptiveStream({
   cache,
   url: manifestUrl,
   // format: "hls" | "dash",   // optional override for extensionless / signed URLs
-  bitrate: "lowest",           // caps hls.js autoLevelCapping / dash.js maxBitrate
+  bitrate: "lowest",           // hls.js autoLevelCapping / dash.js ABR settings
   onReady: (player) => { /* raw hls.js / dash.js instance — advanced config */ },
 });
 await handle.attach(videoElement);
@@ -144,7 +144,7 @@ How the **playback cap** maps per platform — the honest picture (this is a
 | Platform / player | Mechanism | Exact cap? |
 | --- | --- | --- |
 | Web — hls.js | `autoLevelCapping` (highest level ≤ cap, else lowest) | **Exact** (level-indexed) |
-| Web — dash.js | `updateSettings({ streaming: { abr: { maxBitrate: { video } } } })` (kbps) | **Exact** |
+| Web — dash.js | numeric cap → `abr.maxBitrate.video` (kbps); `"lowest"` → `abr.initialBitrate.video: 1` + `autoSwitchBitrate.video: false` | **Exact** |
 | Web — Shaka (Tier 3) | your own `player.configure({ abr: { restrictions: { maxBandwidth } } })` | **Exact** (you own it) |
 | Android — ExoPlayer | `DefaultTrackSelector.setMaxVideoBitrate(cap)` (`"lowest"` → `1`) | **Exact** |
 | iOS — AVPlayer | `AVPlayerItem.preferredPeakBitRate` (bits/sec) | **Hint only** — AVPlayer treats it as a preferred ceiling, not a hard cap |
@@ -224,7 +224,7 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
 |---|---|---|---|
 | **Native HLS** | ✅ `CachedVideoView` (ExoPlayer / AVPlayer) | ✅ `CachedVideoPlayer` | ✅ `<media-cache-player>` |
 | **Native DASH** | ✅ Android only | ✅ Android only | ✅ Android only |
-| **Web HLS/DASH** | ✅ auto (RN-web `<StreamingVideo>`) | N/A (no Flutter Web) | ✅ auto (Capacitor web player) |
+| **Web HLS/DASH** | ✅ RN-web `<StreamingVideo>` — supply hls.js / dash.js (below) | N/A (no Flutter Web) | ✅ Capacitor web player |
 
 - **Format auto-detection.** The components sniff the URL extension
   (`.m3u8`/`.m3u` → HLS, `.mpd` → DASH) and route the stream tier through
@@ -234,14 +234,59 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
   Capacitor player's `format` option, and Flutter's controller. (On iOS `"dash"`
   falls back to progressive — AVPlayer has no DASH.) React Native works on **both**
   the old and new architectures.
-- **Web adaptive is auto-wired into the framework components.** On web the RN
-  `<StreamingVideo>` and the Capacitor `<media-cache-player>` now lazily load
-  hls.js / dash.js and route every manifest/segment fetch through the cache
-  (shared `createAdaptiveStream` helper in `media-cache/video`), using the same
-  one-entry-per-video model as the direct adapters below. Progressive video still
-  uses `stream()` (MSE / Service Worker). For finer control you can still wire the
-  JS adapters (`media-cache/hls` · `/dash` · `/shaka`) directly against your
-  `cache` instance.
+- **Web adaptive is wired into the framework components, but you supply the
+  player library.** On web the RN `<StreamingVideo>` routes every
+  manifest/segment fetch through the cache (shared `createAdaptiveStream` helper
+  in `media-cache/video`), using the same one-entry-per-video model as the direct
+  adapters below. Progressive video still uses `stream()` (MSE / Service Worker).
+  hls.js / dash.js are **not** bundled and cannot be loaded on your behalf — the
+  two together roughly double a web bundle, and the lazy fallback is a runtime
+  `import()` of a bare specifier, which no browser resolves. Hand them in once at
+  the root instead (below). For finer control you can still wire the JS adapters
+  (`media-cache/hls` · `/dash` · `/shaka`) directly against your `cache` instance.
+
+### React Native web — supplying hls.js / dash.js
+
+Install them in your app (`npm i hls.js dashjs`), then keep them out of the
+native bundle with a platform-split module. Metro resolves `.web.ts` ahead of
+its `.ts` sibling when targeting web, so the device build never references
+either package:
+
+```ts
+// src/adaptive-libs.ts         — iOS / Android
+import type { AdaptiveLibs } from 'media-cache-react-native';
+export const adaptiveLibs: AdaptiveLibs = {};
+```
+
+```ts
+// src/adaptive-libs.web.ts     — web
+import Hls from 'hls.js';
+import * as dashjs from 'dashjs';
+import type { AdaptiveLibs } from 'media-cache-react-native';
+export const adaptiveLibs: AdaptiveLibs = { hls: Hls, dash: dashjs };
+```
+
+Mount the provider at the root. It is exported from both entry points — the real
+one on web, an inert one on device, where AVPlayer and ExoPlayer parse these
+formats themselves — so there is no `Platform.OS` check to write:
+
+```tsx
+import { AdaptiveLibsProvider } from 'media-cache-react-native';
+import { adaptiveLibs } from './src/adaptive-libs';
+
+<AdaptiveLibsProvider value={adaptiveLibs}>
+  <CacheProvider value={cache}>
+    <App />
+  </CacheProvider>
+</AdaptiveLibsProvider>
+```
+
+Every `<StreamingVideo>` below it can then play HLS and DASH. A `hlsLib` /
+`dashLib` prop on an individual video overrides the provider; without either,
+adaptive playback throws with a message saying so.
+
+`<CachedVideo>` is download-then-play and refuses a manifest URL by design —
+adaptive sources belong to `<StreamingVideo>`.
 
 
 </PlatformSection>

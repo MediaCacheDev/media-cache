@@ -54,20 +54,19 @@ enum class HandleStatus {
  * - [entry]           : full [CachedMedia] (URL, size, fromCache flag …)
  *                       once the fetch resolves.
  * - [error]           : terminal error if [status] == [HandleStatus.ERROR].
- * - [bytesReceived]   : running progress byte count emitted from the
- *                       download manager. Zero until the first
- *                       `DOWNLOAD_PROGRESS` event fires.
- * - [totalBytes]      : declared `Content-Length`, or 0 when the server
- *                       sent a chunked response.
  * - [version]         : strictly increasing emission counter.
+ *
+ * Byte counts are deliberately absent, matching the JS core and the Swift
+ * SDK. `DOWNLOAD_PROGRESS` is subscriber-gated in the C++ core, so carrying
+ * `bytesReceived` here meant every handle subscribed to it just to keep the
+ * field warm — work the caller never asked for. Ask for progress explicitly
+ * with [Handle.on] and `DOWNLOAD_PROGRESS`, which throttles per subscription.
  */
 data class HandleState(
     val status: HandleStatus = HandleStatus.PENDING,
     val src: String? = null,
     val entry: CachedMedia? = null,
     val error: Throwable? = null,
-    val bytesReceived: Long = 0L,
-    val totalBytes: Long = 0L,
     val version: Long = 0L,
 ) {
     val loading: Boolean get() = status == HandleStatus.LOADING
@@ -404,6 +403,12 @@ class Handle internal constructor(
      * Subscribe to per-key download lifecycle events and mirror them
      * into [mutableState]. Listeners auto-detach in
      * [forwardDeferredToState] once the deferred terminates.
+     *
+     * `DOWNLOAD_STARTED` only — one event per fetch. This used to also bind
+     * `DOWNLOAD_PROGRESS` to keep `bytesReceived` on the state fresh, which
+     * meant every handle satisfied the core's progress gate and paid for
+     * events nobody had asked for. The byte counts are gone from
+     * [HandleState]; progress is an explicit [on] subscription now.
      */
     private fun attachStateBindings() {
         val started = cache.onForKey(key, MediaCache.EventType.DOWNLOAD_STARTED, object : KeyedEventCallback {
@@ -414,22 +419,6 @@ class Handle internal constructor(
                 mutableState.update {
                     it.copy(
                         status = HandleStatus.LOADING,
-                        totalBytes = totalBytes,
-                        version = versionCounter.incrementAndGet(),
-                    )
-                }
-            }
-        })
-        val progress = cache.onForKey(key, MediaCache.EventType.DOWNLOAD_PROGRESS, object : KeyedEventCallback {
-            override fun onEvent(
-                type: Int, key: String, sizeBytes: Long, percent: Double,
-                bytesReceived: Long, totalBytes: Long
-            ) {
-                mutableState.update {
-                    it.copy(
-                        status = HandleStatus.LOADING,
-                        bytesReceived = bytesReceived,
-                        totalBytes = totalBytes,
                         version = versionCounter.incrementAndGet(),
                     )
                 }
@@ -437,7 +426,6 @@ class Handle internal constructor(
         })
         synchronized(stateBindingListenerIds) {
             stateBindingListenerIds += started
-            stateBindingListenerIds += progress
         }
     }
 

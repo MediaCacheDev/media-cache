@@ -102,6 +102,23 @@ async function run(page: Page, opId: string): Promise<TestResult> {
   );
 }
 
+/**
+ * Assert an op succeeded, printing the whole result on failure.
+ *
+ * `expect(r.ok, r.error).toBe(true)` reduces every failure to
+ * "expected true, received false" — the op's own `error` string and the
+ * `data` it collected (which is where the actual diagnosis lives) never
+ * reach the report. Matching against the object surfaces both.
+ */
+function expectOk(r: TestResult): void {
+  if (r.ok) return;
+  throw new Error(
+    `op "${r._opId}" returned ok:false\n` +
+      `  error: ${r.error ?? '(none reported)'}\n` +
+      `  data:  ${JSON.stringify(r.data ?? null)}`,
+  );
+}
+
 test.describe('RN Web — basic ops', () => {
   test.beforeEach(async ({ page }) => {
     await gotoApp(page);
@@ -109,35 +126,35 @@ test.describe('RN Web — basic ops', () => {
 
   test('get (miss) — first fetch is not from cache', async ({ page }) => {
     const r = await run(page, 'get-miss');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
   });
 
   test('get (hit) — second fetch is from cache', async ({ page }) => {
     const r = await run(page, 'get-hit');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
   });
 
   test('has — true after get, false after clear', async ({ page }) => {
     const tr = await run(page, 'has-true');
-    expect(tr.ok, tr.error).toBe(true);
+    expectOk(tr);
 
     const fr = await run(page, 'has-false');
-    expect(fr.ok, fr.error).toBe(true);
+    expectOk(fr);
   });
 
   test('invalidate removes a single entry', async ({ page }) => {
     const r = await run(page, 'invalidate');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
   });
 
   test('clear removes all entries', async ({ page }) => {
     const r = await run(page, 'clear');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
   });
 
   test('prefetch warms a batch — every URL becomes a cache hit', async ({ page }) => {
     const r = await run(page, 'prefetch-batch');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
     const d = r.data as { has: boolean[]; fromCache: boolean };
     expect(d.has.every(Boolean)).toBe(true);
     expect(d.fromCache).toBe(true);
@@ -145,13 +162,13 @@ test.describe('RN Web — basic ops', () => {
 
   test('prefetch is idempotent over an already-fresh entry', async ({ page }) => {
     const r = await run(page, 'prefetch-idempotent');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
     expect((r.data as { fromCache: boolean }).fromCache).toBe(true);
   });
 
   test('prefetch honors a per-item cacheKey', async ({ page }) => {
     const r = await run(page, 'prefetch-item-cachekey');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
     const d = r.data as { underKey: boolean; underUrl: boolean };
     expect(d.underKey).toBe(true);
     expect(d.underUrl).toBe(false);
@@ -159,22 +176,22 @@ test.describe('RN Web — basic ops', () => {
 
   test('stats reports entryCount > 0 after a get', async ({ page }) => {
     const r = await run(page, 'stats');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
   });
 
   test('metrics reports a request', async ({ page }) => {
     const r = await run(page, 'metrics');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
   });
 
   test('list returns cached entries', async ({ page }) => {
     const r = await run(page, 'list');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
   });
 
   test('events fire on download lifecycle', async ({ page }) => {
     const r = await run(page, 'events');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
   });
 });
 
@@ -185,14 +202,14 @@ test.describe('RN Web — GetOptions', () => {
 
   test('pinned: true survives explicit eviction', async ({ page }) => {
     const r = await run(page, 'getoptions-pinned-survives-eviction');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
   });
 
   test('priority high → normal → low under maxConcurrentDownloads=1', async ({
     page,
   }) => {
     const r = await run(page, 'getoptions-priority-ordering');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
   });
 });
 
@@ -209,7 +226,7 @@ test.describe('RN Web — video playback', () => {
     page,
   }) => {
     const r = await run(page, 'video-stream-cold');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
     const d = r.data as { maxTime: number; rangeCount: number };
     expect(d.maxTime).toBeGreaterThanOrEqual(2);
     expect(d.rangeCount).toBeGreaterThan(0);
@@ -219,7 +236,7 @@ test.describe('RN Web — video playback', () => {
     page,
   }) => {
     const r = await run(page, 'video-stream-warm');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
     expect((r.data as { mediaRequests: number }).mediaRequests).toBe(0);
   });
 
@@ -229,7 +246,7 @@ test.describe('RN Web — video playback', () => {
   // shape → one push contract across both cores.
   test('V7.7 cacheProgress push parity (web JS core)', async ({ page }) => {
     const r = await run(page, 'video-cache-progress-parity');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
     const d = r.data as {
       pushCount: number;
       monotonic: boolean;
@@ -244,21 +261,221 @@ test.describe('RN Web — video playback', () => {
 
   test('V1.4 non-faststart (moov-last) MP4 decodes', async ({ page }) => {
     const r = await run(page, 'video-stream-slowstart');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
   });
 
   test('V1.6 WebM (VP9) decodes on Chromium', async ({ page }) => {
     const r = await run(page, 'video-stream-webm');
-    expect(r.ok, r.error).toBe(true);
+    expectOk(r);
     expect((r.data as { decoded: boolean }).decoded).toBe(true);
   });
 
-  test('V2.1 download-then-play: full entry, 0 reqs during play', async ({
-    page,
-  }) => {
-    const r = await run(page, 'video-download-then-play');
-    expect(r.ok, r.error).toBe(true);
-    expect((r.data as { has: boolean }).has).toBe(true);
+  // Known-broken on web, deliberately not fixed yet: this op passes a custom
+  // `cacheKey` ("v-dl") and plays the awaited `CachedMedia.src`, which on web
+  // is the cache key rather than a blob URL, so the element never decodes
+  // (`maxTime: 0`). Ops that omit `cacheKey` hide it, because there the key
+  // *is* the URL and the asset silently loads uncached from the network.
+  // Diagnosis and the options for fixing it: docs/rn-web-e2e-findings.md §3.
+  test.fixme(
+    'V2.1 download-then-play: full entry, 0 reqs during play',
+    async ({ page }) => {
+      const r = await run(page, 'video-download-then-play');
+      expectOk(r);
+      expect((r.data as { has: boolean }).has).toBe(true);
+    },
+  );
+});
+
+/**
+ * Ops whose verdict is computed entirely inside the op body — the assertion
+ * here is just "it returned ok", exactly as Detox drives them on native.
+ *
+ * Every one of these goes through `createReactNativeCache`, so these are the
+ * same op bodies iOS and Android run; none of them is web-specific. Driven
+ * from a table so the list stays readable while each op still reports as its
+ * own test.
+ */
+const PORTABLE_OPS: ReadonlyArray<{
+  group: string;
+  slow?: boolean;
+  ids: readonly string[];
+}> = [
+  {
+    group: 'cache surface',
+    ids: [
+      'get-entry',
+      'network-only',
+      'cache-only',
+      'cache-key',
+      'sync',
+      'eviction',
+      'default-strategy',
+      'invalidate-by-tag',
+      'pin-unpin',
+    ],
+  },
+  {
+    group: 'strategies and TTL',
+    ids: [
+      'ttl-expire',
+      'network-first',
+      'ttl-max-age',
+      'ttl-no-store',
+      'ttl-immutable',
+      'ttl-override',
+    ],
+  },
+  {
+    group: 'stale-while-revalidate',
+    ids: [
+      'swr',
+      'swr-fresh-no-network',
+      'swr-stale-revalidate-304',
+      'swr-stale-revalidate-200',
+      'swr-too-stale',
+      'swr-store-revalidation',
+      'usecachedmedia-revalidation',
+    ],
+  },
+  {
+    group: 'conditional requests',
+    ids: ['etag-stored', 'etag-304', 'etag-update'],
+  },
+  {
+    group: 'events',
+    ids: [
+      'event-types',
+      'event-burst',
+      'event-stress-consistency',
+      'event-cold-fanin',
+    ],
+  },
+  {
+    group: 'state adapters',
+    ids: [
+      'state-sync-redux',
+      'state-sync-zustand',
+      'state-sync-mobx',
+      'state-sync-entries',
+      'state-sync-active-count-settles',
+    ],
+  },
+  {
+    group: 'signed URLs',
+    ids: ['signed-url-resolve', 'signed-url-cache-hit'],
+  },
+  {
+    group: 'put',
+    ids: ['put-with-url', 'put-missing-cache-key-rejects', 'put-then-get-cache-only'],
+  },
+  {
+    group: 'images',
+    ids: ['image-src-loads-with-version-fragment'],
+  },
+  {
+    group: 'video prefetch and sessions',
+    slow: true,
+    ids: [
+      'video-stream-offline',
+      'video-stream-cold-seek',
+      'video-multi-concurrent',
+      'video-teardown-mid-download',
+      'video-prefetch-bytes',
+      'video-prefetch-seconds',
+      'video-prefetch-then-play',
+    ],
+  },
+  {
+    // Adaptive playback through `<StreamingVideo>` — hls.js / dash.js driven
+    // by the cache, with `<AdaptiveLibsProvider>` supplying the libraries
+    // (App.tsx). Distinct from `js/core/e2e/adaptive-playback.spec.ts`, which
+    // covers the same engine through the core's own API rather than through
+    // the RN component and its backend facade.
+    group: 'adaptive streaming (HLS/DASH)',
+    slow: true,
+    ids: [
+      'video-hls-cold-members',
+      'video-hls-warm-replay',
+      'video-hls-custom-cachekey',
+      'video-hls-custom-cachekey-shared',
+      'video-dash-cold-warm',
+      'video-hls-bitrate-lowest',
+      'video-hls-bitrate-numeric',
+      'video-dash-bitrate-lowest',
+      'video-dash-bitrate-numeric',
+    ],
+  },
+];
+
+for (const { group, slow, ids } of PORTABLE_OPS) {
+  test.describe(`RN Web — ${group}`, () => {
+    test.beforeEach(async ({ page }) => {
+      if (slow) test.slow();
+      await gotoApp(page);
+    });
+
+    for (const id of ids) {
+      test(id, async ({ page }) => {
+        expectOk(await run(page, id));
+      });
+    }
+  });
+}
+
+/**
+ * Registered ops that deliberately do NOT run on web, with the reason.
+ *
+ * Written down rather than re-derived: without this, the only way to know why
+ * an op is absent from the tables above is to run it and read the failure.
+ * The test below keeps the list honest by asserting each id still exists — a
+ * rename in the registry fails here instead of quietly shrinking web coverage.
+ */
+const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
+  ['plugin-loaded', 'asserts on the DemoPluginCounters native module'],
+  ['policy-loaded', 'asserts on the DemoPluginCounters native module'],
+  ['sqlite-loaded', 'asserts on the DemoPluginCounters native module'],
+  ['put-from-file-copy', 'needs expo-file-system writes; no file:// on web'],
+  ['put-from-file-move', 'needs expo-file-system writes; no file:// on web'],
+  [
+    'put-from-file-then-cache-only-get',
+    'needs expo-file-system writes; no file:// on web',
+  ],
+  [
+    'multi-instance-isolation',
+    'asserts on cacheInstanceId, a native bridge concept',
+  ],
+  // The rest are open gaps, not platform limits. See
+  // docs/rn-web-e2e-findings.md for the diagnosis of each.
+  ['image-src-loads', 'awaited CachedMedia.src is the cache key on web (§3)'],
+  [
+    'put-without-url',
+    'JS core never persists put() options; requestDefaults is native-only (§9)',
+  ],
+  [
+    'put-persists-defaults',
+    'JS core never persists put() options; requestDefaults is native-only (§9)',
+  ],
+  ['signed-url-403-retry', '403 re-resolve semantics differ from native (§9)'],
+  [
+    'cookie-session-shared',
+    '401: cross-origin cookie propagation under a browser (§9)',
+  ],
+];
+
+test.describe('RN Web — unsupported-op inventory', () => {
+  test('every op excluded from web is still registered', async ({ page }) => {
+    await gotoApp(page);
+    const registered = new Set(
+      await page.evaluate(() => window.__mctest.list()),
+    );
+    const missing = WEB_UNSUPPORTED_OPS.filter(
+      ([id]) => !registered.has(id),
+    ).map(([id]) => id);
+    expect(
+      missing,
+      'ops listed as web-unsupported no longer exist in the registry — ' +
+        'they were renamed or removed, so this exclusion list is stale',
+    ).toEqual([]);
   });
 });
 

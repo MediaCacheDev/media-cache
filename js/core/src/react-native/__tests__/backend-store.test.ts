@@ -10,6 +10,7 @@ import type {
   BackendCacheEntry,
 } from "../backend.js";
 import type { CacheStore, CacheSnapshot } from "../../state-store.js";
+import { fakeHandle } from "./handle-test-utils.js";
 
 // ─── Mock backend ─────────────────────────────────────────
 
@@ -61,12 +62,17 @@ function createMockBackend(overrides?: Partial<{
     _setMetrics(metrics: Partial<BackendCacheMetrics>): void;
     _setStats(stats: Partial<BackendCacheStats>): void;
   } = {
-    get: vi.fn(async (url: string) => ({
-      src: `/cache/${url.split("/").pop()}`,
-      fromCache: false,
-      key: url.split("/").pop() ?? url,
-      sizeBytes: 100,
-    } as BackendCachedMedia)),
+    get: vi.fn((url: string) =>
+      fakeHandle(
+        Promise.resolve({
+          src: `/cache/${url.split("/").pop()}`,
+          fromCache: false,
+          key: url.split("/").pop() ?? url,
+          sizeBytes: 100,
+        } as BackendCachedMedia),
+        { key: url.split("/").pop() ?? url, url },
+      ),
+    ),
     put: vi.fn(async (_url, _data, options) => options?.cacheKey ?? "key"),
     has: vi.fn(async () => false),
     invalidate: vi.fn(async () => {}),
