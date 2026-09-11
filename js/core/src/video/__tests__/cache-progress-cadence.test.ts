@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { makeCacheProgressThrottle } from "../cache-progress-cadence.js";
+import {
+  createCacheProgressCadence,
+  makeCacheProgressThrottle,
+} from "../cache-progress-cadence.js";
 import type { StreamEventMap } from "../../types.js";
 
 function ev(
@@ -45,9 +48,9 @@ describe("makeCacheProgressThrottle", () => {
 
 // ── Adaptive handle passthrough ────────────────────────────────────────────
 //
-// The adaptive player never emits `cacheProgress` on its own (hls.js / dash.js
-// own their buffers), so we mock `createAdaptiveStream` to drive emissions and
-// assert the handle honours `everyMs` + `includeRanges` at the consumer edge.
+// `createAdaptiveStream` is mocked so emissions can be driven directly and the
+// handle's own consumer edge asserted in isolation. The producer behind it is
+// covered in `adaptive-cache-progress.test.ts`.
 
 const control = vi.hoisted(() => {
   const cbs: Record<string, Array<(e: unknown) => void>> = {};
@@ -137,5 +140,81 @@ describe("adaptive StreamHandle.on cacheProgress passthrough", () => {
     expect(events.map((e) => e.cachedBytes)).toEqual([10, 20]);
     expect(events[1].ranges).toEqual([{ start: 0, end: 20 }]);
     off();
+  });
+});
+
+// ── Producer cadence tracker ───────────────────────────────────────────────
+//
+// Shared by both producers (`stream.ts`, `adaptive-player.ts`), so what a
+// subscription *means* is defined once.
+
+describe("createCacheProgressCadence", () => {
+  it("has no subscribers, and so no demand, until someone asks", () => {
+    const c = createCacheProgressCadence();
+    expect(c.hasSubscribers()).toBe(false);
+    expect(c.wantsRanges()).toBe(false);
+  });
+
+  it("runs at the finest rate any live subscriber asked for", () => {
+    const c = createCacheProgressCadence();
+    c.add({ everyMs: 1000 });
+    c.add({ everyMs: 250 });
+    expect(c.gateMs()).toBe(250);
+  });
+
+  it("relaxes as the finest subscriber leaves", () => {
+    const c = createCacheProgressCadence();
+    c.add({ everyMs: 1000 });
+    const offFine = c.add({ everyMs: 250 });
+    offFine();
+    expect(c.gateMs()).toBe(1000);
+  });
+
+  it("ungates entirely for one unthrottled subscriber", () => {
+    const c = createCacheProgressCadence();
+    c.add({ everyMs: 250 });
+    c.add();
+    // "As fast as the source produces" is not a rate, so it cannot be folded
+    // into the minimum — it wins outright.
+    expect(c.gateMs()).toBe(0);
+  });
+
+  it("includes ranges by default and drops them only when nobody wants them", () => {
+    const c = createCacheProgressCadence();
+    const offPlain = c.add();
+    const offOptedOut = c.add({ includeRanges: false });
+    expect(c.wantsRanges()).toBe(true);
+    offPlain();
+    expect(c.wantsRanges()).toBe(false);
+    offOptedOut();
+    expect(c.hasSubscribers()).toBe(false);
+  });
+
+  it("passes the leading frame whatever the clock reads", () => {
+    const c = createCacheProgressCadence();
+    c.add({ everyMs: 10_000 });
+    // A small `now` is what a faked clock gives; the first frame must not
+    // depend on the epoch being larger than the interval.
+    expect(c.shouldEmitNow(5)).toBe(true);
+  });
+
+  it("gates within the window and reopens after it", () => {
+    const c = createCacheProgressCadence();
+    c.add({ everyMs: 1000 });
+    expect(c.shouldEmitNow(10_000)).toBe(true);
+    expect(c.shouldEmitNow(10_500)).toBe(false);
+    expect(c.shouldEmitNow(11_000)).toBe(true);
+  });
+
+  it("survives an unsubscribe called twice", () => {
+    const c = createCacheProgressCadence();
+    c.add({ everyMs: 1000 });
+    const off = c.add();
+    off();
+    off();
+    // A framework effect can run cleanup twice. Decrementing twice would leave
+    // the producer gated off for the subscriber still live here.
+    expect(c.hasSubscribers()).toBe(true);
+    expect(c.gateMs()).toBe(1000);
   });
 });

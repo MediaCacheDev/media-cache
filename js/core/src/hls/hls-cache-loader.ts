@@ -16,7 +16,10 @@
  */
 
 import type { MediaCache, CacheRequestOptions, CacheStrategy } from "../types.js";
-import { VideoMemberStore } from "../video/video-member-store.js";
+import {
+  VideoMemberStore,
+  type VideoMemberStoreConfig,
+} from "../video/video-member-store.js";
 
 // ─── Public config ────────────────────────────────────────────
 
@@ -35,6 +38,13 @@ export interface HlsCacheLoaderConfig {
   strategy?: CacheStrategy;
   /** Extra options forwarded to every `cache.get()` call. */
   cacheOptions?: CacheRequestOptions;
+  /**
+   * Notified after each cached member lands. Forwarded verbatim to the
+   * member store — see `VideoMemberStoreConfig.onMemberWritten`. This is how
+   * `createAdaptiveStream` produces `cacheProgress` for a stream whose buffers
+   * hls.js owns.
+   */
+  onMemberWritten?: VideoMemberStoreConfig["onMemberWritten"];
 }
 
 // ─── hls.js Loader types (inlined to avoid a hard dependency) ─
@@ -138,6 +148,7 @@ export function createHlsCacheLoader(config: HlsCacheLoaderConfig) {
       segmentTtl,
       keyTtl,
     },
+    onMemberWritten: config.onMemberWritten,
   });
 
   return class CacheLoader {

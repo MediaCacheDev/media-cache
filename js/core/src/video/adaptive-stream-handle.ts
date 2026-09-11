@@ -93,12 +93,12 @@ export function createAdaptiveStreamHandle(
     const emit = listener as (event: unknown) => void;
     switch (type) {
       case "cacheProgress": {
-        // Consumer-side parity with the progressive handle: honour `everyMs`
-        // (per-subscription throttle) and `includeRanges` (drop the range array
-        // when a stats-only consumer opts out). There is no byte-level producer
-        // to retune here — hls.js / dash.js own their MSE buffers, so the
-        // adaptive player emits `cacheProgress` only opportunistically; this
-        // stays forward-compatible with a future loader-level producer.
+        // Parity with the progressive handle on both sides. The options go down
+        // to the player, which retunes the producer off them — hls.js and
+        // dash.js own the MSE buffers, but the cache still sees every segment,
+        // so the producer is composite coverage as members land. They are also
+        // applied again here, because the producer runs at the finest rate any
+        // live subscriber asked for and this one may have asked for less.
         const wantsRanges = opts?.includeRanges !== false;
         const everyMs = opts?.everyMs ?? 0;
         const deliver = listener as unknown as (
@@ -106,14 +106,17 @@ export function createAdaptiveStreamHandle(
         ) => void;
         const gated =
           everyMs > 0 ? makeCacheProgressThrottle(deliver, everyMs) : deliver;
-        return adaptive.on("cacheProgress", (e) =>
-          gated({
-            type: "cacheProgress",
-            cachedBytes: e.cachedBytes,
-            totalSize: e.totalSize,
-            percent: e.percent,
-            ranges: wantsRanges ? e.ranges : [],
-          }),
+        return adaptive.on(
+          "cacheProgress",
+          (e) =>
+            gated({
+              type: "cacheProgress",
+              cachedBytes: e.cachedBytes,
+              totalSize: e.totalSize,
+              percent: e.percent,
+              ranges: wantsRanges ? e.ranges : [],
+            }),
+          opts,
         );
       }
       case "complete":

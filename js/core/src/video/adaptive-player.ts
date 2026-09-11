@@ -17,7 +17,13 @@
  * URL is actually played. When absent, HLS falls back to native playback on
  * Safari (uncached) and otherwise throws a descriptive error; DASH throws.
  */
-import type { ByteRange, CacheStrategy, MediaCache } from "../types.js";
+import type {
+  ByteRange,
+  CacheStrategy,
+  MediaCache,
+  StreamSubscribeOptions,
+} from "../types.js";
+import { createCacheProgressCadence } from "./cache-progress-cadence.js";
 import { createHlsCacheLoader } from "../hls/hls-cache-loader.js";
 import { attachDashCacheInterceptor } from "../dash/dash-cache-interceptor.js";
 import { parseBitrate, type BitratePreference } from "./manifest-plan.js";
@@ -81,7 +87,11 @@ export interface AdaptiveEventMap {
   ended: void;
   complete: void;
   error: { error: Error };
-  /** Best-effort; adaptive libraries own their buffers so this rarely fires. */
+  /**
+   * The cache's coverage of the composite as members land. `totalSize` and
+   * `percent` are always 0 — a manifest never states byte lengths, and the
+   * native core reports the same for a composite parent.
+   */
   cacheProgress: {
     cachedBytes: number;
     totalSize: number;
@@ -106,6 +116,8 @@ export interface AdaptiveStreamHandle {
   on<K extends keyof AdaptiveEventMap>(
     type: K,
     listener: (event: AdaptiveEventMap[K]) => void,
+    /** `cacheProgress` only: `everyMs` retunes the producer, `includeRanges` the payload. */
+    opts?: StreamSubscribeOptions,
   ): () => void;
   /** Wire the adaptive player to `video` (lazily loads hls.js / dashjs). */
   attach(video: HTMLVideoElement): Promise<void>;
@@ -238,6 +250,59 @@ export function createAdaptiveStream(
 
   const log = logOf(config.cache).child({ cacheKey: config.cacheKey ?? config.url });
   const listeners = new Map<keyof AdaptiveEventMap, Set<Listener>>();
+  // Producer cadence for `cacheProgress`, fed by the subscriptions themselves
+  // (design §10). Deliberately not on the cache bus: `event-emitter.ts` records
+  // why — the gate is subscription-driven, so a bus subscriber would resolve to
+  // "every write" and pay a coverage read per segment.
+  const progressCadence = createCacheProgressCadence();
+  // Resolved lazily: the composite parent identity is the member store's to
+  // decide (it derives one from the manifest URL when no `cacheKey` was given),
+  // so coverage is read through the getter the store hands back rather than a
+  // parent key guessed here.
+  let readCoverage: (() => Promise<ByteRange[]>) | null = null;
+
+  /**
+   * Adaptive `cacheProgress`: bytes and coverage, no total.
+   *
+   * `totalSize` stays 0, which is not a shortfall on this platform — the native
+   * core reports the same for a composite parent, because a manifest gives
+   * segment counts and durations and never byte lengths, and under ABR the set
+   * of variants is not even fixed. `percent` follows `totalSize` for the same
+   * reason it does in the C++ core: it is only meaningful against a total.
+   * A consumer wanting a completion figure has `duration` and the buffered
+   * ranges, which are in time, where the manifest does have the answer.
+   */
+  async function emitProgress(): Promise<void> {
+    // Both gates precede the coverage read, which is the variable-cost part.
+    if (!progressCadence.hasSubscribers() || !readCoverage) return;
+    if (!progressCadence.shouldEmitNow()) return;
+    let ranges: ByteRange[];
+    try {
+      ranges = await readCoverage();
+    } catch (err) {
+      // Coverage is an optimisation for a progress bar; a failed read must not
+      // take playback down with it.
+      log.warn("storage.corrupt", {
+        reason: "composite-coverage-unreadable",
+        error: asError(err),
+        message: "skipping one cacheProgress frame",
+      });
+      return;
+    }
+    const cachedBytes = ranges.reduce((a, r) => a + (r.end - r.start), 0);
+    emit("cacheProgress", {
+      cachedBytes,
+      totalSize: 0,
+      percent: 0,
+      ranges: progressCadence.wantsRanges() ? ranges : [],
+    });
+  }
+
+  function onMemberWritten(coverage: () => Promise<ByteRange[]>): void {
+    readCoverage = coverage;
+    void emitProgress();
+  }
+
   function emit<K extends keyof AdaptiveEventMap>(
     type: K,
     event: AdaptiveEventMap[K],
@@ -304,6 +369,7 @@ export function createAdaptiveStream(
           cache: config.cache,
           strategy: config.strategy,
           cacheOptions,
+          onMemberWritten,
         }),
       });
       hls = instance;
@@ -379,6 +445,7 @@ export function createAdaptiveStream(
     dashDetach = attachDashCacheInterceptor(player, config.cache, {
       strategy: config.strategy,
       cacheOptions,
+      onMemberWritten,
     });
     if (pref.kind !== "highest") {
       try {
@@ -415,15 +482,22 @@ export function createAdaptiveStream(
       return video && isFinite(video.duration) ? video.duration : 0;
     },
 
-    on(type, listener) {
+    on(type, listener, opts) {
       let set = listeners.get(type);
       if (!set) {
         set = new Set();
         listeners.set(type, set);
       }
       set.add(listener as Listener);
+      // `cacheProgress` is the one type whose producer is retunable, so its
+      // options travel with the subscription rather than being set on the
+      // stream: the rate the producer runs at is the finest any live subscriber
+      // asked for, which it cannot know from one of them.
+      const dropCadence =
+        type === "cacheProgress" ? progressCadence.add(opts) : null;
       return () => {
         listeners.get(type)?.delete(listener as Listener);
+        dropCadence?.();
       };
     },
 
@@ -451,9 +525,15 @@ export function createAdaptiveStream(
       if (video) video.currentTime = timeMs / 1000;
     },
     async getBufferedRanges() {
-      // Adaptive libraries own their MSE buffers; cache byte-ranges aren't
-      // exposed here. Callers relying on this get an empty set (no throw).
-      return [];
+      // The cache's coverage of the composite, not the MSE buffer — hls.js and
+      // dash.js own that one and it is in time, not bytes. Empty until the
+      // first member lands, which is also the honest answer before then.
+      if (!readCoverage) return [];
+      try {
+        return await readCoverage();
+      } catch {
+        return [];
+      }
     },
 
     cancel() {

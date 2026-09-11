@@ -25,7 +25,10 @@ import type {
   CacheStrategy,
   CacheRequestOptions,
 } from "../types.js";
-import { VideoMemberStore } from "../video/video-member-store.js";
+import {
+  VideoMemberStore,
+  type VideoMemberStoreConfig,
+} from "../video/video-member-store.js";
 import { asError } from "../errors.js";
 import { logOf } from "../logging/index.js";
 
@@ -76,6 +79,13 @@ export interface DashCacheInterceptorConfig {
    * knobs (strategy / TTLs / includeQuery) override matching fields.
    */
   cacheOptions?: CacheRequestOptions;
+  /**
+   * Notified after each cached member lands. Forwarded verbatim to the member
+   * store — see `VideoMemberStoreConfig.onMemberWritten`. This is how
+   * `createAdaptiveStream` produces `cacheProgress` for a stream whose buffers
+   * dash.js owns.
+   */
+  onMemberWritten?: VideoMemberStoreConfig["onMemberWritten"];
 }
 
 // ─── Main ─────────────────────────────────────────────────────
@@ -119,6 +129,7 @@ export function attachDashCacheInterceptor(
       manifestTtl,
       segmentTtl,
     },
+    onMemberWritten: config.onMemberWritten,
   });
 
   const blobUrlMap = new Map<string, string>();

@@ -1007,8 +1007,14 @@ The two remaining bridge SDKs now self-wire cadence exactly like RN, and the web
 | **Capacitor** | `src/progress-cadence.ts`, `src/index.ts` (per-`cacheId` aggregator + `destroy` cleanup + `getLive` wiring), `src/Handle.ts` (`registerCadence`), `src/definitions.ts`, `ios/Plugin/MediaCachePlugin.swift`, `android/.../MediaCachePlugin.kt`; plus public `MediaCacheKit.MediaCache.setProgressCadence/clear`. **Web:** `src/web.ts` (`setProgressCadence`/`clearProgressCadence` → JS-core `_emitter.registerProgressCadence`; config forwards `*ProgressIntervalMs`/`*MinBytes`). `downloadProgress` only. Tests: `src/__tests__/progress-cadence.test.ts` (10), `src/__tests__/web-cadence.test.ts` (8); e2e `test-app-ionic/e2e/web-runtime.spec.ts` (`handle-cadence-retune`, now runs on web). |
 | **Flutter** | `lib/src/progress_cadence.dart`, `lib/src/media_cache_io.dart` (`registerProgressCadence` + `DownloadHandle.on`), `lib/src/bindings.dart` (FFI), `lib/src/media_cache_channel.dart`, `android/.../FlutterMediaCachePlugin.kt`, `ios/Classes/FlutterMediaCachePlugin.mm`. Both kinds. Tests: `test/progress_cadence_test.dart` (11). |
 | **Web (`media-cache`) — progressive/MSE** | `types.ts` (`StreamSubscribeOptions.everyMs`), `video/cache-progress-cadence.ts` (shared `makeCacheProgressThrottle`), `video/stream.ts` (stream-scoped cadence + warm gate + provider), `video/mse-session.ts` (`getCacheProgressGateMs` + `emitCacheProgress` gate). Tests: `video/__tests__/stream.test.ts`, `video/__tests__/mse-session.test.ts`, `video/__tests__/cache-progress-cadence.test.ts`. |
-| **Web (`media-cache`) — adaptive (HLS/DASH)** | `video/adaptive-stream-handle.ts` (`on` accepts `StreamSubscribeOptions`; `everyMs` consumer throttle + `includeRanges` on `cacheProgress`). **Consumer-side only** — hls.js / dash.js own their MSE buffers, so there is no byte-level `cacheProgress` producer to retune (the adaptive player emits it only opportunistically); the throttle is forward-compatible with a future loader-level producer. Tests: `video/__tests__/cache-progress-cadence.test.ts`. |
+| **Web (`media-cache`) — adaptive (HLS/DASH)** | `video/adaptive-stream-handle.ts` (forwards `StreamSubscribeOptions` to the producer and re-applies them on delivery), `video/adaptive-player.ts` (producer: composite coverage as members land, gated on the shared cadence), `video/video-member-store.ts` (`onMemberWritten`), threaded through `hls/hls-cache-loader.ts` and `dash/dash-cache-interceptor.ts`. `everyMs` + `includeRanges` gate the coverage read, not just the payload. `totalSize` / `percent` are 0 by contract — a manifest carries no byte lengths, same as the C++ core for a composite parent. Tests: `video/__tests__/adaptive-cache-progress.test.ts`, `video/__tests__/video-member-coverage.test.ts`, `video/__tests__/cache-progress-cadence.test.ts`; e2e `video-hls-cache-progress` on both web suites. |
 
-**Deferred (not yet done):** `README`/`TEST_MATRIX` copy. (Adaptive byte-level
-`cacheProgress` production — a loader/interceptor byte tally — is a separate
-feature, not a cadence gap.)
+**Deferred (not yet done):** `TEST_MATRIX` copy.
+
+Adaptive byte-level `cacheProgress` production was deferred here as a separate
+feature rather than a cadence gap, and has since been built — not as the
+loader/interceptor byte tally sketched above, but off composite coverage, which
+is already maintained and is what the native core reports for the same case. It
+also turned the two cadence gates into one shared tracker
+(`createCacheProgressCadence`), since a second hand-rolled copy of "the finest
+rate any live subscriber asked for" is how the two producers would have drifted.

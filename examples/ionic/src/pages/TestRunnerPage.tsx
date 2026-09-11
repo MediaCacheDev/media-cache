@@ -3878,6 +3878,56 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
+      // Adaptive cacheProgress. hls.js owns the MSE buffer, but every segment
+      // still lands in the cache as a composite member, and that coverage is
+      // what a buffer bar over cached bytes needs. It reported nothing at all
+      // on web until the producer existed — the subscription and the whole
+      // bridge to `videoCacheProgress` were already in place, with no producer
+      // upstream of them, so nothing failed and the bar just sat at zero.
+      //
+      // `totalSize` is asserted to be 0 rather than tolerated: a manifest
+      // states segment counts and durations and never byte lengths, so there
+      // is no total to report, and the native core says the same for a
+      // composite parent. A non-zero total here would mean someone had started
+      // guessing.
+      id: 'video-hls-cache-progress',
+      label: 'video: HLS cacheProgress from composite coverage',
+      fn: async (): Promise<Result> => {
+        await MediaCache.clear({ cacheId });
+        await ctlReset();
+        const url = mediaUrl(MEDIA.hls.file);
+        return withVideoPlayer(
+          { url, format: 'hls', downloadMode: 'progressive' },
+          async ({ events, waitFor }) => {
+            // Two pushes, not one: the manifest is itself a cached member, so
+            // a single push proves only that the hook fired on it. Waiting for
+            // the second is what says coverage grows as segments land.
+            const pushed = await waitFor(
+              () => events.progressCount >= 2 && events.cachedBytes > 0,
+              45000,
+            );
+            return {
+              ok:
+                pushed &&
+                events.progressMonotonic &&
+                events.percentInRange &&
+                events.totalSize === 0 &&
+                events.ranges.length > 0 &&
+                events.ranges[0].start === 0,
+              data: {
+                progressCount: events.progressCount,
+                cachedBytes: events.cachedBytes,
+                totalSize: events.totalSize,
+                monotonic: events.progressMonotonic,
+                rangeCount: events.ranges.length,
+                firstStart: events.ranges[0]?.start ?? -1,
+              },
+            };
+          },
+        );
+      },
+    },
+    {
       // V3.2 — warm HLS replay re-fetches ZERO TS segments. Both plays pin the
       // SAME rendition via the `bitrate` option (`'highest'`) — ExoPlayer's
       // `setMaxVideoBitrate` — so the warm replay is deterministic regardless of

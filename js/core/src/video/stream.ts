@@ -34,7 +34,10 @@ import { TeeBuffer } from "../tee-buffer.js";
 import { resolveCacheKey } from "../cache-key.js";
 import { buildStreamSrc } from "../stream-tags.js";
 import { createStreamingSession } from "./streaming-cache.js";
-import { makeCacheProgressThrottle } from "./cache-progress-cadence.js";
+import {
+  createCacheProgressCadence,
+  makeCacheProgressThrottle,
+} from "./cache-progress-cadence.js";
 // Imported statically, not via `await import()` inside `attach()`.
 // Metro's production web bundler (Expo) splits a dynamic `import()` of an
 // internal module into its own chunk, and its runtime registry then fails to
@@ -143,24 +146,12 @@ export function createStream(
   // ── Handle-level event surface ──
   type Listener = (event: StreamEventMap[keyof StreamEventMap]) => void;
   const listeners = new Map<keyof StreamEventMap, Set<Listener>>();
-  // Count of cacheProgress subscribers that opted into the merged range array.
-  let cacheProgressRangeWanters = 0;
-  // Subscription-driven producer cadence (design §10): the `everyMs` multiset
-  // across live *throttled* `cacheProgress` subscribers, plus a count of
-  // *unthrottled* ones. The warm head-fill and the attached MSE cache loop
-  // throttle their emission to the finest (min) requested rate — but only while
-  // every live observer opted into a rate. A single unthrottled subscriber
-  // (`everyMs` 0/omitted) means "as fast as the source produces", so the gate
-  // stays `0` (emit on every write / tick — the historical default). The
-  // producer relaxes as observers leave.
-  const cacheProgressEveryMs: number[] = [];
-  let cacheProgressUnthrottled = 0;
-  function resolveCacheProgressGateMs(): number {
-    if (cacheProgressUnthrottled > 0) return 0;
-    let min = Infinity;
-    for (const v of cacheProgressEveryMs) if (v < min) min = v;
-    return min === Infinity ? 0 : min;
-  }
+  // Subscription-driven producer cadence (design §10): the warm head-fill and
+  // the attached MSE cache loop emit at the finest rate any live observer asked
+  // for, and skip the merged range array when none of them wants it. Shared
+  // with the adaptive player so the two producers cannot drift apart on what a
+  // subscription means.
+  const progressCadence = createCacheProgressCadence();
   function on<K extends keyof StreamEventMap>(
     type: K,
     listener: (event: StreamEventMap[K]) => void,
@@ -184,26 +175,16 @@ export function createStream(
           ) as Listener)
         : (listener as Listener);
     set.add(stored);
-    // `includeRanges` (default true) opt-in: track how many cacheProgress
-    // subscribers want the merged range array so `emitProgress` can drop it
-    // from the payload when nobody does (parity with the native gate).
-    const wantsRanges = type === "cacheProgress" && opts?.includeRanges !== false;
-    if (wantsRanges) cacheProgressRangeWanters++;
-    if (type === "cacheProgress") {
-      if (everyMs > 0) cacheProgressEveryMs.push(everyMs);
-      else cacheProgressUnthrottled++;
-      syncCacheProgressForwarder();
-    }
+    // The cadence tracker owns the `everyMs` multiset and the `includeRanges`
+    // count (default on), so `emitProgress` can gate the buffered-range walk on
+    // real demand — parity with the native gate.
+    const dropCadence =
+      type === "cacheProgress" ? progressCadence.add(opts) : null;
+    if (type === "cacheProgress") syncCacheProgressForwarder();
     return () => {
       listeners.get(type)?.delete(stored);
-      if (wantsRanges && cacheProgressRangeWanters > 0) cacheProgressRangeWanters--;
-      if (type === "cacheProgress") {
-        if (everyMs > 0) {
-          const i = cacheProgressEveryMs.indexOf(everyMs);
-          if (i >= 0) cacheProgressEveryMs.splice(i, 1);
-        } else if (cacheProgressUnthrottled > 0) {
-          cacheProgressUnthrottled--;
-        }
+      if (dropCadence) {
+        dropCadence();
         syncCacheProgressForwarder();
       }
     };
@@ -222,9 +203,6 @@ export function createStream(
       }
     }
   }
-  // Warm head-fill producer-cadence anchor (design §10) — last wall-clock ms a
-  // warm-path `cacheProgress` actually emitted.
-  let warmLastCacheProgressEmitMs = 0;
   /**
    * Progress is expensive to compute (a walk of the buffered ranges), so it is
    * produced on demand only — and demand means a *handle* subscriber.
@@ -239,27 +217,22 @@ export function createStream(
    * walk each time — 24 walks where a throttled handle subscriber paid none.
    */
   function wantsProgress(): boolean {
-    return (listeners.get("cacheProgress")?.size ?? 0) > 0;
+    return progressCadence.hasSubscribers();
   }
 
   async function emitProgress(): Promise<void> {
     if (!wantsProgress()) return;
-    // Subscription-driven cadence: skip the buffered-range walk when the finest
-    // requested `everyMs` is coarser than the time since the last warm emit.
-    // `0` (nobody asked) ⇒ emit on every write, the historical behaviour.
-    const gateMs = resolveCacheProgressGateMs();
-    if (gateMs > 0) {
-      const now = Date.now();
-      if (now - warmLastCacheProgressEmitMs < gateMs) return;
-      warmLastCacheProgressEmitMs = now;
-    }
+    // Skip the buffered-range walk when the finest requested `everyMs` is
+    // coarser than the time since the last warm emit. `0` (nobody asked) ⇒
+    // emit on every write, the historical behaviour.
+    if (!progressCadence.shouldEmitNow()) return;
     const ranges = await session.getBufferedRanges();
     const total = session.totalSize ?? 0;
     const cachedBytes = ranges.reduce((a, r) => a + (r.end - r.start), 0);
     const percent = total > 0 ? (cachedBytes / total) * 100 : 0;
     // Only attach the range array when a subscriber asked for it (includeRanges).
     // Stats-only consumers still get cachedBytes / percent.
-    const payloadRanges = cacheProgressRangeWanters > 0 ? ranges : [];
+    const payloadRanges = progressCadence.wantsRanges() ? ranges : [];
     emit("cacheProgress", {
       type: "cacheProgress",
       cachedBytes,
@@ -448,7 +421,7 @@ export function createStream(
       chunkSize: options.chunkSize,
       feedInterval: options.feedInterval,
       cacheInterval: options.cacheInterval ?? cache._config?.cacheProgressIntervalMs,
-      getCacheProgressGateMs: resolveCacheProgressGateMs,
+      getCacheProgressGateMs: progressCadence.gateMs,
       prefetchBytes: options.prefetchBytes,
       prefetchSeconds: options.prefetchSeconds,
       bufferAheadMs:

@@ -427,6 +427,7 @@ const PORTABLE_OPS: ReadonlyArray<{
     slow: true,
     ids: [
       'video-hls-cold-members',
+      'video-hls-cache-progress',
       'video-hls-warm-replay',
       'video-hls-custom-cachekey',
       'video-hls-custom-cachekey-shared',

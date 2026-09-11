@@ -239,6 +239,18 @@ integrations, but the hook path above is what most apps use.)
 > their `onCacheProgress` buffer-bar helpers opt in for you — see
 > [Native SDKs without a bundled player](#native-sdks-without-a-bundled-player-pure-android--ios--flutter--capacitor).
 
+> **Adaptive streams report bytes, not a percentage.** For HLS and DASH,
+> `cacheProgress` carries `cachedBytes` and `ranges` with `totalSize` and
+> `percent` fixed at `0` — on every platform, because a manifest states segment
+> counts and durations and never byte lengths, and under ABR the set of
+> variants is not fixed either. The C++ core has always answered the same way
+> for a composite parent. The bytes and the coverage are real: hls.js and
+> dash.js own the MSE buffer, but every segment still lands in the cache as a
+> member, so `ranges` is the cache's coverage of the video rather than the
+> player's buffer. For a completion figure on an adaptive stream, use the
+> buffered ranges against `duration`, which is in time — where the manifest
+> does have the answer. `everyMs` and `includeRanges` behave exactly as above.
+
 #### Other web frameworks (Vue / Solid / Preact / Svelte / Angular)
 
 Same shape — get byte ranges from the stream primitive's `onCacheProgress`

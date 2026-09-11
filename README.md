@@ -5218,7 +5218,7 @@ Every cache operation fires a typed event. Subscribe with `on(type, callback)` �
 | 14 | `cacheSyncCompleted` | A sync operation completed. | `sizeBytes` (orphan count), `freedBytes` (removed count) |
 | 15 | `error` | A generic error occurred. | — |
 | 16 | `entryRevalidated` | An SWR background revalidation completed — fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `key`, `url` |
-| 17 | `cacheProgress` | Streamed bytes/ranges grew for a key (video streaming). Gated on a live listener and coalesced per key by default (~100 ms), so it stays cheap under high chunk rates — see [Throttling events](#throttling-events). | `bytesReceived` (cachedBytes), `totalBytes` (totalSize), `percent`, `ranges` (**per-subscription opt-in** — `includeRanges` on the web `StreamHandle.on`, default on; `wantsRanges` on the native SDKs, default off; the `onCacheProgress` buffer-bar helpers opt in for you) |
+| 17 | `cacheProgress` | Streamed bytes/ranges grew for a key (video streaming), or a member landed for an adaptive one — in which case `totalBytes` and `percent` are `0`, since a manifest carries no byte lengths. Gated on a live listener and coalesced per key by default (~100 ms), so it stays cheap under high chunk rates — see [Throttling events](#throttling-events). | `bytesReceived` (cachedBytes), `totalBytes` (totalSize), `percent`, `ranges` (**per-subscription opt-in** — `includeRanges` on the web `StreamHandle.on`, default on; `wantsRanges` on the native SDKs, default off; the `onCacheProgress` buffer-bar helpers opt in for you) |
 
 ### Subscribing
 
@@ -10105,6 +10105,18 @@ integrations, but the hook path above is what most apps use.)
 > with the **opposite default** (`wantsRanges`, off — ranges cross a bridge);
 > their `onCacheProgress` buffer-bar helpers opt in for you — see
 > [Native SDKs without a bundled player](#native-sdks-without-a-bundled-player-pure-android--ios--flutter--capacitor).
+
+> **Adaptive streams report bytes, not a percentage.** For HLS and DASH,
+> `cacheProgress` carries `cachedBytes` and `ranges` with `totalSize` and
+> `percent` fixed at `0` — on every platform, because a manifest states segment
+> counts and durations and never byte lengths, and under ABR the set of
+> variants is not fixed either. The C++ core has always answered the same way
+> for a composite parent. The bytes and the coverage are real: hls.js and
+> dash.js own the MSE buffer, but every segment still lands in the cache as a
+> member, so `ranges` is the cache's coverage of the video rather than the
+> player's buffer. For a completion figure on an adaptive stream, use the
+> buffered ranges against `duration`, which is in time — where the manifest
+> does have the answer. `everyMs` and `includeRanges` behave exactly as above.
 
 ##### Other web frameworks (Vue / Solid / Preact / Svelte / Angular)
 

@@ -18,6 +18,7 @@
 
 import type {
   MediaCache,
+  ByteRange,
   CacheStrategy,
   CompositeEntry,
   CompositeOptions,
@@ -62,6 +63,18 @@ export interface VideoMemberStoreConfig {
    * per-item overrides.
    */
   options?: CompositeOptions;
+  /**
+   * Called after a member lands, with a getter for the parent's byte coverage.
+   *
+   * A getter rather than the coverage itself because reading it is the
+   * variable-cost part — it grows with segment count — and the consumer gates
+   * on whether anyone is actually listening for progress. This is the adaptive
+   * analogue of the progressive path's `onRangeWritten`, and of the native
+   * core's composite-coverage hook: hls.js and dash.js own their MSE buffers,
+   * but the *cache* still sees every segment go by, which is what a buffer bar
+   * over cached bytes needs.
+   */
+  onMemberWritten?: (coverage: () => Promise<ByteRange[]>) => void;
 }
 
 /**
@@ -76,6 +89,9 @@ export class VideoMemberStore {
   private readonly format?: "hls" | "dash";
   private readonly includeQuery: boolean;
   private readonly strategy: CacheStrategy;
+  private readonly onMemberWritten?: (
+    coverage: () => Promise<ByteRange[]>,
+  ) => void;
   private readonly manifestTtl?: number;
   private readonly segmentTtl?: number;
   private readonly keyTtl?: number;
@@ -121,6 +137,7 @@ export class VideoMemberStore {
     this.shouldReadCache =
       this.strategy !== "network-first" && this.strategy !== "network-only";
     this.shouldWriteCache = this.strategy !== "cache-only";
+    this.onMemberWritten = config.onMemberWritten;
   }
 
   get parentKey(): string | null {
@@ -211,6 +228,9 @@ export class VideoMemberStore {
     await entry
       .members()
       .write(this.memberId(url, range), data, ttl != null ? { ttl } : undefined);
+    // After the write, so coverage already includes this member and a consumer
+    // reading it sees the bytes it was told about.
+    this.onMemberWritten?.(() => entry.ranges());
   }
 
   /**
