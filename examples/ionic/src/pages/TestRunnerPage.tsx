@@ -754,9 +754,17 @@ const TestRunnerPage: React.FC = () => {
         await MediaCache.get({ cacheId, url: TEST_URL_A });
         await MediaCache.get({ cacheId, url: TEST_URL_A });
         const m = await MediaCache.getMetrics({ cacheId });
+        // Exact, not `>=`. On web `resetMetrics` was a no-op for a long time —
+        // it was guarded on an engine method that did not exist — and `>=`
+        // after a reset is satisfied by counters that carried over from every
+        // op before this one, so it could not notice.
         return {
-          ok: m.totalRequests >= 2 && m.cacheHits >= 1,
-          data: { totalRequests: m.totalRequests, cacheHits: m.cacheHits },
+          ok: m.totalRequests === 2 && m.cacheHits === 1 && m.cacheMisses === 1,
+          data: {
+            totalRequests: m.totalRequests,
+            cacheHits: m.cacheHits,
+            cacheMisses: m.cacheMisses,
+          },
         };
       },
     },
@@ -2725,6 +2733,93 @@ const TestRunnerPage: React.FC = () => {
     // reports a bare filesystem path, which a WebView resolves as a
     // *relative* URL, so `fetch()` and `<img src>` quietly got the app's own
     // index.html instead of the file.
+    {
+      // A ranged read had no op on any platform, which is how a shape mismatch
+      // between this facade's `{ start, end }` and the engine's
+      // `{ fromByte, toByte }` went unseen on the streaming paths.
+      id: 'range-get-window',
+      label: 'get({ range }): returns exactly the window',
+      fn: async (): Promise<Result> => {
+        const { cacheId: rId } = await MediaCache.create({
+          config: { name: `range_get_${Date.now()}` },
+        });
+        try {
+          const r = await MediaCache.get({
+            cacheId: rId,
+            url: TEST_URL_A,
+            options: { range: { start: 0, end: 1024 } },
+          });
+          if (!r) return { ok: false, error: 'get returned null' };
+          const view = new Uint8Array(await r.data());
+          // /image/a is 20 KB of 0xAA, so a correct window is 1024 of them
+          // rather than the whole fixture.
+          const allAA = view.length > 0 && view.every((b) => b === 0xaa);
+          return {
+            ok: view.length === 1024 && allAA,
+            data: { byteLength: view.length, allAA },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: rId });
+        }
+      },
+    },
+    {
+      id: 'range-get-offset-window',
+      label: 'get({ range }): honours a non-zero start',
+      fn: async (): Promise<Result> => {
+        const { cacheId: rId } = await MediaCache.create({
+          config: { name: `range_off_${Date.now()}` },
+        });
+        try {
+          const r = await MediaCache.get({
+            cacheId: rId,
+            url: TEST_URL_A,
+            options: { range: { start: 4096, end: 4608 } },
+          });
+          if (!r) return { ok: false, error: 'get returned null' };
+          const view = new Uint8Array(await r.data());
+          return {
+            ok: view.length === 512 && view.every((b) => b === 0xaa),
+            data: { byteLength: view.length },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: rId });
+        }
+      },
+    },
+    {
+      // The cache-level `includeQueryString` was declared on this plugin's
+      // config and honoured by the engine, but the web shim's field-by-field
+      // create() never forwarded it — so on web the setting did nothing and
+      // the key the plugin reported was not the key the engine had stored
+      // under.
+      id: 'config-include-query-string-off',
+      label: 'config: includeQueryString false is honoured',
+      fn: async (): Promise<Result> => {
+        const { cacheId: qId } = await MediaCache.create({
+          config: { name: `inc_qs_${Date.now()}`, includeQueryString: false },
+        });
+        try {
+          const signed = `${TEST_URL_A}?token=abc&v=1`;
+          const resigned = `${TEST_URL_A}?token=zzz&v=9`;
+          const first = await MediaCache.get({ cacheId: qId, url: signed });
+          const { key } = await MediaCache.resolveCacheKey({ cacheId: qId, url: signed });
+          const stored = await MediaCache.has({ cacheId: qId, key });
+          // A re-signed URL for the same asset is what this setting exists for.
+          const second = await MediaCache.get({ cacheId: qId, url: resigned });
+          return {
+            ok:
+              !!first &&
+              !key.includes('token=abc') &&
+              stored.value === true &&
+              second?.fromCache === true,
+            data: { key, stored: stored.value, secondFromCache: second?.fromCache },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: qId });
+        }
+      },
+    },
     {
       id: 'body-data',
       label: 'CachedMedia.data(): returns binary bytes',

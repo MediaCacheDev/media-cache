@@ -172,3 +172,88 @@ describe("getMetrics()", () => {
     expect(m.totalBytesServedFromCache).toBeGreaterThan(0);
   });
 });
+
+/**
+ * The engine had no reset until now, which is why both hybrid shims called one
+ * behind a `typeof` guard that was always false. The native SDKs have had it
+ * all along.
+ */
+describe("resetMetrics()", () => {
+  let storage: MemoryStorageAdapter;
+  let cache: MediaCache;
+
+  beforeEach(() => {
+    storage = new MemoryStorageAdapter();
+    cache = createMediaCache({ storage, request: createFetcher("hello-world") });
+  });
+
+  it("zeroes the accumulated counters", async () => {
+    await cache.get("https://cdn.example.com/r.bin");
+    await cache.get("https://cdn.example.com/r.bin");
+    expect(cache.getMetrics().totalRequests).toBe(2);
+
+    cache.resetMetrics();
+
+    const m = cache.getMetrics();
+    expect(m.totalRequests).toBe(0);
+    expect(m.cacheHits).toBe(0);
+    expect(m.cacheMisses).toBe(0);
+    expect(m.totalBytesDownloaded).toBe(0);
+    expect(m.totalBytesServedFromCache).toBe(0);
+    expect(m.completedDownloads).toBe(0);
+  });
+
+  it("clears the latency averages rather than leaving a stale mean", async () => {
+    await cache.get("https://cdn.example.com/r.bin");
+    await cache.get("https://cdn.example.com/r.bin");
+
+    cache.resetMetrics();
+
+    // Both are sum/count ratios, so a reset that cleared only the counters
+    // would divide the old sum by zero or keep reporting the old mean.
+    expect(cache.getMetrics().avgCacheLatencyMs).toBe(0);
+    expect(cache.getMetrics().avgNetworkLatencyMs).toBe(0);
+  });
+
+  it("counts only what happened after the reset", async () => {
+    await cache.get("https://cdn.example.com/r.bin");
+    cache.resetMetrics();
+    await cache.get("https://cdn.example.com/r.bin");
+
+    const m = cache.getMetrics();
+    expect(m.totalRequests).toBe(1);
+    expect(m.cacheHits).toBe(1);
+    expect(m.cacheMisses).toBe(0);
+  });
+
+  it("derived values recompute from the cleared counters", async () => {
+    await cache.get("https://cdn.example.com/r.bin");
+    await cache.get("https://cdn.example.com/r.bin");
+    expect(cache.getMetrics().hitRate).toBeGreaterThan(0);
+
+    cache.resetMetrics();
+
+    const m = cache.getMetrics();
+    expect(m.hitRate).toBe(0);
+    expect(m.bandwidthSaved).toBe(0);
+    expect(m.bandwidthSavedPercent).toBe(0);
+  });
+
+  it("leaves the live gauges to the queue and the index", async () => {
+    await cache.get("https://cdn.example.com/r.bin");
+    cache.resetMetrics();
+
+    // These three are read at `getMetrics()` time rather than counted, so a
+    // reset has nothing to clear — and must not report an in-flight download
+    // or a live failure record as absent.
+    const m = cache.getMetrics();
+    expect(m.activeDownloads).toBe(0);
+    expect(m.queuedDownloads).toBe(0);
+    expect(m.activeFailures).toBe(0);
+  });
+
+  it("is safe to call before anything has happened", () => {
+    expect(() => cache.resetMetrics()).not.toThrow();
+    expect(cache.getMetrics().totalRequests).toBe(0);
+  });
+});

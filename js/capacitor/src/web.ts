@@ -6,6 +6,12 @@ import { WebPlugin } from '@capacitor/core';
 // on web (index.ts loads the whole shim behind `web: () => import('./web')`),
 // and it carries no runtime dependencies of its own.
 import { toFacadeEntry, entryCachedBytes } from 'media-cache';
+// The engine's own type. The instance is created by a lazy `import('media-cache')`,
+// which is why this was left as `any` for a long time — but a type-only import
+// costs nothing at runtime, and typing the handle is what surfaces a `??` chain
+// over a field name the engine does not have. Four such chains were silently
+// returning their fallback.
+import type { MediaCache as MediaCacheEngine, RangeRequest } from 'media-cache';
 
 import { asError, createLog, silentLog, type Log } from './logging';
 import { LogEvent } from './log-vocabulary';
@@ -28,6 +34,7 @@ import type {
   StreamingSessionResult,
   StreamingSessionOptions,
   ByteRange,
+  SecondsRange,
   DownloadPriority,
   CacheStrategy,
   VideoShape,
@@ -148,16 +155,59 @@ function progressKindToEventType(kind: number): string | null {
  * seconds `{fromSec, toSec}` is passed through unchanged (the JS core resolves
  * it against the moov, mirroring native). Absent ⇒ `undefined` (whole resource).
  */
-function mapWebRange(range: any): any {
+function mapWebRange(range?: ByteRange | SecondsRange): RangeRequest | undefined {
   if (!range) return undefined;
-  if (range.fromSec != null || range.toSec != null) {
-    return { fromSec: range.fromSec, toSec: range.toSec };
-  }
+  if ('fromSec' in range) return { fromSec: range.fromSec, toSec: range.toSec };
   return { fromByte: range.start, toByte: range.end };
 }
 
+/**
+ * The engine's internal progress-cadence registry, as reached by
+ * {@link MediaCacheWeb.setProgressCadence}. Declared here rather than widened
+ * on the engine because it is deliberately not public API.
+ */
+type ProgressCadenceEngine = MediaCacheEngine & {
+  _emitter?: {
+    registerProgressCadence?: (
+      type: string,
+      key: string | null,
+      intervalMs: number,
+    ) => () => void;
+  };
+};
+
+/**
+ * Put a `GetOptions`-shaped bundle into the shape `cache.stream()` takes.
+ *
+ * Only `range` differs, and only in the byte form: this facade says
+ * `{ start, end }` and the engine says `{ fromByte, toByte }`. `get()` has
+ * always converted it, while the four `stream()` / `prefetchStream()` call
+ * sites spread the bundle straight through — and an `any`-typed engine handle
+ * meant nothing said so.
+ *
+ * No behaviour changes today, because `range` reaches `StreamOptions` by
+ * inheritance from `CacheRequestOptions` and the streaming path reads
+ * `prefetchBytes` / `prefetchSeconds` instead. The conversion is here so the
+ * two shapes agree before that stops being true, which is the form this bug
+ * took everywhere else it appeared: a value that reads as absent rather than
+ * as wrong.
+ */
+function toCoreStreamOptions<T extends { range?: ByteRange | SecondsRange }>(
+  opts: T,
+): Omit<T, 'range'> & { range?: RangeRequest } {
+  const { range, ...rest } = opts;
+  return { ...rest, ...(range ? { range: mapWebRange(range) } : {}) };
+}
+
 export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
-  private caches = new Map<string, any>();
+  private caches = new Map<string, MediaCacheEngine>();
+  /**
+   * The resolved config each cache was created with, for the settings the
+   * engine takes but does not read back. `getCacheKey` needs the cache's
+   * `includeQueryString` default to answer the same key the engine stored
+   * under, and reading it off the instance is not possible.
+   */
+  private cacheConfigs = new Map<string, ResolvedWebConfig>();
   /**
    * The plugin's own log per cache — separate from the engine's, because it
    * covers what happens around the engine (storage selection, the service
@@ -400,10 +450,24 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // Index sync — forwarded verbatim; the JS core owns the defaults, and
       // they are the same defaults the native halves apply.
       sync: resolved.sync,
+      // Key derivation and the stale-if-error window. Both are public config
+      // on this plugin and both are honoured by the engine, but this
+      // field-by-field mapping had omitted them, so a cache asked for
+      // `includeQueryString: false` still derived keys with the query string
+      // and one asked for `staleIfError: false` still served expired bytes
+      // after a failed fetch. Neither omission could fail a type-check while
+      // the engine handle was `any`.
+      //
+      // `layout` and `defaultNaming` are also unforwarded, and deliberately
+      // so: the engine ignores both, and on web they are options of the
+      // storage adapter `resolveStorage` builds instead.
+      includeQueryString: resolved.includeQueryString,
+      staleIfError: resolved.staleIfError,
     });
 
     const cacheId = this.genId('cache');
     this.caches.set(cacheId, cache);
+    this.cacheConfigs.set(cacheId, resolved);
     this.logs.set(cacheId, log);
     this.cacheStorages.set(cacheId, storage);
     return { cacheId };
@@ -441,6 +505,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // merely after teardown was kicked off.
     if (cache.destroy) await cache.destroy();
     this.caches.delete(options.cacheId);
+    this.cacheConfigs.delete(options.cacheId);
     this.cacheStorages.delete(options.cacheId);
     await this.unregisterSW(this.logs.get(options.cacheId) ?? silentLog);
     this.logs.delete(options.cacheId);
@@ -522,9 +587,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // every op asserting on a size got a confident zero. Some passed anyway
       // — `swr-stale-revalidate-304` compares two sizes for equality and
       // `0 === 0` holds — which is why this survived so long.
-      sizeBytes: entryCachedBytes(
-        (result as { metadata?: { bytesReceived?: number; size?: number } }).metadata,
-      ),
+      // A ranged read reports 0 here: the window's coverage lives in the range
+      // map and the entry's own counters stay at zero. See
+      // `web-config-and-range.test.ts`, which pins that.
+      sizeBytes: entryCachedBytes(result.metadata),
       key: wireKey,
     };
   }
@@ -706,46 +772,54 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // and `usagePercent` is not computed at all. Reading them off `stats()`
     // (as this did) silently pinned all three to the `?? 0` tail, so a web
     // caller polling for a busy queue waited forever on zeros.
-    const m = cache.getMetrics ? cache.getMetrics() : undefined;
-    const totalSizeBytes = s.totalSizeBytes ?? 0;
+    const m = cache.getMetrics();
+    const { totalSizeBytes } = s;
+    // The engine reports "no ceiling" as null; this facade reports it as 0,
+    // which is also what the native plugins send for an unbounded cache.
     const maxSizeBytes = s.maxSizeBytes ?? 0;
     return {
       totalSizeBytes,
       maxSizeBytes,
-      entryCount: s.entryCount ?? s.totalFiles ?? 0,
+      // The engine calls this `totalFiles`. The `s.entryCount` this used to try
+      // first has never existed on a `CacheStats`.
+      entryCount: s.totalFiles,
       // Matches EvictionManager::usagePercent() — a 0-100 scale, not 0-1.
       usagePercent: maxSizeBytes > 0 ? (totalSizeBytes / maxSizeBytes) * 100 : 0,
-      activeDownloads: m?.activeDownloads ?? 0,
-      queuedDownloads: m?.queuedDownloads ?? 0,
+      activeDownloads: m.activeDownloads,
+      queuedDownloads: m.queuedDownloads,
     };
   }
 
   async getMetrics(options: { cacheId: string }): Promise<CacheMetrics> {
     const cache = this.getCache(options.cacheId);
-    const m = cache.getMetrics ? cache.getMetrics() : {};
+    // Every field below is required on the engine's `CacheMetrics`, so the
+    // `?? 0` tails these reads used to carry could only ever hide a rename.
+    const m = cache.getMetrics();
     return {
-      totalRequests: m.totalRequests ?? 0,
-      cacheHits: m.cacheHits ?? 0,
-      cacheMisses: m.cacheMisses ?? 0,
-      hitRate: m.hitRate ?? 0,
-      totalBytesDownloaded: m.totalBytesDownloaded ?? 0,
-      totalBytesServedFromCache: m.totalBytesServedFromCache ?? 0,
-      bandwidthSaved: m.bandwidthSaved ?? 0,
-      bandwidthSavedPercent: m.bandwidthSavedPercent ?? 0,
-      avgCacheLatencyMs: m.avgCacheLatencyMs ?? 0,
-      avgNetworkLatencyMs: m.avgNetworkLatencyMs ?? 0,
-      totalErrors: m.totalErrors ?? 0,
-      failedDownloads: m.failedDownloads ?? 0,
-      activeDownloads: m.activeDownloads ?? 0,
-      completedDownloads: m.completedDownloads ?? 0,
-      suppressedRequests: m.suppressedRequests ?? 0,
-      activeFailures: m.activeFailures ?? 0,
+      totalRequests: m.totalRequests,
+      cacheHits: m.cacheHits,
+      cacheMisses: m.cacheMisses,
+      hitRate: m.hitRate,
+      totalBytesDownloaded: m.totalBytesDownloaded,
+      totalBytesServedFromCache: m.totalBytesServedFromCache,
+      bandwidthSaved: m.bandwidthSaved,
+      bandwidthSavedPercent: m.bandwidthSavedPercent,
+      avgCacheLatencyMs: m.avgCacheLatencyMs,
+      avgNetworkLatencyMs: m.avgNetworkLatencyMs,
+      totalErrors: m.totalErrors,
+      failedDownloads: m.failedDownloads,
+      activeDownloads: m.activeDownloads,
+      completedDownloads: m.completedDownloads,
+      suppressedRequests: m.suppressedRequests,
+      activeFailures: m.activeFailures,
     };
   }
 
   async resetMetrics(options: { cacheId: string }): Promise<void> {
-    const cache = this.getCache(options.cacheId);
-    if (cache.resetMetrics) cache.resetMetrics();
+    // Guarded on a method the engine did not have until now, so this call did
+    // nothing at all on web: counters carried across a reset, and the one op
+    // that exercises it asserts `>=` so it could not notice.
+    this.getCache(options.cacheId).resetMetrics();
   }
 
   // List / Sync / Chunks
@@ -800,18 +874,19 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     removeOrphans?: boolean;
   }): Promise<SyncResult> {
     const cache = this.getCache(options.cacheId);
-    if (cache.sync) {
-      // Forwarded as given: omitted means "inherit the cache's own
-      // sync.removeOrphanedFiles", which is not the same as false.
-      const r = await cache.sync({ removeOrphans: options.removeOrphans });
-      return {
-        orphanedEntries: r.orphanedEntries?.length ?? r.orphanedEntries ?? 0,
-        orphanedFiles: r.orphanedFiles?.length ?? r.orphanedFiles ?? 0,
-        removedFiles: r.removedOrphanedFiles ?? r.removedFiles ?? 0,
-        repairedEntries: r.repairedEntries ?? 0,
-      };
-    }
-    return { orphanedEntries: 0, orphanedFiles: 0, removedFiles: 0, repairedEntries: 0 };
+    // Forwarded as given: omitted means "inherit the cache's own
+    // sync.removeOrphanedFiles", which is not the same as false.
+    const r = await cache.sync({ removeOrphans: options.removeOrphans });
+    // The engine reports the two orphan sets as arrays of keys and this
+    // facade reports counts, which is why the `.length`. `removedFiles` is
+    // the engine's `removedOrphanedFiles`; the second fallback was for a
+    // name it has never used.
+    return {
+      orphanedEntries: r.orphanedEntries.length,
+      orphanedFiles: r.orphanedFiles.length,
+      removedFiles: r.removedOrphanedFiles,
+      repairedEntries: r.repairedEntries,
+    };
   }
 
   // Downloads
@@ -878,18 +953,14 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // stripped, etc.). Falling back to `cacheKey ?? url` would
     // diverge from the iOS/Android Capacitor plugins, breaking
     // per-key listener filtering when the URL has a query string.
-    const cache = this.getCache(options.cacheId);
-    if (typeof cache.cacheKey === 'function') {
-      // Some `media-cache` builds expose the key resolver directly on
-      // the cache instance (faster path: re-uses the cache's
-      // `includeQueryString` default without an extra import).
-      return {
-        key: cache.cacheKey(options.url, {
-          cacheKey: options.cacheKey,
-          includeQueryString: options.includeQueryString,
-        }),
-      };
-    }
+    // The cache's own default comes from the config it was created with. It
+    // used to be read off the cache instance, which does not carry the field —
+    // a double cast made that type-check, so the resolver saw `undefined` and
+    // fell through to its own `true`, and a cache created with
+    // `includeQueryString: false` reported keys the engine had not stored
+    // under. That is exactly the divergence the comment above warns about.
+    this.getCache(options.cacheId);
+    const config = this.cacheConfigs.get(options.cacheId);
     const { resolveCacheKey } = await import('media-cache');
     return {
       key: resolveCacheKey(
@@ -898,11 +969,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
           cacheKey: options.cacheKey,
           includeQueryString: options.includeQueryString,
         },
-        // Pass the cache instance as the "config" arg so the resolver
-        // picks up its `includeQueryString` default when the per-call
-        // option is unset. The resolver only reads `.includeQueryString`
-        // so any object with that field works (config or cache alike).
-        cache as unknown as { includeQueryString?: boolean },
+        config,
       ),
     };
   }
@@ -1082,7 +1149,12 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const cache = this.caches.get(options.cacheId);
     // Racey teardown / unknown cache: nothing to retune. Swallow rather than
     // throw — the aggregator fires this fire-and-forget on subscribe churn.
-    const emitter = cache?._emitter;
+    //
+    // The cadence registry lives on the engine's emitter, which is not part of
+    // its public surface — hence reaching past it here. Narrowed to the one
+    // method actually called, so if it moves this stops compiling instead of
+    // quietly resolving to undefined.
+    const emitter = (cache as ProgressCadenceEngine | undefined)?._emitter;
     if (!emitter || typeof emitter.registerProgressCadence !== 'function') return;
     if (!(options.intervalMs > 0)) return;
 
@@ -1141,8 +1213,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // videoStorageMode/videoEvictionMode/chunkSizeBytes), sharing the web `StreamOptions`
     // field names/units — previously only `downloadMode` was forwarded (and to a
     // method that didn't exist, so the session was a no-op undefined).
-    const handle = cache.stream?.(options.url, {
-      ...opts,
+    const handle = cache.stream(options.url, {
+      ...toCoreStreamOptions(opts),
       cacheKey: options.key,
     });
     // Adapt the handle to the session-op contract the plugin drives
@@ -1173,7 +1245,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const cache = this.getCache(options.cacheId);
     // Canonical verb on the JS core: register + warm the head + release. The
     // cache key comes from `options.cacheKey` (falling back to the URL).
-    await cache.prefetchStream(options.url, options.options ?? {});
+    await cache.prefetchStream(options.url, toCoreStreamOptions(options.options ?? {}));
   }
 
   async destroyStreamingSession(options: {
@@ -1239,7 +1311,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     volume?: number;
     rate?: number;
   }): Promise<{ playerId: string; cacheKey: string }> {
-    const cacheInstance = this.caches.get(options.cacheId);
+    // `getCache` rather than a raw map read, so an unknown cacheId fails with
+    // the same "call create() first" error as every other method instead of a
+    // `Cannot read properties of undefined` from the `stream()` call below.
+    const cacheInstance = this.getCache(options.cacheId);
     // Explicit `options.cacheKey` becomes the storage/composite identity (parity
     // with the native plugins' resolved key); omitted → the URL is the key. Used
     // for player tracking, progress event keying, and the return value.
@@ -1352,7 +1427,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // same field names/units.
     const adaptiveLibs = getAdaptiveLibs();
     const handle = cacheInstance.stream(options.url, {
-      ...(options.options ?? {}),
+      ...toCoreStreamOptions(options.options ?? {}),
       cacheKey: streamCacheKey,
       mimeType: options.mimeType,
       ...(adaptiveFormat ? { format: adaptiveFormat } : {}),
@@ -1809,7 +1884,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     return { membersWarmed: res.membersWarmed, membersFailed: res.membersFailed };
   }
 
-  private getCache(cacheId: string): any {
+  private getCache(cacheId: string): MediaCacheEngine {
     const cache = this.caches.get(cacheId);
     if (!cache) throw new Error(`Cache ${cacheId} not found. Call create() first.`);
     return cache;

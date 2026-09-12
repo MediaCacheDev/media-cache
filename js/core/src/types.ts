@@ -2475,6 +2475,16 @@ export interface MediaCache {
   listChunks(key: string): Promise<CacheEntry[]>;
   stats(): Promise<CacheStats>;
   getMetrics(): CacheMetrics;
+  /**
+   * Zero the accumulated counters, so a subsequent {@link getMetrics} describes
+   * only what happened after this call.
+   *
+   * The live gauges (`activeDownloads`, `queuedDownloads`, `activeFailures`)
+   * are unaffected: they are read from the queue and the index rather than
+   * counted, and a reset that reported an in-flight download as absent would
+   * be a lie rather than a fresh start.
+   */
+  resetMetrics(): void;
   getQueueState(): QueueState;
   /**
    * Is there an entry for this URL or cache key? Accepts either — the argument

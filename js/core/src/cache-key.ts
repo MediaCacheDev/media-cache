@@ -18,7 +18,11 @@ import { silentLog, type Log } from "./logging/index.js";
 export function resolveCacheKey(
   url: string,
   options?: CacheRequestOptions,
-  debugOrConfig?: boolean | MediaCacheConfig,
+  // Only `includeQueryString` is read, and saying so lets a caller that holds
+  // just the cache's settings — the Capacitor web shim, which keeps the
+  // resolved config beside each engine handle — pass them without a cast. A
+  // full `MediaCacheConfig` still satisfies this.
+  debugOrConfig?: boolean | Pick<MediaCacheConfig, "includeQueryString">,
   log: Log = silentLog
 ): string {
   if (options?.cacheKey) {

@@ -381,6 +381,18 @@ const PORTABLE_OPS: ReadonlyArray<{
     ],
   },
   {
+    // A ranged read had no op on any platform, and the cache-level
+    // `includeQueryString` had none either. Both pass on this binding already
+    // — its web backend hands the engine the whole config — but the absence of
+    // coverage is what let the other hybrid drop them silently.
+    group: 'range + config',
+    ids: [
+      'range-get-window',
+      'range-get-offset-window',
+      'config-include-query-string-off',
+    ],
+  },
+  {
     group: 'images',
     ids: [
       'image-src-loads-with-version-fragment',

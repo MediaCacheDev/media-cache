@@ -93,6 +93,7 @@ async function createTestCache(config: {
   maxSizeBytes?: number;
   maxConcurrentDownloads?: number;
   defaultStrategy?: CacheStrategy;
+  includeQueryString?: boolean;
 }): Promise<TestCache> {
   const native = () =>
     createNativeBackend({ location: 'cache', ...config });
@@ -4056,6 +4057,85 @@ export function TestRunnerScreen() {
     //
     // Each test cleans up its instance with `destroy()` so the JNI/iOS
     // bridge state stays test-isolated.
+
+    {
+      // A ranged read had no op on any platform. It is registered here as well
+      // as on Capacitor because `range` is a core feature both facades declare,
+      // and the gap that hid a shape mismatch on the other binding's streaming
+      // paths was the absence of coverage, not the binding.
+      id: 'range-get-window',
+      label: 'get({ range }): returns exactly the window',
+      fn: async () => {
+        const url = `${TEST_SERVER}/image/a`;
+        const mc = await createTestCache({ name: `range_get_${Date.now()}` });
+        try {
+          await mc.get(url, { range: { start: 0, end: 1024 } });
+          // A ranged get persists the window under the same key and is read
+          // back with `readRange`, rather than through the resolved entry —
+          // the entry's own byte counters stay at zero for a partial.
+          const buf = await mc.readRange?.(url, 0, 1024);
+          const view = new Uint8Array(buf ?? new ArrayBuffer(0));
+          // /image/a is 20 KB of 0xAA, so a correct window is 1024 of them.
+          const allAA = view.length > 0 && view.every((b) => b === 0xAA);
+          return {
+            ok: view.length === 1024 && allAA,
+            data: { byteLength: view.length, allAA },
+          };
+        } finally {
+          await mc.destroy?.();
+        }
+      },
+    },
+
+    {
+      id: 'range-get-offset-window',
+      label: 'get({ range }): honours a non-zero start',
+      fn: async () => {
+        const url = `${TEST_SERVER}/image/a`;
+        const mc = await createTestCache({ name: `range_off_${Date.now()}` });
+        try {
+          await mc.get(url, { range: { start: 4096, end: 4608 } });
+          const buf = await mc.readRange?.(url, 4096, 4608);
+          const view = new Uint8Array(buf ?? new ArrayBuffer(0));
+          return {
+            ok: view.length === 512 && view.every((b) => b === 0xAA),
+            data: { byteLength: view.length },
+          };
+        } finally {
+          await mc.destroy?.();
+        }
+      },
+    },
+
+    {
+      // Passes on this binding already — its web backend hands the whole
+      // config to the engine. Registered so the setting has coverage on both
+      // hybrids rather than only on the one where it was broken.
+      id: 'config-include-query-string-off',
+      label: 'config: includeQueryString false is honoured',
+      fn: async () => {
+        const mc = await createTestCache({
+          name: `inc_qs_${Date.now()}`,
+          includeQueryString: false,
+        });
+        try {
+          const signed = `${TEST_SERVER}/image/a?token=abc&v=1`;
+          const resigned = `${TEST_SERVER}/image/a?token=zzz&v=9`;
+          const first = await mc.get(signed);
+          // A re-signed URL for the same asset is what this setting exists for.
+          const second = await mc.get(resigned);
+          return {
+            ok: !!first && second?.fromCache === true,
+            data: {
+              firstFromCache: first?.fromCache,
+              secondFromCache: second?.fromCache,
+            },
+          };
+        } finally {
+          await mc.destroy?.();
+        }
+      },
+    },
 
     {
       id: 'body-data',

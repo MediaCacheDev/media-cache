@@ -1623,6 +1623,18 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     };
   }
 
+  function resetMetrics(): void {
+    // Only the accumulated counters are cleared. The three gauges `getMetrics`
+    // derives from live sources — `activeDownloads`, `queuedDownloads` and
+    // `activeFailures` — are overwritten on every read, so a reset cannot and
+    // must not claim a busy queue is empty.
+    Object.assign(metrics, createMetricsCounter());
+    _cacheLatencySum = 0;
+    _cacheLatencyCount = 0;
+    _networkLatencySum = 0;
+    _networkLatencyCount = 0;
+  }
+
   function getQueueState(): QueueState {
     return queue.getState();
   }
@@ -2106,6 +2118,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     listChunks,
     stats,
     getMetrics,
+    resetMetrics,
     getQueueState,
     has,
     pin,

@@ -213,6 +213,12 @@ export type {
   StatusNegativeCacheConfig,
   FailureRecord,
   CacheRequestOptions,
+  // The `range` option's own type, and its two arms. Public on
+  // `CacheRequestOptions` and `StreamOptions` but unexported until now, so a
+  // caller could pass a range and not name one.
+  RangeRequest,
+  ByteRangeRequest,
+  TimeRange,
   PrefetchItem,
   CachedMedia,
   DownloadHandle,

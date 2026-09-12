@@ -367,6 +367,17 @@ const PORTABLE_OPS: ReadonlyArray<{
     ids: ['put-with-url', 'put-without-url', 'put-persists-defaults'],
   },
   {
+    // Settings and options the shim accepted and then dropped. A ranged read
+    // had no op on any platform, and `includeQueryString` had none either,
+    // which is why both could be ignored on web without a test going red.
+    group: 'range + config',
+    ids: [
+      'range-get-window',
+      'range-get-offset-window',
+      'config-include-query-string-off',
+    ],
+  },
+  {
     // The body readers, and the src they read from. Nothing here asserts a
     // scheme: web hands out an object URL and device hands out Capacitor's
     // bridge server, and what both owe the caller is a src that loads.

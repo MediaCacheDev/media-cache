@@ -98,3 +98,9 @@ failures, tracking per-key progress — subscribe to the 18 events in the
 ([Redux / Zustand / MobX / Vuex / Pinia](/core-concepts/event-system#state-adapters-js)) and read the
 live snapshot from your store. Metrics are in-memory and reset with the
 process; persist them yourself if you need history across launches.
+
+**`resetMetrics()`** clears the counters so the next snapshot describes only
+what followed — useful for per-screen or per-session accounting. The three live
+gauges (`activeDownloads`, `queuedDownloads`, `activeFailures`) are read from
+the queue and the index rather than counted, so a reset leaves them alone: an
+in-flight download still reports as in flight.
