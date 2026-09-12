@@ -2744,19 +2744,27 @@ const TestRunnerPage: React.FC = () => {
           config: { name: `range_get_${Date.now()}` },
         });
         try {
+          // A `/media/` fixture, because those are the Range-aware routes: the
+          // `/image/` ones answer 200 with the whole body, which sends the
+          // engine down its "server ignored Range" fallback and caches
+          // everything — a real window never gets tested.
+          const url = mediaUrl(MEDIA.long.file);
           const r = await MediaCache.get({
             cacheId: rId,
-            url: TEST_URL_A,
-            options: { range: { start: 0, end: 1024 } },
+            url,
+            options: { range: { start: 0, end: 64 * 1024 } },
           });
           if (!r) return { ok: false, error: 'get returned null' };
-          const view = new Uint8Array(await r.data());
-          // /image/a is 20 KB of 0xAA, so a correct window is 1024 of them
-          // rather than the whole fixture.
-          const allAA = view.length > 0 && view.every((b) => b === 0xaa);
+          const byteLength = (await r.data()).byteLength;
+          // `sizeBytes` is asserted alongside the window because it read the
+          // raw parent row and so reported 0 for every ranged read, while the
+          // bytes themselves sat in the chunk table.
           return {
-            ok: view.length === 1024 && allAA,
-            data: { byteLength: view.length, allAA },
+            ok:
+              byteLength === 64 * 1024 &&
+              r.sizeBytes === 64 * 1024 &&
+              r.sizeBytes < MEDIA.long.bytes,
+            data: { byteLength, sizeBytes: r.sizeBytes, fileBytes: MEDIA.long.bytes },
           };
         } finally {
           await MediaCache.destroy({ cacheId: rId });
@@ -2771,16 +2779,26 @@ const TestRunnerPage: React.FC = () => {
           config: { name: `range_off_${Date.now()}` },
         });
         try {
+          const url = mediaUrl(MEDIA.long.file);
+          const START = 1024 * 1024;
           const r = await MediaCache.get({
             cacheId: rId,
-            url: TEST_URL_A,
-            options: { range: { start: 4096, end: 4608 } },
+            url,
+            options: { range: { start: START, end: START + 32 * 1024 } },
           });
           if (!r) return { ok: false, error: 'get returned null' };
-          const view = new Uint8Array(await r.data());
+          const byteLength = (await r.data()).byteLength;
+          // Only the window is cached, so the entry holds the window rather
+          // than everything up to it — which is what distinguishes a real
+          // ranged fetch from a whole-file download that got sliced.
+          const { ranges } = await capMc().getBufferedRanges({ cacheId: rId, key: url });
           return {
-            ok: view.length === 512 && view.every((b) => b === 0xaa),
-            data: { byteLength: view.length },
+            ok:
+              byteLength === 32 * 1024 &&
+              r.sizeBytes === 32 * 1024 &&
+              ranges.length === 1 &&
+              ranges[0].start === START,
+            data: { byteLength, sizeBytes: r.sizeBytes, ranges },
           };
         } finally {
           await MediaCache.destroy({ cacheId: rId });

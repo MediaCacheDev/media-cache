@@ -225,7 +225,7 @@ describe("web shim — config the engine takes but the shim dropped", () => {
       await plugin.destroy({ cacheId });
     });
 
-    it("get() reports a ranged read as zero bytes — today's engine behaviour", async () => {
+    it("get() reports the window's byte count", async () => {
       const { cacheId } = await plugin.create({ config: baseConfig(storage) });
       const res = await plugin.get({
         cacheId,
@@ -233,13 +233,10 @@ describe("web shim — config the engine takes but the shim dropped", () => {
         options: { range: { start: 0, end: 64 } },
       });
       expect(res).not.toBeNull();
-      // Pinned deliberately, and not because 0 is right. A ranged read leaves
-      // `bytesReceived` and `size` at 0 on the entry — coverage is held in the
-      // range map instead — so every facade that maps `sizeBytes` off the
-      // entry reports nothing for a window that did arrive. Fixing it means
-      // touching partial-entry accounting, which is not this change; pinning
-      // it means the fix cannot land unnoticed.
-      expect(res!.sizeBytes).toBe(0);
+      // Was 0 for every ranged read: a window's bytes live in the packed chunk
+      // table, and this was the one read path in the engine still reporting the
+      // raw parent row.
+      expect(res!.sizeBytes).toBe(64);
       await plugin.destroy({ cacheId });
     });
 

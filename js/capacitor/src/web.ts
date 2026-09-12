@@ -587,9 +587,6 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // every op asserting on a size got a confident zero. Some passed anyway
       // — `swr-stale-revalidate-304` compares two sizes for equality and
       // `0 === 0` holds — which is why this survived so long.
-      // A ranged read reports 0 here: the window's coverage lives in the range
-      // map and the entry's own counters stay at zero. See
-      // `web-config-and-range.test.ts`, which pins that.
       sizeBytes: entryCachedBytes(result.metadata),
       key: wireKey,
     };

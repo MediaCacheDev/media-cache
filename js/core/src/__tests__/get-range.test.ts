@@ -83,6 +83,37 @@ describe("get({ range }) — byte-range path", () => {
     expect(new Headers(init?.headers).get("Range")).toBe("bytes=100-199");
   });
 
+  it("reports the window's bytes on the returned entry", async () => {
+    const result = await cache.get(URL_, { range: { fromByte: 100, toByte: 200 } });
+
+    // The bytes of a ranged read live in the packed chunk table, not on the
+    // parent row, so reading the raw row reported a window that did arrive as
+    // zero — and every facade maps its size off this entry.
+    expect(result!.metadata.size).toBe(100);
+    expect(result!.metadata.bytesReceived).toBe(100);
+  });
+
+  it("the returned entry agrees with list() and getEntry()", async () => {
+    const result = await cache.get(URL_, { range: { fromByte: 0, toByte: 64 } });
+
+    const listed = (await cache.list()).find((e) => e.key === result!.metadata.key);
+    const fetched = await cache.getEntry(result!.metadata.key);
+    // All three read paths aggregate now. They disagreed before, which is the
+    // failure mode the aggregation in `list()` was originally added to fix.
+    expect(result!.metadata.size).toBe(listed!.size);
+    expect(result!.metadata.size).toBe(fetched!.size);
+  });
+
+  it("grows as more of the asset is cached", async () => {
+    const first = await cache.get(URL_, { range: { fromByte: 0, toByte: 64 } });
+    expect(first!.metadata.size).toBe(64);
+
+    const second = await cache.get(URL_, { range: { fromByte: 512, toByte: 640 } });
+    // Coverage across a gap, so the total is the sum of both windows rather
+    // than the span between them.
+    expect(second!.metadata.size).toBe(64 + 128);
+  });
+
   it("serves a fully-cached window from cache without a second fetch", async () => {
     await cache.get(URL_, { range: { fromByte: 0, toByte: 256 } });
     const calls = fetcher.mock.calls.length;

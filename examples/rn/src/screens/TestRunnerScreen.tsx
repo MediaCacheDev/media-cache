@@ -4066,20 +4066,25 @@ export function TestRunnerScreen() {
       id: 'range-get-window',
       label: 'get({ range }): returns exactly the window',
       fn: async () => {
-        const url = `${TEST_SERVER}/image/a`;
+        // A `/media/` fixture, because those are the Range-aware routes: the
+        // `/image/` ones answer 200 with the whole body, which sends the engine
+        // down its "server ignored Range" fallback and caches everything — a
+        // real window never gets tested.
+        const url = assetUrl('long');
+        const WINDOW = 64 * 1024;
         const mc = await createTestCache({ name: `range_get_${Date.now()}` });
         try {
-          await mc.get(url, { range: { start: 0, end: 1024 } });
-          // A ranged get persists the window under the same key and is read
-          // back with `readRange`, rather than through the resolved entry —
-          // the entry's own byte counters stay at zero for a partial.
-          const buf = await mc.readRange?.(url, 0, 1024);
-          const view = new Uint8Array(buf ?? new ArrayBuffer(0));
-          // /image/a is 20 KB of 0xAA, so a correct window is 1024 of them.
-          const allAA = view.length > 0 && view.every((b) => b === 0xAA);
+          const r = await mc.get(url, { range: { start: 0, end: WINDOW } });
+          // A ranged get persists the window under the same key; `readRange`
+          // is how the backend contract says to read it back.
+          const buf = await mc.readRange?.(url, 0, WINDOW);
+          const fileBytes = await assetBytes('long');
           return {
-            ok: view.length === 1024 && allAA,
-            data: { byteLength: view.length, allAA },
+            ok:
+              buf?.byteLength === WINDOW &&
+              r.sizeBytes === WINDOW &&
+              r.sizeBytes < fileBytes,
+            data: { byteLength: buf?.byteLength ?? 0, sizeBytes: r.sizeBytes, fileBytes },
           };
         } finally {
           await mc.destroy?.();
@@ -4091,15 +4096,26 @@ export function TestRunnerScreen() {
       id: 'range-get-offset-window',
       label: 'get({ range }): honours a non-zero start',
       fn: async () => {
-        const url = `${TEST_SERVER}/image/a`;
+        const url = assetUrl('long');
+        const START = 1024 * 1024;
+        const WINDOW = 32 * 1024;
         const mc = await createTestCache({ name: `range_off_${Date.now()}` });
         try {
-          await mc.get(url, { range: { start: 4096, end: 4608 } });
-          const buf = await mc.readRange?.(url, 4096, 4608);
-          const view = new Uint8Array(buf ?? new ArrayBuffer(0));
+          const r = await mc.get(url, {
+            range: { start: START, end: START + WINDOW },
+          });
+          const buf = await mc.readRange?.(url, START, START + WINDOW);
+          // Only the window is cached, so the entry holds the window rather
+          // than everything up to it — which is what distinguishes a real
+          // ranged fetch from a whole-file download that got sliced.
+          const ranges = (await mc.getBufferedRanges?.(url)) ?? [];
           return {
-            ok: view.length === 512 && view.every((b) => b === 0xAA),
-            data: { byteLength: view.length },
+            ok:
+              buf?.byteLength === WINDOW &&
+              r.sizeBytes === WINDOW &&
+              ranges.length === 1 &&
+              ranges[0].start === START,
+            data: { byteLength: buf?.byteLength ?? 0, sizeBytes: r.sizeBytes, ranges },
           };
         } finally {
           await mc.destroy?.();

@@ -966,8 +966,14 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       await eviction.enforceSizeLimit();
 
       const bytes = data;
+      // Aggregated, not the raw row: a ranged read's bytes live in the packed
+      // chunk table, so the row itself reports 0. `list()` and `getEntry()`
+      // already aggregate for exactly this reason and say they must not
+      // disagree about the same entry — this path was the one that did, which
+      // is why a window that did arrive was reported as zero bytes by every
+      // facade mapping a size off the returned entry.
       const entry =
-        metadata.get(key) ??
+        getEntrySync(key) ??
         metadata.createEntry(key, url || key, key, { size: bytes.byteLength });
       const contentType = entry.contentType ?? "application/octet-stream";
 
@@ -1195,8 +1201,10 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
       await eviction.enforceSizeLimit();
 
+      // Aggregated for the same reason as the ranged path above: an adaptive
+      // parent holds every segment in the chunk table and nothing on the row.
       const parentEntry =
-        metadata.get(key) ??
+        getEntrySync(key) ??
         metadata.createEntry(key, url, key, { size: manifestBytes.byteLength });
       const contentType =
         kind === "hls" ? "application/vnd.apple.mpegurl" : "application/dash+xml";
