@@ -123,6 +123,12 @@ class _EventsScreenState extends State<EventsScreen> {
         ('SYNC ORPHAN', Colors.blueGrey, Icons.link_off),
       EventType.cacheSyncCompleted =>
         ('SYNC DONE', Colors.tealAccent, Icons.done_all),
+      EventType.fetchSuppressed =>
+        ('SUPPRESSED', Colors.deepOrangeAccent, Icons.do_not_disturb_on),
+      EventType.failureRemembered =>
+        ('FAIL CACHED', Colors.deepOrange, Icons.report),
+      EventType.failureCleared =>
+        ('FAIL CLEARED', Colors.lightGreenAccent, Icons.restart_alt),
       EventType.error => ('ERROR', Colors.red, Icons.warning),
     };
     return _EventLog(

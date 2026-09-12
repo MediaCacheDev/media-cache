@@ -4,6 +4,7 @@
 #include <CMediaCache/mediacache/cache_plugin.h>
 #include <CMediaCache/mediacache/connectivity_observer.h>
 #include <CMediaCache/mediacache/retry_policy_json.h>
+#include <CMediaCache/mediacache/negative_cache_json.h>
 #include <CMediaCache/mediacache/config_json.h>
 #include <CMediaCache/URLSessionPlatformHttp.h>
 #import <CMediaCache/MCPaths.h>
@@ -1386,6 +1387,20 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                     std::string_view([retryJson UTF8String], retryJson.length),
                     merged)) {
                 opts.retry = merged;
+            }
+        }
+    }
+
+    // Per-request negative cache override — same shallow-merge shape as retry
+    // above, so a caller passing only `enabled` keeps the cache's TTLs.
+    {
+        NSString *negJson = args[@"negativeCacheJson"];
+        if ([negJson isKindOfClass:[NSString class]] && negJson.length > 0) {
+            mediacache::NegativeCachePolicy merged = cache->negativeCachePolicy();
+            if (mediacache::parseNegativeCachePolicyJson(
+                    std::string_view([negJson UTF8String], negJson.length),
+                    merged)) {
+                opts.negativeCache = merged;
             }
         }
     }

@@ -1047,6 +1047,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         // handles on the same key are still waiting for. Omitted ⇒ 0 ⇒ no
         // identity (the fetch still holds the download up while it runs).
         val requestId = call.argument<Number>("requestId")?.toLong() ?: 0L
+        // Per-request negative cache override, sparse-merged over the cache
+        // policy by the core. Omitted ⇒ null ⇒ use the cache policy.
+        val negativeCacheJson = call.argument<String>("negativeCacheJson")
 
         runOffThread(result, logFor(call), call.method, getLane) {
             NativeBridge.get(
@@ -1054,7 +1057,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, null, pinned, includeQsInt,
                 retryConfigJson, priority, fromBytes, toBytes,
-                fromSeconds, toSeconds, version, requestId
+                fromSeconds, toSeconds, version, requestId, negativeCacheJson
             )
         }
     }
