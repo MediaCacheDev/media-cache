@@ -58,11 +58,11 @@ void StreamingSession::announceRequest() {
     events_.emit(outcome);
 }
 
-void StreamingSession::downloadTracked(int64_t start, int64_t end, DownloadPriority priority,
+void StreamingSession::downloadTracked(int64_t fromBytes, int64_t toBytes, DownloadPriority priority,
                                        std::function<void(const DownloadResult&)> then) {
     // Nothing missing means no download happens at all, and emitting a Started
     // whose Completed never came would leave activeDownloads permanently high.
-    if (store_.getMissing(key_, start, end).empty()) {
+    if (store_.getMissing(key_, fromBytes, toBytes).empty()) {
         if (then) {
             DownloadResult cached;
             cached.key = key_;
@@ -75,15 +75,15 @@ void StreamingSession::downloadTracked(int64_t start, int64_t end, DownloadPrior
     CacheEvent started;
     started.type = EventType::DownloadStarted;
     started.key = key_;
-    started.rangeStart = start;
-    started.rangeLength = end > start ? end - start : 0;
+    started.fromBytes = fromBytes;
+    started.rangeLength = toBytes > fromBytes ? toBytes - fromBytes : 0;
     events_.emit(started);
 
     const auto startedAt = std::chrono::steady_clock::now();
     EventEmitter* events = &events_;
     std::string key = key_;
     downloads_.downloadMissing(
-        key_, url_, start, end, priority, nullptr,
+        key_, url_, fromBytes, toBytes, priority, nullptr,
         [events, key, startedAt, then](const DownloadResult& res) {
             CacheEvent done;
             done.key = key;
@@ -146,15 +146,15 @@ double StreamingSession::getBufferedPercent() const {
     return rm.getPercent(totalSize_);
 }
 
-void StreamingSession::requestRange(int64_t start, int64_t end) {
+void StreamingSession::requestRange(int64_t fromBytes, int64_t toBytes) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (aborted_) return;
         // Once per seek or window extension — a handful per minute of playback
         // in the normal case, far more while someone scrubs, so trace.
         MC_TRACE(log_, MC_LOG_EVENT_VIDEO_WINDOW_EXTENDED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
-                 log::i64(MC_LOG_FIELD_RANGE_START, start),
-                 log::i64(MC_LOG_FIELD_RANGE_LENGTH, end > start ? end - start : 0));
+                 log::i64(MC_LOG_FIELD_FROM_BYTES, fromBytes),
+                 log::i64(MC_LOG_FIELD_RANGE_LENGTH, toBytes > fromBytes ? toBytes - fromBytes : 0));
     }
     // Announced even for a CacheOnly session: an offline replay is still a
     // request, and one that the cache answers in full — it should read as a hit.
@@ -163,14 +163,14 @@ void StreamingSession::requestRange(int64_t start, int64_t end) {
     // No cancel state to clear: a request queued now is stamped with the key's
     // current cancel epoch, so an earlier session's cancel cannot reach it and
     // this one's cannot be undone by the next window extension.
-    if (end > start) {
-        downloadTracked(start, end, DownloadPriority::Normal, nullptr);
+    if (toBytes > fromBytes) {
+        downloadTracked(fromBytes, toBytes, DownloadPriority::Normal, nullptr);
     } else {
         DownloadRequest req;
         req.key = key_;
         req.url = url_;
-        req.rangeStart = (start > 0) ? start : -1;
-        req.rangeEnd = -1;
+        req.fromBytes = (fromBytes > 0) ? fromBytes : -1;
+        req.toBytes = -1;
         req.priority = DownloadPriority::High;
         req.headers = config_.requestOptions.headers;
         req.retryOverride = config_.requestOptions.retry;
@@ -336,16 +336,16 @@ void StreamingSession::onHeadProbed(int64_t prefetchSeconds, int64_t totalSize,
     }
 }
 
-void StreamingSession::fetchMoovRange(int64_t prefetchSeconds, int64_t start, int64_t len,
+void StreamingSession::fetchMoovRange(int64_t prefetchSeconds, int64_t fromBytes, int64_t len,
                                       std::shared_ptr<void> keepAlive) {
     if (len <= 0) return;
     std::weak_ptr<StreamingSession> weak = weak_from_this();
     downloadTracked(
-        start, start + len, DownloadPriority::High,
-        [weak, prefetchSeconds, start, len, keepAlive](const DownloadResult& res) {
+        fromBytes, fromBytes + len, DownloadPriority::High,
+        [weak, prefetchSeconds, fromBytes, len, keepAlive](const DownloadResult& res) {
             auto self = weak.lock();
             if (!self || !res.success) return;
-            auto buf = self->store_.readRange(self->key_, start, start + len);
+            auto buf = self->store_.readRange(self->key_, fromBytes, fromBytes + len);
             if (!buf || buf->size() < 8) return;
             // The fetched range starts on a box boundary, so detectLayout finds
             // moov within it (offset relative to the buffer).
@@ -393,14 +393,14 @@ void StreamingSession::applyTracksAndWarm(int64_t prefetchSeconds,
     requestForTime(0, static_cast<double>(prefetchSeconds) * 1000.0);
 }
 
-bool StreamingSession::hasRange(int64_t start, int64_t end) const {
+bool StreamingSession::hasRange(int64_t fromBytes, int64_t toBytes) const {
     std::lock_guard<std::mutex> lock(mutex_);
     RangeMap rm = store_.getRangeMap(key_);
-    return rm.contains(start, end);
+    return rm.contains(fromBytes, toBytes);
 }
 
-std::optional<std::vector<uint8_t>> StreamingSession::readRange(int64_t start, int64_t end) {
-    return store_.readRange(key_, start, end);
+std::optional<std::vector<uint8_t>> StreamingSession::readRange(int64_t fromBytes, int64_t toBytes) {
+    return store_.readRange(key_, fromBytes, toBytes);
 }
 
 bool StreamingSession::isComplete() const {

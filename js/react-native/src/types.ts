@@ -372,7 +372,7 @@ export interface GetOptions {
    * section warming. Read the bytes back with {@link MediaCache.readRange}
    * (spans segments). Omitted = whole-resource get.
    *
-   * A {@link SecondsRange} (`{ fromSec, toSec }`) is also accepted for a
+   * A {@link SecondsRange} (`{ fromSeconds, toSeconds }`) is also accepted for a
    * progressive (single-file) MP4: native probes the head, parses the moov and
    * converts the window to bytes proportionally before running the byte path
    * (soft-misses to `null` for non-MP4 / unreachable moov). For HLS/DASH
@@ -405,15 +405,15 @@ export interface PrefetchItem {
 
 /**
  * Options for the canonical `cache.warmVideoSection(url, opts)` — the explicit
- * `[fromSec, toSec)` adaptive (HLS/DASH) warm on the cache (member store
+ * `[fromSeconds, toSeconds)` adaptive (HLS/DASH) warm on the cache (member store
  * implicit). Flat: window + rendition knobs plus the full {@link GetOptions}.
  * Omitting the window warms the whole video. Mirrors the JS core + native SDKs.
  */
 export interface WarmVideoSectionOptions extends GetOptions {
   /** Window start in seconds (snaps outward to a segment boundary). Omit ⇒ 0. */
-  fromSec?: number;
+  fromSeconds?: number;
   /** Window end in seconds (snaps outward). Omit ⇒ end of video. */
-  toSec?: number;
+  toSeconds?: number;
   /** Rendition selection: `'highest'` (default) / `'lowest'` / `'2500000'`. */
   bitrate?: string;
   /** Force the adaptive container; omit to sniff `.m3u8` → HLS / `.mpd` → DASH. */
@@ -610,19 +610,24 @@ export interface CacheMetrics {
   activeFailures: number;
 }
 
+/**
+ * Half-open **byte** window `[fromBytes, toBytes)`. The same two field names
+ * the JS core, the native SDKs and the other facades use, so a range needs no
+ * translation on the way through.
+ */
 export interface ByteRange {
-  start: number;
-  end: number;
+  fromBytes: number;
+  toBytes: number;
 }
 
 /**
- * Half-open SECONDS window `[fromSec, toSec)` for a slice `get()` of a
+ * Half-open SECONDS window `[fromSeconds, toSeconds)` for a slice `get()` of a
  * progressive (single-file) MP4. Mirrors the cross-platform
- * `range: { fromSec, toSec }`. Native resolves it against the asset's moov.
+ * `range: { fromSeconds, toSeconds }`. Native resolves it against the asset's moov.
  */
 export interface SecondsRange {
-  fromSec: number;
-  toSec: number;
+  fromSeconds: number;
+  toSeconds: number;
 }
 
 /**
@@ -794,8 +799,8 @@ export interface VideoMemberStore {
    * Warm a time SECTION of an HLS/DASH video into this store's single composite
    * entry — the native control-plane. Bytes NEVER cross the bridge: native
    * parses the manifest, picks a rendition per `bitrate` (default `'highest'`),
-   * windows its segments to `[fromSec, toSec)` (omit both, or pass
-   * `toSec <= fromSec`, to warm the whole video) and fetch-throughs the init/map
+   * windows its segments to `[fromSeconds, toSeconds)` (omit both, or pass
+   * `toSeconds <= fromSeconds`, to warm the whole video) and fetch-throughs the init/map
    * + distinct keys + windowed segments as members. A later native player /
    * `get({ range })` on the same video reuses them. Returns the per-class member
    * tallies. Best-effort: a single failed segment is counted in `membersFailed`,
@@ -807,8 +812,8 @@ export interface VideoMemberStore {
    */
   warmSection(
     manifestUrl: string,
-    fromSec?: number,
-    toSec?: number,
+    fromSeconds?: number,
+    toSeconds?: number,
     bitrate?: string,
   ): Promise<{ membersWarmed: number; membersFailed: number }>;
   /**
@@ -1670,13 +1675,13 @@ export interface NativeMediaCache {
   destroyVideoMemberStore?(instanceId: number, storeId: number): Promise<void>;
   videoMemberNote?(instanceId: number, storeId: number, url: string, isManifest: boolean): Promise<void>;
   videoMemberParentKey?(instanceId: number, storeId: number): Promise<string>;
-  /** `rangeStart`/`rangeEnd` of `-1` mean "no range". */
-  videoMemberMemberId?(instanceId: number, storeId: number, url: string, rangeStart: number, rangeEnd: number): Promise<string>;
+  /** `fromBytes`/`toBytes` of `-1` mean "no range". */
+  videoMemberMemberId?(instanceId: number, storeId: number, url: string, fromBytes: number, toBytes: number): Promise<string>;
   /** Base64 member bytes, or `""` on miss / strategy gate. */
-  videoMemberRead?(instanceId: number, storeId: number, url: string, rangeStart: number, rangeEnd: number): Promise<string>;
-  videoMemberWrite?(instanceId: number, storeId: number, url: string, dataBase64: string, kind: number, rangeStart: number, rangeEnd: number): Promise<void>;
+  videoMemberRead?(instanceId: number, storeId: number, url: string, fromBytes: number, toBytes: number): Promise<string>;
+  videoMemberWrite?(instanceId: number, storeId: number, url: string, dataBase64: string, kind: number, fromBytes: number, toBytes: number): Promise<void>;
   /** Base64 fetched/served member bytes. Rejects on cache-only miss / net error. */
-  videoMemberFetchThrough?(instanceId: number, storeId: number, url: string, kind: number, rangeStart: number, rangeEnd: number): Promise<string>;
+  videoMemberFetchThrough?(instanceId: number, storeId: number, url: string, kind: number, fromBytes: number, toBytes: number): Promise<string>;
   videoMemberSignUrl?(instanceId: number, storeId: number, url: string, forceRefresh: boolean): Promise<string>;
   videoMemberInvalidateSignedUrl?(instanceId: number, storeId: number, url: string): Promise<void>;
   /** Warm a section of an HLS/DASH video natively; bytes never cross the bridge. */
@@ -1684,8 +1689,8 @@ export interface NativeMediaCache {
     instanceId: number,
     storeId: number,
     manifestUrl: string,
-    fromSec: number,
-    toSec: number,
+    fromSeconds: number,
+    toSeconds: number,
     variantPreference: number,
     maxBitrate: number,
   ): Promise<{ membersWarmed: number; membersFailed: number }>;

@@ -54,7 +54,7 @@ export {
   mapBytesToTimeline,
   computeBufferedDurationPercent,
 } from './buffer-timeline';
-export type { TimeRange, KeyframeEntry } from './buffer-timeline';
+export type { TimelineRange, KeyframeEntry } from './buffer-timeline';
 export { setupWebServiceWorker, isWebServiceWorkerActive } from './web-helpers';
 export type { WebServiceWorkerOptions } from './web-helpers';
 // Inert on a device; `./index.web.ts` exports the core's real one under these

@@ -95,10 +95,10 @@ TEST_F(SegmentedStorageTest, ReadAvailableReturnsPartialAcrossSegments) {
     auto partial = store_->readAvailable("vid", 0, 3 * kSeg);
     // Covered = segment 0 and segment 2 only (segment 1 is a gap).
     ASSERT_EQ(partial.coveredRanges.size(), 2u);
-    EXPECT_EQ(partial.coveredRanges[0].start, 0);
-    EXPECT_EQ(partial.coveredRanges[0].end, kSeg);
-    EXPECT_EQ(partial.coveredRanges[1].start, 2 * kSeg);
-    EXPECT_EQ(partial.coveredRanges[1].end, 3 * kSeg);
+    EXPECT_EQ(partial.coveredRanges[0].fromBytes, 0);
+    EXPECT_EQ(partial.coveredRanges[0].toBytes, kSeg);
+    EXPECT_EQ(partial.coveredRanges[1].fromBytes, 2 * kSeg);
+    EXPECT_EQ(partial.coveredRanges[1].toBytes, 3 * kSeg);
     EXPECT_EQ(partial.data.size(), static_cast<size_t>(2 * kSeg));
 }
 
@@ -178,8 +178,8 @@ TEST_F(SegmentedStorageTest, CachedBytesAndCompleteTrackGlobalRanges) {
 
     auto missing = store_->getMissing("vid", 0, 3 * kSeg);
     ASSERT_EQ(missing.size(), 1u);
-    EXPECT_EQ(missing[0].start, 2 * kSeg);
-    EXPECT_EQ(missing[0].end, 3 * kSeg);
+    EXPECT_EQ(missing[0].fromBytes, 2 * kSeg);
+    EXPECT_EQ(missing[0].toBytes, 3 * kSeg);
 }
 
 // --- Index persistence round-trip ---

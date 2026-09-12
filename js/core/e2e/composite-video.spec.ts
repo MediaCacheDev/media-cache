@@ -11,7 +11,7 @@ import { test, expect, type Page } from "@playwright/test";
  *  - a warmed section replays through the hls.js loader with zero network and
  *    survives a "reload" (fresh cache instance over the same storage) → offline;
  *  - a time-bounded `get({ range })` warms only the covering segments;
- *  - an arbitrary file `get({ range: { fromByte, toByte } })` returns the exact
+ *  - an arbitrary file `get({ range: { fromBytes, toBytes } })` returns the exact
  *    slice and serves a repeat request from cache.
  *
  * The hls.js Loader / dash.js interceptor are driven directly (same context /
@@ -52,7 +52,7 @@ test.describe("composite video model", () => {
     const result = await page.evaluate(async () => {
       const cache = (window as any).createMediaCache({ name: `hls-one-${Date.now()}` });
       const master = `${location.origin}/cdn/media/hls/master.m3u8`;
-      await cache.get(master, { range: { fromSec: 0, toSec: 60 } });
+      await cache.get(master, { range: { fromSeconds: 0, toSeconds: 60 } });
 
       const list = await cache.composite(master).members().list();
       return {
@@ -77,7 +77,7 @@ test.describe("composite video model", () => {
     const result = await page.evaluate(async () => {
       const cache = (window as any).createMediaCache({ name: `dash-one-${Date.now()}` });
       const mpd = `${location.origin}/cdn/media/dash/manifest.mpd`;
-      await cache.get(mpd, { range: { fromSec: 0, toSec: 6 } });
+      await cache.get(mpd, { range: { fromSeconds: 0, toSeconds: 6 } });
 
       const list = await cache.composite(mpd).members().list();
       return {
@@ -102,7 +102,7 @@ test.describe("composite video model", () => {
     await page.evaluate(async (n: string) => {
       const cache = (window as any).createMediaCache({ name: n });
       await cache.get(`${location.origin}/cdn/media/hls/master.m3u8`, {
-        range: { fromSec: 0, toSec: 60 },
+        range: { fromSeconds: 0, toSeconds: 60 },
       });
     }, name);
 
@@ -147,7 +147,7 @@ test.describe("composite video model", () => {
       const cache = (window as any).createMediaCache({ name: `hls-section-${Date.now()}` });
       // Each segment is 2s; [0,1) overlaps only the first.
       await cache.get(`${location.origin}/cdn/media/hls/master.m3u8`, {
-        range: { fromSec: 0, toSec: 1 },
+        range: { fromSeconds: 0, toSeconds: 1 },
       });
     });
 
@@ -166,12 +166,12 @@ test.describe("composite video model", () => {
     const first = await page.evaluate(async (n: string) => {
       const cache = (window as any).createMediaCache({ name: `byterange-${n}` });
       const url = `${location.origin}/cdn/video/${n}.bin?size=10000`;
-      const media = await cache.get(url, { range: { fromByte: 100, toByte: 200 } });
+      const media = await cache.get(url, { range: { fromBytes: 100, toBytes: 200 } });
       const bytes = new Uint8Array(await media.data());
       return { len: bytes.byteLength, first: bytes[0], last: bytes[bytes.length - 1] };
     }, nonce);
 
-    // toByte is exclusive → 100 bytes; byte at absolute index i is (i & 0xff).
+    // toBytes is exclusive → 100 bytes; byte at absolute index i is (i & 0xff).
     expect(first.len).toBe(100);
     expect(first.first).toBe(100 & 0xff);
     expect(first.last).toBe(199 & 0xff);
@@ -181,7 +181,7 @@ test.describe("composite video model", () => {
     const second = await page.evaluate(async (n: string) => {
       const cache = (window as any).createMediaCache({ name: `byterange-${n}` });
       const url = `${location.origin}/cdn/video/${n}.bin?size=10000`;
-      const media = await cache.get(url, { range: { fromByte: 100, toByte: 200 } });
+      const media = await cache.get(url, { range: { fromBytes: 100, toBytes: 200 } });
       const bytes = new Uint8Array(await media.data());
       return { len: bytes.byteLength, fromCache: media.fromCache };
     }, nonce);

@@ -286,7 +286,7 @@ describe("Authenticated origins — every request that goes out", () => {
       headers: { Authorization: `Bearer ${JWT}` },
     });
 
-    const slice = await cache.get(URL_A, { range: { fromByte: 1024, toByte: 2048 } });
+    const slice = await cache.get(URL_A, { range: { fromBytes: 1024, toBytes: 2048 } });
 
     expect(slice).not.toBeNull();
     expect(seen.length).toBeGreaterThan(0);

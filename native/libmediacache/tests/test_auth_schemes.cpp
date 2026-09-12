@@ -259,8 +259,8 @@ TEST_F(AuthTest, RangeRequestsCarryTheCredentials) {
     requireHeaderForRanges(url, "Authorization", "Bearer ranged", full);
 
     GetOptions opts = withHeader("Authorization", "Bearer ranged");
-    opts.rangeStart = 1024;
-    opts.rangeEnd = 2048;
+    opts.fromBytes = 1024;
+    opts.toBytes = 2048;
 
     GetResult slice = cache->get(url, opts);
     EXPECT_EQ(slice.sizeBytes, 1024);

@@ -599,8 +599,8 @@ Java_dev_mediacache_NativeBridge_requestRange(JNIEnv* env, jobject, jlong ptr,
         mediacache::DownloadRequest req;
         req.key = k;
         req.url = url;
-        req.rangeStart = (start > 0) ? start : -1;
-        req.rangeEnd = -1;
+        req.fromBytes = (start > 0) ? start : -1;
+        req.toBytes = -1;
         req.priority = mediacache::DownloadPriority::High;
         cache->downloadManager().enqueue(req);
     }
@@ -690,8 +690,8 @@ Java_dev_mediacache_NativeBridge_getBufferedRanges(JNIEnv* env, jobject, jlong p
     std::vector<jlong> flat;
     flat.reserve(ranges.size() * 2);
     for (const auto& r : ranges) {
-        flat.push_back(r.start);
-        flat.push_back(r.end);
+        flat.push_back(r.fromBytes);
+        flat.push_back(r.toBytes);
     }
 
     jlongArray result = env->NewLongArray(static_cast<jsize>(flat.size()));
@@ -841,7 +841,7 @@ Java_dev_mediacache_NativeBridge_getEntryJSON(JNIEnv* env, jobject, jlong ptr, j
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_enqueueDownload(JNIEnv* env, jobject, jlong ptr,
                                                   jstring key, jstring url,
-                                                  jlong rangeStart, jlong rangeEnd, jint priority) {
+                                                  jlong fromBytes, jlong toBytes, jint priority) {
     auto* cache = toCache(ptr);
     std::string k = jstringToString(env, key);
     std::string u = jstringToString(env, url);
@@ -861,8 +861,8 @@ Java_dev_mediacache_NativeBridge_enqueueDownload(JNIEnv* env, jobject, jlong ptr
     mediacache::DownloadRequest req;
     req.key = k;
     req.url = u;
-    req.rangeStart = rangeStart;
-    req.rangeEnd = rangeEnd;
+    req.fromBytes = fromBytes;
+    req.toBytes = toBytes;
     req.priority = static_cast<mediacache::DownloadPriority>(priority);
     cache->downloadManager().enqueue(req);
 }
@@ -1089,8 +1089,8 @@ Java_dev_mediacache_NativeBridge_get(
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jobject resolver, jint pinned, jint includeQueryString,
         jstring retryConfigJson, jint priority,
-        jlong rangeStart, jlong rangeEnd,
-        jdouble rangeFromSec, jdouble rangeToSec,
+        jlong fromBytes, jlong toBytes,
+        jdouble fromSeconds, jdouble toSeconds,
         jstring version, jlong requestId, jstring negativeCacheJson) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
@@ -1159,12 +1159,12 @@ Java_dev_mediacache_NativeBridge_get(
     // else: leave opts.priority at its default (Normal).
     // Byte-range slice get(): routes into the composite offset path when a valid
     // window is set (end exclusive, > start >= 0). Default -1/-1 = whole resource.
-    opts.rangeStart = rangeStart;
-    opts.rangeEnd = rangeEnd;
+    opts.fromBytes = fromBytes;
+    opts.toBytes = toBytes;
     // Seconds window (progressive-MP4 slice get); honoured only when no byte
     // range is given. C++ resolves it against the moov, proportional to bytes.
-    opts.rangeFromSec = rangeFromSec;
-    opts.rangeToSec = rangeToSec;
+    opts.fromSeconds = fromSeconds;
+    opts.toSeconds = toSeconds;
     auto result = cache->get(jstringToString(env, url), opts);
 
     if (globalResolver) {
@@ -1717,8 +1717,8 @@ Java_dev_mediacache_NativeBridge_onEventForKeyRanges(
             std::vector<jlong> flat;
             flat.reserve(event.ranges.size() * 2);
             for (const auto& r : event.ranges) {
-                flat.push_back(r.start);
-                flat.push_back(r.end);
+                flat.push_back(r.fromBytes);
+                flat.push_back(r.toBytes);
             }
             jlongArray ranges = env->NewLongArray(static_cast<jsize>(flat.size()));
             if (ranges && !flat.empty()) {
@@ -1957,12 +1957,13 @@ static std::unordered_map<std::string, std::string> headersFromJava(
     return out;
 }
 
-// (start < 0) → no range. (end > start) → closed [start,end); else open-ended.
-static std::optional<mediacache::MemberByteRange> rangeFromJni(jlong start, jlong end) {
-    if (start < 0) return std::nullopt;
+// (fromBytes < 0) → no range. (toBytes > fromBytes) → closed
+// [fromBytes,toBytes); else open-ended.
+static std::optional<mediacache::MemberByteRange> rangeFromJni(jlong fromBytes, jlong toBytes) {
+    if (fromBytes < 0) return std::nullopt;
     mediacache::MemberByteRange r;
-    r.start = start;
-    if (end > start) { r.end = end; r.hasEnd = true; }
+    r.fromBytes = fromBytes;
+    if (toBytes > fromBytes) { r.toBytes = toBytes; r.hasToBytes = true; }
     return r;
 }
 
@@ -2069,7 +2070,7 @@ Java_dev_mediacache_NativeBridge_compositeGetRanges(
     if (!ranges.empty()) {
         std::vector<jlong> flat;
         flat.reserve(ranges.size() * 2);
-        for (const auto& r : ranges) { flat.push_back(r.start); flat.push_back(r.end); }
+        for (const auto& r : ranges) { flat.push_back(r.fromBytes); flat.push_back(r.toBytes); }
         env->SetLongArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());
     }
     return out;
@@ -2188,7 +2189,7 @@ Java_dev_mediacache_NativeBridge_destroyVideoMemberStore(
 JNIEXPORT jintArray JNICALL
 Java_dev_mediacache_NativeBridge_warmVideoSection(
         JNIEnv* env, jobject, jlong cachePtr, jlong storePtr, jstring url,
-        jdouble fromSec, jdouble toSec, jint variantPreference,
+        jdouble fromSeconds, jdouble toSeconds, jint variantPreference,
         jlong maxBitrate) {
     jint out[2] = {0, 0};
     auto* cache = toCache(cachePtr);
@@ -2211,7 +2212,7 @@ Java_dev_mediacache_NativeBridge_warmVideoSection(
                 break;
         }
         auto r = cache->warmVideoSection(*h->store, jstringToString(env, url),
-                                         fromSec, toSec, sel);
+                                         fromSeconds, toSeconds, sel);
         out[0] = r.membersWarmed;
         out[1] = r.membersFailed;
     }
@@ -2235,18 +2236,18 @@ Java_dev_mediacache_NativeBridge_videoMemberParentKey(
 JNIEXPORT jstring JNICALL
 Java_dev_mediacache_NativeBridge_videoMemberId(
         JNIEnv* env, jobject, jlong storePtr, jstring url,
-        jlong rangeStart, jlong rangeEnd) {
+        jlong fromBytes, jlong toBytes) {
     auto id = toVideoMember(storePtr)->store->memberId(
-        jstringToString(env, url), rangeFromJni(rangeStart, rangeEnd));
+        jstringToString(env, url), rangeFromJni(fromBytes, toBytes));
     return env->NewStringUTF(id.c_str());
 }
 
 JNIEXPORT jbyteArray JNICALL
 Java_dev_mediacache_NativeBridge_videoMemberRead(
         JNIEnv* env, jobject, jlong storePtr, jstring url,
-        jlong rangeStart, jlong rangeEnd) {
+        jlong fromBytes, jlong toBytes) {
     auto bytes = toVideoMember(storePtr)->store->read(
-        jstringToString(env, url), rangeFromJni(rangeStart, rangeEnd));
+        jstringToString(env, url), rangeFromJni(fromBytes, toBytes));
     if (!bytes) return nullptr;
     return bytesToJava(env, *bytes);
 }
@@ -2254,13 +2255,13 @@ Java_dev_mediacache_NativeBridge_videoMemberRead(
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_videoMemberWrite(
         JNIEnv* env, jobject, jlong storePtr, jstring url, jbyteArray data,
-        jint kind, jlong rangeStart, jlong rangeEnd) {
+        jint kind, jlong fromBytes, jlong toBytes) {
     jsize len = data ? env->GetArrayLength(data) : 0;
     jbyte* p = data ? env->GetByteArrayElements(data, nullptr) : nullptr;
     toVideoMember(storePtr)->store->write(
         jstringToString(env, url), reinterpret_cast<const uint8_t*>(p),
         static_cast<size_t>(len), static_cast<mediacache::MemberKind>(kind),
-        rangeFromJni(rangeStart, rangeEnd));
+        rangeFromJni(fromBytes, toBytes));
     if (p) env->ReleaseByteArrayElements(data, p, JNI_ABORT);
 }
 
@@ -2268,10 +2269,10 @@ Java_dev_mediacache_NativeBridge_videoMemberWrite(
 JNIEXPORT jbyteArray JNICALL
 Java_dev_mediacache_NativeBridge_videoMemberFetchThrough(
         JNIEnv* env, jobject, jlong storePtr, jstring url, jint kind,
-        jlong rangeStart, jlong rangeEnd) {
+        jlong fromBytes, jlong toBytes) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
     mediacache::MemberFetchOptions opts;
-    opts.range = rangeFromJni(rangeStart, rangeEnd);
+    opts.range = rangeFromJni(fromBytes, toBytes);
     try {
         auto bytes = toVideoMember(storePtr)->store->fetchThrough(
             jstringToString(env, url), static_cast<mediacache::MemberKind>(kind), opts);

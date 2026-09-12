@@ -144,10 +144,10 @@ final class StreamingSessionPipelineTests: XCTestCase {
             downloadMode: .progressive
         )
 
-        session.requestRange(start: 0, end: Int64(payload.count))
+        session.requestRange(fromBytes: 0, toBytes: Int64(payload.count))
         Thread.sleep(forTimeInterval: 1.0)
 
-        let data = session.read(start: 0, end: Int64(payload.count))
+        let data = session.read(fromBytes: 0, toBytes: Int64(payload.count))
 
         XCTAssertNotNil(data, "read() should return data after requestRange")
         XCTAssertGreaterThan(data!.count, 0, "Should read non-zero bytes")
@@ -165,10 +165,10 @@ final class StreamingSessionPipelineTests: XCTestCase {
             downloadMode: .progressive
         )
 
-        session.requestRange(start: 0, end: Int64(payload.count))
+        session.requestRange(fromBytes: 0, toBytes: Int64(payload.count))
         Thread.sleep(forTimeInterval: 1.5)
 
-        let data = session.read(start: 0, end: Int64(payload.count))
+        let data = session.read(fromBytes: 0, toBytes: Int64(payload.count))
 
         XCTAssertNotNil(data)
         XCTAssertEqual(data!, payload, "Read data must byte-for-byte match original")
@@ -186,10 +186,10 @@ final class StreamingSessionPipelineTests: XCTestCase {
             downloadMode: .progressive
         )
 
-        session.requestRange(start: 0, end: 2048)
+        session.requestRange(fromBytes: 0, toBytes: 2048)
         Thread.sleep(forTimeInterval: 1.0)
 
-        let data = session.read(start: 0, end: 2048)
+        let data = session.read(fromBytes: 0, toBytes: 2048)
 
         XCTAssertNotNil(data)
         XCTAssertEqual(data!.count, 2048)
@@ -208,10 +208,10 @@ final class StreamingSessionPipelineTests: XCTestCase {
             downloadMode: .full
         )
 
-        session.requestRange(start: 0, end: Int64(payload.count))
+        session.requestRange(fromBytes: 0, toBytes: Int64(payload.count))
         Thread.sleep(forTimeInterval: 2.0)
 
-        let tail = session.read(start: 8192, end: Int64(payload.count))
+        let tail = session.read(fromBytes: 8192, toBytes: Int64(payload.count))
 
         XCTAssertNotNil(tail, "Should be able to read tail of file after full prefetch")
         XCTAssertEqual(tail!, payload.subdata(in: 8192..<payload.count))
@@ -229,7 +229,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
             downloadMode: .progressive
         )
 
-        session.requestRange(start: 0, end: Int64(payload.count))
+        session.requestRange(fromBytes: 0, toBytes: Int64(payload.count))
         Thread.sleep(forTimeInterval: 1.5)
 
         var assembled = Data()
@@ -238,7 +238,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         var offset: Int64 = 0
         while offset < Int64(payload.count) {
             let end = min(offset + chunkSize, Int64(payload.count))
-            guard let chunk = session.read(start: offset, end: end) else {
+            guard let chunk = session.read(fromBytes: offset, toBytes: end) else {
                 XCTFail("Read failed at offset \(offset)")
                 return
             }
@@ -260,10 +260,10 @@ final class StreamingSessionPipelineTests: XCTestCase {
             url: server.url("/cached.bin"),
             downloadMode: .progressive
         )
-        session1.requestRange(start: 0, end: Int64(payload.count))
+        session1.requestRange(fromBytes: 0, toBytes: Int64(payload.count))
         Thread.sleep(forTimeInterval: 1.5)
 
-        let data1 = session1.read(start: 0, end: Int64(payload.count))
+        let data1 = session1.read(fromBytes: 0, toBytes: Int64(payload.count))
         XCTAssertNotNil(data1)
 
         let requestsBefore = server.requestCount
@@ -274,10 +274,10 @@ final class StreamingSessionPipelineTests: XCTestCase {
             downloadMode: .progressive,
             strategy: .cacheFirst
         )
-        session2.requestRange(start: 0, end: Int64(payload.count))
+        session2.requestRange(fromBytes: 0, toBytes: Int64(payload.count))
         Thread.sleep(forTimeInterval: 0.5)
 
-        let data2 = session2.read(start: 0, end: Int64(payload.count))
+        let data2 = session2.read(fromBytes: 0, toBytes: Int64(payload.count))
         XCTAssertNotNil(data2)
         XCTAssertEqual(data2!, payload, "Cached read should return same data")
         XCTAssertEqual(server.requestCount, requestsBefore, "No new request for cached data")
@@ -293,12 +293,12 @@ final class StreamingSessionPipelineTests: XCTestCase {
             strategy: .cacheOnly
         )
 
-        session.requestRange(start: 0, end: 1024)
+        session.requestRange(fromBytes: 0, toBytes: 1024)
         Thread.sleep(forTimeInterval: 0.5)
 
         let data = cache.nativeWrapper.readBlockingKey(
             "http://example.com/missing.bin",
-            start: 0, end: 1024, timeoutMs: 500
+            fromBytes: 0, toBytes: 1024, timeoutMs: 500
         )
         XCTAssertNil(data, "cacheOnly should return nil for uncached key")
     }
@@ -314,12 +314,12 @@ final class StreamingSessionPipelineTests: XCTestCase {
         let s1 = cache.createSession(key: url, url: url, downloadMode: .progressive)
         let s2 = cache.createSession(key: url, url: url, downloadMode: .progressive)
 
-        s1.requestRange(start: 0, end: Int64(payload.count))
-        s2.requestRange(start: 0, end: Int64(payload.count))
+        s1.requestRange(fromBytes: 0, toBytes: Int64(payload.count))
+        s2.requestRange(fromBytes: 0, toBytes: Int64(payload.count))
         Thread.sleep(forTimeInterval: 1.5)
 
-        let d1 = s1.read(start: 0, end: Int64(payload.count))
-        let d2 = s2.read(start: 0, end: Int64(payload.count))
+        let d1 = s1.read(fromBytes: 0, toBytes: Int64(payload.count))
+        let d2 = s2.read(fromBytes: 0, toBytes: Int64(payload.count))
 
         XCTAssertNotNil(d1)
         XCTAssertNotNil(d2)
@@ -332,7 +332,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
     func testReadUnrequestedRangeTimesOut() {
         let data = cache.nativeWrapper.readBlockingKey(
             "http://example.com/nonexistent.bin",
-            start: 0, end: 1024, timeoutMs: 200
+            fromBytes: 0, toBytes: 1024, timeoutMs: 200
         )
         XCTAssertNil(data, "Read on never-requested key should time out and return nil")
     }

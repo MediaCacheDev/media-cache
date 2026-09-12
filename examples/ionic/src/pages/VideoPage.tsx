@@ -181,7 +181,7 @@ const VideoPage: React.FC = () => {
         }
         let total = event.totalSize;
         if (total <= 0 && event.ranges.length > 0) {
-          total = Math.max(...event.ranges.map((r) => r.end));
+          total = Math.max(...event.ranges.map((r) => r.toBytes));
         }
         if (total > 0) setTotalSize(total);
         setCachedBytes(event.cachedBytes);
@@ -299,13 +299,12 @@ const VideoPage: React.FC = () => {
     await MediaCache.clear({ cacheId });
   }, [cacheId, resetPlayer]);
 
-  const durationMs = duration * 1000;
   const timeline = useMemo(
     () =>
-      totalSize > 0 && durationMs > 0
-        ? mapBytesToTimeline(bufferedRanges, totalSize, durationMs)
+      totalSize > 0 && duration > 0
+        ? mapBytesToTimeline(bufferedRanges, totalSize, duration)
         : [],
-    [bufferedRanges, totalSize, durationMs],
+    [bufferedRanges, totalSize, duration],
   );
 
   const cachedPercent = totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0;
@@ -494,10 +493,10 @@ const VideoPage: React.FC = () => {
         <div style={{ marginBottom: 12 }}>
           <div className="text-sm" style={{ color: '#aaa', marginBottom: 4 }}>Cache Buffer</div>
           <div style={{ height: 24, background: '#333', borderRadius: 4, overflow: 'hidden', position: 'relative' }}>
-            {durationMs > 0 &&
+            {duration > 0 &&
               timeline.map((t, i) => {
-                const left = (t.startMs / durationMs) * 100;
-                const width = ((t.endMs - t.startMs) / durationMs) * 100;
+                const left = (t.fromSeconds / duration) * 100;
+                const width = ((t.toSeconds - t.fromSeconds) / duration) * 100;
                 return (
                   <div
                     key={i}
@@ -570,7 +569,7 @@ const VideoPage: React.FC = () => {
             <div className="card-title">Cached Ranges ({bufferedRanges.length})</div>
             {bufferedRanges.slice(0, 10).map((r, i) => (
               <div key={i} className="mono text-xs" style={{ color: '#aaa', padding: '1px 0' }}>
-                #{i + 1}: {formatBytes(r.start)} {'\u2192'} {formatBytes(r.end)} ({formatBytes(r.end - r.start)})
+                #{i + 1}: {formatBytes(r.fromBytes)} {'\u2192'} {formatBytes(r.toBytes)} ({formatBytes(r.toBytes - r.fromBytes)})
               </div>
             ))}
             {bufferedRanges.length > 10 && (

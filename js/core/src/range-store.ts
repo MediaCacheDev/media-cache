@@ -26,7 +26,7 @@ export const DEFAULT_SEGMENT_SIZE = 4 * 1024 * 1024;
  *   The manifest is **self-describing**: a reader (including the off-thread
  *   Service Worker) dispatches on this, never on how it was configured.
  * - `fragments`   — `chunked` mode: the individually-stored fragment blobs
- *   (`${key}:range:${start}-${end}`). Lets reads locate the backing blobs
+ *   (`${key}:range:${fromBytes}-${toBytes}`). Lets reads locate the backing blobs
  *   directly from the manifest instead of a per-read `listKeys()` scan.
  * - `segments`    — `segmented` mode: the segment indices that hold data
  *   (blobs live at `${key}:seg:${n}`). `segmentSize` records the unit.
@@ -183,7 +183,7 @@ export class RangeStore {
    */
   async writeRange(
     key: string,
-    start: number,
+    fromBytes: number,
     data: ArrayBuffer
   ): Promise<void> {
     await this.withManifestLock(key, async () => {
@@ -192,44 +192,44 @@ export class RangeStore {
       const manifest = await this.loadManifest(key);
       switch (manifest.mode ?? this.mode) {
         case "sparse":
-          await this.writeSparse(key, start, data, manifest);
+          await this.writeSparse(key, fromBytes, data, manifest);
           break;
         case "segmented":
-          await this.writeSegmented(key, start, data, manifest);
+          await this.writeSegmented(key, fromBytes, data, manifest);
           break;
         default:
-          await this.writeChunked(key, start, data, manifest);
+          await this.writeChunked(key, fromBytes, data, manifest);
           break;
       }
     });
-    this.tee?.write(key, start, data);
+    this.tee?.write(key, fromBytes, data);
   }
 
   /**
-   * Read bytes [start, end) for a resource.
+   * Read bytes [fromBytes, toBytes) for a resource.
    * Checks the in-memory TeeBuffer first to avoid a storage round-trip.
    * Returns null if the requested range is not fully cached.
    */
   async readRange(
     key: string,
-    start: number,
-    end: number
+    fromBytes: number,
+    toBytes: number
   ): Promise<ArrayBuffer | null> {
     // Fast path: TeeBuffer hit (no async I/O)
-    const teeHit = this.tee?.read(key, start, end);
+    const teeHit = this.tee?.read(key, fromBytes, toBytes);
     if (teeHit) return teeHit;
 
     const manifest = await this.loadManifest(key);
     const map = RangeMap.fromJSON(manifest.ranges);
-    if (!map.contains(start, end)) return null;
+    if (!map.contains(fromBytes, toBytes)) return null;
 
     switch (manifest.mode ?? "chunked") {
       case "sparse":
-        return this.readSparse(key, start, end);
+        return this.readSparse(key, fromBytes, toBytes);
       case "segmented":
-        return this.readSegmented(key, manifest, start, end);
+        return this.readSegmented(key, manifest, fromBytes, toBytes);
       default:
-        return this.readChunked(key, manifest, start, end);
+        return this.readChunked(key, manifest, fromBytes, toBytes);
     }
   }
 
@@ -286,15 +286,15 @@ export class RangeStore {
   }
 
   /**
-   * Get which sub-ranges of [start, end) are missing (need fetching).
+   * Get which sub-ranges of [fromBytes, toBytes) are missing (need fetching).
    */
   async getMissing(
     key: string,
-    start: number,
-    end: number
+    fromBytes: number,
+    toBytes: number
   ): Promise<ByteRange[]> {
     const map = await this.getRangeMap(key);
-    return map.getMissing(start, end);
+    return map.getMissing(fromBytes, toBytes);
   }
 
   /**
@@ -325,24 +325,24 @@ export class RangeStore {
   }
 
   /**
-   * Delete a single range [start, end) for a resource and update the manifest.
+   * Delete a single range [fromBytes, toBytes) for a resource and update the manifest.
    * Used by eviction to remove individual video chunks/segments.
    *
-   * - `chunked`   — deletes the exact `key:range:start-end` blob.
-   * - `segmented` — deletes every segment file wholly inside [start, end).
+   * - `chunked`   — deletes the exact `key:range:fromBytes-toBytes` blob.
+   * - `segmented` — deletes every segment file wholly inside [fromBytes, toBytes).
    * - `sparse`    — no physical sub-range delete (single file); coverage is
    *   dropped from the manifest only. Sparse eviction is whole-file via
    *   {@link deleteAll}.
    */
-  async deleteRange(key: string, start: number, end: number): Promise<void> {
+  async deleteRange(key: string, fromBytes: number, toBytes: number): Promise<void> {
     await this.withManifestLock(key, async () => {
       const manifest = await this.loadManifest(key);
       const mode = manifest.mode ?? "chunked";
 
       if (mode === "chunked") {
-        await this.storage.delete(`${key}${RANGE_PREFIX}${start}-${end}`);
+        await this.storage.delete(`${key}${RANGE_PREFIX}${fromBytes}-${toBytes}`);
         manifest.fragments = manifest.fragments.filter(
-          (f) => !(f.start === start && f.end === end)
+          (f) => !(f.fromBytes === fromBytes && f.toBytes === toBytes)
         );
       } else if (mode === "segmented") {
         const segSize = manifest.segmentSize ?? this.segmentSize;
@@ -350,7 +350,7 @@ export class RangeStore {
         for (const n of manifest.segments ?? []) {
           const segStart = n * segSize;
           const segEnd = segStart + segSize;
-          if (segStart >= start && segEnd <= end) {
+          if (segStart >= fromBytes && segEnd <= toBytes) {
             await this.storage.delete(`${key}${SEG_PREFIX}${n}`);
             remaining.delete(n);
           }
@@ -360,7 +360,7 @@ export class RangeStore {
       // sparse: nothing to delete physically here.
 
       const map = RangeMap.fromJSON(manifest.ranges);
-      map.remove(start, end);
+      map.remove(fromBytes, toBytes);
       manifest.ranges = map.toJSON();
       await this.saveManifest(key, manifest);
     });
@@ -375,7 +375,7 @@ export class RangeStore {
 
     if (mode === "chunked") {
       for (const f of manifest.fragments) {
-        await this.storage.delete(`${key}${RANGE_PREFIX}${f.start}-${f.end}`);
+        await this.storage.delete(`${key}${RANGE_PREFIX}${f.fromBytes}-${f.toBytes}`);
       }
     } else if (mode === "segmented") {
       for (const n of manifest.segments ?? []) {
@@ -415,19 +415,19 @@ export class RangeStore {
 
   private async writeChunked(
     key: string,
-    start: number,
+    fromBytes: number,
     data: ArrayBuffer,
     manifest: RangeManifest
   ): Promise<void> {
-    const end = start + data.byteLength;
-    await this.storage.write(`${key}${RANGE_PREFIX}${start}-${end}`, data);
+    const toBytes = fromBytes + data.byteLength;
+    await this.storage.write(`${key}${RANGE_PREFIX}${fromBytes}-${toBytes}`, data);
 
     manifest.mode = "chunked";
     const map = RangeMap.fromJSON(manifest.ranges);
-    map.add(start, end);
+    map.add(fromBytes, toBytes);
     manifest.ranges = map.toJSON();
-    if (!manifest.fragments.some((f) => f.start === start && f.end === end)) {
-      manifest.fragments.push({ start, end });
+    if (!manifest.fragments.some((f) => f.fromBytes === fromBytes && f.toBytes === toBytes)) {
+      manifest.fragments.push({ fromBytes, toBytes });
     }
     await this.saveManifest(key, manifest);
   }
@@ -435,24 +435,24 @@ export class RangeStore {
   private async readChunked(
     key: string,
     manifest: RangeManifest,
-    start: number,
-    end: number
+    fromBytes: number,
+    toBytes: number
   ): Promise<ArrayBuffer | null> {
     const fragments = manifest.fragments
-      .filter((f) => f.start < end && f.end > start)
-      .sort((a, b) => a.start - b.start);
+      .filter((f) => f.fromBytes < toBytes && f.toBytes > fromBytes)
+      .sort((a, b) => a.fromBytes - b.fromBytes);
     if (fragments.length === 0) return null;
 
-    const result = new Uint8Array(end - start);
+    const result = new Uint8Array(toBytes - fromBytes);
     for (const f of fragments) {
       const data = await this.storage.read(
-        `${key}${RANGE_PREFIX}${f.start}-${f.end}`
+        `${key}${RANGE_PREFIX}${f.fromBytes}-${f.toBytes}`
       );
       if (!data) return null;
       const srcView = new Uint8Array(data);
-      const copyStart = Math.max(start, f.start) - f.start;
-      const copyEnd = Math.min(end, f.end) - f.start;
-      const destOffset = Math.max(start, f.start) - start;
+      const copyStart = Math.max(fromBytes, f.fromBytes) - f.fromBytes;
+      const copyEnd = Math.min(toBytes, f.toBytes) - f.fromBytes;
+      const destOffset = Math.max(fromBytes, f.fromBytes) - fromBytes;
       result.set(srcView.subarray(copyStart, copyEnd), destOffset);
     }
     return result.buffer as ArrayBuffer;
@@ -462,22 +462,22 @@ export class RangeStore {
 
   private async writeSegmented(
     key: string,
-    start: number,
+    fromBytes: number,
     data: ArrayBuffer,
     manifest: RangeManifest
   ): Promise<void> {
-    const end = start + data.byteLength;
+    const toBytes = fromBytes + data.byteLength;
     const segSize = this.segmentSize;
     const incoming = new Uint8Array(data);
     const touched: number[] = [];
 
-    let n = Math.floor(start / segSize);
-    for (let segStart = n * segSize; segStart < end; segStart += segSize, n++) {
+    let n = Math.floor(fromBytes / segSize);
+    for (let segStart = n * segSize; segStart < toBytes; segStart += segSize, n++) {
       const segEnd = segStart + segSize;
-      const wStart = Math.max(start, segStart);
-      const wEnd = Math.min(end, segEnd);
+      const wStart = Math.max(fromBytes, segStart);
+      const wEnd = Math.min(toBytes, segEnd);
       const inSegOffset = wStart - segStart;
-      const slice = toArrayBuffer(incoming.subarray(wStart - start, wEnd - start));
+      const slice = toArrayBuffer(incoming.subarray(wStart - fromBytes, wEnd - fromBytes));
       const segKey = `${key}${SEG_PREFIX}${n}`;
 
       if (this.storage.writeAt) {
@@ -499,7 +499,7 @@ export class RangeStore {
     manifest.mode = "segmented";
     manifest.segmentSize = segSize;
     const map = RangeMap.fromJSON(manifest.ranges);
-    map.add(start, end);
+    map.add(fromBytes, toBytes);
     manifest.ranges = map.toJSON();
     manifest.segments = Array.from(
       new Set([...(manifest.segments ?? []), ...touched])
@@ -510,17 +510,17 @@ export class RangeStore {
   private async readSegmented(
     key: string,
     manifest: RangeManifest,
-    start: number,
-    end: number
+    fromBytes: number,
+    toBytes: number
   ): Promise<ArrayBuffer | null> {
     const segSize = manifest.segmentSize ?? this.segmentSize;
-    const result = new Uint8Array(end - start);
+    const result = new Uint8Array(toBytes - fromBytes);
 
-    let n = Math.floor(start / segSize);
-    for (let segStart = n * segSize; segStart < end; segStart += segSize, n++) {
+    let n = Math.floor(fromBytes / segSize);
+    for (let segStart = n * segSize; segStart < toBytes; segStart += segSize, n++) {
       const segEnd = segStart + segSize;
-      const rStart = Math.max(start, segStart);
-      const rEnd = Math.min(end, segEnd);
+      const rStart = Math.max(fromBytes, segStart);
+      const rEnd = Math.min(toBytes, segEnd);
       const inSegOffset = rStart - segStart;
       const len = rEnd - rStart;
       const segKey = `${key}${SEG_PREFIX}${n}`;
@@ -535,7 +535,7 @@ export class RangeStore {
           .buffer as ArrayBuffer;
       }
       if (!slice || slice.byteLength < len) return null;
-      result.set(new Uint8Array(slice), rStart - start);
+      result.set(new Uint8Array(slice), rStart - fromBytes);
     }
     return result.buffer as ArrayBuffer;
   }
@@ -544,7 +544,7 @@ export class RangeStore {
 
   private async writeSparse(
     key: string,
-    start: number,
+    fromBytes: number,
     data: ArrayBuffer,
     manifest: RangeManifest
   ): Promise<void> {
@@ -554,24 +554,24 @@ export class RangeStore {
           "writeAt() (e.g. OPFS). Use \"chunked\" or \"segmented\" instead."
       );
     }
-    const end = start + data.byteLength;
-    await this.storage.writeAt(this.sparseKey(key), start, data);
+    const toBytes = fromBytes + data.byteLength;
+    await this.storage.writeAt(this.sparseKey(key), fromBytes, data);
 
     manifest.mode = "sparse";
     const map = RangeMap.fromJSON(manifest.ranges);
-    map.add(start, end);
+    map.add(fromBytes, toBytes);
     manifest.ranges = map.toJSON();
     await this.saveManifest(key, manifest);
   }
 
   private async readSparse(
     key: string,
-    start: number,
-    end: number
+    fromBytes: number,
+    toBytes: number
   ): Promise<ArrayBuffer | null> {
     if (!this.storage.readAt) return null;
-    const data = await this.storage.readAt(this.sparseKey(key), start, end - start);
-    if (!data || data.byteLength < end - start) return null;
+    const data = await this.storage.readAt(this.sparseKey(key), fromBytes, toBytes - fromBytes);
+    if (!data || data.byteLength < toBytes - fromBytes) return null;
     return data;
   }
 

@@ -1054,15 +1054,19 @@ export interface FailureRecord {
 /**
  * Byte window for a ranged fetch — the generic, asset-agnostic request form.
  *
- * Distinct from the internal {@link ByteRange} (`{ start, end }`) used by the
- * RangeStore coverage map: this is the *user-facing request* shape, expressed
- * as `fromByte`/`toByte` to read naturally alongside {@link TimeRange}.
- * `toByte` is exclusive. Valid for any asset the server serves with
+ * `toBytes` is exclusive. Valid for any asset the server serves with
  * `206`/`Content-Range`.
+ *
+ * One shape describes a byte window everywhere: this, the coverage
+ * {@link ByteRange} the RangeStore reports, and the facades. They were three
+ * different spellings of the same two numbers (`fromBytes`/`toBytes` here,
+ * `start`/`end` in coverage, `start`/`end` again but half-open differently on
+ * Capacitor and RN), which is what made a shape mismatch between them
+ * type-check quietly.
  */
 export interface ByteRangeRequest {
-  fromByte: number;
-  toByte: number;
+  fromBytes: number;
+  toBytes: number;
 }
 
 /**
@@ -1070,11 +1074,11 @@ export interface ByteRangeRequest {
  * assets (video/audio/HLS/DASH/indexed-progressive). On a non-time-addressable
  * asset a seconds range is a **soft reject** (`warn` + `handle.error`, no
  * network/partial write) — never a throw and never a silent full download.
- * `toSec` is exclusive.
+ * `toSeconds` is exclusive.
  */
 export interface TimeRange {
-  fromSec: number;
-  toSec: number;
+  fromSeconds: number;
+  toSeconds: number;
 }
 
 /**
@@ -1263,7 +1267,7 @@ export interface CacheRequestOptions {
   /** Pin this entry — it will survive eviction policies and sweeps. */
   pinned?: boolean;
   /**
-   * Generic fetch window — `{ fromByte, toByte }` or `{ fromSec, toSec }`.
+   * Generic fetch window — `{ fromBytes, toBytes }` or `{ fromSeconds, toSeconds }`.
    * **Fetch-time-only** (NOT persisted on the entry, like `method`/`body`/
    * `signal`): it says *which bytes/segments to fetch now*. Honored by
    * `get`/`stream`; ignored by `put`. Primarily a single-asset concept — pair
@@ -1421,16 +1425,16 @@ export interface StreamOptions extends CacheRequestOptions {
  * strategy/`cacheKey`/pinned/`resolveSignedUrl`/…), mirroring the native SDKs'
  * `cache.warmVideoSection(url, opts)`.
  *
- * Omitting `fromSec`/`toSec` warms the **whole** video (of the `bitrate`-selected
+ * Omitting `fromSeconds`/`toSeconds` warms the **whole** video (of the `bitrate`-selected
  * rendition). `store` is a native-only concept (explicit member store) — it is
  * accepted-and-ignored on web, where the composite entry is the store, so the
  * same call site compiles across platforms.
  */
 export interface WarmVideoSectionOptions extends CacheRequestOptions {
   /** Window start in seconds (snaps outward to a segment boundary). Omit ⇒ 0. */
-  fromSec?: number;
+  fromSeconds?: number;
   /** Window end in seconds (snaps outward). Omit ⇒ end of video. */
-  toSec?: number;
+  toSeconds?: number;
   /**
    * Rendition selection for adaptive sources — `"highest"` (default) /
    * `"lowest"` / `"2500000"` / `"2.5M"` (cap). No-op on a progressive source.
@@ -1898,10 +1902,18 @@ export interface StreamHandle {
   abort(): void;
 }
 
-/** Byte range descriptor for range caching. */
+/**
+ * Byte range descriptor for range caching — the coverage form, as reported by
+ * the RangeStore, `getBufferedRanges()` and progress events.
+ *
+ * Same field names as {@link ByteRangeRequest} deliberately: a window you ask
+ * for and a window you are told you have are the same two numbers, and naming
+ * them differently only ever created conversions to get wrong. `toBytes` is
+ * exclusive here too.
+ */
 export interface ByteRange {
-  start: number;
-  end: number;
+  fromBytes: number;
+  toBytes: number;
 }
 
 /**
@@ -2432,14 +2444,14 @@ export interface MediaCache {
    */
   prefetchStream(url: string, options?: StreamOptions): Promise<void>;
   /**
-   * Warm an explicit `[fromSec, toSec)` window of an adaptive (HLS/DASH) video
+   * Warm an explicit `[fromSeconds, toSeconds)` window of an adaptive (HLS/DASH) video
    * into one composite entry — the advanced sibling of {@link prefetchStream}.
    * Parses the manifest, selects the `bitrate` rendition, and warms init/map +
-   * the covering segments (+ HLS AES keys). Omit `fromSec`/`toSec` to warm the
+   * the covering segments (+ HLS AES keys). Omit `fromSeconds`/`toSeconds` to warm the
    * whole video. The member store is implicit (the composite entry owns it).
    *
-   * Canonical sugar over `get(url, { composite: { bitrate }, range: { fromSec,
-   * toSec } })`, which stays valid as the low-level primitive. Tolerant: a
+   * Canonical sugar over `get(url, { composite: { bitrate }, range: { fromSeconds,
+   * toSeconds } })`, which stays valid as the low-level primitive. Tolerant: a
    * single unreachable segment is tallied in `membersFailed`, not thrown.
    */
   warmVideoSection(

@@ -29,6 +29,7 @@ import type {
   StreamingSessionOptions,
   VideoCacheProgressEvent,
   VideoShape,
+  ByteRange,
 } from './types';
 import { serializeStreamOptions } from './MediaCache';
 import NativeMediaCache from './NativeMediaCache';
@@ -66,7 +67,8 @@ export interface StreamingVideoSource {
 
 export interface StreamingVideoHandle {
   seekTo(seconds: number): void;
-  getBufferedRanges(): Promise<Array<{ start: number; end: number }>>;
+  /** Cached **byte** ranges for this key, as reported by the cache. */
+  getBufferedRanges(): Promise<ByteRange[]>;
   readonly totalSize: number;
 }
 
@@ -245,7 +247,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
             const ranges = (await NativeMediaCache.getBufferedRanges(
               cacheInstanceId,
               source.key,
-            )) as Array<{ start: number; end: number }>;
+            )) as ByteRange[];
             // Opportunistically learn the resource size while we're here so the
             // synchronous `totalSize` getter has a value once playback starts.
             if (totalSizeRef.current <= 0) {

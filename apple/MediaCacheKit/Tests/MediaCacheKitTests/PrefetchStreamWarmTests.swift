@@ -71,7 +71,7 @@ final class PrefetchStreamWarmTests: XCTestCase {
         let res = cache.warmVideoSection(
             "https://psw.test/master.m3u8",
             options: WarmVideoSectionOptions(
-                fromSec: 0, toSec: 4, bitrate: "lowest",
+                fromSeconds: 0, toSeconds: 4, bitrate: "lowest",
                 request: GetOptions(strategy: .cacheOnly)))
         XCTAssertEqual(res.membersWarmed, 0,
                        "cache-only warm over an unseeded manifest warms nothing")

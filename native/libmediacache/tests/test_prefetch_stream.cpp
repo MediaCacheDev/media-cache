@@ -131,7 +131,7 @@ protected:
     static int64_t headBytes(MediaCache& cache, const std::string& key) {
         int64_t covered = 0;
         for (const auto& r : cache.getBufferedRanges(key)) {
-            if (r.start <= covered && r.end > covered) covered = r.end;
+            if (r.fromBytes <= covered && r.toBytes > covered) covered = r.toBytes;
         }
         return covered;
     }

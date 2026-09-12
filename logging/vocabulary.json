@@ -57,7 +57,7 @@
     "memberId": { "type": "string", "doc": "HLS/DASH member (segment or playlist) identifier." },
     "downloadMode": { "type": "string", "doc": "progressive or full." },
     "positionMs": { "type": "number", "doc": "Playback position in milliseconds, e.g. the target of a seek." },
-    "rangeStart": { "type": "int", "doc": "Byte offset of a range operation." },
+    "fromBytes": { "type": "int", "doc": "Byte offset of a range operation." },
     "rangeLength": { "type": "int", "doc": "Length in bytes of a range operation." },
     "port": { "type": "int", "doc": "TCP port a local server is listening on." },
     "plugin": { "type": "string", "doc": "Plugin name." },
@@ -197,7 +197,7 @@
       "name": "download.failed",
       "level": "error",
       "fields": ["cacheKey"],
-      "optional": ["url", "httpStatus", "error", "errorCode", "reason", "attempt", "bytes", "durationMs", "rangeStart", "rangeLength"],
+      "optional": ["url", "httpStatus", "error", "errorCode", "reason", "attempt", "bytes", "durationMs", "fromBytes", "rangeLength"],
       "doc": "A fetch failed terminally, after any retries were exhausted. `bytes` is how much of the body landed before it died, and `reason` separates a request that never produced a usable response (`request-failed`) from one whose headers were fine and whose body broke partway through (`body-failed`)."
     },
     {
@@ -479,20 +479,20 @@
     {
       "name": "video.window_extended",
       "level": "trace",
-      "fields": ["sessionId", "rangeStart", "rangeLength"],
+      "fields": ["sessionId", "fromBytes", "rangeLength"],
       "doc": "The prefetch window advanced. Hot path; trace-gated."
     },
     {
       "name": "video.read_stalled",
       "level": "debug",
-      "fields": ["cacheKey", "rangeStart"],
+      "fields": ["cacheKey", "fromBytes"],
       "optional": ["sessionId", "reason", "durationMs"],
       "doc": "A player read found no bytes at its offset and went round again, or ended early. The usual cause is the download not keeping up with playback, so a run of these is the signature of a stall the user can see."
     },
     {
       "name": "video.read_progress",
       "level": "trace",
-      "fields": ["cacheKey", "rangeStart", "bytes"],
+      "fields": ["cacheKey", "fromBytes", "bytes"],
       "optional": ["sessionId", "count", "reason", "totalBytes"],
       "doc": "Periodic progress of a player read loop. Hot path; sampled and trace-gated."
     },
@@ -514,7 +514,7 @@
       "name": "video.moov_resolved",
       "level": "debug",
       "fields": ["cacheKey"],
-      "optional": ["bytes", "rangeStart", "reason"],
+      "optional": ["bytes", "fromBytes", "reason"],
       "doc": "The MP4 metadata box was located, either inferred from the layout or fetched. Playback cannot begin without it, so its size and position are the first thing to look at when a video starts slowly."
     },
     {
@@ -528,7 +528,7 @@
       "name": "video.gap_served",
       "level": "warn",
       "fields": ["cacheKey", "count"],
-      "optional": ["rangeStart", "rangeLength", "message"],
+      "optional": ["fromBytes", "rangeLength", "message"],
       "doc": "A cache-only read was answered with holes in it, because the missing bytes were not allowed to be fetched. The player receives less than it asked for and may stall — the most common reason a cache-only session behaves unlike an online one."
     },
     {

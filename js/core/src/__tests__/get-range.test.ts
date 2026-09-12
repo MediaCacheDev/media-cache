@@ -69,7 +69,7 @@ describe("get({ range }) — byte-range path", () => {
   });
 
   it("fetches exactly the requested byte window", async () => {
-    const result = await cache.get(URL_, { range: { fromByte: 100, toByte: 200 } });
+    const result = await cache.get(URL_, { range: { fromBytes: 100, toBytes: 200 } });
     expect(result).not.toBeNull();
     expect(result!.status).toBe("downloaded");
     expect(result!.fromCache).toBe(false);
@@ -84,7 +84,7 @@ describe("get({ range }) — byte-range path", () => {
   });
 
   it("reports the window's bytes on the returned entry", async () => {
-    const result = await cache.get(URL_, { range: { fromByte: 100, toByte: 200 } });
+    const result = await cache.get(URL_, { range: { fromBytes: 100, toBytes: 200 } });
 
     // The bytes of a ranged read live in the packed chunk table, not on the
     // parent row, so reading the raw row reported a window that did arrive as
@@ -94,7 +94,7 @@ describe("get({ range }) — byte-range path", () => {
   });
 
   it("the returned entry agrees with list() and getEntry()", async () => {
-    const result = await cache.get(URL_, { range: { fromByte: 0, toByte: 64 } });
+    const result = await cache.get(URL_, { range: { fromBytes: 0, toBytes: 64 } });
 
     const listed = (await cache.list()).find((e) => e.key === result!.metadata.key);
     const fetched = await cache.getEntry(result!.metadata.key);
@@ -105,31 +105,31 @@ describe("get({ range }) — byte-range path", () => {
   });
 
   it("grows as more of the asset is cached", async () => {
-    const first = await cache.get(URL_, { range: { fromByte: 0, toByte: 64 } });
+    const first = await cache.get(URL_, { range: { fromBytes: 0, toBytes: 64 } });
     expect(first!.metadata.size).toBe(64);
 
-    const second = await cache.get(URL_, { range: { fromByte: 512, toByte: 640 } });
+    const second = await cache.get(URL_, { range: { fromBytes: 512, toBytes: 640 } });
     // Coverage across a gap, so the total is the sum of both windows rather
     // than the span between them.
     expect(second!.metadata.size).toBe(64 + 128);
   });
 
   it("serves a fully-cached window from cache without a second fetch", async () => {
-    await cache.get(URL_, { range: { fromByte: 0, toByte: 256 } });
+    await cache.get(URL_, { range: { fromBytes: 0, toBytes: 256 } });
     const calls = fetcher.mock.calls.length;
 
-    const result = await cache.get(URL_, { range: { fromByte: 0, toByte: 256 } });
+    const result = await cache.get(URL_, { range: { fromBytes: 0, toBytes: 256 } });
     expect(result!.status).toBe("cached");
     expect(result!.fromCache).toBe(true);
     expect(fetcher.mock.calls.length).toBe(calls);
   });
 
   it("gap-fills only the missing sub-range on a partial cache hit", async () => {
-    await cache.get(URL_, { range: { fromByte: 0, toByte: 100 } });
+    await cache.get(URL_, { range: { fromBytes: 0, toBytes: 100 } });
     fetcher.mockClear();
 
     // Overlaps cached [0,100); only [100,300) should be fetched.
-    const result = await cache.get(URL_, { range: { fromByte: 0, toByte: 300 } });
+    const result = await cache.get(URL_, { range: { fromBytes: 0, toBytes: 300 } });
     const bytes = new Uint8Array(await result!.data());
     expect([...bytes]).toEqual([...asset.slice(0, 300)]);
 
@@ -140,14 +140,14 @@ describe("get({ range }) — byte-range path", () => {
   });
 
   it("clamps a window past EOF to what the server can serve", async () => {
-    const result = await cache.get(URL_, { range: { fromByte: 1000, toByte: 5000 } });
+    const result = await cache.get(URL_, { range: { fromBytes: 1000, toBytes: 5000 } });
     const bytes = new Uint8Array(await result!.data());
     expect(bytes.byteLength).toBe(TOTAL - 1000); // 24 bytes
     expect([...bytes]).toEqual([...asset.slice(1000, TOTAL)]);
   });
 
   it("writes the requested window to the same composite parent key as stream()", async () => {
-    await cache.get(URL_, { range: { fromByte: 10, toByte: 20 } });
+    await cache.get(URL_, { range: { fromBytes: 10, toBytes: 20 } });
     const entry = cache.composite(URL_);
     const cached = await entry.readChunk(10, 10);
     expect(cached).not.toBeNull();
@@ -162,7 +162,7 @@ describe("get({ range }) — byte-range path", () => {
       request: rangeFetcher(jsonAsset),
     });
     const result = await c.get("https://cdn.example.com/data.json", {
-      range: { fromByte: 0, toByte: jsonAsset.byteLength },
+      range: { fromBytes: 0, toBytes: jsonAsset.byteLength },
     });
     expect(await result!.text()).toBe('{"hi":"there"}');
     expect(await result!.json()).toEqual({ hi: "there" });
@@ -172,7 +172,7 @@ describe("get({ range }) — byte-range path", () => {
 
   it("cache-only resolves null (miss) on an uncached window without fetching", async () => {
     const result = await cache.get(URL_, {
-      range: { fromByte: 0, toByte: 100 },
+      range: { fromBytes: 0, toBytes: 100 },
       strategy: "cache-only",
     });
     expect(result).toBeNull();
@@ -180,10 +180,10 @@ describe("get({ range }) — byte-range path", () => {
   });
 
   it("cache-only serves an already-cached window", async () => {
-    await cache.get(URL_, { range: { fromByte: 0, toByte: 100 } });
+    await cache.get(URL_, { range: { fromBytes: 0, toBytes: 100 } });
     fetcher.mockClear();
     const result = await cache.get(URL_, {
-      range: { fromByte: 0, toByte: 100 },
+      range: { fromBytes: 0, toBytes: 100 },
       strategy: "cache-only",
     });
     expect(result!.fromCache).toBe(true);
@@ -191,10 +191,10 @@ describe("get({ range }) — byte-range path", () => {
   });
 
   it("network-only refetches a cached window", async () => {
-    await cache.get(URL_, { range: { fromByte: 0, toByte: 100 } });
+    await cache.get(URL_, { range: { fromBytes: 0, toBytes: 100 } });
     fetcher.mockClear();
     const result = await cache.get(URL_, {
-      range: { fromByte: 0, toByte: 100 },
+      range: { fromBytes: 0, toBytes: 100 },
       strategy: "network-only",
     });
     expect(result!.status).toBe("downloaded");
@@ -211,7 +211,7 @@ describe("get({ range }) — byte-range path", () => {
     // the transient probe finds no track table and we soft-miss (warn + null),
     // never throwing. (A probe fetch may occur; the contract is the null result.)
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const handle = cache.get(URL_, { range: { fromSec: 0, toSec: 5 } });
+    const handle = cache.get(URL_, { range: { fromSeconds: 0, toSeconds: 5 } });
     const result = await handle; // resolves to null, does NOT throw
     expect(result).toBeNull();
     warn.mockRestore();
@@ -274,7 +274,7 @@ describe("get({ range }) — byte-range path", () => {
     });
 
     // [0s, 1s) of a 2s / N-byte file → [0, N/2) (proportional, no keyframes).
-    const result = await c.get(URL_, { range: { fromSec: 0, toSec: 1 } });
+    const result = await c.get(URL_, { range: { fromSeconds: 0, toSeconds: 1 } });
     expect(result).not.toBeNull();
     const bytes = new Uint8Array(await result!.data());
     expect(bytes.byteLength).toBe(Math.floor(mp4Asset.byteLength / 2));
@@ -291,7 +291,7 @@ describe("get({ range }) — byte-range path", () => {
       storage: new MemoryStorageAdapter(),
       request: fullFetcher,
     });
-    const result = await c.get(URL_, { range: { fromByte: 100, toByte: 200 } });
+    const result = await c.get(URL_, { range: { fromBytes: 100, toBytes: 200 } });
     const bytes = new Uint8Array(await result!.data());
     expect([...bytes]).toEqual([...asset.slice(100, 200)]);
   });
@@ -300,7 +300,7 @@ describe("get({ range }) — byte-range path", () => {
 
   it("rejects an empty byte window", async () => {
     await expect(
-      cache.get(URL_, { range: { fromByte: 50, toByte: 50 } }),
+      cache.get(URL_, { range: { fromBytes: 50, toBytes: 50 } }),
     ).rejects.toThrow();
   });
 
@@ -313,7 +313,7 @@ describe("get({ range }) — byte-range path", () => {
         request: rangeFetcher(asset),
       });
       const result = await c.get(URL_, {
-        range: { fromByte: 300, toByte: 500 },
+        range: { fromBytes: 300, toBytes: 500 },
         videoStorageMode: shape,
       });
       const bytes = new Uint8Array(await result!.data());

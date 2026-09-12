@@ -77,7 +77,7 @@ const progress = (over: Partial<VideoCacheProgressEvent> = {}): VideoCacheProgre
   cachedBytes: 1000,
   totalSize: 5000,
   percent: 20,
-  ranges: [{ start: 0, end: 1000 }],
+  ranges: [{ fromBytes: 0, toBytes: 1000 }],
   cacheKey: 'k1',
   ...over,
 });
@@ -108,7 +108,7 @@ describe('<media-cache-player> cache-progress forwarding', () => {
     expect(received).toHaveLength(1);
     expect(received[0]).toEqual(payload);
     // Payload passes through verbatim — the DOM contract is the plugin payload.
-    expect(received[0].ranges[0].start).toBe(0);
+    expect(received[0].ranges[0].fromBytes).toBe(0);
     expect(received[0].percent).toBe(20);
   });
 

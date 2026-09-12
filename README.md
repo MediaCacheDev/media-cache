@@ -10042,17 +10042,17 @@ mounted component (`cache.stream()` without `attach()`).
 #### `<CacheBufferBar>` — rendering the cached-range bar
 
 `<CacheBufferBar>` is **purely presentational**: it takes a `timeline`
-(`TimeRange[]`), a `durationMs`, and an optional `currentTimeMs`, and renders a
-YouTube-style bar. It **subscribes to nothing** — you build the `timeline`
-yourself from the stream's cached byte ranges.
+(`TimelineRange[]`), a `durationSeconds` and an optional `currentTimeSeconds`,
+and renders a YouTube-style bar. It **subscribes to nothing** — you build the
+`timeline` yourself from the stream's cached byte ranges.
 
 Buffered ranges are **not** reactive hook state. You get them either by polling
 `handle.getBufferedRanges()` or — more commonly — via the opt-in
 `onCacheProgress` callback (alias: `onProgress`), which carries the raw byte
 `ranges` and `totalSize`. Map those to timeline positions with
 `mapBytesToTimeline()` from `media-cache/video` (keyframe-accurate when the MP4
-`moov` is parsed, linear fallback otherwise — `durationMs` comes from the
-`<video>` element):
+`moov` is parsed, linear fallback otherwise — the duration comes straight off
+the `<video>` element, which already reports seconds):
 
 > **Naming:** on web, `onCacheProgress`/`onProgress` both mean **cache**
 > progress (byte ranges). On React Native and Capacitor the component
@@ -10060,21 +10060,21 @@ Buffered ranges are **not** reactive hook state. You get them either by polling
 > cache progress. `onCacheProgress` always means cache, everywhere.
 
 ```tsx
-import { useVideoStream, CacheBufferBar, type TimeRange } from "media-cache/react";
+import { useVideoStream, CacheBufferBar, type TimelineRange } from "media-cache/react";
 import { mapBytesToTimeline } from "media-cache/video";
 
 function Player({ url }: { url: string }) {
   const videoEl = useRef<HTMLVideoElement | null>(null);
-  const [timeline, setTimeline] = useState<TimeRange[]>([]);
-  const [durationMs, setDurationMs] = useState(0);
-  const [currentMs, setCurrentMs] = useState(0);
+  const [timeline, setTimeline] = useState<TimelineRange[]>([]);
+  const [durationSeconds, setDurationSeconds] = useState(0);
+  const [currentSeconds, setCurrentSeconds] = useState(0);
 
   const stream = useVideoStream(url, {
     mimeType: 'video/mp4; codecs="avc1.42E01E"',
     // Opt-in: this is the ONLY way to receive cached byte ranges. Without
     // onCacheProgress (or its onProgress alias), nothing is computed or emitted.
     onCacheProgress: (e) => {
-      const dur = (videoEl.current?.duration ?? 0) * 1000;
+      const dur = videoEl.current?.duration ?? 0;
       if (dur > 0 && e.totalSize > 0) {
         setTimeline(mapBytesToTimeline(e.ranges, e.totalSize, dur));
       }
@@ -10086,10 +10086,14 @@ function Player({ url }: { url: string }) {
       <video
         ref={(el) => { videoEl.current = el; stream.videoRef(el); }}
         controls
-        onLoadedMetadata={(ev) => setDurationMs(ev.currentTarget.duration * 1000)}
-        onTimeUpdate={(ev) => setCurrentMs(ev.currentTarget.currentTime * 1000)}
+        onLoadedMetadata={(ev) => setDurationSeconds(ev.currentTarget.duration)}
+        onTimeUpdate={(ev) => setCurrentSeconds(ev.currentTarget.currentTime)}
       />
-      <CacheBufferBar timeline={timeline} durationMs={durationMs} currentTimeMs={currentMs} />
+      <CacheBufferBar
+        timeline={timeline}
+        durationSeconds={durationSeconds}
+        currentTimeSeconds={currentSeconds}
+      />
     </>
   );
 }
@@ -10134,27 +10138,27 @@ callback (alias: `onProgress`), `mapBytesToTimeline()` them, and pass to
 <script setup lang="ts">
 import * as vue from "vue";
 import { ref } from "vue";
-import { useMediaCache, useVideoStream, CacheBufferBar, type TimeRange } from "media-cache/vue";
+import { useMediaCache, useVideoStream, CacheBufferBar, type TimelineRange } from "media-cache/vue";
 import { mapBytesToTimeline } from "media-cache/video";
 
 const props = defineProps<{ url: string }>();
 const videoEl = ref<HTMLVideoElement>();
-const timeline = ref<TimeRange[]>([]);
-const durationMs = ref(0);
+const timeline = ref<TimelineRange[]>([]);
+const durationSeconds = ref(0);
 
 // The bare composables stay vue-free, so pass the runtime as the 4th arg.
 const stream = useVideoStream(useMediaCache(), props.url, {
   mimeType: 'video/mp4; codecs="avc1.42E01E"',
   onCacheProgress: (e) => {
-    const dur = (videoEl.value?.duration ?? 0) * 1000;
+    const dur = videoEl.value?.duration ?? 0;
     if (dur > 0 && e.totalSize > 0) timeline.value = mapBytesToTimeline(e.ranges, e.totalSize, dur);
   },
 }, vue);
 </script>
 
 <template>
-  <video ref="videoEl" controls @loadedmetadata="durationMs = ($event.target as HTMLVideoElement).duration * 1000" />
-  <CacheBufferBar :timeline="timeline" :durationMs="durationMs" />
+  <video ref="videoEl" controls @loadedmetadata="durationSeconds = ($event.target as HTMLVideoElement).duration" />
+  <CacheBufferBar :timeline="timeline" :duration-seconds="durationSeconds" />
 </template>
 ```
 
@@ -10181,13 +10185,13 @@ import {
   StreamingVideo,
   CacheBufferBar,
   mapBytesToTimeline,
-  type TimeRange,
+  type TimelineRange,
 } from "media-cache-react-native";
 
 function Player({ url }: { url: string }) {
-  const [timeline, setTimeline] = useState<TimeRange[]>([]);
-  const [durationMs, setDurationMs] = useState(0);
-  const [currentMs, setCurrentMs] = useState(0);
+  const [timeline, setTimeline] = useState<TimelineRange[]>([]);
+  const [durationSeconds, setDurationSeconds] = useState(0);
+  const [currentSeconds, setCurrentSeconds] = useState(0);
 
   return (
     <View>
@@ -10195,17 +10199,21 @@ function Player({ url }: { url: string }) {
         source={{ key: "clip", url }}
         style={{ width: "100%", aspectRatio: 16 / 9 }}
         controls
-        onLoad={(d) => setDurationMs(d.duration * 1000)}
+        onLoad={(d) => setDurationSeconds(d.duration)}
         // Playback position (playhead).
-        onProgress={(p) => setCurrentMs(p.currentTime * 1000)}
+        onProgress={(p) => setCurrentSeconds(p.currentTime)}
         // Cache progress (byte ranges) — only emitted when this prop is set.
         onCacheProgress={(e) => {
-          if (e.totalSize > 0 && durationMs > 0) {
-            setTimeline(mapBytesToTimeline(e.ranges, e.totalSize, durationMs));
+          if (e.totalSize > 0 && durationSeconds > 0) {
+            setTimeline(mapBytesToTimeline(e.ranges, e.totalSize, durationSeconds));
           }
         }}
       />
-      <CacheBufferBar timeline={timeline} durationMs={durationMs} currentTimeMs={currentMs} />
+      <CacheBufferBar
+        timeline={timeline}
+        durationSeconds={durationSeconds}
+        currentTimeSeconds={currentSeconds}
+      />
     </View>
   );
 }
@@ -10215,7 +10223,7 @@ function Player({ url }: { url: string }) {
 > (`{ currentTime, playableDuration }`, matching the `react-native-video`
 > convention); **`onCacheProgress`** = cache byte ranges. `<CachedVideo>`
 > (download-then-play tier) also fires `onCacheProgress`, but its `ranges` is a
-> single contiguous `[{ start: 0, end: cachedBytes }]` that grows to `totalSize`.
+> single contiguous `[{ fromBytes: 0, toBytes: cachedBytes }]` that grows to `totalSize`.
 > You can still poll `ref.getBufferedRanges()` / `ref.totalSize` if you prefer a
 > pull model.
 
@@ -10442,7 +10450,7 @@ const authed = await cache.createStreamingSession("video-key", videoUrl, {
 });
 
 // Query buffer state (all async — never blocks the JS thread)
-const ranges = await cache.getBufferedRanges("video-key"); // [{start, end}, ...]
+const ranges = await cache.getBufferedRanges("video-key"); // [{fromBytes, toBytes}, ...]
 const total = await cache.getTotalSize("video-key");        // bytes or -1
 
 // Control downloads
@@ -10468,7 +10476,7 @@ const handle = await cache.stream("video-key", videoUrl, {
   strategy: "stale-while-revalidate",
 });
 
-await handle.getBufferedRanges();  // [{start, end}, ...]
+await handle.getBufferedRanges();  // [{fromBytes, toBytes}, ...]
 await handle.getTotalSize();       // bytes or -1
 handle.requestRange(0, 5_000_000); // extend the warm
 handle.cancel();                   // player has enough → cancel active downloads
@@ -10920,15 +10928,15 @@ prefer the members / `VideoMemberStore` control-plane so bytes stay native-side.
 
 ```typescript
 // Arbitrary file — byte range (any server that supports 206/Content-Range):
-await cache.get(pdfUrl,  { range: { fromByte: 0, toByte: 65_536 } });   // PDF header
-await cache.get(zipUrl,  { range: { fromByte: size - 22, toByte: size } }); // ZIP EOCD
+await cache.get(pdfUrl,  { range: { fromBytes: 0, toBytes: 65_536 } });   // PDF header
+await cache.get(zipUrl,  { range: { fromBytes: size - 22, toBytes: size } }); // ZIP EOCD
 
 // Progressive (single-file) MP4 — byte range, or a seconds window:
-await cache.get(mp4Url,  { range: { fromByte: 0, toByte: 5_000_000 } });
-await cache.get(mp4Url,  { range: { fromSec: 30, toSec: 90 } });
+await cache.get(mp4Url,  { range: { fromBytes: 0, toBytes: 5_000_000 } });
+await cache.get(mp4Url,  { range: { fromSeconds: 30, toSeconds: 90 } });
 
 // HLS/DASH manifest — seconds window warms only the covering segments:
-await cache.get(masterUrl, { range: { fromSec: 30, toSec: 90 }, composite: { variant: "highest" } });
+await cache.get(masterUrl, { range: { fromSeconds: 30, toSeconds: 90 }, composite: { variant: "highest" } });
 ```
 
 Ranges fill the **same** entry under one key (no per-range keys); a present range
@@ -10936,13 +10944,13 @@ is a hit, an absent range follows `strategy`.
 
 **Seconds → bytes for progressive MP4 resolves everywhere** — the JS core (web)
 and the native engine (C++, behind the iOS/Android SDKs and every framework's
-`get({ range: { fromSec, toSec } })`) probe the head, locate + parse the `moov`,
+`get({ range: { fromSeconds, toSeconds } })`) probe the head, locate + parse the `moov`,
 and convert the window to bytes proportionally to track duration before running
 the byte path. A non-MP4 / non-time-addressable asset with no reachable `moov`
 is a **soft miss** (warn + `null` result, no network). HLS/DASH seconds are not a
 single byte range — pass `composite`/`bitrate` so the **manifest-aware warm**
 (below) windows the covering segments instead; native code can also call
-`warmVideoSection(store, url, fromSec, toSec, bitrate)` directly.
+`warmVideoSection(store, url, fromSeconds, toSeconds, bitrate)` directly.
 
 **One `bitrate` knob, symmetric across web and native.** Both the web `composite`
 warm path and the native `warmVideoSection` pick which rendition to materialise
@@ -10962,7 +10970,7 @@ the `bitrate` string is exposed everywhere:
 | C-API | `mc_warm_video_section(..., variant_preference, max_bitrate, ...)` (each binding parses `bitrate` into this wire pair) |
 | Swift SDK | `warmVideoSection(store, url:…, bitrate: "highest" \| "lowest" \| "2500k")` |
 | Kotlin SDK | `warmVideoSection(store, url, …, bitrate = "highest" \| "lowest" \| "2500k")` |
-| React Native | `store.warmSection(url, fromSec, toSec, bitrate)` where `bitrate: "highest" \| "lowest" \| "auto" \| "2500k"` |
+| React Native | `store.warmSection(url, fromSeconds, toSeconds, bitrate)` where `bitrate: "highest" \| "lowest" \| "auto" \| "2500k"` |
 | Flutter | `store.warmSection(url, bitrate: "highest" \| "lowest" \| "2500k")` |
 | Ionic/Capacitor | `warmVideoSection({ …, bitrate: "highest" \| "lowest" \| "auto" \| "2500k" })` |
 
@@ -10975,7 +10983,7 @@ entry — storage warm-ahead, **not** a playback engine (the player still plays)
 ```typescript
 await cache.get(masterUrl);                                  // manifest TEXT only — never the video
 await cache.get(masterUrl, { composite: { bitrate: "highest" } });  // full rendition
-await cache.prefetch(masterUrl, { composite: { bitrate: "lowest" }, range: { fromSec: 0, toSec: 30 } });
+await cache.prefetch(masterUrl, { composite: { bitrate: "lowest" }, range: { fromSeconds: 0, toSeconds: 30 } });
 ```
 
 A bare `get(manifestUrl)` caches only the manifest text — segments are fetched
@@ -11433,7 +11441,7 @@ Player → adapter (call these from your player's events):
 | `adapter.onPlay(currentTimeMs)` | Player starts or resumes |
 | `adapter.onPause()` | Player pauses |
 | `adapter.onSeek(targetTimeMs)` | Player seeks |
-| `adapter.onBufferRequest({ start, end })` | Player requests a byte range |
+| `adapter.onBufferRequest({ fromBytes, toBytes })` | Player requests a byte range |
 | `adapter.onPlaybackEnd()` | Playback reached the end |
 | `adapter.onError(error)` | Player error |
 
@@ -11492,7 +11500,7 @@ see [Native Video Playback](#native-video-playback--datasource--resource-loader)
 >
 > **Two verbs, one shape everywhere.** `prefetchStream(url, options?)` (everyday,
 > progressive *and* adaptive) and `warmVideoSection(url, options?)` (explicit
-> `[fromSec, toSec)` window of an adaptive rendition) take the **same url-first
+> `[fromSeconds, toSeconds)` window of an adaptive rendition) take the **same url-first
 > shape and an options bundle** on every platform — web/JS core, React Native,
 > Flutter, iOS/Swift, Android/Kotlin, and Ionic/Capacitor.
 >
@@ -11623,13 +11631,13 @@ used, and released internally (pass an explicit store on the native SDKs, or use
 `store.warmSection(...)`, to reuse one across sections/renditions).
 
 ```
-cache.warmVideoSection(url, { fromSec?, toSec?, bitrate?, ...request })
+cache.warmVideoSection(url, { fromSeconds?, toSeconds?, bitrate?, ...request })
 ```
 
 - **`bitrate` — the primary adaptive knob.** `"highest"` (default) / `"lowest"` /
   a cap (`"2500000"` / `"2.5M"`). Selects the rendition to warm; no-op on a
   progressive source.
-- **`fromSec` / `toSec` — the window.** Omit both to warm the **whole** video;
+- **`fromSeconds` / `toSeconds` — the window.** Omit both to warm the **whole** video;
   boundaries snap **outward** to whole segments.
 - **`prefetchBytes` and `downloadMode` are N/A for adaptive** (segment/time-based,
   not byte-based) — the seconds window applies instead.
@@ -11640,44 +11648,44 @@ cache.warmVideoSection(url, { fromSec?, toSec?, bitrate?, ...request })
   `membersFailed`, not thrown — and returns per-class member tallies.
 
 On the JS core it's sugar over `get(url, { composite: { bitrate }, range: {
-fromSec, toSec } })`, which stays valid as the low-level primitive.
+fromSeconds, toSeconds } })`, which stays valid as the low-level primitive.
 
 <!-- docs:tabs fences -->
 
 ```typescript
 // Web / JS — warm the first 30s of the lowest rendition into one entry.
 const res = await cache.warmVideoSection("https://cdn/vod/master.m3u8", {
-  fromSec: 0, toSec: 30, bitrate: "lowest", tags: ["vod"],
+  fromSeconds: 0, toSeconds: 30, bitrate: "lowest", tags: ["vod"],
 });
 // { parentKey, format: "hls", membersWarmed, membersFailed }
 ```
 
 ```typescript
 // React Native — cache-level (member store implicit).
-await cache.warmVideoSection("https://cdn/vod/master.m3u8", { fromSec: 0, toSec: 30, bitrate: "lowest" });
+await cache.warmVideoSection("https://cdn/vod/master.m3u8", { fromSeconds: 0, toSeconds: 30, bitrate: "lowest" });
 ```
 
 ```dart
 // Flutter — cache-level; reuse a store via store.warmSection(...) for advanced cases.
 await cache.warmVideoSection('https://cdn/vod/master.m3u8',
-    options: WarmVideoSectionOptions(fromSec: 0, toSec: 30, bitrate: 'lowest'));
+    options: WarmVideoSectionOptions(fromSeconds: 0, toSeconds: 30, bitrate: 'lowest'));
 ```
 
 ```swift
 // iOS / Swift — url-first; pass options.store to reuse a member store.
 cache.warmVideoSection("https://cdn/vod/master.m3u8",
-    options: WarmVideoSectionOptions(fromSec: 0, toSec: 30, bitrate: "lowest"))
+    options: WarmVideoSectionOptions(fromSeconds: 0, toSeconds: 30, bitrate: "lowest"))
 ```
 
 ```kotlin
 // Android / Kotlin — url-first; store implicit unless you pass options.store.
 cache.warmVideoSection("https://cdn/vod/master.m3u8",
-    WarmVideoSectionOptions(fromSec = 0.0, toSec = 30.0, bitrate = "lowest"))
+    WarmVideoSectionOptions(fromSeconds = 0.0, toSeconds = 30.0, bitrate = "lowest"))
 ```
 
 ```typescript
 // Ionic / Capacitor — url-first wire form (storeId optional).
-await MediaCache.warmVideoSection({ cacheId, url: "https://cdn/vod/master.m3u8", fromSec: 0, toSec: 30, bitrate: "lowest" });
+await MediaCache.warmVideoSection({ cacheId, url: "https://cdn/vod/master.m3u8", fromSeconds: 0, toSeconds: 30, bitrate: "lowest" });
 ```
 
 <!-- docs:/tabs -->
@@ -13440,7 +13448,7 @@ If you write your own `PlatformHttp`, disable that client's response cache — s
 | **DASH** | Yes (dash.js / Shaka adapters) | Yes (`VideoMemberStore`) | No (AVPlayer has no DASH) | Yes (`VideoMemberDataSource`) | Native Android only; web via JS adapters | Native Android only | Native Android only; web via JS adapters |
 | One entry per video (`VideoMemberStore`) | Yes (composite entry) | Yes | Yes | Yes | Native (via SDK) | Native (via SDK) | Native (via SDK) |
 | Video byte-range `get({ range })` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Progressive-MP4 seconds `get({ range: { fromSec, toSec } })` | Yes (moov-resolved) | Yes (`range_from_sec`/`to_sec`) | Yes (`GetOptions.rangeSeconds`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSec, toSec }`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSec, toSec }`) |
+| Progressive-MP4 seconds `get({ range: { fromSeconds, toSeconds } })` | Yes (moov-resolved) | Yes (`from_seconds`/`to_seconds`) | Yes (`GetOptions.rangeSeconds`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSeconds, toSeconds }`) | Yes (`GetOptions.rangeSeconds`) | Yes (`range: { fromSeconds, toSeconds }`) |
 | Manifest seconds warm (`warmVideoSection`) | Yes (`get({ range, composite })`) | Yes (`mc_warm_video_section`) | Yes (`warmVideoSection`) | Yes (`warmVideoSection`) | Yes (`store.warmSection`) | Yes (`store.warmSection`) | Yes (`warmVideoSection`) |
 | HLS/DASH warm `bitrate` selection (highest / lowest / bits-sec cap) | Yes (`bitrate` string; `selectVariantIndex` predicate web-only) | Yes (`variant_preference` + `max_bitrate` wire) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) | Yes (`bitrate = "highest"/"lowest"/"2500k"`) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) | Yes (`bitrate: "highest"/"lowest"/"2500k"`) |
 | Playback ABR cap (`bitrate`) | Yes (hls.js `autoLevelCapping` / dash.js `maxBitrate`) | n/a (control-plane) | Hint (`preferredPeakBitRate`) | Exact (`setMaxVideoBitrate`) | Android exact / iOS hint / web exact | Android exact / iOS hint | Android exact / iOS hint / web exact |
@@ -13519,7 +13527,7 @@ int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
 
 ```c
 void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
-                         int64_t range_start, int64_t range_end, int priority);
+                         int64_t from_bytes, int64_t to_bytes, int priority);
 void mc_cancel_download(mc_cache_t cache, const char* key);
 ```
 

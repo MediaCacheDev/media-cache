@@ -19,7 +19,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import type { DownloadMode, CacheStrategy, CacheRequestOptions } from '../types.js';
+import type { DownloadMode, CacheStrategy, CacheRequestOptions, ByteRange } from '../types.js';
 import {
   applyWebPlaybackProps,
   type VideoPlaybackProps,
@@ -41,7 +41,8 @@ export interface CachedVideoSource {
 
 export interface CachedVideoHandle {
   seekTo(seconds: number): void;
-  getBufferedRanges(): Promise<Array<{ start: number; end: number }>>;
+  /** Cached **byte** ranges for this key, as reported by the cache. */
+  getBufferedRanges(): Promise<ByteRange[]>;
   readonly totalSize: number;
 }
 
@@ -130,14 +131,21 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
       const v = videoRef.current;
       if (v) v.currentTime = seconds;
     },
-    async getBufferedRanges() {
-      const v = videoRef.current;
-      if (!v) return [];
-      const out: Array<{ start: number; end: number }> = [];
-      for (let i = 0; i < v.buffered.length; i++) {
-        out.push({ start: v.buffered.start(i), end: v.buffered.end(i) });
+    // The cache's byte coverage for this key, which is what the native tier
+    // reports from `NativeMediaCache.getBufferedRanges`. This used to read the
+    // video element's `buffered` instead and hand back *seconds* — the same
+    // method on the same public component meaning two different things
+    // depending on the platform it ran on. Both sides declared an anonymous
+    // `{ start, end }`, so neither the types nor the cross-package parity
+    // assertion could see it; naming the unit is what surfaced it.
+    async getBufferedRanges(): Promise<ByteRange[]> {
+      const key = sourceRef.current?.key;
+      if (!backend?.getBufferedRanges || !key) return [];
+      try {
+        return (await backend.getBufferedRanges(key)) ?? [];
+      } catch {
+        return [];
       }
-      return out;
     },
     get totalSize() {
       return 0;
@@ -225,7 +233,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
               percent:
                 e?.percent ??
                 (totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0),
-              ranges: cachedBytes > 0 ? [{ start: 0, end: cachedBytes }] : [],
+              ranges: cachedBytes > 0 ? [{ fromBytes: 0, toBytes: cachedBytes }] : [],
             });
           });
         }

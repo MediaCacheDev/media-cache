@@ -318,7 +318,7 @@ class SqliteVideoE2ETest {
             cold.awaitPlayback(2_000)
             val ranges = cache.bufferedRanges(url)
             assertTrue("[${cfg.name}] ranges should be non-empty", ranges.isNotEmpty())
-            assertEquals("[${cfg.name}] first range starts at 0", 0L, ranges.first().start)
+            assertEquals("[${cfg.name}] first range starts at 0", 0L, ranges.first().fromBytes)
             assertTrue("[${cfg.name}] origin must be hit", requestCount("/media/$FAST") > 0)
             cold.release()
 
@@ -490,8 +490,8 @@ class SqliteVideoE2ETest {
             val rangesAfter = reopened.bufferedRanges(url)
             assertEquals(
                 "buffered ranges must survive the restart",
-                rangesBefore.map { it.start to it.end },
-                rangesAfter.map { it.start to it.end },
+                rangesBefore.map { it.fromBytes to it.toBytes },
+                rangesAfter.map { it.fromBytes to it.toBytes },
             )
             val got = reopened.readRange(url, 0, 256L * 1024)
             assertNotNull("cached span must be readable offline after restart", got)

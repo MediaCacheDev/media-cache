@@ -145,7 +145,7 @@ describe("streamed video is visible to cache events", () => {
     await handle.session.requestRange(0, FILE_SIZE - 1);
 
     const buffered = (await handle.session.getBufferedRanges()).reduce(
-      (sum, r) => sum + (r.end - r.start),
+      (sum, r) => sum + (r.toBytes - r.fromBytes),
       0,
     );
     const metrics = cache.getMetrics();
@@ -195,7 +195,7 @@ describe("streamed video is visible to cache events", () => {
     const first = cache.stream(TEST_URL, { prefetchBytes: 64 * 1024 });
     await first.prefetched;
     const cachedSoFar = (await first.session.getBufferedRanges()).reduce(
-      (sum, r) => sum + (r.end - r.start),
+      (sum, r) => sum + (r.toBytes - r.fromBytes),
       0,
     );
     first.cancel();

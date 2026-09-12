@@ -16,7 +16,7 @@ sidebar_position: 8
 >
 > **Two verbs, one shape everywhere.** `prefetchStream(url, options?)` (everyday,
 > progressive *and* adaptive) and `warmVideoSection(url, options?)` (explicit
-> `[fromSec, toSec)` window of an adaptive rendition) take the **same url-first
+> `[fromSeconds, toSeconds)` window of an adaptive rendition) take the **same url-first
 > shape and an options bundle** on every platform — web/JS core, React Native,
 > Flutter, iOS/Swift, Android/Kotlin, and Ionic/Capacitor.
 >
@@ -175,13 +175,13 @@ used, and released internally (pass an explicit store on the native SDKs, or use
 `store.warmSection(...)`, to reuse one across sections/renditions).
 
 ```
-cache.warmVideoSection(url, { fromSec?, toSec?, bitrate?, ...request })
+cache.warmVideoSection(url, { fromSeconds?, toSeconds?, bitrate?, ...request })
 ```
 
 - **`bitrate` — the primary adaptive knob.** `"highest"` (default) / `"lowest"` /
   a cap (`"2500000"` / `"2.5M"`). Selects the rendition to warm; no-op on a
   progressive source.
-- **`fromSec` / `toSec` — the window.** Omit both to warm the **whole** video;
+- **`fromSeconds` / `toSeconds` — the window.** Omit both to warm the **whole** video;
   boundaries snap **outward** to whole segments.
 - **`prefetchBytes` and `downloadMode` are N/A for adaptive** (segment/time-based,
   not byte-based) — the seconds window applies instead.
@@ -192,7 +192,7 @@ cache.warmVideoSection(url, { fromSec?, toSec?, bitrate?, ...request })
   `membersFailed`, not thrown — and returns per-class member tallies.
 
 On the JS core it's sugar over `get(url, { composite: { bitrate }, range: {
-fromSec, toSec } })`, which stays valid as the low-level primitive.
+fromSeconds, toSeconds } })`, which stays valid as the low-level primitive.
 
 <PlatformTabs>
 <TabItem value="vanilla" label="Web / JS">
@@ -200,7 +200,7 @@ fromSec, toSec } })`, which stays valid as the low-level primitive.
 ```typescript
 // Web / JS — warm the first 30s of the lowest rendition into one entry.
 const res = await cache.warmVideoSection("https://cdn/vod/master.m3u8", {
-  fromSec: 0, toSec: 30, bitrate: "lowest", tags: ["vod"],
+  fromSeconds: 0, toSeconds: 30, bitrate: "lowest", tags: ["vod"],
 });
 // { parentKey, format: "hls", membersWarmed, membersFailed }
 ```
@@ -210,7 +210,7 @@ const res = await cache.warmVideoSection("https://cdn/vod/master.m3u8", {
 
 ```typescript
 // React Native — cache-level (member store implicit).
-await cache.warmVideoSection("https://cdn/vod/master.m3u8", { fromSec: 0, toSec: 30, bitrate: "lowest" });
+await cache.warmVideoSection("https://cdn/vod/master.m3u8", { fromSeconds: 0, toSeconds: 30, bitrate: "lowest" });
 ```
 
 </TabItem>
@@ -219,7 +219,7 @@ await cache.warmVideoSection("https://cdn/vod/master.m3u8", { fromSec: 0, toSec:
 ```dart
 // Flutter — cache-level; reuse a store via store.warmSection(...) for advanced cases.
 await cache.warmVideoSection('https://cdn/vod/master.m3u8',
-    options: WarmVideoSectionOptions(fromSec: 0, toSec: 30, bitrate: 'lowest'));
+    options: WarmVideoSectionOptions(fromSeconds: 0, toSeconds: 30, bitrate: 'lowest'));
 ```
 
 </TabItem>
@@ -228,7 +228,7 @@ await cache.warmVideoSection('https://cdn/vod/master.m3u8',
 ```swift
 // iOS / Swift — url-first; pass options.store to reuse a member store.
 cache.warmVideoSection("https://cdn/vod/master.m3u8",
-    options: WarmVideoSectionOptions(fromSec: 0, toSec: 30, bitrate: "lowest"))
+    options: WarmVideoSectionOptions(fromSeconds: 0, toSeconds: 30, bitrate: "lowest"))
 ```
 
 </TabItem>
@@ -237,7 +237,7 @@ cache.warmVideoSection("https://cdn/vod/master.m3u8",
 ```kotlin
 // Android / Kotlin — url-first; store implicit unless you pass options.store.
 cache.warmVideoSection("https://cdn/vod/master.m3u8",
-    WarmVideoSectionOptions(fromSec = 0.0, toSec = 30.0, bitrate = "lowest"))
+    WarmVideoSectionOptions(fromSeconds = 0.0, toSeconds = 30.0, bitrate = "lowest"))
 ```
 
 </TabItem>
@@ -245,7 +245,7 @@ cache.warmVideoSection("https://cdn/vod/master.m3u8",
 
 ```typescript
 // Ionic / Capacitor — url-first wire form (storeId optional).
-await MediaCache.warmVideoSection({ cacheId, url: "https://cdn/vod/master.m3u8", fromSec: 0, toSec: 30, bitrate: "lowest" });
+await MediaCache.warmVideoSection({ cacheId, url: "https://cdn/vod/master.m3u8", fromSeconds: 0, toSeconds: 30, bitrate: "lowest" });
 ```
 
 </TabItem>

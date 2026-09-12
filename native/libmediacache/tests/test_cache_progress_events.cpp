@@ -137,9 +137,9 @@ TEST_F(CacheProgressEventsTest, RangesIncludedWhenRequested) {
     const auto& last = events.back();
     ASSERT_FALSE(last.ranges.empty());
     int64_t covered = 0;
-    for (const auto& r : last.ranges) covered += (r.end - r.start);
+    for (const auto& r : last.ranges) covered += (r.toBytes - r.fromBytes);
     EXPECT_EQ(covered, static_cast<int64_t>(body));
-    EXPECT_EQ(last.ranges.front().start, 0);
+    EXPECT_EQ(last.ranges.front().fromBytes, 0);
 }
 
 // ── Emit-side coalescing: fewer CacheProgress than raw write chunks ────────

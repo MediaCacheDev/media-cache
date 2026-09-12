@@ -14,7 +14,7 @@ function createTestData(size: number): ArrayBuffer {
 }
 
 function createRangeFetcher(data: ArrayBuffer) {
-  const calls: Array<{ start: number; end: number }> = [];
+  const calls: Array<{ fromBytes: number; toBytes: number }> = [];
 
   const fn = vi.fn(async (_url: string, init?: RequestInit) => {
     const rangeHeader = init?.headers
@@ -24,14 +24,14 @@ function createRangeFetcher(data: ArrayBuffer) {
     if (rangeHeader) {
       const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
       if (match) {
-        const start = parseInt(match[1], 10);
-        const end = match[2] ? parseInt(match[2], 10) : data.byteLength;
-        calls.push({ start, end });
-        const slice = data.slice(start, end);
+        const fromBytes = parseInt(match[1], 10);
+        const toBytes = match[2] ? parseInt(match[2], 10) : data.byteLength;
+        calls.push({ fromBytes, toBytes });
+        const slice = data.slice(fromBytes, toBytes);
         return new Response(new Uint8Array(slice) as unknown as BodyInit, {
           status: 206,
           headers: {
-            "Content-Range": `bytes ${start}-${end - 1}/${data.byteLength}`,
+            "Content-Range": `bytes -/`,
             "Content-Length": String(slice.byteLength),
             "Accept-Ranges": "bytes",
           },
@@ -39,7 +39,7 @@ function createRangeFetcher(data: ArrayBuffer) {
       }
     }
 
-    calls.push({ start: 0, end: data.byteLength });
+    calls.push({ fromBytes: 0, toBytes: data.byteLength });
     return new Response(new Uint8Array(data) as unknown as BodyInit, {
       status: 200,
       headers: {
@@ -85,7 +85,7 @@ describe("Resumable downloads", () => {
 
         const rangesBefore = (await rangeStore.getRangeMap(url)).getAll();
         expect(rangesBefore.length).toBe(1);
-        expect(rangesBefore[0].end).toBe(partialEnd);
+        expect(rangesBefore[0].toBytes).toBe(partialEnd);
 
         const { fn: fetcher, calls } = createRangeFetcher(data);
         const emitter = new CacheEventEmitter();
@@ -96,10 +96,10 @@ describe("Resumable downloads", () => {
         await session.requestRange(0, FILE_SIZE);
 
         expect(calls.length).toBeGreaterThan(0);
-        const firstRangeCall = calls.find((c) => c.start > 0);
+        const firstRangeCall = calls.find((c) => c.fromBytes > 0);
         expect(firstRangeCall).toBeDefined();
         if (firstRangeCall) {
-          expect(firstRangeCall.start).toBeGreaterThanOrEqual(partialEnd - 1024);
+          expect(firstRangeCall.fromBytes).toBeGreaterThanOrEqual(partialEnd - 1024);
         }
 
         const pct = await session.getBufferedPercent();
@@ -144,11 +144,11 @@ describe("Resumable downloads", () => {
 
       await session.requestRange(0, 200_000);
 
-      const gapCalls = calls.filter((c) => c.start >= 32_000);
+      const gapCalls = calls.filter((c) => c.fromBytes >= 32_000);
       expect(gapCalls.length).toBeGreaterThan(0);
       for (const call of gapCalls) {
-        expect(call.start).toBeGreaterThanOrEqual(49_000);
-        expect(call.end).toBeLessThanOrEqual(151_000);
+        expect(call.fromBytes).toBeGreaterThanOrEqual(49_000);
+        expect(call.toBytes).toBeLessThanOrEqual(151_000);
       }
 
       session.abort();
@@ -171,7 +171,7 @@ describe("Resumable downloads", () => {
       const ranges = await session.getBufferedRanges();
       expect(ranges.length).toBe(3);
 
-      const totalCached = ranges.reduce((s, r) => s + (r.end - r.start), 0);
+      const totalCached = ranges.reduce((s, r) => s + (r.toBytes - r.fromBytes), 0);
       expect(totalCached).toBeLessThan(FILE_SIZE * 0.25);
 
       session.abort();
@@ -201,11 +201,11 @@ describe("Resumable downloads", () => {
 
       await session2.requestRange(0, 80_000);
 
-      const beyondCachedCalls = calls.filter((c) => c.start >= 80_000);
+      const beyondCachedCalls = calls.filter((c) => c.fromBytes >= 80_000);
       expect(beyondCachedCalls.length).toBe(0);
 
       const ranges = await session2.getBufferedRanges();
-      const totalCached = ranges.reduce((s, r) => s + (r.end - r.start), 0);
+      const totalCached = ranges.reduce((s, r) => s + (r.toBytes - r.fromBytes), 0);
       expect(totalCached).toBeGreaterThanOrEqual(79_000);
 
       session2.abort();

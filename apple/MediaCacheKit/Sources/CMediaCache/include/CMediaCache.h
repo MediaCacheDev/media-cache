@@ -244,7 +244,7 @@ int64_t mc_get_total_size(mc_cache_t cache, const char* key);
 
 /* Downloads */
 void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
-                         int64_t range_start, int64_t range_end, int priority);
+                         int64_t from_bytes, int64_t to_bytes, int priority);
 void mc_cancel_download(mc_cache_t cache, const char* key);
 
 /* Stats */
@@ -347,7 +347,7 @@ int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int m
 /* Events — full struct payload (mirrors mc_event_t in mediacache.h). For
    CacheProgress (event_type 17): bytes_received = cachedBytes,
    total_bytes = totalSize, percent = 0..100, and
-   [range_start, range_start+range_length) is the range that just changed. */
+   [from_bytes, from_bytes+range_length) is the range that just changed. */
 typedef struct {
     int event_type;
     const char* key;
@@ -357,7 +357,7 @@ typedef struct {
     int64_t freed_bytes;
     int64_t bytes_received;
     int64_t total_bytes;
-    int64_t range_start;
+    int64_t from_bytes;
     int64_t range_length;
 } mc_event_t;
 

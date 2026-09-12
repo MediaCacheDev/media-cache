@@ -114,7 +114,7 @@ void FilesystemStorageAdapter::writeAt(std::string_view key, int64_t off,
         MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, keyStr),
                  log::str(MC_LOG_FIELD_PATH, relativePath(*path)),
                  log::i64(MC_LOG_FIELD_BYTES, n),
-                 log::i64(MC_LOG_FIELD_RANGE_START, off),
+                 log::i64(MC_LOG_FIELD_FROM_BYTES, off),
                  log::reason(written < 0 ? "write-failed" : "short-write"),
                  log::str(MC_LOG_FIELD_ERROR, written < 0 ? std::strerror(errno) : nullptr),
                  log::code(MC_ERROR_STORAGE_ERROR));
@@ -146,7 +146,7 @@ int64_t FilesystemStorageAdapter::readAt(std::string_view key, int64_t off,
         MC_WARN(log_, MC_LOG_EVENT_STORAGE_READ_FAILED,
                 log::str(MC_LOG_FIELD_CACHE_KEY, std::string(key)),
                 log::str(MC_LOG_FIELD_PATH, relativePath(*path)), log::reason("read-failed"),
-                log::i64(MC_LOG_FIELD_RANGE_START, off), log::i64(MC_LOG_FIELD_RANGE_LENGTH, len),
+                log::i64(MC_LOG_FIELD_FROM_BYTES, off), log::i64(MC_LOG_FIELD_RANGE_LENGTH, len),
                 log::str(MC_LOG_FIELD_ERROR, std::strerror(errno)));
         return -1;
     }

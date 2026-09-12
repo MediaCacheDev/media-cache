@@ -96,7 +96,7 @@ typedef enum {
     MC_VIDEO_SHAPE_CHUNK = 2
 } mc_video_shape_t;
 
-// Cache config — start from mc_config_init, then set the fields you care about.
+// Cache config — fromBytes from mc_config_init, then set the fields you care about.
 // Zero-initialising means "use the default" for every field except default_ttl,
 // where 0 is the real value "expire immediately" (see MC_TTL_UNSET).
 typedef struct {
@@ -361,7 +361,7 @@ void mc_log_record_free(mc_log_record_t* record);
  * value — NULL, -1, a zeroed struct — and the reason is left here.
  *
  * Thread-local, so two threads failing at once do not overwrite each other.
- * Cleared at the start of every mc_* call, so it always describes the most
+ * Cleared at the fromBytes of every mc_* call, so it always describes the most
  * recent call on THIS thread and never a stale one from minutes ago. Both
  * strings stay valid until the next mc_* call on the same thread; copy to keep.
  * Returns "" when the last call succeeded.
@@ -403,7 +403,7 @@ typedef struct {
     const char* error_code;
 } mc_get_result_t;
 
-// Get options — start from mc_get_options_init (declared after the struct), or
+// Get options — fromBytes from mc_get_options_init (declared after the struct), or
 // set ttl to MC_TTL_UNSET (-1) yourself for server-driven TTL.
 typedef struct {
     int strategy;                 // CacheStrategy int (0=CacheFirst)
@@ -466,23 +466,23 @@ typedef struct {
     // (10s). Converted to ms internally (StreamingConfig.prefetchWindowMs).
     int64_t fetch_ahead_seconds;
     // Optional BYTE range for a slice get(). Both -1 (default) = whole-resource
-    // get. When set (range_end > range_start >= 0), mc_get routes into the
+    // get. When set (to_bytes > from_bytes >= 0), mc_get routes into the
     // composite offset path: it serves the slice from cached bytes, gap-fills
     // missing sub-ranges over a ranged HTTP request, and persists them under the
     // same key (replayable / offline). End is exclusive.
     //
-    // Reading the bytes back: call mc_read_blocking(key, range_start, range_end,
+    // Reading the bytes back: call mc_read_blocking(key, from_bytes, to_bytes,
     // ...) — the storage-mode-agnostic offset read (spans segments). The result
     // `uri` is set to the backing data file ONLY for SPARSE storage (bytes sit
-    // at [range_start, range_end) in that file); for SEGMENTED storage it is
+    // at [from_bytes, to_bytes) in that file); for SEGMENTED storage it is
     // EMPTY because the bytes live across <data>.seg.N with no contiguous file.
     //
     // For HLS/DASH, seconds→segment ranges stay gated on native manifest
     // parsing; only byte ranges are honoured here for adaptive streams.
-    int64_t range_start;
-    int64_t range_end;
+    int64_t from_bytes;
+    int64_t to_bytes;
     // Optional SECONDS window for a slice get() of a progressive (single-file)
-    // MP4. Both -1 (default) = unset. When set (range_to_sec > range_from_sec
+    // MP4. Both -1 (default) = unset. When set (to_seconds > from_seconds
     // >= 0) and no byte range is given, mc_get probes the head, locates+parses
     // the moov, converts the window to bytes (proportional to track duration,
     // mirroring the JS core), then runs the byte path. Read the bytes back via
@@ -490,8 +490,8 @@ typedef struct {
     // span). Unresolvable (non-MP4 / no reachable moov / cache-only miss) →
     // soft miss: the result has an empty `uri` and NULL `error` (the web null).
     // Hosts that calloc this struct must set both to -1 to request "unset".
-    double range_from_sec;
-    double range_to_sec;
+    double from_seconds;
+    double to_seconds;
     // Per-request stale-if-error override. 0 (calloc default) = inherit the
     // cache-level setting; MC_STALE_IF_ERROR_NEVER / MC_STALE_IF_ERROR_UNLIMITED
     // / >0 seconds — see the constants above.
@@ -618,9 +618,9 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
                                     int download_mode, int cache_strategy,
                                     const mc_get_options_t* options);
 void mc_destroy_session(mc_session_t session);
-int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
+int mc_read_blocking(mc_cache_t cache, const char* key, int64_t fromBytes, int64_t toBytes,
                      uint8_t* buffer, size_t buffer_size);
-void mc_request_range(mc_session_t session, int64_t start, int64_t end);
+void mc_request_range(mc_session_t session, int64_t fromBytes, int64_t toBytes);
 void mc_session_player_idle(mc_session_t session);
 
 // Issue a seconds-based prefetch on the given session. Uses the session's
@@ -632,7 +632,7 @@ int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds);
 
 // Feed-style prefetch (native analogue of web `cache.stream()` without
 // `attach()`): registers `key` as a first-class cache entry and warms just its
-// head — `prefetch_bytes` (preferred) or `prefetch_seconds` of the start — then
+// head — `prefetch_bytes` (preferred) or `prefetch_seconds` of the fromBytes — then
 // forgets it. No session handle is returned; the warm continues in the
 // background and a later `mc_create_session*`/player for the same key resumes
 // from the cached head. Always creates the cache entry (never orphaned bytes);
@@ -663,7 +663,7 @@ int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
 
 // Downloads
 void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
-                         int64_t range_start, int64_t range_end, int priority);
+                         int64_t from_bytes, int64_t to_bytes, int priority);
 // Stop the download for `key` outright: the transfer is aborted and its partial
 // bytes discarded even if other mc_get callers were sharing it, and they receive
 // a cancelled result. The imperative form — a statement about the download.
@@ -913,11 +913,11 @@ int mc_composite_list_members(mc_cache_t cache, const char* parent_key,
 void mc_composite_evict_member(mc_cache_t cache, const char* parent_key,
                                const char* member_id);
 
-// Build the shared byte-range member-id convention (`"<url>#<start>-<end>"`)
+// Build the shared byte-range member-id convention (`"<url>#<fromBytes>-<toBytes>"`)
 // into `buffer`. Returns the full length that would be written (excluding the
 // NUL), like snprintf — so callers can detect truncation.
-int mc_composite_byte_range_member_id(const char* url, int64_t start,
-                                      int64_t end, char* buffer,
+int mc_composite_byte_range_member_id(const char* url, int64_t fromBytes,
+                                      int64_t toBytes, char* buffer,
                                       size_t buffer_size);
 
 // ─── Layer-1 offset-addressed chunks (the native mirror of the web
@@ -941,7 +941,7 @@ void mc_composite_write_chunk(mc_cache_t cache, const char* key, int64_t offset,
 int mc_composite_read_chunk(mc_cache_t cache, const char* key, int64_t offset,
                             int64_t length, uint8_t* buffer, size_t buffer_size);
 
-// Write the cached byte ranges for `key` into `out_ranges` as [start,end)
+// Write the cached byte ranges for `key` into `out_ranges` as [fromBytes,toBytes)
 // pairs (out_ranges must hold 2*max_ranges int64_t). Returns the pair count
 // written. (Equivalent to `mc_get_buffered_ranges`.)
 int mc_composite_get_ranges(mc_cache_t cache, const char* key,
@@ -1043,27 +1043,27 @@ void mc_video_member_note(mc_video_member_t vms, const char* url, int is_manifes
 // excluding the NUL, like snprintf — detect truncation when the return > buffer_size.
 int mc_video_member_parent_key(mc_video_member_t vms, char* buffer, size_t buffer_size);
 
-// Member id for `url` (+ optional byte range). Pass range_start < 0 for "no
-// range"; range_end < 0 with range_start >= 0 means an open-ended range
-// ("#start-"). Master manifest → "manifest". Returns full length excl. NUL,
+// Member id for `url` (+ optional byte range). Pass from_bytes < 0 for "no
+// range"; to_bytes < 0 with from_bytes >= 0 means an open-ended range
+// ("#fromBytes-"). Master manifest → "manifest". Returns full length excl. NUL,
 // snprintf-style.
 int mc_video_member_id(mc_video_member_t vms, const char* url,
-                       int64_t range_start, int64_t range_end,
+                       int64_t from_bytes, int64_t to_bytes,
                        char* buffer, size_t buffer_size);
 
 // Read a member from cache honouring strategy (network-first/-only never read).
-// range_start < 0 = whole member. Copies up to buffer_size bytes; returns the
+// from_bytes < 0 = whole member. Copies up to buffer_size bytes; returns the
 // member's FULL byte length (so the caller can size the buffer and re-read), or
 // -1 on a miss / strategy gate.
 int mc_video_member_read(mc_video_member_t vms, const char* url,
-                         int64_t range_start, int64_t range_end,
+                         int64_t from_bytes, int64_t to_bytes,
                          uint8_t* buffer, size_t buffer_size);
 
-// Persist `data` as a member (no-op for cache-only strategy). range_start < 0 =
-// whole member (otherwise a `#start-end` / `#start-` sub-range slot).
+// Persist `data` as a member (no-op for cache-only strategy). from_bytes < 0 =
+// whole member (otherwise a `#fromBytes-toBytes` / `#fromBytes-` sub-range slot).
 void mc_video_member_write(mc_video_member_t vms, const char* url,
                            const uint8_t* data, int64_t size, mc_member_kind_t kind,
-                           int64_t range_start, int64_t range_end);
+                           int64_t from_bytes, int64_t to_bytes);
 
 // Read-or-fetch a member honouring strategy: cache-first serves a present member;
 // cache-only fails (-1) on a miss; network-first/-only fetch first (network-first
@@ -1074,7 +1074,7 @@ void mc_video_member_write(mc_video_member_t vms, const char* url,
 // -1 on error / cache-only miss / no HTTP client configured.
 int mc_video_member_fetch_through(mc_video_member_t vms, const char* url,
                                   mc_member_kind_t kind,
-                                  int64_t range_start, int64_t range_end,
+                                  int64_t from_bytes, int64_t to_bytes,
                                   uint8_t* buffer, size_t buffer_size);
 
 // Mint the network fetch URL via the resolver (reuse-until-expiry). force_refresh
@@ -1121,7 +1121,7 @@ int mc_warm_video_section(mc_cache_t cache, mc_video_member_t vms,
 // The complete `CacheEvent` surfaced across the C ABI so every binding shares
 // one lossless path. `reason` is NULL when empty. For `CacheProgress`
 // (event_type 17): `bytes_received` = cachedBytes, `total_bytes` = totalSize,
-// `percent` = 0..100, and `[range_start, range_start+range_length)` is the
+// `percent` = 0..100, and `[from_bytes, from_bytes+range_length)` is the
 // range that just changed. `key` is valid only for the callback's duration.
 typedef struct {
     int event_type;
@@ -1132,7 +1132,7 @@ typedef struct {
     int64_t freed_bytes;
     int64_t bytes_received;
     int64_t total_bytes;     // 0 = unknown
-    int64_t range_start;
+    int64_t from_bytes;
     int64_t range_length;
     // Negative cache (event_type 18 FetchSuppressed / 19 FailureRemembered /
     // 20 FailureCleared). `reason` carries the failure's discriminant and

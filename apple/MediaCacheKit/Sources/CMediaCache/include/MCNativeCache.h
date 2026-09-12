@@ -90,8 +90,8 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface MCByteRange : NSObject
-@property (nonatomic, readonly) int64_t start;
-@property (nonatomic, readonly) int64_t end;
+@property (nonatomic, readonly) int64_t fromBytes;
+@property (nonatomic, readonly) int64_t toBytes;
 @end
 
 @interface MCCacheEvent : NSObject
@@ -105,7 +105,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Total bytes (Content-Length). `0` = unknown (chunked transfer
 /// encoding / server omitted Content-Length).
 @property (nonatomic, readonly) int64_t totalBytes;
-/// Merged cached byte ranges (`[start, end)`) at emit time. Populated only on
+/// Merged cached byte ranges (`[fromBytes, toBytes)`) at emit time. Populated only on
 /// `.cacheProgress` events whose subscription opted in via `wantsRanges` — lets
 /// a buffer bar render straight from the payload with no `bufferedRanges:`
 /// round-trip. Empty on every other event / when ranges weren't requested.
@@ -183,19 +183,19 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// StreamingConfig.prefetchWindowMs (seconds → ms) at the C++ boundary.
 @property (nonatomic) int64_t fetchAheadSeconds;
 /// Optional BYTE range for a slice get(). Both -1 (default) → whole-resource get.
-/// When set (rangeEnd > rangeStart >= 0) the get routes into the composite offset
+/// When set (toBytes > fromBytes >= 0) the get routes into the composite offset
 /// path: serve the slice from cached bytes, gap-fill missing sub-ranges over a
 /// ranged HTTP request, persist them under the same key. End is EXCLUSIVE. Read
-/// the bytes back with `readBlockingKey:start:end:` (spans segments). The result
+/// the bytes back with `readBlockingKey:fromBytes:toBytes:` (spans segments). The result
 /// `uri` is populated only for SPARSE storage; for SEGMENTED keys it is empty.
-@property (nonatomic) int64_t rangeStart;
-@property (nonatomic) int64_t rangeEnd;
+@property (nonatomic) int64_t fromBytes;
+@property (nonatomic) int64_t toBytes;
 /// Optional SECONDS window for a slice get() of a progressive (single-file) MP4.
 /// Both -1 (default) → unset. Honoured only when no byte range is given
-/// (rangeToSec > rangeFromSec >= 0): the get probes the head, locates+parses the
+/// (toSeconds > fromSeconds >= 0): the get probes the head, locates+parses the
 /// moov, converts the window to bytes proportionally, then runs the byte path.
-@property (nonatomic) double rangeFromSec;
-@property (nonatomic) double rangeToSec;
+@property (nonatomic) double fromSeconds;
+@property (nonatomic) double toSeconds;
 /// Opaque per-call identity for subscriber-aware cancellation. `0` (default) =
 /// none. Several `get`s for one key share a single transfer, so `Handle.cancel`
 /// passes this to `cancelDownload:requestId:` to withdraw just its own caller
@@ -285,29 +285,29 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 - (void)note:(NSString *)url isManifest:(BOOL)isManifest;
 /// Resolved parent key (empty until the first note/fetch).
 - (NSString *)parentKey;
-/// Member id for `url` (+ optional byte range). Pass rangeStart < 0 for "no
-/// range"; rangeEnd < 0 with rangeStart >= 0 means open-ended. Master → "manifest".
+/// Member id for `url` (+ optional byte range). Pass fromBytes < 0 for "no
+/// range"; toBytes < 0 with fromBytes >= 0 means open-ended. Master → "manifest".
 - (NSString *)memberIdForUrl:(NSString *)url
-                  rangeStart:(int64_t)rangeStart
-                    rangeEnd:(int64_t)rangeEnd;
+                  fromBytes:(int64_t)fromBytes
+                    toBytes:(int64_t)toBytes;
 /// Cache read honouring strategy; nil on miss / network-first|only gate.
-/// rangeStart < 0 = whole member.
+/// fromBytes < 0 = whole member.
 - (nullable NSData *)read:(NSString *)url
-               rangeStart:(int64_t)rangeStart
-                 rangeEnd:(int64_t)rangeEnd;
-/// Persist a member (no-op for cache-only). rangeStart < 0 = whole member.
+               fromBytes:(int64_t)fromBytes
+                 toBytes:(int64_t)toBytes;
+/// Persist a member (no-op for cache-only). fromBytes < 0 = whole member.
 - (void)write:(NSString *)url
          data:(NSData *)data
          kind:(MCMemberKind)kind
-   rangeStart:(int64_t)rangeStart
-     rangeEnd:(int64_t)rangeEnd;
+   fromBytes:(int64_t)fromBytes
+     toBytes:(int64_t)toBytes;
 /// Read-or-fetch a member honouring strategy (network fetch on a miss; re-signs +
 /// retries once on 401/403; fetched bytes are written back). Returns nil and sets
 /// `error` on a cache-only miss / network error.
 - (nullable NSData *)fetchThrough:(NSString *)url
                              kind:(MCMemberKind)kind
-                       rangeStart:(int64_t)rangeStart
-                         rangeEnd:(int64_t)rangeEnd
+                       fromBytes:(int64_t)fromBytes
+                         toBytes:(int64_t)toBytes
                             error:(NSError * _Nullable * _Nullable)error;
 /// Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
 /// `url` unchanged when no resolver is configured.
@@ -317,7 +317,7 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 @end
 
 @interface MCStreamingSession : NSObject
-- (void)requestRangeFrom:(int64_t)start to:(int64_t)end;
+- (void)requestRangeFrom:(int64_t)fromBytes to:(int64_t)toBytes;
 - (void)setTotalSize:(int64_t)totalSize;
 - (void)playerIdle;
 /// Teardown: cancel this session's in-flight download so its cached bytes stop
@@ -536,7 +536,7 @@ NS_SWIFT_NAME(cacheKey(forUrl:options:));
 - (NSArray<MCByteRange *> *)bufferedRangesForKey:(NSString *)key;
 
 - (void)enqueueDownloadWithKey:(NSString *)key url:(NSString *)url
-                    rangeStart:(int64_t)rangeStart rangeEnd:(int64_t)rangeEnd
+                    fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes
                       priority:(int32_t)priority;
 /// Stop the download for `key` outright, aborting it and discarding its partial
 /// bytes even if other `get`s were sharing it.
@@ -571,8 +571,8 @@ NS_SWIFT_NAME(setProgressCadence(_:key:intervalMs:minBytes:));
                          key:(NSString *)key
 NS_SWIFT_NAME(clearProgressCadence(_:key:));
 
-- (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end;
-- (nullable NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end timeoutMs:(int64_t)timeoutMs;
+- (nullable NSData *)readBlockingKey:(NSString *)key fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes;
+- (nullable NSData *)readBlockingKey:(NSString *)key fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes timeoutMs:(int64_t)timeoutMs;
 
 /// Returns an NSData backed directly by mmap'd cache storage (zero-copy).
 /// The mapping stays valid for the lifetime of the returned NSData.
@@ -669,11 +669,11 @@ NS_SWIFT_NAME(compositeListMembers(_:));
                     memberId:(NSString *)memberId
 NS_SWIFT_NAME(compositeEvictMember(_:memberId:));
 
-/// The shared byte-range member-id convention ("<url>#<start>-<end>").
+/// The shared byte-range member-id convention ("<url>#<fromBytes>-<toBytes>").
 + (NSString *)compositeByteRangeMemberIdForUrl:(NSString *)url
-                                         start:(int64_t)start
-                                           end:(int64_t)end
-NS_SWIFT_NAME(compositeByteRangeMemberId(forUrl:start:end:));
+                                         fromBytes:(int64_t)fromBytes
+                                            toBytes:(int64_t)toBytes
+NS_SWIFT_NAME(compositeByteRangeMemberId(forUrl:fromBytes:toBytes:));
 
 // ── Composite Layer-1 offset chunks (the native mirror of the web
 //    `composite(parentKey)` Layer-1 writeChunk/readChunk/ranges/evictChunk).
@@ -694,7 +694,7 @@ NS_SWIFT_NAME(compositeWriteChunk(_:offset:data:));
                                  length:(int64_t)length
 NS_SWIFT_NAME(compositeReadChunk(_:offset:length:));
 
-/// Cached byte ranges for `key` as `[start, end)` pairs (== bufferedRangesForKey).
+/// Cached byte ranges for `key` as `[fromBytes, toBytes)` pairs (== bufferedRangesForKey).
 - (NSArray<MCByteRange *> *)compositeGetRanges:(NSString *)key
 NS_SWIFT_NAME(compositeGetRanges(_:));
 
@@ -716,18 +716,18 @@ NS_SWIFT_NAME(createVideoMemberStore(_:));
 /// `store` owns — the control-plane mirror of the web get()/prefetch() composite
 /// warm path. Parses the manifest natively, picks a variant per
 /// `variantPreference` (0 highest / 1 lowest / 2 highest-at-or-below
-/// `maxBitrate`), windows its segments to `[fromSec, toSec)` (snap outward;
-/// `fromSec < 0` OR `toSec <= fromSec` warms the whole video) and fetch-throughs
+/// `maxBitrate`), windows its segments to `[fromSeconds, toSeconds)` (snap outward;
+/// `fromSeconds < 0` OR `toSeconds <= fromSeconds` warms the whole video) and fetch-throughs
 /// the init/map, each distinct key, and the windowed segments as members. Bytes
 /// never leave native. Returns `@[warmed, failed]` (member tallies). Best-effort:
 /// a single failed segment is counted, not fatal.
 - (NSArray<NSNumber *> *)warmVideoSection:(MCVideoMemberStore *)store
                                       url:(NSString *)url
-                                  fromSec:(double)fromSec
-                                    toSec:(double)toSec
+                                  fromSeconds:(double)fromSeconds
+                                    toSeconds:(double)toSeconds
                         variantPreference:(int)variantPreference
                                maxBitrate:(int64_t)maxBitrate
-NS_SWIFT_NAME(warmVideoSection(_:url:fromSec:toSec:variantPreference:maxBitrate:));
+NS_SWIFT_NAME(warmVideoSection(_:url:fromSeconds:toSeconds:variantPreference:maxBitrate:));
 
 @end
 

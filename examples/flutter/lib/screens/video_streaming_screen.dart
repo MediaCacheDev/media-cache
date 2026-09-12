@@ -255,7 +255,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     final displayTotal = _totalFileSize > 0
         ? _totalFileSize
         : (_cachedRanges.isNotEmpty
-            ? _cachedRanges.map((r) => r.end).reduce((a, b) => a > b ? a : b)
+            ? _cachedRanges.map((r) => r.toBytes).reduce((a, b) => a > b ? a : b)
             : 0);
     final cachedPercent =
         displayTotal > 0 ? _cachedBytes / displayTotal * 100 : 0.0;
@@ -564,7 +564,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                         final i = e.key;
                         final r = e.value;
                         return Text(
-                          '#${i + 1}: ${_formatBytes(r.start)} -> ${_formatBytes(r.end)} (${_formatBytes(r.length)})',
+                          '#${i + 1}: ${_formatBytes(r.fromBytes)} -> ${_formatBytes(r.toBytes)} (${_formatBytes(r.length)})',
                           style:
                               tt.bodySmall?.copyWith(fontFamily: 'monospace'),
                         );
@@ -736,8 +736,8 @@ class _SparseBufferBar extends StatelessWidget {
               Container(color: const Color(0xFF333333)),
               if (totalSize > 0)
                 ...cachedRanges.map((range) {
-                  final startFrac = (range.start / totalSize).clamp(0.0, 1.0);
-                  final endFrac = (range.end / totalSize).clamp(0.0, 1.0);
+                  final startFrac = (range.fromBytes / totalSize).clamp(0.0, 1.0);
+                  final endFrac = (range.toBytes / totalSize).clamp(0.0, 1.0);
                   final widthFrac = (endFrac - startFrac).clamp(0.002, 1.0);
                   return Positioned(
                     left: startFrac * barWidth,

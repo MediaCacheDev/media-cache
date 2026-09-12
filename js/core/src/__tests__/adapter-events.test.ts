@@ -20,11 +20,11 @@ describe("AdapterEventEmitter", () => {
 
     const event: AdapterBufferProgressEvent = {
       type: "bufferProgress",
-      bufferedRanges: [{ start: 0, end: 1024 }],
+      bufferedRanges: [{ fromBytes: 0, toBytes: 1024 }],
       bufferedPercent: 0.5,
       totalSize: 2048,
-      newRange: { start: 0, end: 1024 },
-      bufferedTimeline: [{ startMs: 0, endMs: 5000, percent: 0.5, complete: true }],
+      newRange: { fromBytes: 0, toBytes: 1024 },
+      bufferedTimeline: [{ fromSeconds: 0, toSeconds: 5, percent: 0.5, complete: true }],
     };
     emitter.emit(event);
 
@@ -84,7 +84,7 @@ describe("AdapterEventEmitter", () => {
     const event: AdapterStalledEvent = {
       type: "stalled",
       timeMs: 10_000,
-      missingRange: { start: 500_000, end: 600_000 },
+      missingRange: { fromBytes: 500_000, toBytes: 600_000 },
     };
     emitter.emit(event);
 
@@ -118,7 +118,7 @@ describe("AdapterEventEmitter", () => {
       bufferedRanges: [],
       bufferedPercent: 0,
       totalSize: null,
-      newRange: { start: 0, end: 0 },
+      newRange: { fromBytes: 0, toBytes: 0 },
       bufferedTimeline: [],
     });
 
@@ -135,10 +135,10 @@ describe("AdapterEventEmitter", () => {
 
     emitter.emit({
       type: "bufferProgress",
-      bufferedRanges: [{ start: 0, end: 100 }],
+      bufferedRanges: [{ fromBytes: 0, toBytes: 100 }],
       bufferedPercent: 0.1,
       totalSize: 1000,
-      newRange: { start: 0, end: 100 },
+      newRange: { fromBytes: 0, toBytes: 100 },
       bufferedTimeline: [],
     });
 
@@ -177,7 +177,7 @@ describe("AdapterEventEmitter", () => {
       bufferedRanges: [],
       bufferedPercent: 0,
       totalSize: null,
-      newRange: { start: 0, end: 0 },
+      newRange: { fromBytes: 0, toBytes: 0 },
       bufferedTimeline: [],
     });
     emitter.emit({

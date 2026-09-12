@@ -34,7 +34,7 @@ export {
   computeBufferedDurationPercent,
 } from "./buffer-timeline.js";
 
-export type { TimeRange } from "./buffer-timeline.js";
+export type { TimelineRange } from "./buffer-timeline.js";
 
 export { AdapterEventEmitter } from "./adapter-events.js";
 

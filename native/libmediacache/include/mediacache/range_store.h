@@ -207,7 +207,7 @@ public:
      */
     VideoStorageMode getStorageMode(const std::string& key) const;
 
-    void writeRange(const std::string& key, int64_t start, const uint8_t* data, size_t length);
+    void writeRange(const std::string& key, int64_t fromBytes, const uint8_t* data, size_t length);
 
     /**
      * Install an existing on-disk file as the storage payload for `key` —
@@ -230,21 +230,21 @@ public:
                         const std::filesystem::path& srcPath,
                         bool move);
 
-    std::optional<std::vector<uint8_t>> readRange(const std::string& key, int64_t start, int64_t end);
+    std::optional<std::vector<uint8_t>> readRange(const std::string& key, int64_t fromBytes, int64_t toBytes);
 
     // Zero-copy read: copies from mmap directly into caller-provided buffer.
     // Returns bytes copied, or -1 if range not available.
-    int readRangeInto(const std::string& key, int64_t start, int64_t end,
+    int readRangeInto(const std::string& key, int64_t fromBytes, int64_t toBytes,
                       uint8_t* dest, size_t destSize);
 
     struct PartialRead {
         std::vector<uint8_t> data;
         std::vector<ByteRange> coveredRanges;
     };
-    PartialRead readAvailable(const std::string& key, int64_t start, int64_t end);
+    PartialRead readAvailable(const std::string& key, int64_t fromBytes, int64_t toBytes);
 
     RangeMap getRangeMap(const std::string& key);
-    std::vector<ByteRange> getMissing(const std::string& key, int64_t start, int64_t end);
+    std::vector<ByteRange> getMissing(const std::string& key, int64_t fromBytes, int64_t toBytes);
     bool isComplete(const std::string& key, int64_t totalSize);
     int64_t getCachedBytes(const std::string& key);
 
@@ -281,7 +281,7 @@ public:
      */
     void resetKey(const std::string& key);
 
-    void deleteRange(const std::string& key, int64_t start, int64_t end);
+    void deleteRange(const std::string& key, int64_t fromBytes, int64_t toBytes);
 
     void persistIndex(const std::string& key);
     void loadIndex(const std::string& key);
@@ -390,7 +390,7 @@ private:
     void loadIndexLocked(const std::string& key);
     /// `persistIndex` without the lock, for callers that already hold it.
     void persistIndexLocked(const std::string& key);
-    /** Lazy cold-start hydration: when `key` has no in-memory coverage yet,
+    /** Lazy cold-fromBytes hydration: when `key` has no in-memory coverage yet,
      *  load the persisted record once (marking the attempt with an empty map
      *  so misses don't re-hit the store). Restores streamed/warmed coverage
      *  after a process restart on every read/write accessor — without it,
@@ -422,11 +422,11 @@ private:
      *  Caller must hold `mutex_`. */
     std::filesystem::path segmentPath(const std::string& key,
                                       int64_t segIndex) const;
-    /** Read `[start,end)` for `key` via `storageAdapter_` (segmented across
+    /** Read `[fromBytes,toBytes)` for `key` via `storageAdapter_` (segmented across
      *  `<key>#seg<N>` or sparse `<key>`). Returns bytes read or -1. Caller must
      *  hold `mutex_`, have verified coverage, and have `storageAdapter_` set. */
     int64_t readViaAdapter(const std::string& key, int64_t segSize,
-                           int64_t start, int64_t end, uint8_t* dest);
+                           int64_t fromBytes, int64_t toBytes, uint8_t* dest);
     /** Returns the explicit filename set via setFilename(), or empty string
      *  if none — never the synthetic `data.bin` default. Used by dataPath
      *  to distinguish "user picked a name" from "no name yet". */

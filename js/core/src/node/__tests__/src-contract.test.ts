@@ -198,7 +198,7 @@ describe("objectUrl() — the memory-storage escape hatch", () => {
       logLevel: "silent",
     });
 
-    const media = await cache.get(URL_KEY, { range: { fromByte: 4, toByte: 10 } });
+    const media = await cache.get(URL_KEY, { range: { fromBytes: 4, toBytes: 10 } });
     expect(media.src.startsWith("blob:")).toBe(true);
     expect(await media.objectUrl()).toBe(media.src);
   });

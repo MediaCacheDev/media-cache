@@ -92,7 +92,7 @@ export {
   mapBytesToTimeline,
   computeBufferedDurationPercent,
 } from "./buffer-timeline.js";
-export type { TimeRange, KeyframeEntry } from "./buffer-timeline.js";
+export type { TimelineRange, KeyframeEntry } from "./buffer-timeline.js";
 
 // The JSI fast path is the C++ engine's, and free to a native app.
 export { getBoundIndex, isJSIIndexInstalled } from "./jsi-index.js";

@@ -16,8 +16,8 @@ TEST_F(RangeMapTest, AddSingleRange) {
     rm.add(10, 20);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 10);
-    EXPECT_EQ(all[0].end, 20);
+    EXPECT_EQ(all[0].fromBytes, 10);
+    EXPECT_EQ(all[0].toBytes, 20);
 }
 
 TEST_F(RangeMapTest, AddOverlappingRangesMerge) {
@@ -25,8 +25,8 @@ TEST_F(RangeMapTest, AddOverlappingRangesMerge) {
     rm.add(15, 25);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 10);
-    EXPECT_EQ(all[0].end, 25);
+    EXPECT_EQ(all[0].fromBytes, 10);
+    EXPECT_EQ(all[0].toBytes, 25);
 }
 
 TEST_F(RangeMapTest, AddAdjacentRangesMerge) {
@@ -34,8 +34,8 @@ TEST_F(RangeMapTest, AddAdjacentRangesMerge) {
     rm.add(5, 10);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 10);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 10);
 }
 
 TEST_F(RangeMapTest, AddAdjacentRangesReverseOrder) {
@@ -43,8 +43,8 @@ TEST_F(RangeMapTest, AddAdjacentRangesReverseOrder) {
     rm.add(0, 5);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 10);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 10);
 }
 
 TEST_F(RangeMapTest, AddNonAdjacentNoMerge) {
@@ -52,10 +52,10 @@ TEST_F(RangeMapTest, AddNonAdjacentNoMerge) {
     rm.add(10, 15);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 2u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 5);
-    EXPECT_EQ(all[1].start, 10);
-    EXPECT_EQ(all[1].end, 15);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 5);
+    EXPECT_EQ(all[1].fromBytes, 10);
+    EXPECT_EQ(all[1].toBytes, 15);
 }
 
 TEST_F(RangeMapTest, AddSupersetMergesAll) {
@@ -65,8 +65,8 @@ TEST_F(RangeMapTest, AddSupersetMergesAll) {
     rm.add(5, 55);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 5);
-    EXPECT_EQ(all[0].end, 60);
+    EXPECT_EQ(all[0].fromBytes, 5);
+    EXPECT_EQ(all[0].toBytes, 60);
 }
 
 TEST_F(RangeMapTest, AddDuplicateRangeNoChange) {
@@ -74,8 +74,8 @@ TEST_F(RangeMapTest, AddDuplicateRangeNoChange) {
     rm.add(10, 20);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 10);
-    EXPECT_EQ(all[0].end, 20);
+    EXPECT_EQ(all[0].fromBytes, 10);
+    EXPECT_EQ(all[0].toBytes, 20);
 }
 
 TEST_F(RangeMapTest, AddSubsetNoChange) {
@@ -83,8 +83,8 @@ TEST_F(RangeMapTest, AddSubsetNoChange) {
     rm.add(12, 18);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 10);
-    EXPECT_EQ(all[0].end, 20);
+    EXPECT_EQ(all[0].fromBytes, 10);
+    EXPECT_EQ(all[0].toBytes, 20);
 }
 
 TEST_F(RangeMapTest, AddEmptyRangeIgnored) {
@@ -100,9 +100,9 @@ TEST_F(RangeMapTest, AddMaintainsSortedOrder) {
     rm.add(50, 60);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 3u);
-    EXPECT_EQ(all[0].start, 10);
-    EXPECT_EQ(all[1].start, 30);
-    EXPECT_EQ(all[2].start, 50);
+    EXPECT_EQ(all[0].fromBytes, 10);
+    EXPECT_EQ(all[1].fromBytes, 30);
+    EXPECT_EQ(all[2].fromBytes, 50);
 }
 
 TEST_F(RangeMapTest, AddBridgesGapBetweenTwoRanges) {
@@ -111,8 +111,8 @@ TEST_F(RangeMapTest, AddBridgesGapBetweenTwoRanges) {
     rm.add(10, 20);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 30);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 30);
 }
 
 // --- remove ---
@@ -122,10 +122,10 @@ TEST_F(RangeMapTest, RemoveMiddleSplitsRange) {
     rm.remove(40, 60);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 2u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 40);
-    EXPECT_EQ(all[1].start, 60);
-    EXPECT_EQ(all[1].end, 100);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 40);
+    EXPECT_EQ(all[1].fromBytes, 60);
+    EXPECT_EQ(all[1].toBytes, 100);
 }
 
 TEST_F(RangeMapTest, RemoveFromStart) {
@@ -133,8 +133,8 @@ TEST_F(RangeMapTest, RemoveFromStart) {
     rm.remove(0, 30);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 30);
-    EXPECT_EQ(all[0].end, 100);
+    EXPECT_EQ(all[0].fromBytes, 30);
+    EXPECT_EQ(all[0].toBytes, 100);
 }
 
 TEST_F(RangeMapTest, RemoveFromEnd) {
@@ -142,8 +142,8 @@ TEST_F(RangeMapTest, RemoveFromEnd) {
     rm.remove(70, 100);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 70);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 70);
 }
 
 TEST_F(RangeMapTest, RemoveEntireRange) {
@@ -163,8 +163,8 @@ TEST_F(RangeMapTest, RemoveNoOverlap) {
     rm.remove(30, 40);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 10);
-    EXPECT_EQ(all[0].end, 20);
+    EXPECT_EQ(all[0].fromBytes, 10);
+    EXPECT_EQ(all[0].toBytes, 20);
 }
 
 TEST_F(RangeMapTest, RemoveFromEmpty) {
@@ -179,10 +179,10 @@ TEST_F(RangeMapTest, RemoveSpanningMultipleRanges) {
     rm.remove(5, 45);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 2u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 5);
-    EXPECT_EQ(all[1].start, 45);
-    EXPECT_EQ(all[1].end, 50);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 5);
+    EXPECT_EQ(all[1].fromBytes, 45);
+    EXPECT_EQ(all[1].toBytes, 50);
 }
 
 TEST_F(RangeMapTest, RemoveEmptyRangeIgnored) {
@@ -190,8 +190,8 @@ TEST_F(RangeMapTest, RemoveEmptyRangeIgnored) {
     rm.remove(50, 50);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 100);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 100);
 }
 
 // --- contains ---
@@ -272,8 +272,8 @@ TEST_F(RangeMapTest, OverlapsOnEmpty) {
 TEST_F(RangeMapTest, GetMissingFullyMissing) {
     auto missing = rm.getMissing(0, 100);
     ASSERT_EQ(missing.size(), 1u);
-    EXPECT_EQ(missing[0].start, 0);
-    EXPECT_EQ(missing[0].end, 100);
+    EXPECT_EQ(missing[0].fromBytes, 0);
+    EXPECT_EQ(missing[0].toBytes, 100);
 }
 
 TEST_F(RangeMapTest, GetMissingFullyCovered) {
@@ -287,12 +287,12 @@ TEST_F(RangeMapTest, GetMissingWithGaps) {
     rm.add(30, 40);
     auto missing = rm.getMissing(0, 50);
     ASSERT_EQ(missing.size(), 3u);
-    EXPECT_EQ(missing[0].start, 0);
-    EXPECT_EQ(missing[0].end, 10);
-    EXPECT_EQ(missing[1].start, 20);
-    EXPECT_EQ(missing[1].end, 30);
-    EXPECT_EQ(missing[2].start, 40);
-    EXPECT_EQ(missing[2].end, 50);
+    EXPECT_EQ(missing[0].fromBytes, 0);
+    EXPECT_EQ(missing[0].toBytes, 10);
+    EXPECT_EQ(missing[1].fromBytes, 20);
+    EXPECT_EQ(missing[1].toBytes, 30);
+    EXPECT_EQ(missing[2].fromBytes, 40);
+    EXPECT_EQ(missing[2].toBytes, 50);
 }
 
 TEST_F(RangeMapTest, GetMissingPartialOverlapAtEdges) {
@@ -300,8 +300,8 @@ TEST_F(RangeMapTest, GetMissingPartialOverlapAtEdges) {
     rm.add(25, 35);
     auto missing = rm.getMissing(10, 30);
     ASSERT_EQ(missing.size(), 1u);
-    EXPECT_EQ(missing[0].start, 15);
-    EXPECT_EQ(missing[0].end, 25);
+    EXPECT_EQ(missing[0].fromBytes, 15);
+    EXPECT_EQ(missing[0].toBytes, 25);
 }
 
 TEST_F(RangeMapTest, GetMissingEmptyQuery) {
@@ -392,8 +392,8 @@ TEST_F(RangeMapTest, JSONRoundtripSingle) {
     auto restored = RangeMap::fromJSON(json);
     auto all = restored.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 10);
-    EXPECT_EQ(all[0].end, 20);
+    EXPECT_EQ(all[0].fromBytes, 10);
+    EXPECT_EQ(all[0].toBytes, 20);
 }
 
 TEST_F(RangeMapTest, JSONRoundtripMultiple) {
@@ -404,12 +404,12 @@ TEST_F(RangeMapTest, JSONRoundtripMultiple) {
     auto restored = RangeMap::fromJSON(json);
     auto all = restored.getAll();
     ASSERT_EQ(all.size(), 3u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 10);
-    EXPECT_EQ(all[1].start, 20);
-    EXPECT_EQ(all[1].end, 30);
-    EXPECT_EQ(all[2].start, 40);
-    EXPECT_EQ(all[2].end, 50);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 10);
+    EXPECT_EQ(all[1].fromBytes, 20);
+    EXPECT_EQ(all[1].toBytes, 30);
+    EXPECT_EQ(all[2].fromBytes, 40);
+    EXPECT_EQ(all[2].toBytes, 50);
 }
 
 TEST_F(RangeMapTest, JSONFormat) {
@@ -425,8 +425,8 @@ TEST_F(RangeMapTest, LargeInt64Values) {
     rm.add(big, big + 1000);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, big);
-    EXPECT_EQ(all[0].end, big + 1000);
+    EXPECT_EQ(all[0].fromBytes, big);
+    EXPECT_EQ(all[0].toBytes, big + 1000);
     EXPECT_EQ(rm.getTotalBytes(), 1000);
     EXPECT_TRUE(rm.contains(big, big + 1000));
     EXPECT_FALSE(rm.contains(big - 1, big + 1000));
@@ -438,8 +438,8 @@ TEST_F(RangeMapTest, LargeRangeMerge) {
     rm.add(big + 100, big + 200);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, big);
-    EXPECT_EQ(all[0].end, big + 200);
+    EXPECT_EQ(all[0].fromBytes, big);
+    EXPECT_EQ(all[0].toBytes, big + 200);
 }
 
 TEST_F(RangeMapTest, LargeRangeGetMissing) {
@@ -447,10 +447,10 @@ TEST_F(RangeMapTest, LargeRangeGetMissing) {
     rm.add(big + 100, big + 200);
     auto missing = rm.getMissing(big, big + 300);
     ASSERT_EQ(missing.size(), 2u);
-    EXPECT_EQ(missing[0].start, big);
-    EXPECT_EQ(missing[0].end, big + 100);
-    EXPECT_EQ(missing[1].start, big + 200);
-    EXPECT_EQ(missing[1].end, big + 300);
+    EXPECT_EQ(missing[0].fromBytes, big);
+    EXPECT_EQ(missing[0].toBytes, big + 100);
+    EXPECT_EQ(missing[1].fromBytes, big + 200);
+    EXPECT_EQ(missing[1].toBytes, big + 300);
 }
 
 // --- Stress / edge cases ---
@@ -461,8 +461,8 @@ TEST_F(RangeMapTest, ManySmallRangesMergeIntoOne) {
     }
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 10000);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 10000);
 }
 
 TEST_F(RangeMapTest, ManySmallRangesReverseOrder) {
@@ -471,8 +471,8 @@ TEST_F(RangeMapTest, ManySmallRangesReverseOrder) {
     }
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 10000);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 10000);
 }
 
 TEST_F(RangeMapTest, RemoveThenAddRestores) {
@@ -481,8 +481,8 @@ TEST_F(RangeMapTest, RemoveThenAddRestores) {
     rm.add(30, 70);
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 100);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 100);
 }
 
 TEST_F(RangeMapTest, JSONRoundtripLargeValues) {
@@ -492,6 +492,6 @@ TEST_F(RangeMapTest, JSONRoundtripLargeValues) {
     auto restored = RangeMap::fromJSON(json);
     auto all = restored.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, big);
-    EXPECT_EQ(all[0].end, big + 500);
+    EXPECT_EQ(all[0].fromBytes, big);
+    EXPECT_EQ(all[0].toBytes, big + 500);
 }

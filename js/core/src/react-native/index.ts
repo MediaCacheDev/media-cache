@@ -137,7 +137,7 @@ export {
   mapBytesToTimeline,
   computeBufferedDurationPercent,
 } from "./buffer-timeline.js";
-export type { TimeRange, KeyframeEntry } from "./buffer-timeline.js";
+export type { TimelineRange, KeyframeEntry } from "./buffer-timeline.js";
 
 // Service Worker registration for react-native-web.
 export { setupWebServiceWorker, isWebServiceWorkerActive } from "./web-helpers.js";

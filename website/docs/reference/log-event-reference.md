@@ -70,7 +70,7 @@ the situation provides them.
 | `download.start` | `debug` | A network fetch was initiated. | `cacheKey`, `url` | `strategy` |
 | `download.progress` | `trace` | Per-chunk progress. Cadence-gated; never forwarded across a bridge unless forwardTrace is set. | `cacheKey`, `bytes` | `totalBytes` |
 | `download.complete` | `debug` | A network fetch finished and was stored. | `cacheKey`, `bytes`, `durationMs` | — |
-| `download.failed` | `error` | A fetch failed terminally, after any retries were exhausted. `bytes` is how much of the body landed before it died, and `reason` separates a request that never produced a usable response (`request-failed`) from one whose headers were fine and whose body broke partway through (`body-failed`). | `cacheKey` | `url`, `httpStatus`, `error`, `errorCode`, `reason`, `attempt`, `bytes`, `durationMs`, `rangeStart`, `rangeLength` |
+| `download.failed` | `error` | A fetch failed terminally, after any retries were exhausted. `bytes` is how much of the body landed before it died, and `reason` separates a request that never produced a usable response (`request-failed`) from one whose headers were fine and whose body broke partway through (`body-failed`). | `cacheKey` | `url`, `httpStatus`, `error`, `errorCode`, `reason`, `attempt`, `bytes`, `durationMs`, `fromBytes`, `rangeLength` |
 | `download.retry` | `warn` | A retry was scheduled. Recovered-and-reported per the design doc's bucket B. | `cacheKey`, `attempt`, `maxAttempts`, `delayMs`, `reason` | — |
 | `download.offline` | `warn` | The transport lane parked on connectivity rather than retrying immediately. `reason` is 'waiting' when we began waiting for the network, 'resumed' when it came back, and 'timeout' when the wait ran out and the request was given up. Emitted at warn including the resumed case, so a reader sees the whole episode at one level instead of half of it. | `reason` | `attempt`, `delayMs`, `error` |
 | `download.cancel_withheld` | `debug` | A caller cancelled, and the download carried on because other callers are still waiting for the same bytes. Their `get()` calls were deduplicated onto one transfer, so aborting it would abandon requests that nobody cancelled. The cancelling caller's own handle is cancelled either way; this record is the answer to "why is this still downloading after I cancelled it?", and the transfer stops as soon as the last interested caller lets go. | `cacheKey`, `reason` | — |
@@ -162,14 +162,14 @@ the situation provides them.
 |---|---|---|---|---|
 | `video.session_opened` | `debug` | A video streaming session was created. | `sessionId`, `downloadMode` | `cacheKey`, `totalBytes` |
 | `video.session_closed` | `debug` | A video streaming session was torn down. | `sessionId` | `durationMs`, `bytes` |
-| `video.window_extended` | `trace` | The prefetch window advanced. Hot path; trace-gated. | `sessionId`, `rangeStart`, `rangeLength` | — |
-| `video.read_stalled` | `debug` | A player read found no bytes at its offset and went round again, or ended early. The usual cause is the download not keeping up with playback, so a run of these is the signature of a stall the user can see. | `cacheKey`, `rangeStart` | `sessionId`, `reason`, `durationMs` |
-| `video.read_progress` | `trace` | Periodic progress of a player read loop. Hot path; sampled and trace-gated. | `cacheKey`, `rangeStart`, `bytes` | `sessionId`, `count`, `reason`, `totalBytes` |
+| `video.window_extended` | `trace` | The prefetch window advanced. Hot path; trace-gated. | `sessionId`, `fromBytes`, `rangeLength` | — |
+| `video.read_stalled` | `debug` | A player read found no bytes at its offset and went round again, or ended early. The usual cause is the download not keeping up with playback, so a run of these is the signature of a stall the user can see. | `cacheKey`, `fromBytes` | `sessionId`, `reason`, `durationMs` |
+| `video.read_progress` | `trace` | Periodic progress of a player read loop. Hot path; sampled and trace-gated. | `cacheKey`, `fromBytes`, `bytes` | `sessionId`, `count`, `reason`, `totalBytes` |
 | `video.tee_resized` | `debug` | A streaming tee buffer's capacity changed. Explains memory growth during playback and whether the hot zone is being honoured. | `cacheKey`, `bytes` | `reason` |
 | `video.probe_resolved` | `debug` | The opening probe settled the asset's size and range support. `reason` says where the answer came from — 'cache' when a stored sidecar avoided a network round-trip, 'network' after a HEAD, 'cache-only' when probing was skipped entirely. | `cacheKey` | `totalBytes`, `reason`, `url` |
-| `video.moov_resolved` | `debug` | The MP4 metadata box was located, either inferred from the layout or fetched. Playback cannot begin without it, so its size and position are the first thing to look at when a video starts slowly. | `cacheKey` | `bytes`, `rangeStart`, `reason` |
+| `video.moov_resolved` | `debug` | The MP4 metadata box was located, either inferred from the layout or fetched. Playback cannot begin without it, so its size and position are the first thing to look at when a video starts slowly. | `cacheKey` | `bytes`, `fromBytes`, `reason` |
 | `video.moov_failed` | `warn` | Fetching the MP4 metadata box up front failed. Recovered: it is fetched again lazily when playback needs it, at the cost of a stall. | `cacheKey` | `error`, `errorCode`, `reason`, `message` |
-| `video.gap_served` | `warn` | A cache-only read was answered with holes in it, because the missing bytes were not allowed to be fetched. The player receives less than it asked for and may stall — the most common reason a cache-only session behaves unlike an online one. | `cacheKey`, `count` | `rangeStart`, `rangeLength`, `message` |
+| `video.gap_served` | `warn` | A cache-only read was answered with holes in it, because the missing bytes were not allowed to be fetched. The player receives less than it asked for and may stall — the most common reason a cache-only session behaves unlike an online one. | `cacheKey`, `count` | `fromBytes`, `rangeLength`, `message` |
 | `video.prefetch_failed` | `warn` | A background prefetch pass failed. The next pass will try again, so only the first failure of a session is reported at this level — a repeatedly failing prefetch loop should not fill the log at one record per second. | `reason` | `cacheKey`, `url`, `error`, `errorCode`, `attempt`, `maxAttempts`, `delayMs`, `sessionId` |
 | `video.session_failed` | `error` | A streaming session could not start or continue, and the failure was surfaced to the caller. Distinct from the recoverable cases above: after this, there is no playback. | `cacheKey`, `reason` | `error`, `errorCode`, `url` |
 | `video.segment_served` | `debug` | A player's own request for a segment or manifest was answered from the cache by one of the player integrations, rather than going to the network. Confirms an integration is actually engaged, which is the first question when a player appears to ignore the cache. | `url` | `cacheKey`, `bytes`, `plugin` |
@@ -239,7 +239,7 @@ reach a sink unless `redactUrls` is off.
 | `memberId` | string | HLS/DASH member (segment or playlist) identifier. |
 | `downloadMode` | string | progressive or full. |
 | `positionMs` | number | Playback position in milliseconds, e.g. the target of a seek. |
-| `rangeStart` | int | Byte offset of a range operation. |
+| `fromBytes` | int | Byte offset of a range operation. |
 | `rangeLength` | int | Length in bytes of a range operation. |
 | `port` | int | TCP port a local server is listening on. |
 | `plugin` | string | Plugin name. |

@@ -267,21 +267,21 @@ describe("CachedVideo", () => {
 // ─── CacheBufferBar component ─────────────────────────────
 
 describe("CacheBufferBar", () => {
-  it("renders nothing when durationMs <= 0", () => {
+  it("renders nothing when durationSeconds <= 0", () => {
     const { container } = render(
       React.createElement(CacheBufferBar, {
         timeline: [],
-        durationMs: 0,
+        durationSeconds: 0,
       })
     );
     expect(container.innerHTML).toBe("");
   });
 
-  it("renders nothing when durationMs is negative", () => {
+  it("renders nothing when durationSeconds is negative", () => {
     const { container } = render(
       React.createElement(CacheBufferBar, {
         timeline: [],
-        durationMs: -100,
+        durationSeconds: -0.1,
       })
     );
     expect(container.innerHTML).toBe("");
@@ -289,32 +289,32 @@ describe("CacheBufferBar", () => {
 
   it("renders buffered segments", () => {
     const timeline = [
-      { startMs: 0, endMs: 5000, percent: 0.5, complete: false },
-      { startMs: 7000, endMs: 10000, percent: 0.3, complete: true },
+      { fromSeconds: 0, toSeconds: 5, percent: 0.5, complete: false },
+      { fromSeconds: 7, toSeconds: 10, percent: 0.3, complete: true },
     ];
 
     const { container } = render(
       React.createElement(CacheBufferBar, {
         timeline,
-        durationMs: 10000,
+        durationSeconds: 10,
       })
     );
 
     const track = container.firstElementChild!;
-    // 2 segment children (no playhead since currentTimeMs not passed)
+    // 2 segment children (no playhead since currentTimeSeconds not passed)
     expect(track.children.length).toBe(2);
   });
 
-  it("renders playhead when currentTimeMs is provided", () => {
+  it("renders playhead when currentTimeSeconds is provided", () => {
     const timeline = [
-      { startMs: 0, endMs: 10000, percent: 1, complete: true },
+      { fromSeconds: 0, toSeconds: 10, percent: 1, complete: true },
     ];
 
     const { container } = render(
       React.createElement(CacheBufferBar, {
         timeline,
-        durationMs: 10000,
-        currentTimeMs: 3000,
+        durationSeconds: 10,
+        currentTimeSeconds: 3,
       })
     );
 
@@ -325,13 +325,13 @@ describe("CacheBufferBar", () => {
 
   it("applies custom colors", () => {
     const timeline = [
-      { startMs: 0, endMs: 5000, percent: 0.5, complete: false },
+      { fromSeconds: 0, toSeconds: 5, percent: 0.5, complete: false },
     ];
 
     const { container } = render(
       React.createElement(CacheBufferBar, {
         timeline,
-        durationMs: 10000,
+        durationSeconds: 10,
         trackColor: "#000",
         bufferedColor: "#f00",
         height: 8,
@@ -347,7 +347,7 @@ describe("CacheBufferBar", () => {
     const { container } = render(
       React.createElement(CacheBufferBar, {
         timeline: [],
-        durationMs: 10000,
+        durationSeconds: 10,
         className: "my-bar",
         style: { marginTop: "10px" },
       })

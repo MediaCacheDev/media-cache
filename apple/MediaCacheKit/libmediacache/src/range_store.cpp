@@ -281,11 +281,11 @@ std::optional<MappedFile> RangeStore::mapWholeLocked(const std::string& key) {
 }
 
 int64_t RangeStore::readViaAdapter(const std::string& key, int64_t segSize,
-                                   int64_t start, int64_t end, uint8_t* dest) {
+                                   int64_t fromBytes, int64_t toBytes, uint8_t* dest) {
     if (segSize > 0) {
-        int64_t off = start;
+        int64_t off = fromBytes;
         int64_t done = 0;
-        const int64_t want = end - start;
+        const int64_t want = toBytes - fromBytes;
         while (done < want) {
             int64_t segIdx = off / segSize;
             int64_t segBase = segIdx * segSize;
@@ -298,7 +298,7 @@ int64_t RangeStore::readViaAdapter(const std::string& key, int64_t segSize,
         }
         return done;
     }
-    return storageAdapter_->readAt(key, start, end - start, dest);
+    return storageAdapter_->readAt(key, fromBytes, toBytes - fromBytes, dest);
 }
 
 std::filesystem::path RangeStore::keyDir(const std::string& key) const {
@@ -403,7 +403,7 @@ VideoStorageMode RangeStore::getStorageMode(const std::string& key) const {
                                    : VideoStorageMode::Sparse;
 }
 
-void RangeStore::writeRange(const std::string& key, int64_t start,
+void RangeStore::writeRange(const std::string& key, int64_t fromBytes,
                             const uint8_t* data, size_t length) {
     if (!data || length == 0) return;
 
@@ -416,7 +416,7 @@ void RangeStore::writeRange(const std::string& key, int64_t start,
     // coverage stays here. The FS default resolves those keys back to on-disk
     // paths (mmap/pwrite); a custom backend keeps them opaque.
     if (segSize > 0) {
-        int64_t off = start;
+        int64_t off = fromBytes;
         const uint8_t* p = data;
         size_t remaining = length;
         while (remaining > 0) {
@@ -431,9 +431,9 @@ void RangeStore::writeRange(const std::string& key, int64_t start,
             remaining -= static_cast<size_t>(take);
         }
     } else {
-        storageAdapter_->writeAt(key, start, data, length);
+        storageAdapter_->writeAt(key, fromBytes, data, length);
     }
-    indices_[key].add(start, start + static_cast<int64_t>(length));
+    indices_[key].add(fromBytes, fromBytes + static_cast<int64_t>(length));
 }
 
 int64_t RangeStore::installFile(const std::string& key,
@@ -508,25 +508,25 @@ int64_t RangeStore::installFile(const std::string& key,
 }
 
 std::optional<std::vector<uint8_t>> RangeStore::readRange(
-    const std::string& key, int64_t start, int64_t end) {
-    if (start >= end) return std::vector<uint8_t>{};
+    const std::string& key, int64_t fromBytes, int64_t toBytes) {
+    if (fromBytes >= toBytes) return std::vector<uint8_t>{};
 
     std::lock_guard<std::mutex> lock(mutex_);
     hydrateLocked(key);
 
     auto it = indices_.find(key);
-    if (it == indices_.end() || !it->second.contains(start, end))
+    if (it == indices_.end() || !it->second.contains(fromBytes, toBytes))
         return std::nullopt;
 
-    int64_t len = end - start;
+    int64_t len = toBytes - fromBytes;
     int64_t segSize = segmentSizeFor(key);
 
     // Zero-copy fast path: mmap the whole object (sparse FS, or any backend that
     // advertises caps().mmap + a filePath). Segmented / non-mmap backends fall
     // through to the readAt-based copy path.
     if (auto mf = mapWholeLocked(key)) {
-        if (static_cast<size_t>(start + len) > mf->size()) {
-            // Coverage claims bytes past the end of the file, so no read of them
+        if (static_cast<size_t>(fromBytes + len) > mf->size()) {
+            // Coverage claims bytes past the toBytes of the file, so no read of them
             // can ever succeed. Returning nullopt alone makes this an ordinary
             // miss that refetches and then records the same impossible coverage
             // again. Truncating the map to the file's real length is the repair:
@@ -534,7 +534,7 @@ std::optional<std::vector<uint8_t>> RangeStore::readRange(
             // StrategyEngine::canServeCachedOrSelfHeal, one level down.
             const int64_t fileSize = static_cast<int64_t>(mf->size());
             MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::str(MC_LOG_FIELD_CACHE_KEY, key),
-                    log::i64(MC_LOG_FIELD_RANGE_START, start),
+                    log::i64(MC_LOG_FIELD_FROM_BYTES, fromBytes),
                     log::i64(MC_LOG_FIELD_RANGE_LENGTH, len),
                     log::i64(MC_LOG_FIELD_TOTAL_BYTES, fileSize),
                     log::reason("coverage-exceeds-file"));
@@ -542,53 +542,53 @@ std::optional<std::vector<uint8_t>> RangeStore::readRange(
             persistIndexLocked(key);
             return std::nullopt;
         }
-        return std::vector<uint8_t>(mf->data() + start, mf->data() + start + len);
+        return std::vector<uint8_t>(mf->data() + fromBytes, mf->data() + fromBytes + len);
     }
 
     std::vector<uint8_t> out(static_cast<size_t>(len));
-    if (readViaAdapter(key, segSize, start, end, out.data()) != len) {
+    if (readViaAdapter(key, segSize, fromBytes, toBytes, out.data()) != len) {
         MC_WARN(log_, MC_LOG_EVENT_STORAGE_READ_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
-                log::i64(MC_LOG_FIELD_RANGE_START, start),
+                log::i64(MC_LOG_FIELD_FROM_BYTES, fromBytes),
                 log::i64(MC_LOG_FIELD_RANGE_LENGTH, len), log::reason("short-read"));
         return std::nullopt;
     }
     return out;
 }
 
-int RangeStore::readRangeInto(const std::string& key, int64_t start, int64_t end,
+int RangeStore::readRangeInto(const std::string& key, int64_t fromBytes, int64_t toBytes,
                               uint8_t* dest, size_t destSize) {
-    if (start >= end || !dest) return -1;
+    if (fromBytes >= toBytes || !dest) return -1;
 
     std::lock_guard<std::mutex> lock(mutex_);
     hydrateLocked(key);
 
     auto it = indices_.find(key);
-    if (it == indices_.end() || !it->second.contains(start, end))
+    if (it == indices_.end() || !it->second.contains(fromBytes, toBytes))
         return -1;
 
-    int64_t len = end - start;
+    int64_t len = toBytes - fromBytes;
     size_t copyLen = std::min(static_cast<size_t>(len), destSize);
 
     int64_t segSize = segmentSizeFor(key);
 
     // Zero-copy fast path: memcpy straight out of the mmap'd whole object.
     if (auto mf = mapWholeLocked(key)) {
-        if (static_cast<size_t>(start + len) > mf->size()) return -1;
-        std::memcpy(dest, mf->data() + start, copyLen);
+        if (static_cast<size_t>(fromBytes + len) > mf->size()) return -1;
+        std::memcpy(dest, mf->data() + fromBytes, copyLen);
         return static_cast<int>(copyLen);
     }
 
-    if (readViaAdapter(key, segSize, start,
-                       start + static_cast<int64_t>(copyLen), dest)
+    if (readViaAdapter(key, segSize, fromBytes,
+                       fromBytes + static_cast<int64_t>(copyLen), dest)
         != static_cast<int64_t>(copyLen))
         return -1;
     return static_cast<int>(copyLen);
 }
 
 RangeStore::PartialRead RangeStore::readAvailable(
-    const std::string& key, int64_t start, int64_t end) {
+    const std::string& key, int64_t fromBytes, int64_t toBytes) {
     PartialRead result;
-    if (start >= end) return result;
+    if (fromBytes >= toBytes) return result;
 
     std::lock_guard<std::mutex> lock(mutex_);
     hydrateLocked(key);
@@ -603,9 +603,9 @@ RangeStore::PartialRead RangeStore::readAvailable(
     // Zero-copy fast path: copy each covered range straight from the mmap.
     if (auto mf = mapWholeLocked(key)) {
         for (const auto& r : allRanges) {
-            if (r.end <= start || r.start >= end) continue;
-            int64_t overlapStart = std::max(r.start, start);
-            int64_t overlapEnd = std::min(r.end, end);
+            if (r.toBytes <= fromBytes || r.fromBytes >= toBytes) continue;
+            int64_t overlapStart = std::max(r.fromBytes, fromBytes);
+            int64_t overlapEnd = std::min(r.toBytes, toBytes);
             if (static_cast<size_t>(overlapEnd) > mf->size()) continue;
             result.data.insert(result.data.end(),
                                mf->data() + overlapStart,
@@ -617,9 +617,9 @@ RangeStore::PartialRead RangeStore::readAvailable(
 
     // Segmented / non-mmap backend: pull each range through the adapter.
     for (const auto& r : allRanges) {
-        if (r.end <= start || r.start >= end) continue;
-        int64_t overlapStart = std::max(r.start, start);
-        int64_t overlapEnd = std::min(r.end, end);
+        if (r.toBytes <= fromBytes || r.fromBytes >= toBytes) continue;
+        int64_t overlapStart = std::max(r.fromBytes, fromBytes);
+        int64_t overlapEnd = std::min(r.toBytes, toBytes);
         size_t prev = result.data.size();
         result.data.resize(prev + static_cast<size_t>(overlapEnd - overlapStart));
         if (readViaAdapter(key, segSize, overlapStart, overlapEnd,
@@ -630,7 +630,7 @@ RangeStore::PartialRead RangeStore::readAvailable(
             // ranges than the coverage map promised, and a player reading them
             // hears silence where these bytes should be.
             MC_WARN(log_, MC_LOG_EVENT_VIDEO_GAP_SERVED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
-                    log::i64(MC_LOG_FIELD_RANGE_START, overlapStart),
+                    log::i64(MC_LOG_FIELD_FROM_BYTES, overlapStart),
                     log::i64(MC_LOG_FIELD_RANGE_LENGTH, overlapEnd - overlapStart),
                     log::reason("range-read-failed"));
             continue;
@@ -648,10 +648,10 @@ RangeMap RangeStore::getRangeMap(const std::string& key) {
 }
 
 std::vector<ByteRange> RangeStore::getMissing(
-    const std::string& key, int64_t start, int64_t end) {
+    const std::string& key, int64_t fromBytes, int64_t toBytes) {
     std::lock_guard<std::mutex> lock(mutex_);
     hydrateLocked(key);
-    return indices_[key].getMissing(start, end);
+    return indices_[key].getMissing(fromBytes, toBytes);
 }
 
 bool RangeStore::isComplete(const std::string& key, int64_t totalSize) {
@@ -759,7 +759,7 @@ void RangeStore::deleteAll(const std::string& key) {
         auto rit = indices_.find(key);
         if (rit != indices_.end()) {
             int64_t lastEnd = 0;
-            for (const auto& r : rit->second.getAll()) lastEnd = std::max(lastEnd, r.end);
+            for (const auto& r : rit->second.getAll()) lastEnd = std::max(lastEnd, r.toBytes);
             int64_t maxSeg = lastEnd > 0 ? (lastEnd - 1) / segSize : -1;
             for (int64_t s = 0; s <= maxSeg; ++s) {
                 storageAdapter_->remove(physSegKey(key, s));
@@ -812,7 +812,7 @@ void RangeStore::resetKey(const std::string& key) {
         auto it = indices_.find(key);
         if (it != indices_.end()) {
             int64_t lastEnd = 0;
-            for (const auto& r : it->second.getAll()) lastEnd = std::max(lastEnd, r.end);
+            for (const auto& r : it->second.getAll()) lastEnd = std::max(lastEnd, r.toBytes);
             int64_t maxSeg = lastEnd > 0 ? (lastEnd - 1) / segSize : -1;
             for (int64_t s = 0; s <= maxSeg; ++s) {
                 storageAdapter_->remove(physSegKey(key, s));
@@ -826,7 +826,7 @@ void RangeStore::resetKey(const std::string& key) {
     std::filesystem::remove(assembledPath(key), ec);
 
     int64_t droppedBytes = 0;
-    for (const auto& r : indices_[key].getAll()) droppedBytes += r.end - r.start;
+    for (const auto& r : indices_[key].getAll()) droppedBytes += r.toBytes - r.fromBytes;
     const bool hadCoverage = !indices_[key].empty();
     // Assign rather than erase: an empty-but-present map is what stops
     // `hydrateLocked` from reloading the coverage we just dropped.
@@ -861,7 +861,7 @@ void RangeStore::deleteAllData() {
         int64_t segSize = segmentSizeFor(key);
         if (segSize > 0) {
             int64_t lastEnd = 0;
-            for (const auto& r : rm.getAll()) lastEnd = std::max(lastEnd, r.end);
+            for (const auto& r : rm.getAll()) lastEnd = std::max(lastEnd, r.toBytes);
             int64_t maxSeg = lastEnd > 0 ? (lastEnd - 1) / segSize : -1;
             for (int64_t s = 0; s <= maxSeg; ++s) {
                 storageAdapter_->remove(physSegKey(key, s));
@@ -881,12 +881,12 @@ void RangeStore::deleteAllData() {
     }
 }
 
-void RangeStore::deleteRange(const std::string& key, int64_t start, int64_t end) {
-    if (start >= end) return;
+void RangeStore::deleteRange(const std::string& key, int64_t fromBytes, int64_t toBytes) {
+    if (fromBytes >= toBytes) return;
     std::lock_guard<std::mutex> lock(mutex_);
     hydrateLocked(key);
     auto& rm = indices_[key];
-    rm.remove(start, end);
+    rm.remove(fromBytes, toBytes);
 
     int64_t segSize = segmentSizeFor(key);
     if (segSize <= 0) return;  // Sparse: index-only (legacy behaviour).
@@ -894,17 +894,17 @@ void RangeStore::deleteRange(const std::string& key, int64_t start, int64_t end)
     // Segmented: reclaim any segment object that no longer holds *any* present
     // bytes after the removal — real disk reclaim via the adapter. A segment
     // that still overlaps a surviving range is kept (partial-eviction case).
-    // Using "no present bytes left" rather than "fully covered by [start,end)"
+    // Using "no present bytes left" rather than "fully covered by [fromBytes,toBytes)"
     // correctly handles the trailing partial segment and unaligned ranges. The
     // FS default resolves each physSegKey to its file and unlinks it.
-    int64_t firstSeg = start / segSize;
-    int64_t lastSeg = (end - 1) / segSize;
+    int64_t firstSeg = fromBytes / segSize;
+    int64_t lastSeg = (toBytes - 1) / segSize;
     for (int64_t s = firstSeg; s <= lastSeg; ++s) {
         int64_t segStart = s * segSize;
         int64_t segEnd = segStart + segSize;
         auto gaps = rm.getMissing(segStart, segEnd);
         int64_t gapBytes = 0;
-        for (const auto& g : gaps) gapBytes += g.end - g.start;
+        for (const auto& g : gaps) gapBytes += g.toBytes - g.fromBytes;
         if (gapBytes == segEnd - segStart) {
             storageAdapter_->remove(physSegKey(key, s));
         }

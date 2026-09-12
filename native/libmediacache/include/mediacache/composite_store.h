@@ -112,9 +112,9 @@ public:
      */
     void evictMember(const std::string& parentKey, const std::string& memberId);
 
-    /** Member-id convention shared with web: `"<url>#<start>-<end>"`. */
-    static std::string byteRangeMemberId(const std::string& url, int64_t start,
-                                         int64_t end);
+    /** Member-id convention shared with web: `"<url>#<fromBytes>-<toBytes>"`. */
+    static std::string byteRangeMemberId(const std::string& url, int64_t fromBytes,
+                                         int64_t toBytes);
 
     /**
      * Fired after a member's bytes change (write or evict), with the parent key

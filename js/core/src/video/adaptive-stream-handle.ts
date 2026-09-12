@@ -66,7 +66,7 @@ export function createAdaptiveStreamHandle(
     prefetched = cache
       .get(url, {
         composite: { bitrate: options.bitrate, format },
-        range: { fromSec: 0, toSec: prefetchSeconds },
+        range: { fromSeconds: 0, toSeconds: prefetchSeconds },
         strategy: options.strategy,
         headers: options.headers,
         signal: options.signal,

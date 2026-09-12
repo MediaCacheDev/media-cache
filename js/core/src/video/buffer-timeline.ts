@@ -2,13 +2,20 @@ import type { ByteRange } from "../types.js";
 import type { KeyframeEntry, Mp4TrackInfo } from "./mp4-parser.js";
 
 /**
- * A time range in the video timeline, mapped from cached byte ranges.
+ * One cached span placed on the video's timeline, mapped from cached byte
+ * ranges.
+ *
+ * `fromSeconds`/`toSeconds` are the same two names a seconds window uses
+ * everywhere else. This was `{ startMs, endMs }` under the name `TimeRange`,
+ * which collided with the request-side `TimeRange` exported from the package
+ * root: an app importing `TimeRange` got a different type depending on which
+ * entry point it came from.
  */
-export interface TimeRange {
-  /** Start position in the video (milliseconds). */
-  startMs: number;
-  /** End position in the video (milliseconds). */
-  endMs: number;
+export interface TimelineRange {
+  /** Start position in the video (seconds). */
+  fromSeconds: number;
+  /** End position in the video (seconds). */
+  toSeconds: number;
   /** Proportion of total duration covered by this range (0–1). */
   percent: number;
   /** True if the entire range is fully cached with no gaps. */
@@ -20,20 +27,27 @@ export interface TimeRange {
  *
  * The keyframe table provides the correspondence between byte offsets
  * and time positions. For each cached byte range, we find the nearest
- * keyframes that bound it and produce a TimeRange.
+ * keyframes that bound it and produce a TimelineRange.
  *
  * When no keyframe data is available (non-MP4, or moov not yet parsed),
- * falls back to linear interpolation: byte position / totalSize * durationMs.
+ * falls back to linear interpolation: byte position / totalSize * durationSeconds.
+ *
+ * Takes the duration in **seconds** — the unit `video.duration` already reports,
+ * so the call site needs no conversion — and returns seconds.
  */
 export function mapBytesToTimeline(
   bufferedRanges: ByteRange[],
   totalSize: number,
-  durationMs: number,
+  durationSeconds: number,
   keyframes?: KeyframeEntry[]
-): TimeRange[] {
-  if (bufferedRanges.length === 0 || totalSize <= 0 || durationMs <= 0) {
+): TimelineRange[] {
+  if (bufferedRanges.length === 0 || totalSize <= 0 || durationSeconds <= 0) {
     return [];
   }
+
+  // The keyframe table is parsed out of the MP4 in milliseconds, so the
+  // interpolation below still works in ms internally.
+  const durationMs = durationSeconds * 1000;
 
   if (keyframes && keyframes.length >= 2) {
     return mapWithKeyframes(bufferedRanges, totalSize, durationMs, keyframes);
@@ -46,13 +60,13 @@ function mapLinear(
   ranges: ByteRange[],
   totalSize: number,
   durationMs: number
-): TimeRange[] {
+): TimelineRange[] {
   return ranges.map((range) => {
-    const startMs = (range.start / totalSize) * durationMs;
-    const endMs = (range.end / totalSize) * durationMs;
+    const startMs = (range.fromBytes / totalSize) * durationMs;
+    const endMs = (range.toBytes / totalSize) * durationMs;
     return {
-      startMs,
-      endMs,
+      fromSeconds: startMs / 1000,
+      toSeconds: endMs / 1000,
       percent: (endMs - startMs) / durationMs,
       complete: true,
     };
@@ -64,14 +78,14 @@ function mapWithKeyframes(
   totalSize: number,
   durationMs: number,
   keyframes: KeyframeEntry[]
-): TimeRange[] {
+): TimelineRange[] {
   return ranges.map((range) => {
-    const startMs = byteOffsetToTimeMs(range.start, keyframes, totalSize, durationMs);
-    const endMs = byteOffsetToTimeMs(range.end, keyframes, totalSize, durationMs);
+    const startMs = byteOffsetToTimeMs(range.fromBytes, keyframes, totalSize, durationMs);
+    const endMs = byteOffsetToTimeMs(range.toBytes, keyframes, totalSize, durationMs);
 
     return {
-      startMs,
-      endMs,
+      fromSeconds: startMs / 1000,
+      toSeconds: endMs / 1000,
       percent: (endMs - startMs) / durationMs,
       complete: true,
     };
@@ -129,13 +143,13 @@ export function getTrackDurationMs(tracks: Mp4TrackInfo[]): number {
  * Computes the total buffered duration as a fraction of total duration.
  */
 export function computeBufferedDurationPercent(
-  timeline: TimeRange[],
+  timeline: TimelineRange[],
   durationMs: number
 ): number {
   if (durationMs <= 0 || timeline.length === 0) return 0;
-  let totalMs = 0;
+  let totalSeconds = 0;
   for (const range of timeline) {
-    totalMs += range.endMs - range.startMs;
+    totalSeconds += range.toSeconds - range.fromSeconds;
   }
-  return Math.min(1, totalMs / durationMs);
+  return Math.min(1, totalSeconds / (durationMs / 1000));
 }

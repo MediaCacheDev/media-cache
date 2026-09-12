@@ -277,7 +277,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
     }
 
     val totalFileSize = if (resolvedTotalSize > 0) resolvedTotalSize else 0L
-    val displayTotalSize = cachedRanges.maxOfOrNull { it.end } ?: 0L
+    val displayTotalSize = cachedRanges.maxOfOrNull { it.toBytes } ?: 0L
     val cachedPercent = if (totalFileSize > 0) cachedBytes.toDouble() / totalFileSize * 100 else 0.0
     val isActive = player != null
 
@@ -507,7 +507,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                     Spacer(Modifier.height(4.dp))
                     cachedRanges.take(10).forEachIndexed { i, range ->
                         Text(
-                            "#${i + 1}: ${formatBytes(range.start)} → ${formatBytes(range.end)} (${formatBytes(range.end - range.start)})",
+                            "#${i + 1}: ${formatBytes(range.fromBytes)} → ${formatBytes(range.toBytes)} (${formatBytes(range.toBytes - range.fromBytes)})",
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                         )
                     }
@@ -653,8 +653,8 @@ private fun BufferBar(
         val barWidth = barSize.width.toFloat()
         if (totalSize > 0 && barWidth > 0) {
             cachedRanges.forEach { range ->
-                val startFrac = (range.start.toFloat() / totalSize).coerceIn(0f, 1f)
-                val endFrac = (range.end.toFloat() / totalSize).coerceIn(0f, 1f)
+                val startFrac = (range.fromBytes.toFloat() / totalSize).coerceIn(0f, 1f)
+                val endFrac = (range.toBytes.toFloat() / totalSize).coerceIn(0f, 1f)
                 val widthFrac = (endFrac - startFrac).coerceAtLeast(0.002f)
                 Box(
                     Modifier

@@ -384,8 +384,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.long("cachePtr"),
                         call.string("key"),
                         call.string("url"),
-                        call.long("rangeStart"),
-                        call.long("rangeEnd"),
+                        call.long("fromBytes"),
+                        call.long("toBytes"),
                         call.argument<Int>("priority") ?: 1
                     )
                     result.success(null)
@@ -566,8 +566,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "requestRange" -> {
                     NativeBridge.sessionRequestRange(
                         call.long("sessionPtr"),
-                        call.long("start"),
-                        call.long("end")
+                        call.long("fromBytes"),
+                        call.long("toBytes")
                     )
                     result.success(null)
                 }
@@ -734,26 +734,26 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "videoMemberId" -> {
                     result.success(NativeBridge.videoMemberId(
                         call.long("storePtr"), call.string("url"),
-                        call.long("rangeStart"), call.long("rangeEnd")))
+                        call.long("fromBytes"), call.long("toBytes")))
                 }
                 "videoMemberRead" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.videoMemberRead(
                         call.long("storePtr"), call.string("url"),
-                        call.long("rangeStart"), call.long("rangeEnd"))
+                        call.long("fromBytes"), call.long("toBytes"))
                 }
                 "videoMemberWrite" -> runOffThread(result, callLog, call.method) {
                     NativeBridge.videoMemberWrite(
                         call.long("storePtr"), call.string("url"),
                         call.argument<ByteArray>("data") ?: ByteArray(0),
                         call.argument<Int>("kind") ?: 1,
-                        call.long("rangeStart"), call.long("rangeEnd"))
+                        call.long("fromBytes"), call.long("toBytes"))
                     null
                 }
                 "videoMemberFetchThrough" -> runOffThread(result, callLog, call.method, videoLane) {
                     NativeBridge.videoMemberFetchThrough(
                         call.long("storePtr"), call.string("url"),
                         call.argument<Int>("kind") ?: 1,
-                        call.long("rangeStart"), call.long("rangeEnd"))
+                        call.long("fromBytes"), call.long("toBytes"))
                 }
                 "videoMemberSignUrl" -> runOffThread(result, callLog, call.method, videoLane) {
                     NativeBridge.videoMemberSignUrl(
@@ -771,8 +771,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     val r = NativeBridge.warmVideoSection(
                         call.long("cachePtr"), call.long("storePtr"),
                         call.string("manifestUrl"),
-                        call.argument<Number>("fromSec")?.toDouble() ?: -1.0,
-                        call.argument<Number>("toSec")?.toDouble() ?: -1.0,
+                        call.argument<Number>("fromSeconds")?.toDouble() ?: -1.0,
+                        call.argument<Number>("toSeconds")?.toDouble() ?: -1.0,
                         call.argument<Number>("variantPreference")?.toInt() ?: 0,
                         call.argument<Number>("maxBitrate")?.toLong() ?: -1L)
                     mapOf(
@@ -1028,15 +1028,15 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         // FlutterMediaCachePlugin.mm::handleGet on iOS.
         val priority = call.argument<Int>("priority") ?: -1
         // Byte-range slice get() — half-open [start, end). Omitted ⇒ -1/-1 ⇒
-        // whole-resource get. Maps to mc_get_options_t.range_start/range_end via
+        // whole-resource get. Maps to mc_get_options_t.from_bytes/to_bytes via
         // the trailing JNI params; mirrors media_cache_io.dart's FFI path.
-        val rangeStart = call.argument<Number>("rangeStart")?.toLong() ?: -1L
-        val rangeEnd = call.argument<Number>("rangeEnd")?.toLong() ?: -1L
-        // Seconds window (progressive-MP4 slice get) — half-open [fromSec, toSec).
+        val fromBytes = call.argument<Number>("fromBytes")?.toLong() ?: -1L
+        val toBytes = call.argument<Number>("toBytes")?.toLong() ?: -1L
+        // Seconds window (progressive-MP4 slice get) — half-open [fromSeconds, toSeconds).
         // Omitted ⇒ -1/-1 (unset). Honoured only when no byte range is given; the
-        // C++ core resolves it against the moov. Maps to range_from_sec/to_sec.
-        val rangeFromSec = call.argument<Number>("rangeFromSec")?.toDouble() ?: -1.0
-        val rangeToSec = call.argument<Number>("rangeToSec")?.toDouble() ?: -1.0
+        // C++ core resolves it against the moov. Maps to from_seconds/to_sec.
+        val fromSeconds = call.argument<Number>("fromSeconds")?.toDouble() ?: -1.0
+        val toSeconds = call.argument<Number>("toSeconds")?.toDouble() ?: -1.0
         // Change-detection re-render stamp — trailing param on NativeBridge.get
         // (matches the JNI signature in jni_bridge.cpp). Accepted on get() for
         // full parity with put(); the C++ core writes it onto the entry on
@@ -1053,8 +1053,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 cachePtr, url, strategy, ttl,
                 cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, null, pinned, includeQsInt,
-                retryConfigJson, priority, rangeStart, rangeEnd,
-                rangeFromSec, rangeToSec, version, requestId
+                retryConfigJson, priority, fromBytes, toBytes,
+                fromSeconds, toSeconds, version, requestId
             )
         }
     }

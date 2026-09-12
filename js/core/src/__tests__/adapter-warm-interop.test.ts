@@ -74,7 +74,7 @@ describe("warm ↔ play interop (one composite entry)", () => {
 
   it("the hls.js loader replays a warmed section without refetching segments", async () => {
     // Warm the whole playlist window ahead of time.
-    await cache.get(PLAYLIST, { range: { fromSec: 0, toSec: 100 } });
+    await cache.get(PLAYLIST, { range: { fromSeconds: 0, toSeconds: 100 } });
 
     expect(fetcher.calls.filter((u) => u === SEG0)).toHaveLength(1);
     expect(fetcher.calls.filter((u) => u === SEG1)).toHaveLength(1);

@@ -16,40 +16,44 @@
  * `<div>`s) can't be used here.
  *
  * Purely presentational — it subscribes to nothing. Feed it a `timeline`
- * (`TimeRange[]`) built from the stream's cached byte ranges via
+ * (`TimelineRange[]`) built from the stream's cached byte ranges via
  * `mapBytesToTimeline()`. Get the ranges from `<StreamingVideo onCacheProgress>`
  * (push) or the handle's `getBufferedRanges()` (pull).
  *
  * ```tsx
- * import { CacheBufferBar, mapBytesToTimeline, type TimeRange } from 'media-cache/react-native';
+ * import { CacheBufferBar, mapBytesToTimeline, type TimelineRange } from 'media-cache/react-native';
  *
- * const [timeline, setTimeline] = useState<TimeRange[]>([]);
- * const [durationMs, setDurationMs] = useState(0);
+ * const [timeline, setTimeline] = useState<TimelineRange[]>([]);
+ * const [durationSeconds, setDurationSeconds] = useState(0);
  *
  * <StreamingVideo
  *   source={{ key: 'clip', url }}
- *   onLoad={(d) => setDurationMs(d.duration * 1000)}
+ *   onLoad={(d) => setDurationSeconds(d.duration)}
  *   onCacheProgress={(e) =>
- *     e.totalSize > 0 && durationMs > 0 &&
- *     setTimeline(mapBytesToTimeline(e.ranges, e.totalSize, durationMs))}
+ *     e.totalSize > 0 && durationSeconds > 0 &&
+ *     setTimeline(mapBytesToTimeline(e.ranges, e.totalSize, durationSeconds))}
  * />
- * <CacheBufferBar timeline={timeline} durationMs={durationMs} currentTimeMs={currentMs} />
+ * <CacheBufferBar
+ *   timeline={timeline}
+ *   durationSeconds={durationSeconds}
+ *   currentTimeSeconds={currentSeconds}
+ * />
  * ```
  */
 import React from 'react';
 import { View, StyleSheet, type ViewStyle } from 'react-native';
-import type { TimeRange } from './buffer-timeline.js';
+import type { TimelineRange } from './buffer-timeline.js';
 
 export interface CacheBufferBarProps {
   /**
    * Timeline ranges to render. Build from cached byte ranges with
    * `mapBytesToTimeline()`. The bar itself subscribes to nothing.
    */
-  timeline: TimeRange[];
-  /** Total video duration in milliseconds. Required for positioning. */
-  durationMs: number;
-  /** Current playback position in milliseconds (renders the playhead). */
-  currentTimeMs?: number;
+  timeline: TimelineRange[];
+  /** Total video duration in seconds. Required for positioning. */
+  durationSeconds: number;
+  /** Current playback position in seconds (renders the playhead). */
+  currentTimeSeconds?: number;
   /** Height of the bar in px. Defaults to 4. */
   height?: number;
   /** Track (background) color. Defaults to '#333'. */
@@ -66,8 +70,8 @@ export interface CacheBufferBarProps {
 
 export function CacheBufferBar({
   timeline,
-  durationMs,
-  currentTimeMs,
+  durationSeconds,
+  currentTimeSeconds,
   height = 4,
   trackColor = '#333',
   bufferedColor = '#aaa',
@@ -75,7 +79,7 @@ export function CacheBufferBar({
   playheadColor = '#fff',
   style,
 }: CacheBufferBarProps): React.ReactElement | null {
-  if (durationMs <= 0) return null;
+  if (durationSeconds <= 0) return null;
   const resolvedCompleteColor = completeColor ?? bufferedColor;
 
   return (
@@ -87,8 +91,8 @@ export function CacheBufferBar({
       ]}
     >
       {timeline.map((range, i) => {
-        const left = (range.startMs / durationMs) * 100;
-        const width = ((range.endMs - range.startMs) / durationMs) * 100;
+        const left = (range.fromSeconds / durationSeconds) * 100;
+        const width = ((range.toSeconds - range.fromSeconds) / durationSeconds) * 100;
         return (
           <View
             key={i}
@@ -106,12 +110,12 @@ export function CacheBufferBar({
         );
       })}
 
-      {currentTimeMs != null && currentTimeMs >= 0 && (
+      {currentTimeSeconds != null && currentTimeSeconds >= 0 && (
         <View
           style={[
             styles.playhead,
             {
-              left: `${(currentTimeMs / durationMs) * 100}%`,
+              left: `${(currentTimeSeconds / durationSeconds) * 100}%`,
               backgroundColor: playheadColor,
             },
           ]}

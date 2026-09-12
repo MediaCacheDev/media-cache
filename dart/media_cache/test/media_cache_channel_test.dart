@@ -712,10 +712,10 @@ void main() {
       nextResult = <int>[0, 1000, 5000, 8000];
       final ranges = await cache.bufferedRanges('k');
       expect(ranges.length, 2);
-      expect(ranges[0].start, 0);
-      expect(ranges[0].end, 1000);
-      expect(ranges[1].start, 5000);
-      expect(ranges[1].end, 8000);
+      expect(ranges[0].fromBytes, 0);
+      expect(ranges[0].toBytes, 1000);
+      expect(ranges[1].fromBytes, 5000);
+      expect(ranges[1].toBytes, 8000);
     });
 
     test('destroySession sends sessionPtr', () async {

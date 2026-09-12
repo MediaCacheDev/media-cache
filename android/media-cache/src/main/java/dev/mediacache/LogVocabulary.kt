@@ -230,7 +230,7 @@ public object LogFields {
     public const val MEMBER_ID: String = "memberId"
     public const val DOWNLOAD_MODE: String = "downloadMode"
     public const val POSITION_MS: String = "positionMs"
-    public const val RANGE_START: String = "rangeStart"
+    public const val FROM_BYTES: String = "fromBytes"
     public const val RANGE_LENGTH: String = "rangeLength"
     public const val PORT: String = "port"
     public const val PLUGIN: String = "plugin"

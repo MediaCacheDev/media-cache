@@ -92,7 +92,7 @@ describe("RangeStore integration", () => {
     await store.writeRange("f", 100, b);
 
     const missing = await store.getMissing("f", 0, 105);
-    expect(missing).toEqual([{ start: 5, end: 100 }]);
+    expect(missing).toEqual([{ fromBytes: 5, toBytes: 100 }]);
   });
 
   it("writes overlapping ranges and merges them", async () => {
@@ -100,7 +100,7 @@ describe("RangeStore integration", () => {
     await store.writeRange("f", 50, new ArrayBuffer(100));
 
     const map = await store.getRangeMap("f");
-    expect(map.getAll()).toEqual([{ start: 0, end: 150 }]);
+    expect(map.getAll()).toEqual([{ fromBytes: 0, toBytes: 150 }]);
   });
 
   it("reads back assembled data correctly across multiple writes", async () => {
@@ -134,8 +134,8 @@ describe("RangeStore integration", () => {
     const store2 = new RangeStore(storage);
     const map = await store2.getRangeMap("f");
     expect(map.getAll()).toEqual([
-      { start: 0, end: 100 },
-      { start: 200, end: 300 },
+      { fromBytes: 0, toBytes: 100 },
+      { fromBytes: 200, toBytes: 300 },
     ]);
 
     const data = await store2.readRange("f", 0, 100);
@@ -258,8 +258,8 @@ describe("StreamingSession integration", () => {
 
     const ranges = await session.getBufferedRanges();
     expect(ranges.length).toBe(2);
-    expect(ranges[0]).toEqual(expect.objectContaining({ start: 0 }));
-    expect(ranges[1]).toEqual(expect.objectContaining({ start: 5000 }));
+    expect(ranges[0]).toEqual(expect.objectContaining({ fromBytes: 0 }));
+    expect(ranges[1]).toEqual(expect.objectContaining({ fromBytes: 5000 }));
   });
 
   it("getBufferedPercent is accurate", async () => {
@@ -408,7 +408,7 @@ describe("Cache-while-play simulation", () => {
     const ranges = await session.getBufferedRanges();
 
     for (let i = 1; i < ranges.length; i++) {
-      expect(ranges[i].start).toBeGreaterThanOrEqual(ranges[i - 1].end);
+      expect(ranges[i].fromBytes).toBeGreaterThanOrEqual(ranges[i - 1].toBytes);
     }
   });
 

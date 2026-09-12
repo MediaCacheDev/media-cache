@@ -45,9 +45,9 @@ const SIGNED_URLS_SUFFIX = ":signed-urls";
 
 /** A byte sub-range of a single backing file (`EXT-X-BYTERANGE` / SegmentBase). */
 export interface MemberByteRange {
-  start: number;
-  /** Exclusive end; `undefined` for an open-ended `bytes=start-` request. */
-  end?: number;
+  fromBytes: number;
+  /** Exclusive end; `undefined` for an open-ended `bytes=fromBytes-` request. */
+  toBytes?: number;
 }
 
 export interface VideoMemberStoreConfig {
@@ -167,7 +167,7 @@ export class VideoMemberStore {
   memberId(url: string, range?: MemberByteRange): string {
     const base = url === this.masterManifestUrl ? "manifest" : url;
     if (!range) return base;
-    return `${base}#${range.start}-${range.end ?? ""}`;
+    return `${base}#${range.fromBytes}-${range.toBytes ?? ""}`;
   }
 
   private composite(): CompositeEntry | null {
@@ -318,8 +318,8 @@ export class VideoMemberStore {
     // network fetch URL is signed, so cache identity survives re-signing.
     const fetchUrl = await this.signUrl(url, forceRefresh);
     const { range } = opts;
-    if (range && range.end !== undefined) {
-      const r = await fetchRange(fetchUrl, range.start, range.end, this.fetcher, {
+    if (range && range.toBytes !== undefined) {
+      const r = await fetchRange(fetchUrl, range.fromBytes, range.toBytes, this.fetcher, {
         headers: opts.headers,
         credentials: opts.credentials,
         signal: opts.signal,
@@ -327,7 +327,7 @@ export class VideoMemberStore {
       return r.data;
     }
     const headers: Record<string, string> = { ...opts.headers };
-    if (range) headers.Range = `bytes=${range.start}-`;
+    if (range) headers.Range = `bytes=${range.fromBytes}-`;
     const resp = await this.fetcher(fetchUrl, {
       headers,
       credentials: opts.credentials,

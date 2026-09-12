@@ -762,20 +762,20 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         }
                     } else DownloadPriority.NORMAL,
                     // Byte-range slice get (end EXCLUSIVE). Both keys must be
-                    // present; mirrors the iOS/JS `range` → rangeStart/rangeEnd.
-                    range = if (options.hasKey("rangeStart") && options.hasKey("rangeEnd")) {
+                    // present; mirrors the iOS/JS `range` → fromBytes/toBytes.
+                    range = if (options.hasKey("fromBytes") && options.hasKey("toBytes")) {
                         ByteRange(
-                            options.getDouble("rangeStart").toLong(),
-                            options.getDouble("rangeEnd").toLong(),
+                            options.getDouble("fromBytes").toLong(),
+                            options.getDouble("toBytes").toLong(),
                         )
                     } else null,
                     // Seconds window (progressive-MP4 slice get). Honoured only
                     // when no byte range is given; native resolves it via the
-                    // moov. Mirrors the iOS/JS `range: { fromSec, toSec }`.
-                    rangeSeconds = if (options.hasKey("rangeFromSec") && options.hasKey("rangeToSec")) {
+                    // moov. Mirrors the iOS/JS `range: { fromSeconds, toSeconds }`.
+                    rangeSeconds = if (options.hasKey("fromSeconds") && options.hasKey("toSeconds")) {
                         SecondsRange(
-                            options.getDouble("rangeFromSec"),
-                            options.getDouble("rangeToSec"),
+                            options.getDouble("fromSeconds"),
+                            options.getDouble("toSeconds"),
                         )
                     } else null,
                     // Change-detection re-render stamp on the entry (parity with
@@ -1034,8 +1034,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 }
                 val out = Arguments.createArray()
                 for (r in cache.composite(key).ranges()) {
-                    out.pushDouble(r.start.toDouble())
-                    out.pushDouble(r.end.toDouble())
+                    out.pushDouble(r.fromBytes.toDouble())
+                    out.pushDouble(r.toBytes.toDouble())
                 }
                 promise.resolve(out)
             } catch (e: Exception) {
@@ -1063,10 +1063,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     // ── Per-video member store ──────────────────────────────────────────
 
-    /** `(rangeStart, rangeEnd)` → [ByteRange] or null when `rangeStart < 0`. */
-    private fun rangeFromArgs(rangeStart: Double, rangeEnd: Double): ByteRange? {
-        if (rangeStart < 0) return null
-        return ByteRange(rangeStart.toLong(), rangeEnd.toLong())
+    /** `(fromBytes, toBytes)` → [ByteRange] or null when `fromBytes < 0`. */
+    private fun rangeFromArgs(fromBytes: Double, toBytes: Double): ByteRange? {
+        if (fromBytes < 0) return null
+        return ByteRange(fromBytes.toLong(), toBytes.toLong())
     }
 
     @ReactMethod
@@ -1255,11 +1255,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun videoMemberMemberId(instanceId: Double, storeId: Double, url: String, rangeStart: Double, rangeEnd: Double, promise: Promise) {
+    override fun videoMemberMemberId(instanceId: Double, storeId: Double, url: String, fromBytes: Double, toBytes: Double, promise: Promise) {
         executor.execute {
             try {
                 val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve("")
-                promise.resolve(store.memberId(url, rangeFromArgs(rangeStart, rangeEnd)))
+                promise.resolve(store.memberId(url, rangeFromArgs(fromBytes, toBytes)))
             } catch (e: Exception) {
                 promise.reject("VMS_ERROR", e.message, e)
             }
@@ -1267,11 +1267,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun videoMemberRead(instanceId: Double, storeId: Double, url: String, rangeStart: Double, rangeEnd: Double, promise: Promise) {
+    override fun videoMemberRead(instanceId: Double, storeId: Double, url: String, fromBytes: Double, toBytes: Double, promise: Promise) {
         executor.execute {
             try {
                 val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve("")
-                val bytes = store.read(url, rangeFromArgs(rangeStart, rangeEnd))
+                val bytes = store.read(url, rangeFromArgs(fromBytes, toBytes))
                 if (bytes == null || bytes.isEmpty()) {
                     promise.resolve("")
                 } else {
@@ -1284,13 +1284,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun videoMemberWrite(instanceId: Double, storeId: Double, url: String, dataBase64: String, kind: Double, rangeStart: Double, rangeEnd: Double, promise: Promise) {
+    override fun videoMemberWrite(instanceId: Double, storeId: Double, url: String, dataBase64: String, kind: Double, fromBytes: Double, toBytes: Double, promise: Promise) {
         executor.execute {
             try {
                 val store = videoStores[storeId.toInt()] ?: return@execute promise.reject("VMS_ERROR", "Invalid store")
                 val bytes = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT)
                 val memberKind = dev.mediacache.MemberKind.entries.getOrElse(kind.toInt()) { dev.mediacache.MemberKind.SEGMENT }
-                store.write(url, bytes, memberKind, rangeFromArgs(rangeStart, rangeEnd))
+                store.write(url, bytes, memberKind, rangeFromArgs(fromBytes, toBytes))
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("VMS_ERROR", e.message, e)
@@ -1299,12 +1299,12 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun videoMemberFetchThrough(instanceId: Double, storeId: Double, url: String, kind: Double, rangeStart: Double, rangeEnd: Double, promise: Promise) {
+    override fun videoMemberFetchThrough(instanceId: Double, storeId: Double, url: String, kind: Double, fromBytes: Double, toBytes: Double, promise: Promise) {
         videoLane.execute {
             try {
                 val store = videoStores[storeId.toInt()] ?: return@execute promise.reject("VMS_ERROR", "Invalid store")
                 val memberKind = dev.mediacache.MemberKind.entries.getOrElse(kind.toInt()) { dev.mediacache.MemberKind.SEGMENT }
-                val bytes = store.fetchThrough(url, memberKind, rangeFromArgs(rangeStart, rangeEnd))
+                val bytes = store.fetchThrough(url, memberKind, rangeFromArgs(fromBytes, toBytes))
                 if (bytes.isEmpty()) {
                     promise.resolve("")
                 } else {
@@ -1331,7 +1331,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // Warm a SECTION of an HLS/DASH video into the store's composite entry — the
     // native control-plane. Bytes never cross the bridge.
     @ReactMethod
-    override fun warmVideoSection(instanceId: Double, storeId: Double, manifestUrl: String, fromSec: Double, toSec: Double, variantPreference: Double, maxBitrate: Double, promise: Promise) {
+    override fun warmVideoSection(instanceId: Double, storeId: Double, manifestUrl: String, fromSeconds: Double, toSeconds: Double, variantPreference: Double, maxBitrate: Double, promise: Promise) {
         videoLane.execute {
             try {
                 val cache = instances[instanceId.toInt()]
@@ -1345,7 +1345,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     2 -> maxBitrate.toLong().toString()
                     else -> "highest"
                 }
-                val r = cache.warmVideoSection(store, manifestUrl, fromSec, toSec, bitrate)
+                val r = cache.warmVideoSection(store, manifestUrl, fromSeconds, toSeconds, bitrate)
                 val map = com.facebook.react.bridge.Arguments.createMap()
                 map.putInt("membersWarmed", r.membersWarmed)
                 map.putInt("membersFailed", r.membersFailed)
@@ -2181,8 +2181,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val arr = Arguments.createArray()
                 for (i in raw.indices step 2) {
                     val range = Arguments.createMap()
-                    range.putDouble("start", raw[i].toDouble())
-                    range.putDouble("end", raw[i + 1].toDouble())
+                    range.putDouble("fromBytes", raw[i].toDouble())
+                    range.putDouble("toBytes", raw[i + 1].toDouble())
                     arr.pushMap(range)
                 }
                 promise.resolve(arr)
@@ -2344,8 +2344,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                             var i = 0
                             while (i + 1 < raw.size) {
                                 val r = Arguments.createMap()
-                                r.putDouble("start", raw[i].toDouble())
-                                r.putDouble("end", raw[i + 1].toDouble())
+                                r.putDouble("fromBytes", raw[i].toDouble())
+                                r.putDouble("toBytes", raw[i + 1].toDouble())
                                 arr.pushMap(r)
                                 i += 2
                             }

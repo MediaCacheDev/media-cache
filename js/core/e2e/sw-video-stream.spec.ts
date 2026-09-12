@@ -147,12 +147,12 @@ async function manifestMode(page: Page): Promise<string | undefined> {
 }
 
 /** Buffered ranges as seen by the page handle. */
-async function bufferedRanges(page: Page): Promise<Array<{ start: number; end: number }>> {
+async function bufferedRanges(page: Page): Promise<Array<{ fromBytes: number; toBytes: number }>> {
   return page.evaluate(async () => (window as any).__vid.handle.getBufferedRanges());
 }
 
 /** Read bytes [start, end) back through the streaming session (page-side). */
-async function readBack(page: Page, start: number, end: number): Promise<number[] | null> {
+async function readBack(page: Page, fromBytes: number, toBytes: number): Promise<number[] | null> {
   return page.evaluate(
     async ({ start, end }) => {
       const buf = await (window as any).__vid.handle.session.readRange(start, end);
@@ -163,7 +163,7 @@ async function readBack(page: Page, start: number, end: number): Promise<number[
 }
 
 /** Force the streaming session to cache [start, end) (MSE feed path). */
-async function requestRangeInPage(page: Page, start: number, end: number): Promise<void> {
+async function requestRangeInPage(page: Page, fromBytes: number, toBytes: number): Promise<void> {
   await page.evaluate(
     async ({ start, end }) => {
       await (window as any).__vid.handle.session.requestRange(start, end);
@@ -280,8 +280,8 @@ for (const adapterId of SW_ADAPTERS) {
       await page.waitForTimeout(200);
 
       const ranges = await bufferedRanges(page);
-      const covers = (start: number, end: number) =>
-        ranges.some((r) => r.start <= start && r.end >= end);
+      const covers = (fromBytes: number, toBytes: number) =>
+        ranges.some((r) => r.fromBytes <= start && r.toBytes >= end);
       expect(covers(0, 1000)).toBe(true);
       expect(covers(5000, 6000)).toBe(true);
     });
@@ -328,7 +328,7 @@ for (const adapterId of MSE_ADAPTERS) {
       expect(totalSize).toBe(VIDEO_SIZE);
 
       const ranges = await bufferedRanges(page);
-      expect(ranges.some((r) => r.start <= 0 && r.end >= 4096)).toBe(true);
+      expect(ranges.some((r) => r.fromBytes <= 0 && r.toBytes >= 4096)).toBe(true);
 
       const bytes = await readBack(page, 0, 256);
       expect(bytes).not.toBeNull();
@@ -348,7 +348,7 @@ for (const adapterId of MSE_ADAPTERS) {
       await requestRangeInPage(page, 60000, 61000);
 
       const ranges = await bufferedRanges(page);
-      expect(ranges.some((r) => r.start <= 60000 && r.end >= 61000)).toBe(true);
+      expect(ranges.some((r) => r.fromBytes <= 60000 && r.toBytes >= 61000)).toBe(true);
 
       const bytes = await readBack(page, 60000, 60010);
       expect(bytes).not.toBeNull();

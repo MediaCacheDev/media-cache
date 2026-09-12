@@ -152,10 +152,10 @@ TEST_F(RangeStoreTest, ReadAvailablePartialData) {
 
     auto partial = store_->readAvailable("file1", 0, 1024);
     ASSERT_EQ(partial.coveredRanges.size(), 2u);
-    EXPECT_EQ(partial.coveredRanges[0].start, 0);
-    EXPECT_EQ(partial.coveredRanges[0].end, 256);
-    EXPECT_EQ(partial.coveredRanges[1].start, 512);
-    EXPECT_EQ(partial.coveredRanges[1].end, 768);
+    EXPECT_EQ(partial.coveredRanges[0].fromBytes, 0);
+    EXPECT_EQ(partial.coveredRanges[0].toBytes, 256);
+    EXPECT_EQ(partial.coveredRanges[1].fromBytes, 512);
+    EXPECT_EQ(partial.coveredRanges[1].toBytes, 768);
     EXPECT_EQ(partial.data.size(), 512u);
 }
 
@@ -171,8 +171,8 @@ TEST_F(RangeStoreTest, ReadAvailableFullyCovered) {
 
     auto partial = store_->readAvailable("file1", 100, 500);
     ASSERT_EQ(partial.coveredRanges.size(), 1u);
-    EXPECT_EQ(partial.coveredRanges[0].start, 100);
-    EXPECT_EQ(partial.coveredRanges[0].end, 500);
+    EXPECT_EQ(partial.coveredRanges[0].fromBytes, 100);
+    EXPECT_EQ(partial.coveredRanges[0].toBytes, 500);
     EXPECT_EQ(partial.data.size(), 400u);
 }
 
@@ -185,17 +185,17 @@ TEST_F(RangeStoreTest, GetMissingReturnsGaps) {
 
     auto missing = store_->getMissing("file1", 0, 1024);
     ASSERT_EQ(missing.size(), 2u);
-    EXPECT_EQ(missing[0].start, 256);
-    EXPECT_EQ(missing[0].end, 512);
-    EXPECT_EQ(missing[1].start, 768);
-    EXPECT_EQ(missing[1].end, 1024);
+    EXPECT_EQ(missing[0].fromBytes, 256);
+    EXPECT_EQ(missing[0].toBytes, 512);
+    EXPECT_EQ(missing[1].fromBytes, 768);
+    EXPECT_EQ(missing[1].toBytes, 1024);
 }
 
 TEST_F(RangeStoreTest, GetMissingFullyMissing) {
     auto missing = store_->getMissing("file1", 0, 1024);
     ASSERT_EQ(missing.size(), 1u);
-    EXPECT_EQ(missing[0].start, 0);
-    EXPECT_EQ(missing[0].end, 1024);
+    EXPECT_EQ(missing[0].fromBytes, 0);
+    EXPECT_EQ(missing[0].toBytes, 1024);
 }
 
 TEST_F(RangeStoreTest, GetMissingFullyCovered) {
@@ -302,10 +302,10 @@ TEST_F(RangeStoreTest, DeleteRangeUpdatesRangeMap) {
     auto rm = store_->getRangeMap("file1");
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 2u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 256);
-    EXPECT_EQ(all[1].start, 768);
-    EXPECT_EQ(all[1].end, 1024);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 256);
+    EXPECT_EQ(all[1].fromBytes, 768);
+    EXPECT_EQ(all[1].toBytes, 1024);
 
     EXPECT_FALSE(store_->readRange("file1", 0, 1024).has_value());
     EXPECT_TRUE(store_->readRange("file1", 0, 256).has_value());
@@ -332,10 +332,10 @@ TEST_F(RangeStoreTest, PersistAndLoadIndexRoundtrip) {
     auto rm = store2.getRangeMap("file1");
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 2u);
-    EXPECT_EQ(all[0].start, 0);
-    EXPECT_EQ(all[0].end, 1024);
-    EXPECT_EQ(all[1].start, 2048);
-    EXPECT_EQ(all[1].end, 3072);
+    EXPECT_EQ(all[0].fromBytes, 0);
+    EXPECT_EQ(all[0].toBytes, 1024);
+    EXPECT_EQ(all[1].fromBytes, 2048);
+    EXPECT_EQ(all[1].toBytes, 3072);
 
     auto result = store2.readRange("file1", 0, 1024);
     ASSERT_TRUE(result.has_value());
@@ -384,8 +384,8 @@ TEST_F(RangeStoreTest, GetRangeMapReturnsCorrectState) {
     auto rm = store_->getRangeMap("file1");
     auto all = rm.getAll();
     ASSERT_EQ(all.size(), 1u);
-    EXPECT_EQ(all[0].start, 100);
-    EXPECT_EQ(all[0].end, 612);
+    EXPECT_EQ(all[0].fromBytes, 100);
+    EXPECT_EQ(all[0].toBytes, 612);
 }
 
 TEST_F(RangeStoreTest, GetRangeMapEmptyKey) {

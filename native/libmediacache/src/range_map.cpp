@@ -5,22 +5,22 @@
 
 namespace mediacache {
 
-void RangeMap::add(int64_t start, int64_t end) {
-    if (start >= end) return;
+void RangeMap::add(int64_t fromBytes, int64_t toBytes) {
+    if (fromBytes >= toBytes) return;
 
-    // Find the first range whose end >= start (could be merged)
+    // Find the first range whose toBytes >= fromBytes (could be merged)
     auto it = std::lower_bound(
-        ranges_.begin(), ranges_.end(), start,
-        [](const ByteRange& r, int64_t val) { return r.end < val; });
+        ranges_.begin(), ranges_.end(), fromBytes,
+        [](const ByteRange& r, int64_t val) { return r.toBytes < val; });
 
-    int64_t newStart = start;
-    int64_t newEnd = end;
+    int64_t newStart = fromBytes;
+    int64_t newEnd = toBytes;
 
     // Merge with all overlapping or adjacent ranges
     auto merge_end = it;
-    while (merge_end != ranges_.end() && merge_end->start <= newEnd) {
-        newStart = std::min(newStart, merge_end->start);
-        newEnd = std::max(newEnd, merge_end->end);
+    while (merge_end != ranges_.end() && merge_end->fromBytes <= newEnd) {
+        newStart = std::min(newStart, merge_end->fromBytes);
+        newEnd = std::max(newEnd, merge_end->toBytes);
         ++merge_end;
     }
 
@@ -29,24 +29,24 @@ void RangeMap::add(int64_t start, int64_t end) {
     ranges_.insert(inserted, ByteRange{newStart, newEnd});
 }
 
-void RangeMap::remove(int64_t start, int64_t end) {
-    if (start >= end) return;
+void RangeMap::remove(int64_t fromBytes, int64_t toBytes) {
+    if (fromBytes >= toBytes) return;
 
-    // Find first range whose end > start
+    // Find first range whose toBytes > fromBytes
     auto it = std::lower_bound(
-        ranges_.begin(), ranges_.end(), start,
-        [](const ByteRange& r, int64_t val) { return r.end <= val; });
+        ranges_.begin(), ranges_.end(), fromBytes,
+        [](const ByteRange& r, int64_t val) { return r.toBytes <= val; });
 
     std::vector<ByteRange> toInsert;
 
-    while (it != ranges_.end() && it->start < end) {
-        if (it->start < start) {
+    while (it != ranges_.end() && it->fromBytes < toBytes) {
+        if (it->fromBytes < fromBytes) {
             // Left fragment survives
-            toInsert.push_back(ByteRange{it->start, start});
+            toInsert.push_back(ByteRange{it->fromBytes, fromBytes});
         }
-        if (it->end > end) {
+        if (it->toBytes > toBytes) {
             // Right fragment survives
-            toInsert.push_back(ByteRange{end, it->end});
+            toInsert.push_back(ByteRange{toBytes, it->toBytes});
         }
         it = ranges_.erase(it);
     }
@@ -54,61 +54,61 @@ void RangeMap::remove(int64_t start, int64_t end) {
     // Insert surviving fragments back in sorted position
     for (auto& frag : toInsert) {
         auto pos = std::lower_bound(
-            ranges_.begin(), ranges_.end(), frag.start,
-            [](const ByteRange& r, int64_t val) { return r.start < val; });
+            ranges_.begin(), ranges_.end(), frag.fromBytes,
+            [](const ByteRange& r, int64_t val) { return r.fromBytes < val; });
         ranges_.insert(pos, frag);
     }
 }
 
-bool RangeMap::contains(int64_t start, int64_t end) const {
-    if (start >= end) return true;
+bool RangeMap::contains(int64_t fromBytes, int64_t toBytes) const {
+    if (fromBytes >= toBytes) return true;
 
-    // Find first range whose end > start
+    // Find first range whose toBytes > fromBytes
     auto it = std::lower_bound(
-        ranges_.begin(), ranges_.end(), start,
-        [](const ByteRange& r, int64_t val) { return r.end <= val; });
+        ranges_.begin(), ranges_.end(), fromBytes,
+        [](const ByteRange& r, int64_t val) { return r.toBytes <= val; });
 
-    int64_t cursor = start;
-    while (it != ranges_.end() && it->start <= cursor) {
-        cursor = it->end;
-        if (cursor >= end) return true;
+    int64_t cursor = fromBytes;
+    while (it != ranges_.end() && it->fromBytes <= cursor) {
+        cursor = it->toBytes;
+        if (cursor >= toBytes) return true;
         ++it;
     }
     return false;
 }
 
-bool RangeMap::overlaps(int64_t start, int64_t end) const {
-    if (start >= end) return false;
+bool RangeMap::overlaps(int64_t fromBytes, int64_t toBytes) const {
+    if (fromBytes >= toBytes) return false;
 
-    // Find first range whose end > start
+    // Find first range whose toBytes > fromBytes
     auto it = std::lower_bound(
-        ranges_.begin(), ranges_.end(), start,
-        [](const ByteRange& r, int64_t val) { return r.end <= val; });
+        ranges_.begin(), ranges_.end(), fromBytes,
+        [](const ByteRange& r, int64_t val) { return r.toBytes <= val; });
 
-    return it != ranges_.end() && it->start < end;
+    return it != ranges_.end() && it->fromBytes < toBytes;
 }
 
-std::vector<ByteRange> RangeMap::getMissing(int64_t start, int64_t end) const {
-    if (start >= end) return {};
+std::vector<ByteRange> RangeMap::getMissing(int64_t fromBytes, int64_t toBytes) const {
+    if (fromBytes >= toBytes) return {};
 
     std::vector<ByteRange> missing;
 
-    // Find first range whose end > start
+    // Find first range whose toBytes > fromBytes
     auto it = std::lower_bound(
-        ranges_.begin(), ranges_.end(), start,
-        [](const ByteRange& r, int64_t val) { return r.end <= val; });
+        ranges_.begin(), ranges_.end(), fromBytes,
+        [](const ByteRange& r, int64_t val) { return r.toBytes <= val; });
 
-    int64_t cursor = start;
-    while (it != ranges_.end() && it->start < end) {
-        if (it->start > cursor) {
-            missing.push_back(ByteRange{cursor, std::min(it->start, end)});
+    int64_t cursor = fromBytes;
+    while (it != ranges_.end() && it->fromBytes < toBytes) {
+        if (it->fromBytes > cursor) {
+            missing.push_back(ByteRange{cursor, std::min(it->fromBytes, toBytes)});
         }
-        cursor = std::max(cursor, it->end);
+        cursor = std::max(cursor, it->toBytes);
         ++it;
     }
 
-    if (cursor < end) {
-        missing.push_back(ByteRange{cursor, end});
+    if (cursor < toBytes) {
+        missing.push_back(ByteRange{cursor, toBytes});
     }
 
     return missing;
@@ -121,7 +121,7 @@ std::vector<ByteRange> RangeMap::getAll() const {
 int64_t RangeMap::getTotalBytes() const {
     int64_t total = 0;
     for (const auto& r : ranges_) {
-        total += r.end - r.start;
+        total += r.toBytes - r.fromBytes;
     }
     return total;
 }
@@ -138,7 +138,7 @@ bool RangeMap::empty() const {
 std::string RangeMap::toJSON() const {
     nlohmann::json j = nlohmann::json::array();
     for (const auto& r : ranges_) {
-        j.push_back({r.start, r.end});
+        j.push_back({r.fromBytes, r.toBytes});
     }
     return j.dump();
 }

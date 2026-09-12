@@ -68,7 +68,7 @@ type _StreamHandle = Assert<
 // ── The buffer bar, which is the same file on both sides ────────────────────
 
 type _BarProps = Assert<Mutual<Core.CacheBufferBarProps, Native.CacheBufferBarProps>>;
-type _Timeline = Assert<Mutual<Core.TimeRange, Native.TimeRange>>;
+type _Timeline = Assert<Mutual<Core.TimelineRange, Native.TimelineRange>>;
 type _Keyframe = Assert<Mutual<Core.KeyframeEntry, Native.KeyframeEntry>>;
 
 // ── The Service Worker helpers, no-ops here and real in the core ────────────

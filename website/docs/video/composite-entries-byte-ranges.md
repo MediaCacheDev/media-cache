@@ -112,15 +112,15 @@ prefer the members / `VideoMemberStore` control-plane so bytes stay native-side.
 
 ```typescript
 // Arbitrary file — byte range (any server that supports 206/Content-Range):
-await cache.get(pdfUrl,  { range: { fromByte: 0, toByte: 65_536 } });   // PDF header
-await cache.get(zipUrl,  { range: { fromByte: size - 22, toByte: size } }); // ZIP EOCD
+await cache.get(pdfUrl,  { range: { fromBytes: 0, toBytes: 65_536 } });   // PDF header
+await cache.get(zipUrl,  { range: { fromBytes: size - 22, toBytes: size } }); // ZIP EOCD
 
 // Progressive (single-file) MP4 — byte range, or a seconds window:
-await cache.get(mp4Url,  { range: { fromByte: 0, toByte: 5_000_000 } });
-await cache.get(mp4Url,  { range: { fromSec: 30, toSec: 90 } });
+await cache.get(mp4Url,  { range: { fromBytes: 0, toBytes: 5_000_000 } });
+await cache.get(mp4Url,  { range: { fromSeconds: 30, toSeconds: 90 } });
 
 // HLS/DASH manifest — seconds window warms only the covering segments:
-await cache.get(masterUrl, { range: { fromSec: 30, toSec: 90 }, composite: { variant: "highest" } });
+await cache.get(masterUrl, { range: { fromSeconds: 30, toSeconds: 90 }, composite: { variant: "highest" } });
 ```
 
 Ranges fill the **same** entry under one key (no per-range keys); a present range
@@ -128,13 +128,13 @@ is a hit, an absent range follows `strategy`.
 
 **Seconds → bytes for progressive MP4 resolves everywhere** — the JS core (web)
 and the native engine (C++, behind the iOS/Android SDKs and every framework's
-`get({ range: { fromSec, toSec } })`) probe the head, locate + parse the `moov`,
+`get({ range: { fromSeconds, toSeconds } })`) probe the head, locate + parse the `moov`,
 and convert the window to bytes proportionally to track duration before running
 the byte path. A non-MP4 / non-time-addressable asset with no reachable `moov`
 is a **soft miss** (warn + `null` result, no network). HLS/DASH seconds are not a
 single byte range — pass `composite`/`bitrate` so the **manifest-aware warm**
 (below) windows the covering segments instead; native code can also call
-`warmVideoSection(store, url, fromSec, toSec, bitrate)` directly.
+`warmVideoSection(store, url, fromSeconds, toSeconds, bitrate)` directly.
 
 **One `bitrate` knob, symmetric across web and native.** Both the web `composite`
 warm path and the native `warmVideoSection` pick which rendition to materialise
@@ -154,7 +154,7 @@ the `bitrate` string is exposed everywhere:
 | C-API | `mc_warm_video_section(..., variant_preference, max_bitrate, ...)` (each binding parses `bitrate` into this wire pair) |
 | Swift SDK | `warmVideoSection(store, url:…, bitrate: "highest" \| "lowest" \| "2500k")` |
 | Kotlin SDK | `warmVideoSection(store, url, …, bitrate = "highest" \| "lowest" \| "2500k")` |
-| React Native | `store.warmSection(url, fromSec, toSec, bitrate)` where `bitrate: "highest" \| "lowest" \| "auto" \| "2500k"` |
+| React Native | `store.warmSection(url, fromSeconds, toSeconds, bitrate)` where `bitrate: "highest" \| "lowest" \| "auto" \| "2500k"` |
 | Flutter | `store.warmSection(url, bitrate: "highest" \| "lowest" \| "2500k")` |
 | Ionic/Capacitor | `warmVideoSection({ …, bitrate: "highest" \| "lowest" \| "auto" \| "2500k" })` |
 
@@ -167,7 +167,7 @@ entry — storage warm-ahead, **not** a playback engine (the player still plays)
 ```typescript
 await cache.get(masterUrl);                                  // manifest TEXT only — never the video
 await cache.get(masterUrl, { composite: { bitrate: "highest" } });  // full rendition
-await cache.prefetch(masterUrl, { composite: { bitrate: "lowest" }, range: { fromSec: 0, toSec: 30 } });
+await cache.prefetch(masterUrl, { composite: { bitrate: "lowest" }, range: { fromSeconds: 0, toSeconds: 30 } });
 ```
 
 A bare `get(manifestUrl)` caches only the manifest text — segments are fetched

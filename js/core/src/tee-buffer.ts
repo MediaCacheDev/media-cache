@@ -1,4 +1,5 @@
 import { silentLog, type Log } from "./logging/index.js";
+import type { ByteRange } from "./types.js";
 
 const DEFAULT_CAPACITY = 2 * 1024 * 1024; // 2 MB
 const MIN_CAPACITY = 512 * 1024;           // 512 KB
@@ -347,9 +348,9 @@ export class TeeBuffer {
   /**
    * Get the buffered byte window for a key, or null if nothing is buffered.
    */
-  getBufferedWindow(key: string): { start: number; end: number } | null {
+  getBufferedWindow(key: string): ByteRange | null {
     const kb = this.buffers.get(key);
     if (!kb || kb.bufLen === 0) return null;
-    return { start: kb.bufStart, end: kb.bufStart + kb.bufLen };
+    return { fromBytes: kb.bufStart, toBytes: kb.bufStart + kb.bufLen };
   }
 }

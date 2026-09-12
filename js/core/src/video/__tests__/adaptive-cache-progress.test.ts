@@ -68,8 +68,8 @@ describe("adaptive cacheProgress producer", () => {
   it("reports cached bytes and coverage, and no total", async () => {
     const handle = await attached();
     const coverage = vi.fn(async () => [
-      { start: 0, end: 10 },
-      { start: 20, end: 25 },
+      { fromBytes: 0, toBytes: 10 },
+      { fromBytes: 20, toBytes: 25 },
     ]);
     const events: Array<{ cachedBytes: number; totalSize: number; percent: number; ranges: ByteRange[] }> = [];
     handle.on("cacheProgress", (e) => events.push(e));
@@ -87,14 +87,14 @@ describe("adaptive cacheProgress producer", () => {
     expect(events[0].totalSize).toBe(0);
     expect(events[0].percent).toBe(0);
     expect(events[0].ranges).toEqual([
-      { start: 0, end: 10 },
-      { start: 20, end: 25 },
+      { fromBytes: 0, toBytes: 10 },
+      { fromBytes: 20, toBytes: 25 },
     ]);
   });
 
   it("does not read coverage when nobody is listening", async () => {
     await attached();
-    const coverage = vi.fn(async () => [{ start: 0, end: 10 }]);
+    const coverage = vi.fn(async () => [{ fromBytes: 0, toBytes: 10 }]);
 
     captured.onMemberWritten!(coverage);
     await settle();
@@ -106,7 +106,7 @@ describe("adaptive cacheProgress producer", () => {
 
   it("stops reading coverage once the last subscriber leaves", async () => {
     const handle = await attached();
-    const coverage = vi.fn(async () => [{ start: 0, end: 10 }]);
+    const coverage = vi.fn(async () => [{ fromBytes: 0, toBytes: 10 }]);
     const off = handle.on("cacheProgress", () => {});
 
     captured.onMemberWritten!(coverage);
@@ -124,7 +124,7 @@ describe("adaptive cacheProgress producer", () => {
     const events: Array<{ cachedBytes: number; ranges: ByteRange[] }> = [];
     handle.on("cacheProgress", (e) => events.push(e), { includeRanges: false });
 
-    captured.onMemberWritten!(async () => [{ start: 0, end: 10 }]);
+    captured.onMemberWritten!(async () => [{ fromBytes: 0, toBytes: 10 }]);
     await settle();
 
     expect(events[0].cachedBytes).toBe(10);
@@ -135,7 +135,7 @@ describe("adaptive cacheProgress producer", () => {
     const now = 5_000;
     vi.spyOn(Date, "now").mockReturnValue(now);
     const handle = await attached();
-    const coverage = vi.fn(async () => [{ start: 0, end: 10 }]);
+    const coverage = vi.fn(async () => [{ fromBytes: 0, toBytes: 10 }]);
     handle.on("cacheProgress", () => {}, { everyMs: 10_000 });
 
     captured.onMemberWritten!(coverage);
@@ -151,7 +151,7 @@ describe("adaptive cacheProgress producer", () => {
   it("keeps emitting on every write while one subscriber is unthrottled", async () => {
     vi.spyOn(Date, "now").mockReturnValue(5_000);
     const handle = await attached();
-    const coverage = vi.fn(async () => [{ start: 0, end: 10 }]);
+    const coverage = vi.fn(async () => [{ fromBytes: 0, toBytes: 10 }]);
     handle.on("cacheProgress", () => {}, { everyMs: 10_000 });
     handle.on("cacheProgress", () => {});
 
@@ -170,10 +170,10 @@ describe("adaptive cacheProgress producer", () => {
     // Honest before the first write: nothing is cached yet.
     expect(await handle.getBufferedRanges()).toEqual([]);
 
-    captured.onMemberWritten!(async () => [{ start: 0, end: 42 }]);
+    captured.onMemberWritten!(async () => [{ fromBytes: 0, toBytes: 42 }]);
     await settle();
 
-    expect(await handle.getBufferedRanges()).toEqual([{ start: 0, end: 42 }]);
+    expect(await handle.getBufferedRanges()).toEqual([{ fromBytes: 0, toBytes: 42 }]);
   });
 
   it("survives an unreadable coverage read without taking playback down", async () => {

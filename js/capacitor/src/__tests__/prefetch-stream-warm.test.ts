@@ -118,8 +118,8 @@ describe("Capacitor web — prefetchStream + warmVideoSection (canonical)", () =
     const res = await plugin.warmVideoSection({
       cacheId,
       url: MASTER,
-      fromSec: 0,
-      toSec: 4,
+      fromSeconds: 0,
+      toSeconds: 4,
       bitrate: "highest",
     });
     expect(res.membersFailed).toBe(0);
@@ -134,8 +134,8 @@ describe("Capacitor web — prefetchStream + warmVideoSection (canonical)", () =
       cacheId,
       url: MASTER,
       bitrate: "lowest",
-      fromSec: 0,
-      toSec: 4,
+      fromSeconds: 0,
+      toSeconds: 4,
     });
     expect(res.membersFailed).toBe(0);
     expect(fetchSpy.seen).toContain(`${HLS_BASE}low.m3u8`);

@@ -200,8 +200,8 @@ protected:
         DownloadRequest req;
         req.key = kKey;
         req.url = kUrl;
-        req.rangeStart = start;
-        req.rangeEnd = end;
+        req.fromBytes = start;
+        req.toBytes = end;
         manager->enqueue(req, nullptr, [this](const DownloadResult& r) {
             std::lock_guard<std::mutex> lk(resultsMutex);
             results.push_back(r);

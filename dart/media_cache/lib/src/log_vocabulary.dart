@@ -236,7 +236,7 @@ class LogFields {
   static const String memberId = 'memberId';
   static const String downloadMode = 'downloadMode';
   static const String positionMs = 'positionMs';
-  static const String rangeStart = 'rangeStart';
+  static const String fromBytes = 'fromBytes';
   static const String rangeLength = 'rangeLength';
   static const String port = 'port';
   static const String plugin = 'plugin';

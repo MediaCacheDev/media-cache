@@ -11,36 +11,36 @@
 export function parseRangeHeader(
   header: string,
   fileSize: number,
-): { start: number; end: number } | null {
+): { fromBytes: number; toBytes: number } | null {
   const match = header.match(/^bytes=(\d*)-(\d*)$/);
   if (!match) return null;
 
-  const [, startStr, endStr] = match;
+  const [, fromBytesStr, toBytesStr] = match;
 
-  if (startStr === "" && endStr === "") return null;
+  if (fromBytesStr === "" && toBytesStr === "") return null;
 
-  let start: number;
-  let end: number;
+  let fromBytes: number;
+  let toBytes: number;
 
-  if (startStr === "") {
+  if (fromBytesStr === "") {
     // bytes=-Y  → last Y bytes
-    const suffix = parseInt(endStr, 10);
+    const suffix = parseInt(toBytesStr, 10);
     if (suffix <= 0) return null;
-    start = Math.max(0, fileSize - suffix);
-    end = fileSize - 1;
-  } else if (endStr === "") {
+    fromBytes = Math.max(0, fileSize - suffix);
+    toBytes = fileSize - 1;
+  } else if (toBytesStr === "") {
     // bytes=X-  → from X to end
-    start = parseInt(startStr, 10);
-    end = fileSize - 1;
+    fromBytes = parseInt(fromBytesStr, 10);
+    toBytes = fileSize - 1;
   } else {
-    start = parseInt(startStr, 10);
-    end = parseInt(endStr, 10);
+    fromBytes = parseInt(fromBytesStr, 10);
+    toBytes = parseInt(toBytesStr, 10);
   }
 
-  if (start > end || start >= fileSize) return null;
+  if (fromBytes > toBytes || fromBytes >= fileSize) return null;
 
-  end = Math.min(end, fileSize - 1);
-  return { start, end };
+  toBytes = Math.min(toBytes, fileSize - 1);
+  return { fromBytes, toBytes };
 }
 
 /**
@@ -54,8 +54,8 @@ export function parseRangeHeader(
  */
 export function buildRangeResponse(
   body: Blob,
-  start: number,
-  end: number,
+  fromBytes: number,
+  toBytes: number,
   totalSize: number,
   contentType: string,
 ): Response {
@@ -63,8 +63,8 @@ export function buildRangeResponse(
     status: 206,
     statusText: "Partial Content",
     headers: {
-      "Content-Range": `bytes ${start}-${end}/${totalSize}`,
-      "Content-Length": String(end - start + 1),
+      "Content-Range": `bytes ${fromBytes}-${toBytes}/${totalSize}`,
+      "Content-Length": String(toBytes - fromBytes + 1),
       "Content-Type": contentType,
       "Accept-Ranges": "bytes",
     },

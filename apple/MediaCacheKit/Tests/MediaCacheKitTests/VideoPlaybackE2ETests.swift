@@ -126,7 +126,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
 
     /// Start offsets of every Range header the server saw for URLs starting
     /// with [pathPrefix]. A missing Range header (plain GET) reports as 0.
-    private func rangeStarts(_ pathPrefix: String) -> [Int64] {
+    private func requestedFromBytes(_ pathPrefix: String) -> [Int64] {
         guard let raw = try? httpGet("/_ranges?prefix=\(pathPrefix)"),
               let json = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
               let ranges = json["ranges"] as? [Any] else { return [] }
@@ -207,7 +207,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
 
         let ranges = cache.bufferedRanges(for: url)
         XCTAssertFalse(ranges.isEmpty, "buffered ranges should be non-empty")
-        XCTAssertEqual(ranges.first?.start, 0, "first range should start at byte 0")
+        XCTAssertEqual(ranges.first?.fromBytes, 0, "first range should start at byte 0")
         XCTAssertGreaterThan(cachedBytes(url), 0)
         XCTAssertGreaterThan(requestCount("/media/\(Self.fast)"), 0,
                              "origin should have seen media requests")
@@ -264,7 +264,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
         // Reaching readyToPlay on a moov-last file requires the tail (moov)
         // bytes — they must be present in the cache.
         let ranges = cache.bufferedRanges(for: url)
-        let tailCovered = ranges.contains { $0.end >= bytesOf(Self.slow) }
+        let tailCovered = ranges.contains { $0.toBytes >= bytesOf(Self.slow) }
         XCTAssertTrue(tailCovered,
                       "the moov tail region should be cached, got \(ranges)")
     }
@@ -307,7 +307,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
         }
         player.replaceCurrentItem(with: nil)
 
-        let starts = rangeStarts("/media/\(Self.long)")
+        let starts = requestedFromBytes("/media/\(Self.long)")
         let jumpThreshold = bytesOf(Self.long) / 2
         XCTAssertTrue(
             starts.contains { $0 >= jumpThreshold },
@@ -359,7 +359,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
 
         // …and the partial head must persist as a readable range.
         let ranges = cache.bufferedRanges(for: url)
-        XCTAssertEqual(ranges.first?.start, 0, "partial head should persist, got \(ranges)")
+        XCTAssertEqual(ranges.first?.fromBytes, 0, "partial head should persist, got \(ranges)")
         XCTAssertGreaterThan(plateau, 0, "some bytes should have been cached")
 
         // A fresh player on the same key resumes cleanly.
@@ -410,7 +410,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
         XCTAssertLessThan(cached, head + slack,
                           "prefetch should stop near the head")
         XCTAssertLessThan(cached, bytesOf(Self.long), "must not have downloaded to EOF")
-        XCTAssertEqual(cache.bufferedRanges(for: url).first?.start, 0,
+        XCTAssertEqual(cache.bufferedRanges(for: url).first?.fromBytes, 0,
                        "warm should start at byte 0")
     }
 
@@ -459,7 +459,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
 
         // Any network fetch during playback must start at/after the warmed
         // head (minus chunk-alignment slack) — the head itself is a pure hit.
-        let starts = rangeStarts("/media/\(Self.long)")
+        let starts = requestedFromBytes("/media/\(Self.long)")
         let slack: Int64 = 512 * 1024
         XCTAssertTrue(
             starts.allSatisfy { $0 >= head - slack },
@@ -532,7 +532,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
         let master = media("hls/master.m3u8")
 
         let store = cache.createVideoMemberStore(VideoMemberStoreConfig(format: "hls"))
-        let result = cache.warmVideoSection(store, url: master, fromSec: 0, toSec: 4,
+        let result = cache.warmVideoSection(store, url: master, fromSeconds: 0, toSeconds: 4,
                                             bitrate: "lowest")
         XCTAssertGreaterThan(result.membersWarmed, 0,
                              "warmVideoSection should warm members")

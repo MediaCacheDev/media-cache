@@ -77,7 +77,7 @@ describe("resolveWindowEnd", () => {
     // completed, never fed, and never played — and the playhead the window is
     // anchored on never moves.
     const playhead = 0;
-    expect(resolveWindowEnd(playhead, WINDOW_2S, TOTAL, { start: 45_000, end: 70_000 })).toBe(
+    expect(resolveWindowEnd(playhead, WINDOW_2S, TOTAL, { fromBytes: 45_000, toBytes: 70_000 })).toBe(
       70_000,
     );
   });
@@ -87,26 +87,26 @@ describe("resolveWindowEnd", () => {
     // past it and asks for fragments outside it. Honouring those would make a
     // 2s window mean whatever the horizon is — the setting the reader chose,
     // ignored.
-    expect(resolveWindowEnd(0, WINDOW_2S, TOTAL, { start: 200_000, end: 225_000 })).toBe(WINDOW_2S);
+    expect(resolveWindowEnd(0, WINDOW_2S, TOTAL, { fromBytes: 200_000, toBytes: 225_000 })).toBe(WINDOW_2S);
   });
 
   it("does not creep: the fragment after a straddling one is left alone", () => {
     const playhead = 0;
     const straddling = resolveWindowEnd(playhead, WINDOW_2S, TOTAL, {
-      start: 45_000,
-      end: 70_000,
+      fromBytes: 45_000,
+      toBytes: 70_000,
     });
     // Once that one is fed, the next begins past the window and gets no
     // extension — so the window returns to its configured width rather than
     // walking outwards one fragment per tick.
-    const next = resolveWindowEnd(playhead, WINDOW_2S, TOTAL, { start: 70_000, end: 95_000 });
+    const next = resolveWindowEnd(playhead, WINDOW_2S, TOTAL, { fromBytes: 70_000, toBytes: 95_000 });
     expect(straddling).toBe(70_000);
     expect(next).toBe(WINDOW_2S);
   });
 
   it("never reaches back behind the playhead", () => {
     // A stale span from before a seek. `Math.max` keeps the window forward.
-    expect(resolveWindowEnd(400_000, WINDOW_10S, TOTAL, { start: 10_000, end: 20_000 })).toBe(
+    expect(resolveWindowEnd(400_000, WINDOW_10S, TOTAL, { fromBytes: 10_000, toBytes: 20_000 })).toBe(
       645_577,
     );
   });

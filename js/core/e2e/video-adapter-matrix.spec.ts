@@ -256,7 +256,7 @@ for (const adapterId of ADAPTERS) {
         (window as any).__vp.handle.getBufferedRanges(),
       );
       expect(ranges.length).toBeGreaterThan(0);
-      expect(ranges[0].start).toBe(0);
+      expect(ranges[0].fromBytes).toBe(0);
       expect((await mediaHits(page, `/cdn/media/${FASTSTART}`)).length).toBeGreaterThan(0);
 
       // The default "whole" shape resolves per adapter capability (V8.1 vs
@@ -334,9 +334,9 @@ for (const adapterId of ADAPTERS) {
             storage: makeAdapter(adapterId, store),
           });
           const url = `${location.origin}/cdn/video/${store}.mp4?size=${SIZE}`;
-          const first = await cache.get(url, { range: { fromByte: FROM, toByte: TO } });
+          const first = await cache.get(url, { range: { fromBytes: FROM, toBytes: TO } });
           const bytes = Array.from(new Uint8Array(await first.data()));
-          const second = await cache.get(url, { range: { fromByte: FROM, toByte: TO } });
+          const second = await cache.get(url, { range: { fromBytes: FROM, toBytes: TO } });
           const out = {
             len: bytes.length,
             head: bytes[0],
@@ -399,28 +399,28 @@ for (const adapterId of ADAPTERS) {
             if (total <= BUDGET) break;
             await new Promise((r) => setTimeout(r, 300));
           }
-          const ranges: Array<{ start: number; end: number }> =
+          const ranges: Array<{ fromBytes: number; toBytes: number }> =
             await handle.getBufferedRanges();
-          const covered = ranges.reduce((a, r) => a + (r.end - r.start), 0);
+          const covered = ranges.reduce((a, r) => a + (r.toBytes - r.fromBytes), 0);
 
           // Any surviving cached span must read back byte-exact.
           let survivorExact: boolean | null = null;
           if (ranges.length > 0) {
             const r = ranges[0];
-            const end = Math.min(r.start + 4096, r.end);
-            const buf = await handle.session.readRange(r.start, end);
+            const end = Math.min(r.fromBytes + 4096, r.toBytes);
+            const buf = await handle.session.readRange(r.fromBytes, end);
             const bytes = buf ? new Uint8Array(buf) : null;
             survivorExact =
               !!bytes &&
-              bytes.every((b: number, i: number) => b === ((r.start + i) & 0xff));
+              bytes.every((b: number, i: number) => b === ((r.fromBytes + i) & 0xff));
           }
 
           // Seek-back into an evicted span: refetches from the origin, byte-exact.
           let gapStart = -1;
           let cursor = 0;
-          for (const r of ranges.sort((a, b) => a.start - b.start)) {
-            if (r.start > cursor) { gapStart = cursor; break; }
-            cursor = Math.max(cursor, r.end);
+          for (const r of ranges.sort((a, b) => a.fromBytes - b.fromBytes)) {
+            if (r.fromBytes > cursor) { gapStart = cursor; break; }
+            cursor = Math.max(cursor, r.toBytes);
           }
           if (gapStart < 0 && cursor < SIZE) gapStart = cursor;
           let refetchExact: boolean | null = null;
@@ -435,7 +435,7 @@ for (const adapterId of ADAPTERS) {
 
           const out = {
             fullCovered: fullRanges.reduce(
-              (a: number, r: { start: number; end: number }) => a + (r.end - r.start),
+              (a: number, r: { fromBytes: number; toBytes: number }) => a + (r.toBytes - r.fromBytes),
               0,
             ),
             total,

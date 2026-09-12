@@ -446,7 +446,7 @@ public:
     /**
      * Feed-style prefetch: register `key` as a first-class cache entry (same
      * entry policy/storage shape as `createStreamingSession`) and warm just its
-     * head — `bytes` (preferred) or `seconds` of the start — then forget it. No
+     * head — `bytes` (preferred) or `seconds` of the fromBytes — then forget it. No
      * live session is returned; the warm continues in the DownloadManager and a
      * later `createStreamingSession`/player for the same key resumes from the
      * cached head instantly.
@@ -475,12 +475,12 @@ public:
                         int variantPreference = 0, int64_t maxBitrate = -1);
 
     std::optional<std::vector<uint8_t>> readBlocking(
-        const std::string& key, int64_t start, int64_t end,
+        const std::string& key, int64_t fromBytes, int64_t toBytes,
         std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
 
     // Zero-copy: blocks until range available, then copies via mmap into dest.
     int readBlockingInto(
-        const std::string& key, int64_t start, int64_t end,
+        const std::string& key, int64_t fromBytes, int64_t toBytes,
         uint8_t* dest, size_t destSize,
         std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
 
@@ -677,8 +677,8 @@ public:
      *   3. pick a variant/representation per `variant` (default highest-bitrate;
      *      also `Lowest` or a `BitrateCap` ceiling) and fetch its media
      *      playlist (HLS) — the cache never plays, it only materialises members;
-     *   4. window the variant's segments to `[fromSec, toSec)` (boundaries snap
-     *      outward to whole segments; `fromSec < 0` / `toSec <= fromSec` warms
+     *   4. window the variant's segments to `[fromSeconds, toSeconds)` (boundaries snap
+     *      outward to whole segments; `fromSeconds < 0` / `toSeconds <= fromSeconds` warms
      *      the whole video), always including the init/map segment and each
      *      distinct AES key once;
      *   5. `fetchThrough` every planned member into `store` (honours strategy +
@@ -691,15 +691,15 @@ public:
      */
     WarmSectionResult warmVideoSection(VideoMemberStore& store,
                                        const std::string& manifestUrl,
-                                       double fromSec, double toSec,
+                                       double fromSeconds, double toSeconds,
                                        VariantSelector variant);
     // Convenience overload — defaults to the highest-bitrate variant (the JS
     // "auto"). Split from the selector form because a `= {}` default argument
     // can't reference VariantSelector's in-class member initializers here.
     WarmSectionResult warmVideoSection(VideoMemberStore& store,
                                        const std::string& manifestUrl,
-                                       double fromSec = -1.0,
-                                       double toSec = -1.0);
+                                       double fromSeconds = -1.0,
+                                       double toSeconds = -1.0);
     CacheIndex& index();
     DownloadManager& downloadManager();
     BlockingReader& blockingReader();
@@ -754,7 +754,7 @@ private:
                                     const CoverageChange& change);
 
     // Emit the first-class CacheProgress event for `key` after a streamed write
-    // grew coverage by `[rangeStart, rangeStart+rangeLength)`. Gated on a live
+    // grew coverage by `[fromBytes, fromBytes+rangeLength)`. Gated on a live
     // `CacheProgress` listener and coalesced per key by `cacheProgressIntervalMs`
     // / `cacheProgressMinBytes` (config), so it stays cheap under high chunk
     // rates. The terminal state (cachedBytes >= totalSize) always flushes. Cheap
@@ -762,7 +762,7 @@ private:
     // attached to the payload only when a subscriber for `key` asked for ranges
     // (see EventEmitter::keyWantsRanges) — otherwise scalars + delta only.
     void maybeEmitCacheProgress(const std::string& key,
-                                int64_t rangeStart, int64_t rangeLength);
+                                int64_t fromBytes, int64_t rangeLength);
 
     // Shared put helpers (used by both `put()` and `putFromPath()`).
     std::string resolvePutKey(const std::string& urlOrEmpty,

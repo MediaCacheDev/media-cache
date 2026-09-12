@@ -17,23 +17,23 @@ describe("parseRangeHeader", () => {
   const FILE_SIZE = 10000;
 
   it("parses bytes=X-Y (both bounds)", () => {
-    expect(parseRangeHeader("bytes=0-499", FILE_SIZE)).toEqual({ start: 0, end: 499 });
+    expect(parseRangeHeader("bytes=0-499", FILE_SIZE)).toEqual({ fromBytes: 0, toBytes: 499 });
   });
 
   it("parses bytes=X- (open-ended)", () => {
-    expect(parseRangeHeader("bytes=5000-", FILE_SIZE)).toEqual({ start: 5000, end: 9999 });
+    expect(parseRangeHeader("bytes=5000-", FILE_SIZE)).toEqual({ fromBytes: 5000, toBytes: 9999 });
   });
 
   it("parses bytes=-Y (suffix / last Y bytes)", () => {
-    expect(parseRangeHeader("bytes=-500", FILE_SIZE)).toEqual({ start: 9500, end: 9999 });
+    expect(parseRangeHeader("bytes=-500", FILE_SIZE)).toEqual({ fromBytes: 9500, toBytes: 9999 });
   });
 
   it("suffix larger than file returns from start", () => {
-    expect(parseRangeHeader("bytes=-20000", FILE_SIZE)).toEqual({ start: 0, end: 9999 });
+    expect(parseRangeHeader("bytes=-20000", FILE_SIZE)).toEqual({ fromBytes: 0, toBytes: 9999 });
   });
 
   it("clamps end to fileSize - 1", () => {
-    expect(parseRangeHeader("bytes=0-99999", FILE_SIZE)).toEqual({ start: 0, end: 9999 });
+    expect(parseRangeHeader("bytes=0-99999", FILE_SIZE)).toEqual({ fromBytes: 0, toBytes: 9999 });
   });
 
   it("returns null for start >= fileSize", () => {
@@ -59,11 +59,11 @@ describe("parseRangeHeader", () => {
   });
 
   it("handles single byte range", () => {
-    expect(parseRangeHeader("bytes=0-0", FILE_SIZE)).toEqual({ start: 0, end: 0 });
+    expect(parseRangeHeader("bytes=0-0", FILE_SIZE)).toEqual({ fromBytes: 0, toBytes: 0 });
   });
 
   it("handles last byte", () => {
-    expect(parseRangeHeader("bytes=9999-9999", FILE_SIZE)).toEqual({ start: 9999, end: 9999 });
+    expect(parseRangeHeader("bytes=9999-9999", FILE_SIZE)).toEqual({ fromBytes: 9999, toBytes: 9999 });
   });
 });
 

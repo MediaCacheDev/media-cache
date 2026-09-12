@@ -547,8 +547,8 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
 
             int64_t chunkCached = 0;
             for (const auto& r : ranges) {
-                const int64_t rStart = std::max(r.start, chunkStart);
-                const int64_t rEnd = std::min(r.end, chunkEnd);
+                const int64_t rStart = std::max(r.fromBytes, chunkStart);
+                const int64_t rEnd = std::min(r.toBytes, chunkEnd);
                 if (rEnd > rStart) chunkCached += (rEnd - rStart);
             }
             const double cachedPercent = (chunkEnd > chunkStart)
@@ -564,7 +564,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
                 ce.cachedPercent = cachedPercent;
                 ce.complete = complete;
                 // Total size is often unknown until the first response lands,
-                // so an early row may have been sized against an open end.
+                // so an early row may have been sized against an open toBytes.
                 ce.chunkEnd = chunkEnd;
             });
             if (updated) continue;
@@ -625,7 +625,7 @@ MediaCache::~MediaCache() {
     // one thread while another of its threads/queues is still inside a
     // blocking public call (get/put/read/warm/...). Cancel in-flight
     // downloads first so any leader parked on a fetch returns promptly, then
-    // wait for every in-flight synchronous op to leave before we start
+    // wait for every in-flight synchronous op to leave before we fromBytes
     // destroying subsystems out from under it.
     downloads_->cancelAll();
     {
@@ -1123,16 +1123,16 @@ void MediaCache::prefetchStream(const std::string& key, const std::string& url,
 }
 
 std::optional<std::vector<uint8_t>> MediaCache::readBlocking(
-    const std::string& key, int64_t start, int64_t end,
+    const std::string& key, int64_t fromBytes, int64_t toBytes,
     std::chrono::milliseconds timeout) {
-    return reader_->readBlocking(key, start, end, timeout);
+    return reader_->readBlocking(key, fromBytes, toBytes, timeout);
 }
 
 int MediaCache::readBlockingInto(
-    const std::string& key, int64_t start, int64_t end,
+    const std::string& key, int64_t fromBytes, int64_t toBytes,
     uint8_t* dest, size_t destSize,
     std::chrono::milliseconds timeout) {
-    return reader_->readBlockingInto(key, start, end, dest, destSize, timeout);
+    return reader_->readBlockingInto(key, fromBytes, toBytes, dest, destSize, timeout);
 }
 
 std::optional<MappedFile> MediaCache::mapFile(const std::string& key) {
@@ -1467,7 +1467,7 @@ void MediaCache::onCompositeCoverageChanged(const std::string& parentKey,
 }
 
 void MediaCache::maybeEmitCacheProgress(const std::string& key,
-                                        int64_t rangeStart, int64_t rangeLength) {
+                                        int64_t fromBytes, int64_t rangeLength) {
     if (!events_) return;
     // Opt-in gate: no CacheProgress listener → do zero work (no index read, no
     // range-map walk, no coalescer bookkeeping).
@@ -1501,7 +1501,7 @@ void MediaCache::maybeEmitCacheProgress(const std::string& key,
     ev.percent = (totalBytes > 0)
         ? static_cast<double>(cachedBytes) / static_cast<double>(totalBytes) * 100.0
         : 0.0;
-    ev.rangeStart = rangeStart;
+    ev.fromBytes = fromBytes;
     ev.rangeLength = rangeLength;
     // Attach the full merged range set only when a subscriber asked for it — the
     // scalars + delta above are always cheap; the range list is the only
@@ -1631,11 +1631,11 @@ bool MediaCache::tryPrefetchAdaptiveSection(const std::string& key,
     auto store = createVideoMemberStore(std::move(vmsCfg));
 
     // `prefetchSeconds` → warm the head window `[0, seconds)`; 0/unset → whole
-    // video (fromSec < 0 warms every segment).
-    const double toSec =
+    // video (fromSeconds < 0 warms every segment).
+    const double toSeconds =
         config.prefetchSeconds > 0 ? static_cast<double>(config.prefetchSeconds)
                                    : -1.0;
-    const double fromSec = config.prefetchSeconds > 0 ? 0.0 : -1.0;
+    const double fromSeconds = config.prefetchSeconds > 0 ? 0.0 : -1.0;
 
     {
         std::lock_guard<std::mutex> lk(warmMutex_);
@@ -1645,10 +1645,10 @@ bool MediaCache::tryPrefetchAdaptiveSection(const std::string& key,
     // Detached: feed-style prefetch must return immediately. The member store is
     // moved into the worker; the destructor waits for `inflightPrefetchWarms_`
     // to drain before the subsystems the store references are destroyed.
-    std::thread([this, store = std::move(store), url, fromSec, toSec,
+    std::thread([this, store = std::move(store), url, fromSeconds, toSeconds,
                  variant]() mutable {
         try {
-            warmVideoSection(*store, url, fromSec, toSec, variant);
+            warmVideoSection(*store, url, fromSeconds, toSeconds, variant);
         } catch (const std::exception& e) {
             // Detached and best-effort by design: nobody is waiting on this, so
             // without a record a prefetch that never happened looks identical
@@ -1670,15 +1670,15 @@ bool MediaCache::tryPrefetchAdaptiveSection(const std::string& key,
 }
 
 MediaCache::WarmSectionResult MediaCache::warmVideoSection(
-    VideoMemberStore& store, const std::string& manifestUrl, double fromSec,
-    double toSec) {
-    return warmVideoSection(store, manifestUrl, fromSec, toSec,
+    VideoMemberStore& store, const std::string& manifestUrl, double fromSeconds,
+    double toSeconds) {
+    return warmVideoSection(store, manifestUrl, fromSeconds, toSeconds,
                             VariantSelector{});
 }
 
 MediaCache::WarmSectionResult MediaCache::warmVideoSection(
-    VideoMemberStore& store, const std::string& manifestUrl, double fromSec,
-    double toSec, VariantSelector variant) {
+    VideoMemberStore& store, const std::string& manifestUrl, double fromSeconds,
+    double toSeconds, VariantSelector variant) {
     OpGuard _op(*this);
     WarmSectionResult result;
 
@@ -1709,16 +1709,16 @@ MediaCache::WarmSectionResult MediaCache::warmVideoSection(
             kind = WarmKind::Dash;
     }
 
-    const bool wantWindow = (fromSec >= 0.0 && toSec > fromSec);
+    const bool wantWindow = (fromSeconds >= 0.0 && toSeconds > fromSeconds);
 
     auto warmMember = [&](const std::string& url, MemberKind mk,
                           const std::optional<std::pair<int64_t, int64_t>>& br) {
         MemberFetchOptions opts;
         if (br) {
             MemberByteRange r;
-            r.start = br->first;
-            r.end = br->first + br->second;
-            r.hasEnd = true;
+            r.fromBytes = br->first;
+            r.toBytes = br->first + br->second;
+            r.hasToBytes = true;
             opts.range = r;
         }
         try {
@@ -1767,10 +1767,10 @@ MediaCache::WarmSectionResult MediaCache::warmVideoSection(
         std::set<std::string> seenKeys;
         double cursor = 0.0;
         for (const auto& s : media.segments) {
-            const double start = cursor;
-            const double end = start + s.durationSeconds;
-            cursor = end;
-            if (wantWindow && !(start < toSec && end > fromSec)) continue;
+            const double fromBytes = cursor;
+            const double toBytes = fromBytes + s.durationSeconds;
+            cursor = toBytes;
+            if (wantWindow && !(fromBytes < toSeconds && toBytes > fromSeconds)) continue;
             if (s.encryptionKeyUri &&
                 seenKeys.insert(*s.encryptionKeyUri).second) {
                 warmMember(*s.encryptionKeyUri, MemberKind::Key, std::nullopt);
@@ -1809,9 +1809,11 @@ MediaCache::WarmSectionResult MediaCache::warmVideoSection(
             warmMember(init, MemberKind::Segment, std::nullopt);
         }
         for (const auto& s : dash_->getSegments(mpd, best->id, manifestUrl)) {
-            const double start = s.startTime;
-            const double end = start + s.duration;
-            if (wantWindow && !(start < toSec && end > fromSec)) continue;
+            const double segmentFromSeconds = s.startTime;
+            const double segmentToSeconds = segmentFromSeconds + s.duration;
+            if (wantWindow &&
+                !(segmentFromSeconds < toSeconds && segmentToSeconds > fromSeconds))
+                continue;
             warmMember(s.url, MemberKind::Segment, std::nullopt);
         }
     }

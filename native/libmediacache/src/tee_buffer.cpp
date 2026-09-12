@@ -136,9 +136,9 @@ bool TeeBuffer::write(const std::string& key, int64_t offset, const uint8_t* dat
     return true;
 }
 
-int TeeBuffer::read(const std::string& key, int64_t start, int64_t end,
+int TeeBuffer::read(const std::string& key, int64_t fromBytes, int64_t toBytes,
                     uint8_t* dest, size_t destSize) {
-    if (!dest || start >= end) return -1;
+    if (!dest || fromBytes >= toBytes) return -1;
 
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = buffers_.find(key);
@@ -148,19 +148,19 @@ int TeeBuffer::read(const std::string& key, int64_t start, int64_t end,
     if (kb.bufLen == 0) return -1;
 
     int64_t bufEnd = kb.bufStart + static_cast<int64_t>(kb.bufLen);
-    if (start < kb.bufStart || end > bufEnd) return -1;
+    if (fromBytes < kb.bufStart || toBytes > bufEnd) return -1;
 
-    size_t offset = static_cast<size_t>(start - kb.bufStart);
-    size_t readLen = static_cast<size_t>(end - start);
+    size_t offset = static_cast<size_t>(fromBytes - kb.bufStart);
+    size_t readLen = static_cast<size_t>(toBytes - fromBytes);
     if (readLen > destSize) return -1;
 
     std::memcpy(dest, kb.data.data() + offset, readLen);
     return static_cast<int>(readLen);
 }
 
-bool TeeBuffer::readInto(const std::string& key, int64_t start, int64_t end,
+bool TeeBuffer::readInto(const std::string& key, int64_t fromBytes, int64_t toBytes,
                          std::vector<uint8_t>& out) {
-    if (start >= end) return false;
+    if (fromBytes >= toBytes) return false;
 
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = buffers_.find(key);
@@ -170,10 +170,10 @@ bool TeeBuffer::readInto(const std::string& key, int64_t start, int64_t end,
     if (kb.bufLen == 0) return false;
 
     int64_t bufEnd = kb.bufStart + static_cast<int64_t>(kb.bufLen);
-    if (start < kb.bufStart || end > bufEnd) return false;
+    if (fromBytes < kb.bufStart || toBytes > bufEnd) return false;
 
-    size_t offset = static_cast<size_t>(start - kb.bufStart);
-    size_t readLen = static_cast<size_t>(end - start);
+    size_t offset = static_cast<size_t>(fromBytes - kb.bufStart);
+    size_t readLen = static_cast<size_t>(toBytes - fromBytes);
 
     out.assign(kb.data.data() + offset, kb.data.data() + offset + readLen);
     return true;

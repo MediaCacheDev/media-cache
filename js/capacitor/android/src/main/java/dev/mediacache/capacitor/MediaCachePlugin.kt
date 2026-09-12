@@ -543,12 +543,12 @@ class MediaCachePlugin : Plugin() {
                 // null ⇒ whole-resource get. Routed into the C++ composite offset
                 // path natively (bytes stay native-side; read back with a ranged read).
                 val rangeObj = opts.optJSONObject("range")
-                // `{start, end}` → byte range; `{fromSec, toSec}` → progressive-MP4
+                // `{start, end}` → byte range; `{fromSeconds, toSeconds}` → progressive-MP4
                 // seconds window (native resolves it via the moov). Mutually exclusive.
-                val byteRange = rangeObj?.takeIf { it.has("start") || it.has("end") }
-                    ?.let { ByteRange(it.optLong("start", 0L), it.optLong("end", 0L)) }
-                val secondsRange = rangeObj?.takeIf { it.has("fromSec") || it.has("toSec") }
-                    ?.let { SecondsRange(it.optDouble("fromSec", -1.0), it.optDouble("toSec", -1.0)) }
+                val byteRange = rangeObj?.takeIf { it.has("fromBytes") || it.has("toBytes") }
+                    ?.let { ByteRange(it.optLong("fromBytes", 0L), it.optLong("toBytes", 0L)) }
+                val secondsRange = rangeObj?.takeIf { it.has("fromSeconds") || it.has("toSeconds") }
+                    ?.let { SecondsRange(it.optDouble("fromSeconds", -1.0), it.optDouble("toSeconds", -1.0)) }
                 // `cache.get(...)` now returns a `Handle` (awaitable +
                 // observable), not a `CachedMedia?`. The Capacitor plugin's
                 // contract is to resolve the JS-side `MediaCache.get` Promise
@@ -701,7 +701,7 @@ class MediaCachePlugin : Plugin() {
         val key = call.getString("key") ?: return call.reject("key required")
         val arr = JSArray()
         for (r in cache.composite(key).ranges()) {
-            arr.put(JSObject().put("start", r.start).put("end", r.end))
+            arr.put(JSObject().put("fromBytes", r.fromBytes).put("toBytes", r.toBytes))
         }
         call.resolve(JSObject().put("ranges", arr))
     }
@@ -768,27 +768,27 @@ class MediaCachePlugin : Plugin() {
     }
 
     // Warm a SECTION of an HLS/DASH video into the store's composite entry — the
-    // native control-plane: bytes never cross the bridge. fromSec/toSec omitted
-    // (or toSec <= fromSec) warm the whole video.
+    // native control-plane: bytes never cross the bridge. fromSeconds/toSeconds omitted
+    // (or toSeconds <= fromSeconds) warm the whole video.
     @PluginMethod
     fun warmVideoSection(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
         // The member store is optional — omit `storeId` for the implicit-store form.
         val url = call.getString("url") ?: return call.reject("url required")
         val store = if (call.getString("storeId") != null) vmsOf(call) else null
-        val fromSec = call.getDouble("fromSec") ?: -1.0
-        val toSec = call.getDouble("toSec") ?: -1.0
+        val fromSeconds = call.getDouble("fromSeconds") ?: -1.0
+        val toSeconds = call.getDouble("toSeconds") ?: -1.0
         val bitrate = parseBitrate(call)
         val format = call.getString("format")
         scope.launch(Dispatchers.IO) {
             try {
                 val r = if (store != null) {
-                    cache.warmVideoSection(store, url, fromSec, toSec, bitrate)
+                    cache.warmVideoSection(store, url, fromSeconds, toSeconds, bitrate)
                 } else {
                     cache.warmVideoSection(
                         url,
                         dev.mediacache.WarmVideoSectionOptions(
-                            fromSec = fromSec, toSec = toSec, bitrate = bitrate, format = format,
+                            fromSeconds = fromSeconds, toSeconds = toSeconds, bitrate = bitrate, format = format,
                         ),
                     )
                 }
@@ -896,12 +896,12 @@ class MediaCachePlugin : Plugin() {
     private fun vmsOf(call: PluginCall): VideoMemberStore? =
         call.getString("storeId")?.let { videoStores[it] }
 
-    // (rangeStart < 0 or rangeEnd <= rangeStart) → no range; otherwise a closed
+    // (fromBytes < 0 or toBytes <= fromBytes) → no range; otherwise a closed
     // half-open `[start, end)`. The Capacitor tier supports closed byte ranges
     // only (open-ended `#start-` member ids are a documented follow-up).
     private fun rangeOf(call: PluginCall): ByteRange? {
-        val s = call.getLong("rangeStart")?.toLong() ?: -1L
-        val e = call.getLong("rangeEnd")?.toLong() ?: -1L
+        val s = call.getLong("fromBytes")?.toLong() ?: -1L
+        val e = call.getLong("toBytes")?.toLong() ?: -1L
         return if (s >= 0 && e > s) ByteRange(s, e) else null
     }
 
@@ -1270,8 +1270,8 @@ class MediaCachePlugin : Plugin() {
         val priority = mapPriority(call.getString("priority", "normal") ?: "normal")
         cache.enqueueDownload(
             key, url,
-            rangeStart = call.getLong("rangeStart")?.toLong() ?: -1,
-            rangeEnd = call.getLong("rangeEnd")?.toLong() ?: -1,
+            fromBytes = call.getLong("fromBytes")?.toLong() ?: -1,
+            toBytes = call.getLong("toBytes")?.toLong() ?: -1,
             priority = priority,
         )
         call.resolve()
@@ -1679,9 +1679,9 @@ class MediaCachePlugin : Plugin() {
     fun requestRange(call: PluginCall) {
         val sessionId = call.getString("sessionId") ?: return call.reject("sessionId required")
         val ptr = sessions[sessionId] ?: return call.reject("Session not found")
-        val start = call.getLong("start")?.toLong() ?: 0
-        val end = call.getLong("end")?.toLong() ?: -1
-        NativeBridge.sessionRequestRange(ptr, start, end)
+        val fromBytes = call.getLong("fromBytes")?.toLong() ?: 0
+        val toBytes = call.getLong("toBytes")?.toLong() ?: -1
+        NativeBridge.sessionRequestRange(ptr, fromBytes, toBytes)
         call.resolve()
     }
 
@@ -1702,8 +1702,8 @@ class MediaCachePlugin : Plugin() {
         val arr = JSArray()
         for (r in ranges) {
             val obj = JSObject()
-            obj.put("start", r.start)
-            obj.put("end", r.end)
+            obj.put("fromBytes", r.fromBytes)
+            obj.put("toBytes", r.toBytes)
             arr.put(obj)
         }
         call.resolve(JSObject().put("ranges", arr))
@@ -1910,8 +1910,8 @@ class MediaCachePlugin : Plugin() {
                     val rangesArr = com.getcapacitor.JSArray()
                     for (r in p.ranges) {
                         rangesArr.put(JSObject().apply {
-                            put("start", r.start)
-                            put("end", r.end)
+                            put("fromBytes", r.fromBytes)
+                            put("toBytes", r.toBytes)
                         })
                     }
                     val cp = JSObject()

@@ -347,11 +347,11 @@ export function resolveWindowEnd(
   playheadBytes: number,
   windowBytes: number,
   total: number,
-  feedShortOf: { start: number; end: number } | null,
+  feedShortOf: { fromBytes: number; toBytes: number } | null,
 ): number {
   const target = Math.min(playheadBytes + windowBytes, total);
-  if (!feedShortOf || feedShortOf.start > target) return target;
-  return Math.min(Math.max(target, feedShortOf.end), total);
+  if (!feedShortOf || feedShortOf.fromBytes > target) return target;
+  return Math.min(Math.max(target, feedShortOf.toBytes), total);
 }
 
 /**
@@ -499,9 +499,9 @@ export function createVideoSession(
       onMetadataUpdate(key, sessionUrl, totalSize) {
         config.onMetadataUpdate?.(key, sessionUrl, totalSize);
       },
-      onRangeWritten(parentKey, start, end) {
+      onRangeWritten(parentKey, fromBytes, toBytes) {
         cacheInstance._registerVideoChunk(
-          parentKey, url, start, end, chunkCounter++, session.totalSize,
+          parentKey, url, fromBytes, toBytes, chunkCounter++, session.totalSize,
         );
       },
     }
@@ -595,7 +595,7 @@ export function createVideoSession(
    * so for a narrow window the feeder still reads past it, and honouring
    * whatever it asked for would widen the window the reader chose.
    */
-  let feedShortOf: { start: number; end: number } | null = null;
+  let feedShortOf: { fromBytes: number; toBytes: number } | null = null;
 
   // Back-buffer eviction: retain this many seconds behind the playhead, then
   // drop older data from the SourceBuffer to bound memory. 0/non-finite = off.
@@ -908,7 +908,7 @@ export function createVideoSession(
       // Check if all sample data for this fragment is cached
       let allCached = true;
       for (const r of neededRanges) {
-        if (!(await session.hasRange(r.start, r.end))) {
+        if (!(await session.hasRange(r.fromBytes, r.toBytes))) {
           allCached = false;
           break;
         }
@@ -922,8 +922,8 @@ export function createVideoSession(
         // the (already cached) head — the loop then no-ops chunk 1 forever and
         // the fragment tail never arrives (feed/cache livelock).
         if (isCaching && neededRanges.length > 0) {
-          const fragStart = neededRanges[0].start;
-          const fragEnd = neededRanges[neededRanges.length - 1].end;
+          const fragStart = neededRanges[0].fromBytes;
+          const fragEnd = neededRanges[neededRanges.length - 1].toBytes;
           if (cachePosition < fragStart || cachePosition >= fragEnd) {
             cachePosition = fragStart;
           }
@@ -931,8 +931,8 @@ export function createVideoSession(
           // span too. Earliest wins: the scan runs forward from the playhead,
           // so the first fragment found short is the one playback is waiting
           // on, and a later one is only speculative read-ahead.
-          if (!feedShortOf || fragStart < feedShortOf.start) {
-            feedShortOf = { start: fragStart, end: fragEnd };
+          if (!feedShortOf || fragStart < feedShortOf.fromBytes) {
+            feedShortOf = { fromBytes: fragStart, toBytes: fragEnd };
           }
         }
         continue;
@@ -955,7 +955,7 @@ export function createVideoSession(
         const fedCount = fedFragments.size;
         const progress = Math.round((fedCount / fragmentPlans.length) * 100);
         if (neededRanges.length > 0) {
-          appendedUpTo = Math.max(appendedUpTo, neededRanges[neededRanges.length - 1].end);
+          appendedUpTo = Math.max(appendedUpTo, neededRanges[neededRanges.length - 1].toBytes);
         }
         rangeStore.setReadCursor(cacheKey, appendedUpTo);
         emit({ type: "feedProgress", appendedUpTo, totalSize: total });
@@ -1010,7 +1010,7 @@ export function createVideoSession(
         const neededRanges = collectSampleRanges(plan);
         let allCached = true;
         for (const r of neededRanges) {
-          if (!(await session.hasRange(r.start, r.end))) { allCached = false; break; }
+          if (!(await session.hasRange(r.fromBytes, r.toBytes))) { allCached = false; break; }
         }
         if (!allCached) continue;
 
@@ -1071,24 +1071,24 @@ export function createVideoSession(
   }
 
   /** Collect byte ranges needed for all samples in a fragment plan. */
-  function collectSampleRanges(plan: FragmentPlan): Array<{ start: number; end: number }> {
-    const ranges: Array<{ start: number; end: number }> = [];
+  function collectSampleRanges(plan: FragmentPlan): Array<{ fromBytes: number; toBytes: number }> {
+    const ranges: Array<{ fromBytes: number; toBytes: number }> = [];
     for (let i = plan.videoStart; i < plan.videoEnd; i++) {
       const s = videoSamples[i];
-      ranges.push({ start: s.offset, end: s.offset + s.size });
+      ranges.push({ fromBytes: s.offset, toBytes: s.offset + s.size });
     }
     for (let i = plan.audioStart; i < plan.audioEnd; i++) {
       const s = audioSamples[i];
-      ranges.push({ start: s.offset, end: s.offset + s.size });
+      ranges.push({ fromBytes: s.offset, toBytes: s.offset + s.size });
     }
     // Merge contiguous / overlapping ranges for efficient cache checks
     if (ranges.length === 0) return ranges;
-    ranges.sort((a, b) => a.start - b.start);
-    const merged: Array<{ start: number; end: number }> = [ranges[0]];
+    ranges.sort((a, b) => a.fromBytes - b.fromBytes);
+    const merged: Array<{ fromBytes: number; toBytes: number }> = [ranges[0]];
     for (let i = 1; i < ranges.length; i++) {
       const prev = merged[merged.length - 1];
-      if (ranges[i].start <= prev.end) {
-        prev.end = Math.max(prev.end, ranges[i].end);
+      if (ranges[i].fromBytes <= prev.toBytes) {
+        prev.toBytes = Math.max(prev.toBytes, ranges[i].toBytes);
       } else {
         merged.push(ranges[i]);
       }
@@ -1255,9 +1255,9 @@ export function createVideoSession(
           const ranges = await session.getBufferedRanges();
           let fetchStart = playheadBytes;
           for (const r of ranges) {
-            if (r.end <= fetchStart) continue;
-            if (r.start > fetchStart) break; // fetchStart itself is missing
-            fetchStart = r.end; // covered this far — keep looking
+            if (r.toBytes <= fetchStart) continue;
+            if (r.fromBytes > fetchStart) break; // fetchStart itself is missing
+            fetchStart = r.toBytes; // covered this far — keep looking
           }
           if (fetchStart >= windowEnd) return;
 
@@ -1266,7 +1266,7 @@ export function createVideoSession(
           // the feeder is routinely short of something outside it — treating
           // that as urgent would bypass the gate on most ticks and put the
           // dribble straight back.
-          const feedUrgent = !!feedShortOf && feedShortOf.start <= windowEnd;
+          const feedUrgent = !!feedShortOf && feedShortOf.fromBytes <= windowEnd;
           if (!shouldRefillNow(windowEnd - fetchStart, windowBytes, windowEnd, total, feedUrgent)) {
             return;
           }
@@ -1284,15 +1284,15 @@ export function createVideoSession(
           // the actual holes. Resolving to the next gap keeps redirects
           // effective (they bias WHERE we look) while guaranteeing progress.
           const ranges = await session.getBufferedRanges();
-          const findGap = (from: number): { start: number; end: number } | null => {
+          const findGap = (from: number): { fromBytes: number; toBytes: number } | null => {
             let pos = from;
             for (const r of ranges) {
-              if (r.end <= pos) continue;
-              if (r.start > pos) return { start: pos, end: r.start };
-              pos = r.end;
+              if (r.toBytes <= pos) continue;
+              if (r.fromBytes > pos) return { fromBytes: pos, toBytes: r.fromBytes };
+              pos = r.toBytes;
               if (pos >= total) return null;
             }
-            return pos < total ? { start: pos, end: total } : null;
+            return pos < total ? { fromBytes: pos, toBytes: total } : null;
           };
           const gap = findGap(Math.min(Math.max(cachePosition, 0), total)) ?? findGap(0);
           if (!gap) {
@@ -1300,8 +1300,8 @@ export function createVideoSession(
             isCaching = false;
             return;
           }
-          const end = Math.min(gap.start + chunkSize, gap.end);
-          await session.requestRange(gap.start, end);
+          const end = Math.min(gap.fromBytes + chunkSize, gap.toBytes);
+          await session.requestRange(gap.fromBytes, end);
           cachePosition = end;
         }
 
@@ -1377,7 +1377,7 @@ export function createVideoSession(
     if (total <= 0) return;
     const ranges = await session.getBufferedRanges();
     const percent = await session.getBufferedPercent();
-    const cachedBytes = ranges.reduce((s, r) => s + (r.end - r.start), 0);
+    const cachedBytes = ranges.reduce((s, r) => s + (r.toBytes - r.fromBytes), 0);
 
     lastCacheProgressEmitMs = Date.now();
     emit({
@@ -1651,30 +1651,30 @@ export function createVideoSession(
       if (len === 0) return 0;
 
       // Find the range containing timeSec (or a gap smaller than MAX_BUFFER_HOLE)
-      let rangeEnd = 0;
+      let toBytes = 0;
       let found = false;
       for (let i = 0; i < len; i++) {
         const start = sb.buffered.start(i);
         const end = sb.buffered.end(i);
         if (!found) {
           if (timeSec >= start && timeSec < end) {
-            rangeEnd = end;
+            toBytes = end;
             found = true;
           } else if (timeSec < start && (start - timeSec) <= MAX_BUFFER_HOLE) {
             // timeSec is in a small gap just before this range — merge
-            rangeEnd = end;
+            toBytes = end;
             found = true;
           }
         } else {
           // Extend through contiguous ranges (merging small gaps)
-          if ((start - rangeEnd) <= MAX_BUFFER_HOLE) {
-            rangeEnd = end;
+          if ((start - toBytes) <= MAX_BUFFER_HOLE) {
+            toBytes = end;
           } else {
             break;
           }
         }
       }
-      return found ? rangeEnd - timeSec : 0;
+      return found ? toBytes - timeSec : 0;
     } catch { return 0; }
   }
 
@@ -1732,7 +1732,7 @@ export function createVideoSession(
     const neededRanges = collectSampleRanges(plan);
 
     for (const r of neededRanges) {
-      if (!(await session.hasRange(r.start, r.end))) return false;
+      if (!(await session.hasRange(r.fromBytes, r.toBytes))) return false;
     }
 
     const trackFragments = await buildTrackFragments(plan);
@@ -1894,9 +1894,9 @@ export function createVideoSession(
         // Fetch any uncached byte ranges
         for (const r of ranges) {
           if (destroyed) break;
-          if (!(await session.hasRange(r.start, r.end))) {
+          if (!(await session.hasRange(r.fromBytes, r.toBytes))) {
             try {
-              await session.requestRange(r.start, r.end);
+              await session.requestRange(r.fromBytes, r.toBytes);
             } catch (err) {
               log.warn("video.member_failed", {
                 memberId: `fragment:${fi}`,
@@ -1921,7 +1921,7 @@ export function createVideoSession(
       if (fmp4Configured && targetFragment < fragmentPlans.length) {
         const ranges = collectSampleRanges(fragmentPlans[targetFragment]);
         if (ranges.length > 0) {
-          cachePosition = ranges[0].start;
+          cachePosition = ranges[0].fromBytes;
         }
       }
 

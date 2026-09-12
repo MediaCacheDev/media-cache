@@ -145,8 +145,8 @@ TEST_F(CompositeCapiTest, GetRangeCacheOnlyServesWindow) {
     o.priority = 1;        // Normal
     o.include_query_string = -1;
     o.ttl = MC_TTL_UNSET;
-    o.range_start = 100;
-    o.range_end = 200;     // exclusive → 100 bytes
+    o.from_bytes = 100;
+    o.to_bytes = 200;     // exclusive → 100 bytes
 
     mc_get_result_t r = mc_get(cache_, url, &o);
     ASSERT_NE(r.uri, nullptr);
@@ -170,8 +170,8 @@ TEST_F(CompositeCapiTest, GetRangeCacheOnlyMissReturnsNoUri) {
     o.priority = 1;
     o.include_query_string = -1;
     o.ttl = MC_TTL_UNSET;
-    o.range_start = 0;
-    o.range_end = 64;
+    o.from_bytes = 0;
+    o.to_bytes = 64;
 
     mc_get_result_t r = mc_get(cache_, "https://x/missing.mp4", &o);
     EXPECT_TRUE(r.uri == nullptr || r.uri[0] == '\0');

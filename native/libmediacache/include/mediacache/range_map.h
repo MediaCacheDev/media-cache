@@ -6,17 +6,17 @@
 namespace mediacache {
 
 struct ByteRange {
-    int64_t start;
-    int64_t end;  // exclusive
+    int64_t fromBytes;
+    int64_t toBytes;  // exclusive
 };
 
 class RangeMap {
 public:
-    void add(int64_t start, int64_t end);
-    void remove(int64_t start, int64_t end);
-    bool contains(int64_t start, int64_t end) const;
-    bool overlaps(int64_t start, int64_t end) const;
-    std::vector<ByteRange> getMissing(int64_t start, int64_t end) const;
+    void add(int64_t fromBytes, int64_t toBytes);
+    void remove(int64_t fromBytes, int64_t toBytes);
+    bool contains(int64_t fromBytes, int64_t toBytes) const;
+    bool overlaps(int64_t fromBytes, int64_t toBytes) const;
+    std::vector<ByteRange> getMissing(int64_t fromBytes, int64_t toBytes) const;
     std::vector<ByteRange> getAll() const;
     int64_t getTotalBytes() const;
     double getPercent(int64_t totalSize) const;

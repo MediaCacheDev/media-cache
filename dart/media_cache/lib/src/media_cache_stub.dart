@@ -93,8 +93,8 @@ class MediaCache {
   Future<SyncResult> sync({bool? removeOrphans}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> enqueueDownload(String key, String url,
-          {int rangeStart = -1,
-          int rangeEnd = -1,
+          {int fromBytes = -1,
+          int toBytes = -1,
           DownloadPriority priority = DownloadPriority.normal}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> cancelDownload(String key) async =>
@@ -118,7 +118,7 @@ class MediaCache {
       throw UnsupportedError(_kUnsupported);
   Future<void> prefetchUrls(List<String> urls, {GetOptions? options}) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<Uint8List> readBlocking(String key, int start, int end) async =>
+  Future<Uint8List> readBlocking(String key, int fromBytes, int toBytes) async =>
       throw UnsupportedError(_kUnsupported);
   Future<int> getTotalSize(String key) async =>
       throw UnsupportedError(_kUnsupported);
@@ -178,8 +178,8 @@ class CompositeEntry {
       throw UnsupportedError(_kUnsupported);
   Future<void> evictChunk(int offset, int length) async =>
       throw UnsupportedError(_kUnsupported);
-  static String byteRangeMemberId(String url, int start, int end) =>
-      '$url#$start-$end';
+  static String byteRangeMemberId(String url, int fromBytes, int toBytes) =>
+      '$url#$fromBytes-$toBytes';
 }
 
 class VideoMemberStore {
@@ -201,8 +201,8 @@ class VideoMemberStore {
   Future<void> invalidateSignedUrl(String url) async =>
       throw UnsupportedError(_kUnsupported);
   Future<WarmSectionResult> warmSection(String manifestUrl,
-          {double? fromSec,
-          double? toSec,
+          {double? fromSeconds,
+          double? toSeconds,
           String bitrate = 'highest'}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> close() async => throw UnsupportedError(_kUnsupported);
@@ -212,9 +212,9 @@ class StreamingSession {
   final String key;
   StreamingSession._(this.key);
 
-  Future<void> requestRange(int start, int end) async =>
+  Future<void> requestRange(int fromBytes, int toBytes) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<Uint8List> read(int start, int end) async =>
+  Future<Uint8List> read(int fromBytes, int toBytes) async =>
       throw UnsupportedError(_kUnsupported);
   Future<void> playerIdle() async => throw UnsupportedError(_kUnsupported);
   Future<List<ByteRange>> bufferedRanges() async =>

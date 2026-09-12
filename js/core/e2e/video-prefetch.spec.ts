@@ -74,7 +74,7 @@ async function resetLog(page: Page): Promise<void> {
 async function mediaHits(
   page: Page,
   fixture: string,
-): Promise<Array<{ url: string; start: number | null; end: number | null }>> {
+): Promise<Array<{ url: string; fromBytes: number | null; toBytes: number | null }>> {
   const log = await page.evaluate(
     (ns) => fetch(`/__test-request-log?ns=${ns}`).then((r) => r.json()),
     NS,
@@ -85,8 +85,8 @@ async function mediaHits(
       const m = /bytes=(\d+)-(\d*)/.exec(e.headers["range"] ?? "");
       return {
         url: e.url,
-        start: m ? parseInt(m[1], 10) : null,
-        end: m && m[2] !== "" ? parseInt(m[2], 10) : null,
+        fromBytes: m ? parseInt(m[1], 10) : null,
+        toBytes: m && m[2] !== "" ? parseInt(m[2], 10) : null,
       };
     });
 }
@@ -144,13 +144,13 @@ async function warmDetached(
 /** Buffered ranges + cached-byte sum from the live handle. */
 async function buffered(
   page: Page,
-): Promise<{ ranges: Array<{ start: number; end: number }>; cachedBytes: number }> {
+): Promise<{ ranges: Array<{ fromBytes: number; toBytes: number }>; cachedBytes: number }> {
   return page.evaluate(async () => {
     const ranges = await (window as any).__vp.handle.getBufferedRanges();
     return {
       ranges,
       cachedBytes: ranges.reduce(
-        (a: number, r: { start: number; end: number }) => a + (r.end - r.start),
+        (a: number, r: { fromBytes: number; toBytes: number }) => a + (r.toBytes - r.fromBytes),
         0,
       ),
     };
@@ -253,8 +253,8 @@ test.describe("V5 prefetch — detached warm", () => {
     });
 
     const { ranges, cachedBytes } = await buffered(page);
-    expect(ranges[0].start).toBe(0);
-    expect(ranges[0].end).toBeGreaterThanOrEqual(TARGET);
+    expect(ranges[0].fromBytes).toBe(0);
+    expect(ranges[0].toBytes).toBeGreaterThanOrEqual(TARGET);
     // One head range — the probe (32 KB @ 0) is a subset of the prefetch.
     // Allow one fetch-chunk of overshoot.
     expect(cachedBytes).toBeLessThanOrEqual(TARGET + CHUNK);
@@ -263,7 +263,7 @@ test.describe("V5 prefetch — detached warm", () => {
     const hits = await mediaHits(page, LONG);
     expect(hits.length).toBeGreaterThan(0);
     for (const h of hits) {
-      expect(h.start ?? 0).toBeLessThanOrEqual(TARGET);
+      expect(h.fromBytes ?? 0).toBeLessThanOrEqual(TARGET);
     }
     await assertRequestsSettled(page, LONG);
   });
@@ -285,8 +285,8 @@ test.describe("V5 prefetch — detached warm", () => {
     expect(expected).toBeLessThan(AVG_BPS() * 15); // far less than 15 s worth
 
     const { ranges } = await buffered(page);
-    expect(ranges[0].start).toBe(0);
-    const end = ranges[ranges.length - 1].end;
+    expect(ranges[0].fromBytes).toBe(0);
+    const end = ranges[ranges.length - 1].toBytes;
     // computeSeekRange fetches to the keyframe AFTER the window plus a fixed
     // 1 MB pad (keyframes are 1 s apart in the fixture), so the upper bound is
     // offset(5 s) + ~2 keyframe intervals + 1 MB + a fetch chunk. It must
@@ -310,8 +310,8 @@ test.describe("V5 prefetch — detached warm", () => {
     });
 
     const { ranges, cachedBytes } = await buffered(page);
-    expect(ranges[0].start).toBe(0);
-    expect(ranges[0].end).toBeGreaterThanOrEqual(TARGET);
+    expect(ranges[0].fromBytes).toBe(0);
+    expect(ranges[0].toBytes).toBeGreaterThanOrEqual(TARGET);
     expect(cachedBytes).toBeLessThanOrEqual(TARGET + CHUNK);
     await assertRequestsSettled(page, LONG);
   });
@@ -343,8 +343,8 @@ test.describe("V5 prefetch — detached warm", () => {
     await resetLog(page);
     await warmDetached(page, LONG, { dir });
     const { ranges } = await buffered(page);
-    expect(ranges[0].start).toBe(0);
-    expect(ranges[0].end).toBeGreaterThanOrEqual(TARGET);
+    expect(ranges[0].fromBytes).toBe(0);
+    expect(ranges[0].toBytes).toBeGreaterThanOrEqual(TARGET);
     expect(await mediaHits(page, LONG)).toEqual([]);
   });
 
@@ -372,8 +372,8 @@ test.describe("V5 prefetch — detached warm", () => {
     const hits = await mediaHits(page, LONG);
     for (const h of hits) {
       expect(
-        h.start ?? 0,
-        `re-fetched warmed bytes: ${h.url} range start ${h.start}`,
+        h.fromBytes ?? 0,
+        `re-fetched warmed bytes: ${h.url} range start ${h.fromBytes}`,
       ).toBeGreaterThanOrEqual(TARGET - CHUNK);
     }
   });
@@ -396,9 +396,9 @@ test.describe("V5 fetch-ahead — playback windows", () => {
 
     // Buffered-end tracks the playhead while playing.
     await waitForPlayback(page, 1.5);
-    const early = (await buffered(page)).ranges.at(-1)!.end;
+    const early = (await buffered(page)).ranges.at(-1)!.toBytes;
     await waitForPlayback(page, 4);
-    const later = (await buffered(page)).ranges.at(-1)!.end;
+    const later = (await buffered(page)).ranges.at(-1)!.toBytes;
     expect(later).toBeGreaterThan(early);
 
     // Pause and let the window fill to its bound.
@@ -409,7 +409,7 @@ test.describe("V5 fetch-ahead — playback windows", () => {
       () => ((window as any).__vp.video as HTMLVideoElement).currentTime,
     );
     const windowByte = await byteOffsetForTime(page, pausedAt + WINDOW_SEC);
-    const end = (await buffered(page)).ranges.at(-1)!.end;
+    const end = (await buffered(page)).ranges.at(-1)!.toBytes;
 
     // Window filled at least to the playhead, bounded by playhead + window
     // (+ one keyframe interval + fetch chunks of slack), and nowhere near EOF.
@@ -419,7 +419,7 @@ test.describe("V5 fetch-ahead — playback windows", () => {
 
     // The request log agrees: nothing was ever fetched beyond the bound.
     const hits = await mediaHits(page, LONG);
-    const maxStart = Math.max(...hits.map((h) => h.start ?? 0));
+    const maxStart = Math.max(...hits.map((h) => h.fromBytes ?? 0));
     expect(maxStart).toBeLessThanOrEqual(windowByte + AVG_BPS() * 1.5 + 2 * CHUNK);
   });
 
@@ -438,7 +438,7 @@ test.describe("V5 fetch-ahead — playback windows", () => {
     await waitForPlayback(page, 2);
     await page.evaluate(() => (window as any).__vp.handle.pause());
     await waitForIdle(page, LONG);
-    const progEnd = (await buffered(page)).ranges.at(-1)!.end;
+    const progEnd = (await buffered(page)).ranges.at(-1)!.toBytes;
     expect(progEnd).toBeLessThan(LONG_BYTES() * 0.6);
     await page.evaluate(() => {
       const w = window as any;
@@ -484,7 +484,7 @@ test.describe("V5 fetch-ahead — playback windows", () => {
           }
           return true;
         },
-        { start, end: start + SAMPLE, fixture: LONG },
+        { start, toBytes: start + SAMPLE, fixture: LONG },
       );
       expect(identical).toBe(true);
     }
@@ -495,7 +495,7 @@ test.describe("V5 fetch-ahead — playback windows", () => {
 // V5.7 — seconds-window warm on HLS fetches only the covering segments
 // ===========================================================================
 test.describe("V5 prefetch — HLS segment window", () => {
-  test("V5.7 { fromSec: 0, toSec: 4 } warms manifest + covering segments only", async ({ page }) => {
+  test("V5.7 { fromSeconds: 0, toSeconds: 4 } warms manifest + covering segments only", async ({ page }) => {
     await setupPage(page);
     await resetLog(page);
 
@@ -503,7 +503,7 @@ test.describe("V5 prefetch — HLS segment window", () => {
       const w = window as any;
       const cache = w.createMediaCache({ name: `vpf-hls-${Date.now()}` });
       await cache.get(`${location.origin}/cdn/media/hls/master.m3u8`, {
-        range: { fromSec: 0, toSec: 4 },
+        range: { fromSeconds: 0, toSeconds: 4 },
       });
     });
 

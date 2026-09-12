@@ -344,9 +344,9 @@ describe("child logs", () => {
     const log = createLog({ sink, level: "debug", defaults: { cacheId: "c1" } });
     const session = log.child({ sessionId: "s1" });
 
-    session.debug("video.window_extended", { rangeStart: 0 });
+    session.debug("video.window_extended", { fromBytes: 0 });
 
-    expect(sink.first("video.window_extended")?.context).toEqual({ cacheId: "c1", sessionId: "s1", rangeStart: 0 });
+    expect(sink.first("video.window_extended")?.context).toEqual({ cacheId: "c1", sessionId: "s1", fromBytes: 0 });
   });
 
   it("lets call-site context win over bound defaults", () => {

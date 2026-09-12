@@ -169,17 +169,17 @@ mounted component (`cache.stream()` without `attach()`).
 ### `<CacheBufferBar>` — rendering the cached-range bar
 
 `<CacheBufferBar>` is **purely presentational**: it takes a `timeline`
-(`TimeRange[]`), a `durationMs`, and an optional `currentTimeMs`, and renders a
-YouTube-style bar. It **subscribes to nothing** — you build the `timeline`
-yourself from the stream's cached byte ranges.
+(`TimelineRange[]`), a `durationSeconds` and an optional `currentTimeSeconds`,
+and renders a YouTube-style bar. It **subscribes to nothing** — you build the
+`timeline` yourself from the stream's cached byte ranges.
 
 Buffered ranges are **not** reactive hook state. You get them either by polling
 `handle.getBufferedRanges()` or — more commonly — via the opt-in
 `onCacheProgress` callback (alias: `onProgress`), which carries the raw byte
 `ranges` and `totalSize`. Map those to timeline positions with
 `mapBytesToTimeline()` from `media-cache/video` (keyframe-accurate when the MP4
-`moov` is parsed, linear fallback otherwise — `durationMs` comes from the
-`<video>` element):
+`moov` is parsed, linear fallback otherwise — the duration comes straight off
+the `<video>` element, which already reports seconds):
 
 > **Naming:** on web, `onCacheProgress`/`onProgress` both mean **cache**
 > progress (byte ranges). On React Native and Capacitor the component
@@ -187,21 +187,21 @@ Buffered ranges are **not** reactive hook state. You get them either by polling
 > cache progress. `onCacheProgress` always means cache, everywhere.
 
 ```tsx
-import { useVideoStream, CacheBufferBar, type TimeRange } from "media-cache/react";
+import { useVideoStream, CacheBufferBar, type TimelineRange } from "media-cache/react";
 import { mapBytesToTimeline } from "media-cache/video";
 
 function Player({ url }: { url: string }) {
   const videoEl = useRef<HTMLVideoElement | null>(null);
-  const [timeline, setTimeline] = useState<TimeRange[]>([]);
-  const [durationMs, setDurationMs] = useState(0);
-  const [currentMs, setCurrentMs] = useState(0);
+  const [timeline, setTimeline] = useState<TimelineRange[]>([]);
+  const [durationSeconds, setDurationSeconds] = useState(0);
+  const [currentSeconds, setCurrentSeconds] = useState(0);
 
   const stream = useVideoStream(url, {
     mimeType: 'video/mp4; codecs="avc1.42E01E"',
     // Opt-in: this is the ONLY way to receive cached byte ranges. Without
     // onCacheProgress (or its onProgress alias), nothing is computed or emitted.
     onCacheProgress: (e) => {
-      const dur = (videoEl.current?.duration ?? 0) * 1000;
+      const dur = videoEl.current?.duration ?? 0;
       if (dur > 0 && e.totalSize > 0) {
         setTimeline(mapBytesToTimeline(e.ranges, e.totalSize, dur));
       }
@@ -213,10 +213,14 @@ function Player({ url }: { url: string }) {
       <video
         ref={(el) => { videoEl.current = el; stream.videoRef(el); }}
         controls
-        onLoadedMetadata={(ev) => setDurationMs(ev.currentTarget.duration * 1000)}
-        onTimeUpdate={(ev) => setCurrentMs(ev.currentTarget.currentTime * 1000)}
+        onLoadedMetadata={(ev) => setDurationSeconds(ev.currentTarget.duration)}
+        onTimeUpdate={(ev) => setCurrentSeconds(ev.currentTarget.currentTime)}
       />
-      <CacheBufferBar timeline={timeline} durationMs={durationMs} currentTimeMs={currentMs} />
+      <CacheBufferBar
+        timeline={timeline}
+        durationSeconds={durationSeconds}
+        currentTimeSeconds={currentSeconds}
+      />
     </>
   );
 }
@@ -261,27 +265,27 @@ callback (alias: `onProgress`), `mapBytesToTimeline()` them, and pass to
 <script setup lang="ts">
 import * as vue from "vue";
 import { ref } from "vue";
-import { useMediaCache, useVideoStream, CacheBufferBar, type TimeRange } from "media-cache/vue";
+import { useMediaCache, useVideoStream, CacheBufferBar, type TimelineRange } from "media-cache/vue";
 import { mapBytesToTimeline } from "media-cache/video";
 
 const props = defineProps<{ url: string }>();
 const videoEl = ref<HTMLVideoElement>();
-const timeline = ref<TimeRange[]>([]);
-const durationMs = ref(0);
+const timeline = ref<TimelineRange[]>([]);
+const durationSeconds = ref(0);
 
 // The bare composables stay vue-free, so pass the runtime as the 4th arg.
 const stream = useVideoStream(useMediaCache(), props.url, {
   mimeType: 'video/mp4; codecs="avc1.42E01E"',
   onCacheProgress: (e) => {
-    const dur = (videoEl.value?.duration ?? 0) * 1000;
+    const dur = videoEl.value?.duration ?? 0;
     if (dur > 0 && e.totalSize > 0) timeline.value = mapBytesToTimeline(e.ranges, e.totalSize, dur);
   },
 }, vue);
 </script>
 
 <template>
-  <video ref="videoEl" controls @loadedmetadata="durationMs = ($event.target as HTMLVideoElement).duration * 1000" />
-  <CacheBufferBar :timeline="timeline" :durationMs="durationMs" />
+  <video ref="videoEl" controls @loadedmetadata="durationSeconds = ($event.target as HTMLVideoElement).duration" />
+  <CacheBufferBar :timeline="timeline" :duration-seconds="durationSeconds" />
 </template>
 ```
 
@@ -308,13 +312,13 @@ import {
   StreamingVideo,
   CacheBufferBar,
   mapBytesToTimeline,
-  type TimeRange,
+  type TimelineRange,
 } from "media-cache-react-native";
 
 function Player({ url }: { url: string }) {
-  const [timeline, setTimeline] = useState<TimeRange[]>([]);
-  const [durationMs, setDurationMs] = useState(0);
-  const [currentMs, setCurrentMs] = useState(0);
+  const [timeline, setTimeline] = useState<TimelineRange[]>([]);
+  const [durationSeconds, setDurationSeconds] = useState(0);
+  const [currentSeconds, setCurrentSeconds] = useState(0);
 
   return (
     <View>
@@ -322,17 +326,21 @@ function Player({ url }: { url: string }) {
         source={{ key: "clip", url }}
         style={{ width: "100%", aspectRatio: 16 / 9 }}
         controls
-        onLoad={(d) => setDurationMs(d.duration * 1000)}
+        onLoad={(d) => setDurationSeconds(d.duration)}
         // Playback position (playhead).
-        onProgress={(p) => setCurrentMs(p.currentTime * 1000)}
+        onProgress={(p) => setCurrentSeconds(p.currentTime)}
         // Cache progress (byte ranges) — only emitted when this prop is set.
         onCacheProgress={(e) => {
-          if (e.totalSize > 0 && durationMs > 0) {
-            setTimeline(mapBytesToTimeline(e.ranges, e.totalSize, durationMs));
+          if (e.totalSize > 0 && durationSeconds > 0) {
+            setTimeline(mapBytesToTimeline(e.ranges, e.totalSize, durationSeconds));
           }
         }}
       />
-      <CacheBufferBar timeline={timeline} durationMs={durationMs} currentTimeMs={currentMs} />
+      <CacheBufferBar
+        timeline={timeline}
+        durationSeconds={durationSeconds}
+        currentTimeSeconds={currentSeconds}
+      />
     </View>
   );
 }
@@ -342,7 +350,7 @@ function Player({ url }: { url: string }) {
 > (`{ currentTime, playableDuration }`, matching the `react-native-video`
 > convention); **`onCacheProgress`** = cache byte ranges. `<CachedVideo>`
 > (download-then-play tier) also fires `onCacheProgress`, but its `ranges` is a
-> single contiguous `[{ start: 0, end: cachedBytes }]` that grows to `totalSize`.
+> single contiguous `[{ fromBytes: 0, toBytes: cachedBytes }]` that grows to `totalSize`.
 > You can still poll `ref.getBufferedRanges()` / `ref.totalSize` if you prefer a
 > pull model.
 
@@ -575,7 +583,7 @@ const authed = await cache.createStreamingSession("video-key", videoUrl, {
 });
 
 // Query buffer state (all async — never blocks the JS thread)
-const ranges = await cache.getBufferedRanges("video-key"); // [{start, end}, ...]
+const ranges = await cache.getBufferedRanges("video-key"); // [{fromBytes, toBytes}, ...]
 const total = await cache.getTotalSize("video-key");        // bytes or -1
 
 // Control downloads
@@ -601,7 +609,7 @@ const handle = await cache.stream("video-key", videoUrl, {
   strategy: "stale-while-revalidate",
 });
 
-await handle.getBufferedRanges();  // [{start, end}, ...]
+await handle.getBufferedRanges();  // [{fromBytes, toBytes}, ...]
 await handle.getTotalSize();       // bytes or -1
 handle.requestRange(0, 5_000_000); // extend the warm
 handle.cancel();                   // player has enough → cancel active downloads

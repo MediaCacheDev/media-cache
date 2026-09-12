@@ -97,7 +97,7 @@ describe("streaming session logging", () => {
     expect(logger.records[0]).toMatchObject({
       level: "warn",
       event: "video.gap_served",
-      context: { cacheKey: "k", count: 1, rangeStart: 0, rangeLength: 100 },
+      context: { cacheKey: "k", count: 1, fromBytes: 0, rangeLength: 100 },
     });
   });
 

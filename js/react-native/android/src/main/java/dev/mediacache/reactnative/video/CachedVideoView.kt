@@ -393,8 +393,8 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                     val rangesArray = Arguments.createArray()
                     for (r in p.ranges) {
                         rangesArray.pushMap(Arguments.createMap().apply {
-                            putDouble("start", r.start.toDouble())
-                            putDouble("end", r.end.toDouble())
+                            putDouble("fromBytes", r.fromBytes.toDouble())
+                            putDouble("toBytes", r.toBytes.toDouble())
                         })
                     }
                     emitEvent("onCacheProgress", Arguments.createMap().apply {

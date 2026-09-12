@@ -110,15 +110,15 @@ protected:
 
     GetOptions rangeOpts(int64_t start, int64_t end) {
         GetOptions o;
-        o.rangeStart = start;
-        o.rangeEnd = end;
+        o.fromBytes = start;
+        o.toBytes = end;
         return o;
     }
 
-    GetOptions secondsOpts(double fromSec, double toSec) {
+    GetOptions secondsOpts(double fromSeconds, double toSeconds) {
         GetOptions o;
-        o.rangeFromSec = fromSec;
-        o.rangeToSec = toSec;
+        o.fromSeconds = fromSeconds;
+        o.toSeconds = toSeconds;
         return o;
     }
 

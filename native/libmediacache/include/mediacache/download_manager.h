@@ -27,8 +27,8 @@ enum class DownloadPriority { High = 0, Normal = 1, Low = 2, Background = 3 };
 struct DownloadRequest {
     std::string key;
     std::string url;
-    int64_t rangeStart = -1;
-    int64_t rangeEnd = -1;
+    int64_t fromBytes = -1;
+    int64_t toBytes = -1;
     DownloadPriority priority = DownloadPriority::Normal;
     std::unordered_map<std::string, std::string> headers;
     /** Optional per-request retry policy override. When set, fully replaces
@@ -171,7 +171,7 @@ public:
     std::vector<std::string> inFlightKeys() const;
 
     void downloadMissing(const std::string& key, const std::string& url,
-                         int64_t start, int64_t end,
+                         int64_t fromBytes, int64_t toBytes,
                          DownloadPriority priority = DownloadPriority::Normal,
                          ProgressCallback onProgress = nullptr,
                          CompletionCallback onComplete = nullptr,
@@ -279,8 +279,8 @@ private:
     std::unordered_map<std::string, InFlightEntry> inFlight_;
 
     static std::string makeInFlightKey(const std::string& key,
-                                       int64_t rangeStart, int64_t rangeEnd) {
-        return key + "|" + std::to_string(rangeStart) + "|" + std::to_string(rangeEnd);
+                                       int64_t fromBytes, int64_t toBytes) {
+        return key + "|" + std::to_string(fromBytes) + "|" + std::to_string(toBytes);
     }
     std::vector<std::thread> workers_;
     std::atomic<bool> running_{false};

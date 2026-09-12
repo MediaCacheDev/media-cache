@@ -1414,7 +1414,7 @@ class GetOptions {
   /// Added in Bucket B5 (April 2026) to close the field-set parity gap.
   final DownloadPriority priority;
 
-  /// Optional **byte range** for a slice `get()` (half-open `[start, end)`).
+  /// Optional **byte range** for a slice `get()` (half-open `[fromBytes, toBytes)`).
   /// `null` (default) = whole-resource get. When set, the fetch is routed into
   /// the same cache entry's composite path natively: the slice is served from
   /// cached bytes, missing sub-ranges are gap-filled over a ranged HTTP request
@@ -1424,8 +1424,8 @@ class GetOptions {
   final ByteRange? range;
 
   /// Optional **seconds window** for a slice `get()` of a progressive
-  /// (single-file) MP4 (half-open `[fromSec, toSec)`), mirroring the
-  /// cross-platform `range: { fromSec, toSec }`. Honoured only when [range]
+  /// (single-file) MP4 (half-open `[fromSeconds, toSeconds)`), mirroring the
+  /// cross-platform `range: { fromSeconds, toSeconds }`. Honoured only when [range]
   /// (bytes) is `null`: native probes the head, parses the moov and converts the
   /// window to bytes proportionally before running the byte path. Unresolvable
   /// (non-MP4 / no reachable moov / cache-only miss) → soft miss (`null`). For
@@ -1847,24 +1847,24 @@ class CachedMediaState {
 }
 
 class ByteRange {
-  final int start;
-  final int end;
+  final int fromBytes;
+  final int toBytes;
 
-  const ByteRange({required this.start, required this.end});
+  const ByteRange({required this.fromBytes, required this.toBytes});
 
-  int get length => end - start;
+  int get length => toBytes - fromBytes;
 }
 
-/// Half-open **seconds** window `[fromSec, toSec)` for a slice `get()` of a
+/// Half-open **seconds** window `[fromSeconds, toSeconds)` for a slice `get()` of a
 /// progressive (single-file) MP4. Mirrors the cross-platform
-/// `range: { fromSec, toSec }`.
+/// `range: { fromSeconds, toSeconds }`.
 class SecondsRange {
-  final double fromSec;
-  final double toSec;
+  final double fromSeconds;
+  final double toSeconds;
 
-  const SecondsRange({required this.fromSec, required this.toSec});
+  const SecondsRange({required this.fromSeconds, required this.toSeconds});
 
-  double get duration => toSec - fromSec;
+  double get duration => toSeconds - fromSeconds;
 }
 
 // ── Composite / VideoMemberStore ────────────────────────────────────────
@@ -2030,17 +2030,17 @@ class WarmSectionResult {
 }
 
 /// Options for the canonical [MediaCache.warmVideoSection] (url-first) — the
-/// explicit `[fromSec, toSec)` adaptive (HLS/DASH) warm on the cache, with the
+/// explicit `[fromSeconds, toSeconds)` adaptive (HLS/DASH) warm on the cache, with the
 /// member store implicit (created/used/closed internally). Bundles the window +
 /// rendition knobs with the full [GetOptions] request set; omit the window to
 /// warm the whole video. To reuse a member store across sections/renditions,
 /// call [VideoMemberStore.warmSection] directly. Mirrors the JS core + SDKs.
 class WarmVideoSectionOptions {
-  /// Window start in seconds (snaps outward to a segment boundary). Omit ⇒ 0.
-  final double? fromSec;
+  /// `fromSeconds` of the window (snaps outward to a segment boundary). Omit ⇒ 0.
+  final double? fromSeconds;
 
-  /// Window end in seconds (snaps outward). Omit ⇒ end of video.
-  final double? toSec;
+  /// `toSeconds` of the window (snaps outward). Omit ⇒ end of video.
+  final double? toSeconds;
 
   /// Rendition selection: `'highest'` (default) / `'lowest'` / `'2500000'`.
   final String bitrate;
@@ -2052,8 +2052,8 @@ class WarmVideoSectionOptions {
   final GetOptions request;
 
   const WarmVideoSectionOptions({
-    this.fromSec,
-    this.toSec,
+    this.fromSeconds,
+    this.toSeconds,
     this.bitrate = 'highest',
     this.format,
     this.request = const GetOptions(),

@@ -154,8 +154,8 @@ describe("computeSeekRange", () => {
   it("computes range from keyframe to prefetch window", () => {
     const range = computeSeekRange(1500, 2000, keyframes, totalSize);
     expect(range).not.toBeNull();
-    expect(range!.start).toBe(100000); // nearest keyframe at 1000ms
-    expect(range!.end).toBeLessThanOrEqual(totalSize);
+    expect(range!.fromBytes).toBe(100000); // nearest keyframe at 1000ms
+    expect(range!.toBytes).toBeLessThanOrEqual(totalSize);
   });
 
   it("returns null for empty keyframes", () => {
@@ -164,6 +164,6 @@ describe("computeSeekRange", () => {
 
   it("start is keyframe-aligned", () => {
     const range = computeSeekRange(2500, 1000, keyframes, totalSize);
-    expect(range!.start).toBe(200000); // keyframe at 2000ms
+    expect(range!.fromBytes).toBe(200000); // keyframe at 2000ms
   });
 });

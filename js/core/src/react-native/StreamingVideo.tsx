@@ -19,7 +19,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import type { DownloadMode, CacheStrategy, StreamOptions, VideoShape } from '../types.js';
+import type { DownloadMode, CacheStrategy, StreamOptions, VideoShape, ByteRange } from '../types.js';
 import {
   applyWebPlaybackProps,
   type VideoPlaybackProps,
@@ -63,7 +63,8 @@ export interface StreamingVideoSource {
 
 export interface StreamingVideoHandle {
   seekTo(seconds: number): void;
-  getBufferedRanges(): Promise<Array<{ start: number; end: number }>>;
+  /** Cached **byte** ranges, forwarded from the streaming handle. */
+  getBufferedRanges(): Promise<ByteRange[]>;
   readonly totalSize: number;
 }
 

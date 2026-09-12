@@ -269,7 +269,7 @@ type VideoEvents = {
   duration: number;
   maxTime: number;
   ended: boolean;
-  ranges: Array<{ start: number; end: number }>;
+  ranges: Array<{ fromBytes: number; toBytes: number }>;
   totalSize: number;
   cachedBytes: number;
   // Cache-progress push invariants (V7.7 dual-core parity). These summarise the
@@ -474,7 +474,7 @@ type PrefetchCache = {
   ) => Promise<void>;
   getBufferedRanges?: (
     key: string,
-  ) => Promise<Array<{ start: number; end: number }>>;
+  ) => Promise<Array<{ fromBytes: number; toBytes: number }>>;
   getEntry?: (
     key: string,
   ) => Promise<{ cachedBytes?: number; complete?: boolean } | null>;
@@ -4074,7 +4074,7 @@ export function TestRunnerScreen() {
         const WINDOW = 64 * 1024;
         const mc = await createTestCache({ name: `range_get_${Date.now()}` });
         try {
-          const r = await mc.get(url, { range: { start: 0, end: WINDOW } });
+          const r = await mc.get(url, { range: { fromBytes: 0, toBytes: WINDOW } });
           // A ranged get persists the window under the same key; `readRange`
           // is how the backend contract says to read it back.
           const buf = await mc.readRange?.(url, 0, WINDOW);
@@ -4102,7 +4102,7 @@ export function TestRunnerScreen() {
         const mc = await createTestCache({ name: `range_off_${Date.now()}` });
         try {
           const r = await mc.get(url, {
-            range: { start: START, end: START + WINDOW },
+            range: { fromBytes: START, toBytes: START + WINDOW },
           });
           const buf = await mc.readRange?.(url, START, START + WINDOW);
           // Only the window is cached, so the entry holds the window rather
@@ -4114,7 +4114,7 @@ export function TestRunnerScreen() {
               buf?.byteLength === WINDOW &&
               r.sizeBytes === WINDOW &&
               ranges.length === 1 &&
-              ranges[0].start === START,
+              ranges[0].fromBytes === START,
             data: { byteLength: buf?.byteLength ?? 0, sizeBytes: r.sizeBytes, ranges },
           };
         } finally {
@@ -5388,7 +5388,7 @@ export function TestRunnerScreen() {
               duration: events.duration,
               maxTime: events.maxTime,
               rangeCount: events.ranges.length,
-              firstStart: events.ranges[0]?.start ?? -1,
+              firstStart: events.ranges[0]?.fromBytes ?? -1,
               totalSize: events.totalSize,
             },
           };
@@ -5427,7 +5427,7 @@ export function TestRunnerScreen() {
               events.ranges.length > 0,
             30000,
           );
-          const firstStart = events.ranges[0]?.start ?? -1;
+          const firstStart = events.ranges[0]?.fromBytes ?? -1;
           // Normalised, core-agnostic verdict. `ok` gates only on invariants
           // that MUST hold identically on both cores; raw counts/sizes are in
           // `data` for diffing but not asserted for equality (coalescing cadence
@@ -5672,8 +5672,8 @@ export function TestRunnerScreen() {
               eventsB.ranges.length > 0,
             45000,
           );
-          const firstStartA = eventsA.ranges[0]?.start ?? -1;
-          const firstStartB = eventsB.ranges[0]?.start ?? -1;
+          const firstStartA = eventsA.ranges[0]?.fromBytes ?? -1;
+          const firstStartB = eventsB.ranges[0]?.fromBytes ?? -1;
           // Cross-talk guards: each key sees only its own asset's size + bytes.
           // (bytesA !== bytesB, so a crossed subscription fails the totalSize check.)
           const noCrossTalk =
@@ -5812,7 +5812,7 @@ export function TestRunnerScreen() {
         // asserted where the capability exists. Absent it, the byte bound is
         // the whole verdict.
         const ranges = (await backend.getBufferedRanges?.(key)) ?? null;
-        const rangesOk = ranges === null || ranges[0]?.start === 0;
+        const rangesOk = ranges === null || ranges[0]?.fromBytes === 0;
         const ok =
           rangesOk &&
           cached >= TARGET &&
@@ -5824,7 +5824,7 @@ export function TestRunnerScreen() {
           data: {
             cached,
             target: TARGET,
-            firstStart: ranges?.[0]?.start ?? -1,
+            firstStart: ranges?.[0]?.fromBytes ?? -1,
             rangeCount: ranges?.length ?? null,
             fileBytes,
             settled,
@@ -5861,7 +5861,7 @@ export function TestRunnerScreen() {
         const cached = await waitCachedBytes(backend, key, minExpected);
         const settled = await assertRequestsSettled(mediaPath(id));
         const ranges = (await backend.getBufferedRanges?.(key)) ?? null;
-        const rangesOk = ranges === null || ranges[0]?.start === 0;
+        const rangesOk = ranges === null || ranges[0]?.fromBytes === 0;
         const ok =
           rangesOk &&
           cached >= minExpected &&
@@ -5872,7 +5872,7 @@ export function TestRunnerScreen() {
           data: {
             cached,
             minExpected,
-            firstStart: ranges?.[0]?.start ?? -1,
+            firstStart: ranges?.[0]?.fromBytes ?? -1,
             fileBytes,
             settled,
           },
@@ -5913,7 +5913,7 @@ export function TestRunnerScreen() {
           const ranges = (await cache.getBufferedRanges?.(key)) ?? [];
           const settled = await assertRequestsSettled(mediaPath(id));
           const ok =
-            ranges[0]?.start === 0 &&
+            ranges[0]?.fromBytes === 0 &&
             cached >= TARGET &&
             cached < TARGET + 2 * 1024 * 1024 &&
             cached < fileBytes &&
@@ -5923,7 +5923,7 @@ export function TestRunnerScreen() {
             data: {
               cached,
               target: TARGET,
-              firstStart: ranges[0]?.start ?? -1,
+              firstStart: ranges[0]?.fromBytes ?? -1,
               fileBytes,
               settled,
             },
@@ -6071,14 +6071,14 @@ export function TestRunnerScreen() {
               events.percentInRange &&
               events.totalSize === 0 &&
               events.ranges.length > 0 &&
-              events.ranges[0].start === 0,
+              events.ranges[0].fromBytes === 0,
             data: {
               progressCount: events.progressCount,
               cachedBytes: events.cachedBytes,
               totalSize: events.totalSize,
               monotonic: events.progressMonotonic,
               rangeCount: events.ranges.length,
-              firstStart: events.ranges[0]?.start ?? -1,
+              firstStart: events.ranges[0]?.fromBytes ?? -1,
             },
           };
         });

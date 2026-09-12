@@ -50,7 +50,7 @@ export type {
   CachedVideoProps,
   CacheBufferBarProps,
   StreamingVideoProps,
-  TimeRange,
+  TimelineRange,
 } from "./components.js";
 export type {
   CacheStore,

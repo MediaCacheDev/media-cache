@@ -114,13 +114,13 @@ describe("selectSegmentWindow", () => {
 
   it("includes only overlapping segments, snapping outward", () => {
     // [5,9) overlaps seg[1] (4-8) and seg[2] (8-12)
-    const win = selectSegmentWindow(segs, { fromSec: 5, toSec: 9 });
+    const win = selectSegmentWindow(segs, { fromSeconds: 5, toSeconds: 9 });
     expect(win.map((s) => s.startTime)).toEqual([4, 8]);
   });
 
   it("accumulates startTime when absent (HLS-style)", () => {
     const hls = [{ duration: 4 }, { duration: 4 }, { duration: 4 }];
-    const win = selectSegmentWindow(hls, { fromSec: 4, toSec: 5 });
+    const win = selectSegmentWindow(hls, { fromSeconds: 4, toSeconds: 5 });
     expect(win).toHaveLength(1); // the second segment (4-8)
   });
 });
@@ -141,7 +141,7 @@ seg2.m4s
   it("includes init first, then key + windowed segments", () => {
     const parsed = parseHlsManifest(playlist, "https://x/media.m3u8");
     if (parsed.type !== "media") throw new Error("expected media");
-    const plan = planHlsMediaMembers(parsed, { fromSec: 0, toSec: 4 });
+    const plan = planHlsMediaMembers(parsed, { fromSeconds: 0, toSeconds: 4 });
     expect(plan[0].kind).toBe("init");
     expect(plan.some((p) => p.kind === "key")).toBe(true);
     const segs = plan.filter((p) => p.kind === "segment");

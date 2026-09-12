@@ -447,18 +447,18 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         // Change-detection re-render stamp on the entry (parity with put()); the
         // C++ core writes it via applyRequestDefaultsToEntry on every resolve.
         let version = opts["version"] as? String
-        // Byte-range slice get() — {start, end}, end exclusive. Absent ⇒ nil ⇒
+        // Byte-range slice get() — {fromBytes, toBytes}, toBytes exclusive. Absent ⇒ nil ⇒
         // whole-resource get. Routed into the C++ composite offset path
         // natively (bytes stay native-side; read back with readRange).
         var range: Range<Int64>?
         var rangeSeconds: Range<Double>?
         if let r = opts["range"] as? [String: Any] {
-            if let start = (r["start"] as? NSNumber)?.int64Value,
-               let end = (r["end"] as? NSNumber)?.int64Value,
-               end > start {
-                range = start..<end
-            } else if let from = (r["fromSec"] as? NSNumber)?.doubleValue,
-                      let to = (r["toSec"] as? NSNumber)?.doubleValue,
+            if let fromBytes = (r["fromBytes"] as? NSNumber)?.int64Value,
+               let toBytes = (r["toBytes"] as? NSNumber)?.int64Value,
+               toBytes > fromBytes {
+                range = fromBytes..<toBytes
+            } else if let from = (r["fromSeconds"] as? NSNumber)?.doubleValue,
+                      let to = (r["toSeconds"] as? NSNumber)?.doubleValue,
                       to > from {
                 // Progressive-MP4 seconds window — native resolves it via the moov.
                 rangeSeconds = from..<to
@@ -892,8 +892,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         cache.enqueueDownload(
             key: key,
             url: url,
-            rangeStart: Int64(call.getInt("rangeStart") ?? -1),
-            rangeEnd: Int64(call.getInt("rangeEnd") ?? -1),
+            fromBytes: Int64(call.getInt("fromBytes") ?? -1),
+            toBytes: Int64(call.getInt("toBytes") ?? -1),
             priority: priority
         )
         call.resolve()
@@ -1222,9 +1222,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("sessionId required")
             return
         }
-        let start = Int64(call.getInt("start") ?? 0)
-        let end = Int64(call.getInt("end") ?? -1)
-        session.requestRange(start: start, end: end)
+        let fromBytes = Int64(call.getInt("fromBytes") ?? 0)
+        let toBytes = Int64(call.getInt("toBytes") ?? -1)
+        session.requestRange(fromBytes: fromBytes, toBytes: toBytes)
         call.resolve()
     }
 
@@ -1246,7 +1246,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let ranges = cache.bufferedRanges(for: key).map { r -> [String: Any] in
-            ["start": r.start, "end": r.end]
+            ["fromBytes": r.fromBytes, "toBytes": r.toBytes]
         }
         call.resolve(["ranges": ranges])
     }
@@ -1400,7 +1400,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             if !isDownload {
                 cacheProgressCancel = cache.onCacheProgress(for: cacheKey) { [weak self] progress in
                     guard let self = self else { return }
-                    let ranges = progress.ranges.map { ["start": $0.start, "end": $0.end] }
+                    let ranges = progress.ranges.map { ["fromBytes": $0.fromBytes, "toBytes": $0.toBytes] }
                     self.notifyListeners("videoCacheProgress", data: [
                         "playerId": playerId,
                         "cachedBytes": progress.cachedBytes,
@@ -1912,7 +1912,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId, key required"); return
         }
         let ranges = cache.composite(key).ranges().map { r -> [String: Any] in
-            ["start": r.start, "end": r.end]
+            ["fromBytes": r.fromBytes, "toBytes": r.toBytes]
         }
         call.resolve(["ranges": ranges])
     }
@@ -1972,8 +1972,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     // Warm a SECTION of an HLS/DASH video into the store's composite entry —
-    // the native control-plane: bytes never cross the bridge. `fromSec`/`toSec`
-    // omitted (or toSec <= fromSec) warm the whole video.
+    // the native control-plane: bytes never cross the bridge. `fromSeconds`/`toSeconds`
+    // omitted (or toSeconds <= fromSeconds) warm the whole video.
     @objc func warmVideoSection(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId] else {
             call.reject("cacheId required"); return
@@ -1982,8 +1982,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         guard let url = call.getString("url") else {
             call.reject("url required"); return
         }
-        let fromSec = call.getDouble("fromSec") ?? -1
-        let toSec = call.getDouble("toSec") ?? -1
+        let fromSeconds = call.getDouble("fromSeconds") ?? -1
+        let toSeconds = call.getDouble("toSeconds") ?? -1
         let bitrate = Self.parseBitrate(call.getString("bitrate"),
                                         cap: call.getDouble("bitrate"))
         let format = call.getString("format")
@@ -1991,11 +1991,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.global(qos: .userInitiated).async {
             let r: WarmSectionResult
             if let store = store {
-                r = cache.warmVideoSection(store, url: url, fromSec: fromSec,
-                                           toSec: toSec, bitrate: bitrate)
+                r = cache.warmVideoSection(store, url: url, fromSeconds: fromSeconds,
+                                           toSeconds: toSeconds, bitrate: bitrate)
             } else {
                 r = cache.warmVideoSection(url, options: WarmVideoSectionOptions(
-                    fromSec: fromSec, toSec: toSec, bitrate: bitrate, format: format))
+                    fromSeconds: fromSeconds, toSeconds: toSeconds, bitrate: bitrate, format: format))
             }
             call.resolve([
                 "membersWarmed": r.membersWarmed,
@@ -2012,13 +2012,13 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         return name ?? "highest"
     }
 
-    // (rangeStart < 0 or rangeEnd <= rangeStart) → no range; otherwise a closed
-    // half-open `[start, end)`. The Capacitor tier supports closed byte ranges
-    // only — open-ended (`#start-`) member ids are a documented follow-up
+    // (fromBytes < 0 or toBytes <= fromBytes) → no range; otherwise a closed
+    // half-open `[fromBytes, toBytes)`. The Capacitor tier supports closed byte
+    // ranges only — open-ended (`#fromBytes-`) member ids are a documented follow-up
     // (native players address segments with closed ranges).
     private func rangeFromInts(_ call: CAPPluginCall) -> Range<Int64>? {
-        let s = Int64(call.getInt("rangeStart") ?? -1)
-        let e = Int64(call.getInt("rangeEnd") ?? -1)
+        let s = Int64(call.getInt("fromBytes") ?? -1)
+        let e = Int64(call.getInt("toBytes") ?? -1)
         guard s >= 0, e > s else { return nil }
         return s..<e
     }

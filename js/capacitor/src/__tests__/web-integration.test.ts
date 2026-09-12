@@ -652,7 +652,7 @@ describe("MediaCacheWeb — real integration", () => {
       );
 
       // Session ops are wired through to the underlying StreamingSession.
-      await plugin.requestRange({ cacheId, sessionId, start: 0, end: 8 });
+      await plugin.requestRange({ cacheId, sessionId, fromBytes: 0, toBytes: 8 });
       await plugin.sessionPlayerIdle({ cacheId, sessionId });
       await plugin.destroyStreamingSession({ cacheId, sessionId });
     });

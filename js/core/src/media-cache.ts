@@ -128,7 +128,7 @@ export function appendInstanceTag(url: string, name: string): string {
 
 /** Discriminate a {@link RangeRequest} as a time window. */
 function isTimeRange(range: RangeRequest): range is TimeRange {
-  return (range as TimeRange).fromSec !== undefined;
+  return (range as TimeRange).fromSeconds !== undefined;
 }
 
 /**
@@ -138,38 +138,38 @@ function isTimeRange(range: RangeRequest): range is TimeRange {
  */
 function computeGaps(
   coverage: ByteRange[],
-  start: number,
-  end: number,
+  fromBytes: number,
+  toBytes: number,
   ignore = false,
 ): ByteRange[] {
-  if (ignore) return start < end ? [{ start, end }] : [];
+  if (ignore) return fromBytes < toBytes ? [{ fromBytes, toBytes }] : [];
   const overlapping = coverage
-    .filter((r) => r.end > start && r.start < end)
-    .sort((a, b) => a.start - b.start);
+    .filter((r) => r.toBytes > fromBytes && r.fromBytes < toBytes)
+    .sort((a, b) => a.fromBytes - b.fromBytes);
   const gaps: ByteRange[] = [];
-  let cursor = start;
+  let cursor = fromBytes;
   for (const r of overlapping) {
-    if (r.start > cursor) gaps.push({ start: cursor, end: Math.min(r.start, end) });
-    cursor = Math.max(cursor, r.end);
-    if (cursor >= end) break;
+    if (r.fromBytes > cursor) gaps.push({ fromBytes: cursor, toBytes: Math.min(r.fromBytes, toBytes) });
+    cursor = Math.max(cursor, r.toBytes);
+    if (cursor >= toBytes) break;
   }
-  if (cursor < end) gaps.push({ start: cursor, end });
+  if (cursor < toBytes) gaps.push({ fromBytes: cursor, toBytes });
   return gaps;
 }
 
 /**
- * End of the contiguous coverage that starts at-or-before `start`, clamped so
+ * End of the contiguous coverage that starts at-or-before `fromBytes`, clamped so
  * a window beyond EOF resolves to what the server could actually serve.
- * Returns `start` when nothing covers it.
+ * Returns `fromBytes` when nothing covers it.
  */
-function contiguousFrom(coverage: ByteRange[], start: number): number {
-  let reach = start;
+function contiguousFrom(coverage: ByteRange[], fromBytes: number): number {
+  let reach = fromBytes;
   let advanced = true;
   while (advanced) {
     advanced = false;
     for (const r of coverage) {
-      if (r.start <= reach && r.end > reach) {
-        reach = r.end;
+      if (r.fromBytes <= reach && r.toBytes > reach) {
+        reach = r.toBytes;
         advanced = true;
       }
     }
@@ -724,11 +724,11 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
    * window, served from (and persisted into) the composite offset store under
    * the same parent `key` a whole-asset `get()`/`stream()` would use.
    *
-   * - **`{ fromByte, toByte }`** — exact. Cache-first: serve cached coverage,
+   * - **`{ fromBytes, toBytes }`** — exact. Cache-first: serve cached coverage,
    *   gap-fill the missing sub-ranges with `Range` requests, write them back,
-   *   then resolve the contiguous window from `fromByte` (clamped to what the
+   *   then resolve the contiguous window from `fromBytes` (clamped to what the
    *   server could serve, so a window past EOF degrades gracefully).
-   * - **`{ fromSec, toSec }`** — a generic asset is not time-addressable here
+   * - **`{ fromSeconds, toSeconds }`** — a generic asset is not time-addressable here
    *   (HLS/DASH seconds land in the manifest path, Phase 1.5), so this is a
    *   **soft reject**: `warn` + `handle.error`, no network, no throw.
    *
@@ -738,7 +738,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
    * arbitrary byte windows isn't meaningful).
    */
   /**
-   * Resolve a `{ fromSec, toSec }` window to a `[fromByte, toByte)` byte range
+   * Resolve a `{ fromSeconds, toSeconds }` window to a `[fromBytes, toBytes)` byte range
    * for a progressive (single-file) MP4, using the asset's moov via a transient
    * {@link createStreamingSession} — keyframe-aligned where the sample table is
    * present, proportional (duration↔size) otherwise. This is the same offset
@@ -764,7 +764,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       resolveSignedUrl?: CacheRequestOptions["resolveSignedUrl"];
       signal: AbortSignal;
     },
-  ): Promise<{ fromByte: number; toByte: number } | null> {
+  ): Promise<{ fromBytes: number; toBytes: number } | null> {
     const resolveSignedUrl = ctx.resolveSignedUrl ?? config.resolveSignedUrl;
     // Need a byte source: either a real URL or a resolver that mints one.
     if (!url && !resolveSignedUrl) return null;
@@ -788,20 +788,20 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     );
 
     try {
-      const fromMs = Math.max(0, (range.fromSec ?? 0) * 1000);
-      const toMs = Math.max(0, (range.toSec ?? 0) * 1000);
-      const fromByte = await session.getByteOffsetForTime(fromMs);
-      if (fromByte == null) return null;
-      let toByte = await session.getByteOffsetForTime(toMs);
-      if (toByte == null) return null;
-      // toSec at/after the end resolves to the last keyframe or `totalSize`;
+      const fromMs = Math.max(0, (range.fromSeconds ?? 0) * 1000);
+      const toMs = Math.max(0, (range.toSeconds ?? 0) * 1000);
+      const fromBytes = await session.getByteOffsetForTime(fromMs);
+      if (fromBytes == null) return null;
+      let toBytes = await session.getByteOffsetForTime(toMs);
+      if (toBytes == null) return null;
+      // toSeconds at/after the end resolves to the last keyframe or `totalSize`;
       // widen a collapsed/short window to EOF so the requested span is covered.
-      if (toByte <= fromByte) {
+      if (toBytes <= fromBytes) {
         const total = session.totalSize;
-        if (total && total > fromByte) toByte = total;
+        if (total && total > fromBytes) toBytes = total;
         else return null;
       }
-      return { fromByte, toByte };
+      return { fromBytes, toBytes };
     } catch (err) {
       // Returning null makes the caller skip the section entirely, so a request
       // in seconds quietly warms nothing at all.
@@ -841,14 +841,14 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       await ensureInitialized();
       touchActivity();
 
-      // Resolve the byte window. An exact `{ fromByte, toByte }` passes straight
-      // through; a `{ fromSec, toSec }` window is resolved against the asset's
+      // Resolve the byte window. An exact `{ fromBytes, toBytes }` passes straight
+      // through; a `{ fromSeconds, toSeconds }` window is resolved against the asset's
       // moov (keyframe-aligned, with a proportional fallback) via a transient
       // streaming session — the same machinery stream()/prefetch use. When the
       // asset isn't time-addressable (no reachable moov / not range-capable, or
       // a cache-only miss), it's a soft miss: warn + null, no throw, no fetch.
-      let fromByte: number;
-      let toByte: number;
+      let fromBytes: number;
+      let toBytes: number;
       if (isTimeRange(range)) {
         const resolved = await resolveSecondsWindow(url, key, range, {
           strategy,
@@ -864,29 +864,29 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
             reason: "time-range-unresolvable",
             cacheKey: key,
             url,
-            rangeStart: range.fromSec,
+            fromBytes: range.fromSeconds,
             message:
-              `range { fromSec: ${range.fromSec}, toSec: ${range.toSec} } is not resolvable — ` +
+              `range { fromSeconds: ${range.fromSeconds}, toSeconds: ${range.toSeconds} } is not resolvable — ` +
               "needs a time-addressable asset (an indexed MP4 with a reachable moov, or an " +
               "HLS/DASH manifest). No bytes fetched.",
           });
           emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
           return null as unknown as CachedMedia;
         }
-        fromByte = resolved.fromByte;
-        toByte = resolved.toByte;
+        fromBytes = resolved.fromBytes;
+        toBytes = resolved.toBytes;
       } else {
-        fromByte = range.fromByte;
-        toByte = range.toByte;
+        fromBytes = range.fromBytes;
+        toBytes = range.toBytes;
       }
 
-      if (toByte <= fromByte) {
+      if (toBytes <= fromBytes) {
         throw new ConfigError(
-          `range { fromByte: ${fromByte}, toByte: ${toByte} } is empty — toByte must exceed fromByte`,
+          `range { fromBytes: ${fromBytes}, toBytes: ${toBytes} } is empty — toBytes must exceed fromBytes`,
         );
       }
 
-      const requested = toByte - fromByte;
+      const requested = toBytes - fromBytes;
       const entryHandle = compositeManager.composite(key, options);
       const startedAt = Date.now();
 
@@ -894,7 +894,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       let fromCacheHit = false;
       let data: ArrayBuffer | null =
         preferCache && !ignoreCache
-          ? await entryHandle.readChunk(fromByte, requested)
+          ? await entryHandle.readChunk(fromBytes, requested)
           : null;
       if (data) fromCacheHit = true;
 
@@ -918,28 +918,28 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         }
 
         const coverage = await entryHandle.ranges();
-        const gaps = computeGaps(coverage, fromByte, toByte, ignoreCache);
+        const gaps = computeGaps(coverage, fromBytes, toBytes, ignoreCache);
         for (const gap of gaps) {
           if (outerAbort.signal.aborted) throw createAbortError();
-          const result = await fetchRange(fetchUrl, gap.start, gap.end, fetcher, {
+          const result = await fetchRange(fetchUrl, gap.fromBytes, gap.toBytes, fetcher, {
             headers: { ...config.headers, ...options.headers },
             credentials: options.credentials ?? config.credentials,
             signal: outerAbort.signal,
           });
           // Server ignored Range (200) → it returned the whole file from 0.
-          await entryHandle.writeChunk(result.start, result.data);
+          await entryHandle.writeChunk(result.fromBytes, result.data);
           if (!result.supportsRanges) break;
         }
 
-        // Resolve the contiguous window from `fromByte`, clamped to what the
+        // Resolve the contiguous window from `fromBytes`, clamped to what the
         // server could actually serve (handles a window that runs past EOF).
         const cov = await entryHandle.ranges();
-        const effEnd = Math.min(toByte, contiguousFrom(cov, fromByte));
-        if (effEnd <= fromByte) {
+        const effEnd = Math.min(toBytes, contiguousFrom(cov, fromBytes));
+        if (effEnd <= fromBytes) {
           emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
           return null as unknown as CachedMedia;
         }
-        data = await entryHandle.readChunk(fromByte, effEnd - fromByte);
+        data = await entryHandle.readChunk(fromBytes, effEnd - fromBytes);
         if (!data) {
           emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
           return null as unknown as CachedMedia;
@@ -1284,7 +1284,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   ): Promise<MemberPlan[]> {
     const bitratePref = parseBitrate(options.composite?.bitrate);
     const range =
-      options.range && "fromSec" in options.range ? options.range : undefined;
+      options.range && "fromSeconds" in options.range ? options.range : undefined;
 
     if (kind === "hls") {
       const playlist = parseHlsManifest(manifestText, manifestUrl);
@@ -2246,12 +2246,12 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       options: WarmVideoSectionOptions = {},
     ): Promise<WarmVideoSectionResult> {
       // Canonical explicit-window adaptive warm: sugar over
-      // `get(url, { composite: { bitrate }, range: { fromSec, toSec } })`, with
+      // `get(url, { composite: { bitrate }, range: { fromSeconds, toSeconds } })`, with
       // the member store implicit (the composite entry owns its members). The
       // low-level `get({ composite })` primitive stays valid.
       const {
-        fromSec,
-        toSec,
+        fromSeconds,
+        toSeconds,
         bitrate = "highest",
         format,
         manifestTtl,
@@ -2275,8 +2275,8 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
       const key = resolveCacheKey(url, request, config, log);
       const range =
-        fromSec !== undefined || toSec !== undefined
-          ? { fromSec: fromSec ?? 0, toSec: toSec ?? Number.POSITIVE_INFINITY }
+        fromSeconds !== undefined || toSeconds !== undefined
+          ? { fromSeconds: fromSeconds ?? 0, toSeconds: toSeconds ?? Number.POSITIVE_INFINITY }
           : undefined;
 
       const warm = { warmed: 0, failed: 0 };

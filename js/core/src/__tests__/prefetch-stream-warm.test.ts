@@ -140,7 +140,7 @@ describe("cache.warmVideoSection() — canonical adaptive warm", () => {
   });
 
   it("windowed warm ([0,4)) fetches only the covering segment", async () => {
-    const res = await cache.warmVideoSection(MASTER, { fromSec: 0, toSec: 4 });
+    const res = await cache.warmVideoSection(MASTER, { fromSeconds: 0, toSeconds: 4 });
 
     expect(res.membersFailed).toBe(0);
     expect(fetcher.seen).toContain(`${HLS_BASE}init.mp4`);
@@ -150,7 +150,7 @@ describe("cache.warmVideoSection() — canonical adaptive warm", () => {
   });
 
   it("bitrate selects the rendition", async () => {
-    await cache.warmVideoSection(MASTER, { bitrate: "lowest", fromSec: 0, toSec: 4 });
+    await cache.warmVideoSection(MASTER, { bitrate: "lowest", fromSeconds: 0, toSeconds: 4 });
     expect(fetcher.seen).toContain(`${HLS_BASE}low.m3u8`);
     expect(fetcher.seen).not.toContain(`${HLS_BASE}high.m3u8`);
   });
@@ -178,8 +178,8 @@ describe("cache.warmVideoSection() — canonical adaptive warm", () => {
   it("honors a per-call cacheKey (parentKey follows it)", async () => {
     const res = await cache.warmVideoSection(MASTER, {
       cacheKey: "movie-42",
-      fromSec: 0,
-      toSec: 4,
+      fromSeconds: 0,
+      toSeconds: 4,
     });
     expect(res.parentKey).toBe("movie-42");
   });

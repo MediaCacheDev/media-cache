@@ -384,20 +384,21 @@ export function serializeRequestOptions(opts?: PutOptions): Record<string, unkno
   }
   if (opts.priority) nativeOpts.priority = PRIORITY_MAP[opts.priority];
   // Slice get → native sentinels (`-1` = unset, matching the Android/iOS
-  // `GetOptions.range`/`rangeSeconds` mapping). A byte `{start, end}` maps to
-  // rangeStart/rangeEnd (end EXCLUSIVE); a seconds `{fromSec, toSec}` maps to
-  // rangeFromSec/rangeToSec (progressive-MP4 window — native resolves it via
-  // the moov). Mutually exclusive.
+  // `GetOptions.range`/`rangeSeconds` mapping). A byte `{fromBytes, toBytes}`
+  // maps to fromBytes/toBytes (end EXCLUSIVE); a seconds
+  // `{fromSeconds, toSeconds}` maps to fromSeconds/toSeconds
+  // (progressive-MP4 window — native resolves it via the moov). Mutually
+  // exclusive.
   const sliceRange = (opts as GetOptions).range;
   if (sliceRange) {
-    if ('start' in sliceRange || 'end' in sliceRange) {
+    if ('fromBytes' in sliceRange || 'toBytes' in sliceRange) {
       const r = sliceRange as ByteRange;
-      nativeOpts.rangeStart = r.start;
-      nativeOpts.rangeEnd = r.end;
+      nativeOpts.fromBytes = r.fromBytes;
+      nativeOpts.toBytes = r.toBytes;
     } else {
       const r = sliceRange as SecondsRange;
-      nativeOpts.rangeFromSec = r.fromSec;
-      nativeOpts.rangeToSec = r.toSec;
+      nativeOpts.fromSeconds = r.fromSeconds;
+      nativeOpts.toSeconds = r.toSeconds;
     }
   }
   // Put-only persistable fields. The native side ignores extras that don't
@@ -1372,7 +1373,7 @@ export class MediaCache {
         const flat = await nm.compositeGetRanges(instanceId, parentKey);
         const out: ByteRange[] = [];
         for (let i = 0; i + 1 < flat.length; i += 2) {
-          out.push({ start: flat[i], end: flat[i + 1] });
+          out.push({ fromBytes: flat[i], toBytes: flat[i + 1] });
         }
         return out;
       },
@@ -1448,7 +1449,7 @@ export class MediaCache {
     options: WarmVideoSectionOptions = {},
   ): Promise<WarmVideoSectionResult> {
     this.ensureAlive();
-    const { fromSec = -1, toSec = -1, bitrate = 'highest', format, ...request } =
+    const { fromSeconds = -1, toSeconds = -1, bitrate = 'highest', format, ...request } =
       options;
 
     const kind =
@@ -1484,7 +1485,7 @@ export class MediaCache {
       format,
     });
     try {
-      const r = await store.warmSection(url, fromSec, toSec, bitrate);
+      const r = await store.warmSection(url, fromSeconds, toSeconds, bitrate);
       return {
         parentKey: request.cacheKey ?? url,
         format: kind,
@@ -2012,10 +2013,10 @@ export class MediaCache {
   }
 }
 
-/** `[start,end)` → native `(rangeStart, rangeEnd)`; absent → `(-1, -1)`. */
+/** `[fromBytes,toBytes)` → native args; absent → `(-1, -1)`. */
 function rangeArgs(range?: ByteRange): [number, number] {
   if (!range) return [-1, -1];
-  return [range.start, range.end];
+  return [range.fromBytes, range.toBytes];
 }
 
 /**
@@ -2205,8 +2206,8 @@ class VideoMemberStoreImpl implements VideoMemberStore {
 
   async warmSection(
     manifestUrl: string,
-    fromSec = -1,
-    toSec = -1,
+    fromSeconds = -1,
+    toSeconds = -1,
     bitrate = 'highest',
   ): Promise<{ membersWarmed: number; membersFailed: number }> {
     this.ensureAlive();
@@ -2220,8 +2221,8 @@ class VideoMemberStoreImpl implements VideoMemberStore {
       this._instanceId,
       this._storeId,
       manifestUrl,
-      fromSec,
-      toSec,
+      fromSeconds,
+      toSeconds,
       variantPreference,
       maxBitrate,
     );

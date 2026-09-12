@@ -38,7 +38,7 @@ export interface StreamingCacheConfig {
   onChunkReceived?: (offset: number, data: ArrayBuffer) => void;
   /** Called after a byte range has been written to the range store.
    *  Used to register chunk metadata entries for eviction tracking. */
-  onRangeWritten?: (parentKey: string, start: number, end: number) => void;
+  onRangeWritten?: (parentKey: string, fromBytes: number, toBytes: number) => void;
   /** Cache strategy. When "cache-only", network fetches for missing ranges are skipped (offline mode). */
   strategy?: CacheStrategy;
   /**
@@ -99,11 +99,11 @@ export interface StreamingSession {
   /** Request bytes for a time position (keyframe-aligned if possible). */
   requestForTime(timeMs: number, prefetchMs?: number): Promise<void>;
   /** Request a specific byte range. */
-  requestRange(start: number, end: number): Promise<void>;
+  requestRange(fromBytes: number, toBytes: number): Promise<void>;
   /** Check if a byte range is fully cached. */
-  hasRange(start: number, end: number): Promise<boolean>;
+  hasRange(fromBytes: number, toBytes: number): Promise<boolean>;
   /** Read cached bytes. */
-  readRange(start: number, end: number): Promise<ArrayBuffer | null>;
+  readRange(fromBytes: number, toBytes: number): Promise<ArrayBuffer | null>;
   /** Whether the full file is cached. */
   isComplete(): Promise<boolean>;
   /** Estimate byte offset for a given time in ms (returns null if unknown). */
@@ -188,13 +188,13 @@ export function createStreamingSession(
    * retry/backoff is layered on by {@link fetchRangeResolved}.
    */
   async function fetchRangeOnce(
-    start: number,
-    end: number,
+    fromBytes: number,
+    toBytes: number,
     reresolve: { used: boolean },
   ): Promise<RangeFetchResult> {
     const fetchUrl = await resolveFetchUrl();
     try {
-      return await fetchRange(fetchUrl, start, end, fetcher, {
+      return await fetchRange(fetchUrl, fromBytes, toBytes, fetcher, {
         signal: controller.signal,
         ...fetchOpts,
       });
@@ -207,7 +207,7 @@ export function createStreamingSession(
       ) {
         reresolve.used = true;
         const fresh = await resolveFetchUrl(true);
-        return fetchRange(fresh, start, end, fetcher, {
+        return fetchRange(fresh, fromBytes, toBytes, fetcher, {
           signal: controller.signal,
           ...fetchOpts,
         });
@@ -229,13 +229,13 @@ export function createStreamingSession(
    * via `perStatusCode[403]` (matching `cache.get()`).
    */
   async function fetchRangeResolved(
-    start: number,
-    end: number,
+    fromBytes: number,
+    toBytes: number,
   ): Promise<RangeFetchResult> {
     const reresolve = { used: false };
-    if (!retryOptions) return fetchRangeOnce(start, end, reresolve);
+    if (!retryOptions) return fetchRangeOnce(fromBytes, toBytes, reresolve);
     return withRetry(
-      () => fetchRangeOnce(start, end, reresolve),
+      () => fetchRangeOnce(fromBytes, toBytes, reresolve),
       retryOptions,
       controller.signal,
       {
@@ -243,7 +243,7 @@ export function createStreamingSession(
           cacheKey: key,
           url,
           maxAttempts: retryOptions.http.maxRetries,
-          extra: { rangeStart: start, rangeLength: end - start + 1 },
+          extra: { fromBytes: fromBytes, rangeLength: toBytes - fromBytes + 1 },
         }).onEvent,
       },
     );
@@ -284,7 +284,7 @@ export function createStreamingSession(
   }
 
   /**
-   * Warm-start: hydrate probe state from the persisted range manifest instead
+   * Warm-fromBytes: hydrate probe state from the persisted range manifest instead
    * of the network. Succeeds when a previous session already recorded
    * `totalSize` and cached the probe window — the common warm-replay and
    * offline-replay case, which must not emit any request.
@@ -405,13 +405,13 @@ export function createStreamingSession(
    * {@link fetchGapsAggregated}.
    */
   async function fetchRangeTracked(
-    start: number,
-    end: number,
+    fromBytes: number,
+    toBytes: number,
   ): Promise<RangeFetchResult> {
     const startedAt = Date.now();
     emitter.emit({ type: "downloadStarted", timestamp: startedAt, key, url });
     try {
-      const result = await fetchRangeResolved(start, end);
+      const result = await fetchRangeResolved(fromBytes, toBytes);
       emitter.emit({
         type: "downloadCompleted",
         timestamp: Date.now(),
@@ -447,7 +447,7 @@ export function createStreamingSession(
    * Bytes are summed, so `totalBytesDownloaded` is unchanged by the regrouping.
    */
   async function fetchGapsAggregated(
-    gaps: ReadonlyArray<{ start: number; end: number }>,
+    gaps: ReadonlyArray<{ fromBytes: number; toBytes: number }>,
     onGap: (result: RangeFetchResult) => Promise<void>,
   ): Promise<void> {
     if (gaps.length === 0) return;
@@ -473,7 +473,7 @@ export function createStreamingSession(
           return;
         }
         const gapStartedAt = Date.now();
-        const result = await fetchRangeResolved(gap.start, gap.end);
+        const result = await fetchRangeResolved(gap.fromBytes, gap.toBytes);
         latencySum += Date.now() - gapStartedAt;
         latencySamples++;
         bytes += result.data.byteLength;
@@ -516,11 +516,11 @@ export function createStreamingSession(
 
     // Always fetch the first chunk — this is the definitive range-support test.
     // Many servers/proxies support Range but don't advertise it via HEAD.
-    const rangeEnd = supportsRanges && totalSize
+    const toBytes = supportsRanges && totalSize
       ? Math.min(probeSize, totalSize)
       : probeSize;
 
-    const probeResult = await fetchRangeTracked(0, rangeEnd);
+    const probeResult = await fetchRangeTracked(0, toBytes);
 
     supportsRanges = probeResult.supportsRanges;
     if (probeResult.totalSize) {
@@ -565,7 +565,7 @@ export function createStreamingSession(
           log.debug("video.moov_resolved", {
             cacheKey: key,
             reason: "inferred",
-            rangeStart: mdatEnd,
+            fromBytes: mdatEnd,
             bytes: totalSize - mdatEnd,
           });
         }
@@ -586,7 +586,7 @@ export function createStreamingSession(
           log.debug("video.moov_resolved", {
             cacheKey: key,
             reason: "fetched",
-            rangeStart: moovBox.offset,
+            fromBytes: moovBox.offset,
             bytes: moovResult.data.byteLength,
           });
         } catch (err) {
@@ -665,7 +665,7 @@ export function createStreamingSession(
         timeMs, windowMs, videoTrack.keyframes, totalSize
       );
       if (range) {
-        await requestRange(range.start, range.end);
+        await requestRange(range.fromBytes, range.toBytes);
         return;
       }
     }
@@ -675,29 +675,29 @@ export function createStreamingSession(
       const durationMs = getDurationMs();
       if (durationMs > 0) {
         const bytesPerMs = totalSize / durationMs;
-        const start = Math.floor(timeMs * bytesPerMs);
-        const end = Math.min(
+        const fromBytes = Math.floor(timeMs * bytesPerMs);
+        const toBytes = Math.min(
           Math.ceil((timeMs + windowMs) * bytesPerMs),
           totalSize
         );
-        await requestRange(start, end);
+        await requestRange(fromBytes, toBytes);
       }
     }
   }
 
   let fullFetchAttempted = false;
 
-  async function requestRange(start: number, end: number): Promise<void> {
+  async function requestRange(fromBytes: number, toBytes: number): Promise<void> {
     await probe();
 
     if (cacheOnly) {
-      const missing = await rangeStore.getMissing(key, start, end);
+      const missing = await rangeStore.getMissing(key, fromBytes, toBytes);
       if (missing.length > 0) {
         log.warn("video.gap_served", {
           cacheKey: key,
           count: missing.length,
-          rangeStart: start,
-          rangeLength: end - start + 1,
+          fromBytes: fromBytes,
+          rangeLength: toBytes - fromBytes + 1,
           message: "cache-only read answered with holes; the player may stall",
         });
       }
@@ -707,7 +707,7 @@ export function createStreamingSession(
     if (!supportsRanges) {
       // probe() already fetched the full file (server returned 200 instead of 206)
       // so data should be in the range store. Only re-fetch if truly missing.
-      const missing = await rangeStore.getMissing(key, start, end);
+      const missing = await rangeStore.getMissing(key, fromBytes, toBytes);
       if (missing.length === 0) return;
 
       if (fullFetchAttempted) {
@@ -778,16 +778,16 @@ export function createStreamingSession(
       return;
     }
 
-    const missing = await rangeStore.getMissing(key, start, end);
+    const missing = await rangeStore.getMissing(key, fromBytes, toBytes);
     if (missing.length === 0) return;
 
     // Each gap fetch already retries internally per `retryOptions` (transient
     // HTTP + transport/reconnect). A gap that still fails after its retry
     // budget throws and propagates — the caller decides how to surface it.
     await fetchGapsAggregated(missing, async (result) => {
-      await rangeStore.writeRange(key, result.start, result.data);
-      onChunkReceived?.(result.start, result.data);
-      onRangeWritten?.(key, result.start, result.start + result.data.byteLength);
+      await rangeStore.writeRange(key, result.fromBytes, result.data);
+      onChunkReceived?.(result.fromBytes, result.data);
+      onRangeWritten?.(key, result.fromBytes, result.fromBytes + result.data.byteLength);
     });
   }
 
@@ -802,13 +802,13 @@ export function createStreamingSession(
     return map.getPercent(totalSize);
   }
 
-  async function hasRange(start: number, end: number): Promise<boolean> {
+  async function hasRange(fromBytes: number, toBytes: number): Promise<boolean> {
     const map = await rangeStore.getRangeMap(key);
-    return map.contains(start, end);
+    return map.contains(fromBytes, toBytes);
   }
 
-  async function readRange(start: number, end: number): Promise<ArrayBuffer | null> {
-    return rangeStore.readRange(key, start, end);
+  async function readRange(fromBytes: number, toBytes: number): Promise<ArrayBuffer | null> {
+    return rangeStore.readRange(key, fromBytes, toBytes);
   }
 
   async function isComplete(): Promise<boolean> {

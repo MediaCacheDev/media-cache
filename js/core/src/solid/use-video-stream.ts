@@ -51,8 +51,8 @@ export interface VideoStreamOptions {
 }
 
 export interface ByteRange {
-  start: number;
-  end: number;
+  fromBytes: number;
+  toBytes: number;
 }
 
 export interface VideoStreamState {

@@ -112,7 +112,7 @@ void invokeCallback(mc_event_callback_t callback, void* user_data,
     out.freed_bytes = ev.freedBytes;
     out.bytes_received = ev.bytesReceived;
     out.total_bytes = ev.totalBytes;
-    out.range_start = ev.rangeStart;
+    out.from_bytes = ev.fromBytes;
     out.range_length = ev.rangeLength;
     out.http_status = ev.httpStatus;
     out.consecutive_failures = ev.consecutiveFailures;
@@ -146,7 +146,7 @@ void invokeCallbackOwned(mc_event_callback_t callback, void* user_data,
     out->freed_bytes = ev.freedBytes;
     out->bytes_received = ev.bytesReceived;
     out->total_bytes = ev.totalBytes;
-    out->range_start = ev.rangeStart;
+    out->from_bytes = ev.fromBytes;
     out->range_length = ev.rangeLength;
     out->http_status = ev.httpStatus;
     out->consecutive_failures = ev.consecutiveFailures;
@@ -635,15 +635,15 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
     if (c->version && *c->version) opts.version = c->version;
     // Byte range (offset path) — only when a valid window is requested, so the
     // calloc-zeroed default (0/0) and unset (-1/-1) both mean "whole resource".
-    if (c->range_start >= 0 && c->range_end > c->range_start) {
-        opts.rangeStart = c->range_start;
-        opts.rangeEnd = c->range_end;
+    if (c->from_bytes >= 0 && c->to_bytes > c->from_bytes) {
+        opts.fromBytes = c->from_bytes;
+        opts.toBytes = c->to_bytes;
     }
     // Seconds window (progressive MP4) — resolved to bytes inside get() via the
     // moov. Only honoured when no explicit byte range was given.
-    if (c->range_from_sec >= 0 && c->range_to_sec > c->range_from_sec) {
-        opts.rangeFromSec = c->range_from_sec;
-        opts.rangeToSec = c->range_to_sec;
+    if (c->from_seconds >= 0 && c->to_seconds > c->from_seconds) {
+        opts.fromSeconds = c->from_seconds;
+        opts.toSeconds = c->to_seconds;
     }
     // stale-if-error override: C encoding (0 = inherit, -1 never, -2 unlimited,
     // >0 seconds) → engine per-request encoding (-2 unset, -1 unlimited,
@@ -901,18 +901,18 @@ void mc_destroy_session(mc_session_t session) {
     MC_CAPI_EXIT_VOID("mc_destroy_session");
 }
 
-int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
+int mc_read_blocking(mc_cache_t cache, const char* key, int64_t fromBytes, int64_t toBytes,
                      uint8_t* buffer, size_t buffer_size) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_read_blocking", "null-handle", -1);
-    return cast(cache)->readBlockingInto(key, start, end, buffer, buffer_size);
+    return cast(cache)->readBlockingInto(key, fromBytes, toBytes, buffer, buffer_size);
     MC_CAPI_EXIT("mc_read_blocking", -1);
 }
 
-void mc_request_range(mc_session_t session, int64_t start, int64_t end) {
+void mc_request_range(mc_session_t session, int64_t fromBytes, int64_t toBytes) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(session != nullptr, "mc_request_range", "null-handle");
-    castSession(session)->session->requestRange(start, end);
+    castSession(session)->session->requestRange(fromBytes, toBytes);
     MC_CAPI_EXIT_VOID("mc_request_range");
 }
 
@@ -956,8 +956,8 @@ int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
     auto ranges = cast(cache)->getBufferedRanges(key);
     int count = static_cast<int>(std::min(static_cast<size_t>(max_ranges), ranges.size()));
     for (int i = 0; i < count; ++i) {
-        out_ranges[i * 2]     = ranges[i].start;
-        out_ranges[i * 2 + 1] = ranges[i].end;
+        out_ranges[i * 2]     = ranges[i].fromBytes;
+        out_ranges[i * 2 + 1] = ranges[i].toBytes;
     }
     return count;
     MC_CAPI_EXIT("mc_get_buffered_ranges", -1);
@@ -966,15 +966,15 @@ int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
 // --- Downloads ---
 
 void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
-                         int64_t range_start, int64_t range_end, int priority) {
+                         int64_t from_bytes, int64_t to_bytes, int priority) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_enqueue_download", "null-handle");
     ensureIndexEntry(cast(cache), key, url);
     DownloadRequest req;
     req.key = key;
     req.url = url;
-    req.rangeStart = range_start;
-    req.rangeEnd = range_end;
+    req.fromBytes = from_bytes;
+    req.toBytes = to_bytes;
     req.priority = intToPriority(priority);
     cast(cache)->downloadManager().enqueue(req);
     MC_CAPI_EXIT_VOID("mc_enqueue_download");
@@ -1441,11 +1441,11 @@ void mc_composite_evict_member(mc_cache_t cache, const char* parent_key,
     MC_CAPI_EXIT_VOID("mc_composite_evict_member");
 }
 
-int mc_composite_byte_range_member_id(const char* url, int64_t start,
-                                      int64_t end, char* buffer,
+int mc_composite_byte_range_member_id(const char* url, int64_t fromBytes,
+                                      int64_t toBytes, char* buffer,
                                       size_t buffer_size) {
     MC_CAPI_ENTER();
-    std::string id = CompositeStore::byteRangeMemberId(url ? url : "", start, end);
+    std::string id = CompositeStore::byteRangeMemberId(url ? url : "", fromBytes, toBytes);
     if (buffer && buffer_size > 0) {
         size_t n = std::min(id.size(), buffer_size - 1);
         std::memcpy(buffer, id.data(), n);
@@ -1493,8 +1493,8 @@ int mc_composite_get_ranges(mc_cache_t cache, const char* key,
     int count = static_cast<int>(
         std::min(static_cast<size_t>(max_ranges), ranges.size()));
     for (int i = 0; i < count; ++i) {
-        out_ranges[i * 2]     = ranges[i].start;
-        out_ranges[i * 2 + 1] = ranges[i].end;
+        out_ranges[i * 2]     = ranges[i].fromBytes;
+        out_ranges[i * 2 + 1] = ranges[i].toBytes;
     }
     return count;
     MC_CAPI_EXIT("mc_composite_get_ranges", -1);
@@ -1523,15 +1523,15 @@ VideoMemberStore* castVms(mc_video_member_t v) {
     return v ? static_cast<VideoMemberWrapper*>(v)->store.get() : nullptr;
 }
 
-// (range_start < 0) → no range. (range_end > range_start) → closed [start,end);
-// otherwise open-ended ("#start-").
-std::optional<MemberByteRange> vmsRangeFromC(int64_t start, int64_t end) {
-    if (start < 0) return std::nullopt;
+// (from_bytes < 0) → no range. (to_bytes > from_bytes) → closed [fromBytes,toBytes);
+// otherwise open-ended ("#fromBytes-").
+std::optional<MemberByteRange> vmsRangeFromC(int64_t fromBytes, int64_t toBytes) {
+    if (fromBytes < 0) return std::nullopt;
     MemberByteRange r;
-    r.start = start;
-    if (end > start) {
-        r.end = end;
-        r.hasEnd = true;
+    r.fromBytes = fromBytes;
+    if (toBytes > fromBytes) {
+        r.toBytes = toBytes;
+        r.hasToBytes = true;
     }
     return r;
 }
@@ -1659,23 +1659,23 @@ int mc_video_member_parent_key(mc_video_member_t vms, char* buffer,
 }
 
 int mc_video_member_id(mc_video_member_t vms, const char* url,
-                       int64_t range_start, int64_t range_end, char* buffer,
+                       int64_t from_bytes, int64_t to_bytes, char* buffer,
                        size_t buffer_size) {
     MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v || !url) return 0;
-    return vmsWriteStr(v->memberId(url, vmsRangeFromC(range_start, range_end)),
+    return vmsWriteStr(v->memberId(url, vmsRangeFromC(from_bytes, to_bytes)),
                        buffer, buffer_size);
     MC_CAPI_EXIT("mc_video_member_id", -1);
 }
 
 int mc_video_member_read(mc_video_member_t vms, const char* url,
-                         int64_t range_start, int64_t range_end, uint8_t* buffer,
+                         int64_t from_bytes, int64_t to_bytes, uint8_t* buffer,
                          size_t buffer_size) {
     MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v || !url) return -1;
-    auto bytes = v->read(url, vmsRangeFromC(range_start, range_end));
+    auto bytes = v->read(url, vmsRangeFromC(from_bytes, to_bytes));
     if (!bytes) return -1;
     return vmsWriteBytes(*bytes, buffer, buffer_size);
     MC_CAPI_EXIT("mc_video_member_read", -1);
@@ -1683,26 +1683,26 @@ int mc_video_member_read(mc_video_member_t vms, const char* url,
 
 void mc_video_member_write(mc_video_member_t vms, const char* url,
                            const uint8_t* data, int64_t size,
-                           mc_member_kind_t kind, int64_t range_start,
-                           int64_t range_end) {
+                           mc_member_kind_t kind, int64_t from_bytes,
+                           int64_t to_bytes) {
     MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v || !url) return;
     v->write(url, data, data ? static_cast<size_t>(size) : 0,
              static_cast<MemberKind>(kind),
-             vmsRangeFromC(range_start, range_end));
+             vmsRangeFromC(from_bytes, to_bytes));
     MC_CAPI_EXIT_VOID("mc_video_member_write");
 }
 
 int mc_video_member_fetch_through(mc_video_member_t vms, const char* url,
-                                  mc_member_kind_t kind, int64_t range_start,
-                                  int64_t range_end, uint8_t* buffer,
+                                  mc_member_kind_t kind, int64_t from_bytes,
+                                  int64_t to_bytes, uint8_t* buffer,
                                   size_t buffer_size) {
     MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v || !url) return -1;
     MemberFetchOptions opts;
-    opts.range = vmsRangeFromC(range_start, range_end);
+    opts.range = vmsRangeFromC(from_bytes, to_bytes);
     // MemberHttpError / cache-only miss / no HTTP client all land in the
     // boundary guard below, which returns -1 and records why.
     auto bytes = v->fetchThrough(url, static_cast<MemberKind>(kind), opts);

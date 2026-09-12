@@ -50,10 +50,10 @@ export interface BackendGetOptions {
    * window from cached coverage, gap-fills the rest over a ranged HTTP request,
    * and persists it under the same key (offline / partial playback, section
    * warming). Read it back with {@link MediaCacheBackend.readRange}. Omitted =
-   * whole-resource get. Maps to the JS-core `RangeRequest.{fromByte,toByte}`
-   * (also end-exclusive) and the native `rangeStart/rangeEnd`.
+   * whole-resource get. Maps to the JS-core `RangeRequest.{fromBytes,toBytes}`
+   * (also end-exclusive) and the native `fromBytes/toBytes`.
    */
-  range?: { start: number; end: number };
+  range?: BackendByteRange;
   /**
    * Change-detection **re-render stamp** written onto the entry. Not a version
    * store and not part of the cache key: the core persists it on every resolve
@@ -288,8 +288,8 @@ export interface BackendVideoMemberStoreConfig {
 
 /** A half-open byte range `[start, end)` (`end` exclusive). */
 export interface BackendByteRange {
-  start: number;
-  end: number;
+  fromBytes: number;
+  toBytes: number;
 }
 
 /**
@@ -513,7 +513,7 @@ export interface MediaCacheBackend {
   cancelAllDownloads?(): Promise<void>;
 
   /** Get the cached byte ranges for a given cache key (video streaming). */
-  getBufferedRanges?(key: string): Promise<Array<{ start: number; end: number }>>;
+  getBufferedRanges?(key: string): Promise<BackendByteRange[]>;
 
   /** Get the total size in bytes for a given cache key. Returns 0 if unknown. */
   getTotalSize?(key: string): Promise<number>;

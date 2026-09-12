@@ -1784,9 +1784,9 @@ adapter.getBufferedPercent(): number        // 0–100
 // or normalised to duration for timeline rendering
 adapter.getBufferedTimeline(): TimeRange[]
 
-interface TimeRange {
-  startMs: number     // milliseconds into the video
-  endMs: number       // milliseconds into the video
+interface TimelineRange {
+  fromSeconds: number   // seconds into the video
+  toSeconds: number     // seconds into the video
   percent: number     // 0–1 proportion of total duration
   complete: boolean   // true if entire range is fully cached
 }
@@ -1829,8 +1829,8 @@ function BufferBar({ timeline, style }) {
           key={i}
           style={{
             position: "absolute",
-            left: `${range.startMs / totalDurationMs * 100}%`,
-            width: `${(range.endMs - range.startMs) / totalDurationMs * 100}%`,
+            left: `${range.fromSeconds / totalDurationSeconds * 100}%`,
+            width: `${(range.toSeconds - range.fromSeconds) / totalDurationSeconds * 100}%`,
             height: "100%",
             backgroundColor: range.complete ? "#aaa" : "#666"
           }}

@@ -14,8 +14,8 @@ constexpr const char* kMembersSidecar = "members";
 CompositeStore::CompositeStore(RangeStore& store) : store_(store) {}
 
 std::string CompositeStore::byteRangeMemberId(const std::string& url,
-                                              int64_t start, int64_t end) {
-    return url + "#" + std::to_string(start) + "-" + std::to_string(end);
+                                              int64_t fromBytes, int64_t toBytes) {
+    return url + "#" + std::to_string(fromBytes) + "-" + std::to_string(toBytes);
 }
 
 std::shared_ptr<std::mutex> CompositeStore::lockFor(const std::string& parentKey) {

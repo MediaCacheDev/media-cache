@@ -58,8 +58,8 @@ describe("MediaCache.warmVideoSection (RN)", () => {
 
   it("creates an implicit member store, warms, and closes it", async () => {
     const res = await cache.warmVideoSection("https://cdn/master.m3u8", {
-      fromSec: 0,
-      toSec: 8,
+      fromSeconds: 0,
+      toSeconds: 8,
       bitrate: "lowest",
     });
 
@@ -70,8 +70,8 @@ describe("MediaCache.warmVideoSection (RN)", () => {
     // Warmed with the window + rendition (variantPreference 1 == lowest).
     const call = __mockNm.warmVideoSection.mock.calls[0];
     expect(call[2]).toBe("https://cdn/master.m3u8"); // manifestUrl
-    expect(call[3]).toBe(0); // fromSec
-    expect(call[4]).toBe(8); // toSec
+    expect(call[3]).toBe(0); // fromSeconds
+    expect(call[4]).toBe(8); // toSeconds
     expect(call[5]).toBe(1); // variantPreference: lowest
 
     expect(res).toEqual({

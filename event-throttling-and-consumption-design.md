@@ -144,7 +144,7 @@ These are **different signals from different layers**, not two names for one thi
 |---|---|---|
 | **Measures** | Bytes pulled **from the network** for a fetch | How much of a key's **cached byte-range coverage** has grown |
 | **Emitted by** | `DownloadManager`, per HTTP chunk (`download_manager.cpp:475`) | `maybeEmitCacheProgress` on streamed range writes (`media_cache.cpp:370`, `:1114`) |
-| **Shape** | `bytesReceived / totalBytes / percent` — linear, single stream | `cachedBytes / totalSize / percent` **+ `rangeStart/rangeLength`** — range-aware, can be non-contiguous |
+| **Shape** | `bytesReceived / totalBytes / percent` — linear, single stream | `cachedBytes / totalSize / percent` **+ `fromBytes/rangeLength`** — range-aware, can be non-contiguous |
 | **Source-coalesced?** | No (today; fixed in §4.1) | Yes (interval + min-bytes) |
 | **Delivery** | Main event bus (`cache.on`) | Separate per-key push (`onCacheProgress` / `videoCacheProgress`) |
 
@@ -416,7 +416,7 @@ Mechanics:
 
 - Extend the `cacheProgress` push payload with `ranges: [{start,end}, …]` (the
   merged buffered set for the key), alongside the existing scalar fields and the
-  single `rangeStart/rangeLength` delta. The core reads the range map it just
+  single `fromBytes/rangeLength` delta. The core reads the range map it just
   updated — the same source `bufferedRanges()` reads — with zero extra locking
   round-trips from the binding.
 - This rides the **dedicated `cacheProgress` / `CacheProgress` push path** (the
@@ -455,8 +455,8 @@ So gate ranges the same way we gate everything else — pay for what you use:
 - **Gate at the C++ build, not just the binding.** Track a per-key "wants-ranges"
   count alongside the existing `(CacheProgress, key)` listener gate; if it's zero,
   skip *both* constructing and marshalling the merged set. Only the scalars +
-  `rangeStart/rangeLength` delta cross the bridge.
-- Keep the **`rangeStart/rangeLength` delta always present** (2 scalars, free): a
+  `fromBytes/rangeLength` delta cross the bridge.
+- Keep the **`fromBytes/rangeLength` delta always present** (2 scalars, free): a
   consumer that wants ranges but not the full-set marshalling cost can accumulate
   them client-side from deltas.
 - Because emission is native-gated + coalesced, `includeRanges` is effectively a

@@ -9,6 +9,8 @@
  * Does NOT decode video/audio. The player handles that.
  */
 
+import type { ByteRange } from "../types.js";
+
 // ─── Box Layout Types ──────────────────────────────────────────
 
 export interface Mp4Box {
@@ -567,7 +569,7 @@ export function computeSeekRange(
   prefetchWindowMs: number,
   keyframes: KeyframeEntry[],
   totalSize: number
-): { start: number; end: number } | null {
+): ByteRange | null {
   if (keyframes.length === 0) return null;
 
   const startKf = findNearestKeyframe(timeMs, keyframes);
@@ -583,8 +585,8 @@ export function computeSeekRange(
   }
 
   return {
-    start: startKf.byteOffset,
-    end: Math.min(endKf.byteOffset + (endKf.byteOffset > 0 ? 1024 * 1024 : 0), totalSize),
+    fromBytes: startKf.byteOffset,
+    toBytes: Math.min(endKf.byteOffset + (endKf.byteOffset > 0 ? 1024 * 1024 : 0), totalSize),
   };
 }
 

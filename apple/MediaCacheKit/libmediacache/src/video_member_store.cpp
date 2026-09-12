@@ -125,8 +125,8 @@ std::string VideoMemberStore::memberId(
     std::string base = (url == masterManifestUrl_) ? "manifest" : url;
     if (!range.has_value()) return base;
     const auto& r = *range;
-    return base + "#" + std::to_string(r.start) + "-" +
-           (r.hasEnd ? std::to_string(r.end) : std::string());
+    return base + "#" + std::to_string(r.fromBytes) + "-" +
+           (r.hasToBytes ? std::to_string(r.toBytes) : std::string());
 }
 
 int64_t VideoMemberStore::ttlFor(MemberKind kind) const {
@@ -250,9 +250,9 @@ std::vector<uint8_t> VideoMemberStore::fetchOnce(const std::string& url,
     for (const auto& [k, v] : opts.headers) req.headers[k] = v;
     if (opts.range.has_value()) {
         const auto& r = *opts.range;
-        // HTTP Range is inclusive on both ends; our range end is exclusive.
-        std::string val = "bytes=" + std::to_string(r.start) + "-";
-        if (r.hasEnd) val += std::to_string(r.end - 1);
+        // HTTP Range is inclusive on both ends; our range toBytes is exclusive.
+        std::string val = "bytes=" + std::to_string(r.fromBytes) + "-";
+        if (r.hasToBytes) val += std::to_string(r.toBytes - 1);
         req.headers["Range"] = val;
     }
 

@@ -364,20 +364,20 @@ static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::Me
         opts.includeQueryString = [options[@"includeQueryString"] boolValue] ? 1 : 0;
     }
 
-    // Byte-range slice get → C++ GetOptions.rangeStart/rangeEnd (end EXCLUSIVE;
+    // Byte-range slice get → C++ GetOptions.fromBytes/toBytes (end EXCLUSIVE;
     // `-1` sentinel = unset, matching the cross-platform `range` mapping). Both
     // must be present to take effect.
-    if (options[@"rangeStart"] && options[@"rangeEnd"]) {
-        opts.rangeStart = [options[@"rangeStart"] longLongValue];
-        opts.rangeEnd = [options[@"rangeEnd"] longLongValue];
+    if (options[@"fromBytes"] && options[@"toBytes"]) {
+        opts.fromBytes = [options[@"fromBytes"] longLongValue];
+        opts.toBytes = [options[@"toBytes"] longLongValue];
     }
 
-    // Seconds window (progressive-MP4 slice get) → C++ GetOptions.rangeFromSec/
-    // rangeToSec. Honoured only when no byte range is given; the C++ core
+    // Seconds window (progressive-MP4 slice get) → C++ GetOptions.fromSeconds/
+    // toSeconds. Honoured only when no byte range is given; the C++ core
     // resolves it against the moov. Both must be present to take effect.
-    if (options[@"rangeFromSec"] && options[@"rangeToSec"]) {
-        opts.rangeFromSec = [options[@"rangeFromSec"] doubleValue];
-        opts.rangeToSec = [options[@"rangeToSec"] doubleValue];
+    if (options[@"fromSeconds"] && options[@"toSeconds"]) {
+        opts.fromSeconds = [options[@"fromSeconds"] doubleValue];
+        opts.toSeconds = [options[@"toSeconds"] doubleValue];
     }
 
     {
@@ -1473,8 +1473,8 @@ RCT_EXPORT_METHOD(compositeGetRanges:(double)instanceId
             auto ranges = cache->getBufferedRanges(std::string(key.UTF8String));
             NSMutableArray *out = [NSMutableArray arrayWithCapacity:ranges.size() * 2];
             for (const auto& r : ranges) {
-                [out addObject:@(r.start)];
-                [out addObject:@(r.end)];
+                [out addObject:@(r.fromBytes)];
+                [out addObject:@(r.toBytes)];
             }
             resolve(out);
         } @catch (NSException *exception) {
@@ -1512,15 +1512,15 @@ static mediacache::VideoMemberStore* videoStoreForId(int storeId) {
     return it != g_videoStores.end() ? it->second.store.get() : nullptr;
 }
 
-// `(rangeStart, rangeEnd)` from JS → optional `MemberByteRange`. `rangeStart < 0`
-// means "no range"; `rangeEnd` is exclusive (open-ended when < 0).
-static std::optional<mediacache::MemberByteRange> memberRangeFromArgs(double rangeStart,
-                                                                      double rangeEnd) {
-    if (rangeStart < 0) return std::nullopt;
+// `(fromBytes, toBytes)` from JS → optional `MemberByteRange`. `fromBytes < 0`
+// means "no range"; `toBytes` is exclusive (open-ended when < 0).
+static std::optional<mediacache::MemberByteRange> memberRangeFromArgs(double fromBytes,
+                                                                      double toBytes) {
+    if (fromBytes < 0) return std::nullopt;
     mediacache::MemberByteRange r;
-    r.start = (int64_t)rangeStart;
-    r.hasEnd = rangeEnd >= 0;
-    r.end = r.hasEnd ? (int64_t)rangeEnd : 0;
+    r.fromBytes = (int64_t)fromBytes;
+    r.hasToBytes = toBytes >= 0;
+    r.toBytes = r.hasToBytes ? (int64_t)toBytes : 0;
     return r;
 }
 
@@ -1722,8 +1722,8 @@ RCT_EXPORT_METHOD(videoMemberParentKey:(double)instanceId
 RCT_EXPORT_METHOD(videoMemberMemberId:(double)instanceId
                   storeId:(double)storeId
                   url:(NSString *)url
-                  rangeStart:(double)rangeStart
-                  rangeEnd:(double)rangeEnd
+                  fromBytes:(double)fromBytes
+                  toBytes:(double)toBytes
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -1731,7 +1731,7 @@ RCT_EXPORT_METHOD(videoMemberMemberId:(double)instanceId
             auto* store = videoStoreForId((int)storeId);
             if (!store) { resolve(@""); return; }
             auto mid = store->memberId(std::string(url.UTF8String),
-                                       memberRangeFromArgs(rangeStart, rangeEnd));
+                                       memberRangeFromArgs(fromBytes, toBytes));
             resolve([NSString stringWithUTF8String:mid.c_str()]);
         } @catch (NSException *exception) {
             reject(@"VMS_ERROR", exception.reason, nil);
@@ -1742,8 +1742,8 @@ RCT_EXPORT_METHOD(videoMemberMemberId:(double)instanceId
 RCT_EXPORT_METHOD(videoMemberRead:(double)instanceId
                   storeId:(double)storeId
                   url:(NSString *)url
-                  rangeStart:(double)rangeStart
-                  rangeEnd:(double)rangeEnd
+                  fromBytes:(double)fromBytes
+                  toBytes:(double)toBytes
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -1751,7 +1751,7 @@ RCT_EXPORT_METHOD(videoMemberRead:(double)instanceId
             auto* store = videoStoreForId((int)storeId);
             if (!store) { resolve(@""); return; }
             auto buf = store->read(std::string(url.UTF8String),
-                                   memberRangeFromArgs(rangeStart, rangeEnd));
+                                   memberRangeFromArgs(fromBytes, toBytes));
             if (!buf.has_value() || buf->empty()) { resolve(@""); return; }
             NSData *bytes = [[NSData alloc] initWithBytesNoCopy:(void *)buf->data()
                                                          length:buf->size()
@@ -1768,8 +1768,8 @@ RCT_EXPORT_METHOD(videoMemberWrite:(double)instanceId
                   url:(NSString *)url
                   dataBase64:(NSString *)dataBase64
                   kind:(double)kind
-                  rangeStart:(double)rangeStart
-                  rangeEnd:(double)rangeEnd
+                  fromBytes:(double)fromBytes
+                  toBytes:(double)toBytes
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -1783,7 +1783,7 @@ RCT_EXPORT_METHOD(videoMemberWrite:(double)instanceId
                          static_cast<const uint8_t*>(bytes.bytes),
                          static_cast<size_t>(bytes.length),
                          static_cast<mediacache::MemberKind>((int)kind),
-                         memberRangeFromArgs(rangeStart, rangeEnd));
+                         memberRangeFromArgs(fromBytes, toBytes));
             resolve([NSNull null]);
         } @catch (NSException *exception) {
             reject(@"VMS_ERROR", exception.reason, nil);
@@ -1795,8 +1795,8 @@ RCT_EXPORT_METHOD(videoMemberFetchThrough:(double)instanceId
                   storeId:(double)storeId
                   url:(NSString *)url
                   kind:(double)kind
-                  rangeStart:(double)rangeStart
-                  rangeEnd:(double)rangeEnd
+                  fromBytes:(double)fromBytes
+                  toBytes:(double)toBytes
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     // Video lane: `fetchThrough` may park on the signed-URL resolver
@@ -1806,7 +1806,7 @@ RCT_EXPORT_METHOD(videoMemberFetchThrough:(double)instanceId
             auto* store = videoStoreForId((int)storeId);
             if (!store) { reject(@"VMS_ERROR", @"Invalid store", nil); return; }
             mediacache::MemberFetchOptions opts;
-            opts.range = memberRangeFromArgs(rangeStart, rangeEnd);
+            opts.range = memberRangeFromArgs(fromBytes, toBytes);
             try {
                 auto buf = store->fetchThrough(std::string(url.UTF8String),
                                                static_cast<mediacache::MemberKind>((int)kind),
@@ -1870,8 +1870,8 @@ RCT_EXPORT_METHOD(videoMemberInvalidateSignedUrl:(double)instanceId
 RCT_EXPORT_METHOD(warmVideoSection:(double)instanceId
                   storeId:(double)storeId
                   manifestUrl:(NSString *)manifestUrl
-                  fromSec:(double)fromSec
-                  toSec:(double)toSec
+                  fromSeconds:(double)fromSeconds
+                  toSeconds:(double)toSeconds
                   variantPreference:(double)variantPreference
                   maxBitrate:(double)maxBitrate
                   resolve:(RCTPromiseResolveBlock)resolve
@@ -1903,7 +1903,7 @@ RCT_EXPORT_METHOD(warmVideoSection:(double)instanceId
             }
             auto r = cache->warmVideoSection(*store,
                                              std::string(manifestUrl.UTF8String),
-                                             fromSec, toSec, sel);
+                                             fromSeconds, toSeconds, sel);
             resolve(@{@"membersWarmed": @(r.membersWarmed),
                       @"membersFailed": @(r.membersFailed)});
         } @catch (NSException *exception) {
@@ -2320,8 +2320,8 @@ RCT_EXPORT_METHOD(onForKey:(double)instanceId
                         NSMutableArray *arr =
                             [NSMutableArray arrayWithCapacity:ranges.size()];
                         for (const auto& r : ranges) {
-                            [arr addObject:@{ @"start": @((double)r.start),
-                                              @"end": @((double)r.end) }];
+                            [arr addObject:@{ @"fromBytes": @((double)r.fromBytes),
+                                              @"toBytes": @((double)r.toBytes) }];
                         }
                         body[@"ranges"] = arr;
                     }
@@ -2590,8 +2590,8 @@ RCT_EXPORT_METHOD(getBufferedRanges:(double)instanceId
             NSMutableArray *result = [NSMutableArray arrayWithCapacity:ranges.size()];
             for (const auto& r : ranges) {
                 [result addObject:@{
-                    @"start": @((double)r.start),
-                    @"end": @((double)r.end),
+                    @"fromBytes": @((double)r.fromBytes),
+                    @"toBytes": @((double)r.toBytes),
                 }];
             }
             resolve([result copy]);

@@ -111,12 +111,12 @@ describe("StreamingPlayerAdapter", () => {
     const events: AdapterBufferProgressEvent[] = [];
     adapter.on("bufferProgress", (e: AdapterBufferProgressEvent) => events.push(e));
 
-    await adapter.onBufferRequest({ start: 0, end: 65535 });
+    await adapter.onBufferRequest({ fromBytes: 0, toBytes: 65535 });
 
     expect(events.length).toBeGreaterThan(0);
     const ranges = await adapter.getBufferedRanges();
     expect(ranges.length).toBeGreaterThan(0);
-    expect(ranges[0].start).toBe(0);
+    expect(ranges[0].fromBytes).toBe(0);
   });
 
   it("onPause with pauseDownloadOnPause stops prefetching", () => {

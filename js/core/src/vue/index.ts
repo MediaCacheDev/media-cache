@@ -30,7 +30,7 @@ export type {
   CachedVideoProps,
   StreamingVideoProps,
   CacheBufferBarProps,
-  TimeRange,
+  TimelineRange,
 } from "./components.js";
 export type { PiniaCacheState } from "./state-adapters.js";
 export type { MediaCache, CacheRequestOptions, CachedMedia } from "../types.js";

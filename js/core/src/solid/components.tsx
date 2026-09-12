@@ -109,17 +109,27 @@ export function StreamingVideo(props: StreamingVideoProps) {
 
 // ─── CacheBufferBar ─────────────────────────────────────────
 
-export interface TimeRange {
-  startMs: number;
-  endMs: number;
+/**
+ * One cached span on the video timeline, as produced by `mapBytesToTimeline()`.
+ *
+ * Was `{ startMs, endMs }` under the name `TimeRange`, which collided with the
+ * request-side `TimeRange` on the package root.
+ */
+export interface TimelineRange {
+  /** Start position in the video (seconds). */
+  fromSeconds: number;
+  /** End position in the video (seconds). */
+  toSeconds: number;
+  /** Proportion of total duration covered by this range (0-1). */
   percent: number;
+  /** True if the entire range is fully cached with no gaps. */
   complete: boolean;
 }
 
 export interface CacheBufferBarProps {
-  timeline: TimeRange[];
-  durationMs: number;
-  currentTimeMs?: number;
+  timeline: TimelineRange[];
+  durationSeconds: number;
+  currentTimeSeconds?: number;
   height?: number;
   trackColor?: string;
   bufferedColor?: string;
@@ -139,10 +149,10 @@ export interface CacheBufferBarProps {
  * `mapBytesToTimeline()` from `media-cache/video`:
  *
  * ```tsx
- * import { createVideoStream, CacheBufferBar, type TimeRange } from "media-cache/solid";
+ * import { createVideoStream, CacheBufferBar, type TimelineRange } from "media-cache/solid";
  * import { mapBytesToTimeline } from "media-cache/video";
  *
- * const [timeline, setTimeline] = createSignal<TimeRange[]>([]);
+ * const [timeline, setTimeline] = createSignal<TimelineRange[]>([]);
  * let videoEl!: HTMLVideoElement;
  * const stream = createVideoStream(() => url, {
  *   mimeType: 'video/mp4; codecs="avc1.42E01E"',
@@ -152,7 +162,7 @@ export interface CacheBufferBarProps {
  *   },
  * });
  *
- * <CacheBufferBar timeline={timeline()} durationMs={(videoEl?.duration ?? 0) * 1000} />
+ * <CacheBufferBar timeline={timeline()} durationSeconds={(videoEl?.duration ?? 0) * 1000} />
  * ```
  */
 export function CacheBufferBar(props: CacheBufferBarProps) {
@@ -163,7 +173,7 @@ export function CacheBufferBar(props: CacheBufferBarProps) {
   const playheadColor = () => props.playheadColor ?? "#fff";
 
   return (
-    <Show when={props.durationMs > 0}>
+    <Show when={props.durationSeconds > 0}>
       <div
         class={props.class}
         style={{
@@ -177,8 +187,8 @@ export function CacheBufferBar(props: CacheBufferBarProps) {
       >
         <For each={props.timeline}>
           {(range) => {
-            const left = () => (range.startMs / props.durationMs) * 100;
-            const width = () => ((range.endMs - range.startMs) / props.durationMs) * 100;
+            const left = () => (range.fromSeconds / props.durationSeconds) * 100;
+            const width = () => ((range.toSeconds - range.fromSeconds) / props.durationSeconds) * 100;
 
             return (
               <div
@@ -194,11 +204,11 @@ export function CacheBufferBar(props: CacheBufferBarProps) {
           }}
         </For>
 
-        <Show when={props.currentTimeMs != null && props.currentTimeMs! >= 0}>
+        <Show when={props.currentTimeSeconds != null && props.currentTimeSeconds! >= 0}>
           <div
             style={{
               position: "absolute",
-              left: `${(props.currentTimeMs! / props.durationMs) * 100}%`,
+              left: `${(props.currentTimeSeconds! / props.durationSeconds) * 100}%`,
               top: "0",
               width: "2px",
               height: "100%",

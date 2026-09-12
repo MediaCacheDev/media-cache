@@ -251,11 +251,9 @@ export class JsBackend implements MediaCacheBackend {
       headers: options?.headers,
       retry: options?.retry,
       negativeCache: options?.negativeCache,
-      // Byte-range slice get. The unified `{start, end}` and the JS-core
-      // `{fromByte, toByte}` are both end-EXCLUSIVE, so this maps 1:1.
-      range: options?.range
-        ? { fromByte: options.range.start, toByte: options.range.end }
-        : undefined,
+      // Byte-range slice get. The facade and the core name the same two
+      // end-exclusive numbers identically now, so there is nothing to map.
+      range: options?.range,
     });
 
     // Translate the per-handle progress stream onto the RN-style callback,
@@ -284,7 +282,7 @@ export class JsBackend implements MediaCacheBackend {
   /**
    * Widen a {@link BackendGetOptions} to the JS core's `CacheRequestOptions`,
    * translating the unified end-EXCLUSIVE `range: {start,end}` to the core's
-   * `{fromByte,toByte}`. Shared by `get()` and `prefetch()`; `undefined` in →
+   * `{fromBytes,toBytes}`. Shared by `get()` and `prefetch()`; `undefined` in →
    * `undefined` out so the core's own defaulting applies.
    */
   private _toCoreOptions(
@@ -303,9 +301,7 @@ export class JsBackend implements MediaCacheBackend {
       headers: options.headers,
       retry: options.retry,
       negativeCache: options.negativeCache,
-      range: options.range
-        ? { fromByte: options.range.start, toByte: options.range.end }
-        : undefined,
+      range: options.range,
     };
   }
 
@@ -413,7 +409,7 @@ export class JsBackend implements MediaCacheBackend {
   // because the JS core only answered this through a live `StreamHandle` —
   // which is no use to a caller asking about a video it is not playing. The
   // core reads it off the range manifest now, so web can answer too.
-  async getBufferedRanges(key: string): Promise<Array<{ start: number; end: number }>> {
+  async getBufferedRanges(key: string): Promise<BackendByteRange[]> {
     return this._cache.getBufferedRanges(key);
   }
 
@@ -551,8 +547,6 @@ export class JsBackend implements MediaCacheBackend {
       format: config?.format,
       options,
     });
-    const toRange = (r?: BackendByteRange) =>
-      r ? { start: r.start, end: r.end } : undefined;
     const toBuf = (data: ArrayBuffer | Uint8Array): ArrayBuffer =>
       data instanceof ArrayBuffer
         ? data
@@ -568,23 +562,23 @@ export class JsBackend implements MediaCacheBackend {
         return store.parentKey ?? "";
       },
       async memberId(url: string, range?: BackendByteRange): Promise<string> {
-        return store.memberId(url, toRange(range));
+        return store.memberId(url, range);
       },
       read: (url: string, range?: BackendByteRange) =>
-        store.read(url, toRange(range)),
+        store.read(url, range),
       async write(
         url: string,
         data: ArrayBuffer | Uint8Array,
         kind: BackendMemberKind = "segment",
         range?: BackendByteRange,
       ): Promise<void> {
-        await store.write(url, toBuf(data), kind, toRange(range));
+        await store.write(url, toBuf(data), kind, range);
       },
       fetchThrough: (
         url: string,
         kind: BackendMemberKind = "segment",
         range?: BackendByteRange,
-      ) => store.fetchThrough(url, kind, { range: toRange(range) }),
+      ) => store.fetchThrough(url, kind, { range: range }),
       signUrl: (url: string, forceRefresh = false) =>
         store.signUrl(url, forceRefresh),
       async invalidateSignedUrl(url: string): Promise<void> {

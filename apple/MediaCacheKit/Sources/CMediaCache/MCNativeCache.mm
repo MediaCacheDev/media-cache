@@ -403,9 +403,9 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 @end
 
 @implementation MCByteRange
-- (instancetype)initWithStart:(int64_t)start end:(int64_t)end {
+- (instancetype)initWithFromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes {
     self = [super init];
-    if (self) { _start = start; _end = end; }
+    if (self) { _fromBytes = fromBytes; _toBytes = toBytes; }
     return self;
 }
 @end
@@ -465,11 +465,11 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
         // 0 = unset → C++ StreamingConfig default (10s).
         _fetchAheadSeconds = 0;
         // -1/-1 = whole-resource get (no byte-range slice).
-        _rangeStart = -1;
-        _rangeEnd = -1;
+        _fromBytes = -1;
+        _toBytes = -1;
         // -1/-1 = no seconds window (progressive-MP4 slice get only).
-        _rangeFromSec = -1;
-        _rangeToSec = -1;
+        _fromSeconds = -1;
+        _toSeconds = -1;
     }
     return self;
 }
@@ -533,8 +533,8 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 - (void)dealloc {
     delete _sessionPtr;
 }
-- (void)requestRangeFrom:(int64_t)start to:(int64_t)end {
-    (*_sessionPtr)->requestRange(start, end);
+- (void)requestRangeFrom:(int64_t)fromBytes to:(int64_t)toBytes {
+    (*_sessionPtr)->requestRange(fromBytes, toBytes);
 }
 - (void)setTotalSize:(int64_t)totalSize {
     (*_sessionPtr)->setTotalSize(totalSize);
@@ -550,13 +550,14 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 // MARK: - MCVideoMemberStore
 
 namespace {
-// (start < 0) → no range. (end > start) → closed [start,end); else open-ended.
-static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t start,
-                                                                  int64_t end) {
-    if (start < 0) return std::nullopt;
+// (fromBytes < 0) → no range. (toBytes > fromBytes) → closed [fromBytes,toBytes);
+// else open-ended.
+static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBytes,
+                                                                  int64_t toBytes) {
+    if (fromBytes < 0) return std::nullopt;
     mediacache::MemberByteRange r;
-    r.start = start;
-    if (end > start) { r.end = end; r.hasEnd = true; }
+    r.fromBytes = fromBytes;
+    if (toBytes > fromBytes) { r.toBytes = toBytes; r.hasToBytes = true; }
     return r;
 }
 }  // namespace
@@ -584,37 +585,37 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t start,
     return [NSString stringWithUTF8String:(*_storePtr)->parentKey().c_str()];
 }
 - (NSString *)memberIdForUrl:(NSString *)url
-                  rangeStart:(int64_t)rangeStart
-                    rangeEnd:(int64_t)rangeEnd {
+                  fromBytes:(int64_t)fromBytes
+                    toBytes:(int64_t)toBytes {
     auto memberId = (*_storePtr)->memberId(std::string(url.UTF8String),
-                                           mcRangeFromObjC(rangeStart, rangeEnd));
+                                           mcRangeFromObjC(fromBytes, toBytes));
     return [NSString stringWithUTF8String:memberId.c_str()];
 }
 - (NSData *)read:(NSString *)url
-      rangeStart:(int64_t)rangeStart
-        rangeEnd:(int64_t)rangeEnd {
+      fromBytes:(int64_t)fromBytes
+        toBytes:(int64_t)toBytes {
     auto bytes = (*_storePtr)->read(std::string(url.UTF8String),
-                                    mcRangeFromObjC(rangeStart, rangeEnd));
+                                    mcRangeFromObjC(fromBytes, toBytes));
     if (!bytes) return nil;
     return [NSData dataWithBytes:bytes->data() length:bytes->size()];
 }
 - (void)write:(NSString *)url
          data:(NSData *)data
          kind:(MCMemberKind)kind
-   rangeStart:(int64_t)rangeStart
-     rangeEnd:(int64_t)rangeEnd {
+   fromBytes:(int64_t)fromBytes
+     toBytes:(int64_t)toBytes {
     (*_storePtr)->write(std::string(url.UTF8String),
                         static_cast<const uint8_t*>(data.bytes), data.length,
                         static_cast<mediacache::MemberKind>(kind),
-                        mcRangeFromObjC(rangeStart, rangeEnd));
+                        mcRangeFromObjC(fromBytes, toBytes));
 }
 - (NSData *)fetchThrough:(NSString *)url
                     kind:(MCMemberKind)kind
-              rangeStart:(int64_t)rangeStart
-                rangeEnd:(int64_t)rangeEnd
+              fromBytes:(int64_t)fromBytes
+                toBytes:(int64_t)toBytes
                    error:(NSError **)error {
     mediacache::MemberFetchOptions opts;
-    opts.range = mcRangeFromObjC(rangeStart, rangeEnd);
+    opts.range = mcRangeFromObjC(fromBytes, toBytes);
     try {
         auto bytes = (*_storePtr)->fetchThrough(
             std::string(url.UTF8String),
@@ -1021,13 +1022,13 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     if (opts.filename) cOpts.filename = opts.filename.UTF8String;
     if (opts.version) cOpts.version = opts.version.UTF8String;
     // Byte-range slice get(): routes into the composite offset path when a valid
-    // window is set (end exclusive, > start >= 0). Default -1/-1 = whole resource.
-    cOpts.rangeStart = opts.rangeStart;
-    cOpts.rangeEnd = opts.rangeEnd;
+    // window is set (toBytes exclusive, > fromBytes >= 0). Default -1/-1 = whole resource.
+    cOpts.fromBytes = opts.fromBytes;
+    cOpts.toBytes = opts.toBytes;
     // Seconds window (progressive-MP4 slice get); honoured only when no byte
     // range is given. C++ resolves it against the moov.
-    cOpts.rangeFromSec = opts.rangeFromSec;
-    cOpts.rangeToSec = opts.rangeToSec;
+    cOpts.fromSeconds = opts.fromSeconds;
+    cOpts.toSeconds = opts.toSeconds;
     // Per-call identity for subscriber-aware cancellation; 0 = none.
     cOpts.requestId = opts.requestId;
     return cOpts;
@@ -1203,8 +1204,8 @@ toNativeListener(MCEventHandler handler) {
             NSMutableArray *arr =
                 [NSMutableArray arrayWithCapacity:event.ranges.size()];
             for (const auto& r : event.ranges) {
-                [arr addObject:[[MCByteRange alloc] initWithStart:r.start
-                                                             end:r.end]];
+                [arr addObject:[[MCByteRange alloc] initWithFromBytes:r.fromBytes
+                                                             toBytes:r.toBytes]];
             }
             ranges = [arr copy];
         }
@@ -1264,19 +1265,19 @@ toNativeListener(MCEventHandler handler) {
     auto ranges = _cache->getBufferedRanges(std::string(key.UTF8String));
     NSMutableArray *arr = [NSMutableArray arrayWithCapacity:ranges.size()];
     for (const auto& r : ranges) {
-        [arr addObject:[[MCByteRange alloc] initWithStart:r.start end:r.end]];
+        [arr addObject:[[MCByteRange alloc] initWithFromBytes:r.fromBytes toBytes:r.toBytes]];
     }
     return [arr copy];
 }
 
 - (void)enqueueDownloadWithKey:(NSString *)key url:(NSString *)url
-                    rangeStart:(int64_t)rangeStart rangeEnd:(int64_t)rangeEnd
+                    fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes
                       priority:(int32_t)priority {
     mediacache::DownloadRequest req;
     req.key = key.UTF8String;
     req.url = url.UTF8String;
-    req.rangeStart = rangeStart;
-    req.rangeEnd = rangeEnd;
+    req.fromBytes = fromBytes;
+    req.toBytes = toBytes;
     req.priority = static_cast<mediacache::DownloadPriority>(priority);
     _cache->downloadManager().enqueue(req);
 }
@@ -1314,15 +1315,15 @@ toNativeListener(MCEventHandler handler) {
     _cache->cancelAllDownloads();
 }
 
-- (NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end {
-    return [self readBlockingKey:key start:start end:end timeoutMs:10000];
+- (NSData *)readBlockingKey:(NSString *)key fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes {
+    return [self readBlockingKey:key fromBytes:fromBytes toBytes:toBytes timeoutMs:10000];
 }
 
-- (NSData *)readBlockingKey:(NSString *)key start:(int64_t)start end:(int64_t)end timeoutMs:(int64_t)timeoutMs {
-    int length = (int)(end - start);
+- (NSData *)readBlockingKey:(NSString *)key fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes timeoutMs:(int64_t)timeoutMs {
+    int length = (int)(toBytes - fromBytes);
     if (length <= 0) return nil;
     std::vector<uint8_t> buf(length);
-    int n = _cache->readBlockingInto(std::string(key.UTF8String), start, end, buf.data(), length,
+    int n = _cache->readBlockingInto(std::string(key.UTF8String), fromBytes, toBytes, buf.data(), length,
                                      std::chrono::milliseconds(timeoutMs));
     if (n <= 0) return nil;
     return [NSData dataWithBytes:buf.data() length:n];
@@ -1508,10 +1509,10 @@ toNativeListener(MCEventHandler handler) {
 }
 
 + (NSString *)compositeByteRangeMemberIdForUrl:(NSString *)url
-                                         start:(int64_t)start
-                                           end:(int64_t)end {
+                                         fromBytes:(int64_t)fromBytes
+                                            toBytes:(int64_t)toBytes {
     auto memberId = mediacache::CompositeStore::byteRangeMemberId(
-        std::string(url.UTF8String), start, end);
+        std::string(url.UTF8String), fromBytes, toBytes);
     return [NSString stringWithUTF8String:memberId.c_str()];
 }
 
@@ -1606,8 +1607,8 @@ toNativeListener(MCEventHandler handler) {
 
 - (NSArray<NSNumber *> *)warmVideoSection:(MCVideoMemberStore *)store
                                       url:(NSString *)url
-                                  fromSec:(double)fromSec
-                                    toSec:(double)toSec
+                                  fromSeconds:(double)fromSeconds
+                                    toSeconds:(double)toSeconds
                         variantPreference:(int)variantPreference
                                maxBitrate:(int64_t)maxBitrate {
     if (!store || !store.storePtr || !url) return @[ @0, @0 ];
@@ -1626,8 +1627,8 @@ toNativeListener(MCEventHandler handler) {
             sel.preference = mediacache::MediaCache::VariantPreference::Highest;
             break;
     }
-    auto r = _cache->warmVideoSection(vms, std::string(url.UTF8String), fromSec,
-                                      toSec, sel);
+    auto r = _cache->warmVideoSection(vms, std::string(url.UTF8String), fromSeconds,
+                                      toSeconds, sel);
     return @[ @(r.membersWarmed), @(r.membersFailed) ];
 }
 

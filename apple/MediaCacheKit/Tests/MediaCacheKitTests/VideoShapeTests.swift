@@ -48,7 +48,7 @@ final class VideoShapeTests: XCTestCase {
         server.enqueueData(payload)
         let url = server.url(path)
         let session = cache.createSession(key: url, url: url, options: options)
-        session.requestRange(start: 0, end: Int64(payload.count))
+        session.requestRange(fromBytes: 0, toBytes: Int64(payload.count))
         Thread.sleep(forTimeInterval: 1.5)
         return cache.getEntry(for: url)
     }

@@ -238,10 +238,10 @@ void DownloadManager::executeDownload(QueueEntry entry) {
     const auto startedAt = std::chrono::steady_clock::now();
     MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_START, log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.key),
              log::str(MC_LOG_FIELD_URL, entry.request.url),
-             log::i64(MC_LOG_FIELD_RANGE_START, entry.request.rangeStart),
+             log::i64(MC_LOG_FIELD_FROM_BYTES, entry.request.fromBytes),
              log::i64(MC_LOG_FIELD_RANGE_LENGTH,
-                      entry.request.rangeEnd > entry.request.rangeStart
-                          ? entry.request.rangeEnd - entry.request.rangeStart
+                      entry.request.toBytes > entry.request.fromBytes
+                          ? entry.request.toBytes - entry.request.fromBytes
                           : 0));
 
     // Every exit from the retry loop below goes through here, so that a
@@ -346,7 +346,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         // promptly-killed socket never delivers. Retrying then resurrects a
         // download the caller has already walked away from: the request goes
         // out again a backoff later, with nobody left to receive it, and runs
-        // to the end of the file.
+        // to the toBytes of the file.
         if (isEntryCancelled(entry)) {
             DownloadResult cancelledResult;
             cancelledResult.key = entry.request.key;
@@ -530,22 +530,22 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     httpReq.method = "GET";
     httpReq.headers = entry.request.headers;
 
-    if (entry.request.rangeStart >= 0) {
+    if (entry.request.fromBytes >= 0) {
         std::ostringstream rangeVal;
-        rangeVal << "bytes=" << entry.request.rangeStart;
-        if (entry.request.rangeEnd > 0) {
-            rangeVal << "-" << (entry.request.rangeEnd - 1);
+        rangeVal << "bytes=" << entry.request.fromBytes;
+        if (entry.request.toBytes > 0) {
+            rangeVal << "-" << (entry.request.toBytes - 1);
         } else {
             rangeVal << "-";
         }
         httpReq.headers["Range"] = rangeVal.str();
     }
 
-    int64_t writeOffset = (entry.request.rangeStart >= 0) ? entry.request.rangeStart : 0;
+    int64_t writeOffset = (entry.request.fromBytes >= 0) ? entry.request.fromBytes : 0;
     // A whole-asset transfer replaces the key's contents; a ranged one adds to
     // them. Everything downstream that differs between the two — the reset
     // below, whether coverage is worth persisting on a failure — keys off this.
-    const bool wholeAsset = entry.request.rangeStart < 0;
+    const bool wholeAsset = entry.request.fromBytes < 0;
     std::atomic<bool> didReset{false};
     std::atomic<int64_t> totalReceived{0};
     std::atomic<bool> wasCancelled{false};
@@ -837,7 +837,7 @@ void DownloadManager::enqueue(const DownloadRequest& request,
     {
         std::lock_guard<std::mutex> lock(mutex_);
 
-        std::string ifKey = makeInFlightKey(request.key, request.rangeStart, request.rangeEnd);
+        std::string ifKey = makeInFlightKey(request.key, request.fromBytes, request.toBytes);
 
         // Deduplication: same key AND same range → subscribe to existing
         auto it = inFlight_.find(ifKey);
@@ -1010,13 +1010,13 @@ DownloadManager::QueueState DownloadManager::getQueueState() const {
 }
 
 void DownloadManager::downloadMissing(const std::string& key, const std::string& url,
-                                       int64_t start, int64_t end,
+                                       int64_t fromBytes, int64_t toBytes,
                                        DownloadPriority priority,
                                        ProgressCallback onProgress,
                                        CompletionCallback onComplete,
                                        const std::unordered_map<std::string, std::string>& headers,
                                        std::optional<RetryPolicy> retryOverride) {
-    auto missing = store_.getMissing(key, start, end);
+    auto missing = store_.getMissing(key, fromBytes, toBytes);
 
     if (missing.empty()) {
         if (onComplete) {
@@ -1047,8 +1047,8 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
         DownloadRequest req;
         req.key = key;
         req.url = url;
-        req.rangeStart = range.start;
-        req.rangeEnd = range.end;
+        req.fromBytes = range.fromBytes;
+        req.toBytes = range.toBytes;
         req.priority = priority;
         req.headers = headers;
         req.retryOverride = retryOverride;

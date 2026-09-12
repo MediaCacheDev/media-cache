@@ -130,8 +130,8 @@ object NativeBridge {
     external fun mapFile(ptr: Long, key: String): Long
     external fun getMapBuffer(handle: Long): java.nio.ByteBuffer?
     external fun unmapFile(handle: Long)
-    external fun requestRange(ptr: Long, key: String, start: Long, end: Long)
-    external fun hasRange(ptr: Long, key: String, start: Long, end: Long): Boolean
+    external fun requestRange(ptr: Long, key: String, fromBytes: Long, toBytes: Long)
+    external fun hasRange(ptr: Long, key: String, fromBytes: Long, toBytes: Long): Boolean
 
     // Streaming sessions (strategy-aware)
     external fun createSession(ptr: Long, key: String, url: String, downloadMode: Int, cacheStrategy: Int = 0): Long
@@ -176,7 +176,7 @@ object NativeBridge {
         variantPreference: Int, maxBitrate: Long
     )
     external fun destroySession(sessionPtr: Long)
-    external fun sessionRequestRange(sessionPtr: Long, start: Long, end: Long)
+    external fun sessionRequestRange(sessionPtr: Long, fromBytes: Long, toBytes: Long)
     external fun sessionPlayerIdle(sessionPtr: Long)
     /**
      * Abort a session's in-flight downloads (cancels the key's active fetch and
@@ -199,7 +199,7 @@ object NativeBridge {
 
     // Downloads
     external fun enqueueDownload(ptr: Long, key: String, url: String,
-                                  rangeStart: Long, rangeEnd: Long, priority: Int)
+                                  fromBytes: Long, toBytes: Long, priority: Int)
     external fun cancelDownload(ptr: Long, key: String)
     /**
      * Withdraw one caller's interest in `key` and stop the download only if
@@ -251,10 +251,10 @@ object NativeBridge {
         includeQueryString: Int,
         retryConfigJson: String?,
         priority: Int,
-        rangeStart: Long,
-        rangeEnd: Long,
-        rangeFromSec: Double,
-        rangeToSec: Double,
+        fromBytes: Long,
+        toBytes: Long,
+        fromSeconds: Double,
+        toSeconds: Double,
         version: String?,
         /**
          * Opaque per-call identity for subscriber-aware cancellation; `0` = none.
@@ -413,7 +413,7 @@ object NativeBridge {
     /** JSON array of `{id, offset, len, present}`. */
     external fun compositeListMembers(ptr: Long, parentKey: String): String
     external fun compositeEvictMember(ptr: Long, parentKey: String, memberId: String)
-    external fun compositeByteRangeMemberId(url: String, start: Long, end: Long): String
+    external fun compositeByteRangeMemberId(url: String, fromBytes: Long, toBytes: Long): String
 
     // ── Composite Layer-1 offset chunks (opt-in byte read/write) ───────────
     external fun compositeWriteChunk(ptr: Long, key: String, offset: Long, data: ByteArray)
@@ -439,14 +439,14 @@ object NativeBridge {
     external fun destroyVideoMemberStore(storePtr: Long)
     external fun videoMemberNote(storePtr: Long, url: String, isManifest: Boolean)
     external fun videoMemberParentKey(storePtr: Long): String
-    external fun videoMemberId(storePtr: Long, url: String, rangeStart: Long, rangeEnd: Long): String
-    external fun videoMemberRead(storePtr: Long, url: String, rangeStart: Long, rangeEnd: Long): ByteArray?
+    external fun videoMemberId(storePtr: Long, url: String, fromBytes: Long, toBytes: Long): String
+    external fun videoMemberRead(storePtr: Long, url: String, fromBytes: Long, toBytes: Long): ByteArray?
     external fun videoMemberWrite(
-        storePtr: Long, url: String, data: ByteArray, kind: Int, rangeStart: Long, rangeEnd: Long
+        storePtr: Long, url: String, data: ByteArray, kind: Int, fromBytes: Long, toBytes: Long
     )
     /** Returns null on a cache-only miss / network error. */
     external fun videoMemberFetchThrough(
-        storePtr: Long, url: String, kind: Int, rangeStart: Long, rangeEnd: Long
+        storePtr: Long, url: String, kind: Int, fromBytes: Long, toBytes: Long
     ): ByteArray?
     external fun videoMemberSignUrl(storePtr: Long, url: String, forceRefresh: Boolean): String
     external fun videoMemberInvalidateSignedUrl(storePtr: Long, url: String)
@@ -456,7 +456,7 @@ object NativeBridge {
      * Returns int[2] = {membersWarmed, membersFailed}.
      */
     external fun warmVideoSection(
-        cachePtr: Long, storePtr: Long, url: String, fromSec: Double, toSec: Double,
+        cachePtr: Long, storePtr: Long, url: String, fromSeconds: Double, toSeconds: Double,
         variantPreference: Int, maxBitrate: Long
     ): IntArray
 }

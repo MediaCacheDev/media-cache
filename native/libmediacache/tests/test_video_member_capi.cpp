@@ -130,7 +130,7 @@ TEST_F(VideoMemberCapiTest, MemberIdSchemeMatchesWeb) {
     mc_video_member_id(vms, "https://cdn/v.mp4", 0, 1024, id, sizeof(id));
     EXPECT_STREQ(id, "https://cdn/v.mp4#0-1024");
 
-    // Open-ended (range_end < 0) → "#start-".
+    // Open-ended (to_bytes < 0) → "#start-".
     mc_video_member_id(vms, "https://cdn/v.mp4", 100, -1, id, sizeof(id));
     EXPECT_STREQ(id, "https://cdn/v.mp4#100-");
 

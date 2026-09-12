@@ -20,6 +20,7 @@ import type {
   CachedVideoHandle,
   DownloadMode,
   VideoCacheProgressEvent,
+  ByteRange,
 } from 'media-cache-react-native';
 import { useCacheBackend, type BackendCacheStats } from 'media-cache/react-native';
 import {
@@ -29,11 +30,6 @@ import {
   isAdaptive,
   type VideoAssetId,
 } from '../video-source-catalog';
-
-interface ByteRange {
-  start: number;
-  end: number;
-}
 
 type Tier = 'stream' | 'download';
 type Bitrate = 'auto' | 'lowest' | '500k';
@@ -172,13 +168,12 @@ export function VideoStreamingScreen() {
     [],
   );
 
-  const durationMs = duration * 1000;
   const timeline = useMemo(
     () =>
-      totalSize > 0 && durationMs > 0
-        ? mapBytesToTimeline(bufferedRanges, totalSize, durationMs)
+      totalSize > 0 && duration > 0
+        ? mapBytesToTimeline(bufferedRanges, totalSize, duration)
         : [],
-    [bufferedRanges, totalSize, durationMs],
+    [bufferedRanges, totalSize, duration],
   );
 
   const handlePlay = useCallback(() => {
@@ -338,8 +333,8 @@ export function VideoStreamingScreen() {
         <Text style={styles.bufferBarLabel}>Cache Buffer</Text>
         <CacheBufferBar
           timeline={timeline}
-          durationMs={durationMs}
-          currentTimeMs={currentTime * 1000}
+          durationSeconds={duration}
+          currentTimeSeconds={currentTime}
           height={24}
           trackColor="#333"
           bufferedColor="rgba(76,175,80,0.7)"
@@ -404,8 +399,8 @@ export function VideoStreamingScreen() {
           </Text>
           {bufferedRanges.slice(0, 10).map((r, i) => (
             <Text key={i} style={styles.rangeText}>
-              #{i + 1}: {formatBytes(r.start)} {'\u2192'} {formatBytes(r.end)} (
-              {formatBytes(r.end - r.start)})
+              #{i + 1}: {formatBytes(r.fromBytes)} {'\u2192'} {formatBytes(r.toBytes)} (
+              {formatBytes(r.toBytes - r.fromBytes)})
             </Text>
           ))}
           {bufferedRanges.length > 10 && (

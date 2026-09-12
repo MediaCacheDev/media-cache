@@ -54,25 +54,25 @@ describe("HLS/DASH range + composite dispatch", () => {
   });
 
   // ── get({ range }) option marshalling ───────────────────────────────
-  describe("get({ range }) → rangeStart/rangeEnd", () => {
-    it("serializeRequestOptions maps range to native rangeStart/rangeEnd", () => {
-      const opts = serializeRequestOptions({ range: { start: 100, end: 500 } });
-      expect(opts.rangeStart).toBe(100);
-      expect(opts.rangeEnd).toBe(500);
+  describe("get({ range }) → fromBytes/toBytes", () => {
+    it("serializeRequestOptions maps range to native fromBytes/toBytes", () => {
+      const opts = serializeRequestOptions({ range: { fromBytes: 100, toBytes: 500 } });
+      expect(opts.fromBytes).toBe(100);
+      expect(opts.toBytes).toBe(500);
     });
 
-    it("omits rangeStart/rangeEnd when no range is given", () => {
+    it("omits fromBytes/toBytes when no range is given", () => {
       const opts = serializeRequestOptions({ ttl: 60 });
-      expect(opts.rangeStart).toBeUndefined();
-      expect(opts.rangeEnd).toBeUndefined();
+      expect(opts.fromBytes).toBeUndefined();
+      expect(opts.toBytes).toBeUndefined();
     });
 
     it("forwards range through cache.get to the native bridge", async () => {
-      await cache.get("https://cdn.test/v.mp4", { range: { start: 0, end: 1024 } });
+      await cache.get("https://cdn.test/v.mp4", { range: { fromBytes: 0, toBytes: 1024 } });
       const getMock = __mockNm.get as ReturnType<typeof vi.fn>;
       expect(getMock).toHaveBeenCalledTimes(1);
       const nativeOpts = getMock.mock.calls[0][2] as Record<string, unknown>;
-      expect(nativeOpts).toMatchObject({ rangeStart: 0, rangeEnd: 1024 });
+      expect(nativeOpts).toMatchObject({ fromBytes: 0, toBytes: 1024 });
     });
   });
 

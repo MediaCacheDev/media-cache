@@ -99,16 +99,16 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
         bgTotalSize = totalSize
         bgSessionPtr = createStreamingSessionNative(
             nativeCachePtr, key, url, 1, cacheStrategy, streamOptions)
-        val rangeEnd = if (totalSize > 0) totalSize else -1L
-        NativeBridge.sessionRequestRange(bgSessionPtr, 0, rangeEnd)
+        val toBytes = if (totalSize > 0) totalSize else -1L
+        NativeBridge.sessionRequestRange(bgSessionPtr, 0, toBytes)
         log.debug(LogEvents.VIDEO_SESSION_OPENED) {
             mapOf(
                 LogFields.SESSION_ID to bgSessionPtr.toString(),
                 LogFields.DOWNLOAD_MODE to "full-background",
                 LogFields.CACHE_KEY to key,
                 LogFields.TOTAL_BYTES to totalSize,
-                LogFields.RANGE_START to 0L,
-                LogFields.RANGE_LENGTH to rangeEnd,
+                LogFields.FROM_BYTES to 0L,
+                LogFields.RANGE_LENGTH to toBytes,
             )
         }
     }
@@ -277,7 +277,7 @@ class MediaCacheDataSource(
                                 LogFields.SESSION_ID to seekSessionPtr.toString(),
                                 LogFields.DOWNLOAD_MODE to "full-seek-ahead",
                                 LogFields.CACHE_KEY to currentKey,
-                                LogFields.RANGE_START to currentOffset,
+                                LogFields.FROM_BYTES to currentOffset,
                                 LogFields.RANGE_LENGTH to (seekEnd - currentOffset),
                             )
                         }
@@ -291,7 +291,7 @@ class MediaCacheDataSource(
                         LogFields.DOWNLOAD_MODE to "full",
                         LogFields.CACHE_KEY to currentKey,
                         LogFields.TOTAL_BYTES to totalSize,
-                        LogFields.RANGE_START to currentOffset,
+                        LogFields.FROM_BYTES to currentOffset,
                     )
                 }
             }
@@ -310,7 +310,7 @@ class MediaCacheDataSource(
                         LogFields.DOWNLOAD_MODE to "progressive",
                         LogFields.CACHE_KEY to currentKey,
                         LogFields.TOTAL_BYTES to totalSize,
-                        LogFields.RANGE_START to currentOffset,
+                        LogFields.FROM_BYTES to currentOffset,
                         LogFields.RANGE_LENGTH to (windowEnd - currentOffset),
                     )
                 }
@@ -358,7 +358,7 @@ class MediaCacheDataSource(
                 log.debug(LogEvents.VIDEO_READ_STALLED) {
                     mapOf(
                         LogFields.CACHE_KEY to currentKey,
-                        LogFields.RANGE_START to currentOffset,
+                        LogFields.FROM_BYTES to currentOffset,
                         LogFields.SESSION_ID to sessionPtr.toString(),
                         LogFields.REASON to
                             if (downloadsPaused) "downloads-paused" else "awaiting-bytes",
@@ -394,7 +394,7 @@ class MediaCacheDataSource(
                 log.debug(LogEvents.VIDEO_READ_STALLED) {
                     mapOf(
                         LogFields.CACHE_KEY to currentKey,
-                        LogFields.RANGE_START to currentOffset,
+                        LogFields.FROM_BYTES to currentOffset,
                         LogFields.SESSION_ID to sessionPtr.toString(),
                         LogFields.REASON to "eof-before-end",
                         LogFields.BYTES to remainingBytes,
@@ -404,7 +404,7 @@ class MediaCacheDataSource(
                 log.trace(LogEvents.VIDEO_READ_PROGRESS) {
                     mapOf(
                         LogFields.CACHE_KEY to currentKey,
-                        LogFields.RANGE_START to currentOffset,
+                        LogFields.FROM_BYTES to currentOffset,
                         LogFields.BYTES to 0L,
                         LogFields.REASON to "eof",
                     )
@@ -424,7 +424,7 @@ class MediaCacheDataSource(
             log.trace(LogEvents.VIDEO_READ_PROGRESS) {
                 mapOf(
                     LogFields.CACHE_KEY to currentKey,
-                    LogFields.RANGE_START to currentOffset,
+                    LogFields.FROM_BYTES to currentOffset,
                     LogFields.BYTES to bytesRead.toLong(),
                     LogFields.COUNT to readCount,
                     LogFields.SESSION_ID to sessionPtr.toString(),
@@ -447,7 +447,7 @@ class MediaCacheDataSource(
                     mapOf(
                         LogFields.CACHE_KEY to currentKey,
                         LogFields.TOTAL_BYTES to totalSize,
-                        LogFields.RANGE_START to currentOffset,
+                        LogFields.FROM_BYTES to currentOffset,
                     )
                 }
                 // Now that we know the total size, update the background session range
@@ -475,7 +475,7 @@ class MediaCacheDataSource(
                 log.trace(LogEvents.VIDEO_WINDOW_EXTENDED) {
                     mapOf(
                         LogFields.SESSION_ID to sessionPtr.toString(),
-                        LogFields.RANGE_START to requestedUpTo,
+                        LogFields.FROM_BYTES to requestedUpTo,
                         LogFields.RANGE_LENGTH to (newEnd - requestedUpTo),
                         LogFields.CACHE_KEY to currentKey,
                     )

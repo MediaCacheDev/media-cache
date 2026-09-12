@@ -296,7 +296,7 @@ async function ctlBlackhole(on: boolean): Promise<void> {
   }
 }
 
-type IonByteRange = { start: number; end: number };
+type IonByteRange = { fromBytes: number; toBytes: number };
 type IonCacheProgress = {
   playerId: string;
   cachedBytes: number;
@@ -2752,7 +2752,7 @@ const TestRunnerPage: React.FC = () => {
           const r = await MediaCache.get({
             cacheId: rId,
             url,
-            options: { range: { start: 0, end: 64 * 1024 } },
+            options: { range: { fromBytes: 0, toBytes: 64 * 1024 } },
           });
           if (!r) return { ok: false, error: 'get returned null' };
           const byteLength = (await r.data()).byteLength;
@@ -2784,7 +2784,7 @@ const TestRunnerPage: React.FC = () => {
           const r = await MediaCache.get({
             cacheId: rId,
             url,
-            options: { range: { start: START, end: START + 32 * 1024 } },
+            options: { range: { fromBytes: START, toBytes: START + 32 * 1024 } },
           });
           if (!r) return { ok: false, error: 'get returned null' };
           const byteLength = (await r.data()).byteLength;
@@ -2797,7 +2797,7 @@ const TestRunnerPage: React.FC = () => {
               byteLength === 32 * 1024 &&
               r.sizeBytes === 32 * 1024 &&
               ranges.length === 1 &&
-              ranges[0].start === START,
+              ranges[0].fromBytes === START,
             data: { byteLength, sizeBytes: r.sizeBytes, ranges },
           };
         } finally {
@@ -3609,7 +3609,7 @@ const TestRunnerPage: React.FC = () => {
                 duration: events.duration,
                 maxTime: events.maxTime,
                 rangeCount: events.ranges.length,
-                firstStart: events.ranges[0]?.start ?? -1,
+                firstStart: events.ranges[0]?.fromBytes ?? -1,
                 totalSize: events.totalSize,
               },
             };
@@ -3643,7 +3643,7 @@ const TestRunnerPage: React.FC = () => {
                 events.ranges.length > 0,
               30000,
             );
-            const firstStart = events.ranges[0]?.start ?? -1;
+            const firstStart = events.ranges[0]?.fromBytes ?? -1;
             const ok =
               live &&
               events.loaded &&
@@ -3836,7 +3836,7 @@ const TestRunnerPage: React.FC = () => {
         const cached = await waitCachedBytes(cacheId, key, TARGET);
         const { ranges } = await capMc().getBufferedRanges({ cacheId, key });
         const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
-        const firstStart = ranges[0]?.start ?? -1;
+        const firstStart = ranges[0]?.fromBytes ?? -1;
         const ok =
           firstStart === 0 &&
           cached >= TARGET &&
@@ -3869,7 +3869,7 @@ const TestRunnerPage: React.FC = () => {
         const cached = await waitCachedBytes(cacheId, key, minExpected);
         const { ranges } = await capMc().getBufferedRanges({ cacheId, key });
         const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
-        const firstStart = ranges[0]?.start ?? -1;
+        const firstStart = ranges[0]?.fromBytes ?? -1;
         const ok =
           firstStart === 0 &&
           cached >= minExpected &&
@@ -3905,7 +3905,7 @@ const TestRunnerPage: React.FC = () => {
           const cached = await waitCachedBytes(cfgId, key, TARGET);
           const { ranges } = await capMc().getBufferedRanges({ cacheId: cfgId, key });
           const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
-          const firstStart = ranges[0]?.start ?? -1;
+          const firstStart = ranges[0]?.fromBytes ?? -1;
           const ok =
             firstStart === 0 &&
             cached >= TARGET &&
@@ -4026,14 +4026,14 @@ const TestRunnerPage: React.FC = () => {
                 events.percentInRange &&
                 events.totalSize === 0 &&
                 events.ranges.length > 0 &&
-                events.ranges[0].start === 0,
+                events.ranges[0].fromBytes === 0,
               data: {
                 progressCount: events.progressCount,
                 cachedBytes: events.cachedBytes,
                 totalSize: events.totalSize,
                 monotonic: events.progressMonotonic,
                 rangeCount: events.ranges.length,
-                firstStart: events.ranges[0]?.start ?? -1,
+                firstStart: events.ranges[0]?.fromBytes ?? -1,
               },
             };
           },

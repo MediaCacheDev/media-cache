@@ -66,8 +66,8 @@ describe("RangeStore", () => {
 
     const map = await store.getRangeMap("file");
     expect(map.getAll()).toEqual([
-      { start: 0, end: 100 },
-      { start: 200, end: 300 },
+      { fromBytes: 0, toBytes: 100 },
+      { fromBytes: 200, toBytes: 300 },
     ]);
   });
 
@@ -77,8 +77,8 @@ describe("RangeStore", () => {
 
     const missing = await store.getMissing("file", 0, 400);
     expect(missing).toEqual([
-      { start: 100, end: 200 },
-      { start: 300, end: 400 },
+      { fromBytes: 100, toBytes: 200 },
+      { fromBytes: 300, toBytes: 400 },
     ]);
   });
 
@@ -144,12 +144,12 @@ describe("RangeStore", () => {
 
     const manifest = await store.getManifest("file");
     expect(manifest.fragments).toEqual([
-      { start: 0, end: 100 },
-      { start: 200, end: 250 },
+      { fromBytes: 0, toBytes: 100 },
+      { fromBytes: 200, toBytes: 250 },
     ]);
     expect(manifest.ranges).toEqual([
-      { start: 0, end: 100 },
-      { start: 200, end: 250 },
+      { fromBytes: 0, toBytes: 100 },
+      { fromBytes: 200, toBytes: 250 },
     ]);
   });
 
@@ -177,8 +177,8 @@ describe("RangeStore", () => {
     await store.deleteRange("file", 0, 100);
 
     const manifest = await store.getManifest("file");
-    expect(manifest.fragments).toEqual([{ start: 100, end: 200 }]);
-    expect(manifest.ranges).toEqual([{ start: 100, end: 200 }]);
+    expect(manifest.fragments).toEqual([{ fromBytes: 100, toBytes: 200 }]);
+    expect(manifest.ranges).toEqual([{ fromBytes: 100, toBytes: 200 }]);
   });
 
   it("records mode=chunked in the manifest by default", async () => {
@@ -384,7 +384,7 @@ describe("RangeStore — concurrent manifest updates", () => {
         store.writeRange("v", 20, ramp(10, 20)),
       ]);
 
-      expect((await store.getRangeMap("v")).getAll()).toEqual([{ start: 0, end: 30 }]);
+      expect((await store.getRangeMap("v")).getAll()).toEqual([{ fromBytes: 0, toBytes: 30 }]);
       const out = await store.readRange("v", 0, 30);
       expect(new Uint8Array(out!)).toEqual(new Uint8Array(ramp(30)));
     });
@@ -402,7 +402,7 @@ describe("RangeStore — concurrent manifest updates", () => {
     const manifest = await store.getManifest("v");
     expect(manifest.totalSize).toBe(100);
     expect(manifest.contentType).toBe("video/mp4");
-    expect((await store.getRangeMap("v")).getAll()).toEqual([{ start: 0, end: 20 }]);
+    expect((await store.getRangeMap("v")).getAll()).toEqual([{ fromBytes: 0, toBytes: 20 }]);
   });
 
   it("lets a write queued behind a failed one still land", async () => {
@@ -417,7 +417,7 @@ describe("RangeStore — concurrent manifest updates", () => {
     ]);
 
     expect(failed.status).toBe("rejected");
-    expect((await store.getRangeMap("v")).getAll()).toEqual([{ start: 10, end: 20 }]);
+    expect((await store.getRangeMap("v")).getAll()).toEqual([{ fromBytes: 10, toBytes: 20 }]);
   });
 });
 

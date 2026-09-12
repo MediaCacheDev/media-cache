@@ -396,7 +396,7 @@ export type LogFieldName =
   | "memberId"
   | "downloadMode"
   | "positionMs"
-  | "rangeStart"
+  | "fromBytes"
   | "rangeLength"
   | "port"
   | "plugin"
@@ -445,7 +445,7 @@ export const LOG_FIELD_NAMES: readonly LogFieldName[] = Object.freeze([
   "memberId",
   "downloadMode",
   "positionMs",
-  "rangeStart",
+  "fromBytes",
   "rangeLength",
   "port",
   "plugin",
@@ -536,7 +536,7 @@ export interface LogContextFields {
   /** Playback position in milliseconds, e.g. the target of a seek. */
   positionMs?: unknown;
   /** Byte offset of a range operation. */
-  rangeStart?: number;
+  fromBytes?: number;
   /** Length in bytes of a range operation. */
   rangeLength?: number;
   /** TCP port a local server is listening on. */

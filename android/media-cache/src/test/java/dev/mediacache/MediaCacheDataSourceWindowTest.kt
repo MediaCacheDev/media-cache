@@ -90,8 +90,8 @@ class MediaCacheDataSourceWindowTest {
     @Test
     fun `ByteRange holds start and end`() {
         val range = ByteRange(100, 200)
-        assertEquals(100L, range.start)
-        assertEquals(200L, range.end)
+        assertEquals(100L, range.fromBytes)
+        assertEquals(200L, range.toBytes)
     }
 
     @Test
@@ -103,9 +103,9 @@ class MediaCacheDataSourceWindowTest {
     @Test
     fun `ByteRange copy`() {
         val original = ByteRange(0, 1024)
-        val copy = original.copy(end = 2048)
-        assertEquals(0L, copy.start)
-        assertEquals(2048L, copy.end)
+        val copy = original.copy(toBytes = 2048)
+        assertEquals(0L, copy.fromBytes)
+        assertEquals(2048L, copy.toBytes)
     }
 
     // ─── VideoDownloadMode enum ─────────────────────────────

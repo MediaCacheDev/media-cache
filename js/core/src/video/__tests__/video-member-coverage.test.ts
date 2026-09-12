@@ -22,7 +22,7 @@ describe("VideoMemberStore — coverage hook", () => {
   const SEG_B = "https://cdn.example.com/hls/seg_00002.ts";
   const eight = () => new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer as ArrayBuffer;
   const bytesIn = (ranges: ByteRange[]) =>
-    ranges.reduce((a, r) => a + (r.end - r.start), 0);
+    ranges.reduce((a, r) => a + (r.toBytes - r.fromBytes), 0);
 
   it("reports the parent's coverage as members land", async () => {
     const seen: Array<() => Promise<ByteRange[]>> = [];

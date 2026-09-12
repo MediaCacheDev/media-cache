@@ -48,7 +48,7 @@ export type {
   CachedVideoProps,
   StreamingVideoProps,
   CacheBufferBarProps,
-  TimeRange,
+  TimelineRange,
 } from "./components.js";
 export type { MediaCache, CacheRequestOptions, CachedMedia } from "../types.js";
 export type {

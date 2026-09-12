@@ -45,7 +45,7 @@ interface HandleInit {
    * the handle settles in an **error state** (`status: "error"`, `error` set,
    * `loading: false`) without the promise rejecting — so `await handle` returns
    * `null` rather than throwing. Used by the ranged `get()` path for
-   * non-resolvable requests (e.g. a `{ fromSec, toSec }` window on a
+   * non-resolvable requests (e.g. a `{ fromSeconds, toSeconds }` window on a
    * non-time-addressable asset): warn + `handle.error`, no network, no throw.
    */
   softError?: Error;

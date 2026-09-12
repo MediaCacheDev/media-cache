@@ -1,5 +1,5 @@
 import type { ByteRange } from "../types.js";
-import type { TimeRange } from "./buffer-timeline.js";
+import type { TimelineRange } from "./buffer-timeline.js";
 
 /**
  * Events emitted by the streaming player adapter.
@@ -22,7 +22,7 @@ export interface AdapterBufferProgressEvent {
   totalSize: number | null;
   newRange: ByteRange;
   /** Byte ranges mapped to video timeline positions. Present when MP4 metadata is available. */
-  bufferedTimeline: TimeRange[];
+  bufferedTimeline: TimelineRange[];
 }
 
 export interface AdapterSeekReadyEvent {

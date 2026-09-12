@@ -147,7 +147,7 @@ export function selectVariantIndex(
 // ─── Segment windowing ──────────────────────────────────────────────────────
 
 /**
- * Segments overlapping `[fromSec, toSec)`; boundaries snap outward to whole
+ * Segments overlapping `[fromSeconds, toSeconds)`; boundaries snap outward to whole
  * segments. With no range, every segment is returned. `startTime` is used when
  * present (DASH); otherwise it's accumulated from `duration` (HLS).
  */
@@ -155,13 +155,13 @@ export function selectSegmentWindow<
   T extends { duration: number; startTime?: number },
 >(segments: T[], range?: TimeRange): T[] {
   if (!range) return segments.slice();
-  const { fromSec, toSec } = range;
+  const { fromSeconds, toSeconds } = range;
   const out: T[] = [];
   let cursor = 0;
   for (const s of segments) {
     const start = s.startTime ?? cursor;
     const end = start + s.duration;
-    if (start < toSec && end > fromSec) out.push(s);
+    if (start < toSeconds && end > fromSeconds) out.push(s);
     cursor = end;
   }
   return out;

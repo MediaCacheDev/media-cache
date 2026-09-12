@@ -219,7 +219,7 @@ public enum LogFields {
     public static let memberId: String = "memberId"
     public static let downloadMode: String = "downloadMode"
     public static let positionMs: String = "positionMs"
-    public static let rangeStart: String = "rangeStart"
+    public static let fromBytes: String = "fromBytes"
     public static let rangeLength: String = "rangeLength"
     public static let port: String = "port"
     public static let plugin: String = "plugin"

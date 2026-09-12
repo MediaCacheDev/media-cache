@@ -1109,7 +1109,7 @@ data class GetOptions(
     val range: ByteRange? = null,
     /**
      * Optional SECONDS window for a slice get() of a progressive (single-file)
-     * MP4, mirroring the cross-platform `range: { fromSec, toSec }`. Honoured
+     * MP4, mirroring the cross-platform `range: { fromSeconds, toSeconds }`. Honoured
      * only when [range] (bytes) is `null`: the native engine probes the head,
      * parses the moov, converts the window to bytes proportionally, then runs
      * the byte path. Unresolvable (non-MP4 / no reachable moov / cache-only
@@ -1363,13 +1363,13 @@ data class CacheMetrics(
     val activeFailures: Long = 0L
 )
 
-data class ByteRange(val start: Long, val end: Long)
+data class ByteRange(val fromBytes: Long, val toBytes: Long)
 
 /**
- * Half-open SECONDS window `[fromSec, toSec)` for a slice get() of a progressive
- * (single-file) MP4. Mirrors the cross-platform `range: { fromSec, toSec }`.
+ * Half-open SECONDS window `[fromSeconds, toSeconds)` for a slice get() of a progressive
+ * (single-file) MP4. Mirrors the cross-platform `range: { fromSeconds, toSeconds }`.
  */
-data class SecondsRange(val fromSec: Double, val toSec: Double)
+data class SecondsRange(val fromSeconds: Double, val toSeconds: Double)
 
 /**
  * Cache-progress snapshot delivered to [MediaCache.onCacheProgress] — the
@@ -1594,10 +1594,10 @@ class MediaCache private constructor(nativePtr: Long) {
             when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 },
             options.retry?.toJsonString(),
             options.priority.value,
-            options.range?.start ?: -1L,
-            options.range?.end ?: -1L,
-            options.rangeSeconds?.fromSec ?: -1.0,
-            options.rangeSeconds?.toSec ?: -1.0,
+            options.range?.fromBytes ?: -1L,
+            options.range?.toBytes ?: -1L,
+            options.rangeSeconds?.fromSeconds ?: -1.0,
+            options.rangeSeconds?.toSeconds ?: -1.0,
             // Change-detection re-render stamp (parity with put()); the C++ core
             // writes it onto the entry on every resolve (hit or download).
             options.version,
@@ -2137,12 +2137,12 @@ class MediaCache private constructor(nativePtr: Long) {
     fun enqueueDownload(
         key: String,
         url: String,
-        rangeStart: Long = -1,
-        rangeEnd: Long = -1,
+        fromBytes: Long = -1,
+        toBytes: Long = -1,
         priority: DownloadPriority = DownloadPriority.NORMAL
     ) {
         checkNotDestroyed()
-        NativeBridge.enqueueDownload(nativePtr, key, url, rangeStart, rangeEnd, priority.value)
+        NativeBridge.enqueueDownload(nativePtr, key, url, fromBytes, toBytes, priority.value)
     }
 
     /**
@@ -2758,12 +2758,12 @@ class MediaCache private constructor(nativePtr: Long) {
      *
      * Reads block on the calling thread — wrap in `withContext(Dispatchers.IO)`.
      */
-    fun readRange(key: String, start: Long, end: Long): ByteArray? {
+    fun readRange(key: String, fromBytes: Long, toBytes: Long): ByteArray? {
         checkNotDestroyed()
-        val length = (end - start).toInt()
+        val length = (toBytes - fromBytes).toInt()
         if (length <= 0) return null
         val buf = ByteArray(length)
-        val n = NativeBridge.readBlocking(nativePtr, key, start, buf, 0, length)
+        val n = NativeBridge.readBlocking(nativePtr, key, fromBytes, buf, 0, length)
         return if (n >= 0) buf else null
     }
 
@@ -2877,8 +2877,8 @@ class MediaCache private constructor(nativePtr: Long) {
      * that [store] owns — the control-plane mirror of the web get()/prefetch()
      * composite warm path. Parses the manifest natively (HlsManager/DashManager),
      * picks a variant/representation per [bitrate] (default highest), windows its
-     * segments to `[fromSec, toSec)` (snap outward to whole segments;
-     * `fromSec < 0` OR `toSec <= fromSec` warms the whole video) and fetch-throughs
+     * segments to `[fromSeconds, toSeconds)` (snap outward to whole segments;
+     * `fromSeconds < 0` OR `toSeconds <= fromSeconds` warms the whole video) and fetch-throughs
      * the init/map, each distinct key, and the windowed segments as members. Bytes
      * never cross the bridge — a later player / get(range) on the same video reuses
      * them.
@@ -2893,14 +2893,14 @@ class MediaCache private constructor(nativePtr: Long) {
     fun warmVideoSection(
         store: VideoMemberStore,
         manifestUrl: String,
-        fromSec: Double = -1.0,
-        toSec: Double = -1.0,
+        fromSeconds: Double = -1.0,
+        toSeconds: Double = -1.0,
         bitrate: String = "highest",
     ): WarmSectionResult {
         checkNotDestroyed()
         val parsed = BitrateOption.parse(bitrate)
         val r = NativeBridge.warmVideoSection(
-            nativePtr, store.nativeStorePtr, manifestUrl, fromSec, toSec,
+            nativePtr, store.nativeStorePtr, manifestUrl, fromSeconds, toSeconds,
             parsed.preference, parsed.maxBitrate
         )
         return WarmSectionResult(
@@ -2941,7 +2941,7 @@ class MediaCache private constructor(nativePtr: Long) {
             )
         )
         try {
-            return warmVideoSection(store, url, options.fromSec, options.toSec, options.bitrate)
+            return warmVideoSection(store, url, options.fromSeconds, options.toSeconds, options.bitrate)
         } finally {
             if (options.store == null) store.close()
         }
@@ -3349,9 +3349,9 @@ class CompositeEntry internal constructor(
         cache.compositeEvictChunk(parentKey, offset, length)
 
     companion object {
-        /** The shared byte-range member-id convention (`"<url>#<start>-<end>"`). */
-        fun byteRangeMemberId(url: String, start: Long, end: Long): String =
-            NativeBridge.compositeByteRangeMemberId(url, start, end)
+        /** The shared byte-range member-id convention (`"<url>#<fromBytes>-<toBytes>"`). */
+        fun byteRangeMemberId(url: String, fromBytes: Long, toBytes: Long): String =
+            NativeBridge.compositeByteRangeMemberId(url, fromBytes, toBytes)
     }
 }
 
@@ -3420,14 +3420,14 @@ data class WarmSectionResult(val membersWarmed: Int, val membersFailed: Int)
 
 /**
  * Options for the canonical [MediaCache.warmVideoSection] (url-first) — the
- * explicit `[fromSec, toSec)` adaptive (HLS/DASH) warm on the cache. Bundles the
+ * explicit `[fromSeconds, toSeconds)` adaptive (HLS/DASH) warm on the cache. Bundles the
  * window + rendition knobs with the full [GetOptions] request set; omit the
  * window to warm the whole video. Pass [store] to reuse an explicit member store
  * (default: implicit, auto-created/closed). Mirrors the JS core + native SDKs.
  */
 data class WarmVideoSectionOptions(
-    val fromSec: Double = -1.0,
-    val toSec: Double = -1.0,
+    val fromSeconds: Double = -1.0,
+    val toSeconds: Double = -1.0,
     val bitrate: String = "highest",
     /** Force the adaptive container; null sniffs `.m3u8` → HLS / `.mpd` → DASH. */
     val format: String? = null,
@@ -3483,15 +3483,15 @@ class VideoMemberStore internal constructor(private var storePtr: Long) : Closea
 
     /** Member id for [url] (+ optional half-open byte range). */
     fun memberId(url: String, range: ByteRange? = null): String =
-        NativeBridge.videoMemberId(storePtr, url, range?.start ?: -1L, range?.end ?: -1L)
+        NativeBridge.videoMemberId(storePtr, url, range?.fromBytes ?: -1L, range?.toBytes ?: -1L)
 
     /** Cache read honouring strategy; `null` on miss / network-first|only gate. */
     fun read(url: String, range: ByteRange? = null): ByteArray? =
-        NativeBridge.videoMemberRead(storePtr, url, range?.start ?: -1L, range?.end ?: -1L)
+        NativeBridge.videoMemberRead(storePtr, url, range?.fromBytes ?: -1L, range?.toBytes ?: -1L)
 
     /** Persist a member (no-op for cache-only strategy). */
     fun write(url: String, data: ByteArray, kind: MemberKind = MemberKind.SEGMENT, range: ByteRange? = null) {
-        NativeBridge.videoMemberWrite(storePtr, url, data, kind.value, range?.start ?: -1L, range?.end ?: -1L)
+        NativeBridge.videoMemberWrite(storePtr, url, data, kind.value, range?.fromBytes ?: -1L, range?.toBytes ?: -1L)
     }
 
     /**
@@ -3500,7 +3500,7 @@ class VideoMemberStore internal constructor(private var storePtr: Long) : Closea
      * Throws [VideoMemberException] on a cache-only miss / network error.
      */
     fun fetchThrough(url: String, kind: MemberKind = MemberKind.SEGMENT, range: ByteRange? = null): ByteArray =
-        NativeBridge.videoMemberFetchThrough(storePtr, url, kind.value, range?.start ?: -1L, range?.end ?: -1L)
+        NativeBridge.videoMemberFetchThrough(storePtr, url, kind.value, range?.fromBytes ?: -1L, range?.toBytes ?: -1L)
             ?: throw VideoMemberException("fetchThrough failed for \"$url\" (cache-only miss or network error)")
 
     /**

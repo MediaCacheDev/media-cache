@@ -1,3 +1,5 @@
+import type { ByteRange } from "../types.js";
+
 /**
  * Minimal interface for react-native-fs.
  * We accept only what we use, so consumers are not locked to a specific version.
@@ -93,7 +95,8 @@ export interface ExpoStorageConfig {
  */
 export interface PlayerAdapter {
   getStreamUri(): string;
-  getBufferedRanges(): Array<{ start: number; end: number }>;
+  /** Cached **byte** ranges, as reported by the cache. */
+  getBufferedRanges(): ByteRange[];
   getBufferedPercent(): number;
   onPlay(currentTimeMs: number): void;
   onPause(): void;

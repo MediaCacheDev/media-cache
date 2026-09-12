@@ -19,7 +19,7 @@ import React, {
 } from "react";
 import useBaseUrl from "@docusaurus/useBaseUrl";
 import { CacheBufferBar, useVideoStream } from "media-cache/react";
-import type { TimeRange } from "media-cache/react";
+import type { TimelineRange } from "media-cache/react";
 import { mapBytesToTimeline } from "media-cache/video";
 
 import type { PlaygroundOrigin } from "../origin";
@@ -58,10 +58,10 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [timeline, setTimeline] = useState<TimeRange[]>([]);
+  const [timeline, setTimeline] = useState<TimelineRange[]>([]);
   const [cached, setCached] = useState({ bytes: 0, total: 0 });
-  const [currentTimeMs, setCurrentTimeMs] = useState(0);
-  const [durationMs, setDurationMs] = useState(0);
+  const [currentTimeSeconds, setCurrentTimeSeconds] = useState(0);
+  const [durationSeconds, setDurationSeconds] = useState(0);
 
   const hasVideo = useSyncExternalStore(
     origin.subscribe,
@@ -82,10 +82,10 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
     onCacheProgress: (event) => {
       setCached({ bytes: event.cachedBytes, total: event.totalSize });
       const duration = videoElRef.current?.duration;
-      const ms = Number.isFinite(duration) ? (duration as number) * 1000 : 0;
-      if (ms > 0) {
-        setDurationMs(ms);
-        setTimeline(mapBytesToTimeline(event.ranges, event.totalSize, ms));
+      const seconds = Number.isFinite(duration) ? (duration as number) : 0;
+      if (seconds > 0) {
+        setDurationSeconds(seconds);
+        setTimeline(mapBytesToTimeline(event.ranges, event.totalSize, seconds));
       }
     },
   });
@@ -213,10 +213,10 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
           // thing to play at someone reading documentation. `controls` is
           // still there if they want it.
           muted
-          onTimeUpdate={(e) => setCurrentTimeMs(e.currentTarget.currentTime * 1000)}
+          onTimeUpdate={(e) => setCurrentTimeSeconds(e.currentTarget.currentTime)}
           onLoadedMetadata={(e) => {
             const d = e.currentTarget.duration;
-            if (Number.isFinite(d)) setDurationMs(d * 1000);
+            if (Number.isFinite(d)) setDurationSeconds(d);
           }}
         />
         {!hasVideo && (
@@ -241,8 +241,8 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
 
       <CacheBufferBar
         timeline={timeline}
-        durationMs={durationMs}
-        currentTimeMs={currentTimeMs}
+        durationSeconds={durationSeconds}
+        currentTimeSeconds={currentTimeSeconds}
         height={8}
         trackColor="var(--pg-track)"
         bufferedColor="var(--pg-accent)"

@@ -135,17 +135,22 @@ export function StreamingVideo(props: StreamingVideoProps): VNode | null {
 
 // ─── CacheBufferBar ─────────────────────────────────────────
 
-export interface TimeRange {
-  startMs: number;
-  endMs: number;
+/**
+ * One cached span on the video timeline, as produced by `mapBytesToTimeline()`.
+ */
+export interface TimelineRange {
+  /** Start position in the video (seconds). */
+  fromSeconds: number;
+  /** End position in the video (seconds). */
+  toSeconds: number;
   percent: number;
   complete: boolean;
 }
 
 export interface CacheBufferBarProps {
-  timeline: TimeRange[];
-  durationMs: number;
-  currentTimeMs?: number;
+  timeline: TimelineRange[];
+  durationSeconds: number;
+  currentTimeSeconds?: number;
   height?: number;
   trackColor?: string;
   bufferedColor?: string;
@@ -162,8 +167,8 @@ export interface CacheBufferBarProps {
 export function CacheBufferBar(props: CacheBufferBarProps): VNode | null {
   const {
     timeline,
-    durationMs,
-    currentTimeMs,
+    durationSeconds,
+    currentTimeSeconds,
     height = 4,
     trackColor = "#333",
     bufferedColor = "#aaa",
@@ -173,12 +178,12 @@ export function CacheBufferBar(props: CacheBufferBarProps): VNode | null {
     style,
   } = props;
 
-  if (durationMs <= 0) return null;
+  if (durationSeconds <= 0) return null;
   const resolvedCompleteColor = completeColor ?? bufferedColor;
 
   const children: VNode[] = timeline.map((range, i) => {
-    const left = (range.startMs / durationMs) * 100;
-    const width = ((range.endMs - range.startMs) / durationMs) * 100;
+    const left = (range.fromSeconds / durationSeconds) * 100;
+    const width = ((range.toSeconds - range.fromSeconds) / durationSeconds) * 100;
     return h("div", {
       key: i,
       style: {
@@ -191,12 +196,12 @@ export function CacheBufferBar(props: CacheBufferBarProps): VNode | null {
     });
   });
 
-  if (currentTimeMs != null && currentTimeMs >= 0) {
+  if (currentTimeSeconds != null && currentTimeSeconds >= 0) {
     children.push(
       h("div", {
         style: {
           position: "absolute",
-          left: `${(currentTimeMs / durationMs) * 100}%`,
+          left: `${(currentTimeSeconds / durationSeconds) * 100}%`,
           top: 0,
           width: 2,
           height: "100%",

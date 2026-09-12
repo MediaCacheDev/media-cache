@@ -147,7 +147,7 @@ describe("VideoMemberStore (RN)", () => {
 
     it("memberId with a range marshals start/end", async () => {
       const store = await cache.createVideoMemberStore();
-      await store.memberId("https://cdn/seg.ts", { start: 0, end: 100 });
+      await store.memberId("https://cdn/seg.ts", { fromBytes: 0, toBytes: 100 });
       expect(__mockNm.videoMemberMemberId).toHaveBeenCalledWith(42, 7, "https://cdn/seg.ts", 0, 100);
     });
 
@@ -190,7 +190,7 @@ describe("VideoMemberStore (RN)", () => {
 
     it("fetchThrough decodes returned bytes + maps kind/range", async () => {
       const store = await cache.createVideoMemberStore();
-      const buf = await store.fetchThrough("https://cdn/seg.ts", "key", { start: 5, end: 9 });
+      const buf = await store.fetchThrough("https://cdn/seg.ts", "key", { fromBytes: 5, toBytes: 9 });
       expect(bytesOf(buf)).toEqual([0x03, 0x04, 0x05]);
       expect(__mockNm.videoMemberFetchThrough).toHaveBeenCalledWith(42, 7, "https://cdn/seg.ts", 2, 5, 9);
     });

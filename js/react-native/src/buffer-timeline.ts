@@ -5,17 +5,28 @@
  *
  * Feed it the byte ranges from `<StreamingVideo onCacheProgress>` (or
  * `handle.getBufferedRanges()`), the resource `totalSize`, and the video
- * `durationMs`. Without keyframes it uses linear interpolation
- * (byteOffset / totalSize × durationMs), which is accurate enough for a
+ * duration in seconds — which is the unit `video.duration` already gives you.
+ * Without keyframes it uses linear interpolation
+ * (byteOffset / totalSize × durationSeconds), which is accurate enough for a
  * progress bar; pass `keyframes` for frame-accurate mapping if you have them.
  */
 import type { ByteRange } from './types';
 
-export interface TimeRange {
-  /** Start position in the video (milliseconds). */
-  startMs: number;
-  /** End position in the video (milliseconds). */
-  endMs: number;
+/**
+ * One cached span placed on the video's timeline — the seconds-side output of
+ * {@link mapBytesToTimeline}.
+ *
+ * `fromSeconds`/`toSeconds` are the same two names a seconds window uses
+ * everywhere else. This was `{ startMs, endMs }` under the name `TimeRange`,
+ * which collided with the request-side `TimeRange` exported from the package
+ * root: an app importing `TimeRange` got a different type depending on which
+ * entry point it came from.
+ */
+export interface TimelineRange {
+  /** Start position in the video (seconds). */
+  fromSeconds: number;
+  /** End position in the video (seconds). */
+  toSeconds: number;
   /** Proportion of total duration covered by this range (0–1). */
   percent: number;
   /** True if the entire range is fully cached with no gaps. */
@@ -30,23 +41,38 @@ export interface KeyframeEntry {
 export function mapBytesToTimeline(
   bufferedRanges: ByteRange[],
   totalSize: number,
-  durationMs: number,
+  durationSeconds: number,
   keyframes?: KeyframeEntry[],
-): TimeRange[] {
-  if (bufferedRanges.length === 0 || totalSize <= 0 || durationMs <= 0) {
+): TimelineRange[] {
+  if (bufferedRanges.length === 0 || totalSize <= 0 || durationSeconds <= 0) {
     return [];
   }
+  // Seconds in, seconds out. The keyframe table this interpolates against is
+  // parsed out of the MP4 in milliseconds, so the conversion lives here rather
+  // than at the call sites — which is where it used to be, every one of them
+  // writing `videoEl.duration * 1000` to feed an API that then divided it back.
+  const durationMs = durationSeconds * 1000;
   if (keyframes && keyframes.length >= 2) {
     return bufferedRanges.map((range) => {
-      const startMs = byteOffsetToTimeMs(range.start, keyframes, totalSize, durationMs);
-      const endMs = byteOffsetToTimeMs(range.end, keyframes, totalSize, durationMs);
-      return { startMs, endMs, percent: (endMs - startMs) / durationMs, complete: true };
+      const startMs = byteOffsetToTimeMs(range.fromBytes, keyframes, totalSize, durationMs);
+      const endMs = byteOffsetToTimeMs(range.toBytes, keyframes, totalSize, durationMs);
+      return {
+        fromSeconds: startMs / 1000,
+        toSeconds: endMs / 1000,
+        percent: (endMs - startMs) / durationMs,
+        complete: true,
+      };
     });
   }
   return bufferedRanges.map((range) => {
-    const startMs = (range.start / totalSize) * durationMs;
-    const endMs = (range.end / totalSize) * durationMs;
-    return { startMs, endMs, percent: (endMs - startMs) / durationMs, complete: true };
+    const fromSeconds = (range.fromBytes / totalSize) * durationSeconds;
+    const toSeconds = (range.toBytes / totalSize) * durationSeconds;
+    return {
+      fromSeconds,
+      toSeconds,
+      percent: (toSeconds - fromSeconds) / durationSeconds,
+      complete: true,
+    };
   });
 }
 
@@ -77,11 +103,11 @@ function byteOffsetToTimeMs(
 
 /** Total buffered duration as a fraction (0–1) of the video duration. */
 export function computeBufferedDurationPercent(
-  timeline: TimeRange[],
-  durationMs: number,
+  timeline: TimelineRange[],
+  durationSeconds: number,
 ): number {
-  if (durationMs <= 0 || timeline.length === 0) return 0;
-  let totalMs = 0;
-  for (const range of timeline) totalMs += range.endMs - range.startMs;
-  return Math.min(1, totalMs / durationMs);
+  if (durationSeconds <= 0 || timeline.length === 0) return 0;
+  let totalSeconds = 0;
+  for (const range of timeline) totalSeconds += range.toSeconds - range.fromSeconds;
+  return Math.min(1, totalSeconds / durationSeconds);
 }

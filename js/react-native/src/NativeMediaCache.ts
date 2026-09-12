@@ -227,15 +227,15 @@ export interface Spec extends TurboModule {
   destroyVideoMemberStore(instanceId: number, storeId: number): Promise<void>;
   videoMemberNote(instanceId: number, storeId: number, url: string, isManifest: boolean): Promise<void>;
   videoMemberParentKey(instanceId: number, storeId: number): Promise<string>;
-  videoMemberMemberId(instanceId: number, storeId: number, url: string, rangeStart: number, rangeEnd: number): Promise<string>;
-  videoMemberRead(instanceId: number, storeId: number, url: string, rangeStart: number, rangeEnd: number): Promise<string>;
-  videoMemberWrite(instanceId: number, storeId: number, url: string, dataBase64: string, kind: number, rangeStart: number, rangeEnd: number): Promise<void>;
-  videoMemberFetchThrough(instanceId: number, storeId: number, url: string, kind: number, rangeStart: number, rangeEnd: number): Promise<string>;
+  videoMemberMemberId(instanceId: number, storeId: number, url: string, fromBytes: number, toBytes: number): Promise<string>;
+  videoMemberRead(instanceId: number, storeId: number, url: string, fromBytes: number, toBytes: number): Promise<string>;
+  videoMemberWrite(instanceId: number, storeId: number, url: string, dataBase64: string, kind: number, fromBytes: number, toBytes: number): Promise<void>;
+  videoMemberFetchThrough(instanceId: number, storeId: number, url: string, kind: number, fromBytes: number, toBytes: number): Promise<string>;
   videoMemberSignUrl(instanceId: number, storeId: number, url: string, forceRefresh: boolean): Promise<string>;
   videoMemberInvalidateSignedUrl(instanceId: number, storeId: number, url: string): Promise<void>;
   // Warm a SECTION of an HLS/DASH video into the store's composite entry — bytes
   // never cross the bridge. Returns { membersWarmed, membersFailed }.
-  warmVideoSection(instanceId: number, storeId: number, manifestUrl: string, fromSec: number, toSec: number, variantPreference: number, maxBitrate: number): Promise<Object>;
+  warmVideoSection(instanceId: number, storeId: number, manifestUrl: string, fromSeconds: number, toSeconds: number, variantPreference: number, maxBitrate: number): Promise<Object>;
   resolveSignedUrlReply(instanceId: number, requestId: number, url: string, expiresAtMs: number): void;
   resolveSignedUrlReplyError(instanceId: number, requestId: number, message: string): void;
 

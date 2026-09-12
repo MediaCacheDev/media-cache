@@ -85,9 +85,9 @@ struct CacheEvent {
     int64_t bytesFromCache = 0;
     // CacheProgress payload: cachedBytes lands in `bytesReceived`, totalSize in
     // `totalBytes`, percent in `percent`; the range that just changed is
-    // `[rangeStart, rangeStart+rangeLength)` so subscribers can update
+    // `[fromBytes, fromBytes+rangeLength)` so subscribers can update
     // incrementally without re-reading the whole range map.
-    int64_t rangeStart = 0;
+    int64_t fromBytes = 0;
     int64_t rangeLength = 0;
     // CacheProgress only: the full merged buffered range set for the key. Built
     // and attached by the producer **only** when a subscriber for the key asked

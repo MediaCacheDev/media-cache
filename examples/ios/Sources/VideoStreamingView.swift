@@ -190,7 +190,7 @@ struct VideoStreamingView: View {
     private var totalFileSize: Int64 {
         if resolvedContentLength > 0 { return resolvedContentLength }
         if let bytes = asset.bytes { return bytes }
-        return cachedRanges.map(\.end).max() ?? 0
+        return cachedRanges.map(\.toBytes).max() ?? 0
     }
 
     private var bufferSection: some View {
@@ -252,7 +252,7 @@ struct VideoStreamingView: View {
         if !cachedRanges.isEmpty {
             GroupBox {
                 ForEach(Array(cachedRanges.prefix(10).enumerated()), id: \.offset) { idx, range in
-                    Text("#\(idx + 1): \(formatBytes(range.start)) → \(formatBytes(range.end))  (\(formatBytes(range.length)))")
+                    Text("#\(idx + 1): \(formatBytes(range.fromBytes)) → \(formatBytes(range.toBytes))  (\(formatBytes(range.length)))")
                         .font(.caption.monospaced())
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -531,7 +531,7 @@ private struct SparseBufferBar: View {
 
                 if totalSize > 0 {
                     ForEach(Array(cachedRanges.enumerated()), id: \.offset) { _, range in
-                        let startFrac = CGFloat(range.start) / CGFloat(totalSize)
+                        let startFrac = CGFloat(range.fromBytes) / CGFloat(totalSize)
                         let widthFrac = max(CGFloat(range.length) / CGFloat(totalSize), 0.003)
                         RoundedRectangle(cornerRadius: 2)
                             .fill(Color.green.opacity(0.7))

@@ -200,13 +200,14 @@ static inline std::unique_ptr<mediacache::VideoMemberStore>* toVms(long long ptr
         static_cast<intptr_t>(ptr));
 }
 
-// (start < 0) → no range. (end > start) → closed [start,end); else open-ended.
-static inline std::optional<mediacache::MemberByteRange> vmsRange(long long start,
-                                                                  long long end) {
-    if (start < 0) return std::nullopt;
+// (fromBytes < 0) → no range. (toBytes > fromBytes) → closed
+// [fromBytes,toBytes); else open-ended.
+static inline std::optional<mediacache::MemberByteRange> vmsRange(long long fromBytes,
+                                                                  long long toBytes) {
+    if (fromBytes < 0) return std::nullopt;
     mediacache::MemberByteRange r;
-    r.start = start;
-    if (end > start) { r.end = end; r.hasEnd = true; }
+    r.fromBytes = fromBytes;
+    if (toBytes > fromBytes) { r.toBytes = toBytes; r.hasToBytes = true; }
     return r;
 }
 
@@ -475,8 +476,8 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             mediacache::DownloadRequest req;
             req.key = [strArg(args, @"key") UTF8String];
             req.url = [strArg(args, @"url") UTF8String];
-            req.rangeStart = llArg(args, @"rangeStart");
-            req.rangeEnd = llArg(args, @"rangeEnd");
+            req.fromBytes = llArg(args, @"fromBytes");
+            req.toBytes = llArg(args, @"toBytes");
             req.priority = static_cast<mediacache::DownloadPriority>(intArg(args, @"priority", 1));
             cache->downloadManager().enqueue(req);
             result(nil);
@@ -751,7 +752,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"requestRange"]) {
             auto* ptr = reinterpret_cast<std::shared_ptr<mediacache::StreamingSession>*>(
                 static_cast<intptr_t>(llArg(args, @"sessionPtr")));
-            (*ptr)->requestRange(llArg(args, @"start"), llArg(args, @"end"));
+            (*ptr)->requestRange(llArg(args, @"fromBytes"), llArg(args, @"toBytes"));
             result(nil);
         }
         else if ([m isEqualToString:@"sessionPlayerIdle"]) {
@@ -866,7 +867,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             auto ranges = cache->getBufferedRanges(
                 std::string(strArg(args, @"key").UTF8String));
             NSMutableArray *arr = [NSMutableArray arrayWithCapacity:ranges.size() * 2];
-            for (const auto& r : ranges) { [arr addObject:@(r.start)]; [arr addObject:@(r.end)]; }
+            for (const auto& r : ranges) { [arr addObject:@(r.fromBytes)]; [arr addObject:@(r.toBytes)]; }
             result(arr);
         }
         else if ([m isEqualToString:@"compositeEvictChunk"]) {
@@ -978,13 +979,13 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"videoMemberId"]) {
             auto id = (*toVms(llArg(args, @"storePtr")))->memberId(
                 std::string(strArg(args, @"url").UTF8String),
-                vmsRange(llArg(args, @"rangeStart"), llArg(args, @"rangeEnd")));
+                vmsRange(llArg(args, @"fromBytes"), llArg(args, @"toBytes")));
             result([NSString stringWithUTF8String:id.c_str()]);
         }
         else if ([m isEqualToString:@"videoMemberRead"]) {
             auto b = (*toVms(llArg(args, @"storePtr")))->read(
                 std::string(strArg(args, @"url").UTF8String),
-                vmsRange(llArg(args, @"rangeStart"), llArg(args, @"rangeEnd")));
+                vmsRange(llArg(args, @"fromBytes"), llArg(args, @"toBytes")));
             if (!b) { result(nil); }
             else {
                 result([FlutterStandardTypedData typedDataWithBytes:
@@ -998,7 +999,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 static_cast<const uint8_t*>(bytes.bytes),
                 static_cast<size_t>(bytes.length),
                 static_cast<mediacache::MemberKind>(intArg(args, @"kind", 1)),
-                vmsRange(llArg(args, @"rangeStart"), llArg(args, @"rangeEnd")));
+                vmsRange(llArg(args, @"fromBytes"), llArg(args, @"toBytes")));
             result(nil);
         }
         else if ([m isEqualToString:@"videoMemberFetchThrough"]) {
@@ -1007,7 +1008,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             std::string url = strArg(args, @"url").UTF8String;
             auto kind = static_cast<mediacache::MemberKind>(intArg(args, @"kind", 1));
             mediacache::MemberFetchOptions opts;
-            opts.range = vmsRange(llArg(args, @"rangeStart"), llArg(args, @"rangeEnd"));
+            opts.range = vmsRange(llArg(args, @"fromBytes"), llArg(args, @"toBytes"));
             [self.videoLane addOperationWithBlock:^{
                 // Objective-C++ forbids mixing an ObjC @catch and a C++ catch on
                 // the same @try, so nest them: the outer C++ try/catch(...) swallows
@@ -1045,8 +1046,8 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             auto* cache = toCache(llArg(args, @"cachePtr"));
             auto* boxed = toVms(llArg(args, @"storePtr"));
             std::string url = strArg(args, @"manifestUrl").UTF8String;
-            double fromSec = args[@"fromSec"] ? [args[@"fromSec"] doubleValue] : -1.0;
-            double toSec = args[@"toSec"] ? [args[@"toSec"] doubleValue] : -1.0;
+            double fromSeconds = args[@"fromSeconds"] ? [args[@"fromSeconds"] doubleValue] : -1.0;
+            double toSeconds = args[@"toSeconds"] ? [args[@"toSeconds"] doubleValue] : -1.0;
             int variantPreference = args[@"variantPreference"]
                 ? [args[@"variantPreference"] intValue] : 0;
             int64_t maxBitrate = args[@"maxBitrate"]
@@ -1073,7 +1074,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 // exception from warmVideoSection; inner @catch covers ObjC.
                 try {
                     @try {
-                        auto r = cache->warmVideoSection(**boxed, url, fromSec, toSec,
+                        auto r = cache->warmVideoSection(**boxed, url, fromSeconds, toSeconds,
                                                          sel);
                         dispatch_async(dispatch_get_main_queue(), ^{
                             result(@{@"membersWarmed": @(r.membersWarmed),
@@ -1336,26 +1337,26 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     id iqsVal = args[@"includeQueryString"];
     if (iqsVal && iqsVal != [NSNull null]) opts.includeQueryString = [iqsVal boolValue] ? 1 : 0;
 
-    // Byte-range slice get() — half-open [start, end). Omitted ⇒ rangeStart/End
+    // Byte-range slice get() — half-open [fromBytes, toBytes). Omitted ⇒ both
     // stay at the -1 default (whole resource). When set, the C++ core routes
     // into the composite offset path. Mirrors media_cache_io.dart's FFI path.
     {
-        id rsVal = args[@"rangeStart"];
-        id reVal = args[@"rangeEnd"];
+        id rsVal = args[@"fromBytes"];
+        id reVal = args[@"toBytes"];
         if (rsVal && rsVal != [NSNull null] && reVal && reVal != [NSNull null]) {
-            opts.rangeStart = [rsVal longLongValue];
-            opts.rangeEnd = [reVal longLongValue];
+            opts.fromBytes = [rsVal longLongValue];
+            opts.toBytes = [reVal longLongValue];
         }
     }
-    // Seconds window (progressive-MP4 slice get) — half-open [fromSec, toSec).
+    // Seconds window (progressive-MP4 slice get) — half-open [fromSeconds, toSeconds).
     // Omitted ⇒ -1/-1 (unset). Honoured only when no byte range is given; the
     // C++ core resolves it against the moov, proportional to track duration.
     {
-        id fsVal = args[@"rangeFromSec"];
-        id tsVal = args[@"rangeToSec"];
+        id fsVal = args[@"fromSeconds"];
+        id tsVal = args[@"toSeconds"];
         if (fsVal && fsVal != [NSNull null] && tsVal && tsVal != [NSNull null]) {
-            opts.rangeFromSec = [fsVal doubleValue];
-            opts.rangeToSec = [tsVal doubleValue];
+            opts.fromSeconds = [fsVal doubleValue];
+            opts.toSeconds = [tsVal doubleValue];
         }
     }
     // Change-detection re-render stamp — accepted on get() for full parity
@@ -1716,8 +1717,8 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
     auto ranges = cache->getBufferedRanges(std::string(key.UTF8String));
     NSMutableArray *arr = [NSMutableArray arrayWithCapacity:ranges.size() * 2];
     for (const auto& r : ranges) {
-        [arr addObject:@(r.start)];
-        [arr addObject:@(r.end)];
+        [arr addObject:@(r.fromBytes)];
+        [arr addObject:@(r.toBytes)];
     }
     result(arr);
 }
@@ -1764,8 +1765,8 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
                 auto ranges = cache->getBufferedRanges(event.key);
                 NSMutableArray *arr = [NSMutableArray arrayWithCapacity:ranges.size() * 2];
                 for (const auto& r : ranges) {
-                    [arr addObject:@(r.start)];
-                    [arr addObject:@(r.end)];
+                    [arr addObject:@(r.fromBytes)];
+                    [arr addObject:@(r.toBytes)];
                 }
                 evt[@"ranges"] = arr;
             }

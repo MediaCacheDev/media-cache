@@ -213,7 +213,7 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
             cold.play()
             awaitPlayback(cold, past: 2, label: "[\(cfg.name)] cold")
             let ranges = cache.bufferedRanges(for: url)
-            XCTAssertEqual(ranges.first?.start, 0, "[\(cfg.name)] first range starts at 0")
+            XCTAssertEqual(ranges.first?.fromBytes, 0, "[\(cfg.name)] first range starts at 0")
             XCTAssertGreaterThan(requestCount("/media/\(Self.fast)"), 0,
                                  "[\(cfg.name)] origin must be hit")
             cold.replaceCurrentItem(with: nil)
@@ -268,7 +268,7 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
         }
 
         let window: Int64 = 64 * 1024
-        let got = cache.readRange(key: url, start: 0, end: window)
+        let got = cache.readRange(key: url, fromBytes: 0, toBytes: window)
         XCTAssertNotNil(got, "readRange must serve out of the SQLite blob store")
         let expected = try httpGetBytes("/media/\(Self.long)", range: "bytes=0-\(window - 1)")
         XCTAssertEqual(got, expected, "bytes out of SQLite must equal origin bytes")
@@ -294,7 +294,7 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
                 cachedBytes(first, url) >= head
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-            rangesBefore = first.bufferedRanges(for: url).map { [$0.start, $0.end] }
+            rangesBefore = first.bufferedRanges(for: url).map { [$0.fromBytes, $0.toBytes] }
             caches.removeAll { $0 === first }
         }
         let expected = try httpGetBytes("/media/\(Self.long)", range: "bytes=0-\(256 * 1024 - 1)")
@@ -304,10 +304,10 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
         httpPost("/_blackhole?on=1")
         defer { httpPost("/_blackhole?on=0") }
 
-        let rangesAfter = reopened.bufferedRanges(for: url).map { [$0.start, $0.end] }
+        let rangesAfter = reopened.bufferedRanges(for: url).map { [$0.fromBytes, $0.toBytes] }
         XCTAssertEqual(rangesBefore, rangesAfter,
                        "buffered ranges must survive the restart")
-        let got = reopened.readRange(key: url, start: 0, end: 256 * 1024)
+        let got = reopened.readRange(key: url, fromBytes: 0, toBytes: 256 * 1024)
         XCTAssertNotNil(got, "cached span must be readable offline after restart")
         XCTAssertEqual(got, expected, "restart must not corrupt cached bytes")
     }

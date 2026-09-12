@@ -88,11 +88,11 @@ class MediaCacheLoggerTest {
         val log = MediaCacheLog(recorder, LogLevel.DEBUG)
             .with(LogFields.SESSION_ID to "s-1")
 
-        log.debug(LogEvents.VIDEO_READ_STALLED) { mapOf(LogFields.RANGE_START to 4096L) }
+        log.debug(LogEvents.VIDEO_READ_STALLED) { mapOf(LogFields.FROM_BYTES to 4096L) }
 
         val record = recorder.find(LogEvents.VIDEO_READ_STALLED)!!
         assertEquals("s-1", record.context[LogFields.SESSION_ID])
-        assertEquals(4096L, record.context[LogFields.RANGE_START])
+        assertEquals(4096L, record.context[LogFields.FROM_BYTES])
     }
 
     @Test

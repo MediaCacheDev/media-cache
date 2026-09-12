@@ -50,7 +50,7 @@ int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
 
 ```c
 void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
-                         int64_t range_start, int64_t range_end, int priority);
+                         int64_t from_bytes, int64_t to_bytes, int priority);
 void mc_cancel_download(mc_cache_t cache, const char* key);
 ```
 

@@ -225,8 +225,8 @@ test.describe("V1 progressive playback — MSE feed", () => {
       (window as any).__vp.handle.getBufferedRanges(),
     );
     expect(ranges.length).toBeGreaterThan(0);
-    expect(ranges[0].start).toBe(0);
-    expect(ranges[0].end).toBeGreaterThan(0);
+    expect(ranges[0].fromBytes).toBe(0);
+    expect(ranges[0].toBytes).toBeGreaterThan(0);
 
     const hits = await mediaHits(page, FASTSTART);
     expect(hits.length).toBeGreaterThan(0);
@@ -369,11 +369,11 @@ test.describe("V1 progressive playback — MSE feed", () => {
     await expect
       .poll(
         async () => {
-          const ranges: Array<{ start: number; end: number }> =
+          const ranges: Array<{ fromBytes: number; toBytes: number }> =
             await page.evaluate(() =>
               (window as any).__vp.handle.getBufferedRanges(),
             );
-          return ranges.reduce((a, r) => a + (r.end - r.start), 0);
+          return ranges.reduce((a, r) => a + (r.toBytes - r.fromBytes), 0);
         },
         { timeout: 40_000 },
       )

@@ -4454,8 +4454,8 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
       `opts.priority = ${v.priority ? `${cppPriority[v.priority]};                        // ${v.priority}` : `1;                        // Normal (zero-init would mean High!)`}`,
       `opts.include_query_string = ${v.includeQS !== undefined ? `${v.includeQS ? 1 : 0};` : `-1;           // inherit the cache default`}`,
     );
-    if (v.range.kind !== "bytes") lines.push(`opts.range_start = opts.range_end = -1;`);
-    if (v.range.kind !== "seconds") lines.push(`opts.range_from_sec = opts.range_to_sec = -1;`);
+    if (v.range.kind !== "bytes") lines.push(`opts.from_bytes = opts.to_bytes = -1;`);
+    if (v.range.kind !== "seconds") lines.push(`opts.from_seconds = opts.to_seconds = -1;`);
     if (v.strategy) {
       lines.push(
         `opts.strategy = ${cppStrategyIdMap[v.strategy] ?? "MC_STRATEGY_CACHE_FIRST"};`,
@@ -4499,17 +4499,17 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
       lines.push(
         `// Half-open byte window - the slice is served from cached bytes and only`,
         `// the missing sub-ranges are gap-filled (read back via mc_read_blocking):`,
-        `opts.range_start = ${v.range.from};`,
-        `opts.range_end = ${v.range.to};`,
+        `opts.from_bytes = ${v.range.from};`,
+        `opts.to_bytes = ${v.range.to};`,
       );
     } else if (v.range.kind === "seconds") {
       lines.push(
         `// Seconds window for a progressive MP4 - resolved to bytes via the moov:`,
-        `opts.range_from_sec = ${v.range.from};`,
-        `opts.range_to_sec = ${v.range.to};`,
+        `opts.from_seconds = ${v.range.from};`,
+        `opts.to_seconds = ${v.range.to};`,
       );
     } else if (verbose) {
-      lines.push(cppHint(`opts.range_start/range_end, opts.range_from_sec/range_to_sec - default -1 - whole-resource get`));
+      lines.push(cppHint(`opts.from_bytes/to_bytes, opts.from_seconds/to_seconds - default -1 - whole-resource get`));
     }
     // C ABI: no verbose flag - the retry JSON doc must stay valid JSON, so
     // untouched fields are described via hints below instead.
@@ -4566,8 +4566,8 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
       const items = v.headers.map(([k, val]) => `'${k}': '${val}'`).join(", ");
       opts.push(`  headers: const {${items}},`);
     }
-    if (v.range.kind === "bytes") opts.push(`  range: const ByteRange(start: ${v.range.from}, end: ${v.range.to}), // half-open byte window`);
-    if (v.range.kind === "seconds") opts.push(`  rangeSeconds: const SecondsRange(fromSec: ${v.range.from}, toSec: ${v.range.to}), // progressive MP4`);
+    if (v.range.kind === "bytes") opts.push(`  range: const ByteRange(fromBytes: ${v.range.from}, toBytes: ${v.range.to}), // half-open byte window`);
+    if (v.range.kind === "seconds") opts.push(`  rangeSeconds: const SecondsRange(fromSeconds: ${v.range.from}, toSeconds: ${v.range.to}), // progressive MP4`);
     const dartRetry = buildPerItemRetryEntry(ctx, "dart", 2, verbose);
     if (dartRetry) {
       opts.push(`  // Per-request retry - merges per-lane, per-field onto the cache-level policy:`);
@@ -4587,7 +4587,7 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
       if (!v.pinned) opts.push(dartHint(`pinned: false,                             // default - evictable`));
       if (v.tags.length === 0) opts.push(dartHint(`tags: const ['hero'],                      // default - no tags`));
       if (v.headers.length === 0) opts.push(dartHint(`headers: const {'Authorization': '...'},   // default - no extra headers`));
-      if (v.range.kind === "none") opts.push(dartHint(`range: ByteRange(start: 0, end: 1048576),  // default null - whole-resource get (rangeSeconds: for MP4)`));
+      if (v.range.kind === "none") opts.push(dartHint(`range: ByteRange(fromBytes: 0, toBytes: 1048576),  // default null - whole-resource get (rangeSeconds: for MP4)`));
       if (!dartRetry) {
         opts.push(dartHint(`retry: RetryConfig(...),                   // default null - inherit both cache-level lanes`));
       } else {
@@ -4660,16 +4660,16 @@ ${opts.join("\n").replace(/^/gm, "  ")}
     const items = v.headers.map(([k, val]) => `${JSON.stringify(k)}: ${JSON.stringify(val)}`).join(", ");
     opts.push(`  headers: { ${items} },`);
   }
-  // Range request shape differs between the web JS core (fromByte/toByte)
+  // Range request shape differs between the web JS core (fromBytes/toBytes)
   // and the RN / Capacitor bindings (ByteRange { start, end }).
   const jsByteRange = caps.methodBody
-    ? (from: number, to: number) => `{ fromByte: ${from}, toByte: ${to} }`
+    ? (from: number, to: number) => `{ fromBytes: ${from}, toBytes: ${to} }`
     : (from: number, to: number) => `{ start: ${from}, end: ${to} }`;
   if (v.range.kind === "bytes") {
     opts.push(`  range: ${jsByteRange(v.range.from, v.range.to)}, // half-open byte window - gap-fills only what's missing`);
   }
   if (v.range.kind === "seconds") {
-    opts.push(`  range: { fromSec: ${v.range.from}, toSec: ${v.range.to} }, // progressive MP4 - resolved via the moov`);
+    opts.push(`  range: { fromSeconds: ${v.range.from}, toSeconds: ${v.range.to} }, // progressive MP4 - resolved via the moov`);
   }
   const jsRetry = buildPerItemRetryEntry(ctx, "js", 2, verbose);
   if (jsRetry) {
@@ -4696,7 +4696,7 @@ ${opts.join("\n").replace(/^/gm, "  ")}
     if (!v.pinned) opts.push(jsHint(`pinned: false,                      // default - evictable`));
     if (v.tags.length === 0) opts.push(jsHint(`tags: ["hero"],                     // default - no tags`));
     if (v.headers.length === 0) opts.push(jsHint(`headers: { Authorization: "..." },  // default - no extra headers`));
-    if (v.range.kind === "none") opts.push(jsHint(`range: ${jsByteRange(0, 1_048_576)},  // default - whole-resource get ({ fromSec, toSec } for MP4 windows)`));
+    if (v.range.kind === "none") opts.push(jsHint(`range: ${jsByteRange(0, 1_048_576)},  // default - whole-resource get ({ fromSeconds, toSeconds } for MP4 windows)`));
     if (!jsRetry) {
       opts.push(jsHint(`retry: { http: {...}, transport: {...} },  // default - inherit both cache-level lanes`));
     } else {
@@ -8411,11 +8411,11 @@ export function ConfiguratorPage() {
           perItemIncludeQueryString: "(includeQueryString|include_query_string)",
           perItemMethod: "(method[: =])",
           perItemBody: "(body[: =])",
-          perItemRange: "(range[: =]|rangeSeconds|range_start|range_from_sec)",
-          perItemRangeFromByte: "(fromByte|range_start|ByteRange|range: )",
-          perItemRangeToByte: "(toByte|range_end|ByteRange|range: )",
-          perItemRangeFromSec: "(fromSec|range_from_sec|rangeSeconds)",
-          perItemRangeToSec: "(toSec|range_to_sec|rangeSeconds)",
+          perItemRange: "(range[: =]|rangeSeconds|from_bytes|from_seconds)",
+          perItemRangeFromByte: "(fromBytes|from_bytes|ByteRange|range: )",
+          perItemRangeToByte: "(toBytes|to_bytes|ByteRange|range: )",
+          perItemRangeFromSec: "(fromSeconds|from_seconds|rangeSeconds)",
+          perItemRangeToSec: "(toSeconds|to_seconds|rangeSeconds)",
           perItemHttpRetryMode: "(http[: =]|\"http\")",
           perItemHttpRetryEnabled: "(enabled[: =])",
           perItemHttpMaxRetries: "(maxRetries|max_retries)",
@@ -9797,12 +9797,12 @@ export function ConfiguratorPage() {
             <div className="cfg-section">
               <div className="cfg-numbers-grid">
                 <NumberStepper
-                  opt={{ id: "perItemRangeFromByte", label: "fromByte (inclusive)", icon: "\u2702\uFE0F", value: 0, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
+                  opt={{ id: "perItemRangeFromByte", label: "fromBytes (inclusive)", icon: "\u2702\uFE0F", value: 0, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
                   value={numbers.perItemRangeFromByte ?? 0}
                   onChange={(v) => handleNumberChange("perItemRangeFromByte", v)}
                 />
                 <NumberStepper
-                  opt={{ id: "perItemRangeToByte", label: "toByte (exclusive)", icon: "\u2702\uFE0F", value: 1_048_576, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
+                  opt={{ id: "perItemRangeToByte", label: "toBytes (exclusive)", icon: "\u2702\uFE0F", value: 1_048_576, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
                   value={numbers.perItemRangeToByte ?? 1_048_576}
                   onChange={(v) => handleNumberChange("perItemRangeToByte", v)}
                 />
@@ -9813,12 +9813,12 @@ export function ConfiguratorPage() {
             <div className="cfg-section">
               <div className="cfg-numbers-grid">
                 <NumberStepper
-                  opt={{ id: "perItemRangeFromSec", label: "fromSec (inclusive)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 36_000, step: 1, unit: "s" }}
+                  opt={{ id: "perItemRangeFromSec", label: "fromSeconds (inclusive)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 36_000, step: 1, unit: "s" }}
                   value={numbers.perItemRangeFromSec ?? 0}
                   onChange={(v) => handleNumberChange("perItemRangeFromSec", v)}
                 />
                 <NumberStepper
-                  opt={{ id: "perItemRangeToSec", label: "toSec (exclusive)", icon: "\u23F1\uFE0F", value: 30, min: 0, max: 36_000, step: 1, unit: "s" }}
+                  opt={{ id: "perItemRangeToSec", label: "toSeconds (exclusive)", icon: "\u23F1\uFE0F", value: 30, min: 0, max: 36_000, step: 1, unit: "s" }}
                   value={numbers.perItemRangeToSec ?? 30}
                   onChange={(v) => handleNumberChange("perItemRangeToSec", v)}
                 />

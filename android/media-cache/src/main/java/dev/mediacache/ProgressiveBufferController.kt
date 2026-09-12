@@ -89,7 +89,7 @@ class ProgressiveBufferController(
                     LogFields.CACHE_KEY to key,
                     LogFields.REASON to "resumed",
                     LogFields.POSITION_MS to player.currentPosition,
-                    LogFields.RANGE_START to offset,
+                    LogFields.FROM_BYTES to offset,
                     LogFields.RANGE_LENGTH to (windowEnd - offset),
                 )
             }

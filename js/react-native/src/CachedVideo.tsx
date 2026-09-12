@@ -36,6 +36,7 @@ import type {
   CacheStrategy,
   GetOptions,
   VideoCacheProgressEvent,
+  ByteRange,
 } from './types';
 import NativeMediaCache from './NativeMediaCache';
 import type { VideoPlaybackProps } from './video-playback';
@@ -54,7 +55,8 @@ export interface CachedVideoSource {
 
 export interface CachedVideoHandle {
   seekTo(seconds: number): void;
-  getBufferedRanges(): Promise<Array<{ start: number; end: number }>>;
+  /** Cached **byte** ranges for this key, as reported by the cache. */
+  getBufferedRanges(): Promise<ByteRange[]>;
   readonly totalSize: number;
 }
 
@@ -205,7 +207,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
             const ranges = (await NativeMediaCache.getBufferedRanges(
               cacheInstanceId,
               source.key,
-            )) as Array<{ start: number; end: number }>;
+            )) as ByteRange[];
             if (totalSizeRef.current <= 0) {
               void refreshTotalSize();
             }
@@ -287,7 +289,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
           cachedBytes,
           totalSize,
           percent,
-          ranges: cachedBytes > 0 ? [{ start: 0, end: cachedBytes }] : [],
+          ranges: cachedBytes > 0 ? [{ fromBytes: 0, toBytes: cachedBytes }] : [],
         });
       });
       return () => {

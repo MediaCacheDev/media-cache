@@ -125,9 +125,14 @@ export const StreamingVideo = defineComponent({
 
 // ─── CacheBufferBar ─────────────────────────────────────────
 
-export interface TimeRange {
-  startMs: number;
-  endMs: number;
+/**
+ * One cached span on the video timeline, as produced by `mapBytesToTimeline()`.
+ */
+export interface TimelineRange {
+  /** Start position in the video (seconds). */
+  fromSeconds: number;
+  /** End position in the video (seconds). */
+  toSeconds: number;
   percent: number;
   complete: boolean;
 }
@@ -135,9 +140,9 @@ export interface TimeRange {
 export const CacheBufferBar = defineComponent({
   name: "CacheBufferBar",
   props: {
-    timeline: { type: Array as PropType<TimeRange[]>, required: true },
-    durationMs: { type: Number, required: true },
-    currentTimeMs: { type: Number, default: undefined },
+    timeline: { type: Array as PropType<TimelineRange[]>, required: true },
+    durationSeconds: { type: Number, required: true },
+    currentTimeSeconds: { type: Number, default: undefined },
     height: { type: Number, default: 4 },
     trackColor: { type: String, default: "#333" },
     bufferedColor: { type: String, default: "#aaa" },
@@ -146,12 +151,12 @@ export const CacheBufferBar = defineComponent({
   },
   setup(props, { attrs }) {
     return () => {
-      if (props.durationMs <= 0) return null;
+      if (props.durationSeconds <= 0) return null;
       const resolvedCompleteColor = props.completeColor ?? props.bufferedColor;
 
       const children: VNodeChild[] = props.timeline.map((range, i) => {
-        const left = (range.startMs / props.durationMs) * 100;
-        const width = ((range.endMs - range.startMs) / props.durationMs) * 100;
+        const left = (range.fromSeconds / props.durationSeconds) * 100;
+        const width = ((range.toSeconds - range.fromSeconds) / props.durationSeconds) * 100;
         return h("div", {
           key: i,
           style: {
@@ -166,12 +171,12 @@ export const CacheBufferBar = defineComponent({
         });
       });
 
-      if (props.currentTimeMs != null && props.currentTimeMs >= 0) {
+      if (props.currentTimeSeconds != null && props.currentTimeSeconds >= 0) {
         children.push(
           h("div", {
             style: {
               position: "absolute",
-              left: `${(props.currentTimeMs / props.durationMs) * 100}%`,
+              left: `${(props.currentTimeSeconds / props.durationSeconds) * 100}%`,
               top: 0,
               width: "2px",
               height: "100%",
@@ -215,9 +220,9 @@ export interface StreamingVideoProps {
   options: VideoStreamOptions;
 }
 export interface CacheBufferBarProps {
-  timeline: TimeRange[];
-  durationMs: number;
-  currentTimeMs?: number;
+  timeline: TimelineRange[];
+  durationSeconds: number;
+  currentTimeSeconds?: number;
   height?: number;
   trackColor?: string;
   bufferedColor?: string;

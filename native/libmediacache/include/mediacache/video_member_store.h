@@ -31,18 +31,18 @@ namespace mediacache {
  *
  * Member-id scheme (identical to web, must match the warm path):
  * - the **master** manifest → `"manifest"`;
- * - everything else → its raw request URL, with a `#start-end` suffix for
- *   `EXT-X-BYTERANGE` / SegmentBase sub-ranges (open-ended → `#start-`).
+ * - everything else → its raw request URL, with a `#fromBytes-toBytes` suffix for
+ *   `EXT-X-BYTERANGE` / SegmentBase sub-ranges (open-ended → `#fromBytes-`).
  */
 
 /** What a cached request is — drives per-class TTL. */
 enum class MemberKind { Manifest, Segment, Key };
 
-/** A byte sub-range of a backing file. `end` exclusive; open-ended when absent. */
+/** A byte sub-range of a backing file. `toBytes` exclusive; open-ended when absent. */
 struct MemberByteRange {
-    int64_t start = 0;
-    int64_t end = 0;
-    bool hasEnd = false;
+    int64_t fromBytes = 0;
+    int64_t toBytes = 0;
+    bool hasToBytes = false;
 };
 
 /** Per-request fetch knobs for {@link VideoMemberStore::fetchThrough}. */

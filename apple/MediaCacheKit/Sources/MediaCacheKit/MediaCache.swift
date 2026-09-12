@@ -1136,17 +1136,17 @@ public struct GetOptions: Sendable {
     /// set, the get serves the slice from cached bytes, gap-fills the missing
     /// sub-ranges over a ranged HTTP request, and persists them under the same
     /// key — enabling offline / partial playback and section warming. Read the
-    /// bytes back with ``MediaCache/readRange(key:start:end:)`` (spans segments).
+    /// bytes back with ``MediaCache/readRange(key:fromBytes:toBytes:)`` (spans segments).
     /// `nil` (default) = whole-resource get.
     public let range: Range<Int64>?
     /// Optional SECONDS window for a slice get() of a progressive (single-file)
     /// MP4, half-open `from..<to`, mirroring the cross-platform `range:
-    /// { fromSec, toSec }`. Honoured only when ``range`` (bytes) is `nil`: the
+    /// { fromSeconds, toSeconds }`. Honoured only when ``range`` (bytes) is `nil`: the
     /// get probes the head, locates+parses the moov, converts the window to
     /// bytes proportionally (mirroring the web/JS core), then runs the byte
     /// path. Unresolvable (non-MP4 / no reachable moov / cache-only miss) →
     /// soft miss (`nil` result, no throw). For HLS/DASH seconds, warm via
-    /// ``MediaCache/warmVideoSection(_:url:fromSec:toSec:)`` instead.
+    /// ``MediaCache/warmVideoSection(_:url:fromSeconds:toSeconds:)`` instead.
     public let rangeSeconds: Range<Double>?
     /// Opaque per-call identity for subscriber-aware cancellation, for hosts that
     /// mint their own — the Capacitor bridge does, because the handle a user
@@ -1975,12 +1975,12 @@ public final class MediaCache: @unchecked Sendable {
         // `makeMCGetOptions`; omitting this here silently dropped `get(range:)`
         // on iOS (the bytes never reached the C++ `getRange` path).
         if let range = options.range {
-            mcOpts.rangeStart = range.lowerBound
-            mcOpts.rangeEnd = range.upperBound
+            mcOpts.fromBytes = range.lowerBound
+            mcOpts.toBytes = range.upperBound
         }
         if let secs = options.rangeSeconds {
-            mcOpts.rangeFromSec = secs.lowerBound
-            mcOpts.rangeToSec = secs.upperBound
+            mcOpts.fromSeconds = secs.lowerBound
+            mcOpts.toSeconds = secs.upperBound
         }
 
         let r = native.get(url, options: mcOpts)
@@ -2395,7 +2395,7 @@ public final class MediaCache: @unchecked Sendable {
     fileprivate static func bridge(_ mcEvent: MCCacheEvent) -> CacheEvent {
         let ranges = mcEvent.ranges.isEmpty
             ? []
-            : mcEvent.ranges.map { ByteRange(start: $0.start, end: $0.end) }
+            : mcEvent.ranges.map { ByteRange(fromBytes: $0.fromBytes, toBytes: $0.toBytes) }
         return CacheEvent(
             type: EventType(rawValue: Int32(mcEvent.type)) ?? .error,
             key: mcEvent.key,
@@ -2665,14 +2665,14 @@ public final class MediaCache: @unchecked Sendable {
     // MARK: Buffered Ranges
 
     public struct ByteRange: Sendable {
-        public let start: Int64
-        public let end: Int64
-        public var length: Int64 { end - start }
+        public let fromBytes: Int64
+        public let toBytes: Int64
+        public var length: Int64 { toBytes - fromBytes }
     }
 
     public func bufferedRanges(for key: String) -> [ByteRange] {
         native.bufferedRanges(forKey: key).map {
-            ByteRange(start: $0.start, end: $0.end)
+            ByteRange(fromBytes: $0.fromBytes, toBytes: $0.toBytes)
         }
     }
 
@@ -2722,10 +2722,10 @@ public final class MediaCache: @unchecked Sendable {
     // MARK: Downloads
 
     public func enqueueDownload(key: String, url: String,
-                                rangeStart: Int64 = -1, rangeEnd: Int64 = -1,
+                                fromBytes: Int64 = -1, toBytes: Int64 = -1,
                                 priority: DownloadPriority = .normal) {
         native.enqueueDownload(withKey: key, url: url,
-                               rangeStart: rangeStart, rangeEnd: rangeEnd,
+                               fromBytes: fromBytes, toBytes: toBytes,
                                priority: priority.rawValue)
     }
 
@@ -2788,18 +2788,18 @@ public final class MediaCache: @unchecked Sendable {
     // MARK: Streaming
 
     /// Read a byte range synchronously, blocking until data is available or timeout.
-    public func readBlocking(key: String, start: Int64, end: Int64) -> Data? {
-        native.readBlockingKey(key, start: start, end: end)
+    public func readBlocking(key: String, fromBytes: Int64, toBytes: Int64) -> Data? {
+        native.readBlockingKey(key, fromBytes: fromBytes, toBytes: toBytes)
     }
 
-    /// Read a byte range `[start, end)` (end EXCLUSIVE) from a cached key,
+    /// Read a byte range `[fromBytes, toBytes)` (toBytes EXCLUSIVE) from a cached key,
     /// spanning segments for chunked/segmented storage. Cross-platform-named
-    /// counterpart of ``readBlocking(key:start:end:)`` and the canonical way to
+    /// counterpart of ``readBlocking(key:fromBytes:toBytes:)`` and the canonical way to
     /// read bytes written by a byte-range ``get(_:options:)`` (whose result
     /// `uri` is empty for segmented keys). Returns `nil` if the bytes are not
     /// fully present.
-    public func readRange(key: String, start: Int64, end: Int64) -> Data? {
-        native.readBlockingKey(key, start: start, end: end)
+    public func readRange(key: String, fromBytes: Int64, toBytes: Int64) -> Data? {
+        native.readBlockingKey(key, fromBytes: fromBytes, toBytes: toBytes)
     }
 
     /// Create a streaming session for progressive download / playback, driven by
@@ -2896,12 +2896,12 @@ public final class MediaCache: @unchecked Sendable {
             }
         }
         if let range = options.range {
-            mcOpts.rangeStart = range.lowerBound
-            mcOpts.rangeEnd = range.upperBound
+            mcOpts.fromBytes = range.lowerBound
+            mcOpts.toBytes = range.upperBound
         }
         if let secs = options.rangeSeconds {
-            mcOpts.rangeFromSec = secs.lowerBound
-            mcOpts.rangeToSec = secs.upperBound
+            mcOpts.fromSeconds = secs.lowerBound
+            mcOpts.toSeconds = secs.upperBound
         }
         return mcOpts
     }
@@ -3088,7 +3088,7 @@ public final class StreamingSession: @unchecked Sendable {
                                             options: options)
     }
 
-    public func requestRange(start: Int64, end: Int64) {
+    public func requestRange(fromBytes: Int64, toBytes: Int64) {
         session.requestRange(from: start, to: end)
     }
 
@@ -3096,8 +3096,8 @@ public final class StreamingSession: @unchecked Sendable {
         session.playerIdle()
     }
 
-    public func read(start: Int64, end: Int64) -> Data? {
-        nativeCache.readBlockingKey(key, start: start, end: end)
+    public func read(fromBytes: Int64, toBytes: Int64) -> Data? {
+        nativeCache.readBlockingKey(key, fromBytes: fromBytes, toBytes: toBytes)
     }
 }
 
@@ -3163,11 +3163,11 @@ public struct CompositeEntry {
         native.compositeReadChunk(parentKey, offset: offset, length: length)
     }
 
-    /// Low-level Layer-1: cached byte ranges (`[start, end)`) under the parent
+    /// Low-level Layer-1: cached byte ranges (`[fromBytes, toBytes)`) under the parent
     /// key. Mirrors the web `ranges()`.
     public func ranges() -> [MediaCache.ByteRange] {
         native.compositeGetRanges(parentKey).map {
-            MediaCache.ByteRange(start: $0.start, end: $0.end)
+            MediaCache.ByteRange(fromBytes: $0.fromBytes, toBytes: $0.toBytes)
         }
     }
 
@@ -3177,9 +3177,9 @@ public struct CompositeEntry {
         native.compositeEvictChunk(parentKey, offset: offset, length: length)
     }
 
-    /// The shared byte-range member-id convention ("<url>#<start>-<end>").
-    public static func byteRangeMemberId(forUrl url: String, start: Int64, end: Int64) -> String {
-        MCNativeCache.compositeByteRangeMemberId(forUrl: url, start: start, end: end)
+    /// The shared byte-range member-id convention ("<url>#<fromBytes>-<toBytes>").
+    public static func byteRangeMemberId(forUrl url: String, fromBytes: Int64, toBytes: Int64) -> String {
+        MCNativeCache.compositeByteRangeMemberId(forUrl: url, fromBytes: fromBytes, toBytes: toBytes)
     }
 }
 
@@ -3298,7 +3298,7 @@ public final class VideoMemberStore: @unchecked Sendable {
     }
 
     /// Underlying Obj-C++ store, for cache-level ops like
-    /// ``MediaCache/warmVideoSection(_:url:fromSec:toSec:)``.
+    /// ``MediaCache/warmVideoSection(_:url:fromSeconds:toSeconds:)``.
     internal var nativeStore: MCVideoMemberStore { store }
 
     /// Note a request so the parent key / master manifest can be established.
@@ -3312,13 +3312,13 @@ public final class VideoMemberStore: @unchecked Sendable {
     /// Member id for `url` (+ optional half-open byte range).
     public func memberId(forUrl url: String, range: Range<Int64>? = nil) -> String {
         store.memberId(forUrl: url,
-                       rangeStart: range?.lowerBound ?? -1,
-                       rangeEnd: range?.upperBound ?? -1)
+                       fromBytes: range?.lowerBound ?? -1,
+                       toBytes: range?.upperBound ?? -1)
     }
 
     /// Cache read honouring strategy; `nil` on miss / network-first|only gate.
     public func read(url: String, range: Range<Int64>? = nil) -> Data? {
-        store.read(url, rangeStart: range?.lowerBound ?? -1, rangeEnd: range?.upperBound ?? -1)
+        store.read(url, fromBytes: range?.lowerBound ?? -1, toBytes: range?.upperBound ?? -1)
     }
 
     /// Persist a member (no-op for cache-only strategy).
@@ -3326,8 +3326,8 @@ public final class VideoMemberStore: @unchecked Sendable {
                       range: Range<Int64>? = nil) {
         store.write(url, data: data,
                     kind: MCMemberKind(rawValue: kind.rawValue) ?? .segment,
-                    rangeStart: range?.lowerBound ?? -1,
-                    rangeEnd: range?.upperBound ?? -1)
+                    fromBytes: range?.lowerBound ?? -1,
+                    toBytes: range?.upperBound ?? -1)
     }
 
     /// Read-or-fetch a member honouring strategy. Fetches over the network on a
@@ -3338,8 +3338,8 @@ public final class VideoMemberStore: @unchecked Sendable {
         do {
             return try store.fetchThrough(url,
                                           kind: MCMemberKind(rawValue: kind.rawValue) ?? .segment,
-                                          rangeStart: range?.lowerBound ?? -1,
-                                          rangeEnd: range?.upperBound ?? -1)
+                                          fromBytes: range?.lowerBound ?? -1,
+                                          toBytes: range?.upperBound ?? -1)
         } catch let error as NSError {
             throw VideoMemberError.http(status: error.code, message: error.localizedDescription)
         }
@@ -3396,20 +3396,20 @@ extension MediaCache {
     /// that `store` owns — the control-plane mirror of the web get()/prefetch()
     /// composite warm path. Parses the manifest natively, picks a
     /// variant/representation per `bitrate` (default highest),
-    /// windows its segments to `[fromSec, toSec)` (snap outward to whole segments;
-    /// `fromSec < 0` OR `toSec <= fromSec` warms the whole video) and
+    /// windows its segments to `[fromSeconds, toSeconds)` (snap outward to whole segments;
+    /// `fromSeconds < 0` OR `toSeconds <= fromSeconds` warms the whole video) and
     /// fetch-throughs the init/map, each distinct key, and the windowed segments
     /// as members. Bytes never leave native — a later player / `get(range:)` on
     /// the same video reuses them. Best-effort: a single failed segment is
     /// counted, not fatal.
     @discardableResult
     public func warmVideoSection(_ store: VideoMemberStore, url: String,
-                                 fromSec: Double = -1, toSec: Double = -1,
+                                 fromSeconds: Double = -1, toSeconds: Double = -1,
                                  bitrate: String = "highest")
         -> WarmSectionResult {
         let (preference, maxBitrate) = BitrateOption.parse(bitrate)
         let r = native.warmVideoSection(store.nativeStore, url: url,
-                                        fromSec: fromSec, toSec: toSec,
+                                        fromSeconds: fromSeconds, toSeconds: toSeconds,
                                         variantPreference: preference,
                                         maxBitrate: maxBitrate)
         return WarmSectionResult(
@@ -3422,7 +3422,7 @@ extension MediaCache {
     /// when it goes out of scope), matching `cache.warmVideoSection(url, opts)`
     /// on the JS core and the other SDKs. Pass `options.store` to reuse a member
     /// store across sections/renditions; the positional
-    /// ``warmVideoSection(_:url:fromSec:toSec:bitrate:)`` overload stays available.
+    /// ``warmVideoSection(_:url:fromSeconds:toSeconds:bitrate:)`` overload stays available.
     @discardableResult
     public func warmVideoSection(_ url: String,
                                  options: WarmVideoSectionOptions = .init())
@@ -3444,19 +3444,19 @@ extension MediaCache {
                 ignoreServerHeaders: req.ignoreServerHeaders,
                 retry: req.retry))
         return warmVideoSection(store, url: url,
-                                fromSec: options.fromSec, toSec: options.toSec,
+                                fromSeconds: options.fromSeconds, toSeconds: options.toSeconds,
                                 bitrate: options.bitrate)
     }
 }
 
 /// Options for the canonical ``MediaCache/warmVideoSection(_:options:)`` — the
-/// explicit `[fromSec, toSec)` adaptive (HLS/DASH) warm on the cache. Bundles
+/// explicit `[fromSeconds, toSeconds)` adaptive (HLS/DASH) warm on the cache. Bundles
 /// the window + rendition knobs with the full ``GetOptions`` request set; omit
 /// the window to warm the whole video. Pass `store` to reuse an explicit member
 /// store (default: implicit, auto-created/released).
 public struct WarmVideoSectionOptions: Sendable {
-    public var fromSec: Double
-    public var toSec: Double
+    public var fromSeconds: Double
+    public var toSeconds: Double
     public var bitrate: String
     /// Force the adaptive container; `nil` sniffs `.m3u8` → HLS / `.mpd` → DASH.
     public var format: String?
@@ -3464,11 +3464,11 @@ public struct WarmVideoSectionOptions: Sendable {
     public var store: VideoMemberStore?
     public var request: GetOptions
 
-    public init(fromSec: Double = -1, toSec: Double = -1,
+    public init(fromSeconds: Double = -1, toSeconds: Double = -1,
                 bitrate: String = "highest", format: String? = nil,
                 store: VideoMemberStore? = nil, request: GetOptions = .init()) {
-        self.fromSec = fromSec
-        self.toSec = toSec
+        self.fromSeconds = fromSeconds
+        self.toSeconds = toSeconds
         self.bitrate = bitrate
         self.format = format
         self.store = store
@@ -3522,7 +3522,7 @@ enum BitrateOption {
     }
 }
 
-/// Outcome of ``MediaCache/warmVideoSection(_:url:fromSec:toSec:bitrate:)``.
+/// Outcome of ``MediaCache/warmVideoSection(_:url:fromSeconds:toSeconds:bitrate:)``.
 public struct WarmSectionResult: Sendable {
     public let membersWarmed: Int
     public let membersFailed: Int

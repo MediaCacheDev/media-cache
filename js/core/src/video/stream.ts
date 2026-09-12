@@ -228,7 +228,7 @@ export function createStream(
     if (!progressCadence.shouldEmitNow()) return;
     const ranges = await session.getBufferedRanges();
     const total = session.totalSize ?? 0;
-    const cachedBytes = ranges.reduce((a, r) => a + (r.end - r.start), 0);
+    const cachedBytes = ranges.reduce((a, r) => a + (r.toBytes - r.fromBytes), 0);
     const percent = total > 0 ? (cachedBytes / total) * 100 : 0;
     // Only attach the range array when a subscriber asked for it (includeRanges).
     // Stats-only consumers still get cachedBytes / percent.

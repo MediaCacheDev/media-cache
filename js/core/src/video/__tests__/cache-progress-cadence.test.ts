@@ -8,7 +8,7 @@ import type { StreamEventMap } from "../../types.js";
 function ev(
   cachedBytes: number,
   percent: number,
-  ranges: Array<{ start: number; end: number }> = [],
+  ranges: Array<{ fromBytes: number; toBytes: number }> = [],
 ): StreamEventMap["cacheProgress"] {
   return { type: "cacheProgress", cachedBytes, totalSize: 100, percent, ranges };
 }
@@ -105,7 +105,7 @@ describe("adaptive StreamHandle.on cacheProgress passthrough", () => {
       cachedBytes,
       totalSize: 100,
       percent,
-      ranges: [{ start: 0, end: cachedBytes }],
+      ranges: [{ fromBytes: 0, toBytes: cachedBytes }],
     });
   }
 
@@ -138,7 +138,7 @@ describe("adaptive StreamHandle.on cacheProgress passthrough", () => {
     fireAdaptive(20, 20);
 
     expect(events.map((e) => e.cachedBytes)).toEqual([10, 20]);
-    expect(events[1].ranges).toEqual([{ start: 0, end: 20 }]);
+    expect(events[1].ranges).toEqual([{ fromBytes: 0, toBytes: 20 }]);
     off();
   });
 });

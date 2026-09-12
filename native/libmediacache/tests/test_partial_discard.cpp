@@ -181,12 +181,12 @@ TEST_F(PartialDiscardTest, PlainGetAfterAPartialRangeWarmFetchesTheWholeAsset) {
     mockHttp->setRangeResponse(url, std::vector<uint8_t>(100, 0xAB));
 
     GetOptions ranged = noRetries();
-    ranged.rangeStart = 0;
-    ranged.rangeEnd = 40;
+    ranged.fromBytes = 0;
+    ranged.toBytes = 40;
     GetResult warm = cache->get(url, ranged);
     ASSERT_TRUE(warm.error.empty());
     ASSERT_EQ(cache->getBufferedRanges(url).size(), 1u);
-    ASSERT_EQ(cache->getBufferedRanges(url)[0].end, 40);
+    ASSERT_EQ(cache->getBufferedRanges(url)[0].toBytes, 40);
 
     // The warm is real cached data, so `has()` still answers true — the same
     // answer the web core gives for a partially warmed key.
@@ -250,7 +250,7 @@ TEST_F(PartialDiscardTest, ShorterReplacementDoesNotLeaveTheOldTail) {
     EXPECT_TRUE(readAll(url, 100).empty()) << "the old tail must be gone";
     auto ranges = cache->getBufferedRanges(url);
     ASSERT_EQ(ranges.size(), 1u);
-    EXPECT_EQ(ranges[0].end, 50);
+    EXPECT_EQ(ranges[0].toBytes, 50);
 
     ASSERT_FALSE(shorter.uri.empty());
     std::error_code ec;

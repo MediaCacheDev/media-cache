@@ -11,26 +11,26 @@ export class RangeMap {
   constructor(initial?: ByteRange[]) {
     if (initial) {
       for (const r of initial) {
-        this.add(r.start, r.end);
+        this.add(r.fromBytes, r.toBytes);
       }
     }
   }
 
   /**
-   * Record that bytes [start, end) are now cached.
+   * Record that bytes [fromBytes, toBytes) are now cached.
    * Merges with any adjacent or overlapping existing ranges.
    */
-  add(start: number, end: number): void {
-    if (start >= end) return;
+  add(fromBytes: number, toBytes: number): void {
+    if (fromBytes >= toBytes) return;
 
-    const newRange: ByteRange = { start, end };
+    const newRange: ByteRange = { fromBytes, toBytes };
     const merged: ByteRange[] = [];
     let inserted = false;
 
     for (const existing of this.ranges) {
-      if (existing.end < newRange.start) {
+      if (existing.toBytes < newRange.fromBytes) {
         merged.push(existing);
-      } else if (existing.start > newRange.end) {
+      } else if (existing.fromBytes > newRange.toBytes) {
         if (!inserted) {
           merged.push(newRange);
           inserted = true;
@@ -38,8 +38,8 @@ export class RangeMap {
         merged.push(existing);
       } else {
         // Overlapping or adjacent — absorb into newRange
-        newRange.start = Math.min(newRange.start, existing.start);
-        newRange.end = Math.max(newRange.end, existing.end);
+        newRange.fromBytes = Math.min(newRange.fromBytes, existing.fromBytes);
+        newRange.toBytes = Math.max(newRange.toBytes, existing.toBytes);
       }
     }
 
@@ -51,21 +51,21 @@ export class RangeMap {
   }
 
   /**
-   * Remove bytes [start, end) from the map.
+   * Remove bytes [fromBytes, toBytes) from the map.
    */
-  remove(start: number, end: number): void {
-    if (start >= end) return;
+  remove(fromBytes: number, toBytes: number): void {
+    if (fromBytes >= toBytes) return;
 
     const result: ByteRange[] = [];
     for (const r of this.ranges) {
-      if (r.end <= start || r.start >= end) {
+      if (r.toBytes <= fromBytes || r.fromBytes >= toBytes) {
         result.push(r);
       } else {
-        if (r.start < start) {
-          result.push({ start: r.start, end: start });
+        if (r.fromBytes < fromBytes) {
+          result.push({ fromBytes: r.fromBytes, toBytes: fromBytes });
         }
-        if (r.end > end) {
-          result.push({ start: end, end: r.end });
+        if (r.toBytes > toBytes) {
+          result.push({ fromBytes: toBytes, toBytes: r.toBytes });
         }
       }
     }
@@ -73,45 +73,45 @@ export class RangeMap {
   }
 
   /**
-   * Check if the entire range [start, end) is fully covered.
+   * Check if the entire range [fromBytes, toBytes) is fully covered.
    */
-  contains(start: number, end: number): boolean {
+  contains(fromBytes: number, toBytes: number): boolean {
     for (const r of this.ranges) {
-      if (r.start <= start && r.end >= end) return true;
+      if (r.fromBytes <= fromBytes && r.toBytes >= toBytes) return true;
     }
     return false;
   }
 
   /**
-   * Check if any part of [start, end) overlaps with cached ranges.
+   * Check if any part of [fromBytes, toBytes) overlaps with cached ranges.
    */
-  overlaps(start: number, end: number): boolean {
+  overlaps(fromBytes: number, toBytes: number): boolean {
     for (const r of this.ranges) {
-      if (r.start < end && r.end > start) return true;
+      if (r.fromBytes < toBytes && r.toBytes > fromBytes) return true;
     }
     return false;
   }
 
   /**
-   * Given a desired range [start, end), return the sub-ranges that are NOT cached.
+   * Given a desired range [fromBytes, toBytes), return the sub-ranges that are NOT cached.
    * These are the gaps that need to be fetched from the network.
    */
-  getMissing(start: number, end: number): ByteRange[] {
+  getMissing(fromBytes: number, toBytes: number): ByteRange[] {
     const missing: ByteRange[] = [];
-    let cursor = start;
+    let cursor = fromBytes;
 
     for (const r of this.ranges) {
-      if (r.start >= end) break;
-      if (r.end <= cursor) continue;
+      if (r.fromBytes >= toBytes) break;
+      if (r.toBytes <= cursor) continue;
 
-      if (r.start > cursor) {
-        missing.push({ start: cursor, end: Math.min(r.start, end) });
+      if (r.fromBytes > cursor) {
+        missing.push({ fromBytes: cursor, toBytes: Math.min(r.fromBytes, toBytes) });
       }
-      cursor = Math.max(cursor, r.end);
+      cursor = Math.max(cursor, r.toBytes);
     }
 
-    if (cursor < end) {
-      missing.push({ start: cursor, end });
+    if (cursor < toBytes) {
+      missing.push({ fromBytes: cursor, toBytes });
     }
 
     return missing;
@@ -130,7 +130,7 @@ export class RangeMap {
   getTotalBytes(): number {
     let total = 0;
     for (const r of this.ranges) {
-      total += r.end - r.start;
+      total += r.toBytes - r.fromBytes;
     }
     return total;
   }

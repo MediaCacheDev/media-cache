@@ -217,7 +217,7 @@ describe("web shim — config the engine takes but the shim dropped", () => {
   describe("byte range", () => {
     it("get() asks the server for exactly the requested window", async () => {
       const { cacheId } = await plugin.create({ config: baseConfig(storage) });
-      await plugin.get({ cacheId, url: URL_PLAIN, options: { range: { start: 100, end: 200 } } });
+      await plugin.get({ cacheId, url: URL_PLAIN, options: { range: { fromBytes: 100, toBytes: 200 } } });
 
       // This facade's `{ start, end }` is half-open, so the wire form is
       // `bytes=start-(end-1)`.
@@ -230,7 +230,7 @@ describe("web shim — config the engine takes but the shim dropped", () => {
       const res = await plugin.get({
         cacheId,
         url: URL_PLAIN,
-        options: { range: { start: 0, end: 64 } },
+        options: { range: { fromBytes: 0, toBytes: 64 } },
       });
       expect(res).not.toBeNull();
       // Was 0 for every ranged read: a window's bytes live in the packed chunk
@@ -245,7 +245,7 @@ describe("web shim — config the engine takes but the shim dropped", () => {
       await plugin.get({
         cacheId,
         url: URL_PLAIN,
-        options: { range: { fromSec: 0, toSec: 1 } },
+        options: { range: { fromSeconds: 0, toSeconds: 1 } },
       });
       const ranged = fetchSpy.calls.filter((c) => c.range);
       expect(ranged.length).toBeGreaterThan(0);
@@ -258,7 +258,7 @@ describe("web shim — config the engine takes but the shim dropped", () => {
       await plugin.prefetchStream({
         cacheId,
         url: URL_PLAIN,
-        options: { range: { start: 100, end: 200 } },
+        options: { range: { fromBytes: 100, toBytes: 200 } },
       });
       // Documents today's engine behaviour rather than asking for a window:
       // the streaming path warms by `prefetchBytes` / `prefetchSeconds` and

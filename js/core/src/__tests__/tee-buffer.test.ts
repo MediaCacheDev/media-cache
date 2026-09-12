@@ -254,7 +254,7 @@ describe("TeeBuffer", () => {
     tee.write("k", 100, makeData(50));
 
     const win = tee.getBufferedWindow("k");
-    expect(win).toEqual({ start: 100, end: 150 });
+    expect(win).toEqual({ fromBytes: 100, toBytes: 150 });
   });
 
   it("getBufferedWindow updates after appends", () => {
@@ -262,7 +262,7 @@ describe("TeeBuffer", () => {
     tee.write("k", 0, makeData(100));
     tee.write("k", 100, makeData(100));
 
-    expect(tee.getBufferedWindow("k")).toEqual({ start: 0, end: 200 });
+    expect(tee.getBufferedWindow("k")).toEqual({ fromBytes: 0, toBytes: 200 });
   });
 
   // ── getCapacity ──

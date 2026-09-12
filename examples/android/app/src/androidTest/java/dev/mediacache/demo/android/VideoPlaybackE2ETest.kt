@@ -158,7 +158,7 @@ class VideoPlaybackE2ETest {
      * with [pathPrefix] (e.g. `/media/testvideo-long.mp4`). A missing Range
      * header (plain GET) is reported as 0.
      */
-    private fun rangeStarts(pathPrefix: String): List<Long> {
+    private fun requestedFromBytes(pathPrefix: String): List<Long> {
         val arr = JSONObject(httpGet("/_ranges?prefix=$pathPrefix")).getJSONArray("ranges")
         return (0 until arr.length()).map { i ->
             val h = if (arr.isNull(i)) null else arr.getString(i)
@@ -295,7 +295,7 @@ class VideoPlaybackE2ETest {
 
         val ranges = cache.bufferedRanges(url)
         assertTrue("buffered ranges should be non-empty, got $ranges", ranges.isNotEmpty())
-        assertEquals("first range should start at byte 0", 0L, ranges.first().start)
+        assertEquals("first range should start at byte 0", 0L, ranges.first().fromBytes)
         assertTrue("cachedBytes should be > 0", cache.cachedBytes(url) > 0)
         assertTrue(
             "origin should have seen media requests",
@@ -349,7 +349,7 @@ class VideoPlaybackE2ETest {
         s.awaitPlayback(2_000)
         s.release()
 
-        val starts = rangeStarts("/media/$SLOW")
+        val starts = requestedFromBytes("/media/$SLOW")
         val tailThreshold = bytesOf(SLOW) / 2
         assertTrue(
             "moov-last playback should have issued a tail range request " +
@@ -390,7 +390,7 @@ class VideoPlaybackE2ETest {
         }
         s.release()
 
-        val starts = rangeStarts("/media/$LONG")
+        val starts = requestedFromBytes("/media/$LONG")
         val jumpThreshold = bytesOf(LONG) / 2
         assertTrue(
             "cold seek should produce a ranged jump (starts=$starts)",
@@ -488,7 +488,7 @@ class VideoPlaybackE2ETest {
         assertTrue("must not have downloaded to EOF", cached < bytesOf(LONG))
 
         val ranges = cache.bufferedRanges(url)
-        assertTrue("warm should start at byte 0, got $ranges", ranges.isNotEmpty() && ranges.first().start == 0L)
+        assertTrue("warm should start at byte 0, got $ranges", ranges.isNotEmpty() && ranges.first().fromBytes == 0L)
     }
 
     /** V5.2 — prefetchSeconds resolves via moov to a duration-proportional head. */
@@ -535,7 +535,7 @@ class VideoPlaybackE2ETest {
 
         // Any network fetch during playback must start at/after the warmed
         // head (minus chunk-alignment slack) — the head itself is a pure hit.
-        val starts = rangeStarts("/media/$LONG")
+        val starts = requestedFromBytes("/media/$LONG")
         val slack = 512L * 1024
         assertTrue(
             "no request may re-fetch the warmed head (starts=$starts)",
@@ -615,7 +615,7 @@ class VideoPlaybackE2ETest {
 
         val store = cache.createVideoMemberStore(VideoMemberStoreConfig(format = "hls"))
         val result = cache.warmVideoSection(
-            store, master, fromSec = 0.0, toSec = 4.0, bitrate = "lowest"
+            store, master, fromSeconds = 0.0, toSeconds = 4.0, bitrate = "lowest"
         )
         store.close()
         assertTrue("warmVideoSection should warm members, got $result", result.membersWarmed > 0)

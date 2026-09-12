@@ -253,8 +253,8 @@ TEST_F(DownloadStatusGateTest, RangedBodyFailurePersistsItsCoverage) {
     DownloadRequest req;
     req.key = key;
     req.url = url;
-    req.rangeStart = 0;
-    req.rangeEnd = 100;
+    req.fromBytes = 0;
+    req.toBytes = 100;
     req.retryOverride = noRetries();
     std::promise<DownloadResult> done;
     downloads->enqueue(req, nullptr, [&](const DownloadResult& r) { done.set_value(r); });

@@ -112,7 +112,7 @@ struct GetOptions {
     /**
      * Optional **byte** range for a slice `get()` (design §4j/§5c "easy half").
      * Both `-1` (default) = whole-resource get. When set
-     * (`rangeEnd > rangeStart >= 0`), `get()` routes into the composite **offset
+     * (`toBytes > fromBytes >= 0`), `get()` routes into the composite **offset
      * path** instead of the whole-file strategy methods: it serves the slice
      * from cached bytes, gap-fills only the missing sub-ranges over a ranged
      * HTTP request, persists them under the same parent key (so a warmed section
@@ -120,12 +120,12 @@ struct GetOptions {
      * exclusive. Seconds→segments stays gated on native manifest parsing
      * (Phase 3-4), so only byte ranges are honoured here.
      */
-    int64_t rangeStart = -1;
-    int64_t rangeEnd = -1;
+    int64_t fromBytes = -1;
+    int64_t toBytes = -1;
     /**
      * Optional **seconds** window for a slice `get()` of a progressive
      * (single-file) MP4. Both `-1` (default) = unset. When set
-     * (`rangeToSec > rangeFromSec >= 0`) and no byte range is given, `get()`
+     * (`toSeconds > fromSeconds >= 0`) and no byte range is given, `get()`
      * probes the head, locates + parses the `moov`, converts the window to a
      * byte range via `resolvePrefetchSecondsToBytes` (keyframe-agnostic
      * proportional estimate, mirroring the JS core), and then runs the normal
@@ -133,8 +133,8 @@ struct GetOptions {
      * miss) → soft miss (empty result, no error — the web `null`). HLS/DASH
      * seconds→segments is handled at the manifest layer, not here.
      */
-    double rangeFromSec = -1;
-    double rangeToSec = -1;
+    double fromSeconds = -1;
+    double toSeconds = -1;
     /**
      * Per-request stale-if-error override — see {@link kStaleIfErrorUnset}
      * for the encoding. Default: unset (use the cache-level setting).
@@ -434,23 +434,23 @@ private:
      * window from cached bytes, gap-fills missing sub-ranges via a ranged fetch
      * (signed-URL aware, reusing {@link SignedUrlSession}), persists them under
      * `key`, and returns only the requested bytes. Bypasses the whole-file
-     * `execute*`/leader completeness logic. `opts.rangeStart/rangeEnd` must be
-     * a valid byte window (`rangeEnd > rangeStart >= 0`). `strategy` is the
+     * `execute*`/leader completeness logic. `opts.fromBytes/toBytes` must be
+     * a valid byte window (`toBytes > fromBytes >= 0`). `strategy` is the
      * already-resolved (3-tier) strategy for this call.
      */
     GetResult getRange(const std::string& key, const std::string& url,
                        const GetOptions& opts, CacheStrategy strategy);
     /**
      * Seconds-window slice get for a progressive MP4 — resolves
-     * `opts.rangeFromSec/rangeToSec` to a byte window via the moov, then
+     * `opts.fromSeconds/toSeconds` to a byte window via the moov, then
      * delegates to {@link getRange}. Soft-misses (empty {@link GetResult}, no
      * error) when the window can't be resolved. See {@link GetOptions}.
      */
     GetResult getRangeBySeconds(const std::string& key, const std::string& url,
                                 const GetOptions& opts, CacheStrategy strategy);
     /**
-     * Probe + locate/parse the `moov` and convert a `[fromSec,toSec)` window to
-     * `[fromByte,toByte)`. Returns `nullopt` when the asset isn't
+     * Probe + locate/parse the `moov` and convert a `[fromSeconds,toSeconds)` window to
+     * `[fromBytes,toBytes)`. Returns `nullopt` when the asset isn't
      * time-addressable (non-MP4 / no reachable moov / cache-only miss / no URL).
      */
     std::optional<std::pair<int64_t, int64_t>> resolveSecondsToByteRange(

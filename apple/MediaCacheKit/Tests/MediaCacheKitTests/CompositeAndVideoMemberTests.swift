@@ -74,7 +74,7 @@ final class CompositeAndVideoMemberTests: XCTestCase {
 
     func testByteRangeMemberIdConvention() {
         let url = "https://cdn.example.com/movie.mp4"
-        let id = CompositeEntry.byteRangeMemberId(forUrl: url, start: 0, end: 1024)
+        let id = CompositeEntry.byteRangeMemberId(forUrl: url, fromBytes: 0, toBytes: 1024)
         XCTAssertEqual(id, "\(url)#0-1024")
     }
 

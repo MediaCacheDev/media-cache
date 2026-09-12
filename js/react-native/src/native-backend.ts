@@ -26,6 +26,7 @@ import type {
   GetOptions,
   PrefetchItem,
   FailureRecord,
+  ByteRange,
 } from "./types";
 
 const BACKEND_TO_NATIVE_EVENT: Record<BackendEventType, EventType> = {
@@ -381,7 +382,7 @@ export class NativeBackend implements MediaCacheBackend {
     await this._cache.cancelAllDownloads();
   }
 
-  async getBufferedRanges(key: string): Promise<Array<{ start: number; end: number }>> {
+  async getBufferedRanges(key: string): Promise<ByteRange[]> {
     return this._cache.getBufferedRanges(key);
   }
 
@@ -391,10 +392,10 @@ export class NativeBackend implements MediaCacheBackend {
 
   async readRange(
     key: string,
-    start: number,
-    end: number,
+    fromBytes: number,
+    toBytes: number,
   ): Promise<ArrayBuffer | null> {
-    return this._cache.readRange(key, start, end);
+    return this._cache.readRange(key, fromBytes, toBytes);
   }
 
   composite(parentKey: string): BackendCompositeEntry {

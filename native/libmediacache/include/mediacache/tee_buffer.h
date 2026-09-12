@@ -62,12 +62,12 @@ public:
     // Called by BlockingReader before falling back to RangeStore.
     // Copies data into dest. Returns bytes copied, or -1 if the requested
     // range is not fully contained in the buffer.
-    int read(const std::string& key, int64_t start, int64_t end,
+    int read(const std::string& key, int64_t fromBytes, int64_t toBytes,
              uint8_t* dest, size_t destSize);
 
     // Variant that returns a vector (used by readBlocking).
     // Returns nullopt if the range is not fully in the buffer.
-    bool readInto(const std::string& key, int64_t start, int64_t end,
+    bool readInto(const std::string& key, int64_t fromBytes, int64_t toBytes,
                   std::vector<uint8_t>& out);
 
     // Remove buffer for a key (on session destroy).
@@ -84,7 +84,7 @@ private:
     struct KeyBuffer {
         std::vector<uint8_t> data;
         size_t  capacity = 0;  // per-key capacity (0 = use default)
-        int64_t hotStart = 0;  // byte offset of the start of the hot zone
+        int64_t hotStart = 0;  // byte offset of the fromBytes of the hot zone
         int64_t bufStart = 0;  // byte offset corresponding to data[0]
         size_t  bufLen = 0;    // valid bytes in data[]
     };

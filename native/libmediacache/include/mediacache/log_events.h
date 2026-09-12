@@ -252,7 +252,7 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_FIELD_MEMBER_ID "memberId"
 #define MC_LOG_FIELD_DOWNLOAD_MODE "downloadMode"
 #define MC_LOG_FIELD_POSITION_MS "positionMs"
-#define MC_LOG_FIELD_RANGE_START "rangeStart"
+#define MC_LOG_FIELD_FROM_BYTES "fromBytes"
 #define MC_LOG_FIELD_RANGE_LENGTH "rangeLength"
 #define MC_LOG_FIELD_PORT "port"
 #define MC_LOG_FIELD_PLUGIN "plugin"

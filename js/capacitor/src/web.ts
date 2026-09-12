@@ -11,7 +11,7 @@ import { toFacadeEntry, entryCachedBytes } from 'media-cache';
 // costs nothing at runtime, and typing the handle is what surfaces a `??` chain
 // over a field name the engine does not have. Four such chains were silently
 // returning their fallback.
-import type { MediaCache as MediaCacheEngine, RangeRequest } from 'media-cache';
+import type { MediaCache as MediaCacheEngine } from 'media-cache';
 
 import { asError, createLog, silentLog, type Log } from './logging';
 import { LogEvent } from './log-vocabulary';
@@ -34,7 +34,6 @@ import type {
   StreamingSessionResult,
   StreamingSessionOptions,
   ByteRange,
-  SecondsRange,
   DownloadPriority,
   CacheStrategy,
   VideoShape,
@@ -150,18 +149,6 @@ function progressKindToEventType(kind: number): string | null {
 }
 
 /**
- * Map the Capacitor `range` option onto the JS-core `RangeRequest`. A byte
- * `{start, end}` becomes `{fromByte, toByte}` (half-open, end exclusive); a
- * seconds `{fromSec, toSec}` is passed through unchanged (the JS core resolves
- * it against the moov, mirroring native). Absent ⇒ `undefined` (whole resource).
- */
-function mapWebRange(range?: ByteRange | SecondsRange): RangeRequest | undefined {
-  if (!range) return undefined;
-  if ('fromSec' in range) return { fromSec: range.fromSec, toSec: range.toSec };
-  return { fromByte: range.start, toByte: range.end };
-}
-
-/**
  * The engine's internal progress-cadence registry, as reached by
  * {@link MediaCacheWeb.setProgressCadence}. Declared here rather than widened
  * on the engine because it is deliberately not public API.
@@ -175,29 +162,6 @@ type ProgressCadenceEngine = MediaCacheEngine & {
     ) => () => void;
   };
 };
-
-/**
- * Put a `GetOptions`-shaped bundle into the shape `cache.stream()` takes.
- *
- * Only `range` differs, and only in the byte form: this facade says
- * `{ start, end }` and the engine says `{ fromByte, toByte }`. `get()` has
- * always converted it, while the four `stream()` / `prefetchStream()` call
- * sites spread the bundle straight through — and an `any`-typed engine handle
- * meant nothing said so.
- *
- * No behaviour changes today, because `range` reaches `StreamOptions` by
- * inheritance from `CacheRequestOptions` and the streaming path reads
- * `prefetchBytes` / `prefetchSeconds` instead. The conversion is here so the
- * two shapes agree before that stops being true, which is the form this bug
- * took everywhere else it appeared: a value that reads as absent rather than
- * as wrong.
- */
-function toCoreStreamOptions<T extends { range?: ByteRange | SecondsRange }>(
-  opts: T,
-): Omit<T, 'range'> & { range?: RangeRequest } {
-  const { range, ...rest } = opts;
-  return { ...rest, ...(range ? { range: mapWebRange(range) } : {}) };
-}
 
 export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private caches = new Map<string, MediaCacheEngine>();
@@ -534,10 +498,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // plugins' get()); the JS core writes it via applyRequestDefaultsToEntry.
       version: (opts as { version?: string }).version,
       // Slice get(): map Capacitor's byte `{start, end}` onto the JS-core
-      // RangeRequest `{fromByte, toByte}` (both half-open, end exclusive), or
-      // pass a `{fromSec, toSec}` seconds window straight through (the JS core
+      // RangeRequest `{fromBytes, toBytes}` (both half-open, end exclusive), or
+      // pass a `{fromSeconds, toSeconds}` seconds window straight through (the JS core
       // resolves it against the moov, same as native).
-      range: mapWebRange(opts.range),
+      range: opts.range,
     });
     // Index this handle by `(cacheId, key)` so `cancelDownload` /
     // `setPriority` can find it. The JS core's `DownloadHandle` exposes
@@ -892,8 +856,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     key: string;
     url: string;
-    rangeStart?: number;
-    rangeEnd?: number;
+    fromBytes?: number;
+    toBytes?: number;
     priority?: DownloadPriority;
   }): Promise<void> {
     const cache = this.getCache(options.cacheId);
@@ -1211,7 +1175,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // field names/units — previously only `downloadMode` was forwarded (and to a
     // method that didn't exist, so the session was a no-op undefined).
     const handle = cache.stream(options.url, {
-      ...toCoreStreamOptions(opts),
+      ...opts,
       cacheKey: options.key,
     });
     // Adapt the handle to the session-op contract the plugin drives
@@ -1219,8 +1183,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // so `playerIdle` is a no-op and `destroy` maps to full handle teardown.
     const session = handle
       ? {
-          requestRange: (start: number, end: number) =>
-            handle.session?.requestRange(start, end),
+          requestRange: (fromBytes: number, toBytes: number) =>
+            handle.session?.requestRange(fromBytes, toBytes),
           requestForTime: (timeMs: number, prefetchMs?: number) =>
             handle.session?.requestForTime(timeMs, prefetchMs),
           playerIdle: () => {
@@ -1242,7 +1206,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const cache = this.getCache(options.cacheId);
     // Canonical verb on the JS core: register + warm the head + release. The
     // cache key comes from `options.cacheKey` (falling back to the URL).
-    await cache.prefetchStream(options.url, toCoreStreamOptions(options.options ?? {}));
+    await cache.prefetchStream(options.url, options.options ?? {});
   }
 
   async destroyStreamingSession(options: {
@@ -1257,11 +1221,11 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   async requestRange(options: {
     cacheId: string;
     sessionId: string;
-    start: number;
-    end: number;
+    fromBytes: number;
+    toBytes: number;
   }): Promise<void> {
     const session = this.sessions.get(options.sessionId);
-    if (session?.requestRange) session.requestRange(options.start, options.end);
+    if (session?.requestRange) session.requestRange(options.fromBytes, options.toBytes);
   }
 
   async sessionPlayerIdle(options: {
@@ -1424,7 +1388,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // same field names/units.
     const adaptiveLibs = getAdaptiveLibs();
     const handle = cacheInstance.stream(options.url, {
-      ...toCoreStreamOptions(options.options ?? {}),
+      ...(options.options ?? {}),
       cacheKey: streamCacheKey,
       mimeType: options.mimeType,
       ...(adaptiveFormat ? { format: adaptiveFormat } : {}),
@@ -1675,8 +1639,9 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     key: string;
   }): Promise<{ ranges: ByteRange[] }> {
     const cache = this.getCache(options.cacheId);
-    const ranges = await cache.composite(options.key).ranges();
-    return { ranges: (ranges ?? []).map((r: any) => ({ start: r.start, end: r.end })) };
+    // The engine's coverage shape is this facade's `ByteRange` verbatim now,
+    // so there is nothing to remap.
+    return { ranges: (await cache.composite(options.key).ranges()) ?? [] };
   }
 
   async compositeEvictChunk(options: {
@@ -1706,13 +1671,13 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }
 
   private static memberRange(
-    rangeStart?: number,
-    rangeEnd?: number,
-  ): { start: number; end?: number } | undefined {
-    if (rangeStart == null || rangeStart < 0) return undefined;
-    return rangeEnd != null && rangeEnd > rangeStart
-      ? { start: rangeStart, end: rangeEnd }
-      : { start: rangeStart };
+    fromBytes?: number,
+    toBytes?: number,
+  ): { fromBytes: number; toBytes?: number } | undefined {
+    if (fromBytes == null || fromBytes < 0) return undefined;
+    return toBytes != null && toBytes > fromBytes
+      ? { fromBytes: fromBytes, toBytes: toBytes }
+      : { fromBytes: fromBytes };
   }
 
   async createVideoMemberStore(options: {
@@ -1777,10 +1742,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     storeId: string;
     url: string;
-    rangeStart?: number;
-    rangeEnd?: number;
+    fromBytes?: number;
+    toBytes?: number;
   }): Promise<{ memberId: string }> {
-    const range = MediaCacheWeb.memberRange(options.rangeStart, options.rangeEnd);
+    const range = MediaCacheWeb.memberRange(options.fromBytes, options.toBytes);
     return { memberId: this.getVideoStore(options.storeId).memberId(options.url, range) };
   }
 
@@ -1788,10 +1753,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     storeId: string;
     url: string;
-    rangeStart?: number;
-    rangeEnd?: number;
+    fromBytes?: number;
+    toBytes?: number;
   }): Promise<{ data: string | null }> {
-    const range = MediaCacheWeb.memberRange(options.rangeStart, options.rangeEnd);
+    const range = MediaCacheWeb.memberRange(options.fromBytes, options.toBytes);
     const buf: ArrayBuffer | null = await this.getVideoStore(options.storeId).read(options.url, range);
     return { data: buf ? arrayBufferToBase64(buf) : null };
   }
@@ -1802,10 +1767,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     url: string;
     data: string;
     kind?: import('./definitions').MemberKind;
-    rangeStart?: number;
-    rangeEnd?: number;
+    fromBytes?: number;
+    toBytes?: number;
   }): Promise<void> {
-    const range = MediaCacheWeb.memberRange(options.rangeStart, options.rangeEnd);
+    const range = MediaCacheWeb.memberRange(options.fromBytes, options.toBytes);
     const bytes = base64ToBytes(options.data ?? '');
     await this.getVideoStore(options.storeId).write(
       options.url,
@@ -1820,10 +1785,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     storeId: string;
     url: string;
     kind?: import('./definitions').MemberKind;
-    rangeStart?: number;
-    rangeEnd?: number;
+    fromBytes?: number;
+    toBytes?: number;
   }): Promise<{ data: string }> {
-    const range = MediaCacheWeb.memberRange(options.rangeStart, options.rangeEnd);
+    const range = MediaCacheWeb.memberRange(options.fromBytes, options.toBytes);
     const buf: ArrayBuffer = await this.getVideoStore(options.storeId).fetchThrough(
       options.url,
       options.kind ?? 'segment',
@@ -1857,8 +1822,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     url: string;
     storeId?: string;
-    fromSec?: number;
-    toSec?: number;
+    fromSeconds?: number;
+    toSeconds?: number;
     bitrate?: string;
     format?: 'hls' | 'dash';
   }): Promise<{ membersWarmed: number; membersFailed: number }> {
@@ -1866,9 +1831,9 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const { url } = options;
     if (!url) throw new Error('warmVideoSection: `url` is required.');
     const hasWindow =
-      typeof options.fromSec === 'number' &&
-      typeof options.toSec === 'number' &&
-      options.toSec > options.fromSec;
+      typeof options.fromSeconds === 'number' &&
+      typeof options.toSeconds === 'number' &&
+      options.toSeconds > options.fromSeconds;
 
     // Canonical verb on the JS core (member store implicit): it parses the
     // manifest, picks the `bitrate` rendition, windows the segments, and returns
@@ -1876,7 +1841,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const res = await cache.warmVideoSection(url, {
       bitrate: options.bitrate ?? 'highest',
       format: options.format,
-      ...(hasWindow ? { fromSec: options.fromSec, toSec: options.toSec } : {}),
+      ...(hasWindow ? { fromSeconds: options.fromSeconds, toSeconds: options.toSeconds } : {}),
     });
     return { membersWarmed: res.membersWarmed, membersFailed: res.membersFailed };
   }

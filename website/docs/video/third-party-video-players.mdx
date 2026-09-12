@@ -92,7 +92,7 @@ Player → adapter (call these from your player's events):
 | `adapter.onPlay(currentTimeMs)` | Player starts or resumes |
 | `adapter.onPause()` | Player pauses |
 | `adapter.onSeek(targetTimeMs)` | Player seeks |
-| `adapter.onBufferRequest({ start, end })` | Player requests a byte range |
+| `adapter.onBufferRequest({ fromBytes, toBytes })` | Player requests a byte range |
 | `adapter.onPlaybackEnd()` | Playback reached the end |
 | `adapter.onError(error)` | Player error |
 

@@ -36,7 +36,7 @@ Stream<dynamic> _getSharedLogStream() {
 // and anything explaining why creation failed) are emitted.
 int _nextLogStreamId = 1;
 
-/// Decode a flat `[start, end, start, end, ...]` range list (as emitted by the
+/// Decode a flat `[fromBytes, toBytes, fromBytes, toBytes, ...]` range list (as emitted by the
 /// native plugins on `cacheProgress` payloads) into [ByteRange]s. Returns
 /// `null` when absent so consumers can distinguish "no ranges on payload"
 /// (fall back to a round-trip) from "empty ranges".
@@ -45,8 +45,8 @@ List<ByteRange>? _decodeFlatRanges(Object? raw) {
   final out = <ByteRange>[];
   for (int i = 0; i + 1 < raw.length; i += 2) {
     out.add(ByteRange(
-      start: (raw[i] as num).toInt(),
-      end: (raw[i + 1] as num).toInt(),
+      fromBytes: (raw[i] as num).toInt(),
+      toBytes: (raw[i + 1] as num).toInt(),
     ));
   }
   return out;
@@ -264,7 +264,7 @@ class MediaCacheChannel {
         // shape stays forward-compatible.
         bytesReceived: (raw['bytesReceived'] as num?)?.toInt() ?? 0,
         totalBytes: (raw['totalBytes'] as num?)?.toInt() ?? 0,
-        // `ranges` rides `cacheProgress` payloads (flat [start,end,...] longs)
+        // `ranges` rides `cacheProgress` payloads (flat [fromBytes,toBytes,...] longs)
         // so `cacheProgressStream` skips a per-event round-trip. Absent on
         // other event types / older native plugins.
         ranges: _decodeFlatRanges(raw['ranges']),
@@ -407,15 +407,15 @@ class MediaCacheChannel {
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
       if (opts.negativeCache != null)
         'negativeCacheJson': jsonEncode(opts.negativeCache!.toJson()),
-      // Byte-range slice get() — half-open [start, end). The platform plugin's
-      // handleGet maps these to mc_get_options_t.range_start/range_end.
-      if (opts.range != null) 'rangeStart': opts.range!.start,
-      if (opts.range != null) 'rangeEnd': opts.range!.end,
-      // Seconds window (progressive-MP4 slice get) — half-open [fromSec, toSec).
-      // Maps to mc_get_options_t.range_from_sec/range_to_sec; native resolves it
+      // Byte-range slice get() — half-open [fromBytes, toBytes). The platform plugin's
+      // handleGet maps these to mc_get_options_t.from_bytes/to_bytes.
+      if (opts.range != null) 'fromBytes': opts.range!.fromBytes,
+      if (opts.range != null) 'toBytes': opts.range!.toBytes,
+      // Seconds window (progressive-MP4 slice get) — half-open [fromSeconds, toSeconds).
+      // Maps to mc_get_options_t.from_seconds/to_seconds; native resolves it
       // against the moov. Honoured only when no byte range is given.
-      if (opts.rangeSeconds != null) 'rangeFromSec': opts.rangeSeconds!.fromSec,
-      if (opts.rangeSeconds != null) 'rangeToSec': opts.rangeSeconds!.toSec,
+      if (opts.rangeSeconds != null) 'fromSeconds': opts.rangeSeconds!.fromSeconds,
+      if (opts.rangeSeconds != null) 'toSeconds': opts.rangeSeconds!.toSeconds,
       // Change-detection re-render stamp — accepted on get() for full parity
       // with put() (the FFI direct path already wires it). The platform
       // plugin's handleGet maps it to mc_get_options_t.version.
@@ -809,14 +809,14 @@ class MediaCacheChannel {
   }
 
   Future<void> enqueueDownload(String key, String url,
-      {int rangeStart = -1, int rangeEnd = -1, int priority = 1}) async {
+      {int fromBytes = -1, int toBytes = -1, int priority = 1}) async {
     _checkDisposed();
     await _channel.invokeMethod('enqueueDownload', {
       'cachePtr': _cachePtr,
       'key': key,
       'url': url,
-      'rangeStart': rangeStart,
-      'rangeEnd': rangeEnd,
+      'fromBytes': fromBytes,
+      'toBytes': toBytes,
       'priority': priority,
     });
   }
@@ -1022,14 +1022,14 @@ class MediaCacheChannel {
     });
   }
 
-  Future<Uint8List> readBlocking(String key, int start, int end) async {
+  Future<Uint8List> readBlocking(String key, int fromBytes, int toBytes) async {
     _checkDisposed();
-    final size = end - start;
+    final size = toBytes - fromBytes;
     if (size <= 0) return Uint8List(0);
     final result = await _channel.invokeMethod<Uint8List>('readBlocking', {
       'cachePtr': _cachePtr,
       'key': key,
-      'offset': start,
+      'offset': fromBytes,
       'length': size,
     });
     if (result == null) {
@@ -1037,7 +1037,7 @@ class MediaCacheChannel {
       // and a player treats the second as end-of-stream. Say which it was.
       _log.warn(LogEvents.storageReadFailed, () => {
             LogFields.cacheKey: key,
-            LogFields.rangeStart: start,
+            LogFields.fromBytes: fromBytes,
             LogFields.rangeLength: size,
             LogFields.reason: 'null-result',
           });
@@ -1046,7 +1046,7 @@ class MediaCacheChannel {
     if (result.length < size) {
       _log.debug(LogEvents.storageReadFailed, () => {
             LogFields.cacheKey: key,
-            LogFields.rangeStart: start,
+            LogFields.fromBytes: fromBytes,
             LogFields.rangeLength: size,
             LogFields.bytes: result.length,
             LogFields.reason: 'short-read',
@@ -1055,11 +1055,11 @@ class MediaCacheChannel {
     return result;
   }
 
-  Future<void> requestRange(int sessionPtr, int start, int end) async {
+  Future<void> requestRange(int sessionPtr, int fromBytes, int toBytes) async {
     await _channel.invokeMethod('requestRange', {
       'sessionPtr': sessionPtr,
-      'start': start,
-      'end': end,
+      'fromBytes': fromBytes,
+      'toBytes': toBytes,
     });
   }
 
@@ -1087,8 +1087,8 @@ class MediaCacheChannel {
     final ranges = <ByteRange>[];
     for (int i = 0; i < result.length - 1; i += 2) {
       ranges.add(ByteRange(
-        start: (result[i] as num).toInt(),
-        end: (result[i + 1] as num).toInt(),
+        fromBytes: (result[i] as num).toInt(),
+        toBytes: (result[i + 1] as num).toInt(),
       ));
     }
     return ranges;
@@ -1189,8 +1189,8 @@ class MediaCacheChannel {
     final ranges = <ByteRange>[];
     for (int i = 0; i < result.length - 1; i += 2) {
       ranges.add(ByteRange(
-        start: (result[i] as num).toInt(),
-        end: (result[i + 1] as num).toInt(),
+        fromBytes: (result[i] as num).toInt(),
+        toBytes: (result[i + 1] as num).toInt(),
       ));
     }
     return ranges;
@@ -1256,45 +1256,45 @@ class MediaCacheChannel {
   }
 
   Future<String> videoMemberId(
-      int storePtr, String url, int rangeStart, int rangeEnd) async {
+      int storePtr, String url, int fromBytes, int toBytes) async {
     return await _channel.invokeMethod<String>('videoMemberId', {
       'storePtr': storePtr,
       'url': url,
-      'rangeStart': rangeStart,
-      'rangeEnd': rangeEnd,
+      'fromBytes': fromBytes,
+      'toBytes': toBytes,
     }) ?? '';
   }
 
   Future<Uint8List?> videoMemberRead(
-      int storePtr, String url, int rangeStart, int rangeEnd) async {
+      int storePtr, String url, int fromBytes, int toBytes) async {
     return _channel.invokeMethod<Uint8List>('videoMemberRead', {
       'storePtr': storePtr,
       'url': url,
-      'rangeStart': rangeStart,
-      'rangeEnd': rangeEnd,
+      'fromBytes': fromBytes,
+      'toBytes': toBytes,
     });
   }
 
   Future<void> videoMemberWrite(int storePtr, String url, Uint8List data,
-      int kind, int rangeStart, int rangeEnd) async {
+      int kind, int fromBytes, int toBytes) async {
     await _channel.invokeMethod('videoMemberWrite', {
       'storePtr': storePtr,
       'url': url,
       'data': data,
       'kind': kind,
-      'rangeStart': rangeStart,
-      'rangeEnd': rangeEnd,
+      'fromBytes': fromBytes,
+      'toBytes': toBytes,
     });
   }
 
   Future<Uint8List?> videoMemberFetchThrough(int storePtr, String url, int kind,
-      int rangeStart, int rangeEnd) async {
+      int fromBytes, int toBytes) async {
     return _channel.invokeMethod<Uint8List>('videoMemberFetchThrough', {
       'storePtr': storePtr,
       'url': url,
       'kind': kind,
-      'rangeStart': rangeStart,
-      'rangeEnd': rangeEnd,
+      'fromBytes': fromBytes,
+      'toBytes': toBytes,
     });
   }
 
@@ -1324,14 +1324,14 @@ class MediaCacheChannel {
   }
 
   Future<WarmSectionResult> warmVideoSection(int storePtr, String url,
-      double fromSec, double toSec, BitrateWire wire) async {
+      double fromSeconds, double toSeconds, BitrateWire wire) async {
     final r = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'warmVideoSection', {
       'cachePtr': _cachePtr,
       'storePtr': storePtr,
       'manifestUrl': url,
-      'fromSec': fromSec,
-      'toSec': toSec,
+      'fromSeconds': fromSeconds,
+      'toSeconds': toSeconds,
       'variantPreference': wire.preference,
       'maxBitrate': wire.maxBitrate,
     });

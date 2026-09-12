@@ -907,10 +907,10 @@ export interface GetOptions {
    * the same key — enabling section warming / offline / partial playback. On
    * native (Android/iOS) the bytes stay native-side (control-plane); read
    * them back with a ranged read. On web it maps to the JS-core `range`
-   * (`{ fromByte, toByte }`). Mirrors the cross-platform top-level `range`
+   * (`{ fromBytes, toBytes }`). Mirrors the cross-platform top-level `range`
    * option (web `RangeRequest`, RN/Flutter/Swift/Kotlin `range`).
    *
-   * A {@link SecondsRange} (`{ fromSec, toSec }`) is also accepted for a
+   * A {@link SecondsRange} (`{ fromSeconds, toSeconds }`) is also accepted for a
    * progressive (single-file) MP4: native probes the head, parses the moov and
    * converts the window to bytes proportionally before running the byte path
    * (soft-misses to `null` for non-MP4 / unreachable moov). For HLS/DASH
@@ -1161,20 +1161,25 @@ export interface CacheEntry {
   requestDefaults?: RequestDefaults;
 }
 
+/**
+ * Half-open **byte** window `[fromBytes, toBytes)`. The same two field names
+ * the JS core, the native SDKs and the other facades use, so a range needs no
+ * translation on the way through.
+ */
 export interface ByteRange {
-  start: number;
-  end: number;
+  fromBytes: number;
+  toBytes: number;
 }
 
 /**
- * Half-open **seconds** window `[fromSec, toSec)` for a slice `get()` of a
- * progressive (single-file) MP4. Mirrors the cross-platform `range:
- * { fromSec, toSec }`. Native resolves it against the asset's moov (proportional
- * to track duration); web maps it straight to the JS-core `range`.
+ * Half-open **seconds** window `[fromSeconds, toSeconds)` for a slice `get()`
+ * of a progressive (single-file) MP4. Native resolves it against the asset's
+ * moov (proportional to track duration); web maps it straight to the JS-core
+ * `range`.
  */
 export interface SecondsRange {
-  fromSec: number;
-  toSec: number;
+  fromSeconds: number;
+  toSeconds: number;
 }
 
 /**
@@ -1450,8 +1455,8 @@ export interface MediaCachePlugin {
     cacheId: string;
     key: string;
     url: string;
-    rangeStart?: number;
-    rangeEnd?: number;
+    fromBytes?: number;
+    toBytes?: number;
     priority?: DownloadPriority;
   }): Promise<void>;
   /**
@@ -1673,15 +1678,15 @@ export interface MediaCachePlugin {
     cacheId: string;
     storeId: string;
     url: string;
-    rangeStart?: number;
-    rangeEnd?: number;
+    fromBytes?: number;
+    toBytes?: number;
   }): Promise<{ memberId: string }>;
   videoMemberRead(options: {
     cacheId: string;
     storeId: string;
     url: string;
-    rangeStart?: number;
-    rangeEnd?: number;
+    fromBytes?: number;
+    toBytes?: number;
   }): Promise<{ data: string | null }>;
   videoMemberWrite(options: {
     cacheId: string;
@@ -1690,8 +1695,8 @@ export interface MediaCachePlugin {
     /** Base64-encoded bytes. */
     data: string;
     kind?: MemberKind;
-    rangeStart?: number;
-    rangeEnd?: number;
+    fromBytes?: number;
+    toBytes?: number;
   }): Promise<void>;
   /** Read-or-fetch a member honouring strategy. Rejects on a cache-only miss / network error. */
   videoMemberFetchThrough(options: {
@@ -1699,8 +1704,8 @@ export interface MediaCachePlugin {
     storeId: string;
     url: string;
     kind?: MemberKind;
-    rangeStart?: number;
-    rangeEnd?: number;
+    fromBytes?: number;
+    toBytes?: number;
   }): Promise<{ data: string }>;
   videoMemberSignUrl(options: {
     cacheId: string;
@@ -1717,7 +1722,7 @@ export interface MediaCachePlugin {
    * Warm a time SECTION of an HLS/DASH video into the store's single composite
    * entry — the native control-plane. The manifest is parsed natively, the
    * highest-bitrate variant is picked, its segments are windowed to
-   * `[fromSec, toSec)` (omit both, or pass `toSec <= fromSec`, to warm the whole
+   * `[fromSeconds, toSeconds)` (omit both, or pass `toSeconds <= fromSeconds`, to warm the whole
    * video) and the init/map + distinct keys + windowed segments are fetched as
    * members. Bytes NEVER cross the bridge. On web this delegates to the JS-core
    * composite warm path. Returns the per-class member tallies.
@@ -1732,8 +1737,8 @@ export interface MediaCachePlugin {
      * used, and released internally).
      */
     storeId?: string;
-    fromSec?: number;
-    toSec?: number;
+    fromSeconds?: number;
+    toSeconds?: number;
     /**
      * Which rendition to materialise, as a `bitrate` string (default
      * `'highest'`): `'highest'`/`'auto'` = highest bitrate, `'lowest'` = lowest,
@@ -1777,7 +1782,7 @@ export interface MediaCachePlugin {
     options?: StreamingSessionOptions;
   }): Promise<void>;
   destroyStreamingSession(options: { cacheId: string; sessionId: string }): Promise<void>;
-  requestRange(options: { cacheId: string; sessionId: string; start: number; end: number }): Promise<void>;
+  requestRange(options: { cacheId: string; sessionId: string; fromBytes: number; toBytes: number }): Promise<void>;
   sessionPlayerIdle(options: { cacheId: string; sessionId: string }): Promise<void>;
   getBufferedRanges(options: { cacheId: string; key: string }): Promise<{ ranges: ByteRange[] }>;
 

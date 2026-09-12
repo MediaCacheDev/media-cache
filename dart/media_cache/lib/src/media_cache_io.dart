@@ -769,13 +769,13 @@ class MediaCache {
       optsPtr.ref.priority = opts.priority.value;
       // Byte-range slice get(): -1/-1 = whole resource (calloc zero-inits the
       // trailing fields, but be explicit). `mc_get` routes into the composite
-      // offset path when rangeEnd > rangeStart >= 0.
-      optsPtr.ref.rangeStart = opts.range?.start ?? -1;
-      optsPtr.ref.rangeEnd = opts.range?.end ?? -1;
+      // offset path when toBytes > fromBytes >= 0.
+      optsPtr.ref.fromBytes = opts.range?.fromBytes ?? -1;
+      optsPtr.ref.toBytes = opts.range?.toBytes ?? -1;
       // Seconds window (progressive-MP4 slice get): -1/-1 = unset. Honoured only
       // when no byte range is given — `mc_get` resolves it via the moov.
-      optsPtr.ref.rangeFromSec = opts.rangeSeconds?.fromSec ?? -1.0;
-      optsPtr.ref.rangeToSec = opts.rangeSeconds?.toSec ?? -1.0;
+      optsPtr.ref.fromSeconds = opts.rangeSeconds?.fromSeconds ?? -1.0;
+      optsPtr.ref.toSeconds = opts.rangeSeconds?.toSeconds ?? -1.0;
       // Change-detection re-render stamp — accepted on get() for full parity
       // with put(); the C++ core writes it onto the entry on every resolve.
       // Freed in the finally block below.
@@ -1651,18 +1651,18 @@ class MediaCache {
   Future<void> enqueueDownload(
     String key,
     String url, {
-    int rangeStart = -1,
-    int rangeEnd = -1,
+    int fromBytes = -1,
+    int toBytes = -1,
     DownloadPriority priority = DownloadPriority.normal,
   }) async {
     _checkDisposed();
     if (_useChannel) {
       return _channel!.enqueueDownload(key, url,
-          rangeStart: rangeStart, rangeEnd: rangeEnd, priority: priority.value);
+          fromBytes: fromBytes, toBytes: toBytes, priority: priority.value);
     }
     final keyPtr = key.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
-    _bindings!.enqueueDownload(_native, keyPtr, urlPtr, rangeStart, rangeEnd, priority.value);
+    _bindings!.enqueueDownload(_native, keyPtr, urlPtr, fromBytes, toBytes, priority.value);
     calloc.free(keyPtr);
     calloc.free(urlPtr);
   }
@@ -1973,16 +1973,16 @@ class MediaCache {
     }
   }
 
-  Future<Uint8List> readBlocking(String key, int start, int end) async {
+  Future<Uint8List> readBlocking(String key, int fromBytes, int toBytes) async {
     _checkDisposed();
-    if (_useChannel) return _channel!.readBlocking(key, start, end);
+    if (_useChannel) return _channel!.readBlocking(key, fromBytes, toBytes);
 
-    final size = end - start;
+    final size = toBytes - fromBytes;
     if (size <= 0) return Uint8List(0);
 
     final keyPtr = key.toNativeUtf8();
     final buffer = calloc<Uint8>(size);
-    final bytesRead = _bindings!.readBlocking(_native, keyPtr, start, end, buffer, size);
+    final bytesRead = _bindings!.readBlocking(_native, keyPtr, fromBytes, toBytes, buffer, size);
     calloc.free(keyPtr);
 
     if (bytesRead <= 0) {
@@ -1993,7 +1993,7 @@ class MediaCache {
       if (bytesRead < 0) {
         _log.warn(LogEvents.storageReadFailed, () => {
               LogFields.cacheKey: key,
-              LogFields.rangeStart: start,
+              LogFields.fromBytes: fromBytes,
               LogFields.rangeLength: size,
               LogFields.reason: 'native-read-failed',
             });
@@ -2028,7 +2028,7 @@ class MediaCache {
 
     final ranges = <ByteRange>[];
     for (int i = 0; i < count; i++) {
-      ranges.add(ByteRange(start: rangesPtr[i * 2], end: rangesPtr[i * 2 + 1]));
+      ranges.add(ByteRange(fromBytes: rangesPtr[i * 2], toBytes: rangesPtr[i * 2 + 1]));
     }
     calloc.free(rangesPtr);
     return ranges;
@@ -2048,7 +2048,7 @@ class MediaCache {
   /// member store is implicit (auto-created from [options], used, and closed
   /// internally), matching `cache.warmVideoSection(url, opts)` on the JS core
   /// and the other SDKs. Parses the manifest, selects the `bitrate` rendition,
-  /// windows the segments to `[fromSec, toSec)` (omit to warm the whole video),
+  /// windows the segments to `[fromSeconds, toSeconds)` (omit to warm the whole video),
   /// and warms init/map + segments (+ HLS keys) — bytes never cross the bridge.
   /// To reuse a member store across sections/renditions, call
   /// [VideoMemberStore.warmSection] directly instead.
@@ -2074,7 +2074,7 @@ class MediaCache {
     );
     try {
       return await store.warmSection(url,
-          fromSec: options.fromSec, toSec: options.toSec, bitrate: options.bitrate);
+          fromSeconds: options.fromSeconds, toSeconds: options.toSeconds, bitrate: options.bitrate);
     } finally {
       await store.close();
     }
@@ -2341,7 +2341,7 @@ class MediaCache {
     final count = fn(_native, kp, rangesPtr, maxRanges);
     final ranges = <ByteRange>[];
     for (int i = 0; i < count; i++) {
-      ranges.add(ByteRange(start: rangesPtr[i * 2], end: rangesPtr[i * 2 + 1]));
+      ranges.add(ByteRange(fromBytes: rangesPtr[i * 2], toBytes: rangesPtr[i * 2 + 1]));
     }
     calloc.free(rangesPtr);
     calloc.free(kp);
@@ -2373,44 +2373,44 @@ class MediaCache {
     return _ffiReadString((buf, cap) => fn(Pointer.fromAddress(handle), buf, cap));
   }
 
-  Future<String> vmsId(int handle, String url, int rangeStart, int rangeEnd) async {
-    if (_useChannel) return _channel!.videoMemberId(handle, url, rangeStart, rangeEnd);
+  Future<String> vmsId(int handle, String url, int fromBytes, int toBytes) async {
+    if (_useChannel) return _channel!.videoMemberId(handle, url, fromBytes, toBytes);
     final fn = _b.videoMemberId ?? (throw _needsNewerLib());
     final up = url.toNativeUtf8();
     final s = _ffiReadString(
-        (buf, cap) => fn(Pointer.fromAddress(handle), up, rangeStart, rangeEnd, buf, cap));
+        (buf, cap) => fn(Pointer.fromAddress(handle), up, fromBytes, toBytes, buf, cap));
     calloc.free(up);
     return s;
   }
 
-  Future<Uint8List?> vmsRead(int handle, String url, int rangeStart, int rangeEnd) async {
-    if (_useChannel) return _channel!.videoMemberRead(handle, url, rangeStart, rangeEnd);
+  Future<Uint8List?> vmsRead(int handle, String url, int fromBytes, int toBytes) async {
+    if (_useChannel) return _channel!.videoMemberRead(handle, url, fromBytes, toBytes);
     final fn = _b.videoMemberRead ?? (throw _needsNewerLib());
     final up = url.toNativeUtf8();
     final out = _ffiReadBytes(
-        (buf, cap) => fn(Pointer.fromAddress(handle), up, rangeStart, rangeEnd, buf, cap));
+        (buf, cap) => fn(Pointer.fromAddress(handle), up, fromBytes, toBytes, buf, cap));
     calloc.free(up);
     return out;
   }
 
   Future<void> vmsWrite(int handle, String url, Uint8List data, int kind,
-      int rangeStart, int rangeEnd) async {
+      int fromBytes, int toBytes) async {
     if (_useChannel) {
-      return _channel!.videoMemberWrite(handle, url, data, kind, rangeStart, rangeEnd);
+      return _channel!.videoMemberWrite(handle, url, data, kind, fromBytes, toBytes);
     }
     final fn = _b.videoMemberWrite ?? (throw _needsNewerLib());
     final up = url.toNativeUtf8();
     final buf = calloc<Uint8>(data.isEmpty ? 1 : data.length);
     if (data.isNotEmpty) buf.asTypedList(data.length).setAll(0, data);
-    fn(Pointer.fromAddress(handle), up, buf, data.length, kind, rangeStart, rangeEnd);
+    fn(Pointer.fromAddress(handle), up, buf, data.length, kind, fromBytes, toBytes);
     calloc.free(buf);
     calloc.free(up);
   }
 
   Future<Uint8List> vmsFetchThrough(
-      int handle, String url, int kind, int rangeStart, int rangeEnd) async {
+      int handle, String url, int kind, int fromBytes, int toBytes) async {
     if (_useChannel) {
-      final r = await _channel!.videoMemberFetchThrough(handle, url, kind, rangeStart, rangeEnd);
+      final r = await _channel!.videoMemberFetchThrough(handle, url, kind, fromBytes, toBytes);
       if (r == null) {
         throw VideoMemberException(
             'fetchThrough failed for "$url" (cache-only miss or network error)');
@@ -2423,7 +2423,7 @@ class MediaCache {
     try {
       int cap = 256 * 1024;
       Pointer<Uint8> buf = calloc<Uint8>(cap);
-      int full = fn(Pointer.fromAddress(handle), up, kind, rangeStart, rangeEnd, buf, cap);
+      int full = fn(Pointer.fromAddress(handle), up, kind, fromBytes, toBytes, buf, cap);
       if (full < 0) {
         calloc.free(buf);
         throw VideoMemberException(
@@ -2434,7 +2434,7 @@ class MediaCache {
         calloc.free(buf);
         cap = full;
         buf = calloc<Uint8>(cap);
-        full = readFn(Pointer.fromAddress(handle), up, rangeStart, rangeEnd, buf, cap);
+        full = readFn(Pointer.fromAddress(handle), up, fromBytes, toBytes, buf, cap);
       }
       final n = full < cap ? full : cap;
       final out = Uint8List(n)..setAll(0, buf.asTypedList(n));
@@ -2470,16 +2470,16 @@ class MediaCache {
   }
 
   Future<WarmSectionResult> vmsWarmSection(int handle, String url,
-      double fromSec, double toSec, BitrateWire wire) async {
+      double fromSeconds, double toSeconds, BitrateWire wire) async {
     if (_useChannel) {
-      return _channel!.warmVideoSection(handle, url, fromSec, toSec, wire);
+      return _channel!.warmVideoSection(handle, url, fromSeconds, toSeconds, wire);
     }
     final fn = _b.warmVideoSection ?? (throw _needsNewerLib());
     final up = url.toNativeUtf8();
     final outW = calloc<Int32>();
     final outF = calloc<Int32>();
     try {
-      final rc = fn(_native, Pointer.fromAddress(handle), up, fromSec, toSec,
+      final rc = fn(_native, Pointer.fromAddress(handle), up, fromSeconds, toSeconds,
           wire.preference, wire.maxBitrate, outW, outF);
       if (rc != 0) return const WarmSectionResult(0, 0);
       return WarmSectionResult(outW.value, outF.value);
@@ -2790,18 +2790,18 @@ class StreamingSession {
 
   StreamingSession._channel(this._cache, this._sessionHandle, this.key) : _session = null;
 
-  Future<void> requestRange(int start, int end) async {
+  Future<void> requestRange(int fromBytes, int toBytes) async {
     if (_destroyed) return;
     if (MediaCache._useChannel) {
-      await _cache._channel!.requestRange(_sessionHandle, start, end);
+      await _cache._channel!.requestRange(_sessionHandle, fromBytes, toBytes);
     } else {
-      MediaCache._bindings!.requestRange(_session!, start, end);
+      MediaCache._bindings!.requestRange(_session!, fromBytes, toBytes);
     }
   }
 
-  Future<Uint8List> read(int start, int end) async {
+  Future<Uint8List> read(int fromBytes, int toBytes) async {
     if (_destroyed) return Uint8List(0);
-    return _cache.readBlocking(key, start, end);
+    return _cache.readBlocking(key, fromBytes, toBytes);
   }
 
   Future<void> playerIdle() async {
@@ -3292,9 +3292,9 @@ class CompositeEntry {
   Future<void> evictChunk(int offset, int length) =>
       _cache.compositeEvictChunk(parentKey, offset, length);
 
-  /// The shared byte-range member-id convention (`"<url>#<start>-<end>"`).
-  static String byteRangeMemberId(String url, int start, int end) =>
-      '$url#$start-$end';
+  /// The shared byte-range member-id convention (`"<url>#<fromBytes>-<toBytes>"`).
+  static String byteRangeMemberId(String url, int fromBytes, int toBytes) =>
+      '$url#$fromBytes-$toBytes';
 }
 
 /// Stateful per-video member store ("one cache entry per video"; mirror of C++
@@ -3331,13 +3331,13 @@ class VideoMemberStore {
   /// Member id for [url] (+ optional half-open byte [range]).
   Future<String> memberId(String url, {ByteRange? range}) {
     _check();
-    return _cache.vmsId(_handle, url, range?.start ?? -1, range?.end ?? -1);
+    return _cache.vmsId(_handle, url, range?.fromBytes ?? -1, range?.toBytes ?? -1);
   }
 
   /// Cache read honouring strategy; `null` on miss / network-first|only gate.
   Future<Uint8List?> read(String url, {ByteRange? range}) {
     _check();
-    return _cache.vmsRead(_handle, url, range?.start ?? -1, range?.end ?? -1);
+    return _cache.vmsRead(_handle, url, range?.fromBytes ?? -1, range?.toBytes ?? -1);
   }
 
   /// Persist a member (no-op for cache-only strategy).
@@ -3345,7 +3345,7 @@ class VideoMemberStore {
       {MemberKind kind = MemberKind.segment, ByteRange? range}) {
     _check();
     return _cache.vmsWrite(
-        _handle, url, data, kind.value, range?.start ?? -1, range?.end ?? -1);
+        _handle, url, data, kind.value, range?.fromBytes ?? -1, range?.toBytes ?? -1);
   }
 
   /// Read-or-fetch a member honouring strategy. Fetches over the network on a
@@ -3355,7 +3355,7 @@ class VideoMemberStore {
       {MemberKind kind = MemberKind.segment, ByteRange? range}) {
     _check();
     return _cache.vmsFetchThrough(
-        _handle, url, kind.value, range?.start ?? -1, range?.end ?? -1);
+        _handle, url, kind.value, range?.fromBytes ?? -1, range?.toBytes ?? -1);
   }
 
   /// Mint the network fetch URL via the resolver (reuse-until-expiry). Returns
@@ -3374,7 +3374,7 @@ class VideoMemberStore {
   /// Warm a time SECTION of an HLS/DASH video into this store's single composite
   /// entry — the native control-plane. The manifest is parsed natively, the
   /// rendition selected per [bitrate] and its segments windowed to
-  /// `[fromSec, toSec)` (omit both, or pass `toSec <= fromSec`, to warm the
+  /// `[fromSeconds, toSeconds)` (omit both, or pass `toSeconds <= fromSeconds`, to warm the
   /// whole video); the init/map + distinct keys + windowed segments are fetched
   /// as members. Bytes NEVER cross the FFI/channel boundary — a later player or
   /// byte-range read on the same video reuses them. Best-effort: a single failed
@@ -3384,10 +3384,10 @@ class VideoMemberStore {
   /// `'highest'` (default) / `'lowest'` / `'auto'`, or a bits/sec cap
   /// (`'2500000'`/`'2500k'`/`'2.5M'`).
   Future<WarmSectionResult> warmSection(String manifestUrl,
-      {double? fromSec, double? toSec, String bitrate = 'highest'}) {
+      {double? fromSeconds, double? toSeconds, String bitrate = 'highest'}) {
     _check();
-    return _cache.vmsWarmSection(_handle, manifestUrl, fromSec ?? -1.0,
-        toSec ?? -1.0, BitrateWire.parse(bitrate));
+    return _cache.vmsWarmSection(_handle, manifestUrl, fromSeconds ?? -1.0,
+        toSeconds ?? -1.0, BitrateWire.parse(bitrate));
   }
 
   /// Release the native store. MUST be called before disposing the cache.

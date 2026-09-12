@@ -93,7 +93,7 @@ public:
     std::vector<ByteRange> getBufferedRanges() const;
     double getBufferedPercent() const;
     void requestForTime(double timeMs, double prefetchMs = 0);
-    void requestRange(int64_t start, int64_t end);
+    void requestRange(int64_t fromBytes, int64_t toBytes);
 
     /**
      * Auto-warm the head at session creation, mirroring web `cache.stream()`.
@@ -112,8 +112,8 @@ public:
      */
     void startPrefetch(int64_t prefetchBytes, int64_t prefetchSeconds,
                        std::function<void()> onComplete = nullptr);
-    bool hasRange(int64_t start, int64_t end) const;
-    std::optional<std::vector<uint8_t>> readRange(int64_t start, int64_t end);
+    bool hasRange(int64_t fromBytes, int64_t toBytes) const;
+    std::optional<std::vector<uint8_t>> readRange(int64_t fromBytes, int64_t toBytes);
     bool isComplete() const;
     void abort();
 
@@ -138,7 +138,7 @@ private:
     // path. See `startPrefetch`.
     void onHeadProbed(int64_t prefetchSeconds, int64_t totalSize,
                       std::shared_ptr<void> keepAlive);
-    void fetchMoovRange(int64_t prefetchSeconds, int64_t start, int64_t len,
+    void fetchMoovRange(int64_t prefetchSeconds, int64_t fromBytes, int64_t len,
                         std::shared_ptr<void> keepAlive);
     void applyTracksAndWarm(int64_t prefetchSeconds, std::vector<Mp4TrackInfo> tracks);
 
@@ -175,7 +175,7 @@ private:
      * already cached, which keeps `activeDownloads` balanced (the collector
      * pairs Started with exactly one Completed or Failed).
      */
-    void downloadTracked(int64_t start, int64_t end, DownloadPriority priority,
+    void downloadTracked(int64_t fromBytes, int64_t toBytes, DownloadPriority priority,
                          std::function<void(const DownloadResult&)> then);
 
     std::string key_;

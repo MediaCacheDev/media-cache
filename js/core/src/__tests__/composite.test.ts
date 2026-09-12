@@ -49,7 +49,7 @@ describe("composite — Layer 1 (offset-addressed)", () => {
     const c = manager.composite("parent");
     await c.writeChunk(0, ramp(4));
     await c.writeChunk(4, ramp(4, 4));
-    expect(await c.ranges()).toEqual([{ start: 0, end: 8 }]);
+    expect(await c.ranges()).toEqual([{ fromBytes: 0, toBytes: 8 }]);
   });
 
   it("evictChunk drops coverage so readChunk returns null", async () => {
@@ -121,7 +121,7 @@ describe("composite — Layer 2 (members)", () => {
     await m.write("a", ramp(4, 1));
     await m.write("b", ramp(6, 100));
     // Contiguous append from 0 → single merged coverage range [0,10).
-    expect(await c.ranges()).toEqual([{ start: 0, end: 10 }]);
+    expect(await c.ranges()).toEqual([{ fromBytes: 0, toBytes: 10 }]);
     expect(u8(await m.read("a"))).toEqual(u8(ramp(4, 1)));
     expect(u8(await m.read("b"))).toEqual(u8(ramp(6, 100)));
   });
@@ -133,7 +133,7 @@ describe("composite — Layer 2 (members)", () => {
     await m.write("a", ramp(4, 9)); // overwrite, same length
     await m.write("b", ramp(4));
     // b must land at offset 4 (not 8) — a's slot was reused, cursor unchanged.
-    expect(await c.ranges()).toEqual([{ start: 0, end: 8 }]);
+    expect(await c.ranges()).toEqual([{ fromBytes: 0, toBytes: 8 }]);
     expect(u8(await m.read("a"))).toEqual(u8(ramp(4, 9)));
   });
 
@@ -183,7 +183,7 @@ describe("composite — Layer 2 (members)", () => {
     await m.write("a", ramp(4, 7));
     expect(await m.has("a")).toBe(true);
     expect(u8(await m.read("a"))).toEqual(u8(ramp(4, 7)));
-    expect(await c.ranges()).toEqual([{ start: 0, end: 10 }]);
+    expect(await c.ranges()).toEqual([{ fromBytes: 0, toBytes: 10 }]);
   });
 
   it("evict(memberId) of an unknown member is a no-op", async () => {
@@ -214,7 +214,7 @@ describe("composite — Layer 2 (members)", () => {
 
     // Allocator cursor survived: a new member appends after b (no overlap).
     await m2.write("c", ramp(4, 9));
-    expect(await c2.ranges()).toEqual([{ start: 0, end: 12 }]);
+    expect(await c2.ranges()).toEqual([{ fromBytes: 0, toBytes: 12 }]);
     expect(u8(await m2.read("c"))).toEqual(u8(ramp(4, 9)));
   });
 
@@ -241,7 +241,7 @@ describe("composite — Layer 2 (members)", () => {
     );
 
     // No lost manifest updates and no overlap → one contiguous range [0, N*segLen).
-    expect(await c.ranges()).toEqual([{ start: 0, end: N * segLen }]);
+    expect(await c.ranges()).toEqual([{ fromBytes: 0, toBytes: N * segLen }]);
 
     // Every member reads back its exact, uncorrupted bytes (proves distinct offsets).
     for (let i = 0; i < N; i++) {
@@ -288,6 +288,6 @@ describe("composite — KV-only adapter (no writeAt/readAt)", () => {
     await m.write("b", ramp(8, 9));
     expect(u8(await m.read("a"))).toEqual(u8(ramp(8, 1)));
     expect(u8(await m.read("b"))).toEqual(u8(ramp(8, 9)));
-    expect(await c.ranges()).toEqual([{ start: 0, end: 16 }]);
+    expect(await c.ranges()).toEqual([{ fromBytes: 0, toBytes: 16 }]);
   });
 });

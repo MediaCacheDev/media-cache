@@ -277,24 +277,24 @@ final class McGetOptions extends Struct {
   /// `mc_get_options_t` layout exactly (trailing field).
   @Int64()
   external int fetchAheadSeconds;
-  /// Optional byte-range slice for `mc_get` — half-open `[rangeStart, rangeEnd)`.
+  /// Optional byte-range slice for `mc_get` — half-open `[fromBytes, toBytes)`.
   /// Both `-1` (the `_getNative` default) = whole-resource get; `mc_get` routes
-  /// into the composite offset path when `rangeEnd > rangeStart >= 0`. Mirrors
-  /// the C `mc_get_options_t.range_start`/`range_end` trailing fields — keep
+  /// into the composite offset path when `toBytes > fromBytes >= 0`. Mirrors
+  /// the C `mc_get_options_t.from_bytes`/`to_bytes` trailing fields — keep
   /// these last so the layout matches the header exactly.
   @Int64()
-  external int rangeStart;
+  external int fromBytes;
   @Int64()
-  external int rangeEnd;
+  external int toBytes;
   /// Optional SECONDS window for a slice `mc_get` of a progressive (single-file)
-  /// MP4 — half-open `[rangeFromSec, rangeToSec)`. Both `-1` (the `_getNative`
+  /// MP4 — half-open `[fromSeconds, toSeconds)`. Both `-1` (the `_getNative`
   /// default) = unset; honoured only when no byte range is given. Mirrors the C
-  /// `mc_get_options_t.range_from_sec`/`range_to_sec` trailing fields — keep
+  /// `mc_get_options_t.from_seconds`/`to_seconds` trailing fields — keep
   /// these last so the layout matches the header exactly.
   @Double()
-  external double rangeFromSec;
+  external double fromSeconds;
   @Double()
-  external double rangeToSec;
+  external double toSeconds;
   /// Per-request stale-if-error override. 0 (calloc default) = inherit the
   /// cache-level setting; -1 = never, -2 = unlimited, >0 = seconds past
   /// expiry. Mirrors the C `mc_get_options_t.stale_if_error` trailing field.
@@ -569,11 +569,11 @@ typedef McEnqueueDownloadNative = Void Function(
     Pointer<Void> cache,
     Pointer<Utf8> key,
     Pointer<Utf8> url,
-    Int64 rangeStart,
-    Int64 rangeEnd,
+    Int64 fromBytes,
+    Int64 toBytes,
     Int32 priority);
 typedef McEnqueueDownloadDart = void Function(Pointer<Void> cache,
-    Pointer<Utf8> key, Pointer<Utf8> url, int rangeStart, int rangeEnd, int priority);
+    Pointer<Utf8> key, Pointer<Utf8> url, int fromBytes, int toBytes, int priority);
 
 typedef McCancelDownloadNative = Void Function(
     Pointer<Void> cache, Pointer<Utf8> key);
@@ -632,14 +632,14 @@ typedef McDestroySessionNative = Void Function(Pointer<Void> session);
 typedef McDestroySessionDart = void Function(Pointer<Void> session);
 
 typedef McReadBlockingNative = Int32 Function(Pointer<Void> cache,
-    Pointer<Utf8> key, Int64 start, Int64 end, Pointer<Uint8> buffer, Size bufferSize);
+    Pointer<Utf8> key, Int64 fromBytes, Int64 toBytes, Pointer<Uint8> buffer, Size bufferSize);
 typedef McReadBlockingDart = int Function(Pointer<Void> cache,
-    Pointer<Utf8> key, int start, int end, Pointer<Uint8> buffer, int bufferSize);
+    Pointer<Utf8> key, int fromBytes, int toBytes, Pointer<Uint8> buffer, int bufferSize);
 
 typedef McRequestRangeNative = Void Function(
-    Pointer<Void> session, Int64 start, Int64 end);
+    Pointer<Void> session, Int64 fromBytes, Int64 toBytes);
 typedef McRequestRangeDart = void Function(
-    Pointer<Void> session, int start, int end);
+    Pointer<Void> session, int fromBytes, int toBytes);
 
 typedef McSessionPlayerIdleNative = Void Function(Pointer<Void> session);
 typedef McSessionPlayerIdleDart = void Function(Pointer<Void> session);
@@ -660,7 +660,7 @@ typedef McGetBufferedRangesDart = int Function(
 // Full event payload — mirrors the C `mc_event_t` struct (mediacache.h). One
 // lossless path shared by every binding. For CacheProgress (eventType 17):
 // bytesReceived = cachedBytes, totalBytes = totalSize, percent = 0..100, and
-// [rangeStart, rangeStart+rangeLength) is the range that just changed.
+// [fromBytes, fromBytes+rangeLength) is the range that just changed.
 final class McEvent extends Struct {
   @Int32()
   external int eventType;
@@ -677,7 +677,7 @@ final class McEvent extends Struct {
   @Int64()
   external int totalBytes;
   @Int64()
-  external int rangeStart;
+  external int fromBytes;
   @Int64()
   external int rangeLength;
   /// Negative cache (eventType 18 fetchSuppressed / 19 failureRemembered /
@@ -851,9 +851,9 @@ typedef McCompositeEvictMemberDart = void Function(
     Pointer<Void> cache, Pointer<Utf8> parentKey, Pointer<Utf8> memberId);
 
 typedef McCompositeByteRangeMemberIdNative = Int32 Function(Pointer<Utf8> url,
-    Int64 start, Int64 end, Pointer<Utf8> buffer, Size bufferSize);
+    Int64 fromBytes, Int64 toBytes, Pointer<Utf8> buffer, Size bufferSize);
 typedef McCompositeByteRangeMemberIdDart = int Function(Pointer<Utf8> url,
-    int start, int end, Pointer<Utf8> buffer, int bufferSize);
+    int fromBytes, int toBytes, Pointer<Utf8> buffer, int bufferSize);
 
 // ── Composite Layer-1 offset chunks ──────────────────────────────────────
 typedef McCompositeWriteChunkNative = Void Function(Pointer<Void> cache,
@@ -946,30 +946,30 @@ typedef McVideoMemberParentKeyDart = int Function(
     Pointer<Void> vms, Pointer<Utf8> buffer, int bufferSize);
 
 typedef McVideoMemberIdNative = Int32 Function(Pointer<Void> vms,
-    Pointer<Utf8> url, Int64 rangeStart, Int64 rangeEnd, Pointer<Utf8> buffer,
+    Pointer<Utf8> url, Int64 fromBytes, Int64 toBytes, Pointer<Utf8> buffer,
     Size bufferSize);
 typedef McVideoMemberIdDart = int Function(Pointer<Void> vms, Pointer<Utf8> url,
-    int rangeStart, int rangeEnd, Pointer<Utf8> buffer, int bufferSize);
+    int fromBytes, int toBytes, Pointer<Utf8> buffer, int bufferSize);
 
 typedef McVideoMemberReadNative = Int32 Function(Pointer<Void> vms,
-    Pointer<Utf8> url, Int64 rangeStart, Int64 rangeEnd, Pointer<Uint8> buffer,
+    Pointer<Utf8> url, Int64 fromBytes, Int64 toBytes, Pointer<Uint8> buffer,
     Size bufferSize);
 typedef McVideoMemberReadDart = int Function(Pointer<Void> vms,
-    Pointer<Utf8> url, int rangeStart, int rangeEnd, Pointer<Uint8> buffer,
+    Pointer<Utf8> url, int fromBytes, int toBytes, Pointer<Uint8> buffer,
     int bufferSize);
 
 typedef McVideoMemberWriteNative = Void Function(Pointer<Void> vms,
     Pointer<Utf8> url, Pointer<Uint8> data, Int64 size, Int32 kind,
-    Int64 rangeStart, Int64 rangeEnd);
+    Int64 fromBytes, Int64 toBytes);
 typedef McVideoMemberWriteDart = void Function(Pointer<Void> vms,
     Pointer<Utf8> url, Pointer<Uint8> data, int size, int kind,
-    int rangeStart, int rangeEnd);
+    int fromBytes, int toBytes);
 
 typedef McVideoMemberFetchThroughNative = Int32 Function(Pointer<Void> vms,
-    Pointer<Utf8> url, Int32 kind, Int64 rangeStart, Int64 rangeEnd,
+    Pointer<Utf8> url, Int32 kind, Int64 fromBytes, Int64 toBytes,
     Pointer<Uint8> buffer, Size bufferSize);
 typedef McVideoMemberFetchThroughDart = int Function(Pointer<Void> vms,
-    Pointer<Utf8> url, int kind, int rangeStart, int rangeEnd,
+    Pointer<Utf8> url, int kind, int fromBytes, int toBytes,
     Pointer<Uint8> buffer, int bufferSize);
 
 typedef McVideoMemberSignUrlNative = Int32 Function(Pointer<Void> vms,
@@ -986,8 +986,8 @@ typedef McWarmVideoSectionNative = Int32 Function(
     Pointer<Void> cache,
     Pointer<Void> vms,
     Pointer<Utf8> url,
-    Double fromSec,
-    Double toSec,
+    Double fromSeconds,
+    Double toSeconds,
     Int32 variantPreference,
     Int64 maxBitrate,
     Pointer<Int32> outWarmed,
@@ -996,8 +996,8 @@ typedef McWarmVideoSectionDart = int Function(
     Pointer<Void> cache,
     Pointer<Void> vms,
     Pointer<Utf8> url,
-    double fromSec,
-    double toSec,
+    double fromSeconds,
+    double toSeconds,
     int variantPreference,
     int maxBitrate,
     Pointer<Int32> outWarmed,

@@ -115,7 +115,7 @@ describe("get() — HLS/DASH manifest path", () => {
   });
 
   it("range warm defaults to the highest variant and only covering segments", async () => {
-    await cache.get(MASTER, { range: { fromSec: 0, toSec: 4 } });
+    await cache.get(MASTER, { range: { fromSeconds: 0, toSeconds: 4 } });
 
     expect(fetcher.seen).toContain(`${HLS_BASE}high.m3u8`); // highest default
     expect(fetcher.seen).toContain(`${HLS_BASE}init.mp4`); // always include init
@@ -137,7 +137,7 @@ describe("get() — HLS/DASH manifest path", () => {
   it("DASH variant warm picks the lowest representation's init + segments", async () => {
     // Range-bounded: a duration-based SegmentTemplate isn't capped by
     // mediaPresentationDuration (parser limitation), so window it explicitly.
-    await cache.get(MPD, { composite: { bitrate: "lowest" }, range: { fromSec: 0, toSec: 4 } });
+    await cache.get(MPD, { composite: { bitrate: "lowest" }, range: { fromSeconds: 0, toSeconds: 4 } });
 
     expect(fetcher.seen).toContain(`${DASH_BASE}v0-init.m4s`);
     expect(fetcher.seen).toContain(`${DASH_BASE}v0-1.m4s`);
@@ -156,7 +156,7 @@ describe("get() — HLS/DASH manifest path", () => {
   });
 
   it("offline replay: warmed segments are readable after warm (members present)", async () => {
-    await cache.get(MASTER, { range: { fromSec: 0, toSec: 4 } });
+    await cache.get(MASTER, { range: { fromSeconds: 0, toSeconds: 4 } });
     const members = cache.composite(MASTER).members();
     expect(await members.has(`${HLS_BASE}seg0.m4s`)).toBe(true);
     const bytes = await members.read(`${HLS_BASE}seg0.m4s`);

@@ -289,7 +289,7 @@ export function createAdaptiveStream(
       });
       return;
     }
-    const cachedBytes = ranges.reduce((a, r) => a + (r.end - r.start), 0);
+    const cachedBytes = ranges.reduce((a, r) => a + (r.toBytes - r.fromBytes), 0);
     emit("cacheProgress", {
       cachedBytes,
       totalSize: 0,

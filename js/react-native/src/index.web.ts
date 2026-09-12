@@ -109,7 +109,7 @@ export {
   mapBytesToTimeline,
   computeBufferedDurationPercent,
 } from "./buffer-timeline";
-export type { TimeRange, KeyframeEntry } from "./buffer-timeline";
+export type { TimelineRange, KeyframeEntry } from "./buffer-timeline";
 
 const NATIVE_ON_WEB =
   "[media-cache-react-native] createNativeBackend / NativeBackend / MediaCache " +

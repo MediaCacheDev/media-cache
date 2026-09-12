@@ -88,7 +88,7 @@ export function createPlayerAdapter(
 
       streamUri = result.src;
       const totalSize = result.metadata.totalBytes ?? result.metadata.size;
-      bufferedRanges = [{ start: 0, end: totalSize }];
+      bufferedRanges = [{ fromBytes: 0, toBytes: totalSize }];
       bufferedPercent = 1;
 
       bus.emit("bufferProgress", {

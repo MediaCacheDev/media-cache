@@ -264,12 +264,12 @@ async function serveRangeIfManifest(
   const range = parseRangeHeader(rangeHeader, totalSize);
   if (!range) return null;
 
-  const data = await fillAndRead(store, physKey, urlFor, range.start, range.end + 1, totalSize, log);
+  const data = await fillAndRead(store, physKey, urlFor, range.fromBytes, range.toBytes + 1, totalSize, log);
   if (!data) return null;
   return buildRangeResponse(
     new Blob([data], { type: contentType }),
-    range.start,
-    range.end,
+    range.fromBytes,
+    range.toBytes,
     totalSize,
     contentType,
   );
@@ -503,7 +503,7 @@ async function fillAndRead(
 
   const missing = await store.getMissing(key, start, clampedEnd);
   for (const gap of missing) {
-    const ok = await fetchAndStoreRange(store, key, urlFor, gap.start, gap.end, log);
+    const ok = await fetchAndStoreRange(store, key, urlFor, gap.fromBytes, gap.toBytes, log);
     if (!ok) return null;
   }
   return store.readRange(key, start, clampedEnd);
@@ -569,7 +569,7 @@ async function fetchAndStoreRange(
   end: number,
   log: Log,
 ): Promise<boolean> {
-  const range = { rangeStart: start, rangeLength: end - start };
+  const range = { fromBytes: start, rangeLength: end - start };
   const attempt = await fetchRangeWithResolve(
     urlFor,
     { Range: `bytes=${start}-${end - 1}` },

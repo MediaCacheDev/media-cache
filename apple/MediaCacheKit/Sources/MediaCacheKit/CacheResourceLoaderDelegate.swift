@@ -135,51 +135,51 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         }
 
         let offset = dataRequest.requestedOffset
-        var end: Int64
+        var toBytes: Int64
 
         if dataRequest.requestsAllDataToEndOfResource, contentLength > 0 {
-            end = contentLength
+            toBytes = contentLength
         } else {
-            end = offset + Int64(dataRequest.requestedLength)
+            toBytes = offset + Int64(dataRequest.requestedLength)
         }
 
         if contentLength > 0 {
-            end = min(end, contentLength)
+            toBytes = min(toBytes, contentLength)
         }
 
-        if end <= offset {
+        if toBytes <= offset {
             loadingRequest.finishLoading()
             return
         }
 
         log.trace(LogEvents.videoWindowExtended, [
-            LogFields.rangeStart: offset,
-            LogFields.rangeLength: end - offset,
+            LogFields.fromBytes: offset,
+            LogFields.rangeLength: toBytes - offset,
         ])
 
-        session.requestRange(from: offset, to: end)
+        session.requestRange(from: offset, to: toBytes)
 
         let chunkSize: Int64 = 256 * 1024
         var currentOffset = offset
 
-        while currentOffset < end {
+        while currentOffset < toBytes {
             if loadingRequest.isCancelled {
                 log.trace(LogEvents.videoReadProgress, [
-                    LogFields.rangeStart: currentOffset,
+                    LogFields.fromBytes: currentOffset,
                     LogFields.reason: "cancelled",
                 ])
                 return
             }
 
-            let chunkEnd = min(currentOffset + chunkSize, end)
+            let chunkEnd = min(currentOffset + chunkSize, toBytes)
 
-            guard let data = nativeCache.readBlockingKey(key, start: currentOffset, end: chunkEnd) else {
+            guard let data = nativeCache.readBlockingKey(key, fromBytes: currentOffset, toBytes: chunkEnd) else {
                 // Not a slow read: the loading request is failed here and
                 // AVPlayer stops, so this is the one thing in the read loop that
                 // ends playback.
                 log.error(LogEvents.videoSessionFailed, [
                     LogFields.reason: "read_timeout",
-                    LogFields.rangeStart: currentOffset,
+                    LogFields.fromBytes: currentOffset,
                     LogFields.rangeLength: chunkEnd - currentOffset,
                 ])
                 loadingRequest.finishLoading(with: Self.cacheError("Read timeout"))
@@ -191,8 +191,8 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         }
 
         log.trace(LogEvents.videoReadProgress, [
-            LogFields.rangeStart: offset,
-            LogFields.bytes: end - offset,
+            LogFields.fromBytes: offset,
+            LogFields.bytes: toBytes - offset,
         ])
         loadingRequest.finishLoading()
     }
@@ -205,7 +205,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
               !fullDownloadStarted else { return }
         fullDownloadStarted = true
         log.debug(LogEvents.videoWindowExtended, [
-            LogFields.rangeStart: 0,
+            LogFields.fromBytes: 0,
             LogFields.rangeLength: contentLength,
             LogFields.reason: "full_mode",
         ])

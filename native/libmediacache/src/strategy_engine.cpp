@@ -282,12 +282,12 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
         // Byte-range slice get → composite offset path (design §4j). Routed here
         // (after key/strategy resolution) so it honours the resolved strategy
         // but bypasses the whole-file execute*/leader completeness logic.
-        if (opts.rangeStart >= 0 && opts.rangeEnd > opts.rangeStart) {
+        if (opts.fromBytes >= 0 && opts.toBytes > opts.fromBytes) {
             return getRange(key, url, opts, strategy);
         }
         // Seconds-window slice get (progressive MP4) → resolve via moov, then
         // run the byte path. Only when no explicit byte range was given.
-        if (opts.rangeFromSec >= 0 && opts.rangeToSec > opts.rangeFromSec) {
+        if (opts.fromSeconds >= 0 && opts.toSeconds > opts.fromSeconds) {
             return getRangeBySeconds(key, url, opts, strategy);
         }
         switch (strategy) {
@@ -1000,8 +1000,8 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     DownloadRequest req;
     req.key = key;
     req.url = resolvedUrl;
-    req.rangeStart = -1;
-    req.rangeEnd = -1;
+    req.fromBytes = -1;
+    req.toBytes = -1;
     req.priority = rfc.priority;
     req.headers = rfc.headers;
 
@@ -1291,9 +1291,9 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
 
 GetResult StrategyEngine::getRange(const std::string& key, const std::string& url,
                                    const GetOptions& opts, CacheStrategy strategy) {
-    const int64_t start = opts.rangeStart;
-    const int64_t end = opts.rangeEnd;  // exclusive
-    const int64_t length = end - start;
+    const int64_t fromBytes = opts.fromBytes;
+    const int64_t toBytes = opts.toBytes;  // exclusive
+    const int64_t length = toBytes - fromBytes;
 
     const bool preferCache = (strategy != CacheStrategy::NetworkFirst &&
                               strategy != CacheStrategy::NetworkOnly);
@@ -1306,7 +1306,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
     };
 
     // The window's `uri` is only meaningful for SPARSE storage, where the bytes
-    // sit at [start,end) in the single backing file. For SEGMENTED keys the
+    // sit at [fromBytes,toBytes) in the single backing file. For SEGMENTED keys the
     // bytes are spread across `<data>.seg.N` (no contiguous file — and a range
     // get must not assembleFile the whole resource), so we leave `uri` empty and
     // the caller reads the window via `readRangeInto`/`mc_read_blocking` (which
@@ -1318,9 +1318,9 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
                    : std::string{};
     };
 
-    // Serve the window only when *fully* covered (end-exclusive, like getMissing).
+    // Serve the window only when *fully* covered (toBytes-exclusive, like getMissing).
     auto serveFromCache = [&]() -> std::optional<GetResult> {
-        if (!store_.getRangeMap(key).contains(start, end)) return std::nullopt;
+        if (!store_.getRangeMap(key).contains(fromBytes, toBytes)) return std::nullopt;
         eviction_.touch(key);
         GetResult r;
         r.key = key;
@@ -1344,8 +1344,8 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
                 events_->emit(ev);
             }
             GetResult r; r.key = key;
-            r.error = "cache-only: range [" + std::to_string(start) + "," +
-                      std::to_string(end) + ") not cached";
+            r.error = "cache-only: range [" + std::to_string(fromBytes) + "," +
+                      std::to_string(toBytes) + ") not cached";
             return r;
         }
     }
@@ -1407,7 +1407,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
                     std::optional<RetryPolicy> retry) -> DownloadResult {
         std::promise<DownloadResult> p;
         std::future<DownloadResult> f = p.get_future();
-        downloads_.downloadMissing(key, fetchUrl, start, end, rfc.priority,
+        downloads_.downloadMissing(key, fetchUrl, fromBytes, toBytes, rfc.priority,
                                    /*onProgress*/ nullptr,
                                    [&p](const DownloadResult& r) { p.set_value(r); },
                                    rfc.headers, retry);
@@ -1451,7 +1451,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
     // window survives a restart (reload-safe).
     store_.persistIndex(key);
 
-    if (!store_.getRangeMap(key).contains(start, end)) {
+    if (!store_.getRangeMap(key).contains(fromBytes, toBytes)) {
         GetResult r; r.key = key;
         r.error = "range incomplete after fetch (origin may not honour Range)";
         return r;
@@ -1514,7 +1514,7 @@ GetResult StrategyEngine::getRangeBySeconds(const std::string& key,
                                             CacheStrategy strategy) {
     auto bytes = resolveSecondsToByteRange(key, url, opts, strategy);
     if (!bytes) {
-        // Soft miss — parity with the web `get({ fromSec })` null result: empty
+        // Soft miss — parity with the web `get({ fromSeconds })` null result: empty
         // uri AND no error, so frameworks surface "no bytes" rather than a throw.
         if (events_) {
             CacheEvent ev{}; ev.type = EventType::CacheMiss; ev.key = key;
@@ -1524,10 +1524,10 @@ GetResult StrategyEngine::getRangeBySeconds(const std::string& key,
         return r;
     }
     GetOptions byteOpts = opts;
-    byteOpts.rangeStart = bytes->first;
-    byteOpts.rangeEnd = bytes->second;
-    byteOpts.rangeFromSec = -1;
-    byteOpts.rangeToSec = -1;
+    byteOpts.fromBytes = bytes->first;
+    byteOpts.toBytes = bytes->second;
+    byteOpts.fromSeconds = -1;
+    byteOpts.toSeconds = -1;
     return getRange(key, url, byteOpts, strategy);
 }
 
@@ -1611,7 +1611,7 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
     if (layout.moov && layout.moov->size > 0 &&
         layout.moov->offset + layout.moov->size <=
             static_cast<int64_t>(head->size())) {
-        // moov fully inside the head probe (fast-start / small file).
+        // moov fully inside the head probe (fast-fromBytes / small file).
         tracks = parseMoov(head->data() + layout.moov->offset,
                            static_cast<size_t>(layout.moov->size));
     } else if (layout.moov && layout.moov->size > 0) {
@@ -1627,7 +1627,7 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
         if (!moov || moov->empty()) return giveUp("moov-fetch-failed");
         tracks = parseMoov(moov->data(), moov->size());
     } else if (layout.mdat && layout.mdat->size > 0) {
-        // No moov in the head and not fast-start → infer a tail moov after mdat.
+        // No moov in the head and not fast-fromBytes → infer a tail moov after mdat.
         const int64_t mdatEnd = layout.mdat->offset + layout.mdat->size;
         if (mdatEnd > static_cast<int64_t>(head->size()) && mdatEnd < totalSize) {
             const int64_t mOff = mdatEnd;
@@ -1665,14 +1665,14 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
         return static_cast<int64_t>((targetMs / durationMs) * totalSize);
     };
 
-    const int64_t fromByte = secToByte(opts.rangeFromSec);
-    int64_t toByte = secToByte(opts.rangeToSec);
-    if (fromByte < 0 || toByte < 0) return giveUp("no-duration");
-    if (toByte <= fromByte) {
-        if (totalSize > fromByte) toByte = totalSize;
+    const int64_t fromBytes = secToByte(opts.fromSeconds);
+    int64_t toBytes = secToByte(opts.toSeconds);
+    if (fromBytes < 0 || toBytes < 0) return giveUp("no-duration");
+    if (toBytes <= fromBytes) {
+        if (totalSize > fromBytes) toBytes = totalSize;
         else return giveUp("seconds-out-of-range");
     }
-    return std::make_pair(fromByte, toByte);
+    return std::make_pair(fromBytes, toBytes);
 }
 
 void StrategyEngine::getAsync(const std::string& url, const GetOptions& opts,
@@ -1754,10 +1754,10 @@ static GetOptions mergePrefetchOptions(const GetOptions& shared,
     if (!it.naming.empty()) m.naming = it.naming;
     if (!it.filename.empty()) m.filename = it.filename;
     if (!it.version.empty()) m.version = it.version;
-    m.rangeStart = it.rangeStart;
-    m.rangeEnd = it.rangeEnd;
-    m.rangeFromSec = it.rangeFromSec;
-    m.rangeToSec = it.rangeToSec;
+    m.fromBytes = it.fromBytes;
+    m.toBytes = it.toBytes;
+    m.fromSeconds = it.fromSeconds;
+    m.toSeconds = it.toSeconds;
     if (it.staleIfError != kStaleIfErrorUnset) m.staleIfError = it.staleIfError;
     return m;
 }

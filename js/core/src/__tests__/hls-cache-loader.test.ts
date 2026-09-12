@@ -135,8 +135,8 @@ describe("createHlsCacheLoader (member-backed)", () => {
       url: "https://cdn.example.com/seg.ts",
       responseType: "arraybuffer",
       type: "fragment",
-      rangeStart: 100,
-      rangeEnd: 500,
+      fromBytes: 100,
+      toBytes: 500,
     });
     const call = fetcher.calls.find((c) => new Headers(c.init?.headers).get("Range"));
     expect(new Headers(call!.init?.headers).get("Range")).toBe("bytes=100-499");

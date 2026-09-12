@@ -11,7 +11,7 @@ import type {
   AdapterEventType,
 } from "./adapter-events.js";
 import { mapBytesToTimeline, getTrackDurationMs } from "./buffer-timeline.js";
-import type { TimeRange } from "./buffer-timeline.js";
+import type { TimelineRange } from "./buffer-timeline.js";
 import { asError } from "../errors.js";
 import { silentLog } from "../logging/index.js";
 
@@ -34,7 +34,7 @@ export interface StreamingPlayerAdapter {
   /** Percentage of file cached (0-100). */
   getBufferedPercent(): Promise<number>;
   /** Cached ranges mapped to video timeline positions (for buffer bar rendering). */
-  getBufferedTimeline(): Promise<TimeRange[]>;
+  getBufferedTimeline(): Promise<TimelineRange[]>;
   /** Player is playing at this time position. Triggers sliding prefetch. */
   onPlay(currentTimeMs: number): void;
   /** Player paused. Optionally stops prefetching. */
@@ -169,7 +169,7 @@ export function createStreamingAdapter(
 
   async function onBufferRequest(range: ByteRange): Promise<void> {
     try {
-      await session.requestRange(range.start, range.end);
+      await session.requestRange(range.fromBytes, range.toBytes);
     } catch (err) {
       adapterEmitter.emit({
         type: "stalled",
@@ -214,16 +214,18 @@ export function createStreamingAdapter(
     adapterEmitter.removeAllListeners();
   }
 
-  function computeTimeline(ranges: ByteRange[]): TimeRange[] {
+  function computeTimeline(ranges: ByteRange[]): TimelineRange[] {
     const totalSize = session.totalSize;
     if (!totalSize || session.tracks.length === 0) return [];
     const durationMs = getTrackDurationMs(session.tracks);
     if (durationMs <= 0) return [];
     const keyframes = session.tracks[0]?.keyframes;
-    return mapBytesToTimeline(ranges, totalSize, durationMs, keyframes);
+    // The track duration comes off the moov in milliseconds; the mapper takes
+    // seconds, like everything else on the seconds side of the API.
+    return mapBytesToTimeline(ranges, totalSize, durationMs / 1000, keyframes);
   }
 
-  async function getBufferedTimeline(): Promise<TimeRange[]> {
+  async function getBufferedTimeline(): Promise<TimelineRange[]> {
     const ranges = await session.getBufferedRanges();
     return computeTimeline(ranges);
   }
@@ -239,7 +241,7 @@ export function createStreamingAdapter(
       bufferedRanges: ranges,
       bufferedPercent: percent,
       totalSize,
-      newRange: ranges[ranges.length - 1] ?? { start: 0, end: 0 },
+      newRange: ranges[ranges.length - 1] ?? { fromBytes: 0, toBytes: 0 },
       bufferedTimeline: timeline,
     });
 

@@ -121,7 +121,7 @@ function perItemCtx(platform: string) {
 
 const PER_ITEM_EXPECT: Record<string, { has: RegExp[]; hasNot: RegExp[] }> = {
   vanilla: {
-    has: [/retry: \{/, /enabled: true/, /maxRetries: 5/, /enabled: false/, /fromByte: 0/, /method: "POST"/, /naming: "uuid"/, /filename: "custom\.bin"/],
+    has: [/retry: \{/, /enabled: true/, /maxRetries: 5/, /enabled: false/, /fromBytes: 0/, /method: "POST"/, /naming: "uuid"/, /filename: "custom\.bin"/],
     hasNot: [],
   },
   "react-native": {
@@ -133,7 +133,7 @@ const PER_ITEM_EXPECT: Record<string, { has: RegExp[]; hasNot: RegExp[] }> = {
     hasNot: [/naming:/, /credentials:/, /method:/],
   },
   flutter: {
-    has: [/retry: RetryConfig\(/, /HttpRetryConfig\(/, /TransportRetryConfig\(/, /ByteRange\(start: 0/],
+    has: [/retry: RetryConfig\(/, /HttpRetryConfig\(/, /TransportRetryConfig\(/, /ByteRange\(fromBytes: 0/],
     hasNot: [/naming:/, /credentials:/, /filename:/],
   },
   ios: {
@@ -145,7 +145,7 @@ const PER_ITEM_EXPECT: Record<string, { has: RegExp[]; hasNot: RegExp[] }> = {
     hasNot: [/naming =/, /credentials =/, /filename =/],
   },
   "desktop-cpp": {
-    has: [/retry_config_json/, /"maxRetries": 5/, /opts\.range_start = 0/, /opts\.naming = "uuid"/, /opts\.credentials = "include"/, /opts\.priority = 1/],
+    has: [/retry_config_json/, /"maxRetries": 5/, /opts\.from_bytes = 0/, /opts\.naming = "uuid"/, /opts\.credentials = "include"/, /opts\.priority = 1/],
     hasNot: [/method/],
   },
 };

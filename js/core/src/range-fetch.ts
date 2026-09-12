@@ -29,8 +29,8 @@ export class RangeHttpError extends Error {
 
 export interface RangeFetchResult {
   data: ArrayBuffer;
-  start: number;
-  end: number;
+  fromBytes: number;
+  toBytes: number;
   totalSize: number | null;
   supportsRanges: boolean;
   /** The response `Content-Type`, if the server provided one. */
@@ -94,13 +94,13 @@ export async function probeRangeSupport(
 
 /**
  * Fetch a specific byte range from a URL.
- * Sends `Range: bytes=start-end` and expects a 206 Partial Content response.
+ * Sends `Range: bytes=fromBytes-toBytes` and expects a 206 Partial Content response.
  * Falls back to full download if server doesn't support ranges.
  */
 export async function fetchRange(
   url: string,
-  start: number,
-  end: number,
+  fromBytes: number,
+  toBytes: number,
   fetcher: Fetcher,
   options: {
     headers?: Record<string, string>;
@@ -108,15 +108,15 @@ export async function fetchRange(
     signal?: AbortSignal;
   } = {}
 ): Promise<RangeFetchResult> {
-  if (end <= start) {
+  if (toBytes <= fromBytes) {
     throw new Error(
-      `[MediaCache] Invalid range: start=${start} end=${end} for "${url}"`
+      `[MediaCache] Invalid range: fromBytes=${fromBytes} toBytes=${toBytes} for "${url}"`
     );
   }
 
   const headers: Record<string, string> = {
     ...options.headers,
-    Range: `bytes=${start}-${end - 1}`,
+    Range: `bytes=${fromBytes}-${toBytes - 1}`,
     [MSE_BYPASS_HEADER]: "1",
   };
 
@@ -142,8 +142,8 @@ export async function fetchRange(
 
     return {
       data,
-      start,
-      end: start + data.byteLength,
+      fromBytes,
+      toBytes: fromBytes + data.byteLength,
       totalSize,
       supportsRanges: true,
       contentType: response.headers.get("Content-Type"),
@@ -157,8 +157,8 @@ export async function fetchRange(
 
     return {
       data,
-      start: 0,
-      end: data.byteLength,
+      fromBytes: 0,
+      toBytes: data.byteLength,
       totalSize: contentLength ? parseInt(contentLength, 10) : data.byteLength,
       supportsRanges: false,
       contentType: response.headers.get("Content-Type"),
@@ -168,7 +168,7 @@ export async function fetchRange(
   throw new RangeHttpError(
     response.status,
     url,
-    `[MediaCache] Range fetch failed: HTTP ${response.status} for "${url}" Range: bytes=${start}-${end - 1}`,
+    `[MediaCache] Range fetch failed: HTTP ${response.status} for "${url}" Range: bytes=${fromBytes}-${toBytes - 1}`,
   );
 }
 
@@ -196,8 +196,8 @@ export async function fetchRanges(
 
     const result = await fetchRange(
       url,
-      range.start,
-      range.end,
+      range.fromBytes,
+      range.toBytes,
       fetcher,
       options
     );
