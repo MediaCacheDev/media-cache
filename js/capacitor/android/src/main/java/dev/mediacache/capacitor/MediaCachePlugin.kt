@@ -1738,6 +1738,36 @@ class MediaCachePlugin : Plugin() {
     // ExoPlayer view is placed BEHIND the transparent WebView as a sibling.
     // JS sends updatePlayerBounds on scroll/resize to keep them aligned.
 
+    /**
+     * Undo the JS half's `toWebViewSrc`, which routes the core's bare path
+     * through `Capacitor.convertFileSrc` so an `<img>`/`fetch()` can load it.
+     * That shape is wrong for a media player: the bridge route is served by a
+     * WebView request interceptor, not a socket, so ExoPlayer opening
+     * `https://localhost/_capacitor_file_/…` for real reaches nothing. The
+     * outbound counterpart of `stripFileUriScheme` on the `put()` side.
+     *
+     * Only a bridge URL is rewritten. A `content://` URI, a streaming proxy
+     * URL, or a path a `cacheWillRead` plugin chose is handed back untouched.
+     */
+    private fun localPathFromWebViewSrc(src: String): String {
+        if (src.startsWith("file://")) return Uri.decode(src.removePrefix("file://"))
+        val bridgePrefix = "/_capacitor_file_"
+        val schemeEnd = src.indexOf("://")
+        if (schemeEnd < 0) return src
+        val pathStart = src.indexOf('/', schemeEnd + 3)
+        if (pathStart < 0) return src
+        val path = src.substring(pathStart)
+        // Matched as a path prefix, so a real URL that merely contains the
+        // literal somewhere else is not mistaken for a bridge URL.
+        if (!path.startsWith(bridgePrefix)) return src
+        val filePath = path.substring(bridgePrefix.length)
+            .substringBefore('#')
+            .substringBefore('?')
+        // `toWebViewSrc` percent-encodes each segment; the bridge server reads
+        // it back decoded, and so must `File`.
+        return Uri.decode(filePath)
+    }
+
     @PluginMethod
     fun createPlayer(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
@@ -1801,7 +1831,7 @@ class MediaCachePlugin : Plugin() {
             // Captured for the holder so HLS/DASH streams close their store on teardown.
             var videoMemberDsFactory: VideoMemberDataSourceFactory? = null
             val exoPlayer = if (isDownload) {
-                val fileSrc = localSrc ?: url
+                val fileSrc = localPathFromWebViewSrc(localSrc ?: url)
                 val mediaUri =
                     if (fileSrc.contains("://")) Uri.parse(fileSrc)
                     else Uri.fromFile(File(fileSrc))

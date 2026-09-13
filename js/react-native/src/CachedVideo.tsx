@@ -90,7 +90,7 @@ export interface CachedVideoProps extends VideoPlaybackProps {
   /**
    * **Cache** (download) progress push event. Since the simple tier downloads
    * the whole file before playback, `ranges` is a single contiguous
-   * `[{ start: 0, end: cachedBytes }]` that grows to `totalSize`. Mirrors the
+   * `[{ fromBytes: 0, toBytes: cachedBytes }]` that grows to `totalSize`. Mirrors the
    * web `cacheProgress` shape for a consistent buffer-bar API.
    */
   onCacheProgress?: (data: VideoCacheProgressEvent) => void;

@@ -1272,6 +1272,27 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     // - "behind": native view below a transparent WebView (hole-punch pattern).
     // JS sends updatePlayerBounds on scroll/resize to keep them aligned.
 
+    /// Undo the JS half's `toWebViewSrc`, which routes the core's bare path
+    /// through `Capacitor.convertFileSrc` so an `<img>`/`fetch()` can load it.
+    /// That shape is wrong for a media player: `capacitor://localhost/…` is a
+    /// custom scheme only the WKWebView's handler understands, so AVFoundation
+    /// cannot open it. The outbound counterpart of `stripFileUriScheme` on the
+    /// `put()` side.
+    ///
+    /// Only a bridge URL is rewritten. A streaming proxy URL, or a path a
+    /// `cacheWillRead` plugin chose, is handed back untouched.
+    private func localPathFromWebViewSrc(_ src: String) -> String {
+        if src.hasPrefix("file://") {
+            return URL(string: src)?.path ?? String(src.dropFirst("file://".count))
+        }
+        let bridgePrefix = "/_capacitor_file_"
+        // `URLComponents.path` is already percent-decoded, which is what
+        // `URL(fileURLWithPath:)` wants — `toWebViewSrc` encodes each segment.
+        guard let comps = URLComponents(string: src),
+              comps.path.hasPrefix(bridgePrefix) else { return src }
+        return String(comps.path.dropFirst(bridgePrefix.count))
+    }
+
     @objc func createPlayer(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
@@ -1343,7 +1364,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             }
             let playerItem: AVPlayerItem
             if isDownload {
-                let fileSrc = localSrc ?? urlString
+                let fileSrc = localPathFromWebViewSrc(localSrc ?? urlString)
                 let fileURL: URL
                 if fileSrc.contains("://") {
                     fileURL = URL(string: fileSrc) ?? URL(fileURLWithPath: fileSrc)

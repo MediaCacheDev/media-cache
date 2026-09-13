@@ -327,7 +327,7 @@
                 try {
                     std::vector<mediacache::ByteRange> ranges = cache->getBufferedRanges(k);
                     for (const auto &r : ranges) {
-                        [rangesArray addObject:@{ @"start": @(r.start), @"end": @(r.end) }];
+                        [rangesArray addObject:@{ @"fromBytes": @(r.fromBytes), @"toBytes": @(r.toBytes) }];
                     }
                 } catch (...) {}
                 double percent = total > 0 ? ((double)cached / (double)total) * 100.0 : 0.0;
