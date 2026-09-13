@@ -45,6 +45,8 @@ class MediaCache {
       get(url, options: options);
   DownloadHandle getLive(String url, {GetOptions? options}) =>
       throw UnsupportedError(_kUnsupported);
+  DownloadHandle getHandle(String url, {GetOptions? options}) =>
+      getLive(url, options: options);
   Future<String> put(String? url, Uint8List data, {PutOptions? options}) async =>
       throw UnsupportedError(_kUnsupported);
   Future<String> putFromPath(String? url, String srcPath,
@@ -223,12 +225,38 @@ class StreamingSession {
 }
 
 class DownloadHandle {
+  String get url => throw UnsupportedError(_kUnsupported);
+  String get key => throw UnsupportedError(_kUnsupported);
+
   HandleState get state => throw UnsupportedError(_kUnsupported);
   String? get src => throw UnsupportedError(_kUnsupported);
   bool get loading => throw UnsupportedError(_kUnsupported);
   HandleStatus get status => throw UnsupportedError(_kUnsupported);
+  String? get error => throw UnsupportedError(_kUnsupported);
+  CachedMedia? get entry => throw UnsupportedError(_kUnsupported);
   Stream<HandleState> get changes => throw UnsupportedError(_kUnsupported);
-  Future<CachedMedia> get asFuture => throw UnsupportedError(_kUnsupported);
+
+  Future<CachedMedia?> get asFuture => throw UnsupportedError(_kUnsupported);
+  Future<String?> srcAsync() async => throw UnsupportedError(_kUnsupported);
+  Future<CachedMedia?> entryAsync() async =>
+      throw UnsupportedError(_kUnsupported);
+
+  void Function() onChange(void Function(HandleState) listener) =>
+      throw UnsupportedError(_kUnsupported);
+  void Function() on(
+    EventType eventType,
+    void Function(CacheEvent) listener, {
+    SubscribeOptions? options,
+  }) =>
+      throw UnsupportedError(_kUnsupported);
+  Future<CacheEvent> once(
+    EventType eventType, {
+    Duration timeout = Duration.zero,
+  }) =>
+      throw UnsupportedError(_kUnsupported);
+
+  void setPriority(DownloadPriority priority) =>
+      throw UnsupportedError(_kUnsupported);
   void cancel() => throw UnsupportedError(_kUnsupported);
   void dispose() => throw UnsupportedError(_kUnsupported);
 }

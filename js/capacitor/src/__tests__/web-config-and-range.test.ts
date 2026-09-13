@@ -219,7 +219,7 @@ describe("web shim — config the engine takes but the shim dropped", () => {
       const { cacheId } = await plugin.create({ config: baseConfig(storage) });
       await plugin.get({ cacheId, url: URL_PLAIN, options: { range: { fromBytes: 100, toBytes: 200 } } });
 
-      // This facade's `{ start, end }` is half-open, so the wire form is
+      // This facade's `{ fromBytes, toBytes }` is half-open, so the wire form is
       // `bytes=start-(end-1)`.
       expect(fetchSpy.calls.map((c) => c.range)).toContain("bytes=100-199");
       await plugin.destroy({ cacheId });

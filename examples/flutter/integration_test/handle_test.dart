@@ -136,7 +136,7 @@ void main() {
       // If we got at least one event, at least one of them should
       // have non-zero bytes — otherwise the wire-format regressed.
       if (events.isNotEmpty) {
-        final anyBytes = events.any((e) => (e.bytesReceived ?? 0) > 0);
+        final anyBytes = events.any((e) => e.bytesReceived > 0);
         expect(anyBytes, isTrue,
             reason: 'downloadProgress events must carry bytesReceived');
       }

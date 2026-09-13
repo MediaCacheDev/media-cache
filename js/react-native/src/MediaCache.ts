@@ -1241,7 +1241,7 @@ export class MediaCache {
   }
 
   /**
-   * Read a byte range `[start, end)` (`end` EXCLUSIVE) from a cached entry as
+   * Read a byte range `[fromBytes, toBytes)` (`toBytes` EXCLUSIVE) from a cached entry as
    * an `ArrayBuffer`, spanning segment boundaries in `segmented` storage mode.
    * The cross-binding read-back companion to `get({ range })` — use it after a
    * slice get to pull the warmed bytes without re-fetching.
@@ -1899,8 +1899,18 @@ export class MediaCache {
           // `ranges` rides `cacheProgress` events on bridges that attach
           // them; undefined elsewhere. Payload-driven buffer bar.
           ranges: Array.isArray(data.ranges)
-            ? data.ranges.map((r: any) => ({ start: r.start, end: r.end }))
+            ? data.ranges.map((r: any) => ({
+                fromBytes: r.fromBytes,
+                toBytes: r.toBytes,
+              }))
             : undefined,
+          // `reason` and the negative-cache trio ride only the event types
+          // that carry them, so these stay undefined on everything else
+          // rather than reading as a falsy 0 that means something.
+          reason: data.reason,
+          httpStatus: data.httpStatus,
+          consecutiveFailures: data.consecutiveFailures,
+          suppressUntil: data.suppressUntil,
         });
       }
     });

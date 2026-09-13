@@ -45,7 +45,7 @@ export interface BackendGetOptions {
    */
   negativeCache?: NegativeCacheConfig;
   /**
-   * Byte range `{ start, end }` (`end` EXCLUSIVE) for a slice get — serves the
+   * Byte range `{ fromBytes, toBytes }` (`toBytes` EXCLUSIVE) for a slice get — serves the
    * window from cached coverage, gap-fills the rest over a ranged HTTP request,
    * and persists it under the same key (offline / partial playback, section
    * warming). Read it back with {@link MediaCacheBackend.readRange}. Omitted =
@@ -285,7 +285,7 @@ export interface BackendVideoMemberStoreConfig {
   resolveSignedUrl?: SignedUrlResolver;
 }
 
-/** A half-open byte range `[start, end)` (`end` exclusive). */
+/** A half-open byte range `[fromBytes, toBytes)` (`toBytes` exclusive). */
 export interface BackendByteRange {
   fromBytes: number;
   toBytes: number;
@@ -518,7 +518,7 @@ export interface MediaCacheBackend {
   getTotalSize?(key: string): Promise<number>;
 
   /**
-   * Read a byte range `[start, end)` (`end` EXCLUSIVE) from a cached entry,
+   * Read a byte range `[fromBytes, toBytes)` (`toBytes` EXCLUSIVE) from a cached entry,
    * spanning segment boundaries in `segmented` storage. The read-back companion
    * to `get({ range })`. Returns `null` when the range isn't fully present (no
    * implicit network fetch). Optional — present on backends that support the

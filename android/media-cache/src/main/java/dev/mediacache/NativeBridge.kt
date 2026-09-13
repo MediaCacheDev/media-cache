@@ -23,6 +23,38 @@ interface KeyedEventCallback {
         bytesReceived: Long,
         totalBytes: Long
     )
+
+    /**
+     * The same event with the descriptive fields the core also carries:
+     * `reason` (the failure discriminant on the negative-cache types, the
+     * eviction cause on `ENTRY_EVICTED`, and null wherever the core left it
+     * empty), plus the negative-cache trio.
+     *
+     * This is the overload the native side actually calls. It defaults to the
+     * six-argument form so the many subscribers that only want progress bytes
+     * — [Handle], and anything outside this repo implementing the interface —
+     * need no change; the bridges that marshal events on to Dart / JS override
+     * it instead. Widening the six-argument signature in place would have been
+     * simpler to read but is a breaking change to published API.
+     *
+     * `httpStatus` is 0 for a transport failure (no response to read a status
+     * from) and `suppressUntil` is 0 while a failure is still only being
+     * counted towards its status's `after` threshold.
+     */
+    fun onEvent(
+        type: Int,
+        key: String,
+        sizeBytes: Long,
+        percent: Double,
+        bytesReceived: Long,
+        totalBytes: Long,
+        reason: String?,
+        httpStatus: Int,
+        consecutiveFailures: Int,
+        suppressUntil: Long
+    ) {
+        onEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes)
+    }
 }
 
 /**

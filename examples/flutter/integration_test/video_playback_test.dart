@@ -287,7 +287,7 @@ class _VidEvents {
   bool progressMonotonic = true; // cachedBytes never decreased across pushes
   bool percentInRange = true; // every push's percent stayed within [0, 100]
 
-  int get firstStart => ranges.isNotEmpty ? ranges.first.start : -1;
+  int get firstFromBytes => ranges.isNotEmpty ? ranges.first.fromBytes : -1;
 }
 
 Future<bool> _waitFor(bool Function() pred, Duration timeout) async {
@@ -446,7 +446,7 @@ void main() {
               reason: 'cachedBytes decreased across pushes');
           expect(events.percentInRange, isTrue,
               reason: 'percent left [0, 100]');
-          expect(events.firstStart, 0, reason: 'ranges did not start at byte 0');
+          expect(events.firstFromBytes, 0, reason: 'ranges did not start at byte 0');
         },
       );
     });
@@ -570,7 +570,7 @@ void main() {
       expect(cached, lessThan(_bytesOf(_long)),
           reason: 'warm ran away to the whole file');
       expect(ranges, isNotEmpty);
-      expect(ranges.first.start, 0, reason: 'ranges did not start at byte 0');
+      expect(ranges.first.fromBytes, 0, reason: 'ranges did not start at byte 0');
       expect(settled, isTrue, reason: 'range requests kept growing (no bound)');
     });
 
@@ -594,7 +594,7 @@ void main() {
       expect(cached, lessThan((_bytesOf(_long) * 0.75).floor()),
           reason: 'seconds warm ran away');
       expect(ranges, isNotEmpty);
-      expect(ranges.first.start, 0, reason: 'ranges did not start at byte 0');
+      expect(ranges.first.fromBytes, 0, reason: 'ranges did not start at byte 0');
       expect(settled, isTrue, reason: 'range requests kept growing (no bound)');
     });
 
@@ -627,7 +627,7 @@ void main() {
         expect(cached, lessThan(_bytesOf(_long)),
             reason: 'cache-level default ran away to the whole file');
         expect(ranges, isNotEmpty);
-        expect(ranges.first.start, 0);
+        expect(ranges.first.fromBytes, 0);
         expect(settled, isTrue);
       } finally {
         await cfgCache.dispose();

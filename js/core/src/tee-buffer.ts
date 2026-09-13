@@ -306,16 +306,16 @@ export class TeeBuffer {
   }
 
   /**
-   * Read bytes [start, end) from the tee for `key`.
+   * Read bytes [fromBytes, toBytes) from the tee for `key`.
    * Returns the data if the full range is buffered, otherwise null.
    */
-  read(key: string, start: number, end: number): ArrayBuffer | null {
+  read(key: string, fromBytes: number, toBytes: number): ArrayBuffer | null {
     const kb = this.buffers.get(key);
     if (!kb || kb.bufLen === 0) return null;
     const bufEnd = kb.bufStart + kb.bufLen;
-    if (start < kb.bufStart || end > bufEnd) return null;
-    const off = start - kb.bufStart;
-    return kb.data.slice(off, off + (end - start)).buffer as ArrayBuffer;
+    if (fromBytes < kb.bufStart || toBytes > bufEnd) return null;
+    const off = fromBytes - kb.bufStart;
+    return kb.data.slice(off, off + (toBytes - fromBytes)).buffer as ArrayBuffer;
   }
 
   /**

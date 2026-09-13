@@ -132,7 +132,7 @@ function isTimeRange(range: RangeRequest): range is TimeRange {
 }
 
 /**
- * Sub-ranges of `[start, end)` not covered by `coverage`. When `ignore` is
+ * Sub-ranges of `[fromBytes, toBytes)` not covered by `coverage`. When `ignore` is
  * true (e.g. `network-only`) the whole window is returned so cached bytes get
  * refetched. `coverage` need not be sorted.
  */
@@ -379,17 +379,17 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       }
       metadata.set(parentKey, entry);
     },
-    onChunkWritten(parentKey, start, end, ttlSec) {
+    onChunkWritten(parentKey, fromBytes, toBytes, ttlSec) {
       // Packed chunk table on the parent (design §6, §9): one record per cached
       // chunk keyed by byte-window, carrying full eviction stats — the SINGLE
       // source of truth for chunk metadata (no per-chunk child rows). Eviction
       // candidates and listChunks() are synthesized from it; tier-2 index
       // adapters persist each record O(1) via putChunk.
-      metadata.upsertChunkMeta(parentKey, start, end, Date.now(), ttlSec);
+      metadata.upsertChunkMeta(parentKey, fromBytes, toBytes, Date.now(), ttlSec);
       metadata.schedulePersist();
     },
-    onChunkEvicted(parentKey, start, end) {
-      metadata.removeChunkMeta(parentKey, start, end);
+    onChunkEvicted(parentKey, fromBytes, toBytes) {
+      metadata.removeChunkMeta(parentKey, fromBytes, toBytes);
       metadata.schedulePersist();
     },
   });
@@ -2158,7 +2158,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     _config: config,
     _log: log,
     isServiceWorkerControlled: swControlled,
-    _registerVideoChunk(parentKey: string, url: string, start: number, end: number, _chunkIndex: number, totalSize?: number | null): void {
+    _registerVideoChunk(parentKey: string, url: string, fromBytes: number, toBytes: number, _chunkIndex: number, totalSize?: number | null): void {
       // Packed table only (§9): the progressive/MSE path now records chunks the
       // same way the composite path does — previously it materialised child
       // rows and never populated the packed table, leaving the two video paths
@@ -2173,7 +2173,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       metadata.upsertStreamingEntry(parentKey, url, totalSize ?? null, {
         chunkType: "progressive",
       });
-      metadata.upsertChunkMeta(parentKey, start, end);
+      metadata.upsertChunkMeta(parentKey, fromBytes, toBytes);
       metadata.schedulePersist();
 
       // Streamed writes never reach the inline enforceSizeLimit() that get()/
@@ -2182,7 +2182,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       // to once per ~chunk of new bytes. `parentKey` is protected from eviction
       // for a short window (recentStreamWrites) so we never delete mid-write.
       recentStreamWrites.set(parentKey, Date.now());
-      streamBytesSinceEnforce += Math.max(0, end - start);
+      streamBytesSinceEnforce += Math.max(0, toBytes - fromBytes);
       if (streamBytesSinceEnforce >= STREAM_ENFORCE_BYTES) {
         streamBytesSinceEnforce = 0;
         void eviction.enforceSizeLimit();

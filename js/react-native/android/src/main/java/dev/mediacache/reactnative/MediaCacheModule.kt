@@ -2325,6 +2325,22 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         percent: Double,
                         bytesReceived: Long,
                         totalBytes: Long,
+                    ) = onEvent(
+                        type, key, sizeBytes, percent, bytesReceived,
+                        totalBytes, null, 0, 0, 0L,
+                    )
+
+                    override fun onEvent(
+                        type: Int,
+                        key: String,
+                        sizeBytes: Long,
+                        percent: Double,
+                        bytesReceived: Long,
+                        totalBytes: Long,
+                        reason: String?,
+                        httpStatus: Int,
+                        consecutiveFailures: Int,
+                        suppressUntil: Long,
                     ) {
                         val params = Arguments.createMap()
                         params.putInt("instanceId", instId)
@@ -2334,6 +2350,15 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         params.putDouble("percent", percent)
                         params.putDouble("bytesReceived", bytesReceived.toDouble())
                         params.putDouble("totalBytes", totalBytes.toDouble())
+                        // Only on the event types that carry them, so the
+                        // common progress payload keeps its old wire shape —
+                        // the JS side zero-defaults whatever is absent.
+                        if (reason != null) params.putString("reason", reason)
+                        if (httpStatus != 0) params.putInt("httpStatus", httpStatus)
+                        if (consecutiveFailures != 0)
+                            params.putInt("consecutiveFailures", consecutiveFailures)
+                        if (suppressUntil != 0L)
+                            params.putDouble("suppressUntil", suppressUntil.toDouble())
                         // Attach the merged byte ranges on cacheProgress so a JS
                         // buffer bar renders straight from the single bridge event
                         // (no JS→native `getBufferedRanges` round-trip). Resolved

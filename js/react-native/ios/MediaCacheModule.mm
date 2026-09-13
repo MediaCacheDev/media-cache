@@ -2325,6 +2325,25 @@ RCT_EXPORT_METHOD(onForKey:(double)instanceId
                         }
                         body[@"ranges"] = arr;
                     }
+                    // Set only on the event types that carry them — JS
+                    // zero-defaults what is absent, so the common progress
+                    // payload keeps its old wire shape. `reason` is the
+                    // failure discriminant on the negative-cache types and
+                    // the cause on an eviction; the trio is negative-cache
+                    // only.
+                    if (!event.reason.empty()) {
+                        body[@"reason"] =
+                            [NSString stringWithUTF8String:event.reason.c_str()];
+                    }
+                    if (event.httpStatus != 0) {
+                        body[@"httpStatus"] = @(event.httpStatus);
+                    }
+                    if (event.consecutiveFailures != 0) {
+                        body[@"consecutiveFailures"] = @(event.consecutiveFailures);
+                    }
+                    if (event.suppressUntil != 0) {
+                        body[@"suppressUntil"] = @((double)event.suppressUntil);
+                    }
                     [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
                 };
 

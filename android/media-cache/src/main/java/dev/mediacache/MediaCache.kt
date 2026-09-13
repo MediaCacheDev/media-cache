@@ -31,10 +31,10 @@ import java.util.concurrent.atomic.AtomicLong
  * Structured cache event fired by the native engine. Matches the parameters
  * passed to [EventCallback.onEvent].
  *
- * `bytesReceived` and `totalBytes` are populated only by the per-key
- * subscription path (see [MediaCache.onForKey], [Handle.on]) — the
- * legacy [EventCallback] interface only carries `sizeBytes`/`percent`,
- * so those fields default to `0` for cache-level subscribers.
+ * Everything past `percent` arrives over the [KeyedEventCallback] path (see
+ * [MediaCache.onForKey], [Handle.on]); the legacy [EventCallback] interface
+ * carries only `sizeBytes`/`percent`, so those fields read `0`/null for
+ * subscribers still on it.
  */
 data class CacheEvent(
     val type: Int,
@@ -43,6 +43,23 @@ data class CacheEvent(
     val percent: Double,
     val bytesReceived: Long = 0L,
     val totalBytes: Long = 0L,
+    /**
+     * Why, where the core has something to say: the failure discriminant on
+     * the negative-cache types, the cause on [EventType.ENTRY_EVICTED]. Null
+     * on the event types that carry no reason.
+     */
+    val reason: String? = null,
+    /**
+     * Negative-cache payload ([EventType.FETCH_SUPPRESSED],
+     * [EventType.FAILURE_REMEMBERED], [EventType.FAILURE_CLEARED]); 0 on every
+     * other type. `httpStatus` is 0 for a transport failure — there was no
+     * response to read a status from — and `suppressUntil` is 0 while a
+     * failure is still only counting towards its status's `after` threshold,
+     * so nothing is being suppressed yet.
+     */
+    val httpStatus: Int = 0,
+    val consecutiveFailures: Int = 0,
+    val suppressUntil: Long = 0L,
 )
 
 enum class CacheStrategy(val value: Int) {
@@ -1098,7 +1115,7 @@ data class GetOptions(
      */
     val negativeCache: NegativeCacheConfig? = null,
     /**
-     * Optional BYTE range for a slice get(), `[start, end)` with `end`
+     * Optional BYTE range for a slice get(), `[fromBytes, toBytes)` with `end`
      * EXCLUSIVE (matching [ByteRange]), mirroring the cross-platform top-level
      * `range` option. When set, the get serves the slice from cached bytes,
      * gap-fills the missing sub-ranges over a ranged HTTP request, and persists
@@ -2445,6 +2462,17 @@ class MediaCache private constructor(nativePtr: Long) {
             ) {
                 gated(CacheEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes))
             }
+
+            override fun onEvent(
+                type: Int, key: String, sizeBytes: Long, percent: Double,
+                bytesReceived: Long, totalBytes: Long, reason: String?,
+                httpStatus: Int, consecutiveFailures: Int, suppressUntil: Long
+            ) {
+                gated(CacheEvent(
+                    type, key, sizeBytes, percent, bytesReceived, totalBytes,
+                    reason, httpStatus, consecutiveFailures, suppressUntil,
+                ))
+            }
         })
         // A keyless cache-level progress subscriber contributes a *global*
         // producer-cadence floor across every key (design §10.8-A). No-op for
@@ -2751,7 +2779,7 @@ class MediaCache private constructor(nativePtr: Long) {
     // ── Byte-range read ────────────────────────────────────────────────
 
     /**
-     * Read a byte range `[start, end)` (end EXCLUSIVE) from a cached [key],
+     * Read a byte range `[fromBytes, toBytes)` (end EXCLUSIVE) from a cached [key],
      * spanning segments for chunked/segmented storage. The canonical way to
      * read bytes written by a byte-range [get] (whose result `src` is empty for
      * segmented keys). Returns `null` if the bytes are not fully present.
@@ -3338,7 +3366,7 @@ class CompositeEntry internal constructor(
     fun readChunk(offset: Long, length: Long): ByteArray? =
         cache.compositeReadChunk(parentKey, offset, length)
 
-    /** Low-level Layer-1: cached byte ranges (`[start, end)`). Mirrors `ranges()`. */
+    /** Low-level Layer-1: cached byte ranges (`[fromBytes, toBytes)`). Mirrors `ranges()`. */
     fun ranges(): List<ByteRange> = cache.compositeChunkRanges(parentKey)
 
     /**

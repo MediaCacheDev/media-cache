@@ -1467,6 +1467,17 @@ public struct CacheEvent: Sendable {
     /// `onCacheProgress`); empty otherwise. Lets a buffer bar render straight
     /// from the payload without a `bufferedRanges(for:)` round-trip.
     public let ranges: [MediaCache.ByteRange]
+    /// Why, where the core has something to say: the failure discriminant on
+    /// the negative-cache events, the cause on an eviction. `nil` elsewhere.
+    public let reason: String?
+    /// Negative-cache payload (`.fetchSuppressed`, `.failureRemembered`,
+    /// `.failureCleared`); `0` on every other event type. `httpStatus` is 0
+    /// for a transport failure — there was no response to read a status from
+    /// — and `suppressUntil` is 0 while a failure is still only counting
+    /// towards its status's `after` threshold, so nothing is suppressed yet.
+    public let httpStatus: Int
+    public let consecutiveFailures: Int
+    public let suppressUntil: Int64
 
     public init(
         type: EventType,
@@ -1475,7 +1486,11 @@ public struct CacheEvent: Sendable {
         percent: Double,
         bytesReceived: Int64 = 0,
         totalBytes: Int64 = 0,
-        ranges: [MediaCache.ByteRange] = []
+        ranges: [MediaCache.ByteRange] = [],
+        reason: String? = nil,
+        httpStatus: Int = 0,
+        consecutiveFailures: Int = 0,
+        suppressUntil: Int64 = 0
     ) {
         self.type = type
         self.key = key
@@ -1484,6 +1499,10 @@ public struct CacheEvent: Sendable {
         self.bytesReceived = bytesReceived
         self.totalBytes = totalBytes
         self.ranges = ranges
+        self.reason = reason
+        self.httpStatus = httpStatus
+        self.consecutiveFailures = consecutiveFailures
+        self.suppressUntil = suppressUntil
     }
 }
 
@@ -2403,7 +2422,11 @@ public final class MediaCache: @unchecked Sendable {
             percent: mcEvent.percent,
             bytesReceived: mcEvent.bytesReceived,
             totalBytes: mcEvent.totalBytes,
-            ranges: ranges
+            ranges: ranges,
+            reason: mcEvent.reason,
+            httpStatus: Int(mcEvent.httpStatus),
+            consecutiveFailures: Int(mcEvent.consecutiveFailures),
+            suppressUntil: mcEvent.suppressUntil
         )
     }
 
@@ -3089,7 +3112,7 @@ public final class StreamingSession: @unchecked Sendable {
     }
 
     public func requestRange(fromBytes: Int64, toBytes: Int64) {
-        session.requestRange(from: start, to: end)
+        session.requestRange(from: fromBytes, to: toBytes)
     }
 
     public func playerIdle() {

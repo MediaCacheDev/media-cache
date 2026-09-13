@@ -462,6 +462,17 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"entryCount"]) {
             result(@((int)toCache(llArg(args, @"cachePtr"))->listAll().size()));
         }
+        // Negative cache (docs/negative-caching-design.md). `urlOrKey` takes
+        // either form — the core normalises before lookup.
+        else if ([m isEqualToString:@"getFailure"])              { [self handleGetFailure:args result:result]; }
+        else if ([m isEqualToString:@"clearFailure"]) {
+            NSString *urlOrKey = args[@"urlOrKey"];
+            if (!urlOrKey) { result([FlutterError errorWithCode:@"ARG" message:@"urlOrKey required" details:nil]); return; }
+            result(@(toCache(llArg(args, @"cachePtr"))->clearFailure(std::string(urlOrKey.UTF8String))));
+        }
+        else if ([m isEqualToString:@"clearFailures"]) {
+            result(@(toCache(llArg(args, @"cachePtr"))->clearFailures()));
+        }
         else if ([m isEqualToString:@"listAll"])                 { [self handleListAll:args result:result]; }
         else if ([m isEqualToString:@"getEntry"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
@@ -1669,6 +1680,29 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
     }));
 }
 
+// Keys match `FailureRecord.fromJson` on the Dart side and the same
+// serialisation in `MCNativeCache.failureJSONFor:`.
+- (void)handleGetFailure:(NSDictionary *)args result:(FlutterResult)result {
+    NSString *urlOrKey = args[@"urlOrKey"];
+    if (!urlOrKey) {
+        result([FlutterError errorWithCode:@"ARG" message:@"urlOrKey required" details:nil]);
+        return;
+    }
+    auto record = toCache(llArg(args, @"cachePtr"))
+                      ->getFailure(std::string(urlOrKey.UTF8String));
+    if (!record) { result(nil); return; }
+    result(toJSON(@{
+        @"status":         @(record->status),
+        @"errorCode":      [NSString stringWithUTF8String:record->errorCode.c_str()],
+        @"reason":         [NSString stringWithUTF8String:record->reason.c_str()],
+        @"firstFailedAt":  @(record->firstFailedAt),
+        @"lastFailedAt":   @(record->lastFailedAt),
+        @"consecutive":    @(record->consecutive),
+        @"suppressUntil":  @(record->suppressUntil),
+        @"suppressedHits": @(record->suppressedHits),
+    }));
+}
+
 #pragma mark - listAll / sync
 
 - (void)handleListAll:(NSDictionary *)args result:(FlutterResult)result {
@@ -1785,6 +1819,19 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
                 }
                 evt[@"ranges"] = arr;
             }
+            // Set only on the event types that carry them — Dart zero-defaults
+            // what is absent, so the common progress payload keeps its old
+            // shape and its old size on the wire. `reason` is the failure
+            // discriminant on the negative-cache types and the cause on an
+            // eviction; the trio below is negative-cache only.
+            if (!event.reason.empty()) {
+                evt[@"reason"] = [NSString stringWithUTF8String:event.reason.c_str()];
+            }
+            if (event.httpStatus != 0) evt[@"httpStatus"] = @(event.httpStatus);
+            if (event.consecutiveFailures != 0) {
+                evt[@"consecutiveFailures"] = @(event.consecutiveFailures);
+            }
+            if (event.suppressUntil != 0) evt[@"suppressUntil"] = @(event.suppressUntil);
             dispatch_async(dispatch_get_main_queue(), ^{
                 FlutterEventSink sink = strongSelf.eventSink;
                 if (sink) sink(evt);

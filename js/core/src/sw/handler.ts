@@ -486,27 +486,27 @@ async function requestUrlFromClient(
 }
 
 /**
- * Read [start, end) from the store, fetching and persisting any missing gaps
+ * Read [fromBytes, toBytes) from the store, fetching and persisting any missing gaps
  * from the network first (serve-and-fill). Returns null on a network failure.
  */
 async function fillAndRead(
   store: RangeStore,
   key: string,
   urlFor: FetchUrlResolver,
-  start: number,
-  end: number,
+  fromBytes: number,
+  toBytes: number,
   totalSize: number,
   log: Log,
 ): Promise<ArrayBuffer | null> {
-  const clampedEnd = Math.min(end, totalSize);
-  if (clampedEnd <= start) return new ArrayBuffer(0);
+  const clampedTo = Math.min(toBytes, totalSize);
+  if (clampedTo <= fromBytes) return new ArrayBuffer(0);
 
-  const missing = await store.getMissing(key, start, clampedEnd);
+  const missing = await store.getMissing(key, fromBytes, clampedTo);
   for (const gap of missing) {
     const ok = await fetchAndStoreRange(store, key, urlFor, gap.fromBytes, gap.toBytes, log);
     if (!ok) return null;
   }
-  return store.readRange(key, start, clampedEnd);
+  return store.readRange(key, fromBytes, clampedTo);
 }
 
 /**
@@ -555,7 +555,7 @@ async function safeFetch(url: string, headers: Record<string, string>): Promise<
 }
 
 /**
- * Fetch bytes [start, end) from the network and write them into the store.
+ * Fetch bytes [fromBytes, toBytes) from the network and write them into the store.
  *
  * The SW's own `fetch()` does not re-enter the fetch handler, so there is no
  * recursion. A single `bytes=` range is CORS-safelisted; reading the body
@@ -565,14 +565,14 @@ async function fetchAndStoreRange(
   store: RangeStore,
   key: string,
   urlFor: FetchUrlResolver,
-  start: number,
-  end: number,
+  fromBytes: number,
+  toBytes: number,
   log: Log,
 ): Promise<boolean> {
-  const range = { fromBytes: start, rangeLength: end - start };
+  const range = { fromBytes, rangeLength: toBytes - fromBytes };
   const attempt = await fetchRangeWithResolve(
     urlFor,
-    { Range: `bytes=${start}-${end - 1}` },
+    { Range: `bytes=${fromBytes}-${toBytes - 1}` },
     log,
   );
   const resp = attempt.response;
@@ -623,7 +623,7 @@ async function fetchAndStoreRange(
     return true;
   }
 
-  let writeStart = start;
+  let writeStart = fromBytes;
   const contentRange = resp.headers.get("Content-Range");
   const m = contentRange?.match(/bytes (\d+)-(\d+)\/(\d+|\*)/);
   if (m) {

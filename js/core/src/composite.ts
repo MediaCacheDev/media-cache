@@ -100,12 +100,12 @@ export interface CompositeManagerDeps {
    */
   onChunkWritten?(
     parentKey: string,
-    start: number,
-    end: number,
+    fromBytes: number,
+    toBytes: number,
     ttlSec?: number,
   ): void;
   /** Drop a child chunk entry when it is explicitly evicted. */
-  onChunkEvicted?(parentKey: string, start: number, end: number): void;
+  onChunkEvicted?(parentKey: string, fromBytes: number, toBytes: number): void;
 }
 
 /** The composite factory surface exposed on the cache. */

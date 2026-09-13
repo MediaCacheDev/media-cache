@@ -4661,7 +4661,7 @@ ${opts.join("\n").replace(/^/gm, "  ")}
     opts.push(`  headers: { ${items} },`);
   }
   // Range request shape differs between the web JS core (fromBytes/toBytes)
-  // and the RN / Capacitor bindings (ByteRange { start, end }).
+  // and the RN / Capacitor bindings (ByteRange { fromBytes, toBytes }).
   const jsByteRange = caps.methodBody
     ? (from: number, to: number) => `{ fromBytes: ${from}, toBytes: ${to} }`
     : (from: number, to: number) => `{ start: ${from}, end: ${to} }`;

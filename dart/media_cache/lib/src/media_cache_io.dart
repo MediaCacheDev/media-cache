@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import 'bindings.dart';
+import 'cache_key.dart';
 import 'cookies.dart';
 import 'http_overrides_io.dart';
 import 'log_vocabulary.dart';
@@ -558,10 +559,8 @@ class MediaCache {
     // we don't expose the cache-level value to Dart yet, so we treat
     // missing/null as "include query string" (the C++ default). Pass
     // an explicit `cacheKey` if you need a different behaviour.
-    final includeQs = opts?.includeQueryString ?? true;
-    if (includeQs) return url;
-    final qIdx = url.indexOf('?');
-    return qIdx == -1 ? url : url.substring(0, qIdx);
+    return normalizeUrl(url,
+        includeQueryString: opts?.includeQueryString ?? true);
   }
 
   /// Returns a {@link DownloadHandle} with full event / state /

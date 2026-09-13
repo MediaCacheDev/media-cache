@@ -220,7 +220,7 @@ export class NativeBackend implements MediaCacheBackend {
 
   /**
    * Widen a {@link BackendGetOptions} to the native `GetOptions`. The two share
-   * the same field shapes (including the end-EXCLUSIVE `range: {start,end}`), so
+   * the same field shapes (including the toBytes-EXCLUSIVE `range: {fromBytes,toBytes}`), so
    * this is a straight pick of the prefetch-relevant fields.
    */
   private _toNativeOptions(options?: BackendGetOptions): GetOptions | undefined {

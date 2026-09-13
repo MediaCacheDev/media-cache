@@ -1510,6 +1510,61 @@ Java_dev_mediacache_NativeBridge_onEvent(JNIEnv* env, jobject, jlong ptr,
     return listenerId;
 }
 
+// `KeyedEventCallback` has two `onEvent` overloads: the original six-argument
+// one and a ten-argument one adding `reason` + the negative-cache trio. We
+// prefer the wider overload and fall back, so a subscriber compiled against
+// the older interface keeps working.
+struct KeyedCallbackMethod {
+    jmethodID method = nullptr;
+    bool wide = false;
+};
+
+static KeyedCallbackMethod resolveKeyedCallback(JNIEnv* env, jobject callback) {
+    jclass cls = env->GetObjectClass(callback);
+    KeyedCallbackMethod out;
+    out.method = env->GetMethodID(
+        cls, "onEvent", "(ILjava/lang/String;JDJJLjava/lang/String;IIJ)V");
+    out.wide = out.method != nullptr;
+    if (!out.method) {
+        // A failed lookup leaves a pending NoSuchMethodError that would trip
+        // the very next JNI call.
+        env->ExceptionClear();
+        out.method =
+            env->GetMethodID(cls, "onEvent", "(ILjava/lang/String;JDJJ)V");
+    }
+    env->DeleteLocalRef(cls);
+    return out;
+}
+
+static void invokeKeyedCallback(JNIEnv* env, jobject callback,
+                                const KeyedCallbackMethod& m,
+                                const mediacache::CacheEvent& event) {
+    jstring key = env->NewStringUTF(event.key.c_str());
+    if (m.wide) {
+        // Null rather than "" where the core left `reason` unset, so the
+        // common case — a progress tick — still allocates just the one string.
+        jstring reason = event.reason.empty()
+                             ? nullptr
+                             : env->NewStringUTF(event.reason.c_str());
+        env->CallVoidMethod(callback, m.method, static_cast<jint>(event.type),
+                            key, static_cast<jlong>(event.sizeBytes),
+                            event.percent,
+                            static_cast<jlong>(event.bytesReceived),
+                            static_cast<jlong>(event.totalBytes), reason,
+                            static_cast<jint>(event.httpStatus),
+                            static_cast<jint>(event.consecutiveFailures),
+                            static_cast<jlong>(event.suppressUntil));
+        if (reason) env->DeleteLocalRef(reason);
+    } else {
+        env->CallVoidMethod(callback, m.method, static_cast<jint>(event.type),
+                            key, static_cast<jlong>(event.sizeBytes),
+                            event.percent,
+                            static_cast<jlong>(event.bytesReceived),
+                            static_cast<jlong>(event.totalBytes));
+    }
+    env->DeleteLocalRef(key);
+}
+
 // Cache-level subscription that delivers the *full* event shape via the
 // `KeyedEventCallback` JVM interface (adds `bytesReceived` /
 // `totalBytes`). Functionally identical to `onEvent` apart from the
@@ -1523,10 +1578,7 @@ Java_dev_mediacache_NativeBridge_onEventKeyed(JNIEnv* env, jobject, jlong ptr,
 
     auto* cache = toCache(ptr);
     jobject globalCallback = env->NewGlobalRef(callback);
-    jclass cls = env->GetObjectClass(callback);
-    // `KeyedEventCallback.onEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes)`
-    jmethodID method = env->GetMethodID(cls, "onEvent", "(ILjava/lang/String;JDJJ)V");
-    env->DeleteLocalRef(cls);
+    KeyedCallbackMethod method = resolveKeyedCallback(env, callback);
 
     int listenerId;
     {
@@ -1545,14 +1597,8 @@ Java_dev_mediacache_NativeBridge_onEventKeyed(JNIEnv* env, jobject, jlong ptr,
             }
             if (!env) return;
 
-            jstring key = env->NewStringUTF(event.key.c_str());
-            env->CallVoidMethod(globalCallback, method,
-                static_cast<jint>(event.type), key,
-                static_cast<jlong>(event.sizeBytes), event.percent,
-                static_cast<jlong>(event.bytesReceived),
-                static_cast<jlong>(event.totalBytes));
+            invokeKeyedCallback(env, globalCallback, method, event);
             reportListenerThrew(env, cache, static_cast<int>(event.type));
-            env->DeleteLocalRef(key);
 
             if (attached) g_jvm->DetachCurrentThread();
         });
@@ -1605,10 +1651,7 @@ Java_dev_mediacache_NativeBridge_onEventForKey(
 
     auto* cache = toCache(ptr);
     jobject globalCallback = env->NewGlobalRef(callback);
-    jclass cls = env->GetObjectClass(callback);
-    // `KeyedEventCallback.onEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes)`
-    jmethodID method = env->GetMethodID(cls, "onEvent", "(ILjava/lang/String;JDJJ)V");
-    env->DeleteLocalRef(cls);
+    KeyedCallbackMethod method = resolveKeyedCallback(env, callback);
 
     int listenerId;
     {
@@ -1633,14 +1676,8 @@ Java_dev_mediacache_NativeBridge_onEventForKey(
             }
             if (!env) return;
 
-            jstring key = env->NewStringUTF(event.key.c_str());
-            env->CallVoidMethod(globalCallback, method,
-                static_cast<jint>(event.type), key,
-                static_cast<jlong>(event.sizeBytes), event.percent,
-                static_cast<jlong>(event.bytesReceived),
-                static_cast<jlong>(event.totalBytes));
+            invokeKeyedCallback(env, globalCallback, method, event);
             reportListenerThrew(env, cache, static_cast<int>(event.type));
-            env->DeleteLocalRef(key);
 
             if (attached) g_jvm->DetachCurrentThread();
         });

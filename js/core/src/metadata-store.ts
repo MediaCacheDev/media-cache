@@ -746,7 +746,7 @@ export class MetadataStore {
    * A parent's cached chunks as ephemeral `CacheEntry`-shaped rows synthesized
    * from the packed table (§9) — the SINGLE source of truth for chunk metadata.
    * Same key shape as the old materialised child rows
-   * (`<parent>:range:<start>-<end>`), so `listChunks()` and the eviction
+   * (`<parent>:range:<fromBytes>-<toBytes>`), so `listChunks()` and the eviction
    * policies see an unchanged surface. Sorted by byte offset. The rows are NOT
    * in the index map — mutate chunks via `upsertChunkMeta`/`removeChunkMeta`.
    */
@@ -762,7 +762,7 @@ export class MetadataStore {
   }
 
   /**
-   * Resolve a synthetic chunk key (`<parent>:range:<start>-<end>`) back to its
+   * Resolve a synthetic chunk key (`<parent>:range:<fromBytes>-<toBytes>`) back to its
    * packed-table row, for callers that address chunks by key (e.g. a manual
    * `evict()` of one chunk). Returns `null` when the window isn't cached.
    */
@@ -855,19 +855,19 @@ export class MetadataStore {
    */
   upsertChunkMeta(
     parentKey: string,
-    start: number,
-    end: number,
+    fromBytes: number,
+    toBytes: number,
     now: number = Date.now(),
     ttlSec?: number,
   ): void {
     const parent = this.cache.get(parentKey);
     if (!parent) return;
     const table = parent.chunks ?? (parent.chunks = {});
-    const id = `${start}-${end}`;
+    const id = `${fromBytes}-${toBytes}`;
     const prev = table[id];
     table[id] = {
-      offset: start,
-      length: end - start,
+      offset: fromBytes,
+      length: toBytes - fromBytes,
       lastAccessedAt: now,
       accessCount: prev?.accessCount ?? 0,
       ...(prev?.score != null ? { score: prev.score } : {}),
@@ -881,10 +881,10 @@ export class MetadataStore {
   }
 
   /** Drop a chunk from a composite parent's packed chunk table. */
-  removeChunkMeta(parentKey: string, start: number, end: number): void {
+  removeChunkMeta(parentKey: string, fromBytes: number, toBytes: number): void {
     const parent = this.cache.get(parentKey);
     if (!parent?.chunks) return;
-    const id = `${start}-${end}`;
+    const id = `${fromBytes}-${toBytes}`;
     if (delete parent.chunks[id]) {
       if (this.chunksGranular) this.markChunkRemoved(parentKey, id);
       else this.markDirty(parentKey);

@@ -449,6 +449,19 @@ const PORTABLE_OPS: ReadonlyArray<{
       'video-dash-bitrate-numeric',
     ],
   },
+  {
+    // Asserted on the origin's request counter throughout: a remembered
+    // failure shows up as a request that did not happen.
+    group: 'negative cache',
+    ids: [
+      'negative-cache-off-by-default',
+      'negative-cache-suppresses-404',
+      'negative-cache-consult-false',
+      'negative-cache-clear-failure',
+      'negative-cache-401-never-remembered',
+      'negative-cache-per-request-override',
+    ],
+  },
 ];
 
 for (const { group, slow, ids } of PORTABLE_OPS) {

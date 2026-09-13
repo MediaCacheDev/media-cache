@@ -497,7 +497,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // Change-detection re-render stamp on the entry (parity with the native
       // plugins' get()); the JS core writes it via applyRequestDefaultsToEntry.
       version: (opts as { version?: string }).version,
-      // Slice get(): map Capacitor's byte `{start, end}` onto the JS-core
+      // Slice get(): map Capacitor's byte `{fromBytes, toBytes}` onto the JS-core
       // RangeRequest `{fromBytes, toBytes}` (both half-open, end exclusive), or
       // pass a `{fromSeconds, toSeconds}` seconds window straight through (the JS core
       // resolves it against the moov, same as native).

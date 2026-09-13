@@ -110,6 +110,17 @@ NS_ASSUME_NONNULL_BEGIN
 /// a buffer bar render straight from the payload with no `bufferedRanges:`
 /// round-trip. Empty on every other event / when ranges weren't requested.
 @property (nonatomic, copy, readonly) NSArray<MCByteRange *> *ranges;
+/// Why, where the core has something to say: the failure discriminant on the
+/// negative-cache events, the cause on an eviction. `nil` elsewhere.
+@property (nonatomic, copy, readonly, nullable) NSString *reason;
+/// Negative-cache payload (`.fetchSuppressed` / `.failureRemembered` /
+/// `.failureCleared`); `0` on every other event type. `httpStatus` is 0 for a
+/// transport failure — there was no response to read a status from — and
+/// `suppressUntil` is 0 while a failure is still only counting towards its
+/// status's `after` threshold, so nothing is suppressed yet.
+@property (nonatomic, readonly) int httpStatus;
+@property (nonatomic, readonly) int consecutiveFailures;
+@property (nonatomic, readonly) int64_t suppressUntil;
 @end
 
 typedef void(^MCEventHandler)(MCCacheEvent *event);

@@ -539,11 +539,11 @@ class MediaCachePlugin : Plugin() {
                     obj.keys().forEach { k -> headersMap[k] = obj.getString(k) }
                 }
                 val includeQs: Boolean? = if (opts.has("includeQueryString")) opts.optBoolean("includeQueryString", true) else null
-                // Byte-range slice get() — {start, end}, end exclusive. Absent ⇒
+                // Byte-range slice get() — {fromBytes, toBytes}, end exclusive. Absent ⇒
                 // null ⇒ whole-resource get. Routed into the C++ composite offset
                 // path natively (bytes stay native-side; read back with a ranged read).
                 val rangeObj = opts.optJSONObject("range")
-                // `{start, end}` → byte range; `{fromSeconds, toSeconds}` → progressive-MP4
+                // `{fromBytes, toBytes}` → byte range; `{fromSeconds, toSeconds}` → progressive-MP4
                 // seconds window (native resolves it via the moov). Mutually exclusive.
                 val byteRange = rangeObj?.takeIf { it.has("fromBytes") || it.has("toBytes") }
                     ?.let { ByteRange(it.optLong("fromBytes", 0L), it.optLong("toBytes", 0L)) }
@@ -897,7 +897,7 @@ class MediaCachePlugin : Plugin() {
         call.getString("storeId")?.let { videoStores[it] }
 
     // (fromBytes < 0 or toBytes <= fromBytes) → no range; otherwise a closed
-    // half-open `[start, end)`. The Capacitor tier supports closed byte ranges
+    // half-open `[fromBytes, toBytes)`. The Capacitor tier supports closed byte ranges
     // only (open-ended `#start-` member ids are a documented follow-up).
     private fun rangeOf(call: PluginCall): ByteRange? {
         val s = call.getLong("fromBytes")?.toLong() ?: -1L
@@ -1481,6 +1481,22 @@ class MediaCachePlugin : Plugin() {
                     percent: Double,
                     bytesReceived: Long,
                     totalBytes: Long,
+                ) = onEvent(
+                    type, key, sizeBytes, percent, bytesReceived, totalBytes,
+                    null, 0, 0, 0L,
+                )
+
+                override fun onEvent(
+                    type: Int,
+                    key: String,
+                    sizeBytes: Long,
+                    percent: Double,
+                    bytesReceived: Long,
+                    totalBytes: Long,
+                    reason: String?,
+                    httpStatus: Int,
+                    consecutiveFailures: Int,
+                    suppressUntil: Long,
                 ) {
                     val data = JSObject()
                     data.put("cacheId", cacheId)
@@ -1490,6 +1506,14 @@ class MediaCachePlugin : Plugin() {
                     data.put("percent", percent)
                     data.put("bytesReceived", bytesReceived)
                     data.put("totalBytes", totalBytes)
+                    // Only on the event types that carry them, so the common
+                    // progress payload keeps its old wire shape — the JS side
+                    // zero-defaults whatever is absent.
+                    if (reason != null) data.put("reason", reason)
+                    if (httpStatus != 0) data.put("httpStatus", httpStatus)
+                    if (consecutiveFailures != 0)
+                        data.put("consecutiveFailures", consecutiveFailures)
+                    if (suppressUntil != 0L) data.put("suppressUntil", suppressUntil)
                     notifyListeners("MediaCacheEvent", data)
                 }
             })

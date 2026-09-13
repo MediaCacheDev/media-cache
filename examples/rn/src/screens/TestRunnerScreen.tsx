@@ -602,6 +602,20 @@ export function TestRunnerScreen() {
     setLog((prev) => [...prev.slice(-20), msg]);
   }, []);
 
+  /** A `get` expected not to produce an entry. Swallows either way of saying
+   * no — a rejection or a null — so a negative-cache op can assert on the
+   * origin's request counter without pinning which one the platform used. */
+  const failingGet = useCallback(
+    async (url: string, options?: Record<string, unknown>) => {
+      try {
+        await backend.get(url, options as never);
+      } catch {
+        /* expected — the assertion is the origin hit count, not the error */
+      }
+    },
+    [backend],
+  );
+
   const run = useCallback(
     async (label: string, fn: () => Promise<Result>) => {
       setResult('');
@@ -6396,6 +6410,110 @@ export function TestRunnerScreen() {
           highNeedle: 'seg_0_',
           segExt: '.m4s',
         });
+      },
+    },
+
+    // ── Negative cache ─────────────────────────────────────────────────────
+    // Driven through the per-request override rather than a cache-level
+    // policy, because that is the one route that exists on both halves: the
+    // JS backend on web and the native backend on device. It is also the
+    // marshalling that gets its own bridge field, so it is worth the coverage.
+    // The origin's request counter is the assertion throughout — a remembered
+    // failure is only visible as the request that did not happen.
+    {
+      id: 'negative-cache-off-by-default',
+      label: 'negativeCache: opt-in — both callers reach origin',
+      fn: async () => {
+        const token = `negoff-${Date.now()}`;
+        const url = `${TEST_SERVER}/negative-cache/${token}`;
+        await ctlReset();
+        await failingGet(url);
+        await failingGet(url);
+        const hits = await ctlCountContains(token);
+        return { ok: hits === 2, data: { hits } };
+      },
+    },
+    {
+      id: 'negative-cache-suppresses-404',
+      label: 'negativeCache: a remembered 404 suppresses the next fetch',
+      fn: async () => {
+        const token = `negsup-${Date.now()}`;
+        const url = `${TEST_SERVER}/negative-cache/${token}`;
+        await ctlReset();
+        const opts = { negativeCache: { enabled: true } };
+        await failingGet(url, opts);
+        const afterFirst = await ctlCountContains(token);
+        await failingGet(url, opts);
+        const afterSecond = await ctlCountContains(token);
+        return {
+          ok: afterFirst === 1 && afterSecond === 1,
+          data: { afterFirst, afterSecond },
+        };
+      },
+    },
+    {
+      id: 'negative-cache-consult-false',
+      label: 'negativeCache: consult:false records without suppressing',
+      fn: async () => {
+        const token = `negcon-${Date.now()}`;
+        const url = `${TEST_SERVER}/negative-cache/${token}`;
+        await ctlReset();
+        const opts = { negativeCache: { enabled: true, consult: false } };
+        await failingGet(url, opts);
+        await failingGet(url, opts);
+        const hits = await ctlCountContains(token);
+        return { ok: hits === 2, data: { hits } };
+      },
+    },
+    {
+      id: 'negative-cache-clear-failure',
+      label: 'negativeCache: clearFailure lets the next caller through',
+      fn: async () => {
+        const token = `negclr-${Date.now()}`;
+        const url = `${TEST_SERVER}/negative-cache/${token}`;
+        await ctlReset();
+        const opts = { negativeCache: { enabled: true } };
+        await failingGet(url, opts);
+        await failingGet(url, opts);
+        const suppressed = await ctlCountContains(token);
+        const cleared = await backend.clearFailure(url);
+        await failingGet(url, opts);
+        const afterClear = await ctlCountContains(token);
+        return {
+          ok: suppressed === 1 && cleared === true && afterClear === 2,
+          data: { suppressed, cleared, afterClear },
+        };
+      },
+    },
+    {
+      id: 'negative-cache-401-never-remembered',
+      label: 'negativeCache: a 401 is never remembered',
+      fn: async () => {
+        // Authorisation failures describe the caller, not the asset, and the
+        // caller can change without the cache hearing about it.
+        const token = `negauth-${Date.now()}`;
+        await ctlReset();
+        await fetch(`${TEST_SERVER}/auth/reset`, { method: 'POST' });
+        const url = `${TEST_SERVER}/auth/protected?t=${token}`;
+        const opts = { negativeCache: { enabled: true } };
+        await failingGet(url, opts);
+        await failingGet(url, opts);
+        const hits = await ctlCountContains(token);
+        return { ok: hits === 2, data: { hits } };
+      },
+    },
+    {
+      id: 'negative-cache-remember-false',
+      label: 'negativeCache: remember:false leaves nothing to suppress',
+      fn: async () => {
+        const token = `negrem-${Date.now()}`;
+        const url = `${TEST_SERVER}/negative-cache/${token}`;
+        await ctlReset();
+        const opts = { negativeCache: { enabled: true, remember: false } };
+        await failingGet(url, opts);
+        await failingGet(url, opts);
+        const hits = await ctlCountContains(token);
+        return { ok: hits === 2, data: { hits } };
       },
     },
   ];

@@ -364,7 +364,7 @@ export interface GetOptions {
    */
   negativeCache?: NegativeCacheConfig;
   /**
-   * Optional BYTE range for a slice `get()`, `{start, end}` with `end`
+   * Optional BYTE range for a slice `get()`, `{fromBytes, toBytes}` with `end`
    * EXCLUSIVE (matching {@link ByteRange}). Mirrors the cross-platform
    * top-level `range` option. When set, the get serves the slice from cached
    * bytes, gap-fills the missing sub-ranges over a ranged HTTP request, and
@@ -672,7 +672,7 @@ export interface CompositeCache {
   writeChunk(offset: number, data: ArrayBuffer | Uint8Array): Promise<void>;
   /** Non-blocking present-or-`null` read of `[offset, offset+length)`. */
   readChunk(offset: number, length: number): Promise<ArrayBuffer | null>;
-  /** Cached byte ranges (`[start, end)`) under the parent key. */
+  /** Cached byte ranges (`[fromBytes, toBytes)`) under the parent key. */
   ranges(): Promise<ByteRange[]>;
   /** Drop the bytes in `[offset, offset+length)`. */
   evictChunk(offset: number, length: number): Promise<void>;
@@ -778,7 +778,7 @@ export interface VideoMemberStore {
   note(url: string, isManifest?: boolean): Promise<void>;
   /** Resolved parent key (empty string until the first note/fetch). */
   getParentKey(): Promise<string>;
-  /** Member id for `url` (+ optional half-open `[start,end)` byte range). */
+  /** Member id for `url` (+ optional half-open `[fromBytes,toBytes)` byte range). */
   memberId(url: string, range?: ByteRange): Promise<string>;
   /** Cache read honouring strategy; `null` on miss / network-first|only gate. */
   read(url: string, range?: ByteRange): Promise<ArrayBuffer | null>;
@@ -883,6 +883,23 @@ export interface CacheEvent {
    * `ranges` payload.
    */
   ranges?: ByteRange[];
+  /**
+   * Why, where the core has something to say: the failure discriminant on the
+   * negative-cache events (`fetchSuppressed`, `failureRemembered`,
+   * `failureCleared`), the cause on an eviction. Undefined elsewhere.
+   */
+  reason?: string;
+  /**
+   * Negative-cache payload; undefined on every other event type.
+   *
+   * `httpStatus` is absent for a transport failure — DNS, TCP reset, offline —
+   * because there was no response to read a status from. `suppressUntil` is
+   * absent while a failure is still only counting towards its status's `after`
+   * threshold, so nothing is being suppressed yet.
+   */
+  httpStatus?: number;
+  consecutiveFailures?: number;
+  suppressUntil?: number;
 }
 
 /**
@@ -1641,7 +1658,7 @@ export interface NativeMediaCache {
   // the new-arch JSI host fns (`__mc_readRange` / `__mc_compositeReadMember` /
   // `__mc_compositeWriteMember`) are the zero-copy fast path checked first.
 
-  /** Base64 bytes of `[start,end)` from `key`, or `""` when not fully present. */
+  /** Base64 bytes of `[fromBytes,toBytes)` from `key`, or `""` when not fully present. */
   readRange?(instanceId: number, key: string, start: number, end: number): Promise<string>;
   compositeWriteMember?(
     instanceId: number,

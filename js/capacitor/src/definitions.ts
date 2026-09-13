@@ -900,8 +900,8 @@ export interface GetOptions {
    */
   priority?: DownloadPriority;
   /**
-   * Optional **byte range** for a slice `get()` (half-open `[start, end)`,
-   * `end` exclusive). When set, the fetch is routed into the same cache
+   * Optional **byte range** for a slice `get()` (half-open `[fromBytes, toBytes)`,
+   * `toBytes` exclusive). When set, the fetch is routed into the same cache
    * entry's composite path: the slice is served from cached bytes, missing
    * sub-ranges are gap-filled over a ranged HTTP request and persisted under
    * the same key — enabling section warming / offline / partial playback. On
@@ -1282,6 +1282,23 @@ export interface CacheEvent {
    * "unknown total". Same parity rationale as [bytesReceived].
    */
   totalBytes?: number;
+  /**
+   * Why, where the core has something to say: the failure discriminant on the
+   * negative-cache events (`fetchSuppressed`, `failureRemembered`,
+   * `failureCleared`), the cause on an eviction. Undefined elsewhere.
+   */
+  reason?: string;
+  /**
+   * Negative-cache payload; undefined on every other event type.
+   *
+   * `httpStatus` is absent for a transport failure — DNS, TCP reset, offline —
+   * because there was no response to read a status from. `suppressUntil` is
+   * absent while a failure is still only counting towards its status's `after`
+   * threshold, so nothing is being suppressed yet.
+   */
+  httpStatus?: number;
+  consecutiveFailures?: number;
+  suppressUntil?: number;
 }
 
 // ─── Handle ────────────────────────────────────────────────────────────────
@@ -1992,7 +2009,7 @@ export interface VideoCacheProgressEvent {
   totalSize: number;
   /** Cached percentage (0–100). */
   percent: number;
-  /** Cached byte ranges `[{ start, end }]` (end exclusive). */
+  /** Cached byte ranges `[{ fromBytes, toBytes }]` (toBytes exclusive). */
   ranges: ByteRange[];
   cacheKey?: string;
 }

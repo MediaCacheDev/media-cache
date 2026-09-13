@@ -349,6 +349,17 @@ class Handle internal constructor(
             ) {
                 gated(CacheEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes))
             }
+
+            override fun onEvent(
+                type: Int, key: String, sizeBytes: Long, percent: Double,
+                bytesReceived: Long, totalBytes: Long, reason: String?,
+                httpStatus: Int, consecutiveFailures: Int, suppressUntil: Long
+            ) {
+                gated(CacheEvent(
+                    type, key, sizeBytes, percent, bytesReceived, totalBytes,
+                    reason, httpStatus, consecutiveFailures, suppressUntil,
+                ))
+            }
         })
         // Retune the per-key native producer to this subscriber's requested
         // rate (progress events only; no-op otherwise). `gated` still filters

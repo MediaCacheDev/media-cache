@@ -354,6 +354,27 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     NativeBridge.resetMetrics(call.long("cachePtr"))
                     result.success(null)
                 }
+                // Negative cache (docs/negative-caching-design.md). `urlOrKey`
+                // takes either form — the core normalises before lookup.
+                "getFailure" -> {
+                    result.success(
+                        NativeBridge.getFailureJSON(
+                            call.long("cachePtr"),
+                            call.argument<String>("urlOrKey")!!
+                        )
+                    )
+                }
+                "clearFailure" -> {
+                    result.success(
+                        NativeBridge.clearFailure(
+                            call.long("cachePtr"),
+                            call.argument<String>("urlOrKey")!!
+                        )
+                    )
+                }
+                "clearFailures" -> {
+                    result.success(NativeBridge.clearFailures(call.long("cachePtr")))
+                }
                 "entryCount" -> {
                     val json = NativeBridge.getIndexJSON(call.long("cachePtr"))
                     val arr = org.json.JSONArray(json)
@@ -587,10 +608,10 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     val eventType = call.argument<Int>("eventType") ?: 0
                     // Use the keyed-callback shape on every cache-level
                     // subscription so we can carry `bytesReceived` /
-                    // `totalBytes` through to Dart without a parallel
-                    // native path. Same JNI cost as the legacy
-                    // `EventCallback`; the C++ side populates the extra
-                    // fields zero-cost.
+                    // `totalBytes` / `reason` / the negative-cache trio
+                    // through to Dart without a parallel native path. Same
+                    // JNI cost as the legacy `EventCallback`; the C++ side
+                    // populates the extra fields zero-cost.
                     val id = NativeBridge.onEventKeyed(cachePtr, eventType, object : KeyedEventCallback {
                         override fun onEvent(
                             type: Int,
@@ -599,6 +620,22 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             percent: Double,
                             bytesReceived: Long,
                             totalBytes: Long,
+                        ) = onEvent(
+                            type, key, sizeBytes, percent, bytesReceived,
+                            totalBytes, null, 0, 0, 0L,
+                        )
+
+                        override fun onEvent(
+                            type: Int,
+                            key: String,
+                            sizeBytes: Long,
+                            percent: Double,
+                            bytesReceived: Long,
+                            totalBytes: Long,
+                            reason: String?,
+                            httpStatus: Int,
+                            consecutiveFailures: Int,
+                            suppressUntil: Long,
                         ) {
                             // For cacheProgress, ride the merged buffered ranges on the
                             // payload so `cacheProgressStream` avoids a per-event
@@ -618,6 +655,16 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                                     "totalBytes" to totalBytes,
                                 )
                                 if (ranges != null) payload["ranges"] = ranges
+                                // Added only on the event types that carry them —
+                                // the Dart side zero-defaults what is absent, so
+                                // the common progress payload keeps its old shape
+                                // and its old size on the wire.
+                                if (reason != null) payload["reason"] = reason
+                                if (httpStatus != 0) payload["httpStatus"] = httpStatus
+                                if (consecutiveFailures != 0)
+                                    payload["consecutiveFailures"] = consecutiveFailures
+                                if (suppressUntil != 0L)
+                                    payload["suppressUntil"] = suppressUntil
                                 eventSink?.success(payload)
                             }
                         }

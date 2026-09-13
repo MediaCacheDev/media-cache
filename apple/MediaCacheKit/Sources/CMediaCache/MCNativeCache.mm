@@ -235,6 +235,19 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
                bytesReceived:(int64_t)br
                   totalBytes:(int64_t)tb
                       ranges:(NSArray<MCByteRange *> *)ranges;
+// Designated initialiser — the one that fills every property. The shorter
+// forms above delegate to it.
+- (instancetype)initWithType:(int)type
+                         key:(NSString *)key
+                   sizeBytes:(int64_t)sb
+                     percent:(double)p
+               bytesReceived:(int64_t)br
+                  totalBytes:(int64_t)tb
+                      ranges:(NSArray<MCByteRange *> *)ranges
+                      reason:(nullable NSString *)reason
+                  httpStatus:(int)httpStatus
+         consecutiveFailures:(int)consecutiveFailures
+               suppressUntil:(int64_t)suppressUntil;
 @end
 
 // MARK: - Data class implementations
@@ -430,6 +443,22 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
                bytesReceived:(int64_t)br
                   totalBytes:(int64_t)tb
                       ranges:(NSArray<MCByteRange *> *)ranges {
+    return [self initWithType:type key:key sizeBytes:sb percent:p
+                bytesReceived:br totalBytes:tb ranges:ranges
+                       reason:nil httpStatus:0 consecutiveFailures:0
+                suppressUntil:0];
+}
+- (instancetype)initWithType:(int)type
+                         key:(NSString *)key
+                   sizeBytes:(int64_t)sb
+                     percent:(double)p
+               bytesReceived:(int64_t)br
+                  totalBytes:(int64_t)tb
+                      ranges:(NSArray<MCByteRange *> *)ranges
+                      reason:(nullable NSString *)reason
+                  httpStatus:(int)httpStatus
+         consecutiveFailures:(int)consecutiveFailures
+               suppressUntil:(int64_t)suppressUntil {
     self = [super init];
     if (self) {
         _type = type;
@@ -439,6 +468,10 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
         _bytesReceived = br;
         _totalBytes = tb;
         _ranges = [ranges copy] ?: @[];
+        _reason = [reason copy];
+        _httpStatus = httpStatus;
+        _consecutiveFailures = consecutiveFailures;
+        _suppressUntil = suppressUntil;
     }
     return self;
 }
@@ -1209,6 +1242,12 @@ toNativeListener(MCEventHandler handler) {
             }
             ranges = [arr copy];
         }
+        // nil rather than @"" where the core left `reason` unset, so callers
+        // can test it rather than comparing against an empty string.
+        NSString *reasonStr =
+            event.reason.empty()
+                ? nil
+                : [NSString stringWithUTF8String:event.reason.c_str()];
         MCCacheEvent *evt = [[MCCacheEvent alloc]
             initWithType:static_cast<int>(event.type)
                      key:[NSString stringWithUTF8String:event.key.c_str()]
@@ -1216,7 +1255,11 @@ toNativeListener(MCEventHandler handler) {
                  percent:event.percent
            bytesReceived:event.bytesReceived
               totalBytes:event.totalBytes
-                  ranges:ranges];
+                  ranges:ranges
+                  reason:reasonStr
+              httpStatus:event.httpStatus
+     consecutiveFailures:event.consecutiveFailures
+           suppressUntil:event.suppressUntil];
         @try {
             handler(evt);
         } @catch (NSException *e) {

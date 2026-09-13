@@ -196,6 +196,21 @@ async function ctlCountContains(needle: string): Promise<number> {
   }
 }
 
+/** A `get` expected not to produce an entry. Swallows either way of saying
+ * no — a rejection or a null — so a negative-cache op can assert on the
+ * origin's request counter without pinning which one the platform used. */
+async function failingGet(
+  cacheId: string,
+  url: string,
+  options?: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await MediaCache.get({ cacheId, url, ...(options ? { options } : {}) } as never);
+  } catch {
+    /* expected — the assertion is the origin hit count, not the error */
+  }
+}
+
 /** The composite (per-video) member ids cached under `parentKey` — the JS
  * equivalent of the native `cache.composite(parentKey).list()`. Proves HLS/DASH
  * segments land as members of ONE entry. The `.d.ts` may lag, so cast loosely. */
@@ -4305,6 +4320,169 @@ const TestRunnerPage: React.FC = () => {
     // NOTE: V5.4/V5.5/V5.7/V5.8 are omitted for the same reasons as RN (no JS
     // session-count API; fetch-ahead window bound is an iOS hint / covered by
     // native Android ops; V5.7 needs the manifest-aware warmVideoSection verb).
+
+    // ── Negative cache ─────────────────────────────────────────────────────
+    // Each op asserts on the origin's own request counter, because a
+    // remembered failure is only visible as the request that did not happen.
+    // The 404 defaults (`after: 1`, five-minute window) mean nothing here has
+    // to wait for a clock.
+    {
+      id: 'negative-cache-off-by-default',
+      label: 'negativeCache: opt-in — both callers reach origin',
+      fn: async (): Promise<Result> => {
+        const token = `negoff-${Date.now()}`;
+        const url = `${TEST_SERVER}/negative-cache/${token}`;
+        await ctlReset();
+        const { cacheId: nId } = await MediaCache.create({
+          config: { name: `neg_off_ionic_${Date.now()}` },
+        });
+        try {
+          await failingGet(nId, url);
+          await failingGet(nId, url);
+          const hits = await ctlCountContains(token);
+          return { ok: hits === 2, data: { hits } };
+        } finally {
+          await MediaCache.destroy({ cacheId: nId });
+        }
+      },
+    },
+    {
+      id: 'negative-cache-suppresses-404',
+      label: 'negativeCache: a remembered 404 suppresses the next fetch',
+      fn: async (): Promise<Result> => {
+        const token = `negsup-${Date.now()}`;
+        const url = `${TEST_SERVER}/negative-cache/${token}`;
+        await ctlReset();
+        const { cacheId: nId } = await MediaCache.create({
+          config: {
+            name: `neg_sup_ionic_${Date.now()}`,
+            negativeCache: { enabled: true },
+          },
+        });
+        try {
+          await failingGet(nId, url);
+          const afterFirst = await ctlCountContains(token);
+          await failingGet(nId, url);
+          const afterSecond = await ctlCountContains(token);
+          return {
+            ok: afterFirst === 1 && afterSecond === 1,
+            data: { afterFirst, afterSecond },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: nId });
+        }
+      },
+    },
+    {
+      id: 'negative-cache-consult-false',
+      label: 'negativeCache: consult:false records without suppressing',
+      fn: async (): Promise<Result> => {
+        const token = `negcon-${Date.now()}`;
+        const url = `${TEST_SERVER}/negative-cache/${token}`;
+        await ctlReset();
+        const { cacheId: nId } = await MediaCache.create({
+          config: {
+            name: `neg_con_ionic_${Date.now()}`,
+            negativeCache: { enabled: true, consult: false },
+          },
+        });
+        try {
+          await failingGet(nId, url);
+          await failingGet(nId, url);
+          const hits = await ctlCountContains(token);
+          return { ok: hits === 2, data: { hits } };
+        } finally {
+          await MediaCache.destroy({ cacheId: nId });
+        }
+      },
+    },
+    {
+      id: 'negative-cache-clear-failure',
+      label: 'negativeCache: clearFailure lets the next caller through',
+      fn: async (): Promise<Result> => {
+        const token = `negclr-${Date.now()}`;
+        const url = `${TEST_SERVER}/negative-cache/${token}`;
+        await ctlReset();
+        const { cacheId: nId } = await MediaCache.create({
+          config: {
+            name: `neg_clr_ionic_${Date.now()}`,
+            negativeCache: { enabled: true },
+          },
+        });
+        try {
+          await failingGet(nId, url);
+          await failingGet(nId, url);
+          const suppressed = await ctlCountContains(token);
+          const { cleared } = await MediaCache.clearFailure({
+            cacheId: nId,
+            urlOrKey: url,
+          });
+          await failingGet(nId, url);
+          const afterClear = await ctlCountContains(token);
+          return {
+            ok: suppressed === 1 && cleared === true && afterClear === 2,
+            data: { suppressed, cleared, afterClear },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: nId });
+        }
+      },
+    },
+    {
+      id: 'negative-cache-401-never-remembered',
+      label: 'negativeCache: a 401 is never remembered',
+      fn: async (): Promise<Result> => {
+        // Authorisation failures describe the caller, not the asset, and the
+        // caller can change without the cache hearing about it.
+        const token = `negauth-${Date.now()}`;
+        await ctlReset();
+        await CapacitorHttp.request({ url: `${TEST_SERVER}/auth/reset`, method: 'POST' });
+        const url = `${TEST_SERVER}/auth/protected?t=${token}`;
+        const { cacheId: nId } = await MediaCache.create({
+          config: {
+            name: `neg_auth_ionic_${Date.now()}`,
+            cookies: false,
+            negativeCache: { enabled: true },
+          },
+        });
+        try {
+          await failingGet(nId, url);
+          await failingGet(nId, url);
+          const hits = await ctlCountContains(token);
+          return { ok: hits === 2, data: { hits } };
+        } finally {
+          await MediaCache.destroy({ cacheId: nId });
+        }
+      },
+    },
+    {
+      id: 'negative-cache-per-request-override',
+      label: 'negativeCache: per-request override with the cache opted out',
+      fn: async (): Promise<Result> => {
+        // The cache policy says off, this call says on — the per-request
+        // field is marshalled separately from the cache-level config, so it
+        // needs its own coverage.
+        const token = `negreq-${Date.now()}`;
+        const url = `${TEST_SERVER}/negative-cache/${token}`;
+        await ctlReset();
+        const { cacheId: nId } = await MediaCache.create({
+          config: { name: `neg_req_ionic_${Date.now()}` },
+        });
+        try {
+          const options = { negativeCache: { enabled: true } };
+          await failingGet(nId, url, options);
+          const afterFirst = await ctlCountContains(token);
+          await failingGet(nId, url, options);
+          const afterSecond = await ctlCountContains(token);
+          return {
+            ok: afterFirst === 1 && afterSecond === 1,
+            data: { afterFirst, afterSecond },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: nId });
+        }
+      },
+    },
   ];
 
   // Deep-link dispatch: expose the current ops table + result writer so the

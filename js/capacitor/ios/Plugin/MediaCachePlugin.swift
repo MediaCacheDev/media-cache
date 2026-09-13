@@ -1111,7 +1111,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
         if needsNativeRegistration {
             let cancel = cache.on(eventType) { [weak self] event in
-                self?.notifyListeners("MediaCacheEvent", data: [
+                var data: [String: Any] = [
                     "cacheId": cacheId,
                     "type": self?.reverseEventType(event.type) ?? "error",
                     "key": event.key,
@@ -1122,7 +1122,21 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     // the field on every cross-platform `CacheEvent`.
                     "bytesReceived": event.bytesReceived,
                     "totalBytes": event.totalBytes,
-                ])
+                ]
+                // Set only on the event types that carry them — JS
+                // zero-defaults what is absent, so the common progress
+                // payload keeps its old wire shape. `reason` is the failure
+                // discriminant on the negative-cache types and the cause on
+                // an eviction; the trio is negative-cache only.
+                if let reason = event.reason { data["reason"] = reason }
+                if event.httpStatus != 0 { data["httpStatus"] = event.httpStatus }
+                if event.consecutiveFailures != 0 {
+                    data["consecutiveFailures"] = event.consecutiveFailures
+                }
+                if event.suppressUntil != 0 {
+                    data["suppressUntil"] = event.suppressUntil
+                }
+                self?.notifyListeners("MediaCacheEvent", data: data)
             }
             var cancelToDrop: MediaCacheKit.Cancellable? = nil
             eventLock.lock()
