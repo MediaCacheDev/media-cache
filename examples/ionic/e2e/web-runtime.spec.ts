@@ -364,7 +364,13 @@ const PORTABLE_OPS: ReadonlyArray<{
     // stored entry. RN reached the same place once both bindings started
     // sharing one entry mapper in the core.
     group: 'put',
-    ids: ['put-with-url', 'put-without-url', 'put-persists-defaults'],
+    ids: [
+      'put-with-url',
+      'put-without-url',
+      'put-persists-defaults',
+      'put-missing-cache-key-rejects',
+      'put-then-get-cache-only',
+    ],
   },
   {
     // Settings and options the shim accepted and then dropped. A ranged read

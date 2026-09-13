@@ -1,0 +1,15 @@
+# Dispatches op 'put-missing-cache-key-rejects' via deep link (mctest://run/<id>).
+# With no url and no cacheKey there is nothing to identify the entry by, so
+# put() has to reject rather than invent a key.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/put-missing-cache-key-rejects"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

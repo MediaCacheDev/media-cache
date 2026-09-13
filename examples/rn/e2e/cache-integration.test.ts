@@ -355,6 +355,16 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
   });
 
+  // Past the stale window the entry is too old to serve at all, so SWR stops
+  // being stale-then-revalidate and both gets block on the network. The op
+  // ran on web only until now (rn-web-e2e-findings §10.2).
+  it("SWR: past the stale window, both gets block on the network", async () => {
+    const r = await tapAndWaitForResult("swr-too-stale", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.r1Cache, false, "first get should be network");
+    assert.strictEqual(r.data?.r2Cache, false, "too-stale must not serve from cache");
+  });
+
   it("invalidateByTag: removes tagged entries", async () => {
     const r = await tapAndWaitForResult("invalidate-by-tag");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
@@ -1305,6 +1315,34 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.dataLen, 20 * 1024, "data() byte length mismatch via JSI");
     assert.strictEqual(r.data?.textOk, true, "text() round-trip mismatch via JSI");
     assert.strictEqual(r.data?.jsonOk, true, "json() round-trip mismatch via JSI");
+  });
+
+  // ── put() — url / cacheKey argument handling ─────────────────────────────
+  // The Android put coverage was the file-install group below plus the JSI
+  // fast path, which between them never exercise the url/cacheKey arguments
+  // (rn-web-e2e-findings §10.2). These three did run on web, where the JS
+  // core answers; here the same contract goes through the bridge to C++.
+
+  it("put(url): stores an entry against the url", async () => {
+    const r = await tapAndWaitForResult("put-with-url");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.totalSize, 8, "the 8 bytes should survive the base64 bridge");
+    assert.strictEqual(r.data?.complete, true, "a put entry is complete by definition");
+  });
+
+  it("put(null) with no cacheKey rejects", async () => {
+    // Nothing would identify the entry, so this has to fail rather than
+    // invent a key.
+    const r = await tapAndWaitForResult("put-missing-cache-key-rejects");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.threw, true, "put must reject without a url or a cacheKey");
+  });
+
+  it("put(null, { cacheKey }) + get(cache-only): serves the stored bytes", async () => {
+    const r = await tapAndWaitForResult("put-then-get-cache-only");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, true, "cache-only must not reach the network");
+    assert.strictEqual(r.data?.sizeBytes, 5, "stored byte count mismatch");
   });
 
   // ── put({ path }) — file-install (zero-copy on same FS) ─────────────────

@@ -2740,6 +2740,71 @@ const TestRunnerPage: React.FC = () => {
         }
       },
     },
+    {
+      // The remaining two `put` argument branches RN's web suite covered and
+      // this app did not (rn-web-e2e-findings §10.2).
+      id: 'put-missing-cache-key-rejects',
+      label: 'put: rejects when url is null and no cacheKey is given',
+      fn: async (): Promise<Result> => {
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `put_nokey_${Date.now()}` },
+        });
+        try {
+          // Nothing would identify the entry, so this has to fail rather
+          // than invent a key.
+          let threw = false;
+          try {
+            await MediaCache.put({
+              cacheId: sId,
+              url: null,
+              data: new Uint8Array([0]),
+              options: {},
+            });
+          } catch {
+            threw = true;
+          }
+          return { ok: threw, data: { threw } };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
+    {
+      id: 'put-then-get-cache-only',
+      label: 'put + get(cache-only): returns stored bytes without a fetch',
+      fn: async (): Promise<Result> => {
+        const { cacheId: sId } = await MediaCache.create({
+          config: { name: `put_then_get_${Date.now()}` },
+        });
+        try {
+          const data = new Uint8Array([99, 98, 97, 96, 95]);
+          const { key } = await MediaCache.put({
+            cacheId: sId,
+            url: null,
+            data,
+            options: { cacheKey: 'put-then-get' },
+          });
+          // `cache-only` never touches the network, so a hit here proves the
+          // put is readable through the normal get path and not just through
+          // getEntry metadata.
+          const r = await MediaCache.get({
+            cacheId: sId,
+            url: 'put-then-get',
+            options: { strategy: 'cache-only', cacheKey: 'put-then-get' },
+          });
+          return {
+            ok:
+              r != null &&
+              r.fromCache === true &&
+              r.sizeBytes === 5 &&
+              r.key === key,
+            data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes, key: r?.key },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: sId });
+        }
+      },
+    },
     // ── CachedMedia body readers + src usability ───────────────────────
     //
     // `get()` hands back a src and three body readers, and until now nothing
