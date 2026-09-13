@@ -1,0 +1,16 @@
+# Dispatches op 'negative-cache-suppresses-404' via deep link (mctest://run/<id>).
+# With `enabled: true`, the first 404 is remembered and the second get is
+# suppressed without touching the network. The 404 defaults (`after: 1`, a
+# five-minute window) mean nothing here waits on a clock.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/negative-cache-suppresses-404"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

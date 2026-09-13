@@ -1,0 +1,16 @@
+# Dispatches op 'negative-cache-401-never-remembered' via deep link (mctest://run/<id>).
+# A 401 describes the caller, not the asset, and the caller can change without
+# the cache hearing about it — so an auth failure is never remembered no
+# matter what the policy says.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/negative-cache-401-never-remembered"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

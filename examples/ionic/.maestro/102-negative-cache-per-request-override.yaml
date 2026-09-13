@@ -1,0 +1,16 @@
+# Dispatches op 'negative-cache-per-request-override' via deep link (mctest://run/<id>).
+# The cache policy says off and the call says on. The per-request field is
+# marshalled separately from the cache-level config across the bridge, so it
+# needs coverage of its own.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/negative-cache-per-request-override"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

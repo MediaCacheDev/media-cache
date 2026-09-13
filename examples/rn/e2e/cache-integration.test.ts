@@ -545,6 +545,50 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.recovered, false, "always-503 must not yield a cached body even with retries");
   });
 
+  // ── Negative cache (the same ops the web runtime spec runs, here over the
+  //    native bridge: `negativeCache` is marshalled as a JSON string on the
+  //    get path, so the JS-core pass proves nothing about this one).
+  //    Every assertion is the origin's request counter — a remembered
+  //    failure is only observable as the request that did not happen. ──────
+  it("negativeCache: opt-in — both callers reach origin", async () => {
+    const r = await tapAndWaitForResult("negative-cache-off-by-default", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.hits, 2, "default policy must not suppress anything");
+  });
+
+  it("negativeCache: a remembered 404 suppresses the next fetch", async () => {
+    const r = await tapAndWaitForResult("negative-cache-suppresses-404", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.afterFirst, 1, "first get should reach origin");
+    assert.strictEqual(r.data?.afterSecond, 1, "second get should be suppressed, not refetched");
+  });
+
+  it("negativeCache: consult:false records without suppressing", async () => {
+    const r = await tapAndWaitForResult("negative-cache-consult-false", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.hits, 2, "consult:false must let both gets through");
+  });
+
+  it("negativeCache: clearFailure lets the next caller through", async () => {
+    const r = await tapAndWaitForResult("negative-cache-clear-failure", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.suppressed, 1, "second get should have been suppressed");
+    assert.strictEqual(r.data?.cleared, true, "clearFailure should report a record was removed");
+    assert.strictEqual(r.data?.afterClear, 2, "the get after clearFailure should reach origin");
+  });
+
+  it("negativeCache: a 401 is never remembered", async () => {
+    const r = await tapAndWaitForResult("negative-cache-401-never-remembered", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.hits, 2, "an auth failure describes the caller, not the asset");
+  });
+
+  it("negativeCache: remember:false leaves nothing to suppress", async () => {
+    const r = await tapAndWaitForResult("negative-cache-remember-false", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.hits, 2, "nothing was recorded, so nothing can be suppressed");
+  });
+
   // ── TTL tests (require test-server on port 4567) ────────
   it("TTL: max-age caches correctly", async () => {
     const r = await tapAndWaitForResult("ttl-max-age", 15000);
