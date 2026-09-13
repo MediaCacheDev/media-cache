@@ -774,11 +774,22 @@ const TestRunnerPage: React.FC = () => {
         // after a reset is satisfied by counters that carried over from every
         // op before this one, so it could not notice.
         return {
-          ok: m.totalRequests === 2 && m.cacheHits === 1 && m.cacheMisses === 1,
+          // `totalRetries` and `queuedDownloads` are asserted exactly, not for
+          // truthiness: both were absent from this plugin's metrics payload on
+          // all three surfaces, and `undefined === 0` is what catches that.
+          // Two sequential clean gets means both are genuinely 0 here.
+          ok:
+            m.totalRequests === 2 &&
+            m.cacheHits === 1 &&
+            m.cacheMisses === 1 &&
+            m.totalRetries === 0 &&
+            m.queuedDownloads === 0,
           data: {
             totalRequests: m.totalRequests,
             cacheHits: m.cacheHits,
             cacheMisses: m.cacheMisses,
+            totalRetries: m.totalRetries,
+            queuedDownloads: m.queuedDownloads,
           },
         };
       },
@@ -2310,9 +2321,24 @@ const TestRunnerPage: React.FC = () => {
         try {
           const url = `${TEST_SERVER}/retry/flaky?fail=2&id=${id}&t=${Date.now()}`;
           const r = await MediaCache.get({ cacheId: smallId, url });
+          // The only op that can show `totalRetries` being counted at all: two
+          // 503s were retried away on a cache nothing else has touched, so the
+          // counter has to have moved. Asserted as "> 0" rather than "=== 2"
+          // because the exact attempt accounting is pinned in the core's own
+          // unit test, on the one core where it can be checked deterministically
+          // — the number itself is reported below, so a divergence is visible.
+          const m = await MediaCache.getMetrics({ cacheId: smallId });
           return {
-            ok: !!r && !r.fromCache && (r.sizeBytes ?? 0) > 0,
-            data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
+            ok:
+              !!r &&
+              !r.fromCache &&
+              (r.sizeBytes ?? 0) > 0 &&
+              m.totalRetries > 0,
+            data: {
+              fromCache: r?.fromCache,
+              sizeBytes: r?.sizeBytes,
+              totalRetries: m.totalRetries,
+            },
           };
         } finally {
           await MediaCache.destroy({ cacheId: smallId });

@@ -1105,8 +1105,16 @@ export interface CacheMetrics {
   avgCacheLatencyMs: number;
   avgNetworkLatencyMs: number;
   totalErrors: number;
+  /**
+   * Retry attempts spent across every download — a running total, so it
+   * counts attempts and not the requests that needed them. `totalErrors`
+   * without retries means failures nothing tried to recover from.
+   */
+  totalRetries: number;
   failedDownloads: number;
   activeDownloads: number;
+  /** Downloads admitted but not yet started: queue depth now, not a total. */
+  queuedDownloads: number;
   completedDownloads: number;
   /**
    * Requests answered from a [FailureRecord] rather than the network. The

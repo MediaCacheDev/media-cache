@@ -423,6 +423,13 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     config,
     fetcher,
     log,
+    // `totalRetries` was declared on `CacheMetrics` from the start and never
+    // written, so it read 0 on every JS-core surface while the C++ core counted
+    // it properly. Counted here rather than off the bus — see
+    // `StrategyContext.onRetryScheduled` for why the event won't do.
+    onRetryScheduled: () => {
+      metrics.totalRetries++;
+    },
   };
 
   // Metrics counters

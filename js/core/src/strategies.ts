@@ -278,6 +278,14 @@ export interface StrategyContext {
    */
   queue?: DownloadQueue;
   onQueueHandle?: (handle: { cancel: () => void; setPriority: (p: Priority) => void }) => void;
+  /**
+   * Called once per *scheduled* retry — the hook the `totalRetries` counter
+   * hangs off. It has to be explicit rather than derived from the bus: the
+   * non-terminal `downloadFailed` emitted alongside is per-attempt, but the
+   * streaming paths emit that same shape for failures no retry follows, so
+   * counting those events would inflate the number.
+   */
+  onRetryScheduled?: () => void;
 }
 
 export interface StrategyOutcome {
@@ -597,6 +605,7 @@ async function networkOnly(
             // attempts. The log record for a *terminal* failure is emitted once,
             // from the catch below.
             ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+            ctx.onRetryScheduled?.();
           }
           retryLog.onEvent(ev);
         },
@@ -936,6 +945,7 @@ async function doFetchAndStoreLeader(
               key,
               url,
             });
+            ctx.onRetryScheduled?.();
           }
           retryLog.onEvent(ev);
         },

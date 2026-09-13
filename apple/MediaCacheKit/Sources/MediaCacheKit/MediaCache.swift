@@ -1436,6 +1436,10 @@ public struct CacheMetrics: Sendable {
     public let totalRetries: Int64
     public let failedDownloads: Int64
     public let activeDownloads: Int
+    /// Downloads admitted but not yet started, i.e. queue depth right now — a
+    /// gauge like `activeDownloads`, not a running total. Also on
+    /// ``CacheStats``, which is where this was only ever readable before.
+    public let queuedDownloads: Int
     public let completedDownloads: Int
     /// Requests the negative cache answered from a remembered failure — the
     /// origin round-trips it saved. 0 while negative caching is disabled.
@@ -2200,6 +2204,7 @@ public final class MediaCache: @unchecked Sendable {
             totalRetries: m.totalRetries,
             failedDownloads: m.failedDownloads,
             activeDownloads: Int(m.activeDownloads),
+            queuedDownloads: Int(m.queuedDownloads),
             completedDownloads: Int(m.completedDownloads),
             suppressedRequests: m.suppressedRequests,
             activeFailures: m.activeFailures

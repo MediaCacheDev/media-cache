@@ -815,6 +815,55 @@ describe("createMediaCache", () => {
       // The fix: the get() throw-gate now consults perStatusCode, so a 403 is
       // retried per maxRetries (1 initial + 2 retries) instead of failing fast.
       expect(fetcher).toHaveBeenCalledTimes(3);
+      // Same two retries, seen through the counter that used to read 0 here
+      // no matter what happened.
+      expect(c.getMetrics().totalRetries).toBe(2);
+
+      c.destroy();
+    });
+  });
+
+  // `totalRetries` was declared on `CacheMetrics` from the start and never
+  // written: the C++ core counts it, the JS core kept returning the counter's
+  // initial 0, and no binding noticed because none of them asserted on it.
+  describe("metrics.totalRetries", () => {
+    it("counts scheduled retries, survives a clean get, and clears on reset", async () => {
+      let attempts = 0;
+      const fetcher = vi.fn(async () => {
+        attempts++;
+        if (attempts <= 2) return new Response("unavailable", { status: 503 });
+        const body = new TextEncoder().encode("recovered");
+        return new Response(body, {
+          status: 200,
+          headers: {
+            "Content-Length": String(body.byteLength),
+            "Content-Type": "application/octet-stream",
+          },
+        });
+      });
+
+      const c = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        retry: {
+          http: {
+            enabled: true,
+            maxRetries: 2,
+            backoff: "fixed",
+            backoffDelayMs: 1,
+          },
+        },
+      });
+
+      await c.get("https://cdn.example.com/flaky.bin");
+      expect(c.getMetrics().totalRetries).toBe(2);
+
+      // A request that needs no retry must not move it, and the reset must
+      // clear it — unlike the gauges, which are re-derived on every read.
+      await c.get("https://cdn.example.com/flaky.bin", { strategy: "network-only" });
+      expect(c.getMetrics().totalRetries).toBe(2);
+      c.resetMetrics();
+      expect(c.getMetrics().totalRetries).toBe(0);
 
       c.destroy();
     });
