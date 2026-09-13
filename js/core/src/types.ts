@@ -773,6 +773,22 @@ export interface MediaCacheConfig {
    */
   staleIfError?: boolean | number;
   resolveSignedUrl?: SignedUrlResolver;
+  /**
+   * Whether a 403 on a **freshly minted** signed URL also earns the single
+   * free re-resolve. Default `false`: a URL this `get()` just asked the
+   * resolver for is assumed good, so its 403 is a genuine authorization
+   * failure governed by `retry.perStatusCode` — only a *reused* signature is
+   * treated as possibly stale.
+   *
+   * Set `true` when the resolver can hand back an already-dead URL, which it
+   * can whenever it serves tokens from its own cache: the signature is fresh
+   * to us and stale to the origin. Costs one extra request per genuine 403.
+   *
+   * Applies to the `get()` download path. The RN backends default it on, so
+   * `get()` recovers the same way on web as it does through the native
+   * facade's own retry — see `JsBackend`'s constructor.
+   */
+  reresolveFreshSignedUrlOn403?: boolean;
   /** Include query-string parameters in derived cache keys. Default: true. Per-request overrides take precedence. */
   includeQueryString?: boolean;
   /**

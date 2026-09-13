@@ -364,6 +364,7 @@ const PORTABLE_OPS: ReadonlyArray<{
     ids: [
       'signed-url-resolve',
       'signed-url-cache-hit',
+      'signed-url-403-retry',
     ],
   },
   {
@@ -489,13 +490,6 @@ const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
   ],
   // The rest are open gaps, not platform limits. See
   // docs/rn-web-e2e-findings.md for the diagnosis of each.
-  //
-  // Re-tried after the entry-mapping fix because Capacitor web passes its
-  // equivalent op against the same core, and it still fails here. So the
-  // difference is not the facade — §9's reading stands, and it wants the
-  // request/response pair traced in the browser rather than a relaxed
-  // assertion.
-  ['signed-url-403-retry', '403 re-resolve semantics differ from native (§9)'],
   [
     'cookie-session-shared',
     '401: cross-origin cookie propagation under a browser (§9)',

@@ -225,7 +225,17 @@ export class JsBackend implements MediaCacheBackend {
   private _cache: MediaCache;
 
   constructor(config: MediaCacheConfig) {
-    this._cache = createMediaCache(config);
+    this._cache = createMediaCache({
+      // RN's native facade re-resolves once on *any* 403 raised while a
+      // resolver is active, freshly minted or not (`MediaCache._performGet`),
+      // so a signed-URL `get()` recovers on iOS/Android from a resolver whose
+      // first answer was already expired. The core is stricter by default, and
+      // this backend is the only RN path where the core's rule is the one a
+      // caller sees — so match the facade here rather than leave `get()`
+      // behaving differently on web. An explicit config value still wins.
+      reresolveFreshSignedUrlOn403: true,
+      ...config,
+    });
   }
 
   /** Access the underlying MediaCache for advanced use. */

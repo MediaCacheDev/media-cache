@@ -764,6 +764,10 @@ async function doFetchAndStoreLeader(
   // governed directly by the retry policy. When we *reused* a cached signed
   // URL (or there's no resolver) it starts `false`, so the first 403 buys one
   // free re-resolution before the policy takes over.
+  //
+  // `reresolveFreshSignedUrlOn403` opts out of that distinction, for resolvers
+  // that mint from their own token cache and so can hand back a URL that is
+  // fresh here and already dead at the origin.
   let signedUrlReresolved = false;
 
   if (resolver) {
@@ -775,7 +779,7 @@ async function doFetchAndStoreLeader(
       const resolved = normalizeResolverResult(await resolver(key));
       currentFetchUrl = resolved.url;
       signedUrlExpiresAt = resolved.expiresAt;
-      signedUrlReresolved = true;
+      signedUrlReresolved = !ctx.config.reresolveFreshSignedUrlOn403;
     }
   } else {
     currentFetchUrl = url;

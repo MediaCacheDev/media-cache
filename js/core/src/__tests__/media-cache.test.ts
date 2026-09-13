@@ -700,6 +700,67 @@ describe("createMediaCache", () => {
       c.destroy();
     });
 
+    it("re-resolves a freshly-minted URL's 403 under reresolveFreshSignedUrlOn403 (scenario G, opted in)", async () => {
+      // Scenario G's mirror image: the resolver mints from its own token
+      // cache, so its first answer is fresh to us and already dead at the
+      // origin. The opt-in spends the one free re-resolve on it rather than
+      // reporting a 403 the caller cannot act on.
+      const fetcher = vi.fn(async (url: string) =>
+        url.includes("token=stale")
+          ? new Response("Forbidden", { status: 403 })
+          : okBody(),
+      );
+      let resolveN = 0;
+      const resolver = vi.fn(async () => ({
+        url: `https://cdn.example.com/fresh.mp4?token=${
+          ++resolveN === 1 ? "stale" : "good"
+        }`,
+      }));
+
+      const c = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        resolveSignedUrl: resolver,
+        reresolveFreshSignedUrlOn403: true,
+      });
+
+      const result = await c.get("https://cdn.example.com/fresh.mp4");
+
+      expect(result.src).toBeDefined();
+      expect(resolver).toHaveBeenCalledTimes(2);
+      const urls = fetcher.mock.calls.map((args) => args[0] as string);
+      expect(urls).toEqual([
+        expect.stringContaining("token=stale"),
+        expect.stringContaining("token=good"),
+      ]);
+
+      c.destroy();
+    });
+
+    it("spends the opted-in re-resolve only once (a still-403 fresh URL is real)", async () => {
+      // The flag widens *when* the single free re-resolve is available, not
+      // how many there are — otherwise a genuinely forbidden resource would
+      // loop against the resolver.
+      const fetcher = vi.fn(async () => new Response("Forbidden", { status: 403 }));
+      let resolveN = 0;
+      const resolver = vi.fn(async () => ({
+        url: `https://cdn.example.com/denied.mp4?token=${++resolveN}`,
+      }));
+
+      const c = createMediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        resolveSignedUrl: resolver,
+        reresolveFreshSignedUrlOn403: true,
+      });
+
+      await expect(c.get("https://cdn.example.com/denied.mp4")).rejects.toThrow(/403/);
+      expect(resolver).toHaveBeenCalledTimes(2);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+
+      c.destroy();
+    });
+
     it("recovery fires even with retries disabled (scenario H)", async () => {
       const far = Date.now() + 600_000;
       let token1Forbidden = false;
