@@ -7,7 +7,7 @@ sidebar_position: 9
 
 Every cache operation fires a typed event. Subscribe with `on(type, callback)` — or `on(type, callback, options)` to throttle a noisy subscription's delivery (see [Throttling events](#throttling-events)) — on any platform. The event types and numeric IDs are consistent across JS, C++, and all native SDKs.
 
-## All 18 Event Types
+## All 21 Event Types
 
 | # | Event | Fired When | Extra Payload |
 |---|-------|-----------|---------------|
@@ -29,6 +29,15 @@ Every cache operation fires a typed event. Subscribe with `on(type, callback)` �
 | 15 | `error` | A generic error occurred. | — |
 | 16 | `entryRevalidated` | An SWR background revalidation completed — fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `key`, `url` |
 | 17 | `cacheProgress` | Streamed bytes/ranges grew for a key (video streaming), or a member landed for an adaptive one — in which case `totalBytes` and `percent` are `0`, since a manifest carries no byte lengths. Gated on a live listener and coalesced per key by default (~100 ms), so it stays cheap under high chunk rates — see [Throttling events](#throttling-events). | `bytesReceived` (cachedBytes), `totalBytes` (totalSize), `percent`, `ranges` (**per-subscription opt-in** — `includeRanges` on the web `StreamHandle.on`, default on; `wantsRanges` on the native SDKs, default off; the `onCacheProgress` buffer-bar helpers opt in for you) |
+| 18 | `fetchSuppressed` | A request was answered from a remembered failure instead of the network. Silent unless [negative caching](/core-concepts/negative-caching) is enabled, and chatty in exactly the pathology it exists for — once per render for a broken thumbnail — so throttle it if you are logging (see [Throttling events](#throttling-events)). | `httpStatus` (`0` for a transport failure), `suppressUntil`, `consecutiveFailures`; `reason` on the native SDKs |
+| 19 | `failureRemembered` | A terminal failure opened a suppression window, or another failure extended one. `suppressUntil` is `0` while the failure is still only counting towards its status's `after` threshold, so nothing is being suppressed yet. | `httpStatus`, `suppressUntil`, `consecutiveFailures`; `reason` on the native SDKs |
+| 20 | `failureCleared` | A record was dropped — a probe succeeded, or `clearFailure()` / `clearFailures()` was called. | `suppressedHits` on web; the native event struct has no slot for it, so read it off the record before clearing |
+
+Payload naming runs by type rather than by platform: an **event** says
+`httpStatus` / `consecutiveFailures` / `suppressUntil` on every platform, while
+a [`FailureRecord`](/core-concepts/negative-caching#reading-and-clearing-failures) says `status` /
+`consecutive` / `suppressUntil` on every platform. The native event is one flat
+struct serving all 21 types, where a bare `status` would not say which.
 
 ## Subscribing
 

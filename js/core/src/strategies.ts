@@ -1324,9 +1324,9 @@ function guardSuppressed(
     timestamp: Date.now(),
     key,
     url,
-    status: record.status,
-    retryAt: record.suppressUntil,
-    consecutive: record.consecutive,
+    httpStatus: record.status,
+    suppressUntil: record.suppressUntil,
+    consecutiveFailures: record.consecutive,
   } as import("./types.js").CacheFetchSuppressedEvent);
 
   // Every suppressed request is recorded, because the traffic is gone and this
@@ -1393,9 +1393,9 @@ function rememberFailure(
     timestamp: Date.now(),
     key,
     url,
-    status: record.status,
+    httpStatus: record.status,
     suppressUntil: record.suppressUntil,
-    consecutive: record.consecutive,
+    consecutiveFailures: record.consecutive,
   } as import("./types.js").CacheFailureRememberedEvent);
 
   ctx.log.info("negative.remembered", {

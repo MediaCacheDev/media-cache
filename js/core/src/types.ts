@@ -2219,29 +2219,50 @@ export interface CacheDownloadFailedEvent extends CacheEvent {
 
 /**
  * A request was answered from a {@link FailureRecord} instead of the network.
- * The `reason` is the remembered failure's, not a new one — no request was made.
+ *
+ * Everything here describes the *remembered* failure rather than a new one —
+ * no request was made. The record's `reason` is not repeated on the event on
+ * web (read it from {@link MediaCache.getFailure}); the native SDKs carry it,
+ * since their flat event struct already has the field.
  */
 export interface CacheFetchSuppressedEvent extends CacheEvent {
   type: "fetchSuppressed";
-  status: number;
-  /** Wall-clock ms at which the asset will next be probed. */
-  retryAt: number;
-  consecutive: number;
+  /**
+   * The remembered failure's HTTP status, 0 for a transport failure.
+   *
+   * Named for the event vocabulary, not the record's: a `FailureRecord` calls
+   * this `status` and `consecutive` on all six facades, but the native event is
+   * one flat struct serving every event type, where a bare `status` would say
+   * nothing about which. The split runs by type rather than by platform —
+   * every event everywhere uses these names, every record everywhere uses the
+   * short ones.
+   */
+  httpStatus: number;
+  /** Wall-clock ms until which requests will be suppressed. */
+  suppressUntil: number;
+  consecutiveFailures: number;
 }
 
 /** A failure record was created, or its window extended after another failure. */
 export interface CacheFailureRememberedEvent extends CacheEvent {
   type: "failureRemembered";
-  status: number;
-  /** Wall-clock ms until which requests will be suppressed. */
+  httpStatus: number;
+  /**
+   * Wall-clock ms until which requests will be suppressed. 0 while the failure
+   * is still only counting towards its status's `after` threshold.
+   */
   suppressUntil: number;
-  consecutive: number;
+  consecutiveFailures: number;
 }
 
 /** A probe succeeded and the failure record is gone. */
 export interface CacheFailureClearedEvent extends CacheEvent {
   type: "failureCleared";
-  /** How many requests the record answered before the asset recovered. */
+  /**
+   * How many requests the record answered before the asset recovered. The one
+   * field with no native counterpart: the C++ event struct has no slot for it,
+   * so it is readable there only off the record, before it is cleared.
+   */
   suppressedHits: number;
 }
 
@@ -2627,8 +2648,8 @@ export interface MediaCache {
    * What is known about this asset's failures, or `null` if nothing is.
    *
    * Suppression is invisible by construction — no request leaves, no server
-   * answers — so this is how a UI explains itself. `retryAt` from the record
-   * turns a dead icon into "unavailable, retrying in 2 min".
+   * answers — so this is how a UI explains itself. `suppressUntil` from the
+   * record turns a dead icon into "unavailable, retrying in 2 min".
    */
   getFailure(url: string): FailureRecord | null;
 

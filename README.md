@@ -158,11 +158,11 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
   │  Framework Bindings              │           │                                  │
   │  React Hooks, Vue Composables    │           │  Native SDKs                     │
   │  Angular Service, Svelte Stores  │           │  MediaCacheKit (Swift/AVPlayer)  │
-  │  Solid Primitives, Preact Hooks  │           │  media-cache-android (Kotlin/Exo) │
+  │  Solid Primitives, Preact Hooks  │           │  media-cache-android (Kotlin/Exo)│
   │                                  │           │                                  │
   │  Video / Streaming               │           │  Cross-Platform Wrappers         │
   │  MSE Sessions, HLS Parser        │           │  media-cache-react-native        │
-  │  DASH Parser, Service Worker     │           │  media_cache             │
+  │  DASH Parser, Service Worker     │           │  media_cache                     │
   │                                  │           │  media-cache-capacitor           │
   │  HTTP Adapters                   │           │                                  │
   │  fetch, Axios, ky, got, custom   │           │  PlatformHttp Interface          │
@@ -5197,7 +5197,7 @@ export class GalleryComponent {
 
 Every cache operation fires a typed event. Subscribe with `on(type, callback)` — or `on(type, callback, options)` to throttle a noisy subscription's delivery (see [Throttling events](#throttling-events)) — on any platform. The event types and numeric IDs are consistent across JS, C++, and all native SDKs.
 
-### All 18 Event Types
+### All 21 Event Types
 
 | # | Event | Fired When | Extra Payload |
 |---|-------|-----------|---------------|
@@ -5219,6 +5219,15 @@ Every cache operation fires a typed event. Subscribe with `on(type, callback)` �
 | 15 | `error` | A generic error occurred. | — |
 | 16 | `entryRevalidated` | An SWR background revalidation completed — fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `key`, `url` |
 | 17 | `cacheProgress` | Streamed bytes/ranges grew for a key (video streaming), or a member landed for an adaptive one — in which case `totalBytes` and `percent` are `0`, since a manifest carries no byte lengths. Gated on a live listener and coalesced per key by default (~100 ms), so it stays cheap under high chunk rates — see [Throttling events](#throttling-events). | `bytesReceived` (cachedBytes), `totalBytes` (totalSize), `percent`, `ranges` (**per-subscription opt-in** — `includeRanges` on the web `StreamHandle.on`, default on; `wantsRanges` on the native SDKs, default off; the `onCacheProgress` buffer-bar helpers opt in for you) |
+| 18 | `fetchSuppressed` | A request was answered from a remembered failure instead of the network. Silent unless [negative caching](#negative-caching) is enabled, and chatty in exactly the pathology it exists for — once per render for a broken thumbnail — so throttle it if you are logging (see [Throttling events](#throttling-events)). | `httpStatus` (`0` for a transport failure), `suppressUntil`, `consecutiveFailures`; `reason` on the native SDKs |
+| 19 | `failureRemembered` | A terminal failure opened a suppression window, or another failure extended one. `suppressUntil` is `0` while the failure is still only counting towards its status's `after` threshold, so nothing is being suppressed yet. | `httpStatus`, `suppressUntil`, `consecutiveFailures`; `reason` on the native SDKs |
+| 20 | `failureCleared` | A record was dropped — a probe succeeded, or `clearFailure()` / `clearFailures()` was called. | `suppressedHits` on web; the native event struct has no slot for it, so read it off the record before clearing |
+
+Payload naming runs by type rather than by platform: an **event** says
+`httpStatus` / `consecutiveFailures` / `suppressUntil` on every platform, while
+a [`FailureRecord`](#reading-and-clearing-failures) says `status` /
+`consecutive` / `suppressUntil` on every platform. The native event is one flat
+struct serving all 21 types, where a bare `status` would not say which.
 
 ### Subscribing
 
@@ -6419,13 +6428,18 @@ Three events join the [event bus](#event-system):
 
 | Event                | Fires when                                                    | Payload beyond `key` |
 |----------------------|---------------------------------------------------------------|----------------------|
-| `fetchSuppressed`    | A request was answered from a record                          | `status`, `retryAt`, `consecutive` |
-| `failureRemembered`  | A failure was written, or its window extended by another one  | `status`, `suppressUntil`, `consecutive` |
-| `failureCleared`     | A record was dropped, manually or because a probe succeeded   | `suppressedHits`     |
+| `fetchSuppressed`    | A request was answered from a record                          | `httpStatus`, `suppressUntil`, `consecutiveFailures` |
+| `failureRemembered`  | A failure was written, or its window extended by another one  | `httpStatus`, `suppressUntil`, `consecutiveFailures` |
+| `failureCleared`     | A record was dropped, manually or because a probe succeeded   | `suppressedHits` (web only — see [event types](#all-21-event-types)) |
+
+The native SDKs add `reason`, the failure's discriminant, which their flat
+event struct already carries. Note the field names are the *event's*, not the
+record's: a `FailureRecord` calls the same two values `status` and
+`consecutive` on every platform, and that is the shape `getFailure()` returns.
 
 ```ts
 cache.on('fetchSuppressed', (e) => {
-  console.log(`${e.key} suppressed until ${new Date(e.retryAt)}`);
+  console.log(`${e.key} suppressed until ${new Date(e.suppressUntil)}`);
 });
 ```
 
@@ -7175,9 +7189,9 @@ Alongside the snapshot: **`cache.stats()`** answers the storage question
 (`totalFiles` / `totalSizeBytes` / `maxSizeBytes` — what's on disk right now, used by
 quota UIs), while metrics answer the behavior question (how well is the cache
 performing). For *push*-style observability — feeding live dashboards, logging
-failures, tracking per-key progress — subscribe to the 18 events in the
+failures, tracking per-key progress — subscribe to the 21 events in the
 [Event System](#event-system) (`cacheHit`, `cacheMiss`, `downloadFailed`,
-`retryScheduled`, `cacheEvicted`, …) or bind a state adapter
+`fetchSuppressed`, `cacheEvicted`, …) or bind a state adapter
 ([Redux / Zustand / MobX / Vuex / Pinia](#state-adapters-js)) and read the
 live snapshot from your store. Metrics are in-memory and reset with the
 process; persist them yourself if you need history across launches.

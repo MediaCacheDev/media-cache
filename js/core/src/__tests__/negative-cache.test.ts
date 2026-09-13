@@ -129,6 +129,44 @@ describe("a remembered failure suppresses the next request", () => {
     expect(cache.getMetrics().suppressedRequests).toBe(20);
   });
 
+  it("names its event payload the way every other facade does", async () => {
+    // The event vocabulary is `httpStatus` / `consecutiveFailures` /
+    // `suppressUntil` on all six facades, because the native event is one flat
+    // struct serving 21 types where a bare `status` says nothing. This core
+    // used to be the lone outlier with `status` / `consecutive` / `retryAt`,
+    // which the README documented as if it were the cross-platform contract.
+    // The *record* keeps the short names, and is unanimous on all six.
+    const { fetcher } = healableFetcher(404);
+    const cache = makeCache({ fetcher, negativeCache: { enabled: true } });
+    const events = collect(cache, "failureRemembered", "fetchSuppressed");
+
+    await expectRejection(cache.get(URL_A));
+    await expectRejection(cache.get(URL_A));
+
+    const [remembered, suppressed] = events as [
+      Record<string, unknown>,
+      Record<string, unknown>,
+    ];
+    expect(remembered).toMatchObject({
+      type: "failureRemembered",
+      httpStatus: 404,
+      consecutiveFailures: 1,
+    });
+    expect(remembered.suppressUntil).toBeGreaterThan(Date.now());
+    expect(suppressed).toMatchObject({
+      type: "fetchSuppressed",
+      httpStatus: 404,
+      consecutiveFailures: 1,
+    });
+    expect(suppressed.suppressUntil).toBeGreaterThan(Date.now());
+    // Gone, not renamed: nothing should still be answering to the old names.
+    for (const ev of [remembered, suppressed]) {
+      expect(ev.status).toBeUndefined();
+      expect(ev.consecutive).toBeUndefined();
+      expect(ev.retryAt).toBeUndefined();
+    }
+  });
+
   it("hands the caller the retry time, not just a failure", async () => {
     const { fetcher } = healableFetcher(404);
     const cache = makeCache({ fetcher, negativeCache: { enabled: true } });
@@ -573,8 +611,8 @@ describe("observability", () => {
       "fetchSuppressed",
       "failureCleared",
     ]);
-    expect(events[0]).toMatchObject({ status: 404, consecutive: 1 });
-    expect(events[1]).toMatchObject({ status: 404, consecutive: 1 });
+    expect(events[0]).toMatchObject({ httpStatus: 404, consecutiveFailures: 1 });
+    expect(events[1]).toMatchObject({ httpStatus: 404, consecutiveFailures: 1 });
   });
 
   it("counts terminal failures rather than attempts", async () => {

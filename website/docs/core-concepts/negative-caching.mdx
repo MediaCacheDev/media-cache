@@ -430,13 +430,18 @@ Three events join the [event bus](/core-concepts/event-system):
 
 | Event                | Fires when                                                    | Payload beyond `key` |
 |----------------------|---------------------------------------------------------------|----------------------|
-| `fetchSuppressed`    | A request was answered from a record                          | `status`, `retryAt`, `consecutive` |
-| `failureRemembered`  | A failure was written, or its window extended by another one  | `status`, `suppressUntil`, `consecutive` |
-| `failureCleared`     | A record was dropped, manually or because a probe succeeded   | `suppressedHits`     |
+| `fetchSuppressed`    | A request was answered from a record                          | `httpStatus`, `suppressUntil`, `consecutiveFailures` |
+| `failureRemembered`  | A failure was written, or its window extended by another one  | `httpStatus`, `suppressUntil`, `consecutiveFailures` |
+| `failureCleared`     | A record was dropped, manually or because a probe succeeded   | `suppressedHits` (web only — see [event types](/core-concepts/event-system#all-21-event-types)) |
+
+The native SDKs add `reason`, the failure's discriminant, which their flat
+event struct already carries. Note the field names are the *event's*, not the
+record's: a `FailureRecord` calls the same two values `status` and
+`consecutive` on every platform, and that is the shape `getFailure()` returns.
 
 ```ts
 cache.on('fetchSuppressed', (e) => {
-  console.log(`${e.key} suppressed until ${new Date(e.retryAt)}`);
+  console.log(`${e.key} suppressed until ${new Date(e.suppressUntil)}`);
 });
 ```
 

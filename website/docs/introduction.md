@@ -50,11 +50,11 @@ MediaCache is built on **two parallel core engines** — a JavaScript engine for
   │  Framework Bindings              │           │                                  │
   │  React Hooks, Vue Composables    │           │  Native SDKs                     │
   │  Angular Service, Svelte Stores  │           │  MediaCacheKit (Swift/AVPlayer)  │
-  │  Solid Primitives, Preact Hooks  │           │  media-cache-android (Kotlin/Exo) │
+  │  Solid Primitives, Preact Hooks  │           │  media-cache-android (Kotlin/Exo)│
   │                                  │           │                                  │
   │  Video / Streaming               │           │  Cross-Platform Wrappers         │
   │  MSE Sessions, HLS Parser        │           │  media-cache-react-native        │
-  │  DASH Parser, Service Worker     │           │  media_cache             │
+  │  DASH Parser, Service Worker     │           │  media_cache                     │
   │                                  │           │  media-cache-capacitor           │
   │  HTTP Adapters                   │           │                                  │
   │  fetch, Axios, ky, got, custom   │           │  PlatformHttp Interface          │
