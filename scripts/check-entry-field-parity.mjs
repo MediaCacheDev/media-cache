@@ -4,6 +4,15 @@
  *   node scripts/check-entry-field-parity.mjs
  *   node scripts/check-entry-field-parity.mjs --list   # print the matrix
  *
+ * Covers the entry, its `requestDefaults` envelope, and `CacheMetrics`. The
+ * metrics type was added to the check after it lost the same argument twice:
+ * Capacitor's `CacheMetrics` had been missing `totalRetries` and
+ * `queuedDownloads` on the type and in all three of its implementations, and
+ * Dart's was missing exactly those two while both of its native halves were
+ * sending them and its Dart parse threw them away. Neither failed anything,
+ * for the reason below, and this check reading one type over and not the
+ * other is the whole of why they lasted.
+ *
  * Why this exists: the C ABI has populated `retry_config_json`, `tags_json`
  * and `version` on every entry for every platform since they were added, and
  * each of the six facades independently dropped a different subset on the way
@@ -52,6 +61,33 @@ const ENTRY_FIELDS = [
   "videoEvictionMode",
   "filename",
   "requestDefaults",
+];
+
+/**
+ * What `getMetrics()` reports, from `mc_metrics_t` / C++ `CacheMetrics`
+ * (native/libmediacache/include/mediacache/metrics_collector.h). Counters
+ * accumulate and reset; `activeDownloads`, `queuedDownloads` and
+ * `activeFailures` are gauges re-derived on every read.
+ */
+const METRICS_FIELDS = [
+  "totalRequests",
+  "cacheHits",
+  "cacheMisses",
+  "hitRate",
+  "totalBytesDownloaded",
+  "totalBytesServedFromCache",
+  "bandwidthSaved",
+  "bandwidthSavedPercent",
+  "avgCacheLatencyMs",
+  "avgNetworkLatencyMs",
+  "totalErrors",
+  "totalRetries",
+  "failedDownloads",
+  "activeDownloads",
+  "queuedDownloads",
+  "completedDownloads",
+  "suppressedRequests",
+  "activeFailures",
 ];
 
 /** The persisted request-defaults envelope, nested under `requestDefaults`. */
@@ -126,6 +162,7 @@ const FACADES = [
     // envelope type is comparable here.
     entry: null,
     defaults: { declaration: "export interface RequestDefaults {", open: "{", close: "}" },
+    metrics: { declaration: "export interface CacheMetrics {", open: "{", close: "}" },
   },
   {
     name: "React Native",
@@ -133,6 +170,7 @@ const FACADES = [
     lang: "ts",
     entry: { declaration: "export interface CacheEntry {", open: "{", close: "}" },
     defaults: { declaration: "export interface RequestDefaults {", open: "{", close: "}" },
+    metrics: { declaration: "export interface CacheMetrics {", open: "{", close: "}" },
   },
   {
     name: "Capacitor",
@@ -140,6 +178,7 @@ const FACADES = [
     lang: "ts",
     entry: { declaration: "export interface CacheEntry {", open: "{", close: "}" },
     defaults: { declaration: "export interface RequestDefaults {", open: "{", close: "}" },
+    metrics: { declaration: "export interface CacheMetrics {", open: "{", close: "}" },
   },
   {
     name: "Kotlin",
@@ -147,6 +186,7 @@ const FACADES = [
     lang: "kotlin",
     entry: { declaration: "data class CacheEntry(", open: "(", close: ")" },
     defaults: { declaration: "data class RequestDefaults(", open: "(", close: ")" },
+    metrics: { declaration: "data class CacheMetrics(", open: "(", close: ")" },
     absent: {
       // Kotlin's `retry` is `RetryConfig?`; the others differ in encoding but
       // all carry it.
@@ -162,6 +202,7 @@ const FACADES = [
       close: "}",
     },
     defaults: { declaration: "public struct RequestDefaults: Sendable {", open: "{", close: "}" },
+    metrics: { declaration: "public struct CacheMetrics: Sendable {", open: "{", close: "}" },
     absent: {
       retry:
         "carried as `retryConfigJson`, the raw C-ABI string, rather than a decoded type",
@@ -173,6 +214,7 @@ const FACADES = [
     lang: "dart",
     entry: { declaration: "class CacheEntry {", open: "{", close: "}" },
     defaults: { declaration: "class RequestDefaults {", open: "{", close: "}" },
+    metrics: { declaration: "class CacheMetrics {", open: "{", close: "}" },
   },
 ];
 
@@ -189,6 +231,7 @@ for (const facade of FACADES) {
   for (const [kind, expected, spec] of [
     ["entry", ENTRY_FIELDS, facade.entry],
     ["requestDefaults", DEFAULTS_FIELDS, facade.defaults],
+    ["metrics", METRICS_FIELDS, facade.metrics],
   ]) {
     if (!spec) continue;
     let found;
@@ -235,7 +278,7 @@ if (LIST) {
 }
 
 if (problems.length > 0) {
-  console.error("entry field parity: %d problem(s)\n", problems.length);
+  console.error("facade field parity: %d problem(s)\n", problems.length);
   for (const p of problems) console.error(`  • ${p}`);
   console.error(
     "\nSee docs/js-facade-entry-mapping.md for why this check exists.",
@@ -244,7 +287,7 @@ if (problems.length > 0) {
 }
 
 console.log(
-  `entry field parity: ok — ${ENTRY_FIELDS.length} entry + ` +
-    `${DEFAULTS_FIELDS.length} requestDefaults fields across ` +
-    `${FACADES.length} facades`,
+  `facade field parity: ok — ${ENTRY_FIELDS.length} entry + ` +
+    `${DEFAULTS_FIELDS.length} requestDefaults + ${METRICS_FIELDS.length} ` +
+    `metrics fields across ${FACADES.length} facades`,
 );

@@ -1187,6 +1187,15 @@ void main() {
         expect(r!.fromCache, isFalse, reason: 'first fetch should be network');
         expect(r.sizeBytes, greaterThan(0),
             reason: 'recovered body should be non-empty');
+        // The only place Dart can show `totalRetries` arriving at all: both
+        // native halves have always sent it, but `CacheMetrics` did not
+        // declare it, so the value was parsed away. Nothing else has touched
+        // this cache, so the counter can only have moved here. A dropped
+        // field reads 0 rather than null — the field defaults — which is
+        // exactly why this needs a retry to assert against.
+        final m = await mc.metrics();
+        expect(m.totalRetries, greaterThan(0),
+            reason: 'two retries happened; the counter must report them');
       } finally {
         await mc.dispose();
       }

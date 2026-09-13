@@ -448,8 +448,10 @@ void main() {
         'avgCacheLatencyMs': 2.5,
         'avgNetworkLatencyMs': 150.0,
         'totalErrors': 3,
+        'totalRetries': 7,
         'failedDownloads': 1,
         'activeDownloads': 0,
+        'queuedDownloads': 2,
         'completedDownloads': 99,
       });
       final m = await cache.metrics();
@@ -457,6 +459,11 @@ void main() {
       expect(m.cacheHits, 80);
       expect(m.hitRate, 0.8);
       expect(m.bandwidthSavedPercent, 75.0);
+      // Both native halves send these two; this type declared neither, so
+      // they were decoded and discarded. Non-zero on purpose — the fields
+      // default to 0, so a payload of zeros would pass without the parse.
+      expect(m.totalRetries, 7);
+      expect(m.queuedDownloads, 2);
     });
 
     test('resetMetrics calls native', () async {

@@ -1652,8 +1652,16 @@ class CacheMetrics {
   final double avgCacheLatencyMs;
   final double avgNetworkLatencyMs;
   final int totalErrors;
+
+  /// Retry attempts spent across every download — a running total, so it
+  /// counts attempts and not the requests that needed them.
+  final int totalRetries;
   final int failedDownloads;
   final int activeDownloads;
+
+  /// Downloads admitted but not yet started: queue depth now, not a total.
+  /// Also on [CacheStats], which is where this was only ever readable before.
+  final int queuedDownloads;
   final int completedDownloads;
 
   /// Requests the negative cache answered from a remembered failure — the
@@ -1678,6 +1686,12 @@ class CacheMetrics {
     required this.failedDownloads,
     required this.activeDownloads,
     required this.completedDownloads,
+    // Defaulted rather than required, like the two negative-cache counters
+    // below: both native paths have always sent them — this type was simply
+    // dropping them on the way through — so adding them need not break
+    // anyone constructing a `CacheMetrics` of their own.
+    this.totalRetries = 0,
+    this.queuedDownloads = 0,
     this.suppressedRequests = 0,
     this.activeFailures = 0,
   });

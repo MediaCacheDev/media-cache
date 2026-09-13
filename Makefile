@@ -17,7 +17,7 @@
 # React Native packaging:
 #   make gen-rn-shared             # copy what both RN packages need
 #   make check-rn-shared           # fail if a generated copy drifted
-#   make check-entry-parity        # fail if a facade drops an entry field
+#   make check-entry-parity        # fail if a facade drops an entry/metrics field
 #   make verify-rn-standalone      # typecheck the binding from an app without media-cache
 #   make check-entry-graphs        # assert media-cache/react-native/hooks stays engine-free
 #   make gen-rn-oldarch-spec       # regenerate the old-arch Android base class
