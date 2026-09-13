@@ -143,7 +143,9 @@ describe("a remembered failure suppresses the next request", () => {
     await expectRejection(cache.get(URL_A));
     await expectRejection(cache.get(URL_A));
 
-    const [remembered, suppressed] = events as [
+    // Read as bags rather than as `CacheEvent`s, because half the assertion is
+    // that the old names are *gone* — which a typed read cannot express.
+    const [remembered, suppressed] = events as unknown as [
       Record<string, unknown>,
       Record<string, unknown>,
     ];

@@ -573,6 +573,17 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.afterSecond, 1, "second get should be suppressed, not refetched");
   });
 
+  it("negativeCache: the events carry status, count and retry time", async () => {
+    // The one op here that reads the event rather than the request counter.
+    // It goes through `createReactNativeCache`, whose event seam used to keep
+    // four fields and drop the rest, so the payload the plugin sends arrived
+    // as a bare "something was suppressed".
+    const r = await tapAndWaitForResult("negative-cache-event-payload", 20000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.suppressed?.httpStatus, 404, "the status the origin gave");
+    assert.strictEqual(r.data?.suppressed?.consecutiveFailures, 1, "one failure so far");
+  });
+
   it("negativeCache: consult:false records without suppressing", async () => {
     const r = await tapAndWaitForResult("negative-cache-consult-false", 20000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);

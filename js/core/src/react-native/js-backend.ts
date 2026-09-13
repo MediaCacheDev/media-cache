@@ -90,6 +90,15 @@ function toBackendEvent(
     ((evAny.error as { message?: unknown })?.message as string | undefined) ??
     (typeof evAny.reason === "string" ? evAny.reason : undefined);
 
+  // Negative-cache payload, present only on the three negative-cache events —
+  // no other core event declares these names, so no type gate is needed.
+  // Narrowing this event to bytes-and-percent is why they never reached a
+  // `createReactNativeCache` subscriber while the type declared them, and
+  // suppression is invisible by construction: an event without its status and
+  // retry time says only that *something* was withheld.
+  const num = (k: string) =>
+    typeof evAny[k] === "number" ? (evAny[k] as number) : undefined;
+
   return {
     type,
     key: e.key,
@@ -97,6 +106,9 @@ function toBackendEvent(
     totalBytes,
     percent,
     error: errorMsg,
+    httpStatus: num("httpStatus"),
+    consecutiveFailures: num("consecutiveFailures"),
+    suppressUntil: num("suppressUntil"),
   };
 }
 

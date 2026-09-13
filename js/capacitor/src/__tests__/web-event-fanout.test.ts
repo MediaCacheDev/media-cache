@@ -111,3 +111,80 @@ describe("MediaCacheWeb — event fan-out", () => {
     expect(broadcasts.filter((e) => e.type === "downloadCompleted")).toHaveLength(1);
   });
 });
+
+/**
+ * What the broadcast carries, not how many there are.
+ *
+ * The web shim used to hand-copy five fields onto the channel, so the
+ * negative-cache payload the iOS and Android plugins send — and that
+ * `CacheEvent` declares on all three — never existed on web.
+ */
+describe("MediaCacheWeb — event payload", () => {
+  const URL_MISSING = "https://cdn.test/missing.bin";
+  let plugin: MediaCacheWeb;
+  let cacheId: string;
+  let payloads: Record<string, any>[];
+
+  beforeEach(async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        String(url).includes("missing")
+          ? new Response("nope", { status: 404 })
+          : new Response(BODY, { status: 200 }),
+      ),
+    );
+
+    plugin = new MediaCacheWeb();
+    payloads = [];
+    vi.spyOn(plugin, "notifyListeners").mockImplementation(
+      (name: string, data: any) => {
+        if (name === "MediaCacheEvent") payloads.push(data);
+      },
+    );
+
+    ({ cacheId } = await plugin.create({
+      config: {
+        name: "payload-cache",
+        maxSizeBytes: 50_000,
+        web: { storage: new MemoryStorageAdapter() },
+        negativeCache: { enabled: true },
+      },
+    }));
+  });
+
+  afterEach(async () => {
+    await plugin.destroy({ cacheId }).catch(() => {});
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("broadcasts the negative-cache fields on the failure events", async () => {
+    await plugin.on({ cacheId, eventType: "failureRemembered" as any });
+    await plugin.on({ cacheId, eventType: "fetchSuppressed" as any });
+
+    await plugin.get({ cacheId, url: URL_MISSING }).catch(() => {});
+    await plugin.get({ cacheId, url: URL_MISSING }).catch(() => {});
+
+    const remembered = payloads.find((p) => p.type === "failureRemembered");
+    const suppressed = payloads.find((p) => p.type === "fetchSuppressed");
+    for (const p of [remembered, suppressed]) {
+      expect(p).toMatchObject({ httpStatus: 404, consecutiveFailures: 1 });
+      expect(p!.suppressUntil).toBeGreaterThan(Date.now());
+    }
+  });
+
+  it("omits them elsewhere rather than sending zeros", async () => {
+    // A padded `httpStatus` reads as HTTP 0 and a padded `suppressUntil` as
+    // the epoch, so the plugins send nothing when there is nothing to say.
+    await plugin.on({ cacheId, eventType: "downloadCompleted" as any });
+
+    await plugin.get({ cacheId, url: URL_A });
+
+    const completed = payloads.find((p) => p.type === "downloadCompleted");
+    expect(completed).toBeDefined();
+    expect("httpStatus" in completed!).toBe(false);
+    expect("consecutiveFailures" in completed!).toBe(false);
+    expect("suppressUntil" in completed!).toBe(false);
+  });
+});

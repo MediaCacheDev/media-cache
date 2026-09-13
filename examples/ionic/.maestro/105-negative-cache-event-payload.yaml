@@ -1,0 +1,17 @@
+# Dispatches op 'negative-cache-event-payload' via deep link (mctest://run/<id>).
+# The only negative-cache flow that reads the event rather than the origin's
+# request counter: `failureRemembered` and `fetchSuppressed` must arrive with
+# the status, the failure count and the retry time the plugin sends, which the
+# web plugin declared and never populated.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/negative-cache-event-payload"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

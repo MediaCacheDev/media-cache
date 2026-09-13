@@ -60,6 +60,12 @@ function nativeEventToBackend(
   // carries `bytesReceived` on progress events, falling back to the native
   // `sizeBytes`; `totalBytes` is forwarded so a dual-core subscriber sees the
   // same payload whether the event came from the C++ core or the JS core.
+  //
+  // "Identically" was aspirational until the negative-cache payload went
+  // through: this seam dropped `reason` and the three failure fields the
+  // plugins had been sending all along, so a `createReactNativeCache`
+  // subscriber saw less on native than the same code saw on web — and less
+  // than `MediaCache.on()` right beside it.
   return {
     type,
     key: e.key,
@@ -68,6 +74,10 @@ function nativeEventToBackend(
       : e.sizeBytes,
     totalBytes: e.totalBytes != null && e.totalBytes > 0 ? e.totalBytes : undefined,
     percent: e.percent,
+    error: e.reason,
+    httpStatus: e.httpStatus,
+    consecutiveFailures: e.consecutiveFailures,
+    suppressUntil: e.suppressUntil,
   };
 }
 

@@ -462,6 +462,7 @@ const PORTABLE_OPS: ReadonlyArray<{
     ids: [
       'negative-cache-off-by-default',
       'negative-cache-suppresses-404',
+      'negative-cache-event-payload',
       'negative-cache-consult-false',
       'negative-cache-clear-failure',
       'negative-cache-401-never-remembered',

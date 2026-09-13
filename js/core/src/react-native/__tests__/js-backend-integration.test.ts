@@ -169,6 +169,49 @@ describe("JsBackend — real integration", () => {
       await backend.get(URL_A);
       expect(events.length).toBe(0);
     });
+
+    it("carries the negative-cache payload across the seam", async () => {
+      // This seam used to narrow every event to six fields, so a suppression
+      // arrived saying only that *something* was withheld — no status, no
+      // retry time — while `MediaCache.on()` beside it carried all three.
+      const notFound = vi.fn(async () => new Response("nope", { status: 404 }));
+      const b = new JsBackend({
+        storage: new MemoryStorageAdapter(),
+        request: notFound,
+        negativeCache: { enabled: true },
+      });
+      const events: BackendCacheEvent[] = [];
+      b.on("failureRemembered", (e) => events.push(e));
+      b.on("fetchSuppressed", (e) => events.push(e));
+
+      await expect(b.get(URL_A)).rejects.toThrow();
+      await expect(b.get(URL_A)).rejects.toThrow();
+
+      const [remembered, suppressed] = events;
+      expect(remembered).toMatchObject({
+        type: "failureRemembered",
+        key: URL_A,
+        httpStatus: 404,
+        consecutiveFailures: 1,
+      });
+      expect(remembered.suppressUntil).toBeGreaterThan(Date.now());
+      expect(suppressed).toMatchObject({
+        type: "fetchSuppressed",
+        httpStatus: 404,
+        consecutiveFailures: 1,
+      });
+      expect(suppressed.suppressUntil).toBeGreaterThan(Date.now());
+      b.destroy();
+    });
+
+    it("leaves the negative-cache fields undefined on every other event", async () => {
+      const events: BackendCacheEvent[] = [];
+      backend.on("downloadCompleted", (e) => events.push(e));
+      await backend.get(URL_A);
+      expect(events[0].httpStatus).toBeUndefined();
+      expect(events[0].consecutiveFailures).toBeUndefined();
+      expect(events[0].suppressUntil).toBeUndefined();
+    });
   });
 
   // ── list / getEntry ────────────────────────────────────────

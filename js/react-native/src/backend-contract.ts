@@ -232,6 +232,22 @@ export interface BackendCacheEvent {
   totalBytes?: number | null;
   percent?: number;
   error?: string;
+  /**
+   * Negative-cache payload, on `fetchSuppressed` / `failureRemembered` /
+   * `failureCleared` only; `undefined` on every other type and on every event
+   * while negative caching is off. `httpStatus` is `undefined` for a transport
+   * failure — nothing answered, so there is no status — and `suppressUntil` is
+   * `undefined` while a failure is still only counting towards its status's
+   * `after` threshold, so nothing is being suppressed yet.
+   *
+   * Both cores carry these, which is the bar for being on this contract.
+   * `suppressedHits` is deliberately absent: the JS core puts it on
+   * `failureCleared` and the native event struct has no slot for it, so a
+   * subscriber could not rely on it. Read it off the record before clearing.
+   */
+  httpStatus?: number;
+  consecutiveFailures?: number;
+  suppressUntil?: number;
 }
 
 /**

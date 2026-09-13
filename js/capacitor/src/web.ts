@@ -1028,7 +1028,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
         existing.refCount += 1;
       } else {
         const cancel = cache.on(options.eventType, (event: any) => {
-          this.notifyListeners('MediaCacheEvent', {
+          const payload: Record<string, unknown> = {
             cacheId: options.cacheId,
             type: options.eventType,
             key: event.key ?? '',
@@ -1040,7 +1040,23 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
             // event payloads (which now include the same fields).
             bytesReceived: event.bytesReceived ?? 0,
             totalBytes: event.totalBytes ?? 0,
-          });
+          };
+          // Negative-cache payload, carried the way the iOS and Android
+          // plugins carry it: each field present only when it has something to
+          // say, never padded to a default, since a padded `httpStatus` reads
+          // as HTTP 0 and a padded `suppressUntil` as the epoch. Without this
+          // the web plugin declared all four on `CacheEvent` and sent none.
+          if (event.reason != null) payload.reason = event.reason;
+          if (typeof event.httpStatus === 'number') {
+            payload.httpStatus = event.httpStatus;
+          }
+          if (typeof event.consecutiveFailures === 'number') {
+            payload.consecutiveFailures = event.consecutiveFailures;
+          }
+          if (typeof event.suppressUntil === 'number') {
+            payload.suppressUntil = event.suppressUntil;
+          }
+          this.notifyListeners('MediaCacheEvent', payload);
         });
         byType.set(options.eventType, { cancel, refCount: 1 });
       }

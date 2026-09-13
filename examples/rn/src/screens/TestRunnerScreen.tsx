@@ -6452,6 +6452,47 @@ export function TestRunnerScreen() {
       },
     },
     {
+      id: 'negative-cache-event-payload',
+      label: 'negativeCache: the events carry status, count and retry time',
+      fn: async () => {
+        // Through `createReactNativeCache`, which is where the payload used
+        // to die: the backend seam copied four fields and dropped the rest,
+        // so a subscriber was told something had been withheld and nothing
+        // about what or until when. On web the same seam narrowed it too.
+        const token = `negevt-${Date.now()}`;
+        const url = `${TEST_SERVER}/negative-cache/${token}`;
+        await ctlReset();
+        const opts = { negativeCache: { enabled: true } };
+        const seen: Record<string, any>[] = [];
+        const push = (e: unknown) => seen.push(e as Record<string, any>);
+        const offRemembered = backend.on('failureRemembered', push);
+        const offSuppressed = backend.on('fetchSuppressed', push);
+        await sleep(50); // let the native registrations land
+        try {
+          await failingGet(url, opts);
+          await failingGet(url, opts);
+          await sleep(100); // events cross the bridge after the get settles
+          const remembered = seen.find((e) => e.type === 'failureRemembered');
+          const suppressed = seen.find((e) => e.type === 'fetchSuppressed');
+          const now = Date.now();
+          const ok =
+            !!remembered &&
+            !!suppressed &&
+            remembered.httpStatus === 404 &&
+            suppressed.httpStatus === 404 &&
+            remembered.consecutiveFailures === 1 &&
+            suppressed.consecutiveFailures === 1 &&
+            typeof suppressed.suppressUntil === 'number' &&
+            suppressed.suppressUntil > now;
+          return { ok, data: { remembered, suppressed } };
+        } finally {
+          offRemembered();
+          offSuppressed();
+          await backend.clearFailure(url);
+        }
+      },
+    },
+    {
       id: 'negative-cache-consult-false',
       label: 'negativeCache: consult:false records without suppressing',
       fn: async () => {

@@ -1993,6 +1993,21 @@ export interface MediaCacheEventPayload {
    * Same cross-core parity rationale as `bytesReceived`.
    */
   totalBytes?: number;
+  /**
+   * Why, on the negative-cache events (`fetchSuppressed`,
+   * `failureRemembered`, `failureCleared`) and on an eviction. Absent
+   * elsewhere. Same field as [CacheEvent.reason] — this is the raw bridge
+   * payload that `MediaCache.on(...)` hands to its callback.
+   */
+  reason?: string;
+  /**
+   * Negative-cache payload; see [CacheEvent.httpStatus]. Each field is sent
+   * only when it has a value, so a suppression that never got a response has
+   * no `httpStatus` rather than a zero.
+   */
+  httpStatus?: number;
+  consecutiveFailures?: number;
+  suppressUntil?: number;
 }
 
 export interface VideoPlaybackEvent {

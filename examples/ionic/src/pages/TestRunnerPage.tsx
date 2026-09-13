@@ -4465,6 +4465,67 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
+      id: 'negative-cache-event-payload',
+      label: 'negativeCache: the events carry status, count and retry time',
+      fn: async (): Promise<Result> => {
+        // The web plugin hand-copied five fields onto the event channel, so
+        // these three existed on `CacheEvent` and on both native plugins but
+        // never on web — a suppression a web listener could not explain.
+        const token = `negevt-${Date.now()}`;
+        const url = `${TEST_SERVER}/negative-cache/${token}`;
+        await ctlReset();
+        const { cacheId: nId } = await MediaCache.create({
+          config: {
+            name: `neg_evt_ionic_${Date.now()}`,
+            negativeCache: { enabled: true },
+          },
+        });
+        const seen: Record<string, any>[] = [];
+        const evtHandle = await (
+          MediaCache as unknown as {
+            addListener: (
+              name: string,
+              cb: (evt: Record<string, any>) => void,
+            ) => Promise<{ remove: () => Promise<void> }>;
+          }
+        ).addListener('MediaCacheEvent', (evt) => {
+          if (evt?.cacheId && evt.cacheId !== nId) return;
+          if (evt?.type === 'failureRemembered' || evt?.type === 'fetchSuppressed') {
+            seen.push(evt);
+          }
+        });
+        const remId = (
+          await MediaCache.on({ cacheId: nId, eventType: 'failureRemembered' })
+        ).listenerId;
+        const supId = (
+          await MediaCache.on({ cacheId: nId, eventType: 'fetchSuppressed' })
+        ).listenerId;
+        try {
+          await failingGet(nId, url);
+          await failingGet(nId, url);
+          await new Promise((r) => setTimeout(r, 150)); // let the bridge drain
+          const remembered = seen.find((e) => e.type === 'failureRemembered');
+          const suppressed = seen.find((e) => e.type === 'fetchSuppressed');
+          const now = Date.now();
+          const ok =
+            !!remembered &&
+            !!suppressed &&
+            remembered.httpStatus === 404 &&
+            suppressed.httpStatus === 404 &&
+            remembered.consecutiveFailures === 1 &&
+            suppressed.consecutiveFailures === 1 &&
+            typeof suppressed.suppressUntil === 'number' &&
+            suppressed.suppressUntil > now;
+          return { ok, data: { remembered, suppressed } };
+        } finally {
+          await MediaCache.removeCacheListener({ cacheId: nId, listenerId: remId });
+          await MediaCache.removeCacheListener({ cacheId: nId, listenerId: supId });
+          await evtHandle.remove();
+          await MediaCache.destroy({ cacheId: nId });
+        }
+      },
+    },
+    {
       id: 'negative-cache-consult-false',
       label: 'negativeCache: consult:false records without suppressing',
       fn: async (): Promise<Result> => {
