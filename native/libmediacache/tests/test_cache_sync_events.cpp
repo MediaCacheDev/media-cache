@@ -74,7 +74,6 @@ protected:
         entry.url = key;
         entry.totalSize = totalSize;
         entry.cachedBytes = cachedBytes;
-        entry.cachedPercent = totalSize > 0 ? (static_cast<double>(cachedBytes) / totalSize * 100.0) : 0;
         entry.createdAt = nowMs();
         entry.lastAccessedAt = nowMs();
         entry.complete = (totalSize > 0 && cachedBytes >= totalSize);

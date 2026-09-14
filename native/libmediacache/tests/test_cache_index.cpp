@@ -53,7 +53,6 @@ protected:
         e.url = "https://example.com/" + key;
         e.totalSize = 5000;
         e.cachedBytes = cachedBytes;
-        e.cachedPercent = static_cast<double>(cachedBytes) / 5000.0 * 100.0;
         e.createdAt = 1000000;
         e.lastAccessedAt = lastAccessed;
         e.expiresAt = expiresAt;
@@ -74,7 +73,6 @@ TEST_F(CacheIndexTest, PutAndGetRoundtrip) {
     EXPECT_EQ(got->url, "https://example.com/a");
     EXPECT_EQ(got->totalSize, 5000);
     EXPECT_EQ(got->cachedBytes, 1000);
-    EXPECT_DOUBLE_EQ(got->cachedPercent, 20.0);
     EXPECT_EQ(got->createdAt, 1000000);
     EXPECT_FALSE(got->complete);
 }
@@ -280,7 +278,6 @@ TEST_F(CacheIndexTest, PersistAndLoadRoundtrip) {
         EXPECT_EQ(a->url, "https://example.com/a");
         EXPECT_EQ(a->totalSize, 5000);
         EXPECT_EQ(a->cachedBytes, 1000);
-        EXPECT_DOUBLE_EQ(a->cachedPercent, 20.0);
         EXPECT_EQ(a->createdAt, 1000000);
         EXPECT_EQ(a->lastAccessedAt, 100);
         EXPECT_EQ(a->expiresAt, 9999);

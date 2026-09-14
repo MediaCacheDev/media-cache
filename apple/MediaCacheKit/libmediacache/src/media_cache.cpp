@@ -551,9 +551,6 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
                 const int64_t rEnd = std::min(r.toBytes, chunkEnd);
                 if (rEnd > rStart) chunkCached += (rEnd - rStart);
             }
-            const double cachedPercent = (chunkEnd > chunkStart)
-                ? static_cast<double>(chunkCached) / (chunkEnd - chunkStart) * 100.0
-                : 0.0;
             const bool complete = chunkCached >= (chunkEnd - chunkStart);
 
             // Mutate in place under the index lock. Writing back a whole row
@@ -561,7 +558,6 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
             // range write (or a touch/pin) had set in between.
             const bool updated = index_->update(chunkKey, [&](CacheEntry& ce) {
                 ce.cachedBytes = chunkCached;
-                ce.cachedPercent = cachedPercent;
                 ce.complete = complete;
                 // Total size is often unknown until the first response lands,
                 // so an early row may have been sized against an open toBytes.
@@ -583,7 +579,6 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
             ce.expiresAt = entry->expiresAt;
             ce.tags = entry->tags;
             ce.cachedBytes = chunkCached;
-            ce.cachedPercent = cachedPercent;
             ce.complete = complete;
             index_->put(ce);
         }
@@ -720,7 +715,6 @@ void MediaCache::finaliseStoredEntry(const std::string& key,
     entry.url = urlOrEmpty;
     entry.totalSize = storedBytes;
     entry.cachedBytes = storedBytes;
-    entry.cachedPercent = 100.0;
     entry.lastAccessedAt = now;
     entry.complete = true;
     if (!resolvedFilename.empty()) entry.filename = resolvedFilename;
@@ -1178,9 +1172,6 @@ std::optional<CacheEntry> MediaCache::getMetadata(const std::string& key) const 
     // only tracks whole-file downloads. Read the truth off the range map.
     if (!entry->evictionGranularity.empty()) {
         entry->cachedBytes = store_->getCachedBytes(key);
-        entry->cachedPercent = (entry->totalSize > 0)
-            ? static_cast<double>(entry->cachedBytes) / entry->totalSize * 100.0
-            : 0.0;
         entry->complete =
             (entry->totalSize > 0 && entry->cachedBytes >= entry->totalSize);
     }

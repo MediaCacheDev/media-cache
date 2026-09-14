@@ -70,7 +70,6 @@ protected:
         entry.url = key;
         entry.totalSize = static_cast<int64_t>(data.size());
         entry.cachedBytes = static_cast<int64_t>(data.size());
-        entry.cachedPercent = 100.0;
         entry.createdAt = nowMs();
         entry.lastAccessedAt = nowMs();
         entry.expiresAt = expiresAt;

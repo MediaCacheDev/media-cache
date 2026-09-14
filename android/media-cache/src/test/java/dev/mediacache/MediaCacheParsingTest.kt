@@ -126,7 +126,6 @@ class MediaCacheParsingTest {
             put("url", "https://cdn.example.com/video.mp4")
             put("totalSize", 5000000L)
             put("cachedBytes", 2500000L)
-            put("cachedPercent", 50.0)
             put("complete", false)
             put("createdAt", 1700000000000L)
             put("lastAccessedAt", 1700001000000L)
@@ -144,7 +143,7 @@ class MediaCacheParsingTest {
 
         assertEquals("https://cdn.example.com/video.mp4", entry.key)
         assertEquals(5000000L, entry.totalSize)
-        assertEquals(50.0, entry.cachedPercent, 0.01)
+        assertEquals(2500000L, entry.cachedBytes)
         assertFalse(entry.complete)
         assertEquals(listOf("video", "campaign"), entry.tags)
         assertTrue(entry.pinned)
@@ -424,7 +423,6 @@ class MediaCacheParsingTest {
             url = obj.optString("url", ""),
             totalSize = obj.optLong("totalSize", -1),
             cachedBytes = obj.optLong("cachedBytes", 0),
-            cachedPercent = obj.optDouble("cachedPercent", 0.0),
             complete = obj.optBoolean("complete", false),
             createdAt = obj.optLong("createdAt", 0),
             lastAccessedAt = obj.optLong("lastAccessedAt", 0),

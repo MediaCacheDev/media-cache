@@ -221,7 +221,7 @@ std::string recordJson(const std::string& key, int64_t cachedBytes) {
     nlohmann::json j = {
         {"key", e.key},           {"url", e.url},
         {"totalSize", e.totalSize}, {"cachedBytes", e.cachedBytes},
-        {"cachedPercent", 0.0},   {"createdAt", e.createdAt},
+        {"createdAt", e.createdAt},
         {"lastAccessedAt", e.lastAccessedAt}, {"expiresAt", 0},
         {"tags", nlohmann::json::array()}, {"complete", false},
     };

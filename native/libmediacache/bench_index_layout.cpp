@@ -19,7 +19,6 @@ CacheEntry makeEntry(int i) {
     e.url = e.key;
     e.totalSize = 12'345'678;
     e.cachedBytes = 12'345'678;
-    e.cachedPercent = 100.0;
     e.createdAt = 1'700'000'000'000 + i;
     e.lastAccessedAt = 1'700'000'900'000 + i;
     e.complete = true;

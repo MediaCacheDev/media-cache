@@ -42,7 +42,6 @@ protected:
         e.url = "https://example.com/" + key;
         e.totalSize = cachedBytes;
         e.cachedBytes = cachedBytes;
-        e.cachedPercent = 100.0;
         e.createdAt = createdAt;
         e.lastAccessedAt = lastAccessed;
         e.expiresAt = expiresAt;

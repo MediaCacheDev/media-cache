@@ -1635,9 +1635,6 @@ class CacheEntry {
     this.tags = const [],
     this.requestDefaults = const RequestDefaults(),
   });
-
-  double get cachedPercent =>
-      totalSize > 0 ? cachedBytes / totalSize * 100.0 : 0.0;
 }
 
 class CacheMetrics {

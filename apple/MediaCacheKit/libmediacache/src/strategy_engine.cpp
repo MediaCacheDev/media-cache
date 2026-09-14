@@ -1242,9 +1242,6 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     entry.stale = ttlResult.stale;
     entry.pinned = opts.pinned;
     entry.complete = (effectiveTotal > 0 && dr.bytesDownloaded >= effectiveTotal);
-    if (effectiveTotal > 0) {
-        entry.cachedPercent = static_cast<double>(dr.bytesDownloaded) / effectiveTotal * 100.0;
-    }
 
     auto etagIt = dr.responseHeaders.find("etag");
     if (etagIt != dr.responseHeaders.end()) entry.etag = etagIt->second;
@@ -1482,10 +1479,6 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
         entry.stale = ttlResult.stale;
         entry.pinned = opts.pinned;
         entry.complete = (entry.totalSize > 0 && entry.cachedBytes >= entry.totalSize);
-        if (entry.totalSize > 0) {
-            entry.cachedPercent =
-                static_cast<double>(entry.cachedBytes) / entry.totalSize * 100.0;
-        }
         auto etagIt = dr.responseHeaders.find("etag");
         if (etagIt != dr.responseHeaders.end()) entry.etag = etagIt->second;
         auto lmIt = dr.responseHeaders.find("last-modified");

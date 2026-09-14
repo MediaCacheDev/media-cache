@@ -228,10 +228,6 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
                 parent->chunks.erase(sc.chunkId);
                 parent->cachedBytes -= sc.length;
                 if (parent->cachedBytes < 0) parent->cachedBytes = 0;
-                if (parent->totalSize > 0) {
-                    parent->cachedPercent = static_cast<double>(parent->cachedBytes) /
-                                            parent->totalSize * 100.0;
-                }
                 count++;
                 evictedAny = true;
 
@@ -279,9 +275,6 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
                 if (parent.has_value()) {
                     parent->cachedBytes -= entry->cachedBytes;
                     if (parent->cachedBytes < 0) parent->cachedBytes = 0;
-                    if (parent->totalSize > 0) {
-                        parent->cachedPercent = static_cast<double>(parent->cachedBytes) / parent->totalSize * 100.0;
-                    }
                     index_.put(*parent);
                 }
                 index_.remove(key);

@@ -92,7 +92,6 @@ struct CacheEntry {
     std::string url;
     int64_t totalSize = -1;       // -1 if unknown
     int64_t cachedBytes = 0;
-    double cachedPercent = 0;
     int64_t createdAt = 0;        // unix timestamp ms
     int64_t lastAccessedAt = 0;
     int64_t expiresAt = 0;        // 0 = no expiry

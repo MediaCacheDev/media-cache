@@ -116,8 +116,6 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
             bool repaired = index_.update(entry.key, [&](CacheEntry& live) {
                 live.cachedBytes = diskBytes;
                 if (live.totalSize > 0) {
-                    live.cachedPercent =
-                        static_cast<double>(diskBytes) / live.totalSize * 100.0;
                     live.complete = (diskBytes >= live.totalSize);
                 }
             });

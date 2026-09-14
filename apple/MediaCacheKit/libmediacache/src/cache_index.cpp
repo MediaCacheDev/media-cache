@@ -174,7 +174,6 @@ nlohmann::json entryToJson(const CacheEntry& e, bool includeChunks = true) {
         {"url",            e.url},
         {"totalSize",      e.totalSize},
         {"cachedBytes",    e.cachedBytes},
-        {"cachedPercent",  e.cachedPercent},
         {"createdAt",      e.createdAt},
         {"lastAccessedAt", e.lastAccessedAt},
         {"expiresAt",      e.expiresAt},
@@ -242,7 +241,6 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     e.url            = j.at("url").get<std::string>();
     e.totalSize      = j.at("totalSize").get<int64_t>();
     e.cachedBytes    = j.at("cachedBytes").get<int64_t>();
-    e.cachedPercent  = j.at("cachedPercent").get<double>();
     e.createdAt      = j.at("createdAt").get<int64_t>();
     e.lastAccessedAt = j.at("lastAccessedAt").get<int64_t>();
     e.expiresAt      = j.at("expiresAt").get<int64_t>();
@@ -589,9 +587,6 @@ CacheEntry CacheIndex::aggregateParent(const std::string& parentKey) const {
             totalScore += c.score;
         }
         parent.cachedBytes = totalCached;
-        parent.cachedPercent = (parent.totalSize > 0)
-            ? static_cast<double>(totalCached) / parent.totalSize * 100.0
-            : 0.0;
         parent.lastAccessedAt = maxAccess;
         parent.accessCount = totalAccessCount;
         parent.score = totalScore;
@@ -610,9 +605,6 @@ CacheEntry CacheIndex::aggregateParent(const std::string& parentKey) const {
     }
 
     parent.cachedBytes = totalCached;
-    parent.cachedPercent = (parent.totalSize > 0)
-        ? static_cast<double>(totalCached) / parent.totalSize * 100.0
-        : 0.0;
     parent.lastAccessedAt = maxAccess;
     parent.accessCount = totalAccessCount;
     parent.score = totalScore;

@@ -497,7 +497,6 @@ Java_dev_mediacache_NativeBridge_listChunksJSON(
         obj["url"] = e.url;
         obj["totalSize"] = e.totalSize;
         obj["cachedBytes"] = e.cachedBytes;
-        obj["cachedPercent"] = e.cachedPercent;
         obj["createdAt"] = e.createdAt;
         obj["lastAccessedAt"] = e.lastAccessedAt;
         obj["expiresAt"] = e.expiresAt;
@@ -765,7 +764,6 @@ Java_dev_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
         obj["url"] = e.url;
         obj["totalSize"] = e.totalSize;
         obj["cachedBytes"] = e.cachedBytes;
-        obj["cachedPercent"] = e.cachedPercent;
         obj["createdAt"] = e.createdAt;
         obj["lastAccessedAt"] = e.lastAccessedAt;
         obj["expiresAt"] = e.expiresAt;
@@ -809,7 +807,6 @@ Java_dev_mediacache_NativeBridge_getEntryJSON(JNIEnv* env, jobject, jlong ptr, j
     obj["url"] = e.url;
     obj["totalSize"] = e.totalSize;
     obj["cachedBytes"] = e.cachedBytes;
-    obj["cachedPercent"] = e.cachedPercent;
     obj["createdAt"] = e.createdAt;
     obj["lastAccessedAt"] = e.lastAccessedAt;
     obj["expiresAt"] = e.expiresAt;

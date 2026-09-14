@@ -70,7 +70,6 @@ protected:
         entry.url = key;
         entry.totalSize = static_cast<int64_t>(data.size());
         entry.cachedBytes = static_cast<int64_t>(data.size());
-        entry.cachedPercent = 100.0;
         entry.createdAt = nowMs();
         entry.lastAccessedAt = nowMs();
         entry.complete = true;
@@ -247,7 +246,6 @@ TEST_F(StrategyLifecycleTest, SWR_StaleInWindow_ReturnsCachedWithBgRevalidation)
     entry.url = url;
     entry.totalSize = 3;
     entry.cachedBytes = 3;
-    entry.cachedPercent = 100.0;
     entry.createdAt = nowMs() - 120000;
     entry.lastAccessedAt = nowMs() - 120000;
     entry.expiresAt = nowMs() - 60000; // expired 60s ago
@@ -282,7 +280,6 @@ TEST_F(StrategyLifecycleTest, SWR_TooStale_BlockingFetch) {
     entry.url = url;
     entry.totalSize = 3;
     entry.cachedBytes = 3;
-    entry.cachedPercent = 100.0;
     entry.createdAt = nowMs() - 120000;
     entry.lastAccessedAt = nowMs() - 120000;
     entry.expiresAt = nowMs() - 60000; // expired 60s ago
@@ -311,7 +308,6 @@ TEST_F(StrategyLifecycleTest, SWR_NoSwrHeader_TreatsAsUnlimitedWindow) {
     entry.url = url;
     entry.totalSize = 3;
     entry.cachedBytes = 3;
-    entry.cachedPercent = 100.0;
     entry.createdAt = nowMs() - 120000;
     entry.lastAccessedAt = nowMs() - 120000;
     entry.expiresAt = nowMs() - 60000; // expired 60s ago
