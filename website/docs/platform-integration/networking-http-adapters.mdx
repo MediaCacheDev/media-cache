@@ -213,7 +213,7 @@ fetches that follow, including background revalidation and range requests.
 |---|---|
 | Apple (iOS / macOS) | `HTTPCookieStorage`, shared with the rest of the app |
 | Android | The WebView cookie store, shared with `WKWebView`'s counterpart, React Native's `fetch`, and anything else using it |
-| Web | The browser's jar, subject to `credentials`: `"include"` for cross-origin, `"same-origin"` otherwise |
+| Web | The browser's jar, subject to `credentials`: `"include"` for cross-origin, `"same-origin"` otherwise. Capacitor's `cookies: true` sets `"include"` for you; RN's web backend takes `credentials` directly. Note that `"include"` also requires the origin to answer with `Access-Control-Allow-Credentials: true` and a concrete `Access-Control-Allow-Origin` — a wildcard makes the browser reject the response, which is why neither binding turns it on by default on web |
 | C++ core (curl) | Not handled — desktop builds on the curl adapter send no cookies unless you pass the header |
 
 One exception to "anywhere in the app": Flutter. Cache requests use the platform
@@ -232,8 +232,10 @@ stray session cookie fragments the edge cache or ends up in its logs:
 const cache = await createMediaCache({ name: "public-assets", cookies: false });
 ```
 
-You can always send one explicitly instead, which works on every platform
-including curl, and wins over whatever the store holds for that request:
+You can always send one explicitly instead, which wins over whatever the store
+holds for that request — on every platform except the browser, where `Cookie`
+is a forbidden header name and `fetch` drops it silently, so a web build has to
+go through the store:
 
 ```typescript
 const media = await cache.get(url, {

@@ -2528,7 +2528,6 @@ const { cacheId } = await MediaCache.create({
 | `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
 | `defaultTTL` | `number \| null` | `null` | All | Default TTL in **seconds**, applied to every entry the cache writes (`get`, `put`, streaming parents). Absent (`null` / omitted) = honour server `Cache-Control` / `Expires` headers; `0` = expire immediately (revalidate on every read); `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. See [TTL & Cache Headers](#ttl--cache-headers). |
-| `cookies` | `boolean` | `true` | Native | Attach the app's cookie store to cache requests. See [Cookies and sessions](#cookies-and-sessions). |
 | `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | All | Minimum severity to emit. See [Logging & Error Handling](#logging--error-handling). |
 | `logger` | `Logger` | console sink | All | Where records go — one `log(level, event, context)` method |
@@ -2540,7 +2539,7 @@ const { cacheId } = await MediaCache.create({
 | `ageWeight` | `number` | `0` | All | Age influence on decay scoring |
 | `retry` | `RetryConfig` | see §Retry | All | Two-lane retry policy (`transport` + `http` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](#retry--network-reconnect). |
 | `negativeCache` | `NegativeCacheConfig` | off | All | Remember failures and stop re-requesting a broken asset. Off until `enabled: true`; every other field has a recommended default that varies by status. See [Negative Caching](#negative-caching). |
-| `cookies` | `boolean` | `true` | iOS / Android | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. See [Cookies and sessions](#cookies-and-sessions). |
+| `cookies` | `boolean` | `true` native, unset web | All | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. On web the browser owns the store, so this becomes the request's credentials mode and only an explicit value applies: `true` → `'include'`, `false` → `'omit'`, unset → whatever `fetch` does, which carries same-origin cookies and no cross-origin ones. See [Cookies and sessions](#cookies-and-sessions). |
 | `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
 | `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
 | `web.evictionPolicy` | `string \| WebEvictionPolicy` | — | Web | Object-style eviction (web only) |
@@ -6670,7 +6669,7 @@ fetches that follow, including background revalidation and range requests.
 |---|---|
 | Apple (iOS / macOS) | `HTTPCookieStorage`, shared with the rest of the app |
 | Android | The WebView cookie store, shared with `WKWebView`'s counterpart, React Native's `fetch`, and anything else using it |
-| Web | The browser's jar, subject to `credentials`: `"include"` for cross-origin, `"same-origin"` otherwise |
+| Web | The browser's jar, subject to `credentials`: `"include"` for cross-origin, `"same-origin"` otherwise. Capacitor's `cookies: true` sets `"include"` for you; RN's web backend takes `credentials` directly. Note that `"include"` also requires the origin to answer with `Access-Control-Allow-Credentials: true` and a concrete `Access-Control-Allow-Origin` — a wildcard makes the browser reject the response, which is why neither binding turns it on by default on web |
 | C++ core (curl) | Not handled — desktop builds on the curl adapter send no cookies unless you pass the header |
 
 One exception to "anywhere in the app": Flutter. Cache requests use the platform
@@ -6689,8 +6688,10 @@ stray session cookie fragments the edge cache or ends up in its logs:
 const cache = await createMediaCache({ name: "public-assets", cookies: false });
 ```
 
-You can always send one explicitly instead, which works on every platform
-including curl, and wins over whatever the store holds for that request:
+You can always send one explicitly instead, which wins over whatever the store
+holds for that request — on every platform except the browser, where `Cookie`
+is a forbidden header name and `fetch` drops it silently, so a web build has to
+go through the store:
 
 ```typescript
 const media = await cache.get(url, {

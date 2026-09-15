@@ -94,16 +94,29 @@ async function createTestCache(config: {
   maxConcurrentDownloads?: number;
   defaultStrategy?: CacheStrategy;
   includeQueryString?: boolean;
+  cookies?: boolean;
 }): Promise<TestCache> {
+  const { cookies, ...common } = config;
   const native = () =>
-    createNativeBackend({ location: 'cache', ...config });
+    createNativeBackend({ location: 'cache', ...common, cookies });
   return createReactNativeCache({
     backends: {
       ios: native,
       android: native,
       web: () =>
         createJSBackend({
-          ...config,
+          ...common,
+          // The one setting whose name differs by backend, translated here
+          // because the app is what builds each one. Native says "attach the
+          // app's cookie store"; on web the browser owns the store and all a
+          // request can say is whether it may carry it. Only an explicit
+          // `true` becomes `include`: a credentialed request is rejected
+          // outright by the browser when the origin answers
+          // `Access-Control-Allow-Origin: *`, so mapping the native default
+          // would break wildcard-CORS origins. Unset leaves fetch's default,
+          // which still carries same-origin cookies.
+          credentials:
+            cookies === true ? 'include' : cookies === false ? 'omit' : undefined,
           storage: new MemoryStorageAdapter(),
         }),
     },
@@ -2358,9 +2371,8 @@ export function TestRunnerScreen() {
     // either of those ever stops being true, these are the tests that notice.
     {
       id: 'cookie-session-shared',
-      label: 'Cookies: fetch login is presented on a native get',
+      label: 'Cookies: fetch login is presented on a cache get',
       fn: async () => {
-        await backend.clear();
         await fetch(`${TEST_SERVER}/auth/reset`, { method: 'POST' });
         const login = await fetch(`${TEST_SERVER}/auth/login`, {
           method: 'POST',
@@ -2375,18 +2387,30 @@ export function TestRunnerScreen() {
         // CookieManager is what the cache reads.
         const settled = await waitForSession(session);
 
-        const r = await backend.get(`${TEST_SERVER}/auth/protected?t=${Date.now()}`);
-        return {
-          ok: !!r && !r.fromCache && r.sizeBytes === 8192,
-          data: {
-            fromCache: r?.fromCache,
-            sizeBytes: r?.sizeBytes,
-            session,
-            // Distinguishes "the app never had the cookie" from "the app had
-            // it and the native client did not" when this fails.
-            fetchSideSession: settled,
-          },
-        };
+        // Its own cache with `cookies` set explicitly, rather than the
+        // app-wide one: native defaults to on so nothing changes there, and on
+        // web it is the only way to say it — see `createTestCache`, which turns
+        // the flag into the request's credentials mode.
+        const mc = await createTestCache({
+          name: `cookies_on_${Date.now()}`,
+          cookies: true,
+        });
+        try {
+          const r = await mc.get(`${TEST_SERVER}/auth/protected?t=${Date.now()}`);
+          return {
+            ok: !!r && !r.fromCache && r.sizeBytes === 8192,
+            data: {
+              fromCache: r?.fromCache,
+              sizeBytes: r?.sizeBytes,
+              session,
+              // Distinguishes "the app never had the cookie" from "the app had
+              // it and the cache's client did not" when this fails.
+              fetchSideSession: settled,
+            },
+          };
+        } finally {
+          await mc.destroy();
+        }
       },
     },
     {
@@ -2405,7 +2429,9 @@ export function TestRunnerScreen() {
         if (settled !== session) {
           return { ok: false, error: 'the app never established a session to opt out of' };
         }
-        const mc = await MediaCache.create({
+        // Through the facade rather than `MediaCache.create`, so the opt-out is
+        // asserted on web too — where it means `credentials: 'omit'`.
+        const mc = await createTestCache({
           name: `cookies_off_${Date.now()}`,
           cookies: false,
         });
@@ -2428,6 +2454,10 @@ export function TestRunnerScreen() {
     {
       id: 'cookie-session-explicit-header',
       label: 'Cookies: an explicit Cookie header works with the store off',
+      // Native only, and not for want of a fix: `Cookie` is a forbidden header
+      // name, so a browser drops it from a fetch silently — the request goes
+      // out without it and the fixture answers 401. Hence the web exclusion
+      // beside the other two, which do run there now.
       fn: async () => {
         await fetch(`${TEST_SERVER}/auth/reset`, { method: 'POST' });
         const login = await fetch(`${TEST_SERVER}/auth/login`, { method: 'POST' });

@@ -30,12 +30,22 @@ function baseConfig(storage: MemoryStorageAdapter, extra?: Partial<CacheConfig>)
 
 /** Records every request so a test can assert what the server was asked for. */
 function recordingFetch() {
-  const calls: { url: string; range: string | null; method: string }[] = [];
+  const calls: {
+    url: string;
+    range: string | null;
+    method: string;
+    credentials: RequestCredentials | undefined;
+  }[] = [];
   const fn = vi.fn(async (input: string | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input.url;
     const headers = new Headers(init?.headers ?? (input as Request).headers);
     const range = headers.get("Range");
-    calls.push({ url, range, method: init?.method ?? "GET" });
+    calls.push({
+      url,
+      range,
+      method: init?.method ?? "GET",
+      credentials: init?.credentials,
+    });
     if (init?.method === "HEAD") {
       return new Response(null, {
         status: 200,
@@ -266,6 +276,49 @@ describe("web shim — config the engine takes but the shim dropped", () => {
       // assertion fails and the conversion above is what makes the new
       // behaviour correct instead of silently absent.
       expect(fetchSpy.calls.some((c) => c.range?.startsWith("bytes=0-"))).toBe(true);
+      await plugin.destroy({ cacheId });
+    });
+  });
+
+  /**
+   * `cookies` was the widest drop of the family: declared on `CacheConfig`,
+   * documented at length, honoured by both native plugins — and never read by
+   * the web shim. And `get()` has no per-request way to say it either
+   * (`credentials` lives on `PutOptions`), so a Capacitor web app had no way at
+   * all to make cache requests present the app's session.
+   */
+  describe("cookies", () => {
+    it("true → requests are credentialed, so the browser attaches the store", async () => {
+      const { cacheId } = await plugin.create({
+        config: baseConfig(storage, { cookies: true }),
+      });
+      await plugin.get({ cacheId, url: URL_PLAIN });
+
+      expect(fetchSpy.calls.length).toBeGreaterThan(0);
+      expect(fetchSpy.calls.every((c) => c.credentials === "include")).toBe(true);
+      await plugin.destroy({ cacheId });
+    });
+
+    it("false → omit, which is the whole point of turning it off", async () => {
+      const { cacheId } = await plugin.create({
+        config: baseConfig(storage, { cookies: false }),
+      });
+      await plugin.get({ cacheId, url: URL_PLAIN });
+
+      expect(fetchSpy.calls.every((c) => c.credentials === "omit")).toBe(true);
+      await plugin.destroy({ cacheId });
+    });
+
+    it("unset → fetch's own default, not the native default of on", async () => {
+      // The one case where web deliberately disagrees with native. A
+      // credentialed request is rejected outright by the browser when the
+      // origin answers `Access-Control-Allow-Origin: *`, so honouring the
+      // native default here would break every wildcard-CORS CDN. Unset still
+      // carries same-origin cookies, which needs no opt-in from anyone.
+      const { cacheId } = await plugin.create({ config: baseConfig(storage) });
+      await plugin.get({ cacheId, url: URL_PLAIN });
+
+      expect(fetchSpy.calls.every((c) => c.credentials === undefined)).toBe(true);
       await plugin.destroy({ cacheId });
     });
   });

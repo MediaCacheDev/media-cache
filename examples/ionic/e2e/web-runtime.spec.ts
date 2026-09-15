@@ -469,6 +469,20 @@ const PORTABLE_OPS: ReadonlyArray<{
       'negative-cache-per-request-override',
     ],
   },
+  {
+    // The app logs in through `CapacitorHttp` and then asks the cache for a
+    // gated URL — on web that is the browser's own jar rather than the
+    // WebView store copied into `HTTPCookieStorage`. Cross-origin by
+    // construction here (dev server and test server are different ports), so
+    // `cookie-session-shared` passes only while `cookies` reaches the request
+    // as a credentials mode — which the shim used to ignore entirely.
+    // `cookie-session-off` is the weaker half on web: cross-origin omits
+    // cookies with or without the opt-out, so what it adds here is that
+    // opting out is not an error. The mode itself is asserted on the wire in
+    // `web-config-and-range.test.ts`.
+    group: 'cookies / session',
+    ids: ['cookie-session-shared', 'cookie-session-off'],
+  },
 ];
 
 for (const { group, slow, ids } of PORTABLE_OPS) {
@@ -518,14 +532,13 @@ const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
   // instead — browsers have no on-disk path to rename or copy from.
   ['put-from-file-copy', 'no real-FS path on web; putFromPath throws'],
   ['put-from-file-move', 'no real-FS path on web; putFromPath throws'],
-  // Shared with RN web (docs/rn-web-e2e-findings.md §9): the browser will not
-  // carry the session cookie to the cross-origin test server, so the protected
-  // fixture answers 401 regardless of what the cache does.
-  ['cookie-session-shared', '401: cross-origin cookie propagation in a browser'],
-  ['cookie-session-off', 'depends on the session cookie-session-shared sets up'],
+  // `Cookie` is a forbidden header name: fetch drops it silently, so the
+  // request reaches the fixture without a session and gets a 401. The other
+  // two cookie ops run on web (see the group above) now that `cookies` reaches
+  // the request as a credentials mode.
   [
     'cookie-session-explicit-header',
-    '401: cross-origin cookie propagation in a browser',
+    'fetch forbids the Cookie header; a browser cannot send one',
   ],
 ];
 

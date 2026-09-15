@@ -1106,6 +1106,14 @@ export interface MediaCacheConfig {
    * Turn it off for a cache that must never send ambient credentials. A
    * `Cookie` header you pass yourself is honoured either way and takes
    * precedence over the store.
+   *
+   * Native only, because this is the native backend's config. The web backend
+   * says the same thing as the browser does — `credentials` on
+   * `createJSBackend({ … })` — where `true` here corresponds to `'include'`
+   * and `false` to `'omit'`. Worth setting both when you configure both
+   * backends: a cross-origin request carries no cookie without `'include'`,
+   * and `'include'` in turn needs the server to answer with
+   * `Access-Control-Allow-Credentials: true` and a concrete origin.
    */
   cookies?: boolean;
   /** Config-level signed URL resolver. Called when `get()` has no per-request resolver. Resolution runs in JS. */

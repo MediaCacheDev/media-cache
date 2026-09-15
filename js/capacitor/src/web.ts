@@ -376,6 +376,22 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       redactUrls: resolved.redactUrls,
       retry: resolved.retry,
       negativeCache: resolved.negativeCache,
+      // `cookies` is how a whole cache says "present the app's session", and
+      // both native plugins honour it; on web the browser owns the store, so
+      // the only thing left to decide is whether a request may carry it.
+      // Read raw rather than off `resolved`, because unset has to stay
+      // distinguishable from an explicit `true`: the native default is on, but
+      // a credentialed cross-origin request is *rejected* by the browser when
+      // the origin answers `Access-Control-Allow-Origin: *`, so mapping the
+      // default to `include` would break every wildcard-CORS CDN. Unset keeps
+      // fetch's own default, under which same-origin requests still carry
+      // cookies — which is the case that needs nothing from anyone.
+      credentials:
+        options.config.cookies === true
+          ? 'include'
+          : options.config.cookies === false
+            ? 'omit'
+            : undefined,
       evictionPolicy,
       decayPolicy,
       proactiveSweep: resolved.proactiveSweep

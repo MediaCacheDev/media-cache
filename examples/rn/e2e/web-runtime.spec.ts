@@ -450,6 +450,19 @@ const PORTABLE_OPS: ReadonlyArray<{
       'negative-cache-remember-false',
     ],
   },
+  {
+    // The app logs in with its own `fetch` and then asks the cache for a gated
+    // URL, which on web means the browser's own jar rather than
+    // CookieManager's. Cross-origin by construction here — the dev server and
+    // the test server are different ports — so `cookie-session-shared` passes
+    // only while the `cookies` flag reaches the request as a credentials mode.
+    // `cookie-session-off` is the weaker half on web: cross-origin omits
+    // cookies with or without the opt-out, so what it adds here is that
+    // opting out is not an error. The mode itself is asserted on the wire in
+    // the Capacitor shim's unit tests.
+    group: 'cookies / session',
+    ids: ['cookie-session-shared', 'cookie-session-off'],
+  },
 ];
 
 for (const { group, slow, ids } of PORTABLE_OPS) {
@@ -489,11 +502,13 @@ const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
     'multi-instance-isolation',
     'asserts on cacheInstanceId, a native bridge concept',
   ],
-  // The rest are open gaps, not platform limits. See
-  // docs/rn-web-e2e-findings.md for the diagnosis of each.
+  // `Cookie` is a forbidden header name: fetch drops it silently, so the
+  // request reaches the fixture without a session and gets a 401. The other
+  // two cookie ops run on web (see the group above) now that the `cookies`
+  // flag reaches the request as a credentials mode.
   [
-    'cookie-session-shared',
-    '401: cross-origin cookie propagation under a browser (§9)',
+    'cookie-session-explicit-header',
+    'fetch forbids the Cookie header; a browser cannot send one',
   ],
 ];
 

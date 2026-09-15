@@ -107,6 +107,27 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * or the budget runs out. Returns what the last read saw, so a test that fails
  * afterwards can say which half of the handoff broke.
  */
+/**
+ * Log in through the app's own HTTP client and return the session minted.
+ *
+ * `webFetchExtra` is inert on native — the plugin does the request in Kotlin or
+ * Swift and its cookie jar needs no persuading — and load-bearing on web: the
+ * test server is a different origin from the dev server, and a browser will
+ * neither store a `Set-Cookie` from another origin nor send one back to it
+ * unless the request is credentialed. The server already answers with the
+ * caller's origin and `Access-Control-Allow-Credentials: true`, which is the
+ * other half the browser demands.
+ */
+async function loginSession(): Promise<string> {
+  await CapacitorHttp.request({ url: `${TEST_SERVER}/auth/reset`, method: 'POST' });
+  const login = await CapacitorHttp.request({
+    url: `${TEST_SERVER}/auth/login`,
+    method: 'POST',
+    webFetchExtra: { credentials: 'include' },
+  });
+  return (login.data as { session?: string })?.session ?? '';
+}
+
 async function waitForSession(session: string, timeoutMs = 5000): Promise<string | null> {
   const deadline = Date.now() + timeoutMs;
   let seen: string | null = null;
@@ -115,6 +136,7 @@ async function waitForSession(session: string, timeoutMs = 5000): Promise<string
       const resp = await CapacitorHttp.request({
         url: `${TEST_SERVER}/auth/whoami`,
         method: 'GET',
+        webFetchExtra: { credentials: 'include' },
       });
       seen = (resp.data as { session?: string | null })?.session ?? null;
       if (seen === session) return seen;
@@ -1246,46 +1268,47 @@ const TestRunnerPage: React.FC = () => {
     // WKWebView store, and the cache reads exactly those.
     {
       id: 'cookie-session-shared',
-      label: 'cookies: a Capacitor login is presented on a native get',
+      label: 'cookies: a Capacitor login is presented on a cache get',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await CapacitorHttp.request({ url: `${TEST_SERVER}/auth/reset`, method: 'POST' });
-        const login = await CapacitorHttp.request({
-          url: `${TEST_SERVER}/auth/login`,
-          method: 'POST',
-        });
-        const session = (login.data as { session?: string })?.session;
+        const session = await loginSession();
 
         // On iOS the WKWebView store is copied into HTTPCookieStorage.shared by
         // an observer, which is asynchronous; reading the session back through
         // the app's client is the barrier that says the copy has happened.
-        const settled = await waitForSession(session ?? '');
+        const settled = await waitForSession(session);
 
-        const r = await MediaCache.get({
-          cacheId,
-          url: `${TEST_SERVER}/auth/protected?t=${Date.now()}`,
+        // Its own cache with `cookies` set explicitly, rather than the shared
+        // one: on native this is the default and changes nothing, and on web it
+        // is the only way to say it — the flag is what the shim turns into a
+        // credentialed request, and without it the browser sends no cookie to
+        // another origin no matter what the jar holds.
+        const { cacheId: onId } = await MediaCache.create({
+          config: { name: `cookies_on_ionic_${Date.now()}`, cookies: true },
         });
-        return {
-          ok: r !== null && !r.fromCache && r.sizeBytes === 8192,
-          data: {
-            fromCache: r?.fromCache,
-            sizeBytes: r?.sizeBytes,
-            session,
-            httpSideSession: settled,
-          },
-        };
+        try {
+          const r = await MediaCache.get({
+            cacheId: onId,
+            url: `${TEST_SERVER}/auth/protected?t=${Date.now()}`,
+          });
+          return {
+            ok: r !== null && !r.fromCache && r.sizeBytes === 8192,
+            data: {
+              fromCache: r?.fromCache,
+              sizeBytes: r?.sizeBytes,
+              session,
+              httpSideSession: settled,
+            },
+          };
+        } finally {
+          await MediaCache.destroy({ cacheId: onId });
+        }
       },
     },
     {
       id: 'cookie-session-off',
       label: 'cookies: a cache opted out of the store gets a 401',
       fn: async (): Promise<Result> => {
-        await CapacitorHttp.request({ url: `${TEST_SERVER}/auth/reset`, method: 'POST' });
-        const login = await CapacitorHttp.request({
-          url: `${TEST_SERVER}/auth/login`,
-          method: 'POST',
-        });
-        const session = (login.data as { session?: string })?.session ?? '';
+        const session = await loginSession();
         // A store that had not caught up yet would look like an opt-out that
         // worked, so establish the session for real before opting out of it.
         if ((await waitForSession(session)) !== session) {
@@ -1316,13 +1339,12 @@ const TestRunnerPage: React.FC = () => {
     {
       id: 'cookie-session-explicit-header',
       label: 'cookies: an explicit Cookie header works with the store off',
+      // Native only, and not for want of a fix: `Cookie` is a forbidden header
+      // name, so a browser drops it from a fetch silently — the request goes
+      // out without it and the fixture answers 401. Hence the web exclusion
+      // beside the other two, which do run there now.
       fn: async (): Promise<Result> => {
-        await CapacitorHttp.request({ url: `${TEST_SERVER}/auth/reset`, method: 'POST' });
-        const login = await CapacitorHttp.request({
-          url: `${TEST_SERVER}/auth/login`,
-          method: 'POST',
-        });
-        const session = (login.data as { session?: string })?.session;
+        const session = await loginSession();
         const { cacheId: offId } = await MediaCache.create({
           config: { name: `cookies_explicit_ionic_${Date.now()}`, cookies: false },
         });

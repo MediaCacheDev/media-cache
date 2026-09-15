@@ -560,6 +560,17 @@ export interface CacheConfigBase {
    * Turn it off for a cache that must never send ambient credentials. A
    * `Cookie` header you pass yourself is honoured either way and takes
    * precedence over the store.
+   *
+   * On web the browser owns the store, so this becomes the request's
+   * credentials mode — and the default is deliberately *not* the native one.
+   * Leaving it unset means "whatever fetch does", which carries cookies to
+   * your own origin and not to others; an explicit `true` means `include`,
+   * which carries them cross-origin too but requires the server to answer
+   * with `Access-Control-Allow-Credentials: true` and a specific origin (a
+   * wildcard `Access-Control-Allow-Origin` makes the browser reject the
+   * response outright, which is why on is not the default here). `false`
+   * means `omit`. A `Cookie` header of your own is not an option on web at
+   * all — fetch forbids the name and drops it silently.
    */
   cookies?: boolean;
 
