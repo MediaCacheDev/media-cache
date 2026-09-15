@@ -279,6 +279,20 @@ const cache = await createMediaCache({
    });
    ```
 
+3. **Cover the web build too, if you have one.** An RN app that runs on web has a second engine, and the JS engine cannot resolve a C++ factory name. Each backend takes its own half — the same plugin, said the way that engine understands it:
+
+   ```ts
+   const cache = await createReactNativeCache({
+     backends: {
+       ios: () => createNativeBackend({ name: "my-cache", plugins: [{ type: "my-plugin", key: 0x42 }] }),
+       android: () => createNativeBackend({ name: "my-cache", plugins: [{ type: "my-plugin", key: 0x42 }] }),
+       web: () => createJSBackend({ name: "my-cache", plugins: [myJsPlugin] }),
+     },
+   });
+   ```
+
+   The six hook names are identical in both engines ([JS Plugins](/advanced/cache-plugins) and the C++ `CachePlugin`), so a pair of implementations is genuinely one plugin. Nothing checks that they agree, though: configure one side only and that platform behaves differently — an encrypting plugin set on native alone stores plaintext in the browser.
+
 
 </PlatformSection>
 
@@ -313,7 +327,21 @@ Same `.cpp` + `CMakeLists.txt` + `DemoPlugins.podspec` pattern as RN — see `te
 - **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local Podfile pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` — there's a worked example at [`test-app-ionic/ios/App/App/MainViewController.swift`](https://github.com/MediaCacheDev/media-cache/tree/main/test-app-ionic/ios/App/App/MainViewController.swift).
 - **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` — see [`test-app-ionic/android/…/MainActivity.kt`](https://github.com/MediaCacheDev/media-cache/tree/main/test-app-ionic/android/app/src/main/java/dev/mediacache/demo/ionic/android/MainActivity.kt).
 
-The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end and are exercised by the e2e suites in every framework — they're the closest thing to copy-paste templates for writing your own.
+For the web build of the same app, pass the JS plugin objects under `web.plugins` — the field exists because there is no registry in a browser for a type name to resolve against, so this side takes the implementations themselves (just as `web.storage` takes an adapter and `web.evictionPolicy` takes a policy object):
+
+```ts
+await MediaCache.create({
+  config: {
+    name: "my-cache",
+    plugins: [{ type: "my-plugin", key: 0x42 }],   // C++ factory name, native only
+    web: { plugins: [myJsPlugin] },                 // JS instance, web only
+  },
+});
+```
+
+Neither field implies the other, and nothing checks that the two implementations agree: set only the first and your browser build runs without the plugin.
+
+The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end and are exercised by the e2e suites in every framework — they're the closest thing to copy-paste templates for writing your own. The Ionic and RN test apps also carry JS twins of the same four demo plugins, so the `plugins-*` ops assert the same behaviour in a browser as they do on a device.
 
 
 </PlatformSection>

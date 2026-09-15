@@ -320,6 +320,48 @@ export interface WebEvictionPolicy {
   getEvictionCandidates(entries: any[]): any[];
 }
 
+/**
+ * Cache plugin interface for web — matches `MediaCachePlugin` from the
+ * `media-cache` package, which in turn carries the same six hooks under the
+ * same names as the C++ `CachePlugin` a native build registers. So a plugin
+ * is one concept with two implementations, and [CacheConfig.plugins] and
+ * [WebPlatformConfig.plugins] are the two ways of naming it: a factory type
+ * name for the native registry, an object for the JS engine.
+ *
+ * Every hook is optional; implement the ones you need. `cacheKeyWillResolve`,
+ * `cacheWillRead` and `cacheWillWrite` chain — each plugin sees the previous
+ * one's output. `cacheWillEvict` returning `false` vetoes the eviction, and
+ * the first veto wins. `handlerDidError` returning a value recovers the
+ * failed `get()`; returning `null` lets the error propagate.
+ *
+ * ```ts
+ * const xor: WebCachePlugin = {
+ *   name: 'xor-encrypt',
+ *   cacheWillWrite: (_ctx, data) => xorBytes(data, 0x42),
+ *   cacheWillRead: (_ctx, data) => xorBytes(data, 0x42),
+ * };
+ * ```
+ *
+ * The two implementations of a plugin are paired by intent only — nothing
+ * checks that the C++ `xor-encrypt` and the JS one agree. Configure both, or
+ * accept that the platforms behave differently.
+ */
+export interface WebCachePlugin {
+  name: string;
+  requestWillStart?(context: any): Promise<void> | void;
+  cacheKeyWillResolve?(context: any, key: string): Promise<string> | string;
+  cacheWillRead?(
+    context: any,
+    data: ArrayBuffer,
+  ): Promise<ArrayBuffer> | ArrayBuffer;
+  cacheWillWrite?(
+    context: any,
+    data: ArrayBuffer,
+  ): Promise<ArrayBuffer> | ArrayBuffer;
+  cacheWillEvict?(context: any, key: string): Promise<boolean> | boolean;
+  handlerDidError?(context: any, error: Error): Promise<any> | any;
+}
+
 // ── Shared config fields ──────────────────────────────────────────────
 
 /**
@@ -590,8 +632,11 @@ export interface CacheConfigBase {
    * Object: `{ type: 'my-encrypt', key: 42, mode: 'xor' }` — forwards
    * scalar params to the factory.
    *
-   * On web this field is ignored (plugins are wired up via the JS
-   * `MediaCachePlugin` interface instead).
+   * Ignored on web, where there is no C++ registry for a name to resolve
+   * against: pass the plugin objects themselves as
+   * [WebPlatformConfig.plugins] (`web: { plugins: [...] }`). The hooks are
+   * the same six under the same names on both sides, so the two are
+   * implementations of one plugin rather than two different features.
    *
    * See README § "Cache Plugins" for how to register plugin factories
    * in your native code.
@@ -760,7 +805,8 @@ export interface ServiceWorkerConfig {
   waitForControl?: boolean;
 }
 
-export interface WebPlatformConfig extends Omit<Partial<CacheConfigBase>, 'evictionPolicy'> {
+export interface WebPlatformConfig
+  extends Omit<Partial<CacheConfigBase>, 'evictionPolicy' | 'plugins'> {
   /** Pluggable storage adapter. Falls back to IndexedDB if omitted. */
   storage?: WebStorageAdapter;
   /**
@@ -795,6 +841,33 @@ export interface WebPlatformConfig extends Omit<Partial<CacheConfigBase>, 'evict
    * (objects are not serializable over the bridge).
    */
   evictionPolicy?: EvictionPolicyType | WebEvictionPolicy;
+  /**
+   * Cache plugins for the JS engine — the web half of
+   * [CacheConfig.plugins].
+   *
+   * The native field takes factory type names, because a C++ plugin is
+   * registered in your app's native code and only its name can cross the
+   * bridge. There is no registry on web and nothing to cross, so this one
+   * takes the objects themselves, exactly as `createMediaCache` does. Same
+   * reasoning as `evictionPolicy` above, and the same split: strings on
+   * native, instances on web.
+   *
+   * Set both to get a plugin on every platform. Neither field implies the
+   * other, and nothing checks that the two implementations agree — a cache
+   * with `plugins: [{ type: 'xor-encrypt', key: 0x42 }]` and no
+   * `web.plugins` encrypts on device and stores plaintext in the browser.
+   *
+   * ```ts
+   * await MediaCache.create({
+   *   config: {
+   *     name: 'media',
+   *     plugins: [{ type: 'xor-encrypt', key: 0x42 }],  // C++ factory name
+   *     web: { plugins: [xorEncryptJs(0x42)] },          // JS instance
+   *   },
+   * });
+   * ```
+   */
+  plugins?: WebCachePlugin[];
 }
 
 /**

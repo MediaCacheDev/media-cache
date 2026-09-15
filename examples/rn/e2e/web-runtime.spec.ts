@@ -463,6 +463,21 @@ const PORTABLE_OPS: ReadonlyArray<{
     group: 'cookies / session',
     ids: ['cookie-session-shared', 'cookie-session-off'],
   },
+  {
+    // The same four ops Detox runs against the C++ demo plugins, here against
+    // their JS twins (`src/demoPluginsWeb.ts`) handed to `createJSBackend`.
+    // The assertions are shared rather than rewritten per platform: the six
+    // hooks have the same names and fire on the same cadence in both engines,
+    // so only the backend factory differs — names for the native registry,
+    // objects for the JS one.
+    group: 'plugins',
+    ids: [
+      'plugin-loaded',
+      'plugin-xor',
+      'plugin-key-prefix',
+      'plugin-evict-veto',
+    ],
+  },
 ];
 
 for (const { group, slow, ids } of PORTABLE_OPS) {
@@ -489,7 +504,10 @@ for (const { group, slow, ids } of PORTABLE_OPS) {
  * rename in the registry fails here instead of quietly shrinking web coverage.
  */
 const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
-  ['plugin-loaded', 'asserts on the DemoPluginCounters native module'],
+  // The plugin ops that used to sit here run on web now — see the group
+  // above. These two do not: an eviction policy and a storage/index adapter
+  // are both selected by type name against a C++ registry, and the demo
+  // implementations are C++ with no JS twin.
   ['policy-loaded', 'asserts on the DemoPluginCounters native module'],
   ['sqlite-loaded', 'asserts on the DemoPluginCounters native module'],
   ['put-from-file-copy', 'needs expo-file-system writes; no file:// on web'],

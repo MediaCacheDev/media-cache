@@ -21,6 +21,7 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { useCacheId } from '../App';
 import { testRegistry } from '../testRegistry';
 import { DemoPluginCounters } from '../demoPluginCounters';
+import { demoWebPlugins } from '../demoPluginsWeb';
 
 const TEST_SERVER =
   Capacitor.getPlatform() === 'android'
@@ -1882,6 +1883,12 @@ const TestRunnerPage: React.FC = () => {
     // from the web layer via nothing but a CacheConfig.plugins entry —
     // no bridge crossings of cache data. Symmetric with the XCTest /
     // Detox / integration_test matrices.
+    //
+    // They run in a browser too, against the JS twins in `demoPluginsWeb.ts`
+    // passed as `web.plugins`. The assertions are not rewritten per platform:
+    // the hooks have the same names and the same cadence in both engines, so
+    // the op body is identical and only the config names two implementations
+    // instead of one.
     {
       id: 'plugins-loaded',
       label: 'plugins: library loaded',
@@ -1901,6 +1908,18 @@ const TestRunnerPage: React.FC = () => {
               { type: 'key-prefix', prefix: 'probe/' },
               { type: 'evict-veto', protectedPrefix: 'pinned/' },
             ],
+            // The same four said the other way. Native resolves the names
+            // against the C++ registry; web has no registry, so it takes the
+            // objects. Neither field implies the other — this is what
+            // configuring a plugin on every platform looks like.
+            web: {
+              plugins: [
+                demoWebPlugins.xorEncrypt(0x42),
+                demoWebPlugins.hookCounter(),
+                demoWebPlugins.keyPrefix('probe/'),
+                demoWebPlugins.evictVeto('pinned/'),
+              ],
+            },
           },
         });
         try {
@@ -1922,6 +1941,12 @@ const TestRunnerPage: React.FC = () => {
               { type: 'xor-encrypt', key: 0x42 },
               'hook-counter',
             ],
+            web: {
+              plugins: [
+                demoWebPlugins.xorEncrypt(0x42),
+                demoWebPlugins.hookCounter(),
+              ],
+            },
           },
         });
         try {
@@ -1969,6 +1994,12 @@ const TestRunnerPage: React.FC = () => {
               { type: 'key-prefix', prefix: 'demo/' },
               'hook-counter',
             ],
+            web: {
+              plugins: [
+                demoWebPlugins.keyPrefix('demo/'),
+                demoWebPlugins.hookCounter(),
+              ],
+            },
           },
         });
         try {
@@ -2003,6 +2034,12 @@ const TestRunnerPage: React.FC = () => {
               { type: 'evict-veto', protectedPrefix: 'pinned/' },
               'hook-counter',
             ],
+            web: {
+              plugins: [
+                demoWebPlugins.evictVeto('pinned/'),
+                demoWebPlugins.hookCounter(),
+              ],
+            },
           },
         });
         try {

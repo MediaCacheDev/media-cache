@@ -34,4 +34,11 @@ export interface DemoPluginCountersPluginShape {
 
 export const DemoPluginCounters = registerPlugin<DemoPluginCountersPluginShape>(
   'DemoPluginCounters',
+  {
+    // On web there is no C++ library to count, so the counters come from the
+    // JS twins of the same four plugins — see `demoPluginsWeb.ts`. Registered
+    // here rather than branched at the call site so a `plugins-*` op reads
+    // identically on every platform.
+    web: () => import('./demoPluginsWeb').then((m) => m.demoPluginCountersWeb),
+  },
 );

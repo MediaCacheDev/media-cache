@@ -483,6 +483,21 @@ const PORTABLE_OPS: ReadonlyArray<{
     group: 'cookies / session',
     ids: ['cookie-session-shared', 'cookie-session-off'],
   },
+  {
+    // The same four ops the device suites run against the C++ demo plugins,
+    // here against their JS twins passed as `web.plugins`. Only the config
+    // differs: the hooks have the same names and fire on the same cadence in
+    // both engines, so the assertions are shared. Until `web.plugins` existed
+    // there was no way to give the web engine a plugin through the Capacitor
+    // facade at all, which is why these were excluded rather than failing.
+    group: 'plugins',
+    ids: [
+      'plugins-loaded',
+      'plugins-xor-roundtrip',
+      'plugins-key-prefix',
+      'plugins-evict-veto',
+    ],
+  },
 ];
 
 for (const { group, slow, ids } of PORTABLE_OPS) {
@@ -513,14 +528,10 @@ for (const { group, slow, ids } of PORTABLE_OPS) {
  * Every entry is a platform limit. There are no open defects in this list.
  */
 const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
-  // The C++ plugin registry has no web counterpart by design: `config.plugins`
-  // is documented as ignored on web, where JS plugins are passed to
-  // `createMediaCache` directly instead. These ops assert through the demo
-  // app's DemoPluginCounters native module, which only exists on iOS/Android.
-  ['plugins-loaded', 'asserts on the DemoPluginCounters native module'],
-  ['plugins-xor-roundtrip', 'asserts on the DemoPluginCounters native module'],
-  ['plugins-key-prefix', 'asserts on the DemoPluginCounters native module'],
-  ['plugins-evict-veto', 'asserts on the DemoPluginCounters native module'],
+  // The eviction-policy registry is still C++-only: a policy is selected by
+  // type name against a native factory, and the demo policies live in
+  // `demo_eviction_policies.cpp`. (The plugin ops that used to sit here run on
+  // web now — see the group above.)
   ['policy-loaded', 'asserts on the DemoPluginCounters native module'],
   ['policy-priority-prefix', 'asserts on the DemoPluginCounters native module'],
   ['policy-evict-none', 'asserts on the DemoPluginCounters native module'],

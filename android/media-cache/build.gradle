@@ -52,6 +52,22 @@ android {
         }
     }
 
+    buildTypes {
+        debug {
+            // Compiles the androidTest C++ plugin fixtures into the .so the
+            // instrumented suite loads, so a plugin named from Kotlin has a
+            // real C++ implementation to reach. Hook logic never crosses the
+            // bridge by design, which makes an in-process plugin the only way
+            // to test the Kotlin path at all. Debug-only: the published AAR is
+            // built from the `release` variant and never sees these sources.
+            externalNativeBuild {
+                cmake {
+                    arguments '-DMEDIACACHE_TEST_PLUGINS=ON'
+                }
+            }
+        }
+    }
+
     // Expose libmediacache_jni.so + the public `mediacache/*.h` headers to
     // downstream native consumers (e.g. user-authored C++ `CachePlugin`
     // subclasses compiled into their own app's libtester_plugins.so).

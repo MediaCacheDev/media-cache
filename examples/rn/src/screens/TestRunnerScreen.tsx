@@ -19,6 +19,11 @@ import {
 import { NativeModules } from 'react-native';
 import { testRegistry } from '../testRegistry';
 import {
+  demoPluginCountersWeb,
+  demoWebPlugins,
+  type JsPlugin,
+} from '../demoPluginsWeb';
+import {
   useCacheBackend,
   createReactNativeCache,
   createBackendCacheStore,
@@ -95,10 +100,18 @@ async function createTestCache(config: {
   defaultStrategy?: CacheStrategy;
   includeQueryString?: boolean;
   cookies?: boolean;
+  /**
+   * Cache plugins, said once per backend — the shape the two engines force.
+   * Native takes factory type names resolved against the C++ registry the app
+   * links in; web takes the plugin objects themselves. Nothing pairs them but
+   * intent: set both, or the platforms behave differently.
+   */
+  plugins?: Array<string | { type: string; [param: string]: number | string | boolean }>;
+  webPlugins?: JsPlugin[];
 }): Promise<TestCache> {
-  const { cookies, ...common } = config;
+  const { cookies, plugins, webPlugins, ...common } = config;
   const native = () =>
-    createNativeBackend({ location: 'cache', ...common, cookies });
+    createNativeBackend({ location: 'cache', ...common, cookies, plugins });
   return createReactNativeCache({
     backends: {
       ios: native,
@@ -117,6 +130,7 @@ async function createTestCache(config: {
           // which still carries same-origin cookies.
           credentials:
             cookies === true ? 'include' : cookies === false ? 'omit' : undefined,
+          plugins: webPlugins,
           storage: new MemoryStorageAdapter(),
         }),
     },
@@ -222,7 +236,13 @@ const nsKey = (name: string, key: string) => `${name}::${key}`;
 // Wraps the native module that fronts both `tester-plugins/demo_plugins.cpp`
 // and `tester-plugins/demo_eviction_policies.cpp`. Available on both
 // iOS (DemoPlugins podspec) and Android (DemoPluginCountersPackage).
-const DemoPluginCounters = (NativeModules as any).DemoPluginCounters as {
+//
+// On web there is no native module and no C++ library to count, so the demo
+// plugins' JS twins stand in with the same method shape — which is what lets
+// the four `plugin-*` ops run unchanged in a browser. The policy and SQLite
+// methods throw there rather than answering zero; those ops stay native-only.
+const DemoPluginCounters = ((NativeModules as any).DemoPluginCounters ??
+  (Platform.OS === 'web' ? demoPluginCountersWeb : undefined)) as {
   pluginsLoaded(): Promise<boolean>;
   getCounter(hookName: string): Promise<number>;
   reset(): Promise<boolean>;
@@ -3554,12 +3574,15 @@ export function TestRunnerScreen() {
           return { ok: false, error: 'DemoPluginCounters native module not found' };
         }
         await DemoPluginCounters.reset();
-        const mc = await MediaCache.create({
+        // Through `createTestCache` rather than `MediaCache.create`, so the op
+        // runs on web too: the low-level facade is native-only, and the
+        // backend factory is where each engine gets its own half of the
+        // plugin config. On iOS/Android this is the same C++ cache with the
+        // same two plugins as before.
+        const mc = await createTestCache({
           name: `plugin_xor_${Date.now()}`,
-          plugins: [
-            { type: 'xor-encrypt', key: 0x42 },
-            'hook-counter',
-          ],
+          plugins: [{ type: 'xor-encrypt', key: 0x42 }, 'hook-counter'],
+          webPlugins: [demoWebPlugins.xorEncrypt(0x42), demoWebPlugins.hookCounter()],
         });
         try {
           const url = `${TEST_SERVER}/image/a?plugin-xor=${Date.now()}`;
@@ -3594,9 +3617,10 @@ export function TestRunnerScreen() {
           return { ok: false, error: 'DemoPluginCounters native module not found' };
         }
         await DemoPluginCounters.reset();
-        const mc = await MediaCache.create({
+        const mc = await createTestCache({
           name: `plugin_prefix_${Date.now()}`,
           plugins: [{ type: 'key-prefix', prefix: 'demo/' }, 'hook-counter'],
+          webPlugins: [demoWebPlugins.keyPrefix('demo/'), demoWebPlugins.hookCounter()],
         });
         try {
           const url = `${TEST_SERVER}/image/a?plugin-prefix=${Date.now()}`;
@@ -3621,12 +3645,16 @@ export function TestRunnerScreen() {
         }
         await DemoPluginCounters.reset();
         // Cache sized so 3 × ~12KB assets fit but a 4th forces eviction.
-        const mc = await MediaCache.create({
+        const mc = await createTestCache({
           name: `plugin_veto_${Date.now()}`,
           maxSizeBytes: 40 * 1024,
           plugins: [
             { type: 'evict-veto', protectedPrefix: 'pinned/' },
             'hook-counter',
+          ],
+          webPlugins: [
+            demoWebPlugins.evictVeto('pinned/'),
+            demoWebPlugins.hookCounter(),
           ],
         });
         try {

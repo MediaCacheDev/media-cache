@@ -322,4 +322,126 @@ describe("web shim — config the engine takes but the shim dropped", () => {
       await plugin.destroy({ cacheId });
     });
   });
+
+  /**
+   * Plugins, which until now had no web half at all: the top-level `plugins`
+   * field carries factory names for the C++ registry, and the shim — having
+   * nothing to resolve them against — ignored it, with no other way to pass a
+   * plugin in. `web.plugins` takes the objects, the way `web.storage` takes an
+   * adapter and `web.evictionPolicy` takes a policy.
+   */
+  describe("web.plugins", () => {
+    /** The JS twin of the demo `hook-counter` plugin the device suites use. */
+    function counterPlugin() {
+      const counts: Record<string, number> = {};
+      const bump = (h: string) => {
+        counts[h] = (counts[h] ?? 0) + 1;
+      };
+      return {
+        counts,
+        plugin: {
+          name: "hook-counter",
+          requestWillStart: () => bump("requestWillStart"),
+          cacheKeyWillResolve: (_c: unknown, key: string) => {
+            bump("cacheKeyWillResolve");
+            return key;
+          },
+          cacheWillRead: (_c: unknown, data: ArrayBuffer) => {
+            bump("cacheWillRead");
+            return data;
+          },
+          cacheWillWrite: (_c: unknown, data: ArrayBuffer) => {
+            bump("cacheWillWrite");
+            return data;
+          },
+        },
+      };
+    }
+
+    it("runs the hooks, on the same cadence the C++ plugin runs them", async () => {
+      const { counts, plugin: counter } = counterPlugin();
+      const { cacheId } = await plugin.create({
+        config: baseConfig(storage, { web: { storage, plugins: [counter] } }),
+      });
+
+      await plugin.get({ cacheId, url: URL_PLAIN });
+      expect(counts.cacheWillWrite).toBe(1);
+      // Not on the miss — there were no cached bytes to hand back.
+      expect(counts.cacheWillRead ?? 0).toBe(0);
+
+      await plugin.get({ cacheId, url: URL_PLAIN });
+      expect(counts.cacheWillRead).toBe(1);
+      // Once per call either way, hit or miss.
+      expect(counts.requestWillStart).toBe(2);
+      await plugin.destroy({ cacheId });
+    });
+
+    it("transforms the bytes at rest, which is what an encrypting plugin is for", async () => {
+      const xor = (data: ArrayBuffer) => {
+        const out = new Uint8Array(data.byteLength);
+        const src = new Uint8Array(data);
+        for (let i = 0; i < src.length; i++) out[i] = src[i] ^ 0x42;
+        return out.buffer;
+      };
+      const { cacheId } = await plugin.create({
+        config: baseConfig(storage, {
+          web: {
+            storage,
+            plugins: [{ name: "xor-encrypt", cacheWillWrite: (_c, d) => xor(d), cacheWillRead: (_c, d) => xor(d) }],
+          },
+        }),
+      });
+
+      const media = await plugin.get({ cacheId, url: URL_PLAIN });
+
+      // `${cache name}::${key}` is how the adapter namespaces an entry's bytes.
+      const stored = new Uint8Array((await storage.read(`cfg-cache::${media!.key}`))!);
+      expect(stored.length).toBe(ASSET.length);
+      // Ciphertext at rest: every byte flipped by the key.
+      expect(Array.from(stored.slice(0, 8))).toEqual(
+        Array.from(ASSET.slice(0, 8)).map((b) => b ^ 0x42),
+      );
+      await plugin.destroy({ cacheId });
+    });
+
+    it("a key rewriter changes the key the shim reports back", async () => {
+      const { cacheId } = await plugin.create({
+        config: baseConfig(storage, {
+          web: {
+            storage,
+            plugins: [
+              {
+                name: "key-prefix",
+                cacheKeyWillResolve: (_c, key: string) => `demo/${key}`,
+              },
+            ],
+          },
+        }),
+      });
+
+      const media = await plugin.get({ cacheId, url: URL_PLAIN });
+      expect(media?.key.startsWith("demo/")).toBe(true);
+      expect(await plugin.has({ cacheId, key: media!.key })).toEqual({ value: true });
+      await plugin.destroy({ cacheId });
+    });
+
+    it("leaves the native factory names alone rather than handing them to the engine", async () => {
+      // A string reaching `PluginRunner` would be a plugin with no hooks at
+      // best and a crash at worst, so the two fields have to stay separate.
+      // The cache is expected to work normally with only native names set.
+      const { cacheId } = await plugin.create({
+        config: baseConfig(storage, {
+          plugins: [{ type: "xor-encrypt", key: 0x42 }, "hook-counter"],
+        }),
+      });
+
+      const media = await plugin.get({ cacheId, url: URL_PLAIN });
+      expect(media).not.toBeNull();
+
+      const stored = new Uint8Array((await storage.read(`cfg-cache::${media!.key}`))!);
+      // Untransformed: the names named nothing on this platform.
+      expect(Array.from(stored.slice(0, 8))).toEqual(Array.from(ASSET.slice(0, 8)));
+      await plugin.destroy({ cacheId });
+    });
+  });
 });

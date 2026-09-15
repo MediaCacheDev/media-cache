@@ -1,0 +1,133 @@
+/**
+ * The web half of the demo plugins — JS twins of the four C++ plugins in
+ * `android/app/src/main/cpp/demo_plugins.cpp` (and the identical iOS copy
+ * under `ios/DemoPlugins/`), plus the counters the ops read back.
+ *
+ * Why twins rather than one implementation: a plugin's hooks run inside the
+ * engine, and RN has two. The C++ engine is compiled into the app and named by
+ * `plugins: ['xor-encrypt']` on the native backend; the JS engine takes the
+ * objects themselves on `createJSBackend`. The six hook names are the same on
+ * both sides, so these are two implementations of one plugin and the
+ * `plugin-*` ops can assert the same things on every platform.
+ *
+ * `examples/ionic/src/demoPluginsWeb.ts` is the same file for the Capacitor
+ * app — separate copy for the same reason the demo `.cpp` is copied into both
+ * apps: each app builds only its own sources.
+ *
+ * Not mirrored: `policy-*` and `sqlite-*`, which drive a C++ eviction-policy
+ * registry and a C++ storage/index adapter. Neither has a web counterpart.
+ */
+
+/** One counter per hook, mirroring the `Counters` struct in demo_plugins.cpp. */
+const counters: Record<string, number> = {};
+
+function bump(hook: string): void {
+  counters[hook] = (counters[hook] ?? 0) + 1;
+}
+
+/** Hook signatures are structural — the engine calls whatever is present. */
+export interface JsPlugin {
+  name: string;
+  requestWillStart?(ctx: unknown): void;
+  cacheKeyWillResolve?(ctx: unknown, key: string): string;
+  cacheWillRead?(ctx: unknown, data: ArrayBuffer): ArrayBuffer;
+  cacheWillWrite?(ctx: unknown, data: ArrayBuffer): ArrayBuffer;
+  cacheWillEvict?(ctx: unknown, key: string): boolean;
+  handlerDidError?(ctx: unknown, error: Error): null;
+}
+
+/** XOR is self-inverse, so one routine serves write and read — as in C++. */
+function xorBytes(data: ArrayBuffer, key: number): ArrayBuffer {
+  const src = new Uint8Array(data);
+  const out = new Uint8Array(src.length);
+  for (let i = 0; i < src.length; i++) out[i] = src[i] ^ key;
+  return out.buffer;
+}
+
+export const demoWebPlugins = {
+  /** Ciphertext at rest; plaintext to the caller. */
+  xorEncrypt: (key = 0x42): JsPlugin => ({
+    name: 'xor-encrypt',
+    cacheWillWrite: (_ctx, data) => xorBytes(data, key),
+    cacheWillRead: (_ctx, data) => xorBytes(data, key),
+  }),
+
+  /** Observational only: records every firing, changes nothing. */
+  hookCounter: (): JsPlugin => ({
+    name: 'hook-counter',
+    requestWillStart: () => bump('requestWillStart'),
+    cacheKeyWillResolve: (_ctx, key) => {
+      bump('cacheKeyWillResolve');
+      return key;
+    },
+    cacheWillRead: (_ctx, data) => {
+      bump('cacheWillRead');
+      return data;
+    },
+    cacheWillWrite: (_ctx, data) => {
+      bump('cacheWillWrite');
+      return data;
+    },
+    cacheWillEvict: () => {
+      bump('cacheWillEvict');
+      return true; // never vetoes
+    },
+    handlerDidError: () => {
+      bump('handlerDidError');
+      return null; // never recovers
+    },
+  }),
+
+  /** Namespaces every key, so the entry is only findable by the new one. */
+  keyPrefix: (prefix = 'p/'): JsPlugin => ({
+    name: 'key-prefix',
+    cacheKeyWillResolve: (_ctx, key) => prefix + key,
+  }),
+
+  /** The "pin this asset" case, expressed as a hook rather than a schema flag. */
+  evictVeto: (protectedPrefix = 'pinned/'): JsPlugin => ({
+    name: 'evict-veto',
+    cacheWillEvict: (_ctx, key) =>
+      protectedPrefix === '' ? true : !key.startsWith(protectedPrefix),
+  }),
+};
+
+const nativeOnly = (what: string) => () => {
+  // Answering zero would let a native-only op run green on web while
+  // asserting nothing, so these say what is missing instead.
+  throw new Error(
+    `DemoPluginCounters.${what} is native-only: the C++ eviction-policy ` +
+      'registry and SQLite adapters have no web counterpart',
+  );
+};
+
+/**
+ * Web stand-in for the `DemoPluginCounters` native module, matching its method
+ * shape exactly (positional args, bare return values) so an op does not
+ * branch. The native one reads atomics out of the C++ demo library; this one
+ * reads the counters the `hookCounter` twin writes.
+ */
+export const demoPluginCountersWeb = {
+  async pluginsLoaded(): Promise<boolean> {
+    // The native answer means "the library's constructor ran and registered
+    // the four factories". Same claim about this module: all four twins are
+    // exported and constructible.
+    const built = Object.values(demoWebPlugins).map((make) => make());
+    return built.length === 4 && built.every((p) => !!p.name);
+  },
+  async getCounter(hookName: string): Promise<number> {
+    return counters[hookName] ?? 0;
+  },
+  async reset(): Promise<boolean> {
+    for (const k of Object.keys(counters)) delete counters[k];
+    return true;
+  },
+  policiesLoaded: nativeOnly('policiesLoaded'),
+  policyCreatedCount: nativeOnly('policyCreatedCount'),
+  policyCandidatesCount: nativeOnly('policyCandidatesCount'),
+  resetPolicyCounters: nativeOnly('resetPolicyCounters'),
+  sqliteLoaded: nativeOnly('sqliteLoaded'),
+  sqliteIndexCreatedCount: nativeOnly('sqliteIndexCreatedCount'),
+  sqliteStorageCreatedCount: nativeOnly('sqliteStorageCreatedCount'),
+  resetSqliteCounters: nativeOnly('resetSqliteCounters'),
+};

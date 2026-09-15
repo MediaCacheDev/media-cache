@@ -103,6 +103,33 @@ describe("eviction logging", () => {
     });
   });
 
+  it("evicts past a vetoed candidate instead of abandoning the pass", async () => {
+    // The hook vetoes *an* eviction. It used to end the whole sweep, so a
+    // single protected entry at the front of the candidate order left
+    // everything behind it cached and the budget permanently exceeded — while
+    // the C++ core skipped the candidate and carried on (`++vetoed; continue;`
+    // in `eviction_manager.cpp`). A "pin these assets" plugin is the ordinary
+    // use of this hook, which made the divergence easy to hit.
+    const now = Date.now();
+    const older = { ...entry("pinned/a", 2000), lastAccessedAt: now - 60_000 };
+    const plugins = new PluginRunner([
+      { name: "keeper", cacheWillEvict: (_ctx, key) => !key.startsWith("pinned/") },
+    ]);
+    const { manager, metadata } = setup({
+      totalSize: 5000,
+      maxSizeBytes: 1000,
+      // LRU offers the protected one first, which is the case that used to
+      // stop everything.
+      entries: [older, entry("free/b", 2000)],
+      plugins,
+    });
+
+    await manager.enforceSizeLimit();
+
+    expect(metadata.has("pinned/a")).toBe(true);
+    expect(metadata.has("free/b")).toBe(false);
+  });
+
   it("says nothing when the cache is within budget", async () => {
     const { manager, logger } = setup({ totalSize: 500, maxSizeBytes: 1000 });
 

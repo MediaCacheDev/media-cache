@@ -41,6 +41,7 @@ import type {
   EvictionPolicyType,
   WebStorageAdapter,
   WebEvictionPolicy,
+  WebCachePlugin,
 } from './definitions';
 
 /** Resolved web config — shared fields + web-only pluggables. */
@@ -50,6 +51,12 @@ interface ResolvedWebConfig extends CacheConfigBase {
   cacheName?: string;
   serviceWorker?: ServiceWorkerConfig;
   webEvictionPolicy?: EvictionPolicyType | WebEvictionPolicy;
+  /**
+   * `config.web.plugins` — JS plugin objects. Renamed on the way through for
+   * the same reason as `webEvictionPolicy`: the inherited `plugins` holds
+   * native factory names, and the two must not be mistaken for each other.
+   */
+  webPlugins?: WebCachePlugin[];
 }
 
 /**
@@ -67,9 +74,19 @@ function resolveWebConfig(cfg: CacheConfig): ResolvedWebConfig {
     cacheName,
     serviceWorker,
     evictionPolicy: webEvictionPolicy,
+    plugins: webPlugins,
     ...webBase
   } = webOverrides;
-  return { ...shared, ...webBase, storage, storageType, cacheName, serviceWorker, webEvictionPolicy };
+  return {
+    ...shared,
+    ...webBase,
+    storage,
+    storageType,
+    cacheName,
+    serviceWorker,
+    webEvictionPolicy,
+    webPlugins,
+  };
 }
 
 /**
@@ -376,6 +393,12 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       redactUrls: resolved.redactUrls,
       retry: resolved.retry,
       negativeCache: resolved.negativeCache,
+      // Read off `config.web` alone, never the top-level `plugins`: that one
+      // holds factory *names* for the C++ registry, and handing a string to
+      // the JS engine's PluginRunner would fail at the first hook call. The
+      // two fields are the same plugin said twice, once per runtime — see
+      // `WebPlatformConfig.plugins`.
+      plugins: resolved.webPlugins,
       // `cookies` is how a whole cache says "present the app's session", and
       // both native plugins honour it; on web the browser owns the store, so
       // the only thing left to decide is whether a request may carry it.

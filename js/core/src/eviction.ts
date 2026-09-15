@@ -251,7 +251,7 @@ export class EvictionManager {
     let vetoed = false;
     let exhausted = false;
 
-    outer: while (totalSize > this.maxSizeBytes) {
+    while (totalSize > this.maxSizeBytes) {
       const batch = await this.nextCandidateBatch();
       if (batch.length === 0) break;
 
@@ -268,7 +268,14 @@ export class EvictionManager {
         if (!allowed) {
           this.log.debug("eviction.vetoed", { cacheKey: entry.key, plugin: "cacheWillEvict" });
           vetoed = true;
-          break outer;
+          // Skip this candidate, not the pass. The hook vetoes *an* eviction,
+          // and a cache with one protected entry near the front of the
+          // candidate order would otherwise stop evicting anything at all and
+          // sit over budget indefinitely. The C++ core has always done this
+          // (`eviction_manager.cpp`, `++vetoed; continue;`). Termination is
+          // unchanged: a batch where every candidate is vetoed leaves
+          // `progressed` false and breaks out as exhausted.
+          continue;
         }
 
         await this.evictEntry(entry, this.policyType);
