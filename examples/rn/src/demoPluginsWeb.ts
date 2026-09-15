@@ -1,7 +1,8 @@
 /**
  * The web half of the demo plugins — JS twins of the four C++ plugins in
- * `android/app/src/main/cpp/demo_plugins.cpp` (and the identical iOS copy
- * under `ios/DemoPlugins/`), plus the counters the ops read back.
+ * `native/tester-plugins/demo_plugins.cpp`, which every example app reaches
+ * through a symlink (`android/app/src/main/cpp/`, `ios/DemoPlugins/`), plus
+ * the counters the ops read back.
  *
  * Why twins rather than one implementation: a plugin's hooks run inside the
  * engine, and RN has two. The C++ engine is compiled into the app and named by
@@ -11,8 +12,11 @@
  * `plugin-*` ops can assert the same things on every platform.
  *
  * `examples/ionic/src/demoPluginsWeb.ts` is the same file for the Capacitor
- * app — separate copy for the same reason the demo `.cpp` is copied into both
- * apps: each app builds only its own sources.
+ * app. A real copy rather than a symlink to one canonical version, which is
+ * what the `.cpp` gets: Metro resolves symlinks to their real path and then
+ * finds it outside the project root, and this app's `metro.config.js` already
+ * carries a scar from the last time a symlink crossed that boundary. Two
+ * copies of 90 lines beats a bundler that will not start.
  *
  * Not mirrored: `policy-*` and `sqlite-*`, which drive a C++ eviction-policy
  * registry and a C++ storage/index adapter. Neither has a web counterpart.

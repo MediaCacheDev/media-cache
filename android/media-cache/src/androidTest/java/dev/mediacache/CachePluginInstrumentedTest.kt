@@ -39,8 +39,17 @@ private object TestCachePluginProbe {
  *
  * Everything below goes Kotlin → JNI → C++ registry → a real plugin instance
  * and back. `CachePluginTest` (JVM) covers the config data class; this covers
- * what that config is *for*. It is the counterpart to `CachePluginTests.swift`
- * on the Apple side, which had this coverage while Kotlin did not.
+ * what that config is *for*, the way `CachePluginTests.swift` does on the
+ * Apple side.
+ *
+ * Not the only Kotlin coverage, and worth knowing before adding here:
+ * `examples/android/…/PluginE2ETest.kt` runs the four demo plugins through the
+ * *consumer* path — a demo app linking the prefab and loading
+ * `libtester_plugins.so`, which is what a real plugin author's build looks
+ * like. Four tests below are deliberate duplicates of it. What this file adds
+ * is that the SDK module can test plugins without a demo app at all, plus the
+ * cases that one does not cover: a fresh handle per construction, an
+ * unregistered name leaving the cache working, and hook cadence as counts.
  */
 @RunWith(AndroidJUnit4::class)
 class CachePluginInstrumentedTest {
@@ -199,8 +208,9 @@ class CachePluginInstrumentedTest {
     fun theVetoHookProtectsItsKeysAndEvictionContinuesPastThem() {
         // Two protected entries plus enough unprotected ones to blow a tight
         // budget. A veto has to skip the candidate rather than end the sweep,
-        // or the cache silently stops honouring its own limit — the JS core
-        // had exactly that bug.
+        // or the cache silently stops honouring its own limit — which the JS
+        // core did until this behaviour, long asserted here on the C++ side
+        // (and in `examples/android/…/PluginE2ETest.kt`), was compared to it.
         enqueue(count = 4)
         val c = newCache(
             listOf(

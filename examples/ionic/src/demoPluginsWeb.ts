@@ -1,6 +1,13 @@
 /**
  * The web half of the demo plugins — JS twins of the four C++ plugins in
- * `tester-plugins/demo_plugins.cpp`, plus the counters the ops read back.
+ * `native/tester-plugins/demo_plugins.cpp`, which this app reaches through a
+ * symlink under `ios/DemoPlugins/` and `android/app/src/main/cpp/`, plus the
+ * counters the ops read back.
+ *
+ * `examples/rn/src/demoPluginsWeb.ts` is the same file for the RN app — a real
+ * copy rather than a symlink to one canonical version, unlike the `.cpp`,
+ * because Metro resolves a symlink to its real path and then rejects it for
+ * being outside the project root.
  *
  * Why twins rather than a shared implementation: a plugin's hooks run inside
  * the engine, and there are two engines. The C++ one is compiled into the app
