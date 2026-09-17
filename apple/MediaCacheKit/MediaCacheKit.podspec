@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name             = 'MediaCacheKit'
   s.version          = '1.0.0'
   s.summary          = 'iOS/macOS media caching SDK powered by libmediacache C++ core'
-  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/apple/MediaCacheKit'
+  s.homepage         = 'https://mediacache.dev'
   s.license          = { :type => 'MIT' }
   s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
   s.source           = { :path => '.' }

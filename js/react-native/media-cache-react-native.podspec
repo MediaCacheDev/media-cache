@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name         = "media-cache-react-native"
   s.version      = "1.0.0"
   s.summary      = "React Native bindings for libmediacache"
-  s.homepage     = "https://github.com/danielkpl2/media-cache/tree/main/js/react-native"
+  s.homepage     = "https://mediacache.dev"
   s.license      = "MIT"
   s.author       = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
   # The repo's release tags are `v$MEDIA_CACHE_NATIVE_VERSION` (the SwiftPM
@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
   # time, so per-package version drift is allowed as long as the `v<X>` tag
   # exists in the repo. Hardcoded to "v" + s.version because that's the
   # convention `scripts/publish_release.sh` follows for every release.
-  s.source       = { :git => "https://github.com/danielkpl2/media-cache.git", :tag => "v#{s.version}" }
+  s.source       = { :git => "https://github.com/MediaCacheDev/media-cache.git", :tag => "v#{s.version}" }
   s.platform     = :ios, "15.0"
 
   s.source_files = "ios/**/*.{h,m,mm}", "cpp/**/*.{h,cpp}"

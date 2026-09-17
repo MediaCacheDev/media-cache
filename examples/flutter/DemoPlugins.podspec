@@ -13,10 +13,10 @@ Pod::Spec.new do |s|
 
     Only consumed by the test app — never shipped to end users.
   DESC
-  s.homepage     = "https://github.com/danielkpl2/media-cache"
+  s.homepage     = "https://github.com/MediaCacheDev/media-cache"
   s.license      = "MIT"
   s.author       = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
-  s.source       = { :git => "https://github.com/danielkpl2/media-cache.git", :tag => s.version }
+  s.source       = { :git => "https://github.com/MediaCacheDev/media-cache.git", :tag => s.version }
   s.platform     = :ios, "15.0"
 
   # `.c` is included so the fetched SQLite amalgamation (ios/DemoPlugins/sqlite3.c,

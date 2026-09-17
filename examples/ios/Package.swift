@@ -24,7 +24,7 @@ import PackageDescription
 //
 //     // Package.swift
 //     dependencies: [
-//         .package(url: "https://github.com/danielkpl2/media-cache",
+//         .package(url: "https://github.com/MediaCacheDev/media-cache",
 //                  from: "1.0.0"),
 //     ],
 //     targets: [

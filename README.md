@@ -1726,7 +1726,7 @@ The Capacitor deep dives live in their own chapters:
 ### iOS
 
 Install `MediaCacheKit` via **Swift Package Manager** — Xcode → File → Add
-Package Dependencies → `https://github.com/danielkpl2/media-cache` (or the
+Package Dependencies → `https://github.com/MediaCacheDev/media-cache` (or the
 equivalent `.package(url:…)` entry in `Package.swift`) — or via **CocoaPods**:
 
 ```ruby
@@ -1840,7 +1840,7 @@ repo, the same way it consumes its own dependencies:
 ```cmake
 include(FetchContent)
 FetchContent_Declare(MediaCache
-    GIT_REPOSITORY https://github.com/danielkpl2/media-cache.git
+    GIT_REPOSITORY https://github.com/MediaCacheDev/media-cache.git
     GIT_TAG        v1.0.0
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  native/libmediacache)   # the core is a subdirectory of the monorepo
@@ -13381,7 +13381,7 @@ own dependency on nlohmann. Three entry points, one target name:
 # FetchContent (CMake ≥ 3.14, nothing to install)
 include(FetchContent)
 FetchContent_Declare(MediaCache
-    GIT_REPOSITORY https://github.com/danielkpl2/media-cache.git
+    GIT_REPOSITORY https://github.com/MediaCacheDev/media-cache.git
     GIT_TAG        v1.0.0
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  native/libmediacache)
@@ -13392,7 +13392,7 @@ target_link_libraries(myapp PRIVATE MediaCache::mediacache)
 ```cmake
 # CPM.cmake
 CPMAddPackage(NAME MediaCache
-    GITHUB_REPOSITORY danielkpl2/media-cache
+    GITHUB_REPOSITORY MediaCacheDev/media-cache
     GIT_TAG       v1.0.0
     SOURCE_SUBDIR native/libmediacache)
 target_link_libraries(myapp PRIVATE MediaCache::mediacache)
@@ -13932,7 +13932,7 @@ Public SwiftPM consumers add `media-cache` like any other Swift package — poin
 ```swift
 // Package.swift
 dependencies: [
-    .package(url: "https://github.com/danielkpl2/media-cache", from: "1.0.0"),
+    .package(url: "https://github.com/MediaCacheDev/media-cache", from: "1.0.0"),
 ],
 targets: [
     .target(
@@ -13944,7 +13944,7 @@ targets: [
 ]
 ```
 
-Or via Xcode → File → Add Package Dependencies → `https://github.com/danielkpl2/media-cache`.
+Or via Xcode → File → Add Package Dependencies → `https://github.com/MediaCacheDev/media-cache`.
 
 The root `/Package.swift` exposes both xcframeworks as `.binaryTarget(url:, checksum:)` entries hosted on the matching `v<X>` GitHub Release. `MediaCacheKit` is the default consumer entry and pulls `CMediaCache` transitively; the standalone `CMediaCache` library is exposed for plugin authors writing C++ `IEvictionPolicy` / `CachePlugin` subclasses against `<CMediaCache/mediacache/*.h>`.
 
@@ -13984,7 +13984,7 @@ Both install paths resolve to the **same xcframework binaries** hosted on GitHub
 |---|---|---|
 | **Tooling** | Built into Xcode 11+ — no extra install | `gem install cocoapods` (Ruby) |
 | **Manifest** | `Package.swift` (Swift code) | `Podfile` + `*.podspec` (Ruby DSL) |
-| **Discovery** | Git URL (`https://github.com/danielkpl2/media-cache`) | Trunk index (`pod 'MediaCacheKit'`) |
+| **Discovery** | Git URL (`https://github.com/MediaCacheDev/media-cache`) | Trunk index (`pod 'MediaCacheKit'`) |
 | **Workspace** | None — adds to your `.xcodeproj` directly | Generates `*.xcworkspace` (you open this, not the `.xcodeproj`) |
 | **Hooks / install scripts** | Not supported | `prepare_command`, `script_phases` |
 | **Best fit** | New apps, all-Swift codebases, Xcode-first workflows | Legacy/mixed apps already using Pods, RN/Flutter/Capacitor wrappers |

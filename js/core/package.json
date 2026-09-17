@@ -145,14 +145,14 @@
     "name": "Daniel Kasprowicz",
     "email": "9932671+danielkpl2@users.noreply.github.com"
   },
-  "homepage": "https://github.com/danielkpl2/media-cache/tree/main/js/core",
+  "homepage": "https://mediacache.dev",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/danielkpl2/media-cache.git",
+    "url": "git+https://github.com/MediaCacheDev/media-cache.git",
     "directory": "js/core"
   },
   "bugs": {
-    "url": "https://github.com/danielkpl2/media-cache/issues"
+    "url": "https://github.com/MediaCacheDev/media-cache/issues"
   },
   "scripts": {
     "build": "NODE_OPTIONS=--max-old-space-size=4096 tsup",

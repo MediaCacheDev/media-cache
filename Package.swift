@@ -6,7 +6,7 @@
 // This is the root `Package.swift` consumed by SwiftPM users that add
 // `media-cache` as a dependency:
 //
-//     .package(url: "https://github.com/danielkpl2/media-cache", from: "1.0.0")
+//     .package(url: "https://github.com/MediaCacheDev/media-cache", from: "1.0.0")
 //
 // SwiftPM resolves a single `Package.swift` per git URL at the repo root
 // (it cannot point at a subfolder), so this manifest exposes BOTH
@@ -57,7 +57,7 @@ private let mediaCacheVersion = "1.0.0"
 // fully self-contained when SwiftPM clones the repo into its checkouts
 // directory.
 private let releaseURLPrefix =
-    "https://github.com/danielkpl2/media-cache/releases/download"
+    "https://github.com/MediaCacheDev/media-cache/releases/download"
 
 private func binaryTargetURL(_ artifact: String) -> String {
     "\(releaseURLPrefix)/v\(mediaCacheVersion)/\(artifact).xcframework.zip"

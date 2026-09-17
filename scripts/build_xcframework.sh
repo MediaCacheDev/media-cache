@@ -318,7 +318,7 @@ Pod::Spec.new do |s|
   s.name             = 'CMediaCache'
   s.version          = '$SDK_VERSION'
   s.summary          = 'libmediacache C++/ObjC++ core — binary xcframework'
-  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/native/libmediacache'
+  s.homepage         = 'https://mediacache.dev'
   s.license          = { :type => 'MIT' }
   s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
   s.ios.deployment_target = '15.0'
@@ -351,7 +351,7 @@ Pod::Spec.new do |s|
   s.name             = 'MediaCacheKit'
   s.version          = '$SDK_VERSION'
   s.summary          = 'iOS/macOS media caching SDK — Swift over libmediacache C++ core'
-  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/apple/MediaCacheKit'
+  s.homepage         = 'https://mediacache.dev'
   s.license          = { :type => 'MIT' }
   s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
   s.ios.deployment_target = '15.0'

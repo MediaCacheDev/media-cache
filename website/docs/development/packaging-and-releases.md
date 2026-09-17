@@ -45,7 +45,7 @@ Public SwiftPM consumers add `media-cache` like any other Swift package — poin
 ```swift
 // Package.swift
 dependencies: [
-    .package(url: "https://github.com/danielkpl2/media-cache", from: "1.0.0"),
+    .package(url: "https://github.com/MediaCacheDev/media-cache", from: "1.0.0"),
 ],
 targets: [
     .target(
@@ -57,7 +57,7 @@ targets: [
 ]
 ```
 
-Or via Xcode → File → Add Package Dependencies → `https://github.com/danielkpl2/media-cache`.
+Or via Xcode → File → Add Package Dependencies → `https://github.com/MediaCacheDev/media-cache`.
 
 The root `/Package.swift` exposes both xcframeworks as `.binaryTarget(url:, checksum:)` entries hosted on the matching `v<X>` GitHub Release. `MediaCacheKit` is the default consumer entry and pulls `CMediaCache` transitively; the standalone `CMediaCache` library is exposed for plugin authors writing C++ `IEvictionPolicy` / `CachePlugin` subclasses against `<CMediaCache/mediacache/*.h>`.
 
@@ -97,7 +97,7 @@ Both install paths resolve to the **same xcframework binaries** hosted on GitHub
 |---|---|---|
 | **Tooling** | Built into Xcode 11+ — no extra install | `gem install cocoapods` (Ruby) |
 | **Manifest** | `Package.swift` (Swift code) | `Podfile` + `*.podspec` (Ruby DSL) |
-| **Discovery** | Git URL (`https://github.com/danielkpl2/media-cache`) | Trunk index (`pod 'MediaCacheKit'`) |
+| **Discovery** | Git URL (`https://github.com/MediaCacheDev/media-cache`) | Trunk index (`pod 'MediaCacheKit'`) |
 | **Workspace** | None — adds to your `.xcodeproj` directly | Generates `*.xcworkspace` (you open this, not the `.xcodeproj`) |
 | **Hooks / install scripts** | Not supported | `prepare_command`, `script_phases` |
 | **Best fit** | New apps, all-Swift codebases, Xcode-first workflows | Legacy/mixed apps already using Pods, RN/Flutter/Capacitor wrappers |

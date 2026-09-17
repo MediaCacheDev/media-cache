@@ -58,7 +58,7 @@
 #
 # Environment variables
 # ─────────────────────
-#    GITHUB_REPO_URL    https://github.com/danielkpl2/media-cache (default)
+#    GITHUB_REPO_URL    https://github.com/MediaCacheDev/media-cache (default)
 #    POD_TRUNK_RETRIES  Times to retry "Unable to find a specification" errors (default: 8)
 #    POD_TRUNK_DELAY_S  Seconds between retries (default: 30)
 
@@ -67,7 +67,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$REPO_ROOT/dist"
 PODSPECS_DIR="$DIST_DIR/podspecs"
-GITHUB_REPO_URL="${GITHUB_REPO_URL:-https://github.com/danielkpl2/media-cache}"
+GITHUB_REPO_URL="${GITHUB_REPO_URL:-https://github.com/MediaCacheDev/media-cache}"
 POD_TRUNK_RETRIES="${POD_TRUNK_RETRIES:-8}"
 POD_TRUNK_DELAY_S="${POD_TRUNK_DELAY_S:-30}"
 
@@ -161,8 +161,8 @@ Pod::Spec.new do |s|
   s.version          = '$VERSION'
   s.summary          = 'libmediacache C++/ObjC++ core — binary xcframework distribution'
   s.description      = 'Cross-platform streaming media cache C++ core. Direct consumers are rare; most users pull this transitively via MediaCacheKit.'
-  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/native/libmediacache'
-  s.license          = { :type => 'MIT', :text => 'See https://github.com/danielkpl2/media-cache/blob/main/LICENSE' }
+  s.homepage         = 'https://mediacache.dev'
+  s.license          = { :type => 'MIT', :text => 'See https://github.com/MediaCacheDev/media-cache/blob/main/LICENSE' }
   s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
   s.ios.deployment_target = '15.0'
 
@@ -198,8 +198,8 @@ Pod::Spec.new do |s|
   s.version          = '$VERSION'
   s.summary          = 'iOS/macOS media caching SDK — Swift over libmediacache C++ core'
   s.description      = 'Cache-while-playing for HTTP/HLS/DASH media (images, video, audio). Range requests, resumable downloads, configurable eviction.'
-  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/apple/MediaCacheKit'
-  s.license          = { :type => 'MIT', :text => 'See https://github.com/danielkpl2/media-cache/blob/main/LICENSE' }
+  s.homepage         = 'https://mediacache.dev'
+  s.license          = { :type => 'MIT', :text => 'See https://github.com/MediaCacheDev/media-cache/blob/main/LICENSE' }
   s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
   s.ios.deployment_target = '15.0'
   s.swift_version    = '5.9'

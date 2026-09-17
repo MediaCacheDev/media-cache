@@ -4,7 +4,7 @@
 # update the root SwiftPM manifest in-place so SPM consumers can resolve
 # the new version via:
 #
-#     .package(url: "https://github.com/danielkpl2/media-cache", from: "<X>")
+#     .package(url: "https://github.com/MediaCacheDev/media-cache", from: "<X>")
 #
 # This is the SwiftPM analogue of `pod trunk push` — the "ship the
 # binary distribution to the public registry" step. CocoaPods publish
@@ -38,7 +38,7 @@
 #
 # Environment variables
 # ─────────────────────
-#    GITHUB_REPO_URL   Defaults to https://github.com/danielkpl2/media-cache
+#    GITHUB_REPO_URL   Defaults to https://github.com/MediaCacheDev/media-cache
 #    GH_RELEASE_NOTES  Path to a Markdown file with release notes (else
 #                      auto-extracted from CHANGELOG.md if present, else
 #                      a one-line "Release v<X>" placeholder).
@@ -93,7 +93,7 @@ done
 . "$REPO_ROOT/versions.env"
 VERSION="${MEDIA_CACHE_NATIVE_VERSION:?versions.env did not set MEDIA_CACHE_NATIVE_VERSION}"
 
-GITHUB_REPO_URL="${GITHUB_REPO_URL:-https://github.com/danielkpl2/media-cache}"
+GITHUB_REPO_URL="${GITHUB_REPO_URL:-https://github.com/MediaCacheDev/media-cache}"
 
 echo "📦  Publishing media-cache v$VERSION"
 echo "    repo:    $GITHUB_REPO_URL"

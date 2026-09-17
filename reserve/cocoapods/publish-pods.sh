@@ -15,7 +15,7 @@
 #   git tag reserve-v0.0.1 && git push origin reserve-v0.0.1
 #
 # If the repo is not yet at MediaCacheDev, point at the current remote:
-#   export MC_GIT_URL=https://github.com/danielkpl2/media-cache.git
+#   export MC_GIT_URL=https://github.com/MediaCacheDev/media-cache.git
 # Override the tag if you used a different one:
 #   export MC_TAG=reserve-v0.0.1
 #

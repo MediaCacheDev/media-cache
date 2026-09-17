@@ -1,6 +1,9 @@
 name: media_cache_video_player
 description: Cache-backed video player for Flutter using ExoPlayer (Android) and AVPlayer (iOS) powered by libmediacache
 version: 2.0.0
+homepage: https://mediacache.dev
+repository: https://github.com/MediaCacheDev/media-cache
+issue_tracker: https://github.com/MediaCacheDev/media-cache/issues
 topics:
   - video
   - video-player

@@ -12,7 +12,7 @@ Pod::Spec.new do |s|
 
   # Git URL / tag are overridable so the reservation can be pushed before the
   # repo is moved to the MediaCacheDev org (or from a fork):
-  #   MC_GIT_URL=https://github.com/danielkpl2/media-cache.git MC_TAG=reserve-v0.0.1 ...
+  #   MC_GIT_URL=https://github.com/MediaCacheDev/media-cache.git MC_TAG=reserve-v0.0.1 ...
   git_url = ENV['MC_GIT_URL'] || 'https://github.com/MediaCacheDev/media-cache.git'
   s.source           = { :git => git_url, :tag => (ENV['MC_TAG'] || "reserve-v#{s.version}") }
   s.source_files     = 'reserve/cocoapods/Placeholder/**/*.swift'

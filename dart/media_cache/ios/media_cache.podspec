@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name             = 'media_cache'
   s.version          = '1.0.0'
   s.summary          = 'Native media caching for Flutter (iOS), powered by libmediacache C++ core'
-  s.homepage         = 'https://github.com/danielkpl2/media-cache/tree/main/dart/media_cache'
+  s.homepage         = 'https://mediacache.dev'
   s.license          = { :type => 'MIT' }
   s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
   s.source           = { :path => '.' }

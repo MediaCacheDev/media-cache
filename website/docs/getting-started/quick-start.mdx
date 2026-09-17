@@ -965,7 +965,7 @@ The Capacitor deep dives live in their own chapters:
 <TabItem value="ios" label="iOS">
 
 Install `MediaCacheKit` via **Swift Package Manager** — Xcode → File → Add
-Package Dependencies → `https://github.com/danielkpl2/media-cache` (or the
+Package Dependencies → `https://github.com/MediaCacheDev/media-cache` (or the
 equivalent `.package(url:…)` entry in `Package.swift`) — or via **CocoaPods**:
 
 ```ruby
@@ -1081,7 +1081,7 @@ repo, the same way it consumes its own dependencies:
 ```cmake
 include(FetchContent)
 FetchContent_Declare(MediaCache
-    GIT_REPOSITORY https://github.com/danielkpl2/media-cache.git
+    GIT_REPOSITORY https://github.com/MediaCacheDev/media-cache.git
     GIT_TAG        v1.0.0
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  native/libmediacache)   # the core is a subdirectory of the monorepo

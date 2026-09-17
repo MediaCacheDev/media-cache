@@ -180,7 +180,7 @@ mavenPublishing {
         // to the Android subfolder of the monorepo so users land on the
         // Android-specific README.
         inceptionYear = '2026'
-        url = 'https://github.com/danielkpl2/media-cache/tree/main/android/media-cache'
+        url = 'https://github.com/MediaCacheDev/media-cache/tree/main/android/media-cache'
         licenses {
             license {
                 name = 'MIT'
@@ -197,9 +197,9 @@ mavenPublishing {
             }
         }
         scm {
-            connection = 'scm:git:git://github.com/danielkpl2/media-cache.git'
-            developerConnection = 'scm:git:ssh://github.com:danielkpl2/media-cache.git'
-            url = 'https://github.com/danielkpl2/media-cache'
+            connection = 'scm:git:git://github.com/MediaCacheDev/media-cache.git'
+            developerConnection = 'scm:git:ssh://github.com:MediaCacheDev/media-cache.git'
+            url = 'https://github.com/MediaCacheDev/media-cache'
         }
     }
 }
