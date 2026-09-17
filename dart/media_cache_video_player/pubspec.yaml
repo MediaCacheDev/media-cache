@@ -1,6 +1,12 @@
 name: media_cache_video_player
 description: Cache-backed video player for Flutter using ExoPlayer (Android) and AVPlayer (iOS) powered by libmediacache
 version: 2.0.0
+topics:
+  - video
+  - video-player
+  - cache
+  - streaming
+  - media
 environment:
   sdk: '>=3.9.0 <4.0.0'
   flutter: '>=3.35.0'

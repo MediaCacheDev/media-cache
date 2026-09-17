@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name         = "media-cache-react-native"
   s.version      = "1.0.0"
   s.summary      = "React Native bindings for libmediacache"
-  s.homepage     = "https://github.com/danielkpl2/media-cache/tree/main/media-cache-react-native"
+  s.homepage     = "https://github.com/danielkpl2/media-cache/tree/main/js/react-native"
   s.license      = "MIT"
   s.author       = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
   # The repo's release tags are `v$MEDIA_CACHE_NATIVE_VERSION` (the SwiftPM

@@ -1,6 +1,11 @@
 name: media_cache_video_player_android
 description: Android implementation of the cached video player plugin with mediacache support.
 version: 0.1.0
+topics:
+  - video
+  - video-player
+  - cache
+  - streaming
 
 environment:
   sdk: ^3.9.0

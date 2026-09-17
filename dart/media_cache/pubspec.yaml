@@ -1,6 +1,14 @@
 name: media_cache
 description: Universal media caching for Flutter — native C++ core on Android, iOS, macOS, Linux, and Windows. Flutter Web is not supported.
 version: 1.0.0
+# pub.dev allows at most 5, and only checks them server-side at publish time —
+# a typo here fails the upload, not `pub publish --dry-run`.
+topics:
+  - cache
+  - media
+  - video
+  - offline
+  - ffi
 environment:
   sdk: '>=3.4.0 <4.0.0'
   flutter: '>=3.22.0'

@@ -56,12 +56,16 @@
   },
   "keywords": [
     "capacitor",
+    "ionic",
     "plugin",
     "native",
     "media",
     "cache",
     "video",
+    "audio",
     "streaming",
-    "offline"
+    "offline",
+    "hls",
+    "dash"
   ]
 }
